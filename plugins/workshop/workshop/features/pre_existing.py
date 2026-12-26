@@ -2,13 +2,12 @@
 
 import json
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from .. import findings as ledger, followups, hidden
 from ..engine import Engine
-from ..engine_base import STOPS, Park, _review_files, _sorts_findings
+from ..engine_base import STOPS, _review_record, _sorts_findings
 from ..engine_finding_tests import record_key, side_of
 from ..engine_steps import SECURITY_NOTE
 from ..events import ID, Event, Field
@@ -191,8 +190,7 @@ def begins(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     named = finding_tests(text, "pre-existing")
     if not named or review_report(text)["verdict"] not in step["verdict"]:
         return False
-    path = engine.store.files(run) / _review_files(step)[1]
-    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    path, saved = _review_record(engine.store.files(run), step)
     answered = {(d["id"], d["summary"]) for d in saved if "reason" in d or "lines" in d}
     blocks = finding_blocks(text)
     due = [f for f in findings(text) or [] if f["id"] in named and (f["id"], f["summary"]) not in answered and not _breaks(blocks[f["id"]])]
@@ -201,18 +199,8 @@ def begins(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     if not due or step.get("read_only") and engine._kept_edits(run, step) and (engine._owned(run) or not _only_new_files(engine, run)):
         return False
     started: list[bool] = []
-    _guarded(engine, run, step, lambda: started.append(any(_started(engine, run, step, f, *named[f["id"]], saved, path) for f in due)))
+    engine._guarded(run, lambda: started.append(any(_started(engine, run, step, f, *named[f["id"]], saved, path) for f in due)))
     return started[0]
-
-
-def _guarded(engine: Engine, run: Run, step: dict[str, Any], act: Callable[[], None]) -> None:
-    """A stop in a test's run ends the review's turn too, so it says where the review left changes."""
-    try:
-        engine._guarded(run, act)
-    except (Park, *STOPS) as stop:
-        if not step.get("read_only") or not engine._kept_edits(run, step):
-            raise
-        raise Park(f"{step['id']} is read-only but changed files. {stop}", "rule") from stop
 
 
 def _only_new_files(engine: Engine, run: Run) -> bool:
@@ -256,19 +244,20 @@ def _proof_step(run: Run) -> dict[str, Any]:
 def ran(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     """Whether the test now running has ended. Its result is saved, and the step is back where its agent left it."""
     phase, since, ended = run.phase, run.started_at, []
-    _guarded(engine, run, step, lambda: ended.append(engine._test_ended(run, _proof_step(run))))
+    engine._guarded(run, lambda: ended.append(engine._test_ended(run, _proof_step(run))))
     if not (result := ended[0]):
         return False
     now = engine.clock()
     run.deadline_from += now - since if run.deadline_from else 0  # the tests' time isn't the agent's
     run.phase, run.started_at, run.line_seen = "prompted", now, now
     engine.save(run)  # before the record is read, so a fault there or a killed tick leaves the turn to be looked at
-    path = engine.store.files(run) / _review_files(step)[1]
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    path, saved = _review_record(engine.store.files(run), step)
     side, _, name = phase.removeprefix("proof-old-").partition("-")
     log = hidden.command_file(engine.store.files(run), phase, "log")
     output = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-    tested = next(d for d in reversed(saved) if "test" in d and not d["problem"] and side_of(record_key(step, d["id"])) == name)
+    tested = next((d for d in reversed(saved) if "test" in d and not d["problem"] and side_of(record_key(step, d["id"])) == name), None)
+    if tested is None:
+        raise ValueError(f"{path} lacks the test that ran. A retry starts a new one.")
     tested[side] = {"result": result, "cannot": "" if result == "0" else cannot_run(result, output), "report": engine._run_report(run, phase.removeprefix("proof-"), result, "Where the branch began" if side == "base" else "The branch")}
     path.write_text(json.dumps(saved), encoding="utf-8")
     return True

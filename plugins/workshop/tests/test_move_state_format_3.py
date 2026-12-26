@@ -156,6 +156,21 @@ class Moves(Format3):
             self.undo()
         self.assertEqual(self.snap(), before)
 
+    def test_the_timers_file_and_the_pr_lines_move_and_undo_and_clicks_stay(self):
+        click = "agent-settings/goes/ticket-ab.json"
+        self.run_2()
+        self.write("rate.json", {"idle": {"until": 1, "tickets": ["shop/K-1"]}})
+        self.write("protected-files.json", {"u": {"found": {"tickets": {"- u:": "- u: T"}}}})
+        self.write(click, {"kind": "ticket"})
+        before = self.snap()
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            self.apply()
+            self.assertEqual(self.read("rate.json"), {"idle": {"until": 1, "work_items": ["shop/K-1"]}})
+            self.assertEqual(self.read("protected-files.json"), {"u": {"found": {"work_items": {"- u:": "- u: T"}}}})
+            self.assertEqual(self.read(click), {"kind": "ticket"})
+            self.undo()
+        self.assertEqual(self.snap(), before)
+
     def lacks(self, row):
         """Whether the script leaves the name of this row in a file it fits."""
         self.fresh()
@@ -174,9 +189,11 @@ class Moves(Format3):
 
     def test_the_script_applies_each_shipped_row_and_the_check_fails_for_a_file_it_doesnt_move(self):
         self.assertEqual([row for row in SAMPLE if self.lacks(row)], [])
+        left = (saved_names.CLICKS, saved_names.COPY_NOTES)  # left out on purpose: run-files.md says why
+        self.assertEqual({row.file for row in SHIPPED} & set(left), set(left))
         for row in SHIPPED:
             with mock.patch.object(saved_names, "ROWS", (row,)):
-                self.assertFalse(self.lacks(row), row)
+                self.assertEqual(self.lacks(row), row.file in left, row)
         with mock.patch.object(saved_names, "ROWS", (row := Row("top.json", "ticket", "work_item"),)):
             self.assertTrue(self.lacks(row))
 

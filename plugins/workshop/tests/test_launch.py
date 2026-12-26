@@ -632,7 +632,7 @@ class SizingAWorkItem(Sized):
         return self.engine.store.read(SIZING)[asked]
 
     def test_it_suggests_from_a_haiku_read_with_no_tools(self):
-        self.assertEqual(self.size(), {"ticket": "r/7", "size": "S", "why": "One line to change.", "label": False, "risk": "high", "risk_why": "The read wasn't sure.", "risk_label": False, "ask": True})
+        self.assertEqual(self.size(), {"work_item": "r/7", "size": "S", "why": "One line to change.", "label": False, "risk": "high", "risk_why": "The read wasn't sure.", "risk_label": False, "ask": True})
         prompt, model, tools = self.engine.tools.claude.call_args.args
         self.assertEqual((model, tools), ("claude-haiku-5-5", []))
         self.assertEqual([c.kwargs["tags"] for c in self.engine.tools.claude.call_args_list], [{"repo": "r", "ticket": "7", "step": "size"}, {"repo": "r", "ticket": "7", "step": "risk"}])
@@ -653,7 +653,7 @@ class SizingAWorkItem(Sized):
         self.engine.tools.claude.side_effect = ToolError("claude failed")
         with contextlib.redirect_stdout(io.StringIO()):
             cli.size_work_item(self.engine, self.CFG, "r/7", self.root)
-        self.assertEqual(self.engine.store.read(SIZING)["r/7"], {"ticket": "r/7", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": True})
+        self.assertEqual(self.engine.store.read(SIZING)["r/7"], {"work_item": "r/7", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": True})
 
     def test_the_size_is_saved_where_the_code_changed_during_the_model_call(self):
         with mock.patch("workshop.launch.STARTED", "old"), mock.patch("workshop.launch.code_commit", return_value="new"):
@@ -686,7 +686,7 @@ class SizingAWorkItem(Sized):
         self.engine.tools.claude.assert_not_called()
 
     def test_an_idea_becomes_a_work_item_saved_under_its_words(self):
-        self.assertEqual(self.size("Greet a team")["ticket"], "r/12")
+        self.assertEqual(self.size("Greet a team")["work_item"], "r/12")
         self.inner.create.assert_called_once()
 
     def test_an_idea_in_a_folder_of_intents_is_written_once_and_kept(self):
@@ -696,7 +696,7 @@ class SizingAWorkItem(Sized):
         with cli_patch("make_source", return_value=MarkdownSource(folder)), contextlib.redirect_stdout(io.StringIO()):
             cli.size_work_item(self.engine, self.CFG, "Greet a team. Read names from a file.", self.root)
             [saved] = self.engine.store.read(SIZING).values()
-            cli.begin_prepare(self.engine, self.CFG, saved["ticket"], "M")
+            cli.begin_prepare(self.engine, self.CFG, saved["work_item"], "M")
         [intent] = folder.glob("*.md")
         self.assertIn("Read names from a file.", intent.read_text())
         self.assertEqual(self.engine.start.call_args.args[1], "prep-greet-a-team")

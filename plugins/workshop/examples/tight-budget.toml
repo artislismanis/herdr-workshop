@@ -1,0 +1,24 @@
+max_active = 1
+
+[repos.my-app]
+path = "~/src/my-app"
+source = "github"
+label = "ai"
+
+[repos.my-app.commands]
+qa = "npm test"
+
+# This table replaces the whole cell, so it repeats the settings of workshop's own.
+[repos.my-app.profiles.M-medium]
+prepare = "medium"
+insert = { acceptance-tests = "tasks", security = "ai-review" }
+rounds = 2
+max_usd = 8
+ladder = ["medium", "high", "opus"]
+second_ai_review = true
+
+[throttle]
+work_hours = [8, 18]
+work_days = ["mon", "tue", "wed", "thu", "fri"]
+hold_new_at = 60
+reserve = 20
