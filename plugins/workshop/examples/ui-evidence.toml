@@ -1,0 +1,15 @@
+[repos.my-site]
+path = "~/src/my-site"
+source = "github"
+label = "ai"
+
+[repos.my-site.commands]
+qa = ["npm run lint", "npm test"]
+
+# This table replaces the whole cell, so it repeats the settings of workshop's own.
+[repos.my-site.profiles.M-low]
+prepare = "medium"
+insert = { evidence = "proof" }
+max_usd = 10
+ladder = ["medium", "high", "opus"]
+second_ai_review = true

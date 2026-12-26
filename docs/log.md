@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-26
+
+Added [why workshop, and not a hosted agent](explanation/why-workshop.md). It sets workshop beside three hosted coding agents, and says what it lacks.
+
 ## 2026-12-25
 
 Moved the reference parts of the root README into two pages. [Install](reference/install.md) holds the list of tools and what the install writes. It also says what to do if a step fails. [Set up Windows for herdr](how-to/windows-and-wsl.md) holds links and toasts. It also says how to keep Linux running and fix the active tab.

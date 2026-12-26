@@ -14,11 +14,13 @@ license: MIT
 * [Peak context against findings, qa failures and rounds](explanation/peak-context.md) - The data does not support handing over to a fresh agent past a set share, so file no follow-up work item yet.
 * [Keeping big tool output out of context: a trial](explanation/tool-output.md) - Over 17 runs an arm, `build` cost about 5% less a run with the hook, under the 10% bar set before the runs.
 * [Design: keeping a split design or stack aligned as its pieces land](explanation/workstreams.md) - A workstream is one design and the PR-sized work items or stack layers that build it.
+* [Why workshop, and not a hosted agent](explanation/why-workshop.md) - How workshop differs from hosted coding agents, what it lacks and when a hosted one suits you better.
 
 # How-to guides
 
 * [Change a pipeline](how-to/change-a-pipeline.md) - Add your own pipelines and step files, change a pipeline, and change how a step works.
 * [Connect chat](how-to/connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
+* [Copy a config for your setup](how-to/config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](how-to/deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.
 * [Review a PR](how-to/review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](how-to/run-an-experiment.md) - Say what a change to workshop should improve, then test it.

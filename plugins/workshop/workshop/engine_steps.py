@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Park, RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Park, RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
@@ -395,7 +395,7 @@ class Steps:
         from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
 
         if run.phase.startswith("proof-"):
-            if pre_existing.ran(self, run, step):
+            if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
             return
         if run.phase in ("finished", "signed"):  # the agent is done and you said yes: only the write to the work item is left
@@ -1195,7 +1195,7 @@ class Steps:
     def _agent_finished(self, run: Run, step: dict[str, Any], counted: bool = False) -> None:
         signed, denied = run.phase == "signed", False
         if not signed and run.phase != "finished":
-            denied = self._agent_done(run, step, counted)
+            denied = self._told_of_edits(run, step, lambda: self._agent_done(run, step, counted))
             if run.phase:  # it asked something, or was sent back for its brief
                 return
         report = self._report(run, step)
@@ -1271,13 +1271,22 @@ class Steps:
             return
         kept = self._kept_edits(run, step)  # puts back what it may, so a resume starts clean
         said = []
-        if locks:
-            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if kept:
             said.append(f"{step['id']} is read-only but changed files. Look in {run.worktree}.")
+        if locks:
+            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if running:
             said.append(f"{step['id']} left processes running. Stop them, then retry: {'; '.join(running)}")
         raise Park(" ".join(said), "rule")
+
+    def _told_of_edits(self, run: Run, step: dict[str, Any], act: Callable[[], bool | None]) -> bool | None:
+        """Does part of a turn's end. A stop there says first where a read-only step left changes, as a person's retry takes those as they are."""
+        try:
+            return act()
+        except (Park, *STOPS) as stop:
+            if str(stop).startswith(f"{step['id']} is read-only but changed files.") or not step.get("read_only") or not self._kept_edits(run, step):
+                raise
+            raise Park(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False)) from stop
 
     def _kept_edits(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether a read-only step left changes behind, or the look for them failed. Files it changed that were clean before it go back as HEAD has them, so its report still counts."""
@@ -1695,9 +1704,8 @@ class Steps:
         report = self._report(run, step)
         if not _sorts_findings(step) or not report.exists():
             return ""
-        notes, checked_name = _review_files(step)
-        saved = self.store.files(run) / checked_name
-        dropped = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else []
+        notes = _review_files(step)[0]
+        saved, dropped = _review_record(self.store.files(run), step)
         before = report.read_text(encoding="utf-8", errors="replace")
         text = drop_findings(before, [d for d in dropped if "reason" in d])  # again, as the reviewer may have written over it
         told = any(d.get("repeat") for d in dropped)  # about repeats, which is once a round
@@ -1843,8 +1851,7 @@ class Steps:
             tree = tree or self.tools.snapshot(Path(run.worktree))  # kept in the ledger, and handed to git later
         if report.exists():
             text = report.read_text(encoding="utf-8", errors="replace")
-            saved = self.store.files(run) / _review_files(step)[1]
-            dropped = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else []
+            dropped = _review_record(self.store.files(run), step)[1]
             events = self.store.events(run)
             since = max((i for i, e in enumerate(events) if e["type"] == "step" and e["step"] == step["id"] and e["state"] == "running"), default=0)
             model = next((e.get("model", "") for e in reversed(events[since:]) if e["type"] == "spent" and e["step"] == step["id"] and not e.get("check")), "")
