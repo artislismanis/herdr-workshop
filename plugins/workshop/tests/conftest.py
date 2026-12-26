@@ -7,9 +7,11 @@ def cases(suite):
 
 
 def pytest_runtest_teardown(item):
-    """Clears the meter, so one test never counts for the next."""
+    """Clears the meter and the base branches a command read, so one test never counts for the next."""
     if shell := sys.modules.get("workshop.shell"):
         shell.METER, shell.CALLER = None, "command"
+    if tools := sys.modules.get("workshop.tools"):
+        tools.BASES.clear()
 
 
 def pytest_collection_modifyitems(config, items):

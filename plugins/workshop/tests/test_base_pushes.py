@@ -1,6 +1,7 @@
 """No agent and no Principal pushes straight to a base branch. docs/reference/safety.md"""
 
 import isolation  # noqa: F401
+import conftest
 import json
 import shlex
 import subprocess
@@ -83,6 +84,11 @@ class Bases(unittest.TestCase):
 
                 cli.main(["list"])
             self.assertEqual(sorted(tools.BASES), ["main", "trunk"])
+
+    def test_no_base_is_left_for_the_next_test(self):
+        with mock.patch.object(tools, "BASES", ["main"]):
+            conftest.pytest_runtest_teardown(None)
+            self.assertEqual(tools.BASES, [])
 
 
 if __name__ == "__main__":
