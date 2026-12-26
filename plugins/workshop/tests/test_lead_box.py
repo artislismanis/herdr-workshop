@@ -428,8 +428,21 @@ class Gates(Box):
                     self.report(TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
                     box = self.told("r/1", "Go")
                     self.assertIn(f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(box, no))
-                    self.assertIn("Nothing was saved for r/1: it names more than one option", self.click(box, "FIX IT"))
+                    self.assertIn("Nothing was saved for r/1: it names more than one option" if yes == "Fix it" else f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(box, "FIX IT"))
                     self.assertIn(f"`{shlex.join(['workshop', 'approve', 'r/1', yes])}`", self.click(box, yes))
+
+    def test_a_no_that_the_principal_recommends_is_never_saved_as_a_yes(self):
+        """The yes holds the marks of workshop, so the label of the no with `(Recommended)` after it is the text of the yes."""
+        for yes, no in (("Fix it. Quick (sends the plan back) (Recommended)", "Fix it. Quick"), ("Fix it (sends the plan back) (Recommended)", "Fix it")):
+            with self.subTest(no):
+                self.gate()
+                self.report(TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
+                asked, options = self.told("r/1", "Go")
+                label = f"{no} (sends the plan back)"
+                whole, marked = ((asked, [(offered if one in (no, label) else one, gain) for one, gain in options]) for offered in (label, f"{label} (Recommended)"))  # the hook takes the whole text of an option too
+                self.assertIn(f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(whole, label))
+                self.assertIn("Nothing was saved for r/1: it names more than one option", self.click(marked, f"{label} (Recommended)"))
+                self.assertEqual(self.settle("approve", "1", yes)[0], [])
 
     def test_clicks_on_several_questions_start_the_build_only_where_each_is_the_built_on_one(self):
         built = TWO.replace("Recommendation", "Built on: 2\nRecommendation")

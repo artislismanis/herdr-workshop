@@ -24,14 +24,32 @@ YES = {"proposal": "Fine", "release": "They're done", "after-merge-by-hand": "Th
 OPEN = ("proposal", "release", "after-merge-by-hand", "own")
 WORDS = ("n", "N", " n ", "Split it", "It's \"wrong\"", "no", "Fix `a.py`\nthen $HOME", "Rīga", "yes", "3")
 STEMS = ("Fix it", "fix it", "Start building", "Database", "Don't fix it")
-TAILS = ("", ".", "?", ". Quick, but mixed.", ". Slow.", ": the quick way.", ": the slow way", " (Recommended)", " (recommended)")
+PARTS = (": the quick way", ": slow", ". Slow", ". Cost: a week", ", but mixed", " - slowly", " (slowly)", " (Recommended)", " (recommended)", " (starts the build)", " (sends the plan back)", ": tidies the list, drops that work item")
+LOOK_ALIKES = (  # the option the plan is built on, then one that sends it back
+    ("Fix it. Quick (sends the plan back) (Recommended)", "Fix it. Quick"),
+    ("Fix it (sends the plan back) (Recommended)", "Fix it"),
+    ("Database: postgres.", "Database: mysql. Cost: one more server."),
+    ("Use it. Quick: a day.", "Use it: slow. Cost: a week."),
+    ("Use it. Quick.", "Use it, but slowly."),
+)
 
 
-def ways_to_type(text):
-    """Each looser way to type an option, made up here and not read from the code: the whole of it or its short form, in any case, with any end mark and with or without the mark of a recommendation."""
-    whole = re.sub(r" \(recommended\)", "", text, flags=re.I)
-    parts = {part.rstrip(".?") for part in (whole, whole.split(". ")[0], whole.split(": ")[0])}
-    return {f"{cased}{end}{mark}" for part in parts for cased in (part, part.upper(), part.lower()) for end in ("", ".", "?") for mark in ("", " (recommended)", " (Recommended)")}
+def made_label(dice):
+    """A label with up to three parts after its first words, in any order, and each start of it."""
+    starts = [dice.choice(STEMS)]
+    for part in dice.sample(PARTS, dice.randint(0, 3)):
+        starts.append(starts[-1] + part)
+    return starts[-1] + dice.choice(("", ".", "?")), starts
+
+
+def key(text):
+    """How this test reads a label where no option has the exact text: no case, no end mark and no mark of a recommendation."""
+    return re.sub(r"[.?! ]+$", "", re.sub(r"\s+\(recommended\)", "", text.lower()))
+
+
+def fits(rows, said):
+    """What the options send whose full label this is, worked out with no code of workshop. Each row has every text that names it whole, then what it sends."""
+    return {sends for names, sends in rows if said in names} or {sends for names, sends in rows if key(said) in map(key, names)}
 
 
 def old_answer(engine, run, text):
@@ -200,32 +218,93 @@ class GateCommands(test_send_to.Sends):
                 self.sends("send-to", "tasks", said)
                 self.assertIn(said, (self.kept() / "feedback.md").read_text(encoding="utf-8"))
 
-    def test_no_typed_words_give_a_yes_where_they_fit_a_no_as_well(self):
-        """On made-up sets of options that look alike. Each way to answer picks the one option the words fit, or none."""
-        dice, seen = random.Random(1303), {"yes": 0, "no": 0, "two": 0}
+    def test_only_the_full_label_or_the_own_words_of_an_option_pick_it(self):
+        """On made-up sets of options that look alike, typed at each way to answer. Words that name no option whole, or two that differ, pick none."""
+        dice, seen = random.Random(1303), {"yes": 0, "no": 0, "two": 0, "none": 0}
         run = self.gate("plan")
-        for _ in range(100):
-            several = dice.random() < 0.25
-            texts = [[dice.choice(STEMS) + dice.choice(TAILS) for _ in range(dice.randint(2, 3))] for _ in range(1 + several)]
-            built = [dice.randint(1, len(options)) for options in texts]
-            made = [f"Ask: Question {n}?\nWhy now: It waits.\n" + "".join(f"Option {i}: {text}\n" for i, text in enumerate(options, 1)) + f"Built on: {on}\nRecommendation: {dice.randint(1, len(options))}, it is best.\n" for n, (options, on) in enumerate(zip(texts, built))]
-            (self.kept() / "tasks.md").write_text("## Decision\n\n" + "\n".join(made) + "\nVERDICT: READY\n", encoding="utf-8")
-            rows = [("Start building", "approve", "")] + [(text, "approve" if i == on else "send-to tasks", text) for options, on in zip(texts, built) for i, text in enumerate(options, 1)]
+        for n in range(150):
+            made = [[made_label(dice) for _ in range(dice.randint(2, 3))] for _ in range(1 + (dice.random() < 0.25))]
+            texts = [LOOK_ALIKES[n]] if n < len(LOOK_ALIKES) else [[text for text, _ in options] for options in made]
+            built = [1 if n < len(LOOK_ALIKES) else dice.randint(1, len(options)) for options in texts]
+            several = len(texts) > 1
+            self.plan(texts, built, [dice.randint(1, len(options)) for options in texts])
+            effect = " (starts the build if the other picks fit too)" if several else " (starts the build)"
+            rows = [(["Start building"], ("approve", ""))]
+            for options, on in zip(texts, built):
+                rows += [([text, text + (effect if i == on else " (sends the plan back)")], ("approve" if i == on else "send-to tasks", text)) for i, text in enumerate(options, 1)]
             boxes = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
-            self.assertEqual(len(boxes), len(texts))
-            for said in dice.sample(sorted({way for text, _, _ in rows for way in {text, *ways_to_type(text)}}), 12):
-                fits = {row[1:] for row in rows if row[0] == said} or {row[1:] for row in rows if said.lower() in ways_to_type(row[0].lower())}
-                [one] = fits if len(fits) == 1 else [None]
+            shown = [([label], tuple(sends)) for (_, label, _), (_, _, *sends) in zip(question_guard.labelled(boxes[0]), boxes[0].options)]
+            whole = {f"{cased}{end}{mark}" for names, _ in rows for name in names for cased in (name, name.upper()) for end in ("", ".") for mark in ("", " (Recommended)")}
+            starts = {start for options in made for _, some in options for start in some} | {re.split("[.:,]", text)[0] for options in texts for text in options}
+            for said in [*dice.sample(sorted(whole), 8), *dice.sample(sorted(starts), min(6, len(starts)))]:
+                found = fits(rows, said)
+                [one] = found if len(found) == 1 else [None]
                 with self.subTest(texts=texts, built=built, said=said):
-                    seen["two" if one is None else "yes" if one[0] == "approve" else "no"] += 1
-                    if several and one and one[0] == "approve" and one[1]:
-                        one = None  # a yes to one card of two
-                    self.assertEqual(stops.option(self.engine, run, said), one)
-                    self.assertEqual(self.tried(lambda: gate_pick.settled(self.engine, run, stops.agreed(self.engine, run, said))) is not None, bool(one) and one[0] == "approve")
+                    seen["two" if len(found) > 1 else "none" if one is None else "yes" if one[0] == "approve" else "no"] += 1
+                    picks = None if several and one and one[0] == "approve" and one[1] else one  # a yes to one card of two
+                    yes = bool(picks) and picks[0] == "approve"
+                    self.assertEqual(stops.option(self.engine, run, said), picks)
+                    self.assertEqual(stops.meant(self.engine, run, said), picks or ("send-to tasks", said), "the board")
+                    self.assertEqual(self.tried(lambda: gate_pick.settled(self.engine, run, stops.agreed(self.engine, run, said))) is not None, yes, "approve")
+                    self.assertEqual(self.tried(lambda: stops.change(self.engine, run, "tasks", said)), None if yes else ("tasks", said), "send-to")
                     if not several:
-                        self.assertEqual(self.tried(lambda: question_guard.picked(boxes[0], said)[1:]), one)
-                        self.assertEqual(self.tried(lambda: asks.option(boxes[0], asks.spelled(boxes[0], said))[2:]), one)
+                        self.assertEqual(self.tried(lambda: self.decided(boxes[0], said)), None if len(found) > 1 else one or ("send-to tasks", said), "decide")
+                        self.assertEqual(self.tried(lambda: question_guard.picked(boxes[0], said)[1:]), self.boxed(rows + shown, said), "the box")
+                    named = fits([([text], text) for text in texts[0]], said)
+                    self.assertEqual(self.decided(self.asked(texts[0]), said)[1], [*named][0] if len(named) == 1 else said, "a question of the Principal")
         self.assertGreater(min(seen.values()), 50, seen)
+
+    def test_a_click_on_a_no_never_gives_a_yes(self):
+        """On each label of the box, with and without the mark that the Principal can put after it."""
+        dice, seen = random.Random(1304), {"sent": 0, "asked again": 0}
+        run = self.gate("plan")
+        for n in range(300):
+            texts = LOOK_ALIKES[n] if n < len(LOOK_ALIKES) else [made_label(dice)[0] for _ in range(dice.randint(2, 3))]
+            on = 1 if n < len(LOOK_ALIKES) else dice.randint(1, len(texts))
+            self.plan([texts], [on], [dice.randint(1, len(texts))])
+            [box] = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
+            for (whole, label, _), (number, _, *sends) in zip(question_guard.labelled(box), box.options):
+                for click in [name + mark for name in {label: 1, whole: 1} for mark in ("", " (Recommended)", " (recommended)")]:  # the hook takes either name
+                    with self.subTest(texts=texts, on=on, click=click):
+                        got = self.tried(lambda: question_guard.picked(box, click)[1:])
+                        seen["sent" if got else "asked again"] += 1
+                        if click in (label, whole):
+                            self.assertIn(got, (None, tuple(sends)))
+                        if got and got[0] == "approve":
+                            self.assertEqual((got, number in (on, len(texts) + 1)), (tuple(sends), True))
+        self.assertGreater(seen["sent"], 10 * seen["asked again"], seen)
+        self.assertGreater(seen["asked again"], 0)
+
+    def test_a_number_or_a_yes_counts_at_decide_and_not_in_the_box(self):
+        run, texts = self.gate("plan"), ("Use it. Quick.", "Use it: slow.")
+        self.plan([texts], [1], [2])
+        [box] = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
+        for said, sends in (("1", ("approve", texts[0])), ("2", ("send-to tasks", texts[1])), ("yes", ("send-to tasks", texts[1]))):
+            self.assertEqual(self.decided(box, said), sends)
+            self.assertEqual(self.decided(self.asked(texts), said)[1], sends[1])
+            self.assertIsNone(self.tried(lambda: question_guard.picked(box, said)))
+
+    def plan(self, texts, built, picks):
+        """The report of the plan, with a card for each set of options."""
+        made = [f"Ask: Question {n}?\nWhy now: It waits.\n" + "".join(f"Option {i}: {text}\n" for i, text in enumerate(options, 1)) + f"Built on: {on}\nRecommendation: {pick}, it is best.\n" for n, (options, on, pick) in enumerate(zip(texts, built, picks))]
+        (self.kept() / "tasks.md").write_text("## Decision\n\n" + "\n".join(made) + "\nVERDICT: READY\n", encoding="utf-8")
+
+    def asked(self, options):
+        """A question of the Principal, which recommends its second option."""
+        card = {"ask": "Which?", "why_now": ["It waits."], "options": [*enumerate(options, 1)], "picked": 2, "why": "", "holds_up": "Nothing."}
+        return asks.lead_row("lead|1|x", {"card": card, "since": ""})
+
+    def decided(self, one, said):
+        """What `decide` sends: the command and words of an option, or the words as typed. An option of the Principal has its text alone."""
+        found = asks.option(one, asks.spelled(one, said))
+        return ("send-to tasks", said) if found is None else found[2:] if one.cards else ("", found[1])
+
+    def boxed(self, rows, said):
+        """What an answer in the box sends, or None where nothing is saved. A yes with the mark of a recommendation must be that yes without it too."""
+        found, unmarked = fits(rows, said), re.sub(r" \(recommended\)$", "", said, flags=re.I)
+        if len(found) > 1 or any(command == "approve" for command, _ in found) and fits(rows, unmarked) - found:
+            return None
+        return [*found][0] if found else ("send-to tasks", said)
 
     def tried(self, act):
         """What it gives, or None where it refuses."""

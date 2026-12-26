@@ -23,7 +23,7 @@ from ..launch import repo_of
 from ..merging import saved_landing
 from ..pipeline import PipelineError
 from ..shell import ToolError
-from ..stopcards import APPLY_EDIT, DROP_IT, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
+from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, now, read_state, stamp
 from ..without_me import merge_refusal
 from . import Command, second_check
@@ -477,19 +477,24 @@ def option(one: Found, choice: str) -> tuple[int, str, str, str] | None:
 
 def plain(words: str) -> str:
     """As a label is matched: any case and spacing, with no end mark and no `(recommended)`."""
-    return " ".join(words.casefold().replace("\u2019", "'").replace("(recommended)", "").split()).rstrip(".!? ")
+    return " ".join(words.casefold().replace("\u2019", "'").split()).replace(RECOMMENDED, "").rstrip(".!? ")
 
 
-def forms(label: str) -> set[str]:
-    """The ways to type a card's label: with or without its gain and cost, and without the marks."""
-    return {plain(part) for part in (label, bare(label), label.rsplit(": ", 1)[0], label.split(". ", 1)[0])}
+def own(label: str, words: str) -> str:
+    """A label less what workshop put after it, as `plain` reads it: the words of an agent's option, or a row of workshop with no gain and cost."""
+    read, mine = plain(label), plain(words)
+    if mine and (read.startswith(mine) or mine.startswith(read)):
+        return mine
+    name, _, gain = label.rpartition(": ")
+    return plain(name) if gain in GAINS else read
 
 
 def fitting(rows: Iterable[tuple[Any, ...]], said: str) -> list[tuple[Any, ...]]:
-    """The rows of a label, a command and words that typed words fit: letter for letter, or where none does, in any looser way."""
-    typed, read, rows = said.split(), plain(said), list(rows)
-    exact = [row for row in rows if typed in (row[0].split(), (row[2] or bare(row[0])).split())]
-    loose = [row for row in rows if read in forms(row[0]) or said.casefold().split() == row[2].casefold().split()]
+    """The rows of a label, a command and words whose whole label or own words were typed: letter for letter, or where none was, in any case and with any end mark. The text of a row that sends nothing counts as its words."""
+    typed, read = said.split(), plain(said)
+    rows = [row if any(row[1:3]) else (row[0], "", row[0], *row[3:]) for row in rows]
+    exact = [row for row in rows if typed in (row[0].split(), row[0].removesuffix(RECOMMENDED * (row[0] != row[2])).split(), row[2].split())]
+    loose = [row for row in rows if read in (plain(row[0]), own(row[0], row[2])) or said.casefold().split() == row[2].casefold().split()]
     return (exact or loose) if read else []
 
 
@@ -558,7 +563,7 @@ def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int
 
 def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, choice: str) -> int:
     choice = choice.lower() if choice.lower() in ("yes", "talk") else choice
-    choice = "talk" if plain(choice) in forms(TALK_ROW) | {"talk it through"} else choice
+    choice = "talk" if plain(choice) in (plain(TALK_ROW), "talk it through") else choice
     if not choice:
         raise ToolError("Say `yes`, the number of an option, `talk` or your own words.")
     if one.kind == "lead":
