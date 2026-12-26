@@ -24,7 +24,7 @@ from .launch import load_held
 from .lead import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import joined, spell
-from .engine_base import BASES, CANCELLED, DROPPED, LANDED, LANDING, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
 from .where import WHERE
@@ -198,7 +198,7 @@ class Board:
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
 
     def stamp(self) -> tuple[int, ...]:
-        paths = (self.store.root / name for name in ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, LANDED, VERDICTS, "asks.json", followups.STATE))
+        paths = (self.store.state_path(name) for name in ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE))
         return tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in paths)
 
     def reload(self) -> bool:

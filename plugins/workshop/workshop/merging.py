@@ -19,7 +19,7 @@ from . import basewatch, tools
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDED, LANDING, MERGE_HEADS, MERGE_ROUNDS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
 from .finishing import on_its_own
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
@@ -344,7 +344,7 @@ def held_back(url: str, found: tuple[str, str]) -> str:
 
 
 def record_merge(engine: Engine, repo: str, url: str, head: str, target: str, files: list[str] | None) -> None:
-    engine.store.write(LANDED, read_state(engine.store, LANDED) | {url: head})
+    engine.store.write(MERGED_PRS, read_state(engine.store, MERGED_PRS) | {url: head})
     basewatch.record(engine, repo, url, target, files)
     note_landing(engine, url, None)
     mark_merged(engine.store, repo, engine.clock())
@@ -374,7 +374,7 @@ def saved_landing(store: Store, cfg: dict[str, Any], read: Callable[[str], dict[
         ticked = landing.verdicts.get("cells", {}).get(run.pr)  # rated from the labels as the last tick read them
         return run.repo in repos and (saved_cell(latest(), run) if ticked is None else ticked) in allowed(cfg, run.repo, "merge")
 
-    landing = Landing(*((read or partial(read_state, store))(file) for file in (MERGING, DROPPED, CANCELLED, LANDING, LANDED, VERDICTS)), repos, allows)
+    landing = Landing(*((read or partial(read_state, store))(file) for file in (MERGING, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS)), repos, allows)
     return landing
 
 

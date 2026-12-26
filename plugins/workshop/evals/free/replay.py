@@ -255,7 +255,7 @@ class Case:
 
     def seen(self, key: str, what: str) -> Any:
         run, source = self.load(key), self.sources[key]
-        if what in ("stands", "landed"):
+        if what in ("stands", "outcome", "left_as"):
             return getattr(run, what)
         if what == "step":
             return run.current["id"] if run.current else None

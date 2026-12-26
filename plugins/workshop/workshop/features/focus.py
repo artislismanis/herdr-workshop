@@ -74,7 +74,7 @@ def if_written(path: Path, shape: Callable[[Any], Any] = lambda found: dict(foun
 def put_aside(look: "Look", name: str) -> Generator[ToolError, None, dict[str, Any]]:
     """A file of what was snoozed or settled. A check that can't read it still prints what it finds."""
     try:
-        return if_written(look.engine.store.root / name)
+        return if_written(look.engine.store.state_path(name))
     except ToolError as failed:
         yield failed
         return {}
@@ -253,7 +253,7 @@ def person_may_merge(look: Look, run: Run) -> bool:
     health = look.healths[run.pr].result()
     if health["state"] != "OPEN" or health["mergeable"] == "CONFLICTING" or ci_state(health["checks"]) != "passed":
         return False
-    landing = saved_landing(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.root / file))
+    landing = saved_landing(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.state_path(file)))
     if landing.waits_for(run.pr, run, moved_at(look.events).get((run.repo, run.key), ""), look.now):
         return False
     return run.with_you or any(pr["url"] == run.pr and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])

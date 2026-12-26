@@ -176,7 +176,7 @@ EVENTS = {
     ),
     "kept_notice": Event("2026-12-22", "You got the notice that a worktree stays.", {"reason": REASON}),
     "kept_worktree": Event("2026-11-01", "A finished run's worktree couldn't be removed, or holds work, so it stays.", {"reason": REASON}),
-    "landed": Event("2026-10-31", "A run's PR closed, or merged with nothing left to follow: a delivery to environments waits until prod.", {"state": Field("`merged` or `closed`", mark=NAME)}, ENDED),
+    "ended": Event("2026-10-31", "A run's PR closed, or merged with nothing left to follow: a delivery to environments waits until prod.", {"state": Field("`merged` or `closed`", mark=NAME)}, ENDED),
     "files_held": Event("2026-12-21", "A run waits for another with the same part. That is a run labelled priority. A run that ended `tasks` with no talk also waits for a building run, or one that listed the part first. Past `build`, a run has the parts its branch changes, and before that the parts in its plan. A part on `never_holds` holds nothing, and nor does a run stopped for the person for an hour. A run that names a class or dict doesn't wait for one that only adds to it. The wait ends when that PR merges or opens, or nothing shared holds.", {"reason": REASON}, CODE),
     "second_ai_review": Event("2026-12-20", "A fresh review of a delivery's draft PR started, which reads its work item and diff alone.", {"delivery": Field("the key of the run that built the PR", mark=ID), "pr": Field("the PR's URL", mark=ID)}),
     "independent_verdict": Event("2026-12-20", "A second AI review ended. A clean one was offered for merge at the commit it read.", {"verdict": Field("`PASS` or `CHANGES_NEEDED`", mark=NAME), "blocking": Field("the ids of its blocking findings", mark=ID), "head": Field("the commit it read", mark=ID)}, {"delivery": Field("the key of the run a second check read", "2026-12-23", mark=ID), **ENDED}),
@@ -407,7 +407,7 @@ def ended_as(event: dict[str, Any]) -> str:
     kind = event["type"]
     if kind not in EVENTS or "outcome" not in EVENTS[kind].optional:  # a `finding` always has one, of its own
         return ""
-    if kind == "landed":
+    if kind == "ended":
         shape = "dropped" if event.get("state") == "closed" else "merged"
     else:
         shape = "analysed" if kind == "finished" and event.get("pipeline") == "analysis" else kind if kind in ("dropped", "swept") else ""

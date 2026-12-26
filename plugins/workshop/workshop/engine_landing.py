@@ -45,7 +45,7 @@ class Landing:
                 return run
             if pr["state"] != "OPEN":
                 state = pr["state"].lower()
-                self.store.event(run, "landed", state=state, **run.conclude(state))
+                self.store.event(run, "ended", state=state, **run.conclude(state))
             if pr["state"] != "CLOSED":
                 # A draft is still your-review, so the work item stays in progress until the PR opens.
                 self._move(run, "merged" if pr["state"] == "MERGED" else "working" if pr["isDraft"] else "approved" if pr["reviewDecision"] == "APPROVED" else "review")
@@ -64,7 +64,7 @@ class Landing:
             self.store.event(run, "check_failed", reason=str(failed))
             return run
         if state != "OPEN":
-            self.store.event(run, "landed", state=state.lower(), **run.conclude(state.lower()))
+            self.store.event(run, "ended", state=state.lower(), **run.conclude(state.lower()))
             self.save(run)
         return run
 
@@ -89,7 +89,7 @@ class Landing:
             run.reason, run.phase = "", ""
             self._end_github_wait(run)
             run.blocked_at, run.command_pid, run.preflighting = 0.0, 0, False
-            self.store.event(run, "landed", state=how, **run.conclude(how))
+            self.store.event(run, "ended", state=how, **run.conclude(how))
             self.save(run)
             self._release(run)
         except STOPS as failed:
@@ -339,7 +339,7 @@ class Landing:
         self.save(run)
 
     def _landed(self, run: Run) -> None:
-        self.store.event(run, "landed", state="merged", **run.conclude("merged"))
+        self.store.event(run, "ended", state="merged", **run.conclude("merged"))
         self._move(run, "merged")
         self.save(run)
 

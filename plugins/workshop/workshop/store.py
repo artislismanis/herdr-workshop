@@ -25,14 +25,14 @@ SIZING = "sizes.json"  # the size suggested for each work item you asked to prep
 FOCUS = "focus.json"  # what the last notification was about, so the board opens on it
 HERDR = "herdr.json"  # why herdr gave no answer in the last tick that asked, empty when it did
 LABELS = "priority.json"  # what each work item last answered, and when it was asked, until its run lands
-ENDINGS = {  # by `landed`, the outcome and what it says in plain words
+ENDINGS = {  # by the word a run ends with, the outcome and what it says in plain words
     "merged": ("merged", "Its PR merged."),
     "closed": ("dropped", "Its PR closed without a merge."),
     "reviewed": ("reviewed", "Its reviewer gave a verdict."),
     "swept": ("swept", "The sweep ended."),
     "done": ("analysed", "Its report is on the work item."),
 }
-SAID = {"merged": "merged", "released": "merged", "dropped": "dropped", "reviewed": "reviewed", "swept": "swept"}  # by outcome, the `landed` it gives with no `left_as`
+SAID = {"merged": "merged", "released": "merged", "dropped": "dropped", "reviewed": "reviewed", "swept": "swept"}  # by outcome, what `how` gives with no `left_as`
 
 
 @dataclass
@@ -107,7 +107,7 @@ class Run:
     blocked_at: float = 0.0  # set while a comment on the work item can unblock it
     stopped_at: float = 0.0  # when it last stopped for the person
     left_out: list[dict[str, str]] = field(default_factory=list)  # each shared path that held nothing: the other run, and why
-    landed: InitVar[str] = ""  # what became of the PR, worked out from `outcome` and `left_as`, as the property of this name has it
+    end_word: InitVar[str] = ""  # the saved `landed`, only as a file is read. `how` and `over` have the live answer: docs/reference/run-files.md
     outcome: str = ""  # how the run ended, or empty until it has. Set by `conclude`, or `fill_outcome` for an older file: docs/reference/run-files.md
     outcome_text: str = ""  # the same in plain words
     moved: str = ""  # where the work item last moved to
@@ -267,44 +267,45 @@ class Run:
     hidden_rewriting: list[str] = field(default_factory=list)  # those the writer has yet to hand back
     hidden_owed: bool = False  # the proof that sent them back had other faults too, which still go to the builder
 
-    def __post_init__(self, stands: str, landed: str) -> None:
+    def __post_init__(self, stands: str, end_word: str) -> None:
         if stands:
             self._stand(stands)
-        if landed:  # over a saved `left_as`, as an older workshop writes `landed` alone
-            self.landed = landed
-        self.fill_outcome(landed)
+        if end_word:  # over a saved `left_as`, as an older workshop writes `landed` alone
+            self._leave(end_word)
+        self.fill_outcome(end_word)
         self.settle_code()
 
-    def fill_outcome(self, landed: str = "") -> None:
+    def fill_outcome(self, word: str = "") -> None:
         """An ended run with no outcome gets it from the older fields, as it loads and as it's saved."""
         if not self.outcome:
-            ending = self._ending(landed or self.landed)
+            ending = self._ending(word or self._said())
             if ending[0]:
                 self.outcome, self.outcome_text = ending
         if self.outcome and self.left_as:
-            self.landed = self.left_as  # drops a `left_as` that the outcome says on its own
+            self._leave(self.left_as)  # drops a `left_as` that the outcome says on its own
 
-    def _ending(self, landed: str) -> tuple[str, str]:
-        """The outcome and its text, worked out from `landed` and the older fields. Both are empty for a run that hasn't ended."""
-        if landed == "dropped":
+    def _ending(self, word: str) -> tuple[str, str]:
+        """The outcome and its text, worked out from the word it ends with and the older fields. Both are empty for a run that hasn't ended."""
+        if word == "dropped":
             return "dropped", self.reason or "No reason was given."
         if self.stands == "finished" and (self.replied or self.posted and self.posted == self.reviewed):  # it stays so once the PR lands
             return "reviewed", "Its replies went out." if self.replied else "Its review went out."
-        if self.preparing and landed:
-            return "analysed", f"The talk ended, with its work item {landed}."
-        if landed == "merged" and self.deployed == "prod":
+        if self.preparing and word:
+            return "analysed", f"The talk ended, with its work item {word}."
+        if word == "merged" and self.deployed == "prod":
             return "released", "Its PR merged and reached prod."
-        return ENDINGS.get(landed, ("", "")) if landed != "done" or self.analysing else ("", "")
+        return ENDINGS.get(word, ("", "")) if word != "done" or self.analysing else ("", "")
 
-    def conclude(self, landed: str = "", text: str = "") -> dict[str, str]:
-        """The one way a run ends. Without `landed`, it ends only if what went out ended it. The first outcome stands. Returns what the event that ends the run carries."""
-        if landed:
-            self.stands, self.landed = "finished", landed
+    def conclude(self, word: str = "", text: str = "") -> dict[str, str]:
+        """The one way a run ends. Without `word`, it ends only if what went out ended it. The first outcome stands. Returns what the event that ends the run carries."""
+        if word:
+            self.stands = "finished"
+            self._leave(word)
         if self.outcome:
             return {}
-        self.outcome, said = self._ending(self.landed)
-        if landed and not self.outcome:
-            raise ValueError(f"{landed} ends no run like {self.repo}/{self.key}")
+        self.outcome, said = self._ending(self._said())
+        if word and not self.outcome:
+            raise ValueError(f"{word} ends no run like {self.repo}/{self.key}")
         self.outcome_text = self.outcome and (text or said)
         self.fill_outcome()
         return {"outcome": self.outcome} if self.outcome else {}
@@ -368,17 +369,17 @@ class Run:
             return False
         return bool(self.how)
 
-    def _landed(self) -> str:
+    def _said(self) -> str:
         return self.how if self.over else ""
 
-    def _land(self, word: str) -> None:
+    def _leave(self, word: str) -> None:
         self.left_as = ""
-        if word != self.landed:  # the outcome doesn't say it on its own
+        if word != self._said():  # the outcome doesn't say it on its own
             self.left_as = word
 
     def saved(self) -> dict[str, Any]:
-        """What its file holds: each field, and `landed` where the file has it."""
-        found = asdict(self) | {"landed": self.landed}
+        """What its file holds: each field, and `end_word` where the file has it."""
+        found = asdict(self) | {"end_word": self._said()}
         return {name: found[name] for name in self.__dataclass_fields__ if name in found}
 
     @property
@@ -389,10 +390,10 @@ class Run:
     @property
     def label(self) -> str:
         """A finished run is still with people until its PR lands."""
-        if self.deployed == "prod" and self.landed == "merged":
+        if self.deployed == "prod" and self.how == "merged":
             return "in prod"
         finished = "replied" if self.replied else "drafted" if self.with_you else "done" if self.replying else "posted" if self.on_a_pr else "in review"
-        return self.landed or self.deployed or (finished if self.stands == "finished" else "held" if self.is_held else "working")
+        return self._said() or self.deployed or (finished if self.stands == "finished" else "held" if self.is_held else "working")
 
     @property
     def on_a_pr(self) -> bool:
@@ -402,7 +403,7 @@ class Run:
     @property
     def with_you(self) -> bool:
         """Done, and waiting in hunk: a review or reply until you send it, a delivery until your review lets it go."""
-        if self.stands != "finished" or self.landed:
+        if self.stands != "finished" or self.over:
             return False
         if self.on_a_pr:
             return not self.replied and not (self.posted and self.posted == self.reviewed) and not self._nothing_to_send()
@@ -453,7 +454,7 @@ class Run:
     @property
     def operating(self) -> bool:
         """Past the merge, or looking after what's live. What comes of it starts as new work items."""
-        return bool(self.sweeping or self.deployed or self.merged_by or self.landed == "merged")
+        return bool(self.sweeping or self.deployed or self.merged_by or self.how == "merged")
 
     @property
     def unread_note(self) -> bool:
@@ -541,13 +542,11 @@ class Run:
 
 
 Run.stands = property(Run._stands, Run._stand)  # here, or the dataclass takes the property for the default
-Run.landed = property(Run._landed, Run._land)
-
-RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr", "landed", "branch", "worktree", "begun", "hold_reason", "unread_note", "outcome", "outcome_text", "your_turn")
+RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr", "left_as", "branch", "worktree", "begun", "hold_reason", "unread_note", "outcome", "outcome_text", "your_turn")
 
 
 def run_fields(run: Run) -> dict[str, Any]:
-    """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. New fields may be added; none are renamed or removed."""
+    """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. A field that goes or gets a new name is in docs/reference/commands.md, JSON output."""
     return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold else 0.0}
 
 
@@ -596,7 +595,7 @@ def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
     saved, known = json.loads(text), {f.name for f in fields(Run)}
     check_format(saved, path)
-    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known | {"landed"}})
+    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known | {"end_word"}})
 
 
 def utc(at: float | None = None) -> str:
@@ -715,14 +714,18 @@ class Store:
         run.fill_outcome()
         run.settle_code()
         write_json(path, saved_names.writer(saved_names.RUNS)({"format": FORMAT} | run.saved()))
-        if (run.landed or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
+        if (run.over or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
             self.write(LABELS, known)
 
+    def state_path(self, name: str) -> Path:
+        """Where a state file is on disk, by its name in the code."""
+        return self.root / saved_names.on_disk(name)
+
     def write(self, name: str, data: dict[str, Any]) -> None:
-        write_json(self.root / name, saved_names.writer(name)(data))
+        write_json(self.state_path(name), saved_names.writer(name)(data))
 
     def read(self, name: str) -> dict[str, Any]:
-        path = self.root / name
+        path = self.state_path(name)
         return saved_names.reader(name)(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
 
 
@@ -835,5 +838,5 @@ def read_state(store: Store, file: str) -> dict[str, Any]:
         found = failed
     if isinstance(found, dict):
         return found
-    print(f"workshop: {file} can't be read, so it counts as empty: {found}", file=sys.stderr)
+    print(f"workshop: {saved_names.on_disk(file)} can't be read, so it counts as empty: {found}", file=sys.stderr)
     return {}

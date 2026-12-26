@@ -35,7 +35,8 @@
         "runs": {
           "DE-1": {
             "stands": "finished",
-            "landed": ""
+            "outcome": "",
+            "left_as": ""
           },
           "ci-1": {
             "stands": "working",
@@ -52,14 +53,16 @@
         "runs": {
           "DE-1": {
             "stands": "finished",
-            "landed": "closed",
+            "outcome": "dropped",
+            "left_as": "closed",
             "moves": [
               "working"
             ]
           },
           "ci-1": {
             "stands": "finished",
-            "landed": "closed"
+            "outcome": "dropped",
+            "left_as": "closed"
           }
         },
         "gh": [

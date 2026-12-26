@@ -205,7 +205,7 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
     """Each layer of a workstream whose PR was closed or dropped after the pass began, while another sat on it, once. No call: that the part was dropped is a fact. The run file has no time for it, so the newest such event says when; a layer with none after `since` was closed before."""
     found, at = [], {}
     for e in history:  # oldest first, so the newest close of a layer is the one kept
-        if e["type"] == "dropped" or (e["type"] == "landed" and e.get("state") == "closed"):
+        if e["type"] == "dropped" or (e["type"] == "ended" and e.get("state") == "closed"):
             at[(e["repo"], e["key"], "dropped" if e["type"] == "dropped" else "closed")] = e["at"]
     for run in engine.store.all():
         lower = engine.store.load(run.repo, run.below) if run.below and engine.store.exists(run.repo, run.below) else None

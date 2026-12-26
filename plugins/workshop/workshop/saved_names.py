@@ -14,12 +14,12 @@ COPY_NOTES = "test-copies/*.json"  # beside each test copy, so no path in the st
 class Row(NamedTuple):
     """One name. `saved` is a path of saved keys, as `tickets.*.ticket`, and with `=` a value of that key, as `type=landed`.
 
-    `*` is each item of a list, or each key that no other row names.
+    `*` is each item of a list, or each key that no other row names. An empty `saved` is the name of the file itself.
     """
 
     file: str  # a pattern for a path in the state folder, or COPY_NOTES. The decision log goes by EVENTS
     saved: str
-    code: str  # the key or value in the code, never a path
+    code: str  # the key, value or file name in the code, never a path
     read_only: bool = False  # an old name that is never written, so another row has the same `code` and is written
 
 
@@ -31,6 +31,7 @@ ROWS: tuple[Row, ...] = (
     Row(RECORD, "tickets.*.ticket", "work_item"),
     Row(RECORD, "log.*.ticket", "work_item"),
     Row(RUNS, "self_reviewed", "your_reviewed"),
+    Row(RUNS, "landed", "end_word"),
     Row(RUNS, "landed_as", "left_as"),
     Row(RUNS, "pipeline.steps.*.publish=ticket", "work_item"),
     Row(RUNS, "pipeline.steps.*.then.*.park", "stop"),
@@ -39,6 +40,7 @@ ROWS: tuple[Row, ...] = (
     Row(EVENTS, "cause=ticket", "work item"),
     Row(EVENTS, "causes.*=ticket", "work item"),
     Row(EVENTS, "type=rejected", "sent_to", read_only=True),
+    Row(EVENTS, "type=landed", "ended"),
     Row(RUN_COPY, "ticket", "work_item"),
     Row("sizes.json", "*.ticket", "work_item"),
     Row("rate.json", "idle.tickets", "work_items"),
@@ -46,7 +48,13 @@ ROWS: tuple[Row, ...] = (
     Row(CLICKS, "kind=ticket", "work_item"),
     Row(CLICKS, "boxes.*.kind=ticket", "work_item"),
     Row(COPY_NOTES, "ticket", "work_item"),
+    Row("landed.json", "", "merged-prs.json"),
 )
+
+
+def on_disk(name: str) -> str:
+    """The name on disk of a file in the state folder, from its name in the code."""
+    return next((row.file for row in ROWS if not row.saved and row.code == name), name)
 
 
 class _Node:
@@ -61,7 +69,7 @@ class _Node:
 @lru_cache
 def _tree(rows: tuple[Row, ...], file: str) -> _Node | None:
     top = _Node()
-    for row in (mine := [row for row in rows if fnmatchcase(file, row.file)]):
+    for row in (mine := [row for row in rows if row.saved and fnmatchcase(file, row.file)]):
         path, is_value, value = row.saved.partition("=")
         *above, last = path.split(".")
         node = top
@@ -88,7 +96,7 @@ def _mapped(node: _Node | None, back: bool, found: Any) -> Any:
 
 
 def _turn(file: str, back: bool) -> Callable[[Any], Any]:
-    node, shape = _tree(ROWS, file), list if fnmatchcase(file, OLD_FAULTS) else dict
+    node, shape = _tree(ROWS, on_disk(file)), list if fnmatchcase(file, OLD_FAULTS) else dict
     return lambda found: _mapped(node, back, found) if isinstance(found, shape) else found
 
 
