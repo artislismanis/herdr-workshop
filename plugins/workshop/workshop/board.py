@@ -809,8 +809,8 @@ class Board:
         if not url:
             return "", "This row has no PR to merge."
         number, pr, row = number_of(url), self.saved_pr(url), self.standing().row_of(wanted)
-        landed = run.landed if run and run.landed in ("merged", "closed", "dropped") and (wanted[0] != "#pr" or not pr) else ""
-        state = "merged" if row and row.red else landed or (pr["state"] if pr else "")
+        ended = run.how if run and run.how in ("merged", "closed", "dropped") and (wanted[0] != "#pr" or not pr) else ""
+        state = "merged" if row and row.red else ended or (pr["state"] if pr else "")
         by_hand = f"Merge it with: workshop merge {url}"
         if state == "merged":
             return "", f"#{number} is already merged."
@@ -824,7 +824,7 @@ class Board:
             return "", f"#{number} is someone else's PR."
         if state == "draft":
             # Not `run_of`, which gives a finished fix on the PR before the delivery.
-            on_it = [r for r in self.runs if r.pr == url and not r.landed]
+            on_it = [r for r in self.runs if r.pr == url and not r.over]
             made = [r for r in on_it if not r.on_a_pr]
             if not made:
                 return "", f"No run delivered draft #{number}. {by_hand}"
@@ -867,7 +867,7 @@ class Board:
 
     def claimable(self, lines: list[Line]) -> Run | None:
         run = self.target(lines)
-        return run if run and run.reviewing and not run.claimed and not run.landed else None
+        return run if run and run.reviewing and not run.claimed and not run.over else None
 
     def queueable(self, lines: list[Line]) -> str:
         """The selected work item, if it's designed and on the Backlog."""

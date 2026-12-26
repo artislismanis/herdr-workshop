@@ -50,7 +50,7 @@ def filled(name: str, repo: str, fills: dict[str, str]) -> str:
 
 
 def merged(run: Run) -> bool:
-    return bool(run.merged_by) or run.landed == "merged"
+    return bool(run.merged_by) or run.how == "merged"
 
 
 def plans(engine: Any, run: Run) -> dict[str, Run]:
@@ -58,7 +58,7 @@ def plans(engine: Any, run: Run) -> dict[str, Run]:
     others = [r for r in engine.store.all() if r.repo == run.repo and delivers(r)]
     stack = stack_of(engine.store, run, others)
     since = {e["key"] for e in engine.store.history() if e["type"] == "merged" and e["repo"] == run.repo and merged_at(e) >= run.begun}
-    return {r.key: r for r in others if r.key not in stack and (r.key in since if merged(r) else planned(r) and not r.landed)}
+    return {r.key: r for r in others if r.key not in stack and (r.key in since if merged(r) else planned(r) and not r.over)}
 
 
 def written(engine: Any, repo: str) -> Counter[str]:

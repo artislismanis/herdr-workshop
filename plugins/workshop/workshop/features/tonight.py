@@ -93,7 +93,7 @@ def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
-    live = [run for run in runs if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
+    live = [run for run in runs if run.stands != "finished" and not run.over and (run.repo, run.key) not in settled]
     found = []
     for run in live:
         steps = steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))

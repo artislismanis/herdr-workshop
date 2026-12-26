@@ -209,8 +209,8 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
             at[(e["repo"], e["key"], "dropped" if e["type"] == "dropped" else "closed")] = e["at"]
     for run in engine.store.all():
         lower = engine.store.load(run.repo, run.below) if run.below and engine.store.exists(run.repo, run.below) else None
-        if lower and lower.landed in ("closed", "dropped") and (ref := f"{lower.repo}/{lower.key}") and f"{ref}:{lower.landed}" not in looked and at.get((lower.repo, lower.key, lower.landed), "") > since and (name := workstreams.find(engine.store, ref)[0]):
-            found.append({"id": f"{ref}:{lower.landed}", "landed": ref, "name": name, "pr": lower.pr, "closed": lower.landed})
+        if lower and lower.how in ("closed", "dropped") and (ref := f"{lower.repo}/{lower.key}") and f"{ref}:{lower.how}" not in looked and at.get((lower.repo, lower.key, lower.how), "") > since and (name := workstreams.find(engine.store, ref)[0]):
+            found.append({"id": f"{ref}:{lower.how}", "landed": ref, "name": name, "pr": lower.pr, "closed": lower.how})
     return found
 
 
@@ -299,7 +299,7 @@ def rewrite_above(engine: Engine, found: dict[str, Any]) -> None:
         if found["landed"] not in workstreams.below(record, work_item["work_item"]):
             continue
         repo, _, key = work_item["work_item"].partition("/")
-        if (run := run_of(engine, repo, key)) and not run.landed:
+        if (run := run_of(engine, repo, key)) and not run.over:
             try:
                 engine._write_work_item(run)
             except STOPS as failed:  # the look stands, and the others are still written
@@ -402,7 +402,7 @@ def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
         note(key, card["landed"] if happened(card) == "merged" else f"{card['landed']}, card {card['id']}", text)  # a note replaces one from the same origin, so a card of a layer that changed again has its own
         said = f"Added the note to {card['sibling']}."
         run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
-        if run and not run.landed:
+        if run and not run.over:
             work_item_copy.save(engine.store, run, work_item_copy.live(engine.source_for(run), run.key))  # the note went on after the copy was made
             engine._write_work_item(run)  # a running step carries on as it was, and only its next prompt says it changed
             run.work_item_changed = True

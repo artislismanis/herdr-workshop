@@ -657,10 +657,10 @@ def _checks_over(state: Path) -> set[str]:
     for path in state.glob("runs/*.json"):
         with contextlib.suppress(OSError, ValueError, TypeError, AttributeError, UnknownFormat):
             runs[path.stem] = run_from(path.read_text(encoding="utf-8"), path)
-    over = {name: run for name, run in runs.items() if run.merged_by or run.landed in ("merged", "closed")}
+    over = {name: run for name, run in runs.items() if run.merged_by or run.how in ("merged", "closed")}
     prs_over = {run.pr for run in over.values() if run.pr}
-    # `landed` is `reviewed` as a check ends, with its PR still open, so the run it read says what became of that.
-    return {name for name, run in runs.items() if run.landed and (f"{run.repo}--{run.check_of}" in over if run.check_of else run.pr in prs_over)}
+    # `how` is `reviewed` as a check ends, with its PR still open, so the run it read says what became of that.
+    return {name for name, run in runs.items() if run.over and (f"{run.repo}--{run.check_of}" in over if run.check_of else run.pr in prs_over)}
 
 
 def _short_paths(folder: Path) -> list[str]:

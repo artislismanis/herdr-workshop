@@ -44,7 +44,7 @@ def starts(engine: Engine, run: Run) -> str:
 
 
 def _deliveries(engine: Engine, run: Run) -> list[Run]:
-    return [other for other in engine.store.all() if other.repo == run.repo and pr_key(other.pr) == pr_key(run.pr) and delivers(other) and not (other.landed or other.merged_by)]
+    return [other for other in engine.store.all() if other.repo == run.repo and pr_key(other.pr) == pr_key(run.pr) and delivers(other) and not (other.over or other.merged_by)]
 
 
 def _done(engine: Engine, delivery: Run) -> list[str]:

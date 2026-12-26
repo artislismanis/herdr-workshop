@@ -33,6 +33,7 @@ VALUES = [
     ("paused", {}, "", "paused"),
     ("", {}, "", ""),
     ("", {"preparing": True, "state": "working", "left_as": "queued"}, "", "queued"),
+    ("", {"preparing": True, "state": "working", "left_as": "designed"}, "", "designed"),
     ("", {"reviewing": True, "reviewed": "a", "posted": "a"}, "reviewed", ""),
     ("", {"replying": True, "replied": True}, "reviewed", ""),
     ("merged", {"reviewing": True, "reviewed": "a", "posted": "a"}, "reviewed", "merged"),
@@ -59,12 +60,14 @@ def mixes(seed):
 def old_answers(run, landed):
     """Each question the reads asked of `landed`, as they asked it."""
     talk = run.preparing and run.stands == "finished"
-    return (bool(landed), landed == "merged", landed == "dropped", landed == "green", talk and landed == "queued", run.independent and landed == "reviewed", landed in ("closed", "dropped"), landed in ("merged", "closed"), landed in ("merged", "closed", "dropped"))
+    return (bool(landed), landed == "merged", landed == "dropped", landed == "green", talk and landed == "queued", run.independent and landed == "reviewed", landed in ("closed", "dropped"), landed in ("merged", "closed"), landed in ("merged", "closed", "dropped"),
+            landed in ("", "dropped"), landed not in ("", "designed"))
 
 
 def new_answers(run):
     talk = run.preparing and run.stands == "finished"
-    return (run.over, run.how == "merged", run.how == "dropped", run.left_as == "green", talk and run.left_as == "queued", run.independent and run.how == "reviewed", run.how in ("closed", "dropped"), run.how in ("merged", "closed"), run.how in ("merged", "closed", "dropped"))
+    return (run.over, run.how == "merged", run.how == "dropped", run.left_as == "green", talk and run.left_as == "queued", run.independent and run.how == "reviewed", run.how in ("closed", "dropped"), run.how in ("merged", "closed"), run.how in ("merged", "closed", "dropped"),
+            not run.over or run.how == "dropped", run.over and run.left_as != "designed")
 
 
 class Saved(unittest.TestCase):

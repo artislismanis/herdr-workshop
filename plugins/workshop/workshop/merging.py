@@ -351,7 +351,7 @@ def record_merge(engine: Engine, repo: str, url: str, head: str, target: str, fi
 
 
 def land_now(engine: Engine, url: str) -> None:
-    if done := next((r for r in engine.store.all() if r.pr == url and r.stands == "finished" and not r.landed), None):
+    if done := next((r for r in engine.store.all() if r.pr == url and r.stands == "finished" and not r.over), None):
         engine.land(done)  # at once, rather than at the next tick
 
 
@@ -392,7 +392,7 @@ def saved_cell(latest: dict[tuple[str, str, str], dict[str, Any]], run: Run) -> 
 
 def delivered(runs: list[Run], name: str, url: str) -> Run | None:
     """The finished run that delivered the PR."""
-    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and not (r.landed or r.held or r.on_a_pr or r.independent or r.preparing)), None)
+    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and not (r.over or r.held or r.on_a_pr or r.independent or r.preparing)), None)
 
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
@@ -534,14 +534,14 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
         unsent = other.left_unpushed or other.on_a_pr and other.with_you
-        if not other.landed and (other.stands != "finished" or unsent) and not offers(engine, other, url, reviewed, run.pushed):
+        if not other.over and (other.stands != "finished" or unsent) and not offers(engine, other, url, reviewed, run.pushed):
             why = review_hold(engine, name, url, pr_cell(engine, cfg, name, url)[1], reviewed, head, run.pushed) if other.key == run.reviewed_by else ""
             if why in (RUNNING, NO_VERDICT):
                 return "wait" if why == RUNNING else "leave", why
             if other.stands == "working" or not (why == DUE or why and run.of_reply):
                 return "held", f"{other.key} isn't finished with it"
             past = other.key
-        if not other.landed and worked_since(engine, other):
+        if not other.over and worked_since(engine, other):
             return "held", f"{other.key} has a commit or edit in its checkout that isn't on the PR"
     if why := open_decision(engine, cfg, run, url, reviewed, past):
         return "held", why
@@ -830,7 +830,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
     key = f"conflict-{number}"
     before, cancelled = engine.store.read(MERGING).get(url), engine.store.read(CANCELLED)
     wait_for(engine, url, {"approved": pending["approved"] if pending else head, "from": head, "base": gap["base"], "branch": gap["branch"], "checks": pending["checks"] if pending else [c["name"] for c in checks], "since": engine.clock(), "rounds": pending["rounds"] if pending else 0, "run": run, "fixing": key, "fixed": ""} | go_of(engine, pending))
-    if not (engine.store.exists(name, key) and (fixer := engine.store.load(name, key)).stands != "finished" and not fixer.landed):
+    if not (engine.store.exists(name, key) and (fixer := engine.store.load(name, key)).stands != "finished" and not fixer.over):
         try:
             begin_fix_conflict(engine, cfg, url)  # its checkout ends the go written above where it holds a commit you didn't see
         except BaseException:
@@ -1156,7 +1156,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             drop(engine, url)
             look_again(engine, seen)
             return
-    if listed and engine.store.find(listed).landed:  # dropped or over, so its go is too
+    if listed and engine.store.find(listed).over:  # dropped or over, so its go is too
         drop(engine, url)
     elif state == "CLOSED" and not tick:
         engine.store.write(UPDATES_CHECKED, engine.store.read(UPDATES_CHECKED) | {url: engine.clock()})  # or forget_updates takes the notice off at once
@@ -1175,7 +1175,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         give_up(engine, cfg, url, pending, back.replace("Your go ended", "The tick left it") if tick else back)
     elif pending.get("fixing") and not pending["fixed"]:
         fixer = engine.store.load(repo_of(cfg, url)[0], pending["fixing"])
-        if fixer.landed or fixer.stands == "finished":
+        if fixer.over or fixer.stands == "finished":
             give_up(engine, cfg, url, pending, f"{fixer.key} ended with no fix that passed its checks.")
         elif head not in (pending["from"], fixer.pushed) and not updated:
             pushed_over(engine, cfg, url, pending, head)
