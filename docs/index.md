@@ -27,6 +27,7 @@ license: MIT
 * [Run on a schedule](how-to/run-on-a-schedule.md) - Run workshop on a timer, and what its maintenance sweeps do.
 * [Send work back](how-to/send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
 * [Set up Windows for herdr](how-to/windows-and-wsl.md) - Open links and show toasts on Windows, keep the distro running, and fix the active tab in Windows Terminal.
+* [Troubleshooting](how-to/troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.
 * [Write a qa command](how-to/write-a-qa-command.md) - Write the command a repo's qa step runs.
 
 # Reference

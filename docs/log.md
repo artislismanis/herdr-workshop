@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+Added [troubleshooting](how-to/troubleshooting.md), a how-to page for each stop and each `workshop doctor` failure.
+
 Added [why workshop, and not a hosted agent](explanation/why-workshop.md). It sets workshop beside three hosted coding agents, and says what it lacks.
 
 ## 2026-12-25

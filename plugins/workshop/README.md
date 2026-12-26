@@ -21,6 +21,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Review a PR](../../docs/how-to/review-a-pr.md) | Reviewing a PR · Answering comments on your PR · Fixing CI on your PR · Keeping a PR green |
 | [Send work back](../../docs/how-to/send-work-back.md) | Sending work back · Concluding a stopped run · A work item that keeps failing |
 | [Write a qa command](../../docs/how-to/write-a-qa-command.md) | Writing a qa command |
+| [Troubleshooting](../../docs/how-to/troubleshooting.md) | Stops · `workshop doctor` checks |
 | [Change a pipeline](../../docs/how-to/change-a-pipeline.md) | Your own pipelines and step files · Changing a pipeline · Changing how a step works |
 | [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
 | [Deploy](../../docs/how-to/deploy.md) | Deploy |
