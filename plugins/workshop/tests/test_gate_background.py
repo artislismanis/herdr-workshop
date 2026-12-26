@@ -84,6 +84,34 @@ class Release(Background):
         self.assertEqual(len(self.steps(build, LIVE, live_check_md="VERDICT: PASS\n")), 1)
         self.assertIn(f"Release step 1: {LIVE[2:]}", self.steps(build, live_check_md="VERDICT: FAILED\n"))
 
+    def test_a_table_gives_a_line_for_each_row_and_none_for_its_rule(self):
+        rows = ["Step | Where", "flush | prod", "restart | prod"]
+        for table in ([rows[0], "---|---", *rows[1:]], ["| Step | Where |", "|:--|--:|", *(f"| {row} |" for row in rows[1:])], ["  | Step | Where |", "  |---|---|", *(f"  | {row} |" for row in rows[1:])]):
+            with self.subTest(table):
+                text = "\n".join(["- Upload it.", *table, "Tell them."])
+                found = self.steps(f"## Release steps\n\n{text}\n", text)
+                self.assertEqual([line.partition(": ")[2].strip("| ") for line in found], ["Upload it.", *rows, "Tell them."])
+
+    def test_a_table_or_a_fence_in_a_code_block_is_part_of_its_step(self):
+        self.assertEqual(self.steps("## Release steps\n\n- Paste it:\n  ```\n  | a | b |\n  |---|---|\n  ~~~\n  ```\n")[0], "Release step 1: Paste it: | a | b | |---|---| ~~~")
+
+    def test_a_private_key_with_a_blank_line_is_hidden_whole(self):
+        body = "\n".join(["Ab1/" * 16] * 5)
+        for header in ("-----BEGIN PGP PRIVATE KEY BLOCK-----", "-----BEGIN PGP PRI\u200bVATE KEY BLOCK-----"):
+            key = f"{header}\n\n{body}\n-----END PGP PRIVATE KEY BLOCK-----"
+            for files in ({"build": f"## Release steps\n\n- Load it:\n\n{key}\n\n- Then stop.\n"}, {"build": "", "release": key}, {"build": "", "pr_md": f"{key}\n"}, {"build": "", "work_item_md": f"# 1: T\n\n## {key}\n"}):
+                with self.subTest(header, files=files):
+                    found = self.steps(**files)
+                    self.assertNotIn("Ab1/", str(self.only()))
+                    if files["build"]:
+                        self.assertIn("Release step 3: Then stop.", found)
+
+    def test_a_key_with_no_end_says_that_it_hides_the_steps_after_it(self):
+        for end, wanted in (("", 1), ("-----END PRIVATE KEY-----\n", 0)):
+            found = self.steps(f"## Release steps\n\n- Load -----BEGIN PRIVATE KEY-----\n{'Ab1/' * 16}\n{end}- Then stop.\n")
+            self.assertEqual(sum(line.endswith(f"hides the lines after it, so read {self.folder / 'build.md'}.") for line in found), wanted)
+            self.assertEqual("Then stop." in str(found), not wanted)
+
     def test_a_file_that_cant_be_read_costs_its_own_line_alone(self):
         def missing(path):
             path.unlink()
@@ -170,6 +198,17 @@ class EachGate(Background):
         self.file("pr.md", "1 Title\n")
         self.assertIn("has no text below its title", self.lines("What")[0])
 
+    def test_a_cut_line_links_the_pr_only_for_the_text_of_the_pr(self):
+        long = f"# T\n\n{'x' * 400}\n"
+        self.gate(self.PLAN, reason="Go?", pr=test_asks.PR, work_item_md=long)
+        self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {self.folder / 'work-item.md'}"))
+        self.file("pr.md", long)
+        self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {test_asks.PR}"))
+        steps = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
+        with mock.patch.object(Engine, "_proposals", return_value=[{"action": "create"}]), mock.patch.object(Engine, "proposal", return_value=f"What: {'x' * 400}"):
+            self.gate(steps, reason="1 of 1: Create it?", pr=test_asks.PR)
+            self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {self.folder / 'proposals.json'}"))
+
     def test_a_proposal_says_its_own_what(self):
         steps = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
         with mock.patch.object(Engine, "_proposals", return_value=[{"action": "create"}]), mock.patch.object(Engine, "proposal", side_effect=lambda _: self.said):
@@ -235,7 +274,7 @@ class EachGate(Background):
 class AnyReport(Background):
     """Each rule on reports drawn from a fixed seed."""
 
-    PARTS = ("- Do it", "1. Run", "  - deeper", "   more", "```", "~~~", "plain", "", "", "### On prod", "None", "- None.", LIVE, "Recommendation: 1, go", "- Option 1: Drop it", "Its options:", "- `Not now`", "\u200b\x0b a\u2028b", TOKEN, "y" * 350, "r/9 #7", "<!-- a", "-->", "VERDICT: PASS", "a  b\u00a0c", "- ")
+    PARTS = ("- Do it", "1. Run", "  - deeper", "   more", "```", "~~~", "plain", "", "", "### On prod", "None", "- None.", LIVE, "Recommendation: 1, go", "- Option 1: Drop it", "Its options:", "- `Not now`", "\u200b\x0b a\u2028b", TOKEN, "y" * 350, "r/9 #7", "<!-- a", "-->", "VERDICT: PASS", "a  b\u00a0c", "- ", "| a | b |", "|---|---|", "```make``` on prod")
 
     def reports(self, count):
         rolls = random.Random(1354)
@@ -258,6 +297,16 @@ class AnyReport(Background):
             with self.subTest(lines):
                 self.assertEqual([line for group in grouped(lines) for line in group], [line for line in lines if line.strip()])
                 self.assertTrue(all(len(step_text(group).splitlines()) <= 1 for group in grouped(lines)))
+
+    def test_each_line_of_the_build_is_in_one_step(self):
+        rolls = random.Random(1354)
+        words = ("- Do it", "1. Run", "  - deeper", "   more", "plain", "### On prod", "| a | b |", "a | b", "```make``` on")
+        for _ in range(150):
+            lines = [f"{line} w{n}." if (line := rolls.choice((*words, *words, "", "", "|---|---|", "```", "~~~", LIVE))) in words else line for n in range(rolls.randrange(1, 9))]
+            text = "\n".join(lines)
+            with self.subTest(lines):
+                found = " ".join(self.steps(f"## Release steps\n\n{text}\n", "\n".join(dict.fromkeys(line for line in lines if line.strip() and line != LIVE)), live_check_md="VERDICT: PASS\n"))
+                self.assertEqual(re.findall(r"w\d\.", found), re.findall(r"w\d\.", text))
 
     def test_a_name_in_any_report_never_holds_its_merge(self):
         other = self.save("9", stands="finished", pr=test_asks.PR, reason="")

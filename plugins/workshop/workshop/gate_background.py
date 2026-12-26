@@ -6,8 +6,9 @@ from pathlib import Path
 
 from .boardview import BLANK, clean
 from .engine_base import DATA_WAIT, NO_STEPS
+from .hidden import _rule
 from .livecheck import LINE as LIVE_CHECK
-from .review import FENCE, HEADING, VERDICT, decisions, fenced, read_agent_file, section
+from .review import HEADING, VERDICT, decisions, fenced, read_agent_file, section
 from .store import Run
 from .tools import STOCK
 
@@ -24,6 +25,25 @@ def tidy(text: str) -> str:
     return " ".join(hide(" ".join(BLANK.sub("", clean(text)).split())).split())
 
 
+def plain(text: str) -> str:
+    """Each line with no character that wouldn't show."""
+    return "\n".join(BLANK.sub("", clean(line)) for line in text.splitlines())
+
+
+def shown(text: str) -> str:
+    """The plain lines with tokens hidden in the whole text. Any split comes after, as a private key can hold a blank line."""
+    from .features.hide_tokens import hide  # here, as `workshop update` loads no feature file
+
+    return hide(plain(text))
+
+
+def open_key(text: str) -> bool:
+    """Whether a private key has no end line, as `hide` then takes the lines after it too."""
+    from .features.hide_tokens import KEY, hide  # here, as `workshop update` loads no feature file
+
+    return any(not key[2] and hide(key[0]) != key[0] for key in KEY.finditer(plain(text)))
+
+
 def cut(line: str, link: str) -> str:
     return line if len(line) <= LONGEST else f"{line[:LONGEST].rstrip()}… The whole text: {link}"
 
@@ -37,6 +57,16 @@ def read(path: Path) -> tuple[str, str]:
     return text or "", "" if text and text.strip() else f"not known, as {path} is {'missing' if text is None else 'empty'}"
 
 
+def fence_line(code: dict[int, bool], number: int) -> bool:
+    """Whether a line opens or closes a block, from what `fenced` found."""
+    return number in code and not (code[number] and code.get(number - 1))
+
+
+def table_rule(line: str) -> bool:
+    """The `|---|` row of a table, which can lack its outer pipes."""
+    return "|" in line and _rule(f"|{line.strip()}")
+
+
 def first_paragraph(text: str) -> str:
     """The first one below the title, past any heading and comment."""
     lines = text.strip().splitlines()[1:]
@@ -47,7 +77,7 @@ def first_paragraph(text: str) -> str:
             comment = comment and "-->" not in line
             if found:
                 break
-        elif not FENCE.match(line):
+        elif not fence_line(code, number):
             found.append(line)
     return "\n".join(found)
 
@@ -56,71 +86,86 @@ def change(run: Run, folder: Path, proposal: str) -> str:
     lead = "What it does: "
     if (run.current or {}).get("proposals"):
         said = next((one["What"] for text in (run.reason, proposal) for one in decisions(text)[1] if "What" in one), "") or run.reason.partition("\n")[0]
-        return cut(lead + tidy(said), run.pr or str(folder / "proposals.json"))
+        return cut(lead + tidy(said), str(folder / "proposals.json"))
     path = folder / "pr.md"
     text, unknown = read(path)
+    link = run.pr
     if text == "" and unknown.endswith("missing"):
-        path = folder / "work-item.md"
+        path, link = folder / "work-item.md", ""
         text, unknown = read(path)
-    said = tidy(first_paragraph(text))
-    return cut(lead + said, run.pr or str(path)) if said else f"{lead}{unknown or f'not known, as {path} has no text below its title'}."
+    said = tidy(first_paragraph(shown(text)))
+    return cut(lead + said, link or str(path)) if said else f"{lead}{unknown or f'not known, as {path} has no text below its title'}."
 
 
 def grouped(lines: list[str], known: Iterable[str] = ()) -> list[list[str]]:
-    """The lines of each step. `release.md` keeps no blank line, so there a plain line after a step that is `known` starts its own."""
+    """The lines of each step, with a step for each row of a table. `release.md` keeps no blank line, so there a plain line after a step that is `known` starts its own."""
     code, found = fenced(lines), []
-    depth, bulleted, apart, listed = 0, False, False, False
+    depth, bulleted, apart, listed, table = 0, False, False, False, False
     for number, line in enumerate(lines):
         if not line.strip():
-            apart = apart or number not in code
+            apart, table = apart or number not in code, False
             continue
         own, indent = number not in code, len(line) - len(line.lstrip())
-        bullet, heading = own and bool(BULLET.match(line)), own and bool(HEADING.match(line))
-        plain = own and not bullet and not indent
-        if not found or heading or bullet and (not bulleted or indent <= depth) or plain and (apart or listed):
+        rule = own and table_rule(line)
+        table = own and "|" in line and (rule or table or line.lstrip().startswith("|") or any(map(table_rule, lines[number + 1 : number + 2])))
+        row = table and not rule
+        bullet, heading = own and not rule and bool(BULLET.match(line)), own and bool(HEADING.match(line))
+        plain = own and not rule and not bullet and not indent
+        if not found or heading or row or bullet and (not bulleted or indent <= depth) or plain and (apart or listed):
             found.append([])
             depth, bulleted, listed = indent, bullet, True
         found[-1].append(line)
-        apart, listed = heading, listed and line.strip() in known
+        apart, listed = heading or table, listed and line.strip() in known
     return found
 
 
 def step_text(lines: list[str]) -> str:
-    said = [line for line in lines if not FENCE.match(line)]
+    code = fenced(lines)
+    said = [line for number, line in enumerate(lines) if not fence_line(code, number) and (number in code or not table_rule(line))]
     if said and (heading := HEADING.match(said[0])):
         said[0] = heading[2] or ""
     return tidy(BULLET.sub("", "\n".join(said), count=1) if said and BULLET.match(said[0]) else "\n".join(said))
 
 
-def steps_in(text: str) -> list[str]:
-    return [line for line in section(text, STEPS, blanks=True) if not STOCK.match(line)]
+def steps_in(text: str) -> tuple[list[str], bool]:
+    """The lines of the steps, and whether a key with no end hides some of them."""
+    found = "\n".join(section(text, STEPS, blanks=True))
+    return [line for line in shown(found).splitlines() if not STOCK.match(line)], open_key(found)
 
 
 def release_steps(run: Run, folder: Path) -> list[str]:
     """Each step to do by hand, from the report of the build and then from the list the gate waits on."""
     path, waits = folder / "build.md", folder / "release.md"
     (built, unknown), (listed, unlisted) = read(path), read(waits)
-    ours, theirs = steps_in(built), steps_in(listed)
+    (ours, ours_open), (theirs, theirs_open) = steps_in(built), steps_in(listed)
     known, still = {line.strip() for line in ours}, {line.strip() for line in theirs}
     passed = VERDICT.findall(read(folder / "live-check.md")[0])[-1:] == ["PASS"]
-    groups = grouped(ours)
-    left = [group for group in groups if not (passed and LIVE_CHECK.match(group[0]) and group[0].strip() not in still)]
+    left, ran = [], False
+    for group in grouped(ours):
+        if passed and LIVE_CHECK.match(group[0]) and group[0].strip() not in still:
+            ran = True
+            left += grouped(group[1:])
+        else:
+            left.append(group)
     mine = [said for said in map(step_text, left) if said.strip(" -*+.").lower() not in {"", *NO_STEPS}]
-    more = [step_text(group) for group in grouped(theirs, known) if not {line.strip() for line in group} <= known]
+    told = set(mine)
+    more = [said for group in grouped(theirs, known) if not {line.strip() for line in group} <= known and (said := step_text(group)) and said not in told]
     if unknown:
         note = unknown
     elif mine:
         note = ""
-    elif len(left) < len(groups):
+    elif ran:
         note = "the report of the build lists a live check alone, and it passed"
-    elif groups:
-        note = f"the report of the build says only `{step_text(groups[0])}`"
+    elif left:
+        note = f"the report of the build says only `{step_text(left[0])}`"
     elif any((found := HEADING.match(line)) and (found[2] or "").lower() == STEPS for line in built.splitlines()):
         note = "the report of the build has nothing under that heading"
     else:
         note = "the report of the build has no such section"
     lines = [f"Release steps: {note}."] if note else []
-    lines += [cut(f"Release step {number}: {said}", run.pr or str(path if said in mine else waits)) for number, said in enumerate(dict.fromkeys([*mine, *more]), 1)]
+    lines += [f"Release steps: a private key with no end line hides the lines after it, so read {file}." for file, is_open in ((path, ours_open), (waits, theirs_open)) if is_open]
+    linked = [(said, run.pr or str(path)) for said in mine] + [(said, str(waits)) for said in more]
+    lines += [cut(f"Release step {number}: {said}", link) for number, (said, link) in enumerate(linked, 1)]
     return [*lines, *([f"Release steps that the gate waits on: {unlisted}."] if unlisted else [])]
 
 

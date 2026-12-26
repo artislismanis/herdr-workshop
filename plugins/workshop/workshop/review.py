@@ -13,7 +13,7 @@ from .findings import FINDING_CAUSES, UNKNOWN
 AGENT_FILE_LIMIT = 1_000_000  # bytes, well past any real reply or PR description
 RISK_LINE = re.compile(r"^[-*\s]*(Risk|Safe|Confidence):\*{0,2}\s*(.+?)[\s.*]*$")
 SAFE = ("new tests", "docs", "logging", "refactor with no behaviour change", "dead code removal", "patch dependency bump")
-HEADING = re.compile(r"^(#{1,6})(?:\s+(.*?))?\s*$")
+HEADING = re.compile(r"^(#{1,6})(?:\s+(\S(?:.*\S)?))?\s*$")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 WHERE = r"\(([^()]*:\d+[^()]*)\)"  # the "(path:line)" a reviewer may put after the id
 FINDING = re.compile(rf"^(F\d+) +(?:{WHERE} +)?(blocking|note|needs you|pre-existing): +(.+)$", re.IGNORECASE)

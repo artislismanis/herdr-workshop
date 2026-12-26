@@ -32,11 +32,11 @@ The Principal alone has this hook. The agents of a run keep their dialogs. So do
 Workshop writes these lines from the files in the folder of the run. The box, the board and `workshop needs-you --json` all get them. A card on the board cuts each line after a few rows. Where a box lacks one of these lines, the refusal gives every line.
 
 - `What it does` is the first paragraph of the PR text in `pr.md`. With no such file, it comes from `work-item.md`. A sweep proposal gives its `What:` line or its question.
-- `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. A live check that passed is left out, unless `release.md` lists it.
+- `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
 - `Release steps` says why `build.md` gives no step, or why `release.md` can't be read. Steps can still be left to do.
 - `Picking option` says what a pick of that option does. A merge, a drop and a send back from the board get no line.
 
-A line from a file is cut after 300 characters. It then ends with the link to the PR. With no PR, it gives the path of the file. Tokens are hidden. Where a file can't be read, its line says `not known` and why.
+A line from a file is cut after 300 characters. It then says where to read the whole text. Text from `pr.md` or `build.md` gets the link to the PR, if there is one. Any other text gets the path of the file. Workshop hides each token. A private key with no end line hides the lines after it too, and a line then says so. Where a file can't be read, its line says `not known` and why.
 
 Workshop doesn't merge a PR by itself while an open decision names it. A name in the background doesn't count.
 
