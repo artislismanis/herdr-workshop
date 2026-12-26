@@ -22,6 +22,8 @@ The list leaves out follow-up work items, as nothing waits for them. It leaves o
 
 A run that waits at a step now has that step under `Waits on you now`. Its later steps are still listed as ahead.
 
+Once a PR merges or closes, the list drops its `merge`. It also drops any review, reply or fix run on that PR. The run that built the PR keeps its other steps.
+
 ## Work items in the queue
 
 Workshop finds the steps from the pipeline each work item would start with. It reads the size and risk you chose at prepare, or else the labels. Some work items can't start, as they lack a size or a risk. The list leaves those out.

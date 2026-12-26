@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop import __main__ as cli  # noqa: E402
 from workshop import followups, settle  # noqa: E402
 from workshop.backlog import poll  # noqa: E402
+from workshop.engine_base import LANDED  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.sources import Item  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
@@ -133,6 +134,23 @@ class Tonight(unittest.TestCase):
         self.save("1", at="ci", cell="S-high", pr=PR)
         self.assertEqual(self.tonight()["ahead"], [{"ref": "r/1", "steps": ["merge"], "may": [], "pr": PR}])
         self.assertIn(PR, self.run_main("needs-you", "--tonight").split())
+
+    def test_a_pr_that_has_ended_has_no_step_to_come_on_it(self):
+        """The rule: however the run stands and whichever file says so. A delivery keeps its other steps."""
+        self.save("1", "gated", cell="S-high", pr=PR)
+        self.save("2", at="ci", cell="S-high", pr=PR)
+        self.save("pr-9", "review", reviewing=True, pr=PR)
+        self.save("reply-9", "reply", replying=True, pr=PR)
+        self.save("ci-9", "fix-ci", fixing=True, pr=PR)
+        self.assertEqual(self.ahead(), {"r/1": ["approve", "merge"], "r/2": ["merge"], "r/pr-9": ["post-review"], "r/reply-9": ["approve", "post-replies"], "r/ci-9": ["push"]})
+        self.board(prs=[self.merge(move="done", state="merged")])
+        self.assertEqual(self.ahead(), {"r/1": ["approve"]})
+        self.board()
+        self.store.write(LANDED, {PR: "abc1234"})
+        self.assertEqual(self.ahead(), {"r/1": ["approve"]})
+        self.store.write(LANDED, {})
+        self.save("3", stands="finished", pr=PR, merged_by="someone")
+        self.assertEqual(self.ahead(), {"r/1": ["approve"]})
 
     def test_a_run_the_person_settled_has_no_step_ahead(self):
         self.save("1", at="ci", cell="S-high", stands="stop", reason="CI is red.")
