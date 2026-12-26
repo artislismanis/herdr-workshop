@@ -118,7 +118,7 @@ Offer as one multi-select question: "Anything else to set up? Each is off or at 
 
 Workshop's steps name Opus and Sonnet, which every plan has. Don't ask which models the plan includes. Write nothing for a stronger one such as Fable.
 
-Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatever model it names. Keep the other keys that share its line. Look in `$WORKSHOP_PIPELINES` (default `~/.config/workshop/pipelines`) and in the profile cells of `config.toml`. Keep everything else, and delete any `[step.<name>]` table that ends up empty. Compare each pipeline file with the shipped one in the plugin folder's `pipelines/`. Compare a `ticket.toml` with `delivery.toml`, and a `ticket-solo.toml` with `delivery-solo.toml`. Name each match. The person can delete their copy.
+Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatever model it names. Keep the other keys that share its line. Look in `$WORKSHOP_PIPELINES` (default `~/.config/workshop/pipelines`) and in the profile cells of `config.toml`. Keep everything else, and delete any `[step.<name>]` table that ends up empty. Compare each pipeline file with the shipped one in the plugin folder's `pipelines/`. A file can have an old name. Compare `ticket.toml` with `delivery.toml`, and `ticket-solo.toml` with `delivery-solo.toml`. Name each match. The person can delete their copy.
 
 A repo may keep pipelines in `.workshop/pipelines/` or under `$WORKSHOP_REPOS`. Those may name an advisor too. Say where, and don't edit it unasked.
 
