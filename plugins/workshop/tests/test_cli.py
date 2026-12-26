@@ -1000,7 +1000,7 @@ class JsonOutput(unittest.TestCase):
     @mock.patch("workshop.features.asks.listing", return_value=[])  # test_asks.py reads the list itself
     def test_needs_you_lists_what_the_board_does(self, _):
         engine = mock.Mock()
-        engine.store.all.return_value = [a_run("1", stands="stop", reason="tests fail"), a_run("2", stands="wait", reason="needs approval"), a_run("3", stands="working", your_turn=True), a_run("4", stands="working"), a_run("5", stands="stop", landed="dropped")]
+        engine.store.all.return_value = [a_run("1", stands="stop", reason="tests fail"), a_run("2", stands="wait", reason="needs approval"), a_run("3", stands="working", your_turn=True), a_run("4", stands="working"), a_run("5", stands="stop", left_as="dropped")]
         engine.next_action.return_value = "a on the board"
         engine.choices_data.return_value = {"options": [], "typed": {"label": "Your answer", "command": "retry"}}
         dropped = {"https://github.com/o/r/pull/9": {"why": "DE-1 was rejected and is back at work", "run": "", "told": True}}

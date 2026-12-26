@@ -28,7 +28,7 @@ class StaleLeftOut(Case):
         self.assertEqual(run.waits_on, "DE-9")
         first.stands = "working"
         self.engine.store.save(first)
-        second.landed = "merged"
+        second.left_as = "merged"
         self.engine.store.save(second)
         self.now += STOPPED_HOLDS
         run = self.engine.advance(run)

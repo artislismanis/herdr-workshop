@@ -50,7 +50,7 @@ class Case(unittest.TestCase):
             out.writelines(json.dumps(e) + "\n" for e in events)
 
     def keep(self, key, title, number):
-        one = run(key, "finished", landed="merged", pr=PR.format(number))
+        one = run(key, "finished", left_as="merged", pr=PR.format(number))
         self.store.save(one)
         (self.store.files(one) / "work-item.md").write_text(f"# {key}: {title}\n", encoding="utf-8")
 

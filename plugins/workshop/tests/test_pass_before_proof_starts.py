@@ -12,7 +12,7 @@ class PassBeforeProofStarts(Hidden):
     def test_a_stop_before_proof_starts_passes_no_line_from_the_round_before(self):
         run = self.both(self.to_proof(), 1)
         self.assertEqual(run.current["id"], "build")
-        self.engine.store.save(replace(run, key="DE-0", stands="finished", landed="dropped"))  # the layer below is dropped while the build works
+        self.engine.store.save(replace(run, key="DE-0", stands="finished", left_as="dropped"))  # the layer below is dropped while the build works
         run.below = "DE-0"
         self.engine.save(run)
         run = self.build(run)
@@ -25,7 +25,7 @@ class PassBeforeProofStarts(Hidden):
             run = self.both(self.build(run), 1)
         self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
         run = self.engine.retry(run, to="build")
-        self.engine.store.save(replace(run, key="DE-0", stands="finished", landed="dropped"))
+        self.engine.store.save(replace(run, key="DE-0", stands="finished", left_as="dropped"))
         run.below = "DE-0"
         self.engine.save(run)
         run = self.build(run)

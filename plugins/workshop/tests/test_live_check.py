@@ -184,7 +184,7 @@ class Release(unittest.TestCase):
     def test_the_check_waits_while_the_installed_workshop_lacks_the_merge(self):
         with mock.patch.object(livecheck, "behind_reason", return_value="The installed workshop does not hold the merge commit `abc` yet."):
             run = self.land(LINE)
-        self.assertEqual((run.stands, run.landed, self.events("live_check")), ("finished", "", []))
+        self.assertEqual((run.stands, run.how, self.events("live_check")), ("finished", "", []))
         self.assertIn("`abc`", run.reason)
         self.assertNotIn("live-check", [s["id"] for s in run.pipeline["steps"]])
 
@@ -205,7 +205,7 @@ class Release(unittest.TestCase):
         self.assertEqual(env["WORKSHOP_CONFIG"], str(livecheck.folder(self.engine.store, "r", "7") / "config.toml"))
         run = self.engine.store.load("r", "7")
         report = (self.engine.store.files(run) / "live-check.md").read_text()
-        self.assertEqual((run.stands, run.landed, self.source.moves[-1]), ("finished", "merged", "merged"))
+        self.assertEqual((run.stands, run.how, self.source.moves[-1]), ("finished", "merged", "merged"))
         self.assertTrue(report.endswith("VERDICT: PASS\n"))
         self.assertIn("## Findings", report)
         self.assertIn("pull/1", report)
@@ -227,7 +227,7 @@ class Release(unittest.TestCase):
         store.save(self.one("2", stands="stop", reason="CI red"))
         advance_all(self.engine)
         run = self.engine.store.load("r", "7")
-        self.assertEqual((run.stands, run.current["id"], run.landed), ("wait", "release", ""))
+        self.assertEqual((run.stands, run.current["id"], run.how), ("wait", "release", ""))
         self.assertTrue((self.engine.store.files(run) / "live-check.md").read_text().endswith("VERDICT: FAILED\n"))
         self.assertIn("live-check.md", (self.engine.store.files(run) / "release.md").read_text())
 

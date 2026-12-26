@@ -88,7 +88,7 @@ class Saved(unittest.TestCase):
         for landed, shape, outcome, left_as in VALUES:
             with self.subTest(landed, shape=shape):
                 run = self.write(landed=landed, **shape)
-                self.assertEqual((run.outcome, run.left_as, run.landed), (outcome, left_as, landed))
+                self.assertEqual((run.outcome, run.left_as, run.how), (outcome, left_as, landed))
                 self.store.save(run)
                 first = self.path.read_bytes()
                 self.assertEqual((self.on_disk()["landed"], self.on_disk()["landed_as"]), (landed, left_as))
@@ -98,7 +98,7 @@ class Saved(unittest.TestCase):
     def test_any_mix_of_fields_keeps_its_landed_through_a_load_and_a_save(self):
         for landed, mix in mixes(1311):
             run = self.write(landed=landed, **mix)
-            self.assertEqual(run.landed, landed, mix)
+            self.assertEqual(run.how, landed, mix)
             self.store.save(run)
             first = self.path.read_bytes()
             self.assertEqual(self.on_disk()["landed"], landed)
@@ -109,26 +109,26 @@ class Saved(unittest.TestCase):
         for saved in ({"left_as": "queued"}, {"landed_as": "queued", "landed": ""}):
             with self.subTest(saved):
                 run = self.write(preparing=True, state="working", **saved)
-                self.assertEqual((run.left_as, run.landed, run.outcome, run.over, run.label), ("queued", "", "", False, "working"))
+                self.assertEqual((run.left_as, run.how, run.outcome, run.over, run.label), ("queued", "", "", False, "working"))
                 self.store.save(run)
                 self.assertEqual((self.on_disk()["landed"], self.on_disk()["landed_as"]), ("", "queued"))
                 run = self.store.load("r", "7")
                 run.conclude(run.left_as)
-                self.assertEqual((run.landed, run.left_as, run.outcome), ("queued", "queued", "analysed"))
+                self.assertEqual((run.how, run.left_as, run.outcome), ("queued", "queued", "analysed"))
 
     def test_a_drop_after_the_talk_set_its_place_is_saved_as_dropped(self):
         run = self.write(preparing=True, state="working", left_as="queued")
         run.conclude("dropped")
-        self.assertEqual((run.landed, run.left_as, run.outcome), ("dropped", "", "dropped"))
+        self.assertEqual((run.how, run.left_as, run.outcome), ("dropped", "", "dropped"))
 
     def test_the_saved_landed_wins_over_the_saved_place(self):
         run = self.write(fixing=True, landed_as="green", landed="merged")
-        self.assertEqual((run.landed, run.left_as, run.outcome), ("merged", "", "merged"))
+        self.assertEqual((run.how, run.left_as, run.outcome), ("merged", "", "merged"))
 
     def test_a_reopened_run_keeps_no_place(self):
         run = self.write(fixing=True, landed="closed")
         run.reopen()
-        self.assertEqual((run.landed, run.left_as, run.outcome, run.over), ("", "", "", False))
+        self.assertEqual((run.how, run.left_as, run.outcome, run.over), ("", "", "", False))
 
     def test_each_question_of_a_read_gets_the_answer_landed_gave(self):
         for landed, mix in mixes(1312):

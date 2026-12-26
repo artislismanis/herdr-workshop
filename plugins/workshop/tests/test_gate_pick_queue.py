@@ -85,7 +85,7 @@ class Settles(Planning):
             run = self.designs(text="\nQUEUE: 1\n")
             self.assertEqual(self.labels(run)[0][:2], [f"{WORDS} (settles the plan, doesn't queue the work item) (recommended)", "Add a table. Clean, but slower. (sends the plan back)"])
             way(run)
-            self.assertEqual((self.engine.store.load("r", "prep-7").landed, self.work_items.ready()), ("designed", []))
+            self.assertEqual((self.engine.store.load("r", "prep-7").how, self.work_items.ready()), ("designed", []))
             self.assertEqual(self.sent, [("approve", "r/prep-7", WORDS)])
 
     def test_the_question_has_its_own_number_and_what_it_takes_to_answer(self):
@@ -191,7 +191,7 @@ class Settles(Planning):
                 self.assertEqual(self.shares(), "Shares files with: r/9 over `src/a.py`.")
 
     def test_a_run_that_landed_shares_nothing(self):
-        self.builds("9", ["src/a.py"], landed="merged")
+        self.builds("9", ["src/a.py"], left_as="merged")
         self.assertEqual(self.shares(), "Shares files with: nothing.")
 
     def test_a_size_or_risk_no_label_gives_is_not_known(self):
@@ -241,7 +241,7 @@ class Settles(Planning):
         self.setUp()
         self.designs()
         self.act("approve", "r/prep-7")
-        self.assertEqual((self.engine.store.load("r", "prep-7").landed, self.questions()), ("designed", []))
+        self.assertEqual((self.engine.store.load("r", "prep-7").how, self.questions()), ("designed", []))
 
     def test_the_question_waits_for_the_run_to_leave_the_work_item_designed(self):
         run = self.designs({"id": "write-up", "kind": "agent", "prompt": "write-up.md"})
@@ -269,7 +269,7 @@ class Answers(Planning):
                 self.picked()
                 self.answer(choice)
                 self.assertEqual((self.work_items.ready(), self.questions(), self.decided()), (queued, [], [said]))
-                self.assertEqual(self.engine.store.load("r", "prep-7").landed, "designed")
+                self.assertEqual(self.engine.store.load("r", "prep-7").how, "designed")
 
     def test_other_words_answer_nothing(self):
         self.picked()

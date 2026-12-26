@@ -92,7 +92,7 @@ class Case(unittest.TestCase):
 
     def assert_waits(self, run):
         """A check that can't start: it waits at the release gate, with a reason in `release.md`, and no agent was started or prompted."""
-        self.assertEqual((run.stands, run.current["id"], run.landed), ("wait", "release", ""))
+        self.assertEqual((run.stands, run.current["id"], run.how), ("wait", "release", ""))
         self.assertTrue((self.store.files(run) / "release.md").read_text(encoding="utf-8").strip())
         self.assertEqual((self.tools.started, self.tools.prompts, self.tools.launches), ([], [], {}))
         self.assertNotIn("merged", self.source.moves)
@@ -177,7 +177,7 @@ class StartsInProd(Case):
     def test_a_merged_run_in_prod_gains_a_live_check_step_and_logs_it(self):
         run = self.ticks(f"## Release steps\n\n{check_line(budget='$7')}\n")
         self.assert_started(run, budget=7)
-        self.assertEqual(run.landed, "")
+        self.assertEqual(run.how, "")
         self.assertNotIn("merged", self.source.moves)
 
     def test_the_event_is_in_the_schema(self):

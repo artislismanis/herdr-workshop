@@ -111,7 +111,7 @@ class MergedPr(Case):
 
     def assert_ended(self):
         run = self.review()
-        self.assertEqual((run.stands, run.landed, run.step_pane, run.step_agent), ("finished", "merged", "", ""))
+        self.assertEqual((run.stands, run.how, run.step_pane, run.step_agent), ("finished", "merged", "", ""))
         self.assertEqual((self.cards(), self.replies, [n for n in self.tools.notes if "rev-9" in n]), ([], [], []))
 
     def assert_carded(self):
@@ -217,7 +217,7 @@ class Gap(MergedPr):
         said = self.background()
         self.assertEqual(self.merges, ["one"])
         self.assertIn(f"Approved and merged: {URL}", said)
-        self.assertEqual(self.review().landed, "reviewed")
+        self.assertEqual(self.review().how, "reviewed")
 
     def test_a_merge_by_another_while_your_key_waits_still_reports_success(self):
         self.offer()
@@ -240,7 +240,7 @@ class Gap(MergedPr):
         self.assertEqual(self.engine.store.read(MERGING)[URL]["run"], "repo/rev-9")
         self.merged()
         self.tick()
-        self.assertEqual((self.review().landed, self.engine.store.read(MERGING)), ("reviewed", {}))
+        self.assertEqual((self.review().how, self.engine.store.read(MERGING)), ("reviewed", {}))
 
 
 class Ends(MergedPr):
@@ -327,7 +327,7 @@ class Ends(MergedPr):
         with mock.patch.object(self.tools, "remove_worktree", side_effect=ToolError("it has uncommitted changes")):
             self.engine.end_if_merged(run)
         run = self.review()
-        self.assertEqual((run.landed, run.worktree), ("merged", str(self.root / "own")))
+        self.assertEqual((run.how, run.worktree), ("merged", str(self.root / "own")))
         self.assertTrue(Path(run.worktree).is_dir())
 
     def test_a_review_of_an_open_pr_goes_on(self):
@@ -342,7 +342,7 @@ class Ends(MergedPr):
     def test_a_live_review_has_its_pr_read_before_the_lock(self):
         self.begin()
         delivery = self.delivery()
-        delivery.landed = "closed"  # or it reads the same PR for itself
+        delivery.left_as = "closed"  # or it reads the same PR for itself
         self.engine.save(delivery)
         with mock.patch.object(self.tools, "warm", create=True) as warm:
             warm_work_items(self.engine)
@@ -354,7 +354,7 @@ class Ends(MergedPr):
         self.tick()
         self.reads.clear()
         other = self.delivery()
-        other.stands, other.landed = "stop", ""
+        other.stands, other.left_as = "stop", ""
         self.engine.save(other)
         advance_all(self.engine)
         with mock.patch.object(self.tools, "warm", create=True) as warm:
@@ -435,7 +435,7 @@ class Findings(MergedPr):
         self.report(BLOCKED)
         self.full = True
         self.tick()
-        self.assertEqual(self.review().landed, "reviewed")
+        self.assertEqual(self.review().how, "reviewed")
         self.merged()
         self.full = False
         with mock.patch.object(self.tools, "pr_state", side_effect=ToolError("gh is down")):

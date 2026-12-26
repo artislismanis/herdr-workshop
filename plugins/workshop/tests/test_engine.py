@@ -71,7 +71,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual(self.tools.marked[run.pane], "working $0.25")
         self.engine.save(replace(run, stands="stop"))
         self.assertEqual(self.tools.marked[run.pane], "held $0.25")
-        self.engine.save(replace(run, stands="finished", landed="merged"))
+        self.engine.save(replace(run, stands="finished", left_as="merged"))
         self.assertEqual(self.tools.marked[run.pane], "")
 
     def test_a_report_for_a_gate_without_a_brief_goes_back_once(self):
@@ -599,7 +599,7 @@ class ClosedWorkItem(Case):
         run = self.to_verify()
         self.source.is_closed = True
         run = self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: PASS\n")
-        self.assertEqual((run.stands, run.landed), ("finished", "dropped"))
+        self.assertEqual((run.stands, run.how), ("finished", "dropped"))
         self.assertIn("Dropped. The work item was closed.", self.source.reports[-1])
         self.assertEqual((self.tools.pushes, self.tools.created, self.tools.commits, acted(self.engine)), (0, 0, [], []))
 

@@ -1143,7 +1143,7 @@ class SharedFilesAfterTasks(Case):
         self.engine.store.save(other)
         self.now += 61
         self.assertEqual(self.engine.advance(run).phase, "")
-        other.landed, other.merged_by = "merged", "me"
+        other.left_as, other.merged_by = "merged", "me"
         self.engine.store.save(other)
         self.now += 61
         run = self.engine.advance(run)
@@ -1294,7 +1294,7 @@ class PriorityHolds(Case):
         self.assertEqual((run.current["id"], run.waits_on), ("build", "DE-0"))
 
     def test_it_goes_on_once_the_priority_pr_merges_or_with_pr_opens(self):
-        for until, done in (("merge", {"landed": "merged", "merged_by": "me"}), ("pr", {"pr": "https://x/pull/9"})):
+        for until, done in (("merge", {"left_as": "merged", "merged_by": "me"}), ("pr", {"pr": "https://x/pull/9"})):
             with self.subTest(until=until):
                 self.setUp()
                 self.engine.overlap_waits_for = lambda run: until
@@ -1401,7 +1401,7 @@ class PriorityHolds(Case):
         self.assertIn("DE-0, which has the `priority` label", out.getvalue())
 
     def test_a_run_that_landed_or_was_dropped_loses_its_label_record(self):
-        for how in ({"landed": "merged"}, {"merged_by": "me"}, {"landed": "closed"}, {"landed": "dropped"}):
+        for how in ({"left_as": "merged"}, {"merged_by": "me"}, {"left_as": "closed"}, {"left_as": "dropped"}):
             with self.subTest(how=how):
                 self.setUp()
                 self.held()

@@ -205,7 +205,7 @@ class Tonight(unittest.TestCase):
             {"key": "6", "size": "L"},
             {"key": "7", "size": "L", "risk": "high"},
         )
-        self.save("7", stands="finished", landed="dropped")
+        self.save("7", stands="finished", left_as="dropped")
         self.assertEqual(self.ahead(), {"r/2": ["approve", "merge"], "r/3": ["merge"], "r/4": ["approve"]})
 
     def test_a_queued_work_item_takes_the_size_and_risk_chosen_at_prepare(self):

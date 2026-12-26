@@ -126,7 +126,7 @@ class Analysing(Case):
 class Run(Analysing):
     def test_it_posts_the_report_moves_the_work_item_to_done_and_lands_with_no_pr(self):
         run = self.through(self.start())
-        self.assertEqual((run.stands, run.landed, run.pr, self.tools.created), ("finished", "done", "", 0))
+        self.assertEqual((run.stands, run.how, run.pr, self.tools.created), ("finished", "done", "", 0))
         self.assertIn("The cache is never read.", self.source.reports[-1])
         self.assertIn("<details>", self.source.reports[-1])
         self.assertNotIn("VERDICT", self.source.reports[-1])
@@ -144,7 +144,7 @@ class Run(Analysing):
         self.assertIn("The cache is never read.", self.source.reports[-1])
         self.assertIn("attachment report.md", self.source.reports[-1])
         self.assertNotIn("## Findings", self.source.reports[-1])
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
 
     def test_a_failed_attachment_stops_the_run_before_anything_is_posted(self):
         self.source = FakeJira(fails=True)
@@ -157,7 +157,7 @@ class Run(Analysing):
         run = self.through(self.start(), "### Summary\n\nShort.\n\n## Detail\n\n" + "x" * 70000 + "\n\nVERDICT: READY\n")
         self.assertLess(len(self.source.reports[-1]), 65536)
         self.assertIn("Cut short here", self.source.reports[-1])
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
 
 
 
@@ -193,7 +193,7 @@ class Gate(Analysing):
     def test_a_go_keeps_the_proposed_places_and_another_answer_replaces_them(self):
         run = self.through(self.start())
         self.assertEqual((self.engine.store.files(run) / "places.md").read_text(), "slite: Data/Caching, for the team\n")
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
         other = self.to_gate(self.start_as("DE-2"))
         self.engine.approve(other, "Places: confluence: ENG/Cache; slite: Data")  # typed on the board
         self.assertEqual((self.engine.store.files(other) / "places.md").read_text(), "confluence: ENG/Cache\nslite: Data\n")
@@ -254,18 +254,18 @@ class Publish(Analysing):
         self.assertEqual(self.tools.asked[-1]["tags"], {"repo": run.repo, "work_item": run.key, "step": "publish"})
         self.assertIn("The cache is never read.", self.tools.asked[-1]["prompt"])
         self.assertNotIn("VERDICT", self.tools.asked[-1]["prompt"])
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
 
     def test_a_plain_go_posts_to_the_places_the_report_proposed(self):
         run = self.through(self.start(), REPORT.replace("slite: Data/Caching, for the team", "wiki: Data/Caching"))
         self.assertIn("- wiki: Data/Caching: https://wiki.test/Data/Caching", self.source.reports[-1])
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
 
     def test_a_place_with_no_publisher_is_refused_at_the_gate(self):
         run = self.to_gate(self.start())
         with self.assertRaisesRegex(KeyError, "No publisher is set up for nowhere: x"):
             self.engine.approve(run, "nowhere: x")
-        self.assertEqual(self.engine.approve(run, "none").landed, "done")
+        self.assertEqual(self.engine.approve(run, "none").how, "done")
         self.assertNotIn("Posted to", self.source.reports[-1])
 
     def test_a_place_changed_at_the_gate_changes_where_it_posts(self):
@@ -282,7 +282,7 @@ class Publish(Analysing):
         run = self.engine.retry(run)
         published = [e["place"] for e in self.engine.store.events(run) if e["type"] == "published"]
         self.assertEqual(published, ["slite: Data", "wiki: Eng"])
-        self.assertEqual(run.landed, "done")
+        self.assertEqual(run.how, "done")
 
 if __name__ == "__main__":
     unittest.main()

@@ -88,7 +88,7 @@ class StoppedAgain(Standing):
                     self.assertNotIn(f"r/{key}", self.store.read(SETTLED))
 
     def test_a_landed_run_that_is_held_stays_settled(self):
-        self.put(make("9", "stop", landed="closed", reason="Broke"))
+        self.put(make("9", "stop", left_as="closed", reason="Broke"))
         self.store.write(SETTLED, {"r/9": 1.0})
         self.store.note("r", "9", "stop", reason="Broke")
         for _ in range(3):
@@ -192,7 +192,7 @@ class Numbers(Standing):
     def test_the_filter_finds_a_finished_run_by_either_number_on_every_tab(self):
         urls = [f"https://github.com/o/r/pull/{n}" for n in (1112, 1113, 1114)]
         draft, opened = make("1099", "finished", pr=urls[0]), make("1100", "finished", pr=urls[1], opened=True)
-        merged = make("1101", "finished", pr=urls[2], landed="merged", merged_by="me")
+        merged = make("1101", "finished", pr=urls[2], left_as="merged", merged_by="me")
         prs = [pr(urls[0], mine=True, state="draft", number=1112), pr(urls[1], mine=True, state="approved", number=1113), pr(urls[2], mine=True, number=1114, **MERGED)]
         self.put(draft, opened, merged, prs=prs, moved=["1099", "1100", "1101"])
         for tab, work_item, number in ((NOW, "1099", "1112"), (NOW, "1100", "1113"), (DELIVERY, "1099", "1112"), (REVIEW, "1100", "1113"), (OPERATE, "1101", "1114")):
@@ -248,7 +248,7 @@ class OneList(Standing):
 
 class Listing(Standing):
     def test_s_lists_done_lately_and_a_filter_still_finds_it(self):
-        self.put(make("9", "finished", landed="closed"), moved=["9"])
+        self.put(make("9", "finished", left_as="closed"), moved=["9"])
         self.board.tab = DELIVERY
         self.assertNotIn("r/9", joined(self.board.lines(WIDE)))
         self.assertIn("Done lately 1", joined(self.board.lines(WIDE)))
@@ -259,7 +259,7 @@ class Listing(Standing):
         self.assertIn("r/9", joined(self.board.lines(WIDE)))
 
     def test_operate_keeps_a_settled_run_for_three_days(self):
-        self.put(make("9", "finished", landed="merged", merged_by="me", pr="u"), prs=[pr("u", mine=True, **MERGED)], moved=["9"])
+        self.put(make("9", "finished", left_as="merged", merged_by="me", pr="u"), prs=[pr("u", mine=True, **MERGED)], moved=["9"])
         self.clock[0] = self.now + 70 * HOUR
         self.assertIn("Done lately 1", self.screen(OPERATE))
         self.clock[0] = self.now + 74 * HOUR

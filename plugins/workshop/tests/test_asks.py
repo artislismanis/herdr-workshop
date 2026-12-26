@@ -715,7 +715,7 @@ class Listed(unittest.TestCase):
         self.assertEqual([one["holds"] for one in self.listed()], [[], []])
 
     def test_a_named_work_item_that_was_closed_holds_nothing(self):
-        self.save("1", stands="finished", landed="dropped", reason=WORK_ITEM_CLOSED)
+        self.save("1", stands="finished", left_as="dropped", reason=WORK_ITEM_CLOSED)
         (self.tmp / "card.md").write_text(CARD + "Holds up: r/1\n", encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         self.assertEqual(self.only()["holds"], [])

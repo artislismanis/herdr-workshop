@@ -183,7 +183,7 @@ def old_working(start, end, hours):
 
 def old_run_for(runs, ref):
     found = [r for r in runs if ref in ((r.repo, r.key), ("#pr", r.pr))]
-    return next((r for r in found if r.on_a_pr and not r.landed), found[0] if found else None)
+    return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
 
 
 def old_pr_rows(runs, items, reviewable):
@@ -351,7 +351,7 @@ class KeptFigures(World):
         self.assertIn("7 agents at once", shown)
 
     def test_the_filter_the_width_and_a_gone_run_file_take_effect_at_once(self):
-        one = self.keep("1", title="Kept words", landed="merged", pr=URL.format(11))
+        one = self.keep("1", title="Kept words", left_as="merged", pr=URL.format(11))
         self.shipped("1", 11)
         self.shipped("2", 12)
         board = self.board(SHIPPED)

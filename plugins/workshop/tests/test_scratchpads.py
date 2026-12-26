@@ -85,7 +85,7 @@ class Scratchpads(unittest.TestCase):
 
     def test_a_run_dropped_keeps_its_worktree_and_loses_its_scratchpads(self):
         pad = self.session("a", [self.files()])
-        run = self.engine.drop(self.run_of(stands="stop", landed=""), "no longer needed")
+        run = self.engine.drop(self.run_of(stands="stop", left_as=""), "no longer needed")
         self.assertEqual((self.gone(pad), run.worktree, self.tools.removed), ([True], str(self.tools.work), []))
 
     def test_a_kept_worktree_still_loses_its_scratchpads(self):
@@ -97,9 +97,9 @@ class Scratchpads(unittest.TestCase):
     def test_a_run_sharing_a_checkout_takes_only_its_own_sessions(self):
         mine, delivery = self.files("fix-7"), self.files("7")
         fix_pad, delivery_pad = self.session("a", [mine]), self.session("b", [delivery])
-        self.engine.store.save(self.run_of("7", landed=""))
+        self.engine.store.save(self.run_of("7", left_as=""))
         self.files("fix-7").mkdir(exist_ok=True)
-        self.engine._release(replace(self.run_of("fix-7"), landed="merged"))
+        self.engine._release(replace(self.run_of("fix-7"), left_as="merged"))
         self.assertEqual(self.gone(fix_pad, delivery_pad), [True, False])
 
     def test_the_after_merge_checkout_is_swept_as_well(self):
@@ -129,14 +129,14 @@ class Scratchpads(unittest.TestCase):
         with mock.patch.object(self.tools, "remove_scratchpad", side_effect=ToolError("busy")):
             run = self.land()
         logged = [e for e in self.engine.store.history() if e["type"] == "check_failed"]
-        self.assertEqual((run.landed, run.worktree, [e["reason"] for e in logged], pad.exists()), ("merged", "", ["scratchpad stays: busy"], True))
+        self.assertEqual((run.how, run.worktree, [e["reason"] for e in logged], pad.exists()), ("merged", "", ["scratchpad stays: busy"], True))
 
     def test_a_transcript_that_can_not_be_read_is_logged_and_the_run_still_ends(self):
         self.session("a", [self.files()])
         with mock.patch.object(self.tools, "scratchpads", side_effect=OSError("denied")):
             run = self.land()
         reasons = [e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed"]
-        self.assertEqual((run.landed, reasons), ("merged", ["scratchpads not looked for, so they stay: denied"]))
+        self.assertEqual((run.how, reasons), ("merged", ["scratchpads not looked for, so they stay: denied"]))
 
     def test_a_scratchpad_is_deleted_in_the_background_after_it_is_moved_aside(self):
         pad = self.session("a")
@@ -221,7 +221,7 @@ class Scratchpads(unittest.TestCase):
         (self.root / "claude-config" / "sessions").mkdir(parents=True)
         (self.root / "claude-config" / "sessions" / "1.json").write_text("{half", encoding="utf-8")
         run = self.land()
-        self.assertEqual((self.gone(pad), run.landed, [r.split(":")[0] for r in self.reasons()]), ([False], "merged", ["scratchpads not looked for, so they stay"]))
+        self.assertEqual((self.gone(pad), run.how, [r.split(":")[0] for r in self.reasons()]), ([False], "merged", ["scratchpads not looked for, so they stay"]))
 
     def test_a_session_with_no_transcript_protects_nothing_and_stops_nothing(self):
         self.setUp_config()

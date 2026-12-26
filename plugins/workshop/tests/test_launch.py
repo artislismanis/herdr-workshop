@@ -189,11 +189,11 @@ class SweepByHand(unittest.TestCase):
         return engine.start.call_args.kwargs
 
     def test_one_already_run_today_runs_again(self):
-        self.assertTrue(self.begin([mock.Mock(repo="r", sweeping="docs", landed="dropped")], exists=True)["restart"])
+        self.assertTrue(self.begin([mock.Mock(repo="r", sweeping="docs", over=True)], exists=True)["restart"])
 
     def test_one_still_going_is_not_doubled(self):
         with self.assertRaisesRegex(cli.Park, "still going"):
-            self.begin([mock.Mock(repo="r", sweeping="docs", landed="", key="sweep-docs-19700101")])
+            self.begin([mock.Mock(repo="r", sweeping="docs", over=False, key="sweep-docs-19700101")])
 
 class SweepBrief(unittest.TestCase):
     def test_what_you_declined_reaches_the_next_sweeps_brief(self):
@@ -236,7 +236,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(30, "monthly"), 1)
 
     def test_a_sweep_waits_for_a_free_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", landed="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
         self.assertEqual(self.due(max_active=1), 0)
 
     def test_limits_hold_a_sweep_back(self):
@@ -244,7 +244,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(), 0)
 
     def test_an_unanswered_sweep_isnt_joined_by_another(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="wait", preparing=False, sweeping="docs", landed="", over=False, repo="r")]
+        self.engine.store.all.return_value = [mock.Mock(stands="wait", preparing=False, sweeping="docs", over=False, repo="r")]
         self.assertEqual(self.due(30), 0)
 
     def test_a_manual_sweep_never_starts_by_itself(self):
@@ -340,7 +340,7 @@ class Preparing(unittest.TestCase):
 
     def test_a_finished_prepare_can_run_again(self):
         self.engine.store.exists.side_effect = lambda repo, key: key == "prep-7"
-        self.engine.store.load.return_value = mock.Mock(landed="prepared")
+        self.engine.store.load.return_value = mock.Mock(over=True)
         self.assertTrue(self.begin("r/7").kwargs["restart"])
 
     def test_preparing_never_takes_a_delivery_slot(self):
@@ -349,9 +349,9 @@ class Preparing(unittest.TestCase):
 
     def test_a_work_item_being_prepared_isnt_started(self):
         self.engine.store.exists.return_value = True
-        self.engine.store.load.return_value = mock.Mock(landed="")
+        self.engine.store.load.return_value = mock.Mock(over=False)
         self.assertTrue(cli.being_prepared(self.engine, "r", "7"))
-        self.engine.store.load.return_value = mock.Mock(landed="prepared")
+        self.engine.store.load.return_value = mock.Mock(over=True)
         self.assertFalse(cli.being_prepared(self.engine, "r", "7"))
 
 class Sized(unittest.TestCase):
@@ -796,7 +796,7 @@ class WatchSettings(unittest.TestCase):
 
 class DroppedReply(unittest.TestCase):
     def test_a_dropped_reply_can_start_again(self):
-        for run, restart in ((cli.Run("r", "reply-7", "/x", "main", {"steps": []}, stands="finished", replying=True, landed="dropped"), True), (None, False)):
+        for run, restart in ((cli.Run("r", "reply-7", "/x", "main", {"steps": []}, stands="finished", replying=True, left_as="dropped"), True), (None, False)):
             engine = mock.Mock()
             engine.store.exists.return_value = run is not None
             engine.store.load.return_value = run

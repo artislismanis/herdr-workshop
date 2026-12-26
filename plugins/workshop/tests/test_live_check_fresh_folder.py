@@ -10,7 +10,7 @@ class SecondCheck(base.Release):
         run = self.land(base.LINE)
         self.inside(run)
         advance_all(self.engine)
-        self.assertEqual(self.engine.store.load("r", "7").landed, "merged")
+        self.assertEqual(self.engine.store.load("r", "7").how, "merged")
         self.land(base.LINE)
         advance_all(self.engine)
         run = self.engine.store.load("r", "7")

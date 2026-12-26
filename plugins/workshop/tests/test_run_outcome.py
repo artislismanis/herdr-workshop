@@ -37,26 +37,26 @@ ANALYSIS = {"name": "analysis", "steps": [{"id": "report", "kind": "agent", "pro
 NEW = ("outcome", "outcome_text")
 # Each old ending: its fields, the outcome, then its label, word, colour and stage mark on the board as they were before `outcome`.
 SHAPES = [
-    ({"landed": "merged", "deployed": "prod", "merged_by": "me", "pr": URL}, "released", "in prod", "done", "dim", "●"),
-    ({"landed": "merged", "merged_by": "me", "pr": URL}, "merged", "merged", "merged", "dim", "●"),
-    ({"landed": "merged", "pr": URL, "fixing": True}, "merged", "merged", "merged", "dim", "●"),
-    ({"landed": "merged", "pr": URL, "reviewing": True, "reviewed": "b", "posted": "a"}, "merged", "merged", "merged", "dim", "●"),
-    ({"landed": "closed", "pr": URL}, "dropped", "closed", "closed", "dim", "●"),
-    ({"landed": "dropped", "reason": "Not needed."}, "dropped", "dropped", "dropped", "dim", "◐"),
-    ({"landed": "dropped", "preparing": True}, "dropped", "dropped", "dropped", "dim", "◐"),
-    ({"landed": "reviewed", "pr": URL, "reviewing": True, "independent": True}, "reviewed", "reviewed", "done", "dim", "●"),
+    ({"left_as": "merged", "deployed": "prod", "merged_by": "me", "pr": URL}, "released", "in prod", "done", "dim", "●"),
+    ({"left_as": "merged", "merged_by": "me", "pr": URL}, "merged", "merged", "merged", "dim", "●"),
+    ({"left_as": "merged", "pr": URL, "fixing": True}, "merged", "merged", "merged", "dim", "●"),
+    ({"left_as": "merged", "pr": URL, "reviewing": True, "reviewed": "b", "posted": "a"}, "merged", "merged", "merged", "dim", "●"),
+    ({"left_as": "closed", "pr": URL}, "dropped", "closed", "closed", "dim", "●"),
+    ({"left_as": "dropped", "reason": "Not needed."}, "dropped", "dropped", "dropped", "dim", "◐"),
+    ({"left_as": "dropped", "preparing": True}, "dropped", "dropped", "dropped", "dim", "◐"),
+    ({"left_as": "reviewed", "pr": URL, "reviewing": True, "independent": True}, "reviewed", "reviewed", "done", "dim", "●"),
     ({"reviewing": True, "pr": URL, "reviewed": "a", "posted": "a"}, "reviewed", "posted", "done", "on-others", "●"),
-    ({"reviewing": True, "pr": URL, "reviewed": "a", "posted": "a", "landed": "merged"}, "reviewed", "merged", "merged", "dim", "●"),
+    ({"reviewing": True, "pr": URL, "reviewed": "a", "posted": "a", "left_as": "merged"}, "reviewed", "merged", "merged", "dim", "●"),
     ({"replying": True, "pr": URL, "replied": True}, "reviewed", "replied", "done", "on-others", "●"),
-    ({"replying": True, "pr": URL, "replied": True, "landed": "closed"}, "reviewed", "closed", "closed", "dim", "●"),
-    ({"landed": "swept", "sweeping": "learn"}, "swept", "swept", "done", "dim", "●"),
-    ({"landed": "done", "pipeline": ANALYSIS}, "analysed", "done", "done", "dim", "●"),
-    *(({"landed": word, "preparing": True}, "analysed", word, "done", "dim", "●") for word in ("queued", "designed", "planned", "prepared", "scoped")),
+    ({"replying": True, "pr": URL, "replied": True, "left_as": "closed"}, "reviewed", "closed", "closed", "dim", "●"),
+    ({"left_as": "swept", "sweeping": "learn"}, "swept", "swept", "done", "dim", "●"),
+    ({"left_as": "done", "pipeline": ANALYSIS}, "analysed", "done", "done", "dim", "●"),
+    *(({"left_as": word, "preparing": True}, "analysed", word, "done", "dim", "●") for word in ("queued", "designed", "planned", "prepared", "scoped")),
     # None of these has ended.
     ({"pr": URL, "opened": True}, "", "in review", "waiting", "on-others", "●"),
     ({"pr": URL, "opened": True, "deployed": "preprod", "merged_by": "me"}, "", "preprod", "preprod", "on-others", "●"),
     ({"state": "working", "pr": URL, "merged_by": "me", "deployed": "prod"}, "", "prod", "working", "on-green", "◐"),
-    ({"landed": "green", "pr": URL, "fixing": True}, "", "green", "done", "dim", "●"),
+    ({"left_as": "green", "pr": URL, "fixing": True}, "", "green", "done", "dim", "●"),
     ({"replying": True, "pr": URL}, "", "drafted", "check", "on-others", "●"),
     ({"state": "held", "held_as": "stop", "reviewing": True, "pr": URL, "reviewed": "a", "posted": "a"}, "", "held", "held", "on-red", "◐"),
 ]
@@ -120,17 +120,17 @@ class Ends(unittest.TestCase):
         run = self.engine.land(self.run_of(opened=True))
         self.open(run)
         self.tools.reaches, self.now = True, self.now + PROD_CHECK
-        self.check(self.engine.land(run), "released", "landed", "Its PR merged and reached prod.")
+        self.check(self.engine.land(run), "released", "ended", "Its PR merged and reached prod.")
 
     def test_merged_to_a_branch_that_is_no_environment(self):
         self.merges("release-1")
-        self.check(self.engine.land(self.run_of(opened=True)), "merged", "landed", "Its PR merged.")
+        self.check(self.engine.land(self.run_of(opened=True)), "merged", "ended", "Its PR merged.")
 
     def test_a_closed_pr_is_dropped(self):
         self.merges(state="CLOSED")
         run = self.engine.land(self.run_of(opened=True))
-        self.assertEqual(run.landed, "closed")
-        self.check(run, "dropped", "landed", "Its PR closed without a merge.", "closed")
+        self.assertEqual(run.how, "closed")
+        self.check(run, "dropped", "ended", "Its PR closed without a merge.", "closed")
 
     def test_dropped_says_why_as_the_log_does_with_no_token_in_it(self):
         token = "ghp_" + "a1B2" * 9
@@ -146,7 +146,7 @@ class Ends(unittest.TestCase):
         run = self.engine.drop(run, "Enough.")
         self.assertIn("dropped", [e["type"] for e in self.store.events(run)])
         self.open(run)
-        self.check(self.engine.land(run), "released", "landed", "Its PR merged and reached prod.")
+        self.check(self.engine.land(run), "released", "ended", "Its PR merged and reached prod.")
 
     def test_a_posted_review_and_a_sent_reply_stay_reviewed_once_the_pr_lands(self):
         for fields, end, kind, text in (
@@ -161,7 +161,7 @@ class Ends(unittest.TestCase):
                     end(run)
                     self.check(run, "reviewed", kind, text)
                     self.merges(state=state)
-                    self.assertEqual(self.engine.land(run).landed, state.lower())
+                    self.assertEqual(self.engine.land(run).how, state.lower())
                     self.check(run, "reviewed", kind, text, state.lower())
 
     def posted(self, run):
@@ -172,7 +172,7 @@ class Ends(unittest.TestCase):
 
     def test_a_review_that_sent_nothing_ends_with_its_pr(self):
         self.merges()
-        self.check(self.engine.land(self.run_of(reviewing=True, reviewed="abc")), "merged", "landed", "Its PR merged.")
+        self.check(self.engine.land(self.run_of(reviewing=True, reviewed="abc")), "merged", "ended", "Its PR merged.")
 
     def test_a_review_posted_mid_round_has_not_ended_when_its_commit_cannot_be_read(self):
         run = self.run_of(stands="working", reviewing=True, reviewed="one", posted="one")
@@ -199,7 +199,7 @@ class Ends(unittest.TestCase):
             with self.subTest(word):
                 self.setUp()
                 run = self.finish(preparing=True, key="prep-7", pr="", left_as="" if word == "prepared" else word)
-                self.assertEqual(run.landed, word)
+                self.assertEqual(run.how, word)
                 self.check(run, "analysed", "prepared", f"The talk ended, with its work item {word}.", word)
 
     def test_a_green_fix_ends_with_its_pr(self):
@@ -207,15 +207,15 @@ class Ends(unittest.TestCase):
             with self.subTest(state):
                 self.setUp()
                 run = self.finish(fixing=True)
-                self.assertEqual((run.landed, run.left_as), ("green", "green"))
+                self.assertEqual((run.how, run.left_as), ("green", "green"))
                 self.open(run)
                 self.merges(state=state)
-                self.check(self.engine.follow_green(run), outcome, "landed", text, left_as)
+                self.check(self.engine.follow_green(run), outcome, "ended", text, left_as)
 
     def test_a_fix_still_at_work_ends_with_its_pr(self):
         run = self.run_of(key="ci-9", stands="working", fixing=True)
         self.engine._end_fixes(URL, "merged")
-        self.check(run, "merged", "landed", "Its PR merged.")
+        self.check(run, "merged", "ended", "Its PR merged.")
 
     def judged(self, text, **fields):
         run = self.run_of(key="rev-9", stands="working", step=1, pipeline={"name": "x", "steps": [{"id": "read", "kind": "agent", "prompt": "tasks.md", "report": "read"}]}, reviewing=True, independent=True, read_head="one", start="one", **fields)
@@ -231,7 +231,7 @@ class Ends(unittest.TestCase):
         self.check(run, "reviewed", "independent_verdict", "The second AI review asked for changes.")
         self.engine.card_late(run, BLOCKING)  # its PR merged since, so it goes to you
         saved = self.store.load("r", run.key)
-        self.assertEqual((saved.stands, saved.landed, saved.outcome, saved.outcome_text), ("wait", "", "", ""))
+        self.assertEqual((saved.stands, saved.how, saved.outcome, saved.outcome_text), ("wait", "", "", ""))
         self.setUp()
         run = self.judged(SAFE, check_of="7")
         self.engine._finish(run)
@@ -342,7 +342,7 @@ class Loads(unittest.TestCase):
                 self.assertEqual((run.outcome, self.store.load("r", "7")), (outcome, run))
 
     def test_a_closed_pr_is_not_marked_as_a_drop(self):
-        marks = {landed: stage_state(made({"state": "working", "landed": landed, "pr": URL}), [0]) for landed in ("closed", "dropped")}
+        marks = {landed: stage_state(made({"state": "working", "left_as": landed, "pr": URL}), [0]) for landed in ("closed", "dropped")}
         self.assertEqual(marks, {"closed": ("◐", "green", "working"), "dropped": ("◐", "red", "dropped")})
 
     def test_the_three_json_commands_hold_both_fields(self):
@@ -350,7 +350,7 @@ class Loads(unittest.TestCase):
         config.write_text(f"[repos.r]\npath = '{self.store.root}'\n", encoding="utf-8")
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.store.root), "WORKSHOP_CONFIG": str(config)}):
             store = Store(cli.state_root())
-            store.save(made({"landed": "closed", "pr": URL}))
+            store.save(made({"left_as": "closed", "pr": URL}))
             store.save(made({"state": "held", "held_as": "stop", "reason": "Tests fail."}, "8"))
             said = {}
             for argv in (["status", "--json"], ["needs-you", "--json"], ["explain", "--json", "7"]):
@@ -375,8 +375,8 @@ class Loads(unittest.TestCase):
         self.assertGreater(ended, 200)
 
     def test_words_this_version_does_not_know(self):
-        self.assertEqual(before(made({"landed": "paused"})).outcome, "")
-        saved = made({"landed": "merged"}).saved() | {"format": FORMAT, "outcome": "archived", "outcome_text": "Put away."}
+        self.assertEqual(before(made({"left_as": "paused"})).outcome, "")
+        saved = made({"left_as": "merged"}).saved() | {"format": FORMAT, "outcome": "archived", "outcome_text": "Put away."}
         run = run_from(json.dumps(saved), Path("r--7.json"))
         self.assertEqual((run.outcome, run.outcome_text), ("archived", "Put away."))
 
@@ -394,17 +394,17 @@ def log(outcomes):
 
     endings = {
         "learn": [event("correction", "learn", correction="a", state="proposed"), event("correction", "learn", correction="b", state="approved", work_item="1"), event("correction", "learn", correction="c", state="approved", work_item="3"), event("correction", "learn", correction="d", state="approved", work_item="4"), end("swept", "learn", "swept")],
-        "1": [*handed("1"), merge("1"), event("deployed", "1", environment="prod"), end("landed", "1", "released", state="merged")],
-        "2": [*handed("2"), merge("2"), end("landed", "2", "merged", state="merged")],
-        "3": [*handed("3"), end("landed", "3", "dropped", state="closed")],
+        "1": [*handed("1"), merge("1"), event("deployed", "1", environment="prod"), end("ended", "1", "released", state="merged")],
+        "2": [*handed("2"), merge("2"), end("ended", "2", "merged", state="merged")],
+        "3": [*handed("3"), end("ended", "3", "dropped", state="closed")],
         "4": [event("stop", "4", reason="x"), end("dropped", "4", "dropped", reason="x"), event("intervened", "4", what="drop", step="")],
-        "5": [*handed("5"), merge("5"), event("dropped", "5", reason="after the merge"), end("landed", "5", "merged", state="merged")],
-        "pr-6": [event("finished", "pr-6", pr=URL), end("posted", "pr-6", "reviewed"), event("landed", "pr-6", state="merged")],
-        "reply-7": [event("finished", "reply-7", pr=URL), end("replied", "reply-7", "reviewed", replies=1), event("landed", "reply-7", state="closed")],
+        "5": [*handed("5"), merge("5"), event("dropped", "5", reason="after the merge"), end("ended", "5", "merged", state="merged")],
+        "pr-6": [event("finished", "pr-6", pr=URL), end("posted", "pr-6", "reviewed"), event("ended", "pr-6", state="merged")],
+        "reply-7": [event("finished", "reply-7", pr=URL), end("replied", "reply-7", "reviewed", replies=1), event("ended", "reply-7", state="closed")],
         "rev-8": [end("independent_verdict", "rev-8", "reviewed", verdict="CHANGES_NEEDED", blocking=["F1"], head="h")],
         "9": [end("finished", "9", "analysed", pr="", pipeline="analysis")],
         "prep-10": [event("wait", "prep-10", reason="x"), end("prepared", "prep-10", "analysed"), event("intervened", "prep-10", what="drop", step="")],
-        "ci-11": [event("green", "ci-11"), end("landed", "ci-11", "merged", state="merged")],
+        "ci-11": [event("green", "ci-11"), end("ended", "ci-11", "merged", state="merged")],
         "12": [*handed("12"), event("finding", "12", step="ai-review", id="F1", outcome="dropped", round=1, model="m") | {"kind": "blocking"}],
     }
     start = lambda key: [event("claimed", key, override=False, restart=False), event("spent", key, step="build", model="m", usd=1.0, tokens_in=10, tokens_out=1, turns=1, minutes=2.0)]  # noqa: E731
@@ -474,7 +474,7 @@ class Readers(unittest.TestCase):
 
     def test_an_event_is_read_by_its_field_and_an_older_line_by_its_shape(self):
         self.assertEqual([ended_as(e) for e in log(True) if "outcome" in e and e["type"] != "finding"], ["swept", "released", "merged", "dropped", "dropped", "merged", "reviewed", "reviewed", "reviewed", "analysed", "analysed", "merged"])
-        self.assertEqual([ended_as(event(kind, **fields)) for kind, fields in (("landed", {"state": "merged"}), ("landed", {"state": "closed"}), ("dropped", {}), ("swept", {}), ("finished", {"pipeline": "analysis"}), ("finished", {"pipeline": "ticket"}), ("merged", {}), ("finding", {"outcome": "dropped"}))], ["merged", "dropped", "dropped", "swept", "analysed", "", "", ""])
+        self.assertEqual([ended_as(event(kind, **fields)) for kind, fields in (("ended", {"state": "merged"}), ("ended", {"state": "closed"}), ("dropped", {}), ("swept", {}), ("finished", {"pipeline": "analysis"}), ("finished", {"pipeline": "ticket"}), ("merged", {}), ("finding", {"outcome": "dropped"}))], ["merged", "dropped", "dropped", "swept", "analysed", "", "", ""])
 
     def waits(self, kind, **fields):
         return figures([event("stop", reason="x"), event(kind, **fields), event("intervened", what="retry", step="")])["waits"][1]
@@ -487,16 +487,16 @@ class Readers(unittest.TestCase):
         return found["analysis"]["finished"], found["work_items_finished"]
 
     def test_each_reader_follows_the_outcome_where_the_older_fields_say_another_end(self):
-        self.assertEqual((self.waits("landed", state="merged", outcome="reviewed"), self.waits("swept", outcome="dropped")), (1, 0))
-        self.assertEqual((self.shadow("landed", state="merged", outcome="dropped"), self.shadow("landed", state="closed", outcome="merged")), (["false"], []))
+        self.assertEqual((self.waits("ended", state="merged", outcome="reviewed"), self.waits("swept", outcome="dropped")), (1, 0))
+        self.assertEqual((self.shadow("ended", state="merged", outcome="dropped"), self.shadow("ended", state="closed", outcome="merged")), (["false"], []))
         self.assertEqual((self.reports(pipeline="ticket", outcome="analysed"), self.reports(pipeline="analysis", outcome="reviewed")), ((1, 0), (0, 1)))
 
     def test_no_outcome_is_read_by_the_older_fields_and_an_unknown_word_is_no_known_end(self):
         for more in ({}, {"outcome": None}):
             with self.subTest(more):
-                self.assertEqual((self.waits("landed", state="merged", **more), self.shadow("landed", state="closed", **more), self.reports(pipeline="analysis", **more)), (0, ["false"], (1, 0)))
+                self.assertEqual((self.waits("ended", state="merged", **more), self.shadow("ended", state="closed", **more), self.reports(pipeline="analysis", **more)), (0, ["false"], (1, 0)))
         new = {"outcome": "archived"}
-        self.assertEqual((self.waits("landed", state="merged", **new), self.shadow("landed", state="closed", **new), self.reports(pipeline="analysis", **new)), (1, [], (0, 1)))
+        self.assertEqual((self.waits("ended", state="merged", **new), self.shadow("ended", state="closed", **new), self.reports(pipeline="analysis", **new)), (1, [], (0, 1)))
 
     def test_a_dropped_finding_ends_no_run(self):
         finding = next(e for e in log(True) if e["type"] == "finding") | {"key": "1"}
@@ -518,10 +518,10 @@ class Readers(unittest.TestCase):
             for key in map(str, range(rng.randrange(8))):
                 when = MONDAY - rng.randrange(1, 15 * DAY)
                 events.append(at(when, "claimed", key))
-                for kind in rng.choices(("merged", "landed", "dropped", "posted", "finished", "deployed"), k=rng.randrange(5)):
+                for kind in rng.choices(("merged", "ended", "dropped", "posted", "finished", "deployed"), k=rng.randrange(5)):
                     when += rng.randrange(1, DAY)
                     known = when - rng.randrange(DAY) if rng.random() < 0.7 else None
-                    events.append(at(when, kind, key, **{"merged": {"merged_at": known, "approved": False}, "landed": {"state": rng.choice(("merged", "closed"))}}.get(kind, {})))
+                    events.append(at(when, kind, key, **{"merged": {"merged_at": known, "approved": False}, "ended": {"state": rng.choice(("merged", "closed"))}}.get(kind, {})))
                     merges += [(key, known or when)] if kind == "merged" else []
             events.sort(key=lambda e: e["at"])
             told = [e | {"outcome": rng.choice(("merged", "released", "dropped", "reviewed", "archived", None))} for e in events]
@@ -532,7 +532,7 @@ class Readers(unittest.TestCase):
 
     def test_workshop_events_lists_the_field_on_each_event_that_ends_a_run(self):
         listed = {part.split("`")[1] for part in render().split("\n## ") if "`outcome` | sometimes" in part}
-        self.assertEqual(listed, {"answered", "dropped", "finished", "independent_verdict", "landed", "posted", "prepared", "replied", "swept"})
+        self.assertEqual(listed, {"answered", "dropped", "finished", "independent_verdict", "ended", "posted", "prepared", "replied", "swept"})
 
 
 if __name__ == "__main__":
