@@ -14,7 +14,7 @@ import test_land
 from test_land import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
 from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, LANDING_HELD, MERGE_ROUNDS, MERGING
-from workshop.features import land, land_soon
+from workshop.features import land, land_soon, merge_clash
 from workshop.merging import LANDING_LOCK, finish_merges, sole
 from workshop.shell import Offline, ToolError
 from workshop.store import stamp
@@ -518,6 +518,30 @@ class Process(Soon):
             tick.advance_all(self.engine, partial(tick.between_runs, self.engine, self.cfg()))
         self.assertEqual(made, [0, 1])
         self.assertIn("kept", self.engine.holds)
+
+    def a_clash_with_the_next(self):
+        self.waiting_for_the_base()
+        self.other("DE-2", pr=TOP)
+        self.tools.pair_clashes, checks = ["docs/log.md"], self.tools.checks
+        self.tools.checks = lambda url: ("c1", GREEN) if url == TOP else checks(url)
+        self.now, self.tip = self.now + CI_SETTLE, GREEN
+
+    def test_a_merge_between_two_runs_of_a_tick_names_the_pr_it_leaves_to_fix(self):
+        self.a_clash_with_the_next()
+        with mock.patch.object(merge_clash, "shared", return_value={}) as shared, contextlib.redirect_stdout(io.StringIO()):
+            tick.between_runs(self.engine, self.cfg())
+        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("landed_by_tick")][:1], [(URL, [TOP])])
+        self.assertEqual(shared.call_args.args[-1], 0)  # an older read can lack the checks that passed since
+
+    def test_a_trial_that_breaks_is_logged_and_holds_no_merge(self):
+        for part in ("consult", "settle"):
+            with self.subTest(part=part):
+                self.setUp()
+                self.a_clash_with_the_next()
+                with mock.patch.object(merge_clash, "shared", return_value={}), mock.patch.object(merge_clash, part, side_effect=ValueError("broken trial")), contextlib.redirect_stdout(io.StringIO()):
+                    tick.between_runs(self.engine, self.cfg())
+                self.assertEqual(self.merged[:1], [(URL, "u1")])
+                self.assertIn("broken trial", " ".join(e["reason"] for e in self.logged("check_failed")))
 
     def test_a_tick_that_leaves_a_merge_waiting_starts_the_process(self):
         self.tick()

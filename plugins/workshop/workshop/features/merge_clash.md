@@ -8,7 +8,9 @@ A PR is tried where all of these hold:
 - It is open, and its checks have passed. A draft counts.
 - It has no conflict with its base.
 
-The tick tries the pairs before it starts a merge of its own. A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
+The tick tries the pairs before it starts a merge of its own. [`land-soon`](land_soon.md) does the same. Where two trials overlap, the first to save wins. The other saves nothing.
+
+A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
 
 The tick takes the PRs from [one search of your repos](github_limit.md#one-read-of-the-open-prs-serves-focus-and-the-tick). The search can fail or leave a PR out. The tick then reads each missing PR on its own.
 

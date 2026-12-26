@@ -12,9 +12,9 @@ from ..finishing import on_its_own
 from ..launch import MOVED, STARTED, acts_of, bad_config, code_commit, config, repo_of
 from ..merging import finish_saved, landing_on, settle_sent, sole
 from ..shell import ToolError
-from ..tick import log_change
+from ..tick import hooked, log_change
 from ..tools import owner_repo
-from . import Command
+from . import Command, merge_clash
 from .land import NEXT
 from .land import tick_ended as pick_next
 
@@ -67,7 +67,9 @@ def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
 
 
 def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], merged: bool = False) -> None:
-    """One turn at the lock. Where a merge went in or a wait ended, the next PR in line is picked at once."""
+    """One turn at the lock, with the trial merges first. Where a merge went in or a wait ended, the next PR in line is picked at once."""
+    if tried := hooked(engine, "merge_clash", "consult", partial(merge_clash.consult, engine, cfg, age=0)):
+        hooked(engine, "merge_clash", "settle", partial(merge_clash.settle, engine, tried))
     before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
     engine.unanswered.clear()
     settle_sent(engine, cfg)  # first, as a merge that went in unread is no base for the next one yet

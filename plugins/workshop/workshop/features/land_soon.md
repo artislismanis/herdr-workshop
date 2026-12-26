@@ -4,7 +4,7 @@
 
 ## The look
 
-Every 20 seconds it looks at each merge the tick waits on. Once each check on the PR and the base has passed, it takes the lock. It finishes the merge and picks the next PR in line.
+Every 20 seconds it looks at each merge the tick waits on. Once each check on the PR and the base has passed, it takes the lock. First it [looks for a clash in each pair of green PRs](merge_clash.md). Then it finishes the merge and picks the next PR in line.
 
 Any other merge that waits keeps its reason in `workshop status`.
 

@@ -478,6 +478,15 @@ class LeftBy(World):
         self.tick()
         self.assertEqual(self.left(), [])
 
+    def test_a_look_that_began_before_another_one_saved_leaves_the_newer_result(self):
+        old = merge_clash.consult(self.engine, self.cfg())
+        self.health[url(1)]["head"] = "updated"
+        self.clash(1, 2, ["new.md"])
+        merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
+        merge_clash.settle(self.engine, old)
+        self.assertEqual([one["files"] for one in self.current()[0]], [["new.md"]])
+        self.assertEqual(self.left(), [url(2)])
+
     def test_a_head_that_cannot_be_read_keeps_the_result(self):
         with mock.patch.object(self.tools, "health", side_effect=ToolError("HTTP 500")):
             self.tick()
