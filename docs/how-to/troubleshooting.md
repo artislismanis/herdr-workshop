@@ -1,0 +1,235 @@
+---
+type: How-to
+title: "Troubleshooting"
+description: "Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix."
+tags: ["stops", "doctor"]
+status: draft
+---
+## Stops
+
+`workshop explain <key>` prints why a run stopped. Search this page for words from that reason. [Answering a stop](../reference/commands.md#answering-a-stop) lists the commands each stop takes.
+
+### `agent gone`
+
+`Agent <name> has gone, so <step> didn't finish.` The pane or its agent closed. Workshop can't tell that the step is done. Run `workshop retry <key>` to start it again.
+
+### `quiet`, `deadline`, `time limit`
+
+`showed nothing new for`, `passed its deadline of` or `ran past its time limit`. A hung agent would keep its slot, so workshop stops. Look in its pane. Run `workshop retry <key> "<note>"`, or `workshop override <key>` where the work is done.
+
+### `command died`
+
+`<step> process died without an exit code.` A restart of the machine can do this. With no exit code, workshop can't say the step passed. Read the report, then run `workshop retry <key>`.
+
+### `permission prompt`
+
+`Agent <name> is waiting for an answer in its pane.` Workshop can't type at a prompt. Answer it in the pane, and the run carries on. Check with `workshop explain <key>`. Where the prompt has gone and the run stays stopped, run `workshop retry <key>`. See [a prompt in the pane](../reference/commands.md#a-prompt-in-the-pane).
+
+### `trust prompt`
+
+`<step> is blocked at Claude Code's trust prompt, so it can't start.` Only you can trust a folder. Run `cd <repo> && claude`, accept, then `/exit`. Then run `workshop retry <key>`.
+
+### `question`, `denied`, `blocked`
+
+`<step> asks:`, `The work item needs clarifying`, `The AI review needs your call`, `No tests could be written` or `The app couldn't be run`. An agent can't go on without you. Run `workshop answer <key> "<text>"`.
+
+A `denied` question is about a refused command. A yes doesn't lift the refusal. Run the command yourself or name another way in your answer.
+
+### `gate`, `rejected`
+
+`needs your approval` or `The report needs your go` is a planned wait. Run `workshop approve <key>`, or `workshop send-to <key> <step> "<note>"` for a change.
+
+`Rejected at <step>` means you said no and the step has nowhere to send it. Run `workshop send-to <key> <step> "<note>"` or `workshop drop <key>`.
+
+### `rounds`, `round cap`
+
+`<step> still says <verdict> after`, `CI still fails` or `sent <n> bad diffs for protected files`. Agents could loop without end, so workshop caps the tries. Read the findings. Then pick one:
+
+- `workshop retry <key> "<note>"` tries again with your advice.
+- `workshop rethink <key> "<note>"` builds another way, at the round cap of a review.
+- `workshop override <key>` accepts the step as it is.
+
+### `CI`, `watch`
+
+`CI hasn't finished after`, `No checks ran`, `GitHub still has the old head`, `CI needs`, `ci failed:` or `watch: three pushes haven't settled CI`. Workshop can't call the PR green. Fix CI on GitHub, then run `workshop retry <key>`.
+
+For `No checks ran`, start CI. Or take `touched` out of the commands of the repo. Then run `workshop start <repo> <key> --restart`.
+
+### `Copilot`
+
+`Copilot left`, `Copilot threads still open`, `Copilot hasn't reviewed`, `copilot failed:` or `GitHub didn't request a Copilot review`. The review isn't settled. Reply to the threads on the PR. Where Copilot is off, set `copilot = false` under `[review]` for the repo. Then run `workshop retry <key>`.
+
+### `budget`
+
+`It has spent $<n> of its $<n> budget`. The run waits, so it can't spend more without you. Run `workshop override <key>` to carry on, or `workshop retry <key>` to run the step again. Each buys another budget.
+
+### `throttle hold`, `usage`
+
+`The 5h limit is <n>% used`, `The usage limit cut <step> off` or `Usage data is missing or old`. Workshop keeps some of your Claude limit for you. The hold lifts by itself. `workshop status` says why it holds.
+
+`workshop start <repo> <key>` starts a new work item past the hold on new work. Its agent steps can still wait. To change the limits, set `hold_new_at`, `hold_steps_at` or `reserve` under `[throttle]`. See [limits](../reference/safety.md#limits).
+
+### `weekly pace`
+
+`The weekly limit is <n>% used with <time> to go, faster than it can last.` The hold lifts by itself, as `workshop status` shows. `workshop start <repo> <key>` starts a new work item anyway, but its agent steps can wait. Set `weekly_pace_margin` or `weekly_pace_stop` under `[throttle]` for a different pace.
+
+### `github`
+
+`GitHub's hourly limit holds it`. GitHub refuses calls, so workshop waits and then goes on by itself. Run `workshop status` for the latest end of the wait. See [the hourly limit](../../plugins/workshop/workshop/features/github_limit.md).
+
+### `files`
+
+`Waits for <key>, which plans to change <path> too`. Two runs would change one file at once. This run goes on by itself, as `workshop status` shows. The `priority` label on the work item skips the wait.
+
+### `clash`
+
+`Waits for the Principal to weigh a clash with the plan of`. Two plans set opposite rules, so workshop holds the build. `workshop status` shows the wait. Where it asks you, run `workshop answer <key> "<text>"`. See [when two plans clash](../../plugins/workshop/workshop/features/plan_clash.md).
+
+### `on-hold`, `your note`
+
+You set the run aside. After `workshop hold`, run `workshop hold off <key>`. Where the reason says `You stopped it at <step>`, run `workshop retry <key> "<note>"`. Where it says `Done line <n> is saved, but`, run the command it gives.
+
+### `conflict`
+
+`A conflict needs your call`, `A merge is still in progress` or `fix-conflict failed:`. Workshop won't guess which side wins. Settle it in the worktree, as the reason says. Then run `workshop retry <key>`.
+
+### `stack`
+
+`The PR for <key> below it`, `has commits of its own on` or `Moving onto`. Moving the branch could lose work.
+
+- Where the reason gives a `git rebase`, run it. Then run `workshop retry <key>`.
+- For commits of its own, rename the branch. Then run `workshop start <repo> <key> --restart`.
+- For a closed PR below, run `workshop drop <key>`, or move the branch by hand.
+
+### `stale base`
+
+The base has commits the branch lacks. Workshop won't push or merge over them.
+
+- `origin/<base> isn't merged into this branch`: run `git merge origin/<base>` in the worktree and commit. Then run `workshop retry <key>`.
+- `<PR> isn't merged: <lower PR>, below it in the stack, is <n> commits behind`: run `workshop merge <lower PR link>` first.
+
+### `commit refused`, `refused commit`
+
+A commit or a move of the branch failed. `git commit failed:` means a hook of the repo said no. In a run with a `build` step, `build` gets two tries at it first. `Couldn't move`, `Merging the PR's head` and `glossary` name their own cause. Fix it in the worktree, then run `workshop retry <key>`. See also `stale base`.
+
+### `push refused`
+
+`Someone else pushed`, `The PR's head is`, `The PR is <state>`, `The worktree is on`, `The fixes in`, `Its checkout is at` or `GitHub has`. A push could drop or miss work. Look at the PR and do what the reason says. Then run `workshop retry <key>`, or `workshop drop <key>` for a merged or closed PR.
+
+### `safety`, `rule`
+
+A guard on the diff, the files or the commands stopped the run. See [safety](../reference/safety.md#safety).
+
+- `committed what looks like a secret`: rewrite the commits, such as with `git reset --soft <base>`. Commit again without the secret, and only then run `workshop retry <key>`.
+- `went against the diff rules`: undo it, or take it with `workshop override <key>`.
+- `adds or changes hooks`: restore the file, or accept the hooks with your own `workshop retry <key>`.
+- `changed tracked files`, `is read-only but changed files` or `changed lockfiles`: restore them, then `workshop retry <key>`.
+- `left processes running`: stop them, then `workshop retry <key>`.
+
+### `report`
+
+`finished without writing`, `gave no valid verdict`, `has no readable`, `was cut off by the usage limit` or `The line`. Workshop acts only on a whole report it can read. Fix the line the reason names, if any. Then run `workshop retry <key>`. After a usage limit, wait for the reset first.
+
+### `proof`
+
+`The proof's`, `A hidden test's run`, `The hidden tests go where` or `The check says a hidden test`. Workshop can't trust the test run, or won't write over your files. Do what the reason says, then run `workshop retry <key>`. To have the tests written again, run `workshop send-to <key> acceptance-tests "<note>"`.
+
+### `step failed`, `tool error`
+
+`<step> failed. See`, `<step> failed: <error>`, `GitHub didn't merge` or `Publishing to`. A check or a tool failed, so the step has nothing to hand on. Read the report and fix the cause. Then run `workshop retry <key>`, or `workshop send-to <key> build "<note>"`.
+
+### `login`
+
+`login: preflight failed` or `didn't finish`. The login check of the repo failed, so the step would too. Read the report and sign in again. Then run `workshop retry <key>`.
+
+### `setup`
+
+`Set git user`, `no prompt called`, `is checked out in`, `has gone`, `holds no work` or `has changed since the last review`. The checkout or the config isn't ready. Do what the reason says, then run `workshop retry <key>`. For lost commits, run `workshop start <repo> <key> --restart`.
+
+### `nothing to do`
+
+`The agents changed nothing`, `has no new commits`, `This run works on a PR that exists` or `hasn't stopped`. No step has work left. Run `workshop drop <key>` to end it.
+
+### `broken`, `changed`, `failed`
+
+Each of these names covers many stops. `broken` means something died, hung or can't start. `changed` means the branch, PR or checkout moved. `failed` means a test or a command failed. Run `workshop explain <key>` and find its words above. Then run the command there, such as `workshop retry <key>`.
+
+### `other`, `unknown`
+
+Workshop has no closer name for the stop. Run `workshop explain <key>` and read the report it names. Fix the cause, then run `workshop retry <key>`. `workshop override <key>` accepts the step. `workshop send-to <key> <step> "<note>"` moves the run. A command that doesn't fit changes nothing and prints those that do.
+
+### `quarantine`
+
+`quarantined after repeated failed runs`. The work item failed too often, so workshop won't start it. `workshop doctor` lists these. Fix the cause, remove the `ai-quarantined` label and run `workshop start <repo> <key>`. `--over-cap` starts it with the label on. See [a work item that keeps failing](send-work-back.md#a-work-item-that-keeps-failing).
+
+### `isn't approved`
+
+`<PR> isn't approved`. `workshop merge` won't merge without the approval. An update of the branch can dismiss one. Approve the PR on GitHub, then run `workshop merge <PR link>`.
+
+### `not a PR link`
+
+`not a PR link: <text>`. The command takes the full address, `https://github.com/<owner>/<repo>/pull/<number>`. Run it again, such as `workshop pr <PR link>`.
+
+## `workshop doctor` checks
+
+Each failed check prints `FAIL`, its name and why. A `warning:` passes and says its own fix, so it has no entry here.
+
+### `tool`
+
+A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). Then run `workshop doctor --no-launch`.
+
+### `herdr server`, `gh login`, `name resolution`
+
+Workshop runs agents through herdr and reads GitHub through `gh`. Start herdr, run `gh auth login` or fix your DNS, as the line says. Then run `workshop doctor --no-launch`.
+
+### `checkout`, `git identity`, `base branch`
+
+A run can't make its worktree or commit. Fix `path` or `base` in the table of the repo. Or set `git config user.name` and `user.email`. For a missing base, run `git fetch origin`. Then run `workshop doctor --no-launch`.
+
+### `checkout trusted`, `run folder trusted`
+
+Claude Code would ask to trust the folder, which stops a run. Run `claude` in the folder the line names, accept, then `/exit`. Then run `workshop doctor --no-launch`.
+
+### `config keys`, `auto_approve`, `pipelines`, `profiles`, `prompts`
+
+Workshop can't use a setting or a file of yours. A run would ignore it or stop. The line names it. Edit it, then run `workshop doctor --no-launch`. See [change a pipeline](change-a-pipeline.md).
+
+### `diff rules`, `feature`, `scorer`, `publisher`
+
+An add-on can't load or its settings are wrong. Workshop would skip a guard or a result. Fix what the line names, then run `workshop doctor --no-launch`.
+
+### `source`
+
+Workshop can't read work items, so none would start. The line says why. Check the settings and login of the source, then run `workshop doctor --no-launch`. See [work items](../reference/work-items.md#work-items).
+
+### `preflight`
+
+The login check of the repo failed or ran too long. Steps that need it would stop. Sign in again, then run `workshop doctor --no-launch`.
+
+### `required checks`
+
+No check guards the base, so `merge = "admin"` would merge a red PR. Add a check on the base, or drop that setting. Then run `workshop doctor --no-launch`.
+
+### `agent token file`, `read-only token file`, `Principal token file`
+
+Workshop can't read the file, so agents can't get that token. Fix the path in the config or make the file. Run `chmod 600` on it. Then run `workshop doctor --no-launch`.
+
+### `token reads`, `read-only token reads`, `Principal token reads`, `token pushes`, `Principal token pushes`, `git uses the token`
+
+The token can't do its job, so agents would fail or use your login. Check its access to the repo and the push URL of `origin`. Then run `workshop doctor --no-launch`. See [a token that can't act as you](../reference/safety.md#a-token-that-cant-act-as-you).
+
+### `token writes`, `read-only token push refused`
+
+The token can do more than it should, or doctor can't prove otherwise. Cut its access on GitHub. Then run `workshop doctor --no-launch`.
+
+### `launch`, `probe`
+
+A test agent didn't get through, so a real one would stop too. The line holds what was on screen. Clear it, then run `workshop doctor`, with `--probe` for a `probe` line.
+
+### `model`
+
+You can't use a model a step names. Claude Code would pick another. Change the model of the step, then run `workshop doctor`.
+
+### `work item writes`
+
+A comment or a move never reached the work item. Fix the login of the source, or the file the line names. The next write of the work item tries again. Check with `workshop doctor --no-launch`.
