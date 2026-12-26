@@ -64,7 +64,7 @@ class ModelMark(fakes.Case):
         self.rounds("opus")
         line = next(e for e in self.engine.store.history() if e["type"] == "new_model")
         sent = {a["key"]: a["value"]["stringValue"] for a in otel.record(line, events.table(), 0)["attributes"]}
-        self.assertEqual(sent, {"type": "new_model", "repo": "repo", "ticket": "DE-1", "step": "build", "model": "opus"})
+        self.assertEqual(sent, {"type": "new_model", "repo": "repo", "work_item": "DE-1", "step": "build", "model": "opus"})
 
 
 if __name__ == "__main__":

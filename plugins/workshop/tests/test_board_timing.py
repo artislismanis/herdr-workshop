@@ -101,7 +101,7 @@ class Figures(Case):
         (line,) = self.logged()
         self.assertEqual(recent([line], 5), [])  # the list of what happened lately leaves it out
         sent = otel.record(line, events.table(), 0)["attributes"]
-        self.assertEqual({one["key"] for one in sent}, {"ticket" if name == "key" else name for name in line if name != "at"})
+        self.assertEqual({one["key"] for one in sent}, {"work_item" if name == "key" else name for name in line if name != "at"})
         self.assertEqual(set(line) - set(events.COMMON), {"tab", "runs", "events", *FIGURES})
 
     def test_workshop_events_lists_it_with_its_fields(self):

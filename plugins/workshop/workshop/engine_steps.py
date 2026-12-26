@@ -59,7 +59,7 @@ def _can_refuse(run: Run, step: dict[str, Any]) -> bool:
 
 def _tags(run: Run, step: dict[str, Any]) -> dict[str, str]:
     """Step last: a handed-over worktree's local settings swap it for your-review."""
-    return {"repo": run.repo, "ticket": run.key, "cell": run.cell or run.tag_cell or "none", "round": str(run.rounds), "role": "run", "step": step.get("id", "")}
+    return {"repo": run.repo, "work_item": run.key, "cell": run.cell or run.tag_cell or "none", "round": str(run.rounds), "role": "run", "step": step.get("id", "")}
 
 
 class Steps:

@@ -729,7 +729,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if "lead" in publisher:
                 continue
             try:
-                link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "ticket": run.key, "step": "publish"})
+                link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "work_item": run.key, "step": "publish"})
             except STOPS as failed:
                 raise Park(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken") from failed
             add_link(files, place, link)

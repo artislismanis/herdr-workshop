@@ -140,7 +140,7 @@ class Fields(Telemetry):
             self.on()
             self.note("noted", arm="arm-b", words="my own words", extra="more words")
             self.tick()
-        self.assertEqual(attributes(self.sent()[0]), {"type": "noted", "repo": "r", "ticket": "7", "arm": "arm-b"})
+        self.assertEqual(attributes(self.sent()[0]), {"type": "noted", "repo": "r", "work_item": "7", "arm": "arm-b"})
         self.assertNotIn("words", json.dumps(self.server.got[0][2]))
 
     def test_an_id_a_name_and_a_number_of_a_new_feature_all_go(self):
@@ -148,18 +148,18 @@ class Fields(Telemetry):
             self.on()
             self.note("made_up", run="a1", kind="k", count=3)
             self.tick()
-        self.assertEqual(attributes(self.sent()[0]), {"type": "made_up", "repo": "r", "ticket": "7", "run": "a1", "kind": "k", "count": "3"})
+        self.assertEqual(attributes(self.sent()[0]), {"type": "made_up", "repo": "r", "work_item": "7", "run": "a1", "kind": "k", "count": "3"})
 
     def test_what_goes_out_for_events_that_mix_both(self):
         self.on()
-        common = {"type", "repo", "ticket"}
+        common = {"type", "repo", "work_item"}
         cases = {
             "spent": ({"step": "qa", "turns": 1, "model": "m", "tokens_in": 1, "tokens_out": 1, "minutes": 1.5, "usd": None, "round": 2, "session_id": "s"}, {"step", "turns", "model", "tokens_in", "tokens_out", "minutes", "round", "session_id"}),
             "finding": ({"step": "ai-review", "id": "F1", "kind": "note", "outcome": "fixed", "round": 1, "model": "m", "reason": "secret"}, {"step", "id", "kind", "outcome", "step_round", "model"}),
-            "follow_up_filed": ({"work_item": "8"}, {"other_ticket"}),
+            "follow_up_filed": ({"work_item": "8"}, {"other_work_item"}),
             "stop": ({"reason": "secret", "yours": False}, {"held_as", "yours"}),
             "sent_to": ({"step": "build", "by": "board", "who": "person", "sender": "approve", "verdict": "REJECTED", "note": "secret"}, {"step", "by", "who", "sender", "verdict"}),
-            "created": ({"work_item": "8", "title": "secret"}, {"other_ticket"}),
+            "created": ({"work_item": "8", "title": "secret"}, {"other_work_item"}),
             "committed": ({"rules": ["secret"], "held": ["secret"], "secrets": ["secret"], "checks": ["secret"]}, set()),
             "worktree": ({"path": "secret"}, set()),
             "output_unhidden": ({"why": "secret"}, set()),

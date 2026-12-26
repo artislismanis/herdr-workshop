@@ -44,4 +44,4 @@ class SeriesCap(unittest.TestCase):
 
     def test_work_item_table_caps_work_items_before_it_splits_by_step(self):
         expr = queries(7)[0]
-        self.assertRegex(expr, r"and on \(ticket\) topk\(20, sum by \(ticket\)")
+        self.assertRegex(expr, r"and on \(work_item\) topk\(20, sum by \(work_item\)")

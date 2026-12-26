@@ -45,7 +45,7 @@ def figures(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             usd[_week(spent_at(e))] += e.get("usd") or e.get("usd_capped") or 0
     merged = {week: found["merged"] for week, found in _send_back_figures(events).items()}
     return {
-        week: {"merged": merged.get(week, 0), "usd": round(usd[week], 4) if week in usd else None, "per_ticket": round(usd[week] / merged[week], 4) if week in usd and week in merged else None}
+        week: {"merged": merged.get(week, 0), "usd": round(usd[week], 4) if week in usd else None, "per_work_item": round(usd[week] / merged[week], 4) if week in usd and week in merged else None}
         for week in sorted(merged.keys() | usd.keys())
     }
 
@@ -60,6 +60,6 @@ def stats_lines(events: list[dict[str, Any]]) -> list[str]:
         return []
     lines = []
     for week, n in found.items():
-        each = "not logged" if n["usd"] is None else f"${n['per_ticket']:.2f}" if n["merged"] else "none merged"
+        each = "not logged" if n["usd"] is None else f"${n['per_work_item']:.2f}" if n["merged"] else "none merged"
         lines.append(f"  {week}: {each} ({'' if n['usd'] is None else '$%.2f over ' % n['usd']}{n['merged']} merged)")
     return ["Lead cost per merged work item, by week merged:", *lines]

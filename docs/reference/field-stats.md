@@ -15,8 +15,8 @@ Read the file before you share it. A group with one work item in it shows that w
 
 ## How the figures are worked out
 
-- A **work item** is a finished work item delivery. Runs on a PR (CI, conflict and reply fixes), reviews and sweeps also finish, and are counted apart as `tickets.other_runs_finished`. So are analysis runs, which end in a report and no PR, under `analysis`. A work item counts when it finished on or after `--since`, with all its spend, whenever it was spent. Stops, send-backs, interventions, per-step rounds and the shadow verdicts count by their own day. Days are UTC days, and the file holds no times.
-- **Cost** is API-equivalent dollars, preparing included, as `stats` counts it. A round with no price is left out of a figure, as `stats` prints "plus unpriced" for it. A work item, split or preparation with no priced round at all is left out of its spread, so `n` shows the gap, and `tickets.unpriced` counts the work items that are partly or wholly unpriced. **Rounds** are delivery rounds only. **Minutes** are agent minutes, preparing included, not wall time.
+- A **work item** is a finished work item delivery. Runs on a PR (CI, conflict and reply fixes), reviews and sweeps also finish, and are counted apart as `work_items.other_runs_finished`. So are analysis runs, which end in a report and no PR, under `analysis`. A work item counts when it finished on or after `--since`, with all its spend, whenever it was spent. Stops, send-backs, interventions, per-step rounds and the shadow verdicts count by their own day. Days are UTC days, and the file holds no times.
+- **Cost** is API-equivalent dollars, preparing included, as `stats` counts it. A round with no price is left out of a figure, as `stats` prints "plus unpriced" for it. A work item, split or preparation with no priced round at all is left out of its spread, so `n` shows the gap, and `work_items.unpriced` counts the work items that are partly or wholly unpriced. **Rounds** are delivery rounds only. **Minutes** are agent minutes, preparing included, not wall time.
 - A **spread** is `{n, median, p90, max}`. `n` is how many values it rests on. The p90 is the nearest-rank 90th percentile: sort the `n` values and take the one at place `ceil(0.9 * n)`. With no values, every figure but `n` is null, never 0.
 - A **cell** is the size and risk cell from the run's `profiled` event, such as `M-low`. A work item with none is in the `none` row, and one whose cell isn't one of workshop's is in `other`.
 - **Repo numbers** follow each repo's first appearance in the whole log, not the window, so `repo-1` is the same repo in later exports from that machine for as long as the log is kept.
@@ -37,7 +37,7 @@ A field with `[]` is a list of records, each with the fields beside it. A field 
 
 | Field | What it holds |
 |---|---|
-| `schema` | 2. Changes if a field is renamed or removed |
+| `schema` | 3. Changes if a field is renamed or removed |
 | `exported` | the day it was written |
 | `since` | the first day of the window, null for the whole log |
 | `first_day` | the first day with an event in the window, null if none |
@@ -46,22 +46,22 @@ A field with `[]` is a list of records, each with the fields beside it. A field 
 | `claude_code_version` | Claude Code's version, null if it can't be read |
 | `models[].model` | a model in workshop's price list, or `other` |
 | `models[].rounds` | the rounds it ran, as `stats` counts them: no checks of a review's findings or scorer grades, and no chat. A model used only for checks is listed with 0 |
-| `tickets.finished` | work item deliveries that finished in the window |
-| `tickets.other_runs_finished` | runs on a PR, reviews and sweeps that finished in the window |
-| `analysis.finished` | analysis runs that finished in the window, which no `tickets` figure includes |
+| `work_items.finished` | work item deliveries that finished in the window |
+| `work_items.other_runs_finished` | runs on a PR, reviews and sweeps that finished in the window |
+| `analysis.finished` | analysis runs that finished in the window, which no `work_items` figure includes |
 | `analysis.cost_usd` | a spread, over each analysis run's cost, preparing included |
-| `tickets.unpriced` | work items with a round that has no price, so their cost reads too low or is left out |
-| `tickets.cost_usd` | a spread, over each work item's cost, with no work item that has no priced round |
-| `tickets.rounds` | a spread, over each work item's delivery rounds |
-| `tickets.minutes` | a spread, over each work item's agent minutes |
+| `work_items.unpriced` | work items with a round that has no price, so their cost reads too low or is left out |
+| `work_items.cost_usd` | a spread, over each work item's cost, with no work item that has no priced round |
+| `work_items.rounds` | a spread, over each work item's delivery rounds |
+| `work_items.minutes` | a spread, over each work item's agent minutes |
 | `cells[].cell` | a size and risk cell, `none` or `other` |
-| `cells[].tickets` | work items in it |
-| `cells[].cost_usd` | a spread, as for `tickets` |
-| `cells[].rounds` | a spread, as for `tickets` |
-| `cells[].minutes` | a spread, as for `tickets` |
+| `cells[].work_items` | work items in it |
+| `cells[].cost_usd` | a spread, as for `work_items` |
+| `cells[].rounds` | a spread, as for `work_items` |
+| `cells[].minutes` | a spread, as for `work_items` |
 | `repos[].repo` | `repo-1`, `repo-2` and so on |
-| `repos[].tickets` | work items of that repo |
-| `repos[].cost_usd` | a spread, as for `tickets` |
+| `repos[].work_items` | work items of that repo |
+| `repos[].cost_usd` | a spread, as for `work_items` |
 | `send_backs[].by` | the step that sent work back, `you` for your rejections and your-review rework, or `other` |
 | `send_backs[].count` | how many times |
 | `your_review_reworks` | your reviews that sent work back |
@@ -128,7 +128,7 @@ A field with `[]` is a list of records, each with the fields beside it. A field 
 | `prepare[].style` | `drafted`, `talked` or `staged` |
 | `prepare[].cost_usd` | a spread, over what preparing cost |
 | `prepare[].minutes` | a spread, over the minutes from `sized` to `signed_off` |
-| `first_pass.tickets` | work items finished in the window |
+| `first_pass.work_items` | work items finished in the window |
 | `first_pass.first_pass` | of those, work items where no step ran twice |
 | `first_pass.first_pass_machine` | of those, work items no step sent back |
 | `findings.by_kind[].kind` | `blocking`, `note`, `needs you`, `pre-existing` or `other` |

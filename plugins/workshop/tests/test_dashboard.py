@@ -103,10 +103,11 @@ class Dashboard(unittest.TestCase):
 
     def test_size_and_risk_reads_one_series_a_work_item_and_the_requests_of_each_cell(self):
         spend, requests, _ = queries(panels()[10])
-        self.assertIn("sum by (repo, ticket, cell) (sum_over_time(", spend)
+        self.assertIn("sum by (repo, work_item, cell) (sum_over_time(", spend)
         self.assertIn("sum by (cell) (count_over_time(", requests)
         for q in (spend, requests):
-            self.assertIn(f'| cell=~".+-.+" | ticket!="" | ticket!~"{PR_RUN}"', q)
+            self.assertIn('| cell=~".+-.+" | label_format work_item=', q)
+            self.assertIn(f'| work_item!="" | work_item!~"{PR_RUN}"', q)
 
     def test_size_and_risk_works_out_what_a_work_item_costs(self):
         spend = [("S-low", c) for c in (10.0, 1.0, 3.0, 2.0)] + [("S-medium", c) for c in (100.0, 10.0, 16.0, 12.0, 14.0)]
@@ -123,8 +124,8 @@ class Dashboard(unittest.TestCase):
         self.assertEqual((panels()[14]["title"], panels()[14]["type"]), ("Spend outside a size and risk", "table"))
         gaps, total, share = queries(panels()[14])
         self.assertIn("sum by (kind)", gaps)
-        self.assertIn(f'| cell!~".+-.+" or ticket="" or ticket=~"{PR_RUN}" |', gaps)
-        self.assertIn('kind=`{{ if and .ticket (contains "-" .cell) }}PR run{{ else if .cell }}{{ .cell }}', gaps)
+        self.assertIn(f'| cell!~".+-.+" or work_item="" or work_item=~"{PR_RUN}" |', gaps)
+        self.assertIn('kind=`{{ if and .work_item (contains "-" .cell) }}PR run{{ else if .cell }}{{ .cell }}', gaps)
         self.assertEqual(total, queries(panels()[1])[0])
         rows = run_sql(share, A=(("kind", "__value__"), [("one-shot", 1.0), ("lead", 5.0)]), B=(("__value__",), [(20.0,)]))
         self.assertEqual(rows, [{"Kind": "lead", "Spend": 5, "Share of total": 0.25}, {"Kind": "one-shot", "Spend": 1, "Share of total": 0.05}])
@@ -134,7 +135,7 @@ class Dashboard(unittest.TestCase):
         self.assertEqual((panel["title"], panel["type"]), ("Lead spend per merged work item", "stat"))
         spend, work_items = queries(panel)[0].split(" / ")
         self.assertIn('| role=~"principal|lead" | unwrap cost_usd', spend)
-        self.assertTrue(work_items.startswith('count(count by (repo, ticket) (count_over_time({service_name="workshop"} | type="merged"'), work_items)
+        self.assertTrue(work_items.startswith('count(count by (repo, work_item) (count_over_time({service_name="workshop"} | type="merged"'), work_items)
 
     def test_more_work_items_than_loki_allows_is_an_error_and_not_a_cut_list(self):
         limit = int(re.search(r"(?m)^  max_query_series: (\d+)", LOKI.read_text(encoding="utf-8"))[1])
@@ -166,7 +167,7 @@ class Dashboard(unittest.TestCase):
 
 
 class GapNames(unittest.TestCase):
-    SPLITS = {6: ("repo",), 7: ("ticket", "step"), 8: ("step",), 9: ("repo", "ticket", "step"), 11: ("round",), 12: ("step",), 13: ("host",), 14: ("kind",)}
+    SPLITS = {6: ("repo",), 7: ("work_item", "step"), 8: ("step",), 9: ("repo", "work_item", "step"), 11: ("round",), 12: ("step",), 13: ("host",), 14: ("kind",)}
 
     def templates(self):
         total = queries(panels()[1])[0]
@@ -175,7 +176,7 @@ class GapNames(unittest.TestCase):
                 if "api_request" not in q or q == total:
                     continue
                 for label in labels:
-                    found = re.search(rf"[ ,]{label}=`([^`]*)`", q)
+                    found = re.search(rf"[ ,]{label}=`([^`]*)`", q.replace("work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}`", ""))
                     self.assertIsNotNone(found, (pid, label))
                     yield pid, label, found[1]
 
@@ -183,7 +184,7 @@ class GapNames(unittest.TestCase):
         for pid, label, template in self.templates():
             with self.subTest(panel=pid, label=label):
                 self.assertIn('{{ else if or (eq .role "principal") (eq .role "lead") (eq .role "operator") }}{{ .role }}', template)
-                self.assertIn("{{ else if not (or .repo .ticket .step .role .cell .round) }}own session", template)
+                self.assertIn("{{ else if not (or .repo .work_item .step .role .cell .round) }}own session", template)
 
     def test_each_split_but_host_names_a_one_shot_call(self):
         for pid, label, template in self.templates():
@@ -309,15 +310,16 @@ class StepCosts(unittest.TestCase):
             "qa": {"step": "qa", "role": "run", "repo": "r"},
             **{role: {"role": role, "repo": "r"} for role in ("principal", "lead", "operator")},
             "own session": {},
-            "one-shot": {"repo": "r", "ticket": "1"},
-            "untagged": {"role": "run", "repo": "r", "ticket": "1"},
+            "one-shot": {"repo": "r", "work_item": "1"},
+            "untagged": {"role": "run", "repo": "r", "work_item": "1"},
         }
+        older = [(name, {("ticket" if tag == "work_item" else tag): value for tag, value in tags.items()}) for name, tags in cases.items()]
         for pid in (self.SPEND, self.SHARE, self.TOKENS):
             for expr in (t["expr"] for t in panels()[pid]["targets"] if "expr" in t):
                 joined = re.search(r'"gap", ";", ((?:"\w+"(?:, )?)+)\)', expr)[1]
                 rules = re.findall(r'"step", "([^"]+)", "gap", "([^"]+)"\)', expr)
-                for name, tags in cases.items():
-                    with self.subTest(panel=pid, name=name):
+                for name, tags in [*cases.items(), *older]:
+                    with self.subTest(panel=pid, name=name, tags=tags):
                         gap = ";".join(tags.get(label, "") for label in re.findall(r"\w+", joined))
                         step = tags.get("step", "")
                         for value, pattern in rules:
