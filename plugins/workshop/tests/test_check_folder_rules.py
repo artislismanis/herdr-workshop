@@ -50,8 +50,10 @@ class Folders(unittest.TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp()).resolve()
         env = mock.patch.dict(os.environ, {"HOME": str(root), "XDG_STATE_HOME": str(root / "state"), "WORKSHOP_CONFIG": str(root / "config" / "config.toml")})
-        env.start()
-        self.addCleanup(env.stop)
+        bases = mock.patch.object(tools, "BASES", [])  # an earlier test in the same process can leave some set
+        for patch in (env, bases):
+            patch.start()
+            self.addCleanup(patch.stop)
         runs = state_root() / "runs"
         self.own, self.check, self.review = runs / "repo--DE-1", runs / "repo--check-DE-1", runs / "repo--rev-9"
         self.other = runs / "repo--check-DE-10"
