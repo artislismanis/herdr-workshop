@@ -181,7 +181,7 @@ def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], 
     landed = read_state(engine.store, LANDED)
     delivered = {run.pr: name(run) for run in runs if run.pr and not run.on_a_pr}
     no_work_item = {name(run) for run in runs if run.on_a_pr}
-    found = {one["pr"] or one["ref"]: one for one in catch_up.merges(events, runs)}
+    found = {one["pr"] or one["ref"]: one for one in catch_up.merges(events, runs, by_github=True)}
     found |= {url: {"ref": f"{pr['repo']}/{NO_RUN}", "at": pr["merged_at"], "pr": url} for url, pr in prs.items() if url not in found and pr["state"] == "merged" and pr.get("merged_at") and (pr["mine"] or url in landed)}
 
     def heading(ref: str, url: str) -> str:
