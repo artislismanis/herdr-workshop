@@ -171,6 +171,63 @@ class Soon(test_land.Lands):
                 self.behind, self.tools.heads, self.tools.ci_head, self.tools.ci = 0, ["u2"], "u2", GREEN
                 self.assertEqual(self.finish(), [(URL, "u2")])
 
+    LINK = "https://github.com/o/r/actions/runs/7/job/1"
+
+    def mended_by_a_rerun(self, by_workshop=False, own=()):
+        """The base stays at m1, which failed beside the PR and passes once its check is run again."""
+        self.took_in(RED, own=[{"name": "ci", "state": "FAILURE", "link": self.LINK}, *own])
+        self.behind, self.tools.commit_sha = 0, lambda repo, ref: "m1"
+        if by_workshop:
+            made = {"slug": "o/r", "branch": "main", "commit": "m1", "red": ["ci"], "red_at": self.now, "at": self.now, "done": True, "repo": "repo", "files": []}
+            self.engine.store.write(BASES, {"https://github.com/o/r/pull/1": made})
+            self.tools.behind = lambda url, base, head: 0  # each has m1 in it
+        for checks in (RED, RUNNING):
+            self.base["m1"] = checks
+            self.finish()
+            self.assertEqual((self.saved() is not None, self.tools.reruns, self.tools.notes), (True, [], []))
+        self.base["m1"] = GREEN
+
+    def test_a_base_mended_by_a_rerun_has_the_checks_of_the_pr_run_again_and_then_merges_it(self):
+        for by_workshop in (False, True):
+            with self.subTest(by_workshop=by_workshop):
+                self.setUp()
+                self.mended_by_a_rerun(by_workshop)
+                self.finish()
+                self.assertEqual((self.tools.reruns, self.tools.notes), ([[self.LINK]], []))
+                self.finish(1)  # GitHub can still give the old result
+                self.assertEqual((self.saved() is not None, len(self.tools.reruns)), (True, 1))
+                self.tools.ci = RUNNING
+                self.assertEqual(self.finish(), [])
+                self.tools.ci = GREEN
+                self.assertEqual((self.finish(), self.tools.updated, self.tools.notes), ([(URL, "u1")], [(URL, "a1")], []))
+
+    def test_a_pr_that_fails_again_on_a_mended_base_ends_the_merge_and_tells_you(self):
+        self.mended_by_a_rerun()
+        self.finish()
+        self.finish()
+        self.assertEqual((self.saved(), len(self.tools.reruns), len(self.tools.notes)), (None, 1, 1))
+        self.assertIn("Checks failed once it was up to date with main: ci.", self.logged("merge_held")[-1]["why"])
+
+    def test_a_base_mended_by_a_rerun_that_has_moved_on_since_is_brought_in_and_uses_up_no_update(self):
+        self.mended_by_a_rerun()
+        self.behind, self.tools.commit_sha = 1, lambda repo, ref: "m2"
+        self.base["m2"] = GREEN
+        self.finish()
+        self.assertEqual((self.tools.updated[1:], self.tools.reruns, self.saved()["rounds"]), ([(URL, "u1")], [], 1))
+
+    def test_the_rerun_waits_for_the_other_checks_and_out_a_fault_and_you_hear_of_a_refusal(self):
+        self.mended_by_a_rerun(own=[EXTRA])
+        self.finish()
+        self.assertEqual((self.saved() is not None, self.tools.reruns), (True, []))  # GitHub reruns no workflow that hasn't finished
+        self.tools.ci = self.tools.ci[:1]
+        with mock.patch.object(self.tools, "rerun_checks", side_effect=ToolError("HTTP 502")):
+            self.finish()
+        self.assertEqual((self.saved() is not None, self.tools.notes), (True, []))
+        with mock.patch.object(self.tools, "run_head", return_value="a1"):  # a status can link to a run of any commit
+            self.finish()
+        self.assertEqual((self.saved(), self.tools.reruns, len(self.tools.notes)), (None, [], 1))
+        self.assertIn("main failed too and has passed since", self.logged("merge_held")[-1]["why"])
+
     def test_status_gives_the_red_base_for_a_pr_that_took_the_break_in(self):
         self.took_in(RED)
         self.finish()

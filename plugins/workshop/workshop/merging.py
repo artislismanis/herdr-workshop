@@ -670,24 +670,42 @@ def tip_unproven(engine: Engine, url: str, base: str) -> tuple[str, list[dict[st
     return why, checks, required
 
 
-def base_to_blame(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str, branch: str, held: tuple[str, str]) -> tuple[str, str, int] | None:
-    """For an update whose checks failed: what holds the next one, as hold() says it, and the updates that count so far. None where the base it took in had passed, so the failure is its own: features/land.md."""
+def base_to_blame(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str, branch: str, held: tuple[str, str]) -> tuple[str, str, str] | None:
+    """For an update whose checks failed: what holds the next try, as hold() says it, and the base commit it took in where that was seen red. None where that commit never was, or passed before the checks ran again, so the failure is its own: features/land.md."""
     name, parents = repo_of(cfg, url)[0], engine.tools.parents(url, head)
     if len(parents) != 2 or parents[0] != pending["from"]:
         return None
-    base = basewatch.base_of(engine, url, branch, cfg["repos"][name].get("base", "main"))
-    unproven, took, _ = base_unproven(engine, url, base, parents[1])
-    red = any(c["state"] in tools.BASE_RED for c in took)  # a red base alone uses up no update
-    if not unproven or not red and pending["rounds"] >= MERGE_ROUNDS:
+    took, base = parents[1], basewatch.base_of(engine, url, branch, cfg["repos"][name].get("base", "main"))
+    unproven, checks, _ = base_unproven(engine, url, base, took)
+    broke = took if pending.get("broke") == took or any(c["state"] in tools.BASE_RED for c in checks) else ""
+    if not (unproven or broke) or not broke and pending["rounds"] >= MERGE_ROUNDS:
         return None
-    rounds = max(pending["rounds"] - red, 0)
-    if held != ("wait", UNPASSED):
-        return *held, rounds
+    reran = not unproven and pending.get("reran") == head
+    if reran and engine.clock() - pending["since"] >= CI_SETTLE:
+        return None
+    if reran or held != ("wait", UNPASSED):  # right after a rerun the old result can still show
+        return *held, broke
     if why := tip_unproven(engine, url, base)[0]:
-        return "wait", why, rounds
-    if not engine.tools.against_base(url, head)["behind"]:
-        return "wait", f"GitHub doesn't show what {base} has since", rounds
-    return *last_rules(engine, cfg, url, merge_check(engine, cfg, name, url)[1], [], [url]), rounds
+        return "wait", why, broke
+    if not engine.tools.against_base(url, head)["behind"] and engine.tools.commit_sha(owner_repo(url), base) != took:
+        return "wait", f"GitHub doesn't show what {base} has since", broke
+    return *last_rules(engine, cfg, url, merge_check(engine, cfg, name, url)[1], [], [url]), broke
+
+
+def run_again(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str, checks: list[dict[str, str]]) -> None:
+    """Runs the failed checks of an update again, once, where its base failed too and has passed since with nothing new to bring in: features/land.md."""
+    if unfinished(checks) and engine.clock() - pending["since"] < CI_MINUTES * 60:
+        return  # GitHub won't rerun a workflow that hasn't finished
+    links = [c["link"] for c in checks if c["state"] in FAILED_CHECKS]
+    try:
+        if any(tools.RUN_ID.search(link) and engine.tools.run_head(url, link) != head for link in links):
+            raise ToolError("a failed check links to a run of another commit")
+        engine.tools.rerun_checks(Path(cfg["repos"][repo_of(cfg, url)[0]]["path"]).expanduser(), links)
+    except STOPS as failed:
+        if passes(failed):
+            raise Offline(str(failed)) from failed
+        raise ToolError(f"Its checks failed, but {pending['branch']} failed too and has passed since. Workshop couldn't run them again: {failed}") from failed
+    wait_for(engine, url, pending | {"reran": head, "since": engine.clock()})
 
 
 def last_rules(engine: Engine, cfg: dict[str, Any], url: str, cells: list[str], stack: list[str], layers: list[str] | None) -> tuple[str, str]:
@@ -1257,7 +1275,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         red = basewatch.refusal(engine, url, pr, head, usual, checks if done else None) if weigh else ""
         kind, why = hold_stack(engine, cfg, stack or {url: head}, reviewed) if ours else ("", "")
         if blamed := base_to_blame(engine, cfg, url, pending, head, branch, (kind, why)) if ours and updated and ci_state(checks) == "failed" else None:
-            kind, why, rounds = blamed
+            kind, why, broke = blamed
         named = [read_by_name(engine, cfg, layer, pr if layer == url else engine.tools.pr_state(layer)) for layer in seen] if state == "OPEN" else []  # its GitHub reads wait out a fault as these do
     except StackChanged:  # told at once, as no later read mends it
         raise
@@ -1295,6 +1313,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             judge(engine, seen, kind, why)
         if (stack or draft) and kind:
             hold_green(engine, seen, why)
+        if blamed and broke and pending.get("broke") != broke:  # a rerun there can turn it green and hide that it failed
+            wait_for(engine, url, pending := pending | {"broke": broke})
         if kind == "held" and head == pending["approved"]:  # tried again once clear, and the next PR may go meanwhile
             drop(engine, url)
             look_again(engine, seen)
@@ -1336,7 +1356,10 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
     elif blamed and kind:
         engine.holds[url] = why
     elif blamed:
-        save_ahead(engine, cfg, url, head, checks, engine.tools.against_base(url, head), pending | {"rounds": rounds})
+        if (gap := engine.tools.against_base(url, head))["behind"]:
+            save_ahead(engine, cfg, url, head, checks, gap, pending | {"rounds": max(pending["rounds"] - bool(broke), 0)})  # a red base alone uses up no update
+        else:
+            run_again(engine, cfg, url, pending, head, checks)
     elif ci_state(every) == "failed":
         red = ", ".join(c["name"] for c in every if c["state"] in FAILED_CHECKS)
         when = "after workshop's conflict fix" if pending.get("fixed") else "after it was marked ready" if pending.get("ready") else f"once it was up to date with {pending['branch']}"

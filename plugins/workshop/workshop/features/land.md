@@ -48,6 +48,12 @@ The checks of a PR can fail after the tick updates it. The tick then looks at th
 - They failed: the merge waits, and `workshop status` says why. Once the base is green, the tick updates the PR again. That update doesn't count towards [the limit of three](../../../../docs/how-to/deploy.md#deploy).
 - They are running, missing or cancelled: the merge waits for a green base too. The next update counts.
 
+The base can also turn green after a rerun of its own check. The PR isn't blamed for that where one tick saw both red. Otherwise the failure belongs to the PR.
+
+Where the base has a new commit, the tick updates the PR. That update doesn't count. Without a new commit, it reruns the failed checks of the PR. It does so once for each head, after the other checks end.
+
+A second failure belongs to the PR. Some checks [can't be rerun](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require). The tick then gives the merge up and says why.
+
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
 ### A head a reply run pushed
