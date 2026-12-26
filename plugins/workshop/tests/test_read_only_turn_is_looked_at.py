@@ -8,6 +8,7 @@ from unittest import mock
 import test_lead_act_done
 import test_pre_existing_tests as base
 from workshop import lead
+from workshop.engine_base import Park
 from workshop.engine_steps import STEP_TIMEOUT
 from workshop.shell import ToolError, Unanswered
 
@@ -177,6 +178,22 @@ class Turn(test_lead_act_done.Case):
                 with mock.patch.object(self.tools, "discard", side_effect=failed):
                     self.held(self.finish_agent(run, run.step_agent, "ai-review", PASSED))
 
+    def test_any_stop_as_a_turn_ends_names_a_commit_first_and_puts_clean_files_back(self):
+        def ended(left, check, failed):
+            run = self.reading()
+            left()
+            with mock.patch.object(self.engine, check, side_effect=failed):
+                return self.finish_agent(run, run.step_agent, "ai-review", PASSED)
+
+        for check in ("_check_premise", "_check_blocking", "_verdict_disagrees", "_left_problems"):
+            for failed in (ToolError("odd"), ValueError("odd"), Park("odd", "report")):
+                with self.subTest(check, failed=type(failed).__name__):
+                    run = ended(self.commit, check, failed)
+                    self.held(run)
+                    self.assertEqual((run.reason.count(CHANGED), run.reason.endswith("odd")), (1, True), run.reason)
+                    run = ended(self.edit, check, failed)
+                    self.assertEqual((run.stands, CHANGED in run.reason, "odd" in run.reason, self.tools.discarded), ("stop", False, True, ["left.py"]), run.reason)
+
 
 class TestOfAFinding(base.Old):
     def test_a_test_that_stops_the_run_still_names_a_file_left_in_a_checkout_not_workshops(self):
@@ -200,10 +217,24 @@ class TestOfAFinding(base.Old):
         self.start().raised()
         self.git("commit", "-q", "--allow-empty", "-m", "its own")
         (self.folder / "checked.json").write_text("[]", encoding="utf-8")
-        with self.assertRaises(StopIteration):  # the tick dies, and the next one reads the saved run
-            self.ran(1)
-        self.run_ = self.engine.advance(self.engine.store.load(self.run_.repo, self.run_.key))
-        self.assertEqual((self.run_.current["id"], self.run_.stands, self.run_.reason), ("ai-review", "stop", CHANGED))
+        self.ran(1)
+        self.assertEqual((self.run_.current["id"], self.run_.stands, self.run_.reason.startswith(CHANGED)), ("ai-review", "stop", True), self.run_.reason)
+
+    def test_a_path_with_the_same_words_hides_no_commit(self):
+        for step in ("ai-review", "security"):
+            for words in ("is read-only but changed files", f"{step} is read-only but changed files."):
+                with self.subTest(step, words=words):
+                    self.setUp()
+                    path = f"tests/{words}.py"
+                    self.start(step).copy(path=path)
+                    self.review(base.proven(path=path, test=path))
+                    self.git("commit", "-q", "--allow-empty", "-m", "its own")
+                    (self.work / path).write_text("edited\n", encoding="utf-8")
+                    self.ran(1)
+                    run = self.run_
+                    self.assertEqual((run.current["id"], run.stands, run.reason_code), (step, "stop", "rule"), run.reason)
+                    self.assertTrue(run.reason.startswith(f"{step} is read-only but changed files. The proof's "), run.reason)
+                    self.assertIn(path, run.reason)
 
     def test_the_files_of_the_base_never_count_as_left_by_the_review(self):
         self.start().raised()

@@ -188,7 +188,7 @@ def rate(engine: Engine, cfg: dict[str, Any], argv: list[str]) -> str:
                 return f"No rating starts for {until(left)}. `workshop rate <repo> <key>` rates one now."
             if not (found := _next(engine, cfg, repo)):
                 if not repo:  # so a work item it passed over starts no job for an hour
-                    engine.store.write(STATE, read_state(engine.store, STATE) | {"idle": {"until": engine.clock() + WAIT, "tickets": _flagged(engine, cfg)}})
+                    engine.store.write(STATE, read_state(engine.store, STATE) | {"idle": {"until": engine.clock() + WAIT, "work_items": _flagged(engine, cfg)}})
                 return "Nothing to rate."
             repo, key, settled = found
         source = prepare_source(cfg, repo)
@@ -208,7 +208,7 @@ def rate_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
 def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Starts the job where the last poll saw a queued work item that lacks a label. It makes no call of its own."""
     idle = read_state(engine.store, STATE).get("idle", {})
-    passed = set(idle.get("tickets", [])) if idle.get("until", 0) > engine.clock() else set()
+    passed = set(idle.get("work_items", [])) if idle.get("until", 0) > engine.clock() else set()
     if set(_flagged(engine, cfg)) - passed and not _waiting(engine) and not engine.throttle.hold_new(len(running(engine))):
         on_its_own("rate")
 

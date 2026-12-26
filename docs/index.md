@@ -21,12 +21,14 @@ license: MIT
 
 * [Change a pipeline](how-to/change-a-pipeline.md) - Add your own pipelines and step files, change a pipeline, and change how a step works.
 * [Connect chat](how-to/connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
+* [Copy a config for your setup](how-to/config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](how-to/deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.
 * [Review a PR](how-to/review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](how-to/run-an-experiment.md) - Say what a change to workshop should improve, then test it.
 * [Run on a schedule](how-to/run-on-a-schedule.md) - Run workshop on a timer, and what its maintenance sweeps do.
 * [Send work back](how-to/send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
 * [Set up Windows for herdr](how-to/windows-and-wsl.md) - Open links and show toasts on Windows, keep the distro running, and fix the active tab in Windows Terminal.
+* [Troubleshooting](how-to/troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.
 * [Write a qa command](how-to/write-a-qa-command.md) - Write the command a repo's qa step runs.
 
 # Reference

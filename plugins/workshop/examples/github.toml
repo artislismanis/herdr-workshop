@@ -1,0 +1,10 @@
+[repos.my-app]
+path = "~/src/my-app"
+source = "github"
+label = "ai"
+needs_labels = true
+
+[repos.my-app.commands]
+preflight = "gh auth status"
+qa = ["npm run lint", "npm test"]
+test = "npm test -- \"$TEST\""
