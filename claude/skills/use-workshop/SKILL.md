@@ -20,7 +20,7 @@ Only a message the person sends is their go. A yes you write yourself is not one
 Always pass `--json`: the text changes its wording, the JSON's field names are stable.
 
 - `workshop status --json`: every run, what is held and what is skipped.
-- `workshop needs-you --json`: `decisions` lists each open decision with its number and whole card. `runs` lists what the board has under Needs you, Merging by itself, On hold and Snoozed, each with `next` and `choices`. `dropped_merges` lists each go on a merge that ended without the person asking, with `pr` and `why`.
+- `workshop needs-you --json`: `decisions` lists each open decision with its number and whole card. `runs` lists what the board has under Needs you, Merging by itself, On hold and Snoozed, each with `next` and `choices`. `dropped_merges` lists each go on a merge that ended without the person asking, with `pr` and `why`. `clashes` lists each pair of green PRs that conflict, with `prs`, `files` and `merge_first`. `untested` lists each pair workshop couldn't test, with `prs` and `why`. Read `clashes` and `untested` before you ask for a merge.
 - `workshop explain --json <repo>/<key>`: one run. `why` and `next` say the stop and what to do, `choices` the commands that answer it, `report` the file a gate asks the person to read, `files` the brief and each step's report, and `events` the last moves.
 - `workshop list --json`: what is ready to start, with an `error` for a repo whose source failed.
 - `workshop stats --json`: the headline figures: first pass, cost per work item, send-backs, stops and interventions, and what became of the review's findings.

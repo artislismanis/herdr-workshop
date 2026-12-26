@@ -79,9 +79,10 @@ class Found:
     names: list[str] = field(default_factory=list)  # the PRs whose row on the board has its number
     background: list[str] = field(default_factory=list)  # at a gate, what its reports and options come to. Kept out of `why_now`, as a name in it holds no merge
     to_do: str = ""  # the key or command for one that `decide` can't answer
+    clash: list[str] = field(default_factory=list)  # apart from why_now, which `open_decision` searches
 
     def entry(self) -> dict[str, Any]:
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": self.why_now, "background": self.background, "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
+        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": [*self.why_now, *self.clash], "background": self.background, "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -148,12 +149,13 @@ def give_number(state: dict[str, Any]) -> int:
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: tuple[Standing, list[Run], list[dict[str, Any]]] | None = None) -> list[Found]:
     """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
-    from . import gate_pick  # here, as that file loads this one
+    from . import gate_pick, merge_clash  # here, as those files load this one
 
     with locked_state(engine) as state:
         runs = seen[1] if seen else engine.store.all()
         lead = [lead_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *lead]
+        merge_clash.mark(engine, found)
         rows = state["rows"]
         for one in found:
             one.since = one.since or rows.get(one.ident, {}).get("since") or now()
@@ -412,7 +414,7 @@ def advice_of(one: Found, at: float) -> list[str]:
 
 def text_of(one: Found) -> str:
     facts = one.why_now if one.kind == "queue" else []
-    return "\n".join([f"  {one.number}. {one.ask}", *(f"     {line}" for line in (*facts, *advice_of(one, time.time())))])
+    return "\n".join([f"  {one.number}. {one.ask}", *(f"     {line}" for line in (*facts, *one.clash, *advice_of(one, time.time())))])
 
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:

@@ -562,6 +562,14 @@ class FakeTools:
     def clashing(self, work, commit):
         return list(self.clashes)
 
+    pair_clashes = ()  # the files each trial merge of two PRs finds in conflict
+
+    def clashing_pair(self, repo, ours, theirs):
+        return list(self.pair_clashes)
+
+    def fetch_pr_head(self, repo, url):
+        pass
+
     def merge_in(self, work, commit):
         if self.merge_fails:
             raise Conflict("CONFLICT (content): Merge conflict in a.py")

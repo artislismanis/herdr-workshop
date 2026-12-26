@@ -314,10 +314,12 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
                 raise
             engine.wait(READY_POLL)
             return attempt(engine, cfg, url, head, run, tries - 1, tick, left, reviewed, go.get("target"))
+    left: list[str] = []
     for layer, at in heads.items():
         record_merge(engine, repo, layer, at, target, files)
         if tick:  # only here, as a merge another made during the wait is not the tick's
-            landed_by_tick(engine, repo, layer)
+            left += landed_by_tick(engine, repo, layer)
+    tell_left(engine, left)
     if going:
         engine.store.note(repo, key_of(engine, url), "merged_early", pr=url, checks=going)
     if held and not held["run"]:  # a listed PR's stays, so the tick still tells its run
@@ -390,9 +392,14 @@ def saved_cell(latest: dict[tuple[str, str, str], dict[str, Any]], run: Run) -> 
     return "-".join(found)
 
 
+def delivers(run: Run) -> bool:
+    """Whether this is a run that delivers its PR, finished or not."""
+    return not (run.landed or run.held or run.on_a_pr or run.independent or run.preparing)
+
+
 def delivered(runs: list[Run], name: str, url: str) -> Run | None:
     """The finished run that delivered the PR."""
-    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and not (r.landed or r.held or r.on_a_pr or r.independent or r.preparing)), None)
+    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and delivers(r)), None)
 
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
@@ -648,6 +655,7 @@ def unsend(engine: Engine, layers: Iterable[str]) -> None:
 
 def settle_sent(engine: Engine, cfg: dict[str, Any]) -> None:
     """Records each merge the tick sent and couldn't read back, once GitHub answers: features/land.md."""
+    left: list[str] = []
     for url, entry in engine.store.read(LANDING).items():
         if not (sent := entry.get("sent")):
             continue
@@ -659,16 +667,28 @@ def settle_sent(engine: Engine, cfg: dict[str, Any]) -> None:
             continue
         if state == "MERGED":
             record_merge(engine, repo, url, **sent)
-            landed_by_tick(engine, repo, url)
+            left += landed_by_tick(engine, repo, url)
             land_now(engine, url)
         else:
             mark_landing(engine, url, sent=None)
+    tell_left(engine, left)
 
 
-def landed_by_tick(engine: Engine, repo: str, url: str) -> None:
+def landed_by_tick(engine: Engine, repo: str, url: str) -> list[str]:
+    """Logs a merge of the tick. Gives the PRs it leaves in need of a conflict fix, for `tell_left`."""
+    from .features import merge_clash  # here, as features load this module
+
     key = next((r.key for r in engine.store.all() if r.repo == repo and r.pr == url and not (r.on_a_pr or r.independent)), key_of(engine, url))
-    engine.store.note(repo, key, "landed_by_tick", pr=url)
+    left = merge_clash.left_by(engine, url)
+    engine.store.note(repo, key, "landed_by_tick", pr=url, needs_fix=left)
     note_landing(engine, url, None)
+    return left
+
+
+def tell_left(engine: Engine, left: list[str]) -> None:
+    from .features import merge_clash  # here, as features load this module
+
+    merge_clash.tell(engine, left)
 
 
 def tick_merge(engine: Engine, cfg: dict[str, Any], url: str, heads: dict[str, str], reviewed: str = "") -> str:
