@@ -379,12 +379,12 @@ class PromptUp(test_send_to.Sends):
         self.assertEqual(self.run_main("answer", "repo/DE-1", "Use v2", **TERMINAL)[0], 0)
         self.assertIn("Use v2", self.tools.prompts[-1][1])
 
-    def test_a_gate_takes_your_answer_while_the_agent_is_at_a_prompt(self):
+    def test_a_gate_takes_your_no_while_the_agent_is_at_a_prompt(self):
         run = self.at("approve", "wait", "gated", agent="a", pane="p")
-        run.current.pop("then")  # a gate that names no step takes `answer`
+        run.current.pop("then")  # a gate that names no step takes a note alone
         self.engine.save(run)
         self.tools.statuses["a"] = "blocked"
-        code, _, err = self.run_main("answer", "repo/DE-1", "Use v2", **TERMINAL)
+        code, _, err = self.run_main("send-to", "repo/DE-1", "Use v2", **TERMINAL)
         self.assertEqual((code, self.now_at()), (0, ("stop", "approve")), err)
 
     def test_no_answer_from_herdr_refuses_nothing(self):
@@ -405,7 +405,7 @@ class PromptUp(test_send_to.Sends):
 class AnotherStepFirst(test_reviews_together.Case):
     def stopped(self):
         """A run whose `qa` ended with a question."""
-        self.run.pipeline["steps"][3] |= {"verdict": ["PASS", "BLOCKED"], "then": {"BLOCKED": {"park": "It asks."}}}
+        self.run.pipeline["steps"][3] |= {"verdict": ["PASS", "BLOCKED"], "then": {"BLOCKED": {"stop": "It asks."}}}
         self.through("Done\n", test_reviews_together.PASS, test_reviews_together.PASS, test_reviews_together.report("BLOCKED"))
         self.assertEqual((self.run.stands, self.at(), self.run.reason_code), ("stop", "qa", "question"))
 

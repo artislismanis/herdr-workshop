@@ -178,7 +178,7 @@ class Running(Case):
         self.tools.api_failed = (self.tools.refused_model, False)  # as it ends the turn
         self.tools.statuses[run.step_agent] = "idle"
         run = self.engine.advance(run)
-        self.tools.refused_model = ""
+        self.tools.refused_model, self.tools.api_failed = "", ("", False)
         run = self.engine.retry(run, to="build")
         run = self.finish_agent(run, run.step_agent, "build")
         self.assertEqual((run.current["id"], run.arms["ai-review"]["arm"], self.tools.models[run.step_agent]), ("ai-review", "main", "opus"))

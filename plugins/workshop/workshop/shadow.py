@@ -171,7 +171,7 @@ def past_scores(events: list[dict[str, Any]], repo: str, key: str) -> list[int]:
 
 def at_gate(source: str) -> tuple[str, list[str]]:
     """There's no diff at a gate, so only the source speaks."""
-    return ("asks", ["it's your work item, and there's no diff to judge yet"]) if source == "ticket" else ("passes", [])
+    return ("asks", ["it's your work item, and there's no diff to judge yet"]) if source == "work_item" else ("passes", [])
 
 
 def decide(policy: Policy, files: Files, ranked: float | None, source: str, reviewer: dict[str, Any] | None, size: str = "") -> tuple[str, list[str]]:

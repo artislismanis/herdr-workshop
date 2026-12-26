@@ -9,7 +9,7 @@ tools = ["Bash", "Read", "Write", "Agent", "Skill", "ToolSearch", "WebFetch", "W
 model = "opus"
 effort = "high"
 verdict = ["READY", "BLOCKED"]
-then.BLOCKED = { park = "The work item needs clarifying before it can be built." }
+then.BLOCKED = { stop = "The work item needs clarifying before it can be built." }
 
 # A person approves the tasks before anything is built: workshop approve <key>, or workshop send-to <key> tasks "what to change".
 [step.approve]
@@ -34,7 +34,7 @@ tools = ["Bash", "Read", "Write", "Agent", "Skill", "ToolSearch", "WebFetch", "W
 model = "opus"
 effort = "medium"
 verdict = ["READY", "BLOCKED"]
-then.BLOCKED = { park = "No tests could be written from this plan." }
+then.BLOCKED = { stop = "No tests could be written from this plan." }
 
 [step.build]
 stage = "Build"
@@ -65,7 +65,7 @@ model = "sonnet"
 effort = "medium"
 verdict = ["PASS", "NOT_SHOWN", "COULD_NOT_RUN"]
 then.NOT_SHOWN = { goto = "build", max = 2 }
-then.COULD_NOT_RUN = { park = "The app couldn't be run to show the change." }
+then.COULD_NOT_RUN = { stop = "The app couldn't be run to show the change." }
 
 # Holds the builder to its acceptance criteria table, and writes the reviewer the evidence without its verdicts.
 # For a bug it also runs the regression test at the base, where it has to fail, and with the change, where it has
@@ -87,7 +87,7 @@ model = "sonnet"
 effort = "high"
 verdict = ["PASS", "CHANGES_NEEDED", "NEEDS_YOU"]
 then.CHANGES_NEEDED = { goto = "build", max = 2, prompt = "fix.md" }
-then.NEEDS_YOU = { park = "The AI review needs your call." }
+then.NEEDS_YOU = { stop = "The AI review needs your call." }
 
 # A fresh reviewer for a drafted PR. It reads the work item and the diff, never a report of the run that built it. Workshop turns its verdict into a merge offer or a reply run.
 [step.second-ai-review]
@@ -324,7 +324,7 @@ model = "sonnet"
 effort = "medium"
 verdict = ["FIXED", "RERUN", "NEEDS_YOU"]
 then.RERUN = { goto = "ci", max = 2 }
-then.NEEDS_YOU = { park = "CI needs something only a person can do." }
+then.NEEDS_YOU = { stop = "CI needs something only a person can do." }
 
 # Your PR's conflict with its base, resolved by merging the base in. Only what's mechanical: the rest is yours.
 [step.fix-conflict]
@@ -334,7 +334,7 @@ prompt = "fix-conflict.md"
 model = "sonnet"
 effort = "medium"
 verdict = ["FIXED", "NEEDS_YOU"]
-then.NEEDS_YOU = { park = "A conflict needs your call." }
+then.NEEDS_YOU = { stop = "A conflict needs your call." }
 
 # Pushes what's left and watches the PR's checks. A repo whose CI skips drafts starts it with its ci command.
 # Red goes back to the builder with the failing checks.

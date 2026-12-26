@@ -340,13 +340,13 @@ class Validate(unittest.TestCase):
         step = {"id": "proof", "kind": "proof", "minutes": 5, "then": {"FAILED": {"goto": "build", "max": 2}}}
         validate({"name": "x", "steps": [agent(), step]})
         self.rejects({"name": "x", "steps": [agent(), step | {"prompt": "tasks.md"}]}, "takes only")
-        self.rejects({"name": "x", "steps": [agent(), step | {"then": {"PASS": {"park": "x"}}}]}, "isn't in verdict")
+        self.rejects({"name": "x", "steps": [agent(), step | {"then": {"PASS": {"stop": "x"}}}]}, "isn't in verdict")
 
     def test_a_gate_takes_no_prompt(self):
         self.rejects({"name": "x", "steps": [agent(), {"id": "a", "kind": "gate", "report": "build", "prompt": "tasks.md"}]}, "takes only")
 
     def test_a_gate_only_rejects(self):
-        steps = [agent(), {"id": "a", "kind": "gate", "report": "build", "then": {"NO": {"park": "x"}}}]
+        steps = [agent(), {"id": "a", "kind": "gate", "report": "build", "then": {"NO": {"stop": "x"}}}]
         self.rejects({"name": "x", "steps": steps}, "isn't in verdict")
 
     def test_duplicate_ids(self):
@@ -389,7 +389,7 @@ class Validate(unittest.TestCase):
         self.rejects({"name": "x", "steps": [step]}, "unknown step")
 
     def test_rules_must_match_a_verdict(self):
-        step = agent(verdict=["YES"], then={"NO": {"park": "stop"}})
+        step = agent(verdict=["YES"], then={"NO": {"stop": "stop"}})
         self.rejects({"name": "x", "steps": [step]}, "isn't in verdict")
 
     def test_a_prompt_of_your_own_can_be_in_a_repo_so_loading_only_checks_its_name(self):
@@ -400,7 +400,7 @@ class Validate(unittest.TestCase):
         steps = [agent(id="fix"), {"id": "ci", "kind": "ci", "minutes": 30, "then": {"FAILED": {"goto": "fix", "max": 2}}}]
         validate({"name": "x", "steps": steps})
         self.rejects({"name": "x", "steps": [agent(id="fix"), {"id": "ci", "kind": "ci", "prompt": "x.md"}]}, "a ci step takes only")
-        self.rejects({"name": "x", "steps": [agent(id="fix"), {"id": "ci", "kind": "ci", "then": {"PASS": {"park": "no"}}}]}, "then names PASS")
+        self.rejects({"name": "x", "steps": [agent(id="fix"), {"id": "ci", "kind": "ci", "then": {"PASS": {"stop": "no"}}}]}, "then names PASS")
 
     def test_the_fix_ci_pipeline_checks_locally_before_it_pushes(self):
         self.assertEqual([(s["id"], s["kind"]) for s in load("fix-ci")["steps"]], [("fix-ci", "agent"), ("qa", "command"), ("ci", "ci")])
@@ -569,7 +569,7 @@ class Prompts(unittest.TestCase):
     def test_the_ai_review_can_ask_for_your_call(self):
         review = next(s for s in load("ticket")["steps"] if s["id"] == "ai-review")
         self.assertIn("NEEDS_YOU", review["verdict"])
-        self.assertEqual(review["then"]["NEEDS_YOU"], {"park": "The AI review needs your call."})
+        self.assertEqual(review["then"]["NEEDS_YOU"], {"stop": "The AI review needs your call."})
         self.assertNotIn("NEEDS_YOU", next(s for s in load("review")["steps"] if s["id"] == "ai-review").get("then", {}))
 
     def test_yours_replaces_the_method_and_keeps_the_contract(self):

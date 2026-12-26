@@ -191,7 +191,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(len(why), 5)
 
     def test_each_source_has_its_bar(self):
-        for source, bar in (("deps", 20), ("docs", 20), ("backlog", 20), ("ticket", 5), ("logs", 5)):
+        for source, bar in (("deps", 20), ("docs", 20), ("backlog", 20), ("work_item", 5), ("logs", 5)):
             self.assertEqual(decide(Policy(), SMALL, bar, source, LOW)[0], "passes", source)
             self.assertEqual(decide(Policy(), SMALL, bar + 1, source, LOW)[0], "asks", source)
 
@@ -202,7 +202,7 @@ class Decide(unittest.TestCase):
             self.assertEqual(decide(Policy(), SMALL, 5, "ticket", LOW, size), ("asks", [f"it's sized {size}, and only S is a candidate"]))
 
     def test_a_gate_goes_by_the_source_alone(self):
-        self.assertEqual((at_gate("ticket")[0], at_gate("docs")), ("asks", ("passes", [])))
+        self.assertEqual((at_gate("work_item")[0], at_gate("docs")), ("asks", ("passes", [])))
 
 
 if __name__ == "__main__":

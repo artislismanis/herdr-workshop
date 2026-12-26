@@ -52,6 +52,7 @@ ACCEPTS_PUSH = "accepts the commits someone else pushed"
 STOPS_AGAIN = "accepts nothing, and stops again until the worktree has their work"
 USUAL = "Recommendation: the first row, as the usual one here. Nothing was checked."
 NO_ADVICE = "Recommendation: none, as a guard made this stop. Going on {accepts}."
+GAINS = frozenset((*WEIGHED.values(), CARRY_ON, MERGE_ROW, GO_ON, ACCEPTS_HOOKS, KEEPS_SECRET, ACCEPTS_PUSH, STOPS_AGAIN))  # all that `weighed` can put after a label
 REPORT_ABOVE = ("The card didn't parse, so read the full report above.", "The full report is above.")
 
 

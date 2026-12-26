@@ -91,6 +91,19 @@ Your own pipelines can still use these four old names. Rename each one to its ne
 
 Put your `grill-*.md` prompts in one `interview-work-item.md`. Start each line from `grill-requirements.md` with `<!-- only requirements -->`. Use `<!-- only design -->` for `grill-design.md` and `<!-- only both -->` for `grill-plan.md`.
 
+## Old words
+
+Old words still work in a pipeline, a profile cell and `config.toml`. `workshop doctor` warns of each one and gives the new word:
+
+| Where | Old | New |
+|---|---|---|
+| `publish` of a step | `ticket` | `work_item` |
+| `[lead] act` | `tickets` | `work_items` |
+| `auto_approve` of a repo | `ticket` | `work_item` |
+| Key of a rule under `then` | `park` | `stop` |
+
+A pipeline with `park` and `stop` in one rule fails to load.
+
 ## Changing how a step works
 
 Every agent runs in the repo, so it sees the repo's `AGENTS.md` or `CLAUDE.md`, skills and agents, and your own under `~/.claude`. It starts in your permission mode, `permissions.defaultMode` in `~/.claude/settings.json`, or Claude Code's default without one, even where the repo sets its own, such as plan. The checks workshop runs keep their temp files in `TMPDIR`, or `CLAUDE_CODE_TMPDIR`, from the `env` in that file, as Claude's own do. That keeps them off a `/tmp` held in memory. They split like this:

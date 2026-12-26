@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any, NamedTuple
 
 RUNS, EVENTS, OLD_FAULTS = "runs/*.json", "events.jsonl", "runs/*/old-faults.json"
-RECORD = "workstreams/*/record.json"
+RECORD, FINDINGS = "workstreams/*/record.json", "runs/*/findings.json"
 RUN_COPY, CLICKS = "runs/*/ticket.json", "agent-settings/goes/*.json"
 COPY_NOTES = "test-copies/*.json"  # beside each test copy, so no path in the state folder
 
@@ -31,6 +31,12 @@ ROWS: tuple[Row, ...] = (
     Row(RECORD, "tickets.*.ticket", "work_item"),
     Row(RECORD, "log.*.ticket", "work_item"),
     Row(RUNS, "self_reviewed", "your_reviewed"),
+    Row(RUNS, "pipeline.steps.*.publish=ticket", "work_item"),
+    Row(RUNS, "pipeline.steps.*.then.*.park", "stop"),
+    Row(FINDINGS, "*.cause=ticket", "work item"),
+    Row(EVENTS, "source=ticket", "work_item"),
+    Row(EVENTS, "cause=ticket", "work item"),
+    Row(EVENTS, "causes.*=ticket", "work item"),
     Row(EVENTS, "type=rejected", "sent_to", read_only=True),
     Row(RUN_COPY, "ticket", "work_item"),
     Row("sizes.json", "*.ticket", "work_item"),
