@@ -149,13 +149,11 @@ There is one exception, at the gate of a plan. The option the plan is built on c
 | Where you type | Words that name no option | Words that fit two |
 | --- | --- | --- |
 | `approve` | Refused | Refused |
-| `decide` at a gate | Sent as a change | Refused |
 | `send-to` and the board | Sent as a change | Sent as a change |
 | The question box | Saved as a change | Nothing is saved |
-| `decide` on a question from `workshop ask` | Recorded as you typed them | Recorded as you typed them |
 
-- `decide` also takes `yes` or the number of an option. The question box saves nothing for either.
-- At a gate, `decide` and the box refuse other words that read as a yes, such as `ok`.
+- What `decide` does with your words is under [Answering by number](../../plugins/workshop/workshop/features/asks.md#answering-by-number).
+- The question box saves nothing for the number of an option, `yes` or other words that read as a yes.
 - `approve` also takes the places of an analysis, and the picks for all the questions of a gate.
 - Where a gate asks several questions, the label of one yes approves nothing.
 - The Principal can add `(Recommended)` to a label in the box. Workshop then reads your click with the mark and without it. Where only the first is a yes and the second is another option, it saves nothing.
