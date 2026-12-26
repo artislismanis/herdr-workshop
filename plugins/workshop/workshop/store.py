@@ -672,12 +672,16 @@ class Log:
         return self.events
 
 
-def write_json(path: Path, data: dict[str, Any]) -> None:
+def write_whole(path: Path, text: str) -> None:
     # Renamed into place, so a crash or a reader never sees half a file.
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump(data, out, indent=2)
+        out.write(text)
     os.replace(tmp, path)
+
+
+def write_json(path: Path, data: dict[str, Any]) -> None:
+    write_whole(path, json.dumps(data, indent=2))
 
 
 class Store:
@@ -822,6 +826,18 @@ class Store:
 
     def history(self) -> list[dict[str, Any]]:
         return read_jsonl(self.root / "events.jsonl")
+
+    @contextlib.contextmanager
+    def log_kept(self) -> Iterator[None]:
+        """Each `history` inside reads the new lines alone, for work that asks for the log many times."""
+        if "history" in vars(self):  # kept already, further out
+            yield
+            return
+        self.history = Log(self.root / "events.jsonl").read  # type: ignore[method-assign]
+        try:
+            yield
+        finally:
+            del self.history
 
     def events(self, run: Run) -> list[dict[str, Any]]:
         return [e for e in self.history() if e["repo"] == run.repo and e["key"] == run.key]

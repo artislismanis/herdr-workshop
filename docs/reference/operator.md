@@ -171,6 +171,8 @@ It asks one at a time, with three options. It acts on your answer before the nex
 
 After that, its rules let it write to you for two things only. One is a decision that is yours. The other is a step you can take right then, with its exact command or click. It does the checks behind each one first, and never offers work that isn't ready.
 
+Before it says that nothing waits on you, it reads [the now and next page](../../plugins/workshop/workshop/features/page.md). It adds to that page any step that workshop can't see, such as an upload.
+
 It still answers what you ask and catches you up when you come back. It says when a mistake of its own affects you. A look that finds nothing for you ends in one short line.
 
 Set `[lead] remote_control = true` to reach the Principal from your phone. The setting is `false` by default. If the Principal is open, close it and open it again.
