@@ -408,6 +408,11 @@ class Page(unittest.TestCase):
         self.store.note("r", "merge", "landed_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
 
+    def test_done_today_names_a_pr_merged_under_a_review_run_by_its_number(self):
+        self.save("pr-9", stands="finished", pr=PR, reviewing=True)
+        self.store.note("r", "pr-9", "landed_by_tick", pr=PR)
+        self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
+
     def test_done_today_takes_the_title_and_repo_of_a_saved_pr_with_no_merge_time(self):
         self.board(prs=[self.merge(repo="shop", state="open")])
         self.store.note("r", "merge", "landed_by_tick", pr=PR)
