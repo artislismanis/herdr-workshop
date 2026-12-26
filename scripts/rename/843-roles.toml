@@ -1,4 +1,4 @@
-# The Operator and the Principal in names that said `lead`. Run this table by itself. `lead` alone is a hand edit, as the Lead of a workstream has it too.
+# The Operator and the Principal in names that said `lead`. Run this table by itself. `lead` alone is a hand edit, as the Lead of a workstream has it too. `lead.py` went to `operator.py` by hand for the same reason.
 # In Python, a name goes by [names] and the rest by [code]. [words] has the same ones for text.
 [names]
 "lead_cost" = "principal_cost"
@@ -227,7 +227,6 @@
 "test_second_check_lead_merge" = "test_second_check_principal_merge"
 
 [files]
-"lead" = "operator"
 "lead-chat" = "principal-chat"
 "lead_cost" = "principal_cost"
 "lead_wait" = "principal_wait"
