@@ -1,13 +1,14 @@
 import isolation  # noqa: F401
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.review import addressed, decisions, drop_findings, finding_blocks, findings, load_notes, place, review_report, risk_view, section, with_needs_you  # noqa: E402
+from workshop.review import HEADING, addressed, decisions, drop_findings, finding_blocks, findings, load_notes, place, review_report, risk_view, section, with_needs_you  # noqa: E402
 
 FILES = [{"path": "a.py", "hunks": [{"newRange": [3, 5]}, {"newRange": [10, 10]}]}]
 
@@ -23,6 +24,15 @@ class Section(unittest.TestCase):
 
     def test_a_hash_without_a_space_is_not_a_heading(self):
         self.assertEqual(section("## Notes\n\n#123 is the issue\n", "notes"), ["#123 is the issue"])
+
+    def test_a_heading_keeps_its_words_and_loses_the_spaces_round_them(self):
+        self.assertEqual([HEADING.match(line).groups() for line in ("#  a  b \t", "## ", "###", "# #")], [("#", "a  b"), ("##", None), ("###", None), ("#", "#")])
+
+    def test_a_heading_with_a_long_run_of_spaces_is_read_at_once(self):
+        for line in (f"# a{' ' * 64_000}b", f"# a{' ' * 64_000}", f"#{' ' * 64_000}", f"# {'a ' * 32_000}"):
+            start = time.perf_counter()
+            section(line, "notes")
+            self.assertLess(time.perf_counter() - start, 1)
 
 
 class Place(unittest.TestCase):

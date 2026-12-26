@@ -15,7 +15,7 @@ COMMENTS = 10  # GitHub prices a query by what it could return, so these sizes a
 FAILING = ("FAILURE", "ERROR")
 FIELDS = """
 fragment pr on PullRequest {
-  number title url isDraft updatedAt state reviewDecision baseRefName
+  number title url isDraft updatedAt mergedAt state reviewDecision baseRefName
   author { login }
   repository { name }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
@@ -154,6 +154,7 @@ def classify(pr: dict[str, Any], me: str, requested: bool = False, merged: bool 
         "discussion": threads_of(pr),
         "comments": comments_of(pr),
         "updated": pr["updatedAt"],
+        "merged_at": pr.get("mergedAt") or "",
     }
 
 

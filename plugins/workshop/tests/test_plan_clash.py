@@ -45,7 +45,7 @@ class Clashes(Case):
         return engine
 
     def begin(self, key, steps=("tasks", "build"), **more):
-        return self.engine.start("repo", key, self.root, "main", expand({"steps": list(steps)}, "ticket"), self.source, **more)
+        return self.engine.start("repo", key, self.root, "main", expand({"steps": list(steps)}, "delivery"), self.source, **more)
 
     def ends(self, run, text):
         (self.engine.store.files(run) / "tasks.md").write_text(text, encoding="utf-8")
@@ -335,7 +335,7 @@ class Settled(Clashes):
         self.assertEqual([(e["by"], e["pick"]) for e in self.logged("plan_clash_settled")], [("person", "DE-1")])
 
     def test_a_question_at_a_later_step_still_gets_its_look(self):
-        run = Run("repo", "DE-1", "/x", "main", {"name": "ticket", "steps": [{"id": "build", "kind": "agent"}]}, stands="wait", reason="Why?", plan_clash={"asked": True})
+        run = Run("repo", "DE-1", "/x", "main", {"name": "delivery", "steps": [{"id": "build", "kind": "agent"}]}, stands="wait", reason="Why?", plan_clash={"asked": True})
         self.assertEqual(lead.question(run), "Why?")
 
     def test_the_lead_never_lowers_the_rating_of_the_planner(self):

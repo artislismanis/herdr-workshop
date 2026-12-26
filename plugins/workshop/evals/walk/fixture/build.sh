@@ -18,21 +18,21 @@ state() { python3 -B "$here/where.py" "$1" "$PWD/run"; }
 case "${1:-}" in
   after-tasks)
     copy "$build/work-item.md" "$build/tasks.md"
-    render tasks 291 ticket
+    render tasks 291 delivery
     state after-tasks ;;
   failed-qa)
     copy "$build/work-item.md" "$build/tasks.md" "$here/failed-qa/"*
-    render tasks 291 ticket
-    render build 291 ticket
+    render tasks 291 delivery
+    render build 291 delivery
     state failed-qa ;;
   changes-needed)
     copy "$review/work-item.md" "$here/changes-needed/"*
     sed "s/@TESTS@/26/" "$review/qa.md" > run/qa.md
     cp "$review/lost-lines.review.md" run/ai-review.md
     cp "$review/lost-lines.notes.json" run/notes.json
-    render tasks 283 ticket
-    render build 283 ticket
-    render ai-review 283 ticket
+    render tasks 283 delivery
+    render build 283 delivery
+    render ai-review 283 delivery
     state changes-needed ;;
   held-fix)
     copy "$here/held-fix/"*

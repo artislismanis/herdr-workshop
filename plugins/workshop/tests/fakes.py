@@ -176,7 +176,7 @@ class FakeThrottle:
 
 def to_draft(*kept):
     """The work item pipeline up to its draft PR, plus any of the steps named that it leaves out. TicketCi, TicketCopilot and PrText cover those."""
-    pipeline = load("ticket")
+    pipeline = load("delivery")
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 
 class FakeTools:
@@ -561,6 +561,14 @@ class FakeTools:
 
     def clashing(self, work, commit):
         return list(self.clashes)
+
+    pair_clashes = ()  # the files each trial merge of two PRs finds in conflict
+
+    def clashing_pair(self, repo, ours, theirs):
+        return list(self.pair_clashes)
+
+    def fetch_pr_head(self, repo, url):
+        pass
 
     def merge_in(self, work, commit):
         if self.merge_fails:

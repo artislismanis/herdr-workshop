@@ -271,7 +271,7 @@ class ItsOwnConfig(Case):
         self.assertEqual(list(cfg["repos"]), ["scratch"])
         table = cfg["repos"]["scratch"]
         self.assertIs(table.get("stack"), True)
-        self.assertEqual(table.get("pipeline", "ticket"), "ticket")
+        self.assertEqual(table.get("pipeline", "delivery"), "delivery")
         self.assertEqual(table.get("max_active", cfg.get("max_active")), 1)
         self.assertFalse(self.holds_a_token(cfg), cfg)
         self.assertNotIn("person-token", file.read_text(encoding="utf-8"))

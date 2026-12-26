@@ -29,12 +29,12 @@ PIPELINES = sorted(path.stem for path in (REPO / "plugins/workshop/pipelines").g
 STANDS = {
     stops.GATE: ("approve", "wait", "gated", {"reason": "Accept the plan?"}),
     stops.OPEN_GATE: ("approve", "wait", "gated", {"reason": "Release it?"}),
-    stops.QUESTION: ("tasks", "wait", "ticket", {"reason": "tasks asks: Which API?"}),
-    stops.REVIEW_QUESTION: ("ai-review", "wait", "ticket", {"reason": "ai-review asks: Is it right?"}),
-    stops.STEP_QUESTION: ("ai-review", "stop", "ticket", {"reason": "ai-review says BLOCKED.", "reason_code": "question"}),
-    stops.PROMPT: ("build", "stop", "ticket", {"reason": "Agent b is waiting for an answer in its pane.", "reason_code": "question", "phase": "prompted"}),
-    stops.FAILURE: ("qa", "stop", "ticket", {}),
-    stops.EDIT: ("build", "wait", "ticket", {"edit_digest": "abc", "reason": "Apply this diff?"}),
+    stops.QUESTION: ("tasks", "wait", "delivery", {"reason": "tasks asks: Which API?"}),
+    stops.REVIEW_QUESTION: ("ai-review", "wait", "delivery", {"reason": "ai-review asks: Is it right?"}),
+    stops.STEP_QUESTION: ("ai-review", "stop", "delivery", {"reason": "ai-review says BLOCKED.", "reason_code": "question"}),
+    stops.PROMPT: ("build", "stop", "delivery", {"reason": "Agent b is waiting for an answer in its pane.", "reason_code": "question", "phase": "prompted"}),
+    stops.FAILURE: ("qa", "stop", "delivery", {}),
+    stops.EDIT: ("build", "wait", "delivery", {"edit_digest": "abc", "reason": "Apply this diff?"}),
     stops.PAGE: ("", "wait", "analysis", {"reason": "The Principal publishes the page."}),
 }
 SENT = {"approve": (), "send-to": ("tasks", "No"), "answer": ("Yes",), "retry": ("Go on",), "override": ("Fine",)}
@@ -188,7 +188,7 @@ class Table(test_send_to.Sends):
         """A stop of any kind at any step, with what workshop saves beside one. A third are plain ones, so each kind comes up."""
         if dice.random() < 0.33:
             return self.stand(dice.choice(list(STANDS)), reason=dice.choice(list(filter(None, TEXTS))))
-        pipeline = dice.choice(("ticket", "gated", "analysis"))
+        pipeline = dice.choice(("delivery", "gated", "analysis"))
         ids = [one["id"] for one in test_send_to.load(pipeline)["steps"]]
         step = dice.choice([*ids, ""] if pipeline == "analysis" else ids)
         fields = {
@@ -287,7 +287,7 @@ class Table(test_send_to.Sends):
     def test_a_refused_comment_leaves_the_tick_to_go_on_to_the_other_runs(self):
         state_root().mkdir(parents=True, exist_ok=True)
         self.engine._ask_file(self.stand(stops.QUESTION)).write_text("Which API?", encoding="utf-8")  # with none, the tick takes it as answered in the pane
-        other = self.engine.start("repo", "DE-2", self.root, "main", test_send_to.load("ticket"), self.source)
+        other = self.engine.start("repo", "DE-2", self.root, "main", test_send_to.load("delivery"), self.source)
         other.stands, other.phase, other.reason, other.blocked_at = "stop", "", "It failed.", 900.0
         self.engine.save(other)
         self.source.said = [Comment(901.0, True, "me", "/ai retry Use v2")]

@@ -1,6 +1,6 @@
 ## The list of open decisions
 
-`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
+`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. At a gate, `background` holds [what the change does and what each pick causes](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
 
 The list holds these:
 
@@ -14,6 +14,8 @@ The list holds these:
 - A red base, someone else's PR to review, and a PR of yours to fix, respond to or take out of draft
 
 A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `Why now` says so.
+
+A PR can [clash with another open one](merge_clash.md). `why_now` then says so on each entry for that PR. A run that lists the PR to merge says so too.
 
 The ones that hold up the most work items come first. A snoozed one comes last, and so does one that [merges by itself](land.md#where-the-board-lists-it) or is on [hold](hold.md). A tie goes by the type of row, then age. `--json` lists the work items under `holds`, each as `<repo>/<key>`.
 

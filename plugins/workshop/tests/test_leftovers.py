@@ -111,7 +111,7 @@ class ClosedWorkItems(World):
         return self.left()
 
     def start(self, base="main", **how):
-        return self.engine.start("r", "7", self.repo, base, load("ticket"), self.source, restart=True, **how)
+        return self.engine.start("r", "7", self.repo, base, load("delivery"), self.source, restart=True, **how)
 
     def test_the_log_and_the_work_item_say_a_stopped_run_ended_as_its_work_item_closed(self):
         self.ended()

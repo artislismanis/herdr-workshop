@@ -88,7 +88,7 @@ class World(unittest.TestCase):
 
     def run_(self, key="1", step=BUILD, **fields):
         fields = {"phase": "prompted", "started_at": ago(1), "begun": ago(600)} | fields
-        run = Run(repo="r", key=key, repo_path=str(self.root), base="main", pipeline={"name": "ticket", "steps": STEPS}, step=step, **fields)
+        run = Run(repo="r", key=key, repo_path=str(self.root), base="main", pipeline={"name": "delivery", "steps": STEPS}, step=step, **fields)
         self.store.save(run)
         return run
 
@@ -831,7 +831,7 @@ class Unread(World):
     def test_a_run_testing_its_own_clash_fix_is_clearing_it_until_it_ends(self):
         self.health["mergeable"] = "CONFLICTING"
         run = self.pr_run(stands="working")
-        run.pipeline = {"name": "ticket", "steps": [{"id": "qa", "kind": "agent", "clash": True}, {"id": "security", "kind": "agent"}]}
+        run.pipeline = {"name": "delivery", "steps": [{"id": "qa", "kind": "agent", "clash": True}, {"id": "security", "kind": "agent"}]}
         for step, status, printed in ((0, "working", False), (1, "working", False), (1, "finished", True)):
             run.step, run.stands = step, status
             self.store.save(run)

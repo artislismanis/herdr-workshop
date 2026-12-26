@@ -480,7 +480,8 @@ class Listed(unittest.TestCase):
             one = found[f"r/{run.key}"]
             self.assertEqual(one["ask"], card.question)
             self.assertEqual([o["text"] for o in one["options"]], [label.removesuffix(" (recommended)") for label, command, _ in card.options if command not in ("send-back", "drop-it")])
-            self.assertEqual(one["why_now"], [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ")])
+            self.assertEqual(one["why_now"], [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ") and line not in card.background])
+            self.assertEqual((one["background"], bool(one["background"])), ([*card.background], one["kind"] == "gate"))
         self.assertEqual(found["r/1"]["recommendation"], {"option": 2, "why": "it keeps them apart."})
         self.assertEqual([(o["number"], o["text"]) for o in found["r/1"]["options"]], [(2, "Add a new table."), (1, "Use the existing table.")])
 

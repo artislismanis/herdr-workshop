@@ -303,7 +303,7 @@ class ReviewKinds(unittest.TestCase):
         self.tools, self.source = FakeTools(self.root), FakeSource()
         self.tools.writes_notes = True
         self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: self.source, FakeThrottle(), clock=lambda: 1000.0)
-        review = next(s for s in load("ticket")["steps"] if s["id"] == "ai-review")
+        review = next(s for s in load("delivery")["steps"] if s["id"] == "ai-review")
         self.pipeline = {"name": "x", "steps": [{"id": "build", "kind": "agent", "prompt": "build.md"}, review]}
         self.run = self.engine.start("r", "1", self.root, "main", self.pipeline, self.source)
 

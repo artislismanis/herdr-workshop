@@ -20,7 +20,7 @@ from test_plan_check import repo  # noqa: E402
 
 BEFORE = {"a.py": "def one():\n    return 1\n\n\ndef two():\n    return 2\n"}
 AFTER = {"a.py": "def one():\n    return 3\n\n\ndef two():\n    return 2\n"}
-PIPELINE = {"name": "ticket", "steps": [{"id": "tasks"}, {"id": "build"}, {"id": "qa"}]}
+PIPELINE = {"name": "delivery", "steps": [{"id": "tasks"}, {"id": "build"}, {"id": "qa"}]}
 CODE = "class Run:\n    a: int = 0\n    b: int = 0\n\n\nEVENTS = {\n    \"x\": 1,\n    \"y\": 2,\n}\n\n\ndef one():\n    return 1\n"
 FIELD, ROW = "    b: int = 0\n", "    \"y\": 2,\n"
 HELD = "Waits for DE-0, which has changed `a.py#one` too, until its PR merges."

@@ -1537,7 +1537,7 @@ class Prepare(unittest.TestCase):
         return self.engine.store.read(f"workstreams/{name}/record.json")
 
     def brief(self, key="8"):
-        run = Run(repo="r", key=key, repo_path=str(self.root), base="main", pipeline=load("ticket"))
+        run = Run(repo="r", key=key, repo_path=str(self.root), base="main", pipeline=load("delivery"))
         with mock.patch.object(self.engine, "source_for", lambda _: self.source):
             self.engine._write_work_item(run)
         return (self.engine.store.files(run) / "work-item.md").read_text(encoding="utf-8")
