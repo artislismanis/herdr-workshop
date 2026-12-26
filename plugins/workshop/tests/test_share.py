@@ -155,13 +155,13 @@ class Aggregates(unittest.TestCase):
         self.assertEqual(self.build(log, since="2026-12-05")["splits"]["files_outside_plan"], {"n": 0, "median": None, "p90": None, "max": None})
 
     def test_shadow_verdicts_against_what_you_did(self):
-        def run(key, verdict, *then, source="ticket"):
+        def run(key, verdict, *then, source="work_item"):
             return [ev("claimed", 5, key=key, override=False, restart=False), ev("shadow", 5, key=key, step="handover", verdict=verdict, source=source, head="h1"), *(ev(kind, 6, key=key, **more) for kind, more in then)]
 
         merged, changed = ("merged", {"head": "h1"}), ("rework", {})
         log = [*run("a", "passes", merged), *run("b", "passes", changed), *run("c", "asks", changed), *run("d", "asks", merged), *run("e", "passes", merged, source="deps"), *run("f", "passes", merged, source="my sweep"), *run("g", "passes", ("restacked", {}), ("merged", {"head": "h2"}))]
         found = {s["source"]: s for s in self.build(log)["shadow"]}
-        self.assertEqual({k: v for k, v in found["ticket"].items() if k != "source"}, {"judged": 4, "matched": 2, "false_approvals": 1, "missed_savings": 1, "restacked": 1, "agreement": 0.5})
+        self.assertEqual({k: v for k, v in found["work_item"].items() if k != "source"}, {"judged": 4, "matched": 2, "false_approvals": 1, "missed_savings": 1, "restacked": 1, "agreement": 0.5})
         self.assertEqual((found["deps"]["judged"], found["other"]["judged"]), (1, 1))
         self.assertEqual(self.build(log, since="2026-12-06")["shadow"], [])  # the verdicts are of the fifth
 

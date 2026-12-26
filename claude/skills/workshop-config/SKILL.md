@@ -122,6 +122,8 @@ Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatev
 
 A repo may keep pipelines in `.workshop/pipelines/` or under `$WORKSHOP_REPOS`. Those may name an advisor too. Say where, and don't edit it unasked.
 
+On a rerun, change old words in `config.toml` and the person's own pipelines. In a step's `publish`, `"ticket"` becomes `"work_item"`. In `[lead] act`, `"tickets"` becomes `"work_items"`. In `auto_approve`, `"ticket"` becomes `"work_item"`. In a rule, the key `park` becomes `stop`. Keep `pipeline = "ticket"`, which names a pipeline.
+
 ## Write it
 
 - New file: follow `config.example.toml`'s layout: top-level keys first (TOML puts a key under the table above it), then `[repos.*]` and `[jira]`, then the team-facing tables, then enhancements. A one-line comment on any non-obvious value saying why it was chosen. Keep the example's first line, which says never to commit it.

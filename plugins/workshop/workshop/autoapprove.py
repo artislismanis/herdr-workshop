@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .pipeline import SHIPPED
+from .pipeline import SHIPPED, new_word
 from .shadow import LEAST_PAST
 from .stats import shadow_verdicts
 from .store import Store
@@ -16,19 +16,19 @@ MATCHED = 95  # percent of judged handovers with no false approval
 def _sources(repo: dict[str, Any]) -> list[str]:
     """Your work items, workshop's sweeps and the repo's own."""
     shipped = (file.stem.removeprefix("sweep-") for file in sorted(SHIPPED.glob("sweep-*.toml")))
-    return list(dict.fromkeys(["ticket", *shipped, *repo.get("sweeps", {})]))
+    return list(dict.fromkeys(["work_item", *shipped, *repo.get("sweeps", {})]))
 
 
 def bad(name: str, repo: dict[str, Any]) -> str:
     named = repo.get("auto_approve", [])
-    if isinstance(named, list) and all(source in _sources(repo) for source in named):
+    if isinstance(named, list) and all(new_word("auto_approve", source) in _sources(repo) for source in named):
         return ""
     return f"repos.{name}.auto_approve must be a list of sources, each one of {', '.join(_sources(repo))}"
 
 
 def on(name: str, repo: dict[str, Any]) -> list[str]:
     """The sources switched on. A value that's wrong switches none on."""
-    return [] if bad(name, repo) else repo.get("auto_approve", [])
+    return [] if bad(name, repo) else list(dict.fromkeys(new_word("auto_approve", source) for source in repo.get("auto_approve", [])))
 
 
 def _record(events: list[dict[str, Any]], repo: str, source: str) -> tuple[list[dict[str, Any]], list[str], int]:
@@ -74,7 +74,7 @@ def lines(events: list[dict[str, Any]], cfg: dict[str, Any], now: float) -> list
 
 def reset(store: Store, cfg: dict[str, Any], name: str, source: str) -> str:
     """Yours alone, and agents are denied it: what counted against the source, a revert included, counts no more."""
-    repo = cfg["repos"].get(name)
+    repo, source = cfg["repos"].get(name), new_word("auto_approve", source)
     if repo is None or source not in _sources(repo):
         raise KeyError(f"no source {source} in repo {name}: give a repo in your config, and one of {', '.join(_sources(repo or {}))}")
     store.note(name, "auto_approve", "auto_reset", source=source)

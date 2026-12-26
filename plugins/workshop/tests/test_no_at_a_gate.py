@@ -180,7 +180,7 @@ class OneLine(Case):
             self.setUp()
             run = self.engine.start("repo", "DE-1", self.root, "main", load("gated"), self.source)
             run = self.finish_agent(run, run.step_agent or run.agent, "tasks", "VERDICT: READY\n")
-            route = rng.choice((None, {"park": "Stop."}, {"goto": "tasks", "max": 2}, {"goto": "tasks", "max": 0}, {"goto": "build", "max": 1}))
+            route = rng.choice((None, {"stop": "Stop."}, {"goto": "tasks", "max": 2}, {"goto": "tasks", "max": 0}, {"goto": "build", "max": 1}))
             run.current["then"] = {"REJECTED": route} if route else {}
             words, to = rng.choice(("", "No", "Use v2\nand more")), rng.choice(("", "", "tasks"))
             self.engine.principal = rng.random() < 0.5

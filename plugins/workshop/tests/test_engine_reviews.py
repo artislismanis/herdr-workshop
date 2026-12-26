@@ -1302,7 +1302,7 @@ class Shadow(unittest.TestCase):
 
     def past(self, count=10):
         for n in range(count):
-            self.engine.store.note("r", f"old-{n}", "shadow", step="handover", verdict="asks", why=[], source="ticket", score=500)
+            self.engine.store.note("r", f"old-{n}", "shadow", step="handover", verdict="asks", why=[], source="work_item", score=500)
 
     def finish(self, report=SAFE, pipeline=None, key="7", **start):
         pipeline = pipeline or {"name": "x", "steps": [{"id": "ai-review", "kind": "agent", "prompt": "ai-review.md", "verdict": ["PASS", "CHANGES_NEEDED"]}, {"id": "open-pr", "kind": "draft_pr"}]}
@@ -1319,7 +1319,7 @@ class Shadow(unittest.TestCase):
         self.past()
         self.finish()
         [found] = self.logged()
-        self.assertEqual((found["step"], found["verdict"], found["why"], found["source"]), ("handover", "passes", [], "ticket"))
+        self.assertEqual((found["step"], found["verdict"], found["why"], found["source"]), ("handover", "passes", [], "work_item"))
         self.assertEqual((found["head"], found["percentile"], found["past"], found["files"], found["lines"], found["never_auto"]), ("one", 0.0, 10, 1, 1, []))
         self.assertEqual(found["reviewer"], {"risk": "low", "safe": ["new tests"], "confidence": 9})
 
@@ -1400,7 +1400,7 @@ class Shadow(unittest.TestCase):
     def test_a_gate_on_your_work_item_asks(self):
         run = self.finish("Tasks.\n\nVERDICT: PASS\n", {"name": "x", "steps": [{"id": "approve", "kind": "gate", "report": "approve"}]})
         [found] = self.logged()
-        self.assertEqual((run.stands, found["step"], found["verdict"], found["source"]), ("wait", "approve", "asks", "ticket"))
+        self.assertEqual((run.stands, found["step"], found["verdict"], found["source"]), ("wait", "approve", "asks", "work_item"))
         self.assertNotIn("score", found)
 
     def test_a_sweeps_work_item_passes_its_gate_whatever_its_text_says(self):
@@ -1410,12 +1410,12 @@ class Shadow(unittest.TestCase):
         self.finish(pipeline=gate)
         self.engine.store.note("r", "sweep-docs-19700101", "created", work_item="8")
         self.finish(pipeline=gate, key="8")
-        self.assertEqual([(e["source"], e["verdict"]) for key in ("7", "8") for e in self.logged(key=key)], [("ticket", "asks"), ("docs", "passes")])
+        self.assertEqual([(e["source"], e["verdict"]) for key in ("7", "8") for e in self.logged(key=key)], [("work_item", "asks"), ("docs", "passes")])
 
     def test_only_a_sweep_that_filed_the_work_item_is_its_source(self):
         self.engine.store.note("r", "other-1", "created", work_item="7")
         self.finish()
-        self.assertEqual(self.logged()[0]["source"], "ticket")
+        self.assertEqual(self.logged()[0]["source"], "work_item")
 
     def test_runs_that_arent_deliveries_log_nothing(self):
         gate = {"name": "x", "steps": [{"id": "approve", "kind": "gate", "report": "approve"}]}
@@ -1620,12 +1620,29 @@ class Rework(Case):
         self.assertFalse((Path(run.worktree) / ".workshop").exists())
 
     def test_a_step_can_publish_its_output_to_the_work_item(self):
-        pipeline = {"name": "x", "steps": [{"id": "spec", "kind": "agent", "prompt": "tasks.md", "output": "spec.md", "publish": "ticket"}, {"id": "open-pr", "kind": "draft_pr"}]}
+        pipeline = {"name": "x", "steps": [{"id": "spec", "kind": "agent", "prompt": "tasks.md", "output": "spec.md", "publish": "work_item"}, {"id": "open-pr", "kind": "draft_pr"}]}
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         (self.kept() / "spec.md").write_text("The design.", encoding="utf-8")
         self.tools.statuses["ws-fd420d-de-1"] = "idle"
         self.engine.advance(run)
         self.assertIn("[ai] The design.", self.source.reports)
+
+    def test_a_run_saved_with_the_old_words_posts_and_stops_as_before(self):
+        steps = [{"id": "spec", "kind": "agent", "prompt": "tasks.md", "output": "spec.md", "publish": "work_item", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "No good."}}}, {"id": "open-pr", "kind": "draft_pr"}]
+        self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source)
+        saved = self.engine.store.path("repo", "DE-1").read_text(encoding="utf-8")
+        self.assertIn('"publish": "ticket"', saved)
+        self.assertIn('"park": "No good."', saved)
+        for verdict, stands in (("DONE", "working"), ("FAILED", "stop")):
+            with self.subTest(verdict=verdict):
+                run = self.engine.store.load("repo", "DE-1")
+                run.step, run.phase, run.state, run.held_as = 0, "prompted", "working", ""
+                (self.kept() / "spec.md").write_text(f"The design.\n\nVERDICT: {verdict}\n", encoding="utf-8")
+                self.tools.statuses[run.agent] = "idle"
+                run = self.engine.advance(run)
+                self.assertEqual(run.stands == "stop", stands == "stop")
+        self.assertTrue(any("The design." in report for report in self.source.reports))
+        self.assertIn("No good.", run.reason)
 
     def asked(self):
         run = self.start()
@@ -1862,10 +1879,10 @@ class AutoApprove(unittest.TestCase):
 
     def setUp(self):
         Shadow.setUp(self)
-        self.switched = ["ticket"]
+        self.switched = ["work_item"]
         self.engine.auto_approve_for = lambda run: self.switched
         for n in range(20):  # a record that's eligible, and enough past scores for a verdict
-            self.engine.store.note("r", f"old-{n}", "shadow", step="handover", verdict="passes", why=[], source="ticket", score=500, head="a")
+            self.engine.store.note("r", f"old-{n}", "shadow", step="handover", verdict="passes", why=[], source="work_item", score=500, head="a")
             self.engine.store.note("r", f"old-{n}", "merged", by="me", approved=True, head="a")
 
     def deliver(self, cell="S-low", key="7", before=(), restart=False, sized_by="you", rated_by="you"):
@@ -1906,7 +1923,7 @@ class AutoApprove(unittest.TestCase):
         self.switched = []
         self.deliver()
         self.assert_stops_for_you()
-        self.switched = ["ticket"]
+        self.switched = ["work_item"]
         self.engine.store.note("r", "old-0", "reverted", pr="u", commit="c")
         self.deliver(key="8")
         self.assertEqual((self.logged("auto_approved", "8"), len(self.tools.reviews)), ([], 2))

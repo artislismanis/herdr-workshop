@@ -549,7 +549,7 @@ class Reviews:
         for e in self.store.history():
             if e["type"] == "created" and e["repo"] == run.repo and e.get("work_item") == run.key and e["key"].startswith("sweep-"):
                 return e["key"].removeprefix("sweep-").rpartition("-")[0]
-        return "ticket"
+        return "work_item"
 
     def _size(self, run: Run) -> str:
         return self.store.sized(run.repo, run.key)

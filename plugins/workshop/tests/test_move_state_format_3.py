@@ -156,6 +156,17 @@ class Moves(Format3):
             self.undo()
         self.assertEqual(self.snap(), before)
 
+    def test_a_findings_file_takes_the_new_word_and_undoes(self):
+        self.run_2()
+        path = "runs/shop--K-1/findings.json"
+        self.write(path, {"F1": {"cause": "ticket", "summary": "ticket"}})
+        before = self.snap()
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            self.apply()
+        self.assertEqual(self.read(path), {"F1": {"cause": "work item", "summary": "ticket"}})
+        self.undo()
+        self.assertEqual(self.snap(), before)
+
     def test_the_timers_file_and_the_pr_lines_move_and_undo_and_clicks_stay(self):
         click = "agent-settings/goes/ticket-ab.json"
         self.run_2()
@@ -524,6 +535,10 @@ class Config(Format3):
             at = 1 if broken else 0
             self.assertEqual(self.edits(text, config_values=values), [f"{2 + at}: `ticket` under `stage` becomes `work item`", f"{5 + at}: `ticket` under `stage` becomes `work item`",
                                                                       f"{8 + at}: `ticket` under `kinds` becomes `item`", f"{10 + at}: `pause_new_at` becomes `hold_new_at`"])
+
+    def test_it_prints_each_old_word_of_a_value_and_the_rule_key_park(self):
+        text = '[lead]\nact = ["tickets"]\n[repos.shop]\nauto_approve = ["ticket"]\n[repos.shop.profiles.S-low.step.tasks]\npublish = "ticket"\nthen.BLOCKED = { park = "s3cret" }\n'
+        self.assertEqual(self.edits(text), ["2: `tickets` under `act` becomes `work_items`", "4: `ticket` under `auto_approve` becomes `work_item`", "6: `ticket` under `publish` becomes `work_item`", "7: `park` becomes `stop`"])
 
     def test_it_prints_each_old_name_that_doctor_does(self):
         for old, new in doctor.OLD_KEYS.items():

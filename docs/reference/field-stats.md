@@ -66,7 +66,7 @@ A field with `[]` is a list of records, each with the fields beside it. A field 
 | `send_backs[].count` | how many times |
 | `your_review_reworks` | your reviews that sent work back |
 | `send_back_causes[].source` | who sent work back: `your-review`, `ai-review` or `copilot`, or `other` |
-| `send_back_causes[].cause` | why, from the fixed list `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, or `unset` where none was chosen. `ai-review` has its own list: `plan`, `build`, `test`, `ticket`, `narrow format` and `unknown`. A word on neither list is `other`. Only these names and counts are exported, never a note |
+| `send_back_causes[].cause` | why, from the fixed list `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, or `unset` where none was chosen. `ai-review` has its own list: `plan`, `build`, `test`, `work item`, `narrow format` and `unknown`. A word on neither list is `other`. Only these names and counts are exported, never a note |
 | `send_back_causes[].count` | how many send-backs. You can choose several causes for one, so a source's counts can add up to more than its send-backs |
 | `finding_causes[].cause` | what caused a `blocking` finding, from the list `ai-review` has under `send_back_causes[].cause`. Any other word is `other` |
 | `finding_causes[].count` | how many `blocking` findings. Those logged before causes existed are left out |
@@ -117,7 +117,7 @@ A field with `[]` is a list of records, each with the fields beside it. A field 
 | `splits.spend_usd` | a spread, over the finished splits |
 | `splits.wall_minutes` | a spread, over the finished splits |
 | `splits.files_outside_plan` | a spread, over the splits whose parts all have a count |
-| `shadow[].source` | `ticket`, or a sweep workshop ships, or `other` |
+| `shadow[].source` | `work_item`, or a sweep workshop ships, or `other` |
 | `shadow[].judged` | verdicts you acted on |
 | `shadow[].matched` | where the verdict and your choice agreed |
 | `shadow[].false_approvals` | where it passed and you changed it |

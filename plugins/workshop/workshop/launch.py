@@ -20,7 +20,7 @@ from .engine import STOPS, SWEEPS, Engine, Park
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
-from .pipeline import RISKS, PipelineError, config, config_path, load, state_root, whole
+from .pipeline import RISKS, PipelineError, config, config_path, load, new_word, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
@@ -37,7 +37,7 @@ TITLE = 72
 
 OVERLAP_WAITS = ("merge", "pr")  # what a work item waits for when a started run plans to change one of its files
 STACK_DEPTH = 5  # layers at most: more needs a new plan, not another layer
-ACTS = ("fix", "install", "land", "merge", "resume", "tickets")  # the chores `[lead] act` may hand the lead
+ACTS = ("fix", "install", "land", "merge", "resume", "work_items")  # the chores `[lead] act` may hand the lead
 
 def review_settings(cfg: dict[str, Any], repo: dict[str, Any]) -> dict[str, str]:
     """Yours, and a repo's can differ. The defaults assume nothing about how a team claims reviews."""
@@ -263,7 +263,7 @@ def bad_lead(cfg: dict[str, Any]) -> str:
     if not (isinstance(name, str) and name.strip()):
         return "lead.name must be text, and not blank"
     act = lead.get("act", [])
-    if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or set(act) - set(ACTS):
+    if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or {new_word("act", word) for word in act} - set(ACTS):
         return f"lead.act must be a list of words from {', '.join(ACTS)}"
     if not isinstance(lead.get("block_questions", True), bool):
         return "lead.block_questions must be true or false"
@@ -273,7 +273,7 @@ def bad_lead(cfg: dict[str, Any]) -> str:
 
 def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
     """The chores the lead does on its own, from `[lead] act`."""
-    return frozenset(cfg.get("lead", {}).get("act", []))
+    return frozenset(new_word("act", word) for word in cfg.get("lead", {}).get("act", []))
 
 def bad_repo_sources(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""
