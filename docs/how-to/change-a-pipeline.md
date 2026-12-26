@@ -98,9 +98,13 @@ Old words still work in a pipeline, a profile cell and `config.toml`. `workshop 
 | Where | Old | New |
 |---|---|---|
 | `publish` of a step | `ticket` | `work_item` |
-| `[operator] act` | `tickets` | `work_items` |
+| `act` under `[operator]` | `tickets` | `work_items` |
+| `config.toml`: `enabled`, `model`, `daily_usd`, `stops_usd` and `act` | `[lead]` | `[operator]` |
+| `config.toml`: `name`, `mcp`, `allow`, `block_questions` and `remote_control` | `[lead]` | `[principal]` |
 | `auto_approve` of a repo | `ticket` | `work_item` |
 | Key of a rule under `then` | `park` | `stop` |
+
+A key in `[lead]` counts where its new table lacks it.
 
 A pipeline with `park` and `stop` in one rule fails to load.
 

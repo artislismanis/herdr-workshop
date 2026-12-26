@@ -19,7 +19,7 @@ At a gate, the box must hold [the background](#the-background-of-a-gate) too.
 The guard is on by default. To turn it off, set this in `config.toml`:
 
 ```toml
-[lead]
+[principal]
 block_questions = false
 ```
 

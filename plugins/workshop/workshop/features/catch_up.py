@@ -21,7 +21,7 @@ from .principal_wait import quoted
 
 WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
-BY_OPERATOR, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or lead", "unknown"
+BY_OPERATOR, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or Principal", "unknown"
 OPERATOR_NOTE = "The Operator: "
 NAMES_PR = ("finished", "landed_by_tick", "merged_early", "second_ai_review", "independent_reply")
 FILED = {"file": "filed", "File it": "filed", "skip": "skipped", "Skip it": "skipped"}

@@ -3,7 +3,7 @@
 The tick can install a new `main` of workshop, which saves pulling by hand. Add `install` to `[operator] act` to turn it on. It is off by default, and works without `land` and `merge`.
 
 ```toml
-[lead]
+[operator]
 act = ["install"]
 ```
 

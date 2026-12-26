@@ -121,7 +121,7 @@ A deny rule is text, with one space between its words. Claude Code matches it to
 
 A hook of workshop makes sure. It joins a line that ends in `\` to the next one. It never joins a comment to the line below. It reads a run of spaces or tabs as one space. Then it refuses what a rule matches, also inside `bash -c '...'`. With its one `*` at the end, `gh pr close *` also matches `gh pr close`.
 
-Each run agent, talk, lead and one-off `claude` call has the hook. It reads the deny rules of that session. A rule that `allow` lifts stays lifted. Where the hook can't read the rules, it refuses each command with other spacing.
+The hook is on for the Principal, each Lead, run agent and talk. One-off `claude` calls have it too. It reads the deny rules of that session. A rule that `allow` lifts stays lifted. Where the hook can't read the rules, it refuses each command with other spacing.
 
 These get past the hook:
 

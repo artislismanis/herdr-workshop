@@ -2,7 +2,7 @@
 type: Reference
 title: "The Operator"
 description: "The Operator, what it keeps and proposes, reconcile on merge, follow-up work items, and talking to it."
-tags: ["lead", "decisions", "reconcile"]
+tags: ["operator", "principal", "lead", "decisions", "reconcile"]
 status: draft
 ---
 ## The Operator
@@ -67,7 +67,7 @@ A stop with the code `unknown` gets no rule and no look. It waits for you, or fo
 Any other stop, or a second one that a rule has had its go at, stops the run and gets a look too: a test that hung, an agent that went away or a check that timed out. The Operator reads the stop and the end of the step's report. Where the cause looks passing, it runs the step once more, with a note if one helps, and the work item says why. It retries a step once for each reason it stops for. Reasons of one kind count as the same. Two agents that went away are one example. All reasons it can't sort are one kind. Once it has retried a step for a kind, it leaves the next such stop. That stop gets no look, and its card says why. The Principal chat takes it first. An older `lead.json` lists steps with no reason. Workshop reads the kind from the question in that file. That works for the last step listed, where the question names it. Any other listed step gets no retry. A look the 5h or weekly limit refuses isn't given up: it waits for the reset and is then made, rather than leaving the stop or question to you. A gate, a talk with you and a stop only you can clear, such as a rejection or someone else's push, never get a look. Nor does a stop where the agent left a question open. A question the agent writes during the look stops the retry too. Nor does a stop at a round cap. [The review cap](#the-review-cap) has the one case that does. Some runs get no look, retry or resume. These are runs [on hold or named by an open question](../../plugins/workshop/workshop/features/hold.md). A stop the Operator leaves shows its reading on the board. Looks at stops are paid from `stops_usd`, and looks at questions from `daily_usd`. The Usage tab adds up both.
 
 - It never answers a gate, but for one line of the `release` gate: a live check that passes closes its own line, and you still answer each other gate and line. It never answers anything that merges, posts, spends money, touches preprod or prod, or changes what a dealer sees.
-- One look per question, one for proposals when there are new answers, and no more of either once the day's spend reaches `daily_usd` under `[lead]`. `daily_usd` is 5 dollars unless you set it. Looks at stops have their own cap, `stops_usd`, 5 dollars by default. A look costs about a quarter of a dollar.
+- One look per question, one for proposals when there are new answers, and no more of either once the day's spend reaches `daily_usd` under `[operator]`. `daily_usd` is 5 dollars unless you set it. Looks at stops have their own cap, `stops_usd`, 5 dollars by default. A look costs about a quarter of a dollar.
 - The Usage tab shows what it did this week: how many questions it answered and left for you, its five latest with the line it used or what it suggests, and its spend today.
 - `[operator] enabled = false` turns it off, proposals too. Answers are still kept.
 
@@ -92,7 +92,7 @@ A prompt to a read-only step can fail to send. A retry then sends the full promp
 
 ### Chores the Operator does alone
 
-`act` under `[lead]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `land`, `merge`, `resume` and `work_items`. The list is empty by default. `tickets` is an [old word](../how-to/change-a-pipeline.md#old-words) for it. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `lead_acted` event with its PR or step. The log of the board shows those events.
+`act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `land`, `merge`, `resume` and `work_items`. The list is empty by default. `tickets` is an [old word](../how-to/change-a-pipeline.md#old-words) for it. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `lead_acted` event with its PR or step. The log of the board shows those events.
 
 - `fix` also sends a run back to work at [the review cap](#the-review-cap).
 - `fix`: a conflict fix on an open PR pushes once `qa` passes. It skips "Push it". A fix that changes check config still waits for you. A fix on a stacked PR waits too. That is a stack workshop built or one GitHub lists. Where workshop can't read GitHub, it waits. Someone else's push and three spent pushes stop it as before.
@@ -114,7 +114,7 @@ It retries where the report allows a pass too, as it never passes a review. Each
 - It leaves you a stop with a finding on scope or design. The same goes for a report it can't read findings in. The board says why.
 - Each retry logs `lead_retried`, and `lead_acted` with `act` as `fix`.
 - You still clear a stop at a round cap in `security`, `proof`, `qa`, `ci` or `reply`.
-- The `[lead]` settings `enabled` and `stops_usd` apply. So does the wait after a usage limit.
+- The `[operator]` settings `enabled` and `stops_usd` apply. So does the wait after a usage limit.
 
 ### Reconcile on merge
 
@@ -128,7 +128,7 @@ A build whose work item is in a workstream (a split design, or a stack) is asked
 - **A layer that changed.** The same look runs when a layer's PR gets new work and the layer above moves onto it: the `restacked` event, or the `conflict` event, which doesn't wait for the conflict to be resolved. It reads the lower layer's newest report and the diff between the commit the upper layer sat on and the new one, cut to a cap, asks what changed since that commit, so it needs no recorded design, and is shown what the log already holds for that layer. One push is one call, however many layers sit above it, and a move where the lower layer's own change is the same, such as one that took in its base or only moved onto its own lower layer, costs none. A restack caused by the layer below merging makes no call, as the merge's look covers it, and a layer looked at for a restack is looked at again when it merges. A card says the layer changed, not that it merged. An entry the log holds already isn't logged again, and a card you skipped isn't proposed again with the same quote and change.
 - **A layer closed or dropped.** The record gets one `scope` entry saying that part was dropped, with no call. Only a close or drop after the pass first ran counts, as with a merge. The layer above stops under Needs you as before.
 - **Where the layer above starts.** Once the layer below merges and the layer above moves onto the base, its `work-item.md` is written again without an `apply`, as only the branch it starts from changed, and its next prompt says `work-item.md` changed. A fresh agent, such as the one that resolves a conflict, leaves that line for the agent that read the old `work-item.md`. If the work item can't be read, the move stands and the failure is logged.
-- `[reconcile]` in `config.toml`: `enabled = false` turns it off, `model` (default `claude-sonnet-5-5`) and `daily_usd` (default 5, as `[lead]`'s) cap it.
+- `[reconcile]` in `config.toml`: `enabled = false` turns it off, `model` (default `claude-sonnet-5-5`) and `daily_usd` (default 5, the same as under `[operator]`) cap it.
 
 ### Follow-up work items
 
@@ -163,11 +163,13 @@ It keeps [a wait](../../plugins/workshop/workshop/features/principal_wait.md) of
 
 ### Talk to the Principal
 
-`L` on the board opens the Principal beside the board, with a Claude session to talk to. Ask it what is going on, what to do next or to fix a stuck run. It reads the state and runs `workshop` commands for you, and asks before it posts or touches preprod or prod. It merges only what [the settings of the repo](../../plugins/workshop/workshop/features/without_me.md) allow. With `work_items` in `[operator] act` it closes and comments on work items and PRs without asking, each comment tagged. `workshop lead` and the herdr action do the same. A second press goes back to the tab. The session is named `Principal`, so your other Claude sessions can find it and message it. `[principal] name` sets another name, and the tab stays `Principal`. Closing it loses nothing: the next one picks up the last talk, or starts from an unused handover file. The first time, Claude asks you to trust the folder. With `[github] lead_token_file` set, the `gh` and `git` of it and of each Lead use that token in place of your login ([Safety](safety.md#a-token-that-cant-act-as-you)).
+`L` on the board or `workshop lead` opens the Principal beside the board, with a Claude session to talk to. Ask it what is going on, what to do next or to fix a stuck run. It reads the state and runs `workshop` commands for you, and asks before it posts or touches preprod or prod. It merges only what [the settings of the repo](../../plugins/workshop/workshop/features/without_me.md) allow. With `work_items` in `[operator] act` it closes and comments on work items and PRs without asking, each comment tagged. `workshop lead` and the herdr action do the same. A second press goes back to the tab. The session is named `Principal`, so your other Claude sessions can find it and message it. `[principal] name` sets another name, and the tab stays `Principal`. Closing it loses nothing: the next one picks up the last talk, or starts from an unused handover file. The first time, Claude asks you to trust the folder. With `[github] lead_token_file` set, the `gh` and `git` of it and of each Lead use that token in place of your login ([Safety](safety.md#a-token-that-cant-act-as-you)).
 
 As its chat opens, the Principal runs `workshop catch-up`. It tells you [what happened since you last spoke](../../plugins/workshop/workshop/features/catch_up.md). Then it names three [open decisions](../../plugins/workshop/workshop/features/asks.md), each with its recommendation. They are the ones that hold up the most work items.
 
 It asks one at a time, with three options. It acts on your answer before the next.
+
+`workshop lead` keeps the old name of the role, as open sessions and deny rules use it.
 
 After that, its rules let it write to you for two things only. One is a decision that is yours. The other is a step you can take right then, with its exact command or click. It does the checks behind each one first, and never offers work that isn't ready.
 

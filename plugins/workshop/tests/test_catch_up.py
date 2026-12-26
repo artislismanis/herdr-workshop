@@ -144,7 +144,7 @@ class Caught(unittest.TestCase):
         self.log("lead_retried", "4", when=at(4), step="plan", why="It never ran.")
         self.log("rule_retried", "5", when=at(5), step="plan", rule="agent gone", reason="Agent r-5 has gone.", until=0.0)
         found = self.caught()
-        self.assertEqual([(one["ref"], one["by"], one["why"]) for one in found["retried"]], [("r/1", "Operator", "The agent died."), ("r/2", "rule", "The usage limit has reset, so the step runs again."), ("r/3", "person or lead", "try again"), ("r/4", "Operator", "It never ran."), ("r/5", "rule", "Agent r-5 has gone.")])
+        self.assertEqual([(one["ref"], one["by"], one["why"]) for one in found["retried"]], [("r/1", "Operator", "The agent died."), ("r/2", "rule", "The usage limit has reset, so the step runs again."), ("r/3", "person or Principal", "try again"), ("r/4", "Operator", "It never ran."), ("r/5", "rule", "Agent r-5 has gone.")])
         self.assertEqual(found["answered"], [])
 
     def test_each_answer_comes_once_with_how_it_was_given(self):

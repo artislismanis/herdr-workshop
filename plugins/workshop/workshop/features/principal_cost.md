@@ -1,6 +1,6 @@
 ## Lead cost per merged work item
 
-`workshop stats` prints what the leads cost for each merged work item, by week. A rise means each merged work item took more spend from the leads. The cost takes in the Principal, each Lead and their subagents. It leaves out an agent that a lead starts with `herdr agent start`. It also leaves out the automatic Operator, which has daily caps of its own.
+`workshop stats` prints what the Principal and the Leads cost for each merged work item, by week. A rise means each merged work item took more spend from them. The cost takes in the Principal, each Lead and their subagents. It leaves out an agent that one of them starts with `herdr agent start`. It also leaves out the automatic Operator, which has daily caps of its own.
 
 A week starts on Monday, in UTC. Each turn counts in the week workshop logs it.
 

@@ -3,7 +3,7 @@
 Each repo says which work items the Principal or a talk may queue. It also says which pull requests workshop merges without asking you. The table goes in `config.toml`. Without it, both wait for you in that repo.
 
 ```toml
-[lead]
+[operator]
 act = ["merge"]
 
 [repos.my-app.without_me]
@@ -62,7 +62,7 @@ The `queue` list also limits the `QUEUE:` line of a talk, whoever moves the run 
 
 A talk, `workshop queue` and `Q` also take the work items split off at sign-off. They skip split work items that are closed or already in delivery. `workshop queue` on a queued work item takes the split work items left out of the queue.
 
-A talk rates no work item you labelled yourself. For the lead, `workshop queue` rates every work item it adds, labelled or not.
+A talk rates no work item you labelled yourself. For the Principal, `workshop queue` rates every work item it adds, labelled or not.
 
 Each rated work item must pass the list, or none of them gets the delivery label. The list does not rate your own `workshop queue` or `Q`. In a talk, a queued work item moves even so, and a notice names those refused.
 

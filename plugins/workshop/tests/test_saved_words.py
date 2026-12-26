@@ -55,7 +55,7 @@ READS = [
     ("features/plan_clash.py:decided", "weighed_elsewhere", "and you settled its clash with DE-5", "and the Principal, an agent, settled its clash with DE-5", "and its clash with DE-5 was settled"),
     ("features/plan_clash.py:by_person", "settled", "by the person, in `answers.md`", "by the Principal, an agent, in `answers.md`", "answered in `answers.md`"),
     ("learn.py:_rounds", "swept", "you rejected it, you passed the stopped build step", "the Principal, an agent, rejected it, the Principal, an agent, passed the stopped build step", "it was rejected, the stopped build step was passed"),
-    ("features/catch_up.py:retries_and_answers", "caught_up", "retried by person or lead, answered by workshop", "retried by the Principal, an agent, answered by the Principal, an agent", "retried by unknown, answered by workshop"),
+    ("features/catch_up.py:retries_and_answers", "caught_up", "retried by person or Principal, answered by workshop", "retried by the Principal, an agent, answered by the Principal, an agent", "retried by unknown, answered by workshop"),
     ("features/own_rework.py:_plan_stops", "plan_rejected", "you sent a plan of this run back", "the Principal, an agent, sent a plan of this run back", "a plan of this run was sent back"),
     ("features/own_rework.py:_plan_stops", "plan_sent_back", "you sent a plan of this run back", "the Principal, an agent, sent a plan of this run back", "a plan of this run was sent back"),
     ("engine_proof.py:_hidden_failures", "failed_again", "You passed that line by hand, so", "The Principal, an agent, passed that line by hand, so", "That line was passed by hand, so"),
