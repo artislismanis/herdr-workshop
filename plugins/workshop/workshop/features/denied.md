@@ -8,6 +8,10 @@ One exception is a slip in a path. The agent can repeat the call with the full p
 
 Workshop tells each step and the Principal to save text with Write and Edit. A deny rule reads every word of a Bash command, the saved text too. Write and Edit run nothing.
 
+Workshop also tells them to give full paths in shell commands and file tools. That covers reads too. A deny rule reads a short path from the start folder. So a call can fail there after `cd`.
+
+A tool that must run inside a project folder is exempt. So is a path written into a file of a repo. `claude/rules/workbench.md` gives your other sessions the same rule.
+
 At the end of each round, workshop logs a `denied` event for each denied call, subagents included. It holds the run, step, tool and kind of rule. It holds no text from the call.
 
 | Kind | What denied it |

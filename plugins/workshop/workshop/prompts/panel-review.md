@@ -2,6 +2,8 @@ The work item is in `{run}/work-item.md`. The change is `git diff {from}`, and y
 
 Nobody can answer you. Write no report file: your last reply is the report, and nothing but the report. You may edit this checkout to probe a fault, and files in your scratchpad are fine. Commit, push and post nothing.
 
+Give the full path in every shell command and file tool call, reads too. Never `cd` and then use a short path. A deny rule reads a short path from the folder you started in. There are two exceptions. One is a tool that must run inside a project folder. The other is a path you write into a file of a repo.
+
 The report has:
 
 - What you checked.
