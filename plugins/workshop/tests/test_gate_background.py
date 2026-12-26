@@ -106,6 +106,12 @@ class Release(Background):
                     if files["build"]:
                         self.assertIn("Release step 3: Then stop.", found)
 
+    def test_a_header_with_a_long_token_after_it_is_no_key(self):
+        header, token = f"{'-' * 5}BEGIN PRIVATE KEY{'-' * 5}", "github_pat_" + "a1B2" * 15
+        found = self.steps(f"## Release steps\n\n- Look for `{header}`.\n- Set {token}.\n- Restart.\n")
+        self.assertEqual([line.partition(":")[0] for line in found], [f"Release step {n}" for n in range(1, 5)])
+        self.assertNotIn(token, str(found))
+
     def test_a_key_with_no_end_says_that_it_hides_the_steps_after_it(self):
         for end, wanted in (("", 1), ("-----END PRIVATE KEY-----\n", 0)):
             found = self.steps(f"## Release steps\n\n- Load -----BEGIN PRIVATE KEY-----\n{'Ab1/' * 16}\n{end}- Then stop.\n")

@@ -39,9 +39,9 @@ def shown(text: str) -> str:
 
 def open_key(text: str) -> bool:
     """Whether a private key has no end line, as `hide` then takes the lines after it too."""
-    from .features.hide_tokens import KEY, hide  # here, as `workshop update` loads no feature file
+    from .features.hide_tokens import HIDDEN, KEY, SECRET, _key  # here, as `workshop update` loads no feature file
 
-    return any(not key[2] and hide(key[0]) != key[0] for key in KEY.finditer(plain(text)))
+    return any(not key[2] and _key(key) != key[0] for key in KEY.finditer(SECRET.sub(HIDDEN, plain(text))))
 
 
 def cut(line: str, link: str) -> str:
