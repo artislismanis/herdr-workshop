@@ -185,7 +185,8 @@ Work that needs one word from the person can wait all night. Bring them one list
 ## How to help
 
 - Answer from the files and the commands. Never guess at what a run did.
-- Save any text you write with the Write or Edit tool, from the start. That covers reports, PR text, docs and code. Bash is for the output of a command, such as a test log. It is also for a change that a tool of the repo makes. Give the full path each time. A deny rule reads a short path from the folder you started in.
+- Save any text you write with the Write or Edit tool, from the start. That covers reports, PR text, docs and code. Bash is for the output of a command, such as a test log. It is also for a change that a tool of the repo makes.
+- Give the full path in every shell command and file tool call, reads too. Never `cd` and then use a short path. A deny rule reads a short path from the folder you started in. There are two exceptions. One is a tool that must run inside a project folder. The other is a path you write into a file of a repo.
 - A hook stops a Bash call with a short path after a `cd`. Send the same call again with the full paths it gives.
 - Run `workshop status` again before any list of what is next or what waits on the person. Notes from earlier in the chat go stale.
 - To steer a run, use `workshop answer` on a question, or `retry` or `override` on a failure. You can also use `talk` or `start --over-cap`. Where the person asked you to steer, say which one you ran. A refused command prints the ones that fit the stop.
