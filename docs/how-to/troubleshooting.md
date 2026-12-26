@@ -55,11 +55,13 @@ A `denied` question is about a refused command. A yes doesn't lift the refusal. 
 
 `CI hasn't finished after`, `No checks ran`, `GitHub still has the old head`, `CI needs`, `ci failed:` or `watch: three pushes haven't settled CI`. Workshop can't call the PR green. Fix CI on GitHub, then run `workshop retry <key>`.
 
-For `No checks ran`, start CI. Or take `touched` out of the commands of the repo. Then run `workshop start <repo> <key> --restart`.
+For `No checks ran`, start CI. Then run `workshop retry <key>`. Or, where the reason names `touched`, take it out of the commands of the repo. That needs `workshop start <repo> <key> --restart`, which builds again.
 
 ### `Copilot`
 
-`Copilot left`, `Copilot threads still open`, `Copilot hasn't reviewed`, `copilot failed:` or `GitHub didn't request a Copilot review`. The review isn't settled. Reply to the threads on the PR. Where Copilot is off, set `copilot = false` under `[review]` for the repo. Then run `workshop retry <key>`.
+`Copilot left`, `Copilot threads still open`, `Copilot hasn't reviewed`, `copilot failed:` or `GitHub didn't request a Copilot review`. The review isn't settled. For the first four, reply to any open threads on the PR. Then run `workshop retry <key>`.
+
+For `GitHub didn't request a Copilot review`, turn that review on for the repo on GitHub. Then run `workshop retry <key>`. To go without it, set `copilot = false` under `[review]` for the repo. A run reads the setting only as it starts, so a retry stops again. Run `workshop start <repo> <key> --restart`, which builds again.
 
 ### `budget`
 
@@ -100,7 +102,8 @@ You set the run aside. After `workshop hold`, run `workshop hold off <key>`. Whe
 `The PR for <key> below it`, `has commits of its own on` or `Moving onto`. Moving the branch could lose work.
 
 - Where the reason gives a `git rebase`, run it. Then run `workshop retry <key>`.
-- For commits of its own, rename the branch. Then run `workshop start <repo> <key> --restart`.
+- Where the reason says `Rename the branch`, do that. Then run `workshop start <repo> <key> --restart`.
+- Where the reason says `Move it by hand`, a new name doesn't help. Run `git fetch origin` and `git rebase --onto origin/<new base> origin/<old base>` in the worktree. The reason has the old base after `of its own on` and the new one after `onto`. Then run `workshop start <repo> <key> --restart`.
 - For a closed PR below, run `workshop drop <key>`, or move the branch by hand.
 
 ### `stale base`
@@ -150,7 +153,9 @@ A guard on the diff, the files or the commands stopped the run. See [safety](../
 
 ### `nothing to do`
 
-`The agents changed nothing`, `has no new commits`, `This run works on a PR that exists` or `hasn't stopped`. No step has work left. Run `workshop drop <key>` to end it.
+`The agents changed nothing`, `has no new commits` or `This run works on a PR that exists`. No step has work left. Run `workshop drop <key>` to end it.
+
+`hasn't stopped` is what `workshop talk` says of a run that is still going or has ended. There is nothing to fix, so don't drop the run. `workshop status` lists the runs still going.
 
 ### `broken`, `changed`, `failed`
 
@@ -174,7 +179,7 @@ Workshop has no closer name for the stop. Run `workshop explain <key>` and read 
 
 ## `workshop doctor` checks
 
-Each failed check prints `FAIL`, its name and why. A `warning:` passes and says its own fix, so it has no entry here.
+Each failed check prints `FAIL`, its name and why. A `warning:` passes, so it has no entry here. Most warnings say their own fix.
 
 ### `tool`
 
