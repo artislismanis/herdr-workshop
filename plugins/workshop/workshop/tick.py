@@ -112,12 +112,12 @@ def advance_all(engine: Engine) -> None:
         try:
             _advance_one(engine, found)
         except Exception as failed:
-            why = hide(f"{type(failed).__name__}: {failed}")
+            why = hide(f"{type(failed).__name__}: {failed}").encode(errors="backslashreplace").decode()
             print(f"{name}: {why}")
         try:
             log_change(engine, name, why, found.repo, found.key)
         except Exception as unlogged:
-            print(hide(f"{name}: can't log how its turn went: {type(unlogged).__name__}: {unlogged}"))
+            print(hide(f"{name}: can't log how its turn went: {type(unlogged).__name__}: {unlogged}").encode(errors="backslashreplace").decode())
     note_herdr(engine)
 
 def _advance_one(engine: Engine, found: Run) -> None:

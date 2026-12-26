@@ -253,6 +253,16 @@ class Ticks(base.Old):
         for words in ("TypeError: an odd shape", "OSError: disk full"):
             self.assertIn(words, said)
 
+    def test_an_error_of_the_log_that_cannot_be_printed_stops_no_run(self):
+        self.two()
+        advance = self.engine.advance
+        strict = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(self.engine, "advance", lambda run: self.fail("odd") if run.key == "old-bug" else advance(run)), mock.patch.object(self.engine.store, "note", side_effect=OSError("odd \udcff")), contextlib.redirect_stdout(strict):
+            tick.advance_all(self.engine)
+        strict.flush()
+        self.assertEqual(self.at("other-bug"), ("ai-review", "working"))
+        self.assertIn("OSError: odd \\udcff", strict.buffer.getvalue().decode())
+
     def test_a_stop_of_the_tick_itself_still_ends_it(self):
         self.two()
         for stop in (KeyboardInterrupt, SystemExit):

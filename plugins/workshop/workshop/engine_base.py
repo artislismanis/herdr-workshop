@@ -423,8 +423,8 @@ def _review_record(folder: Path, step: dict[str, Any]) -> tuple[Path, list[dict[
     path = folder / _review_files(step)[1]
     try:
         saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    except ValueError as broken:
-        raise ValueError(f"{path} isn't JSON: {broken}. A retry starts a new one.") from broken
+    except (ValueError, RecursionError) as broken:
+        raise ValueError(f"{path} can't be read as JSON: {broken}. A retry starts a new one.") from broken
     if not isinstance(saved, list) or not all(map(_is_check, saved)):
         raise ValueError(f"{path} isn't in the shape workshop wrote. A retry starts a new one.")
     return path, saved
