@@ -146,7 +146,7 @@ class Tonight(unittest.TestCase):
         self.board(prs=[self.merge(move="done", state="merged")])
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
         self.board(prs=[self.merge(move="done", state="closed")])
-        self.assertEqual(self.ahead(), {"r/1": ["approve"], "r/reply-9": ["approve"], "r/ci-9": ["push"]})
+        self.assertEqual(self.ahead(), {"r/1": ["approve", "merge"], "r/reply-9": ["approve"], "r/ci-9": ["push"]})
         self.store.write(LANDED, {PR: "abc1234"})  # the saved look at GitHub lags behind
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
         self.board()
@@ -155,6 +155,25 @@ class Tonight(unittest.TestCase):
         self.store.write(LANDED, {})
         self.save("3", stands="finished", pr=PR, merged_by="someone")
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
+
+    def test_a_merged_pr_ends_its_steps_and_a_closed_one_only_with_no_new_pr_to_come(self):
+        """The rule, for each kind of run, with the step that opens a PR ahead at `build` and done at `ci`. A push waits midway, so a closed PR never ends it."""
+        kinds = {"merge": {}, "post-replies": {"replying": True}, "push": {"fixing": True}, "post-review": {"reviewing": True}}
+        table = {
+            ("open", "build"): ["merge", "post-replies", "push", "post-review"],
+            ("open", "ci"): ["merge", "post-replies", "push", "post-review"],
+            ("closed", "build"): ["merge", "post-replies", "push", "post-review"],
+            ("closed", "ci"): ["push"],
+            ("merged", "build"): [],
+            ("merged", "ci"): [],
+        }
+        for (state, at), listed in table.items():
+            self.board(prs=[self.merge(move="done", state=state)])
+            for step, kind in kinds.items():
+                with self.subTest(state=state, at=at, step=step):
+                    self.save("1", at=at, cell="S-high", pr=PR, **kind)
+                    link = "" if (state, step) == ("closed", "merge") else PR
+                    self.assertEqual([(one["steps"], one["pr"]) for one in self.tonight()["ahead"]], [([step], link)] if step in listed else [])
 
     def test_a_run_the_person_settled_has_no_step_ahead(self):
         self.save("1", at="ci", cell="S-high", stands="stop", reason="CI is red.")

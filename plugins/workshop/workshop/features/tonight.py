@@ -42,6 +42,11 @@ def passed_over(steps: list[dict[str, Any]], at: int, asked: int) -> bool:
     return any(rule.get("goto") in ids[asked + 1 :] or rule.get("last") in ids[:asked] for rule in rules)
 
 
+def over(run: Run, pr_ended: str) -> bool:
+    """Whether nothing more comes of the PR of a run. A closed one is replaced where a `draft_pr` step is still ahead."""
+    return pr_ended == "merged" or pr_ended == "closed" and not any(step["kind"] == "draft_pr" for step in run.pipeline["steps"][run.step : run.until or None])
+
+
 def steps_ahead(run: Run, tick_merges: bool, pr_ended: str = "") -> dict[str, bool]:
     """Each step still to come that only the person can settle, and whether it only happens in some cases. One it waits at already is a decision, so it's left out. `pr_ended` is how its PR ended, `merged` or `closed`."""
     if pr_ended == "merged" and run.on_a_pr:
@@ -51,7 +56,7 @@ def steps_ahead(run: Run, tick_merges: bool, pr_ended: str = "") -> dict[str, bo
     found = {step["id"]: bool(step.get("proposals")) or passed_over(steps, run.step, at) for at, step in enumerate(steps) if at >= start and (step["kind"] == "gate" or step.get("interactive"))}
     if run.fixing and not at_gate(run):
         found["push"] = True  # a draft is pushed with no yes
-    elif pr_ended:
+    elif over(run, pr_ended):
         return found  # the tick ends a finished run on it: tonight.md
     elif run.reviewing and not run.independent:
         found["post-review"] = False
@@ -89,7 +94,11 @@ def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
     runs = engine.store.all()
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
     live = [run for run in runs if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
-    found = [Ahead(name(run), steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, "")), run.pr) for run in live]
+    found = []
+    for run in live:
+        steps = steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+        replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
+        found.append(Ahead(name(run), steps, "" if replaced else run.pr))
     return [one for one in [*found, *queued(engine, cfg)] if one.steps]
 
 
