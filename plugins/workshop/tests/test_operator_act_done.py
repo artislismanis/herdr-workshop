@@ -34,7 +34,7 @@ def acted(engine):
 
 
 class Configured(Case):
-    """The engine the command line builds from a config file whose `[lead]` table sets `act`, with the fakes swapped in for the real tools."""
+    """The engine the command line builds from a config file whose `[operator]` table sets `act`, with the fakes swapped in for the real tools."""
 
     repo_extra = ""
 
@@ -514,17 +514,17 @@ class LeadActedEvents(Configured):
 
 
 class ExampleConfig(unittest.TestCase):
-    """Done line 11: the `[lead]` block in `config.example.toml` shows `act`, and passes the check at startup once uncommented."""
+    """Done line 11: the `[operator]` block in `config.example.toml` shows `act`, and passes the check at startup once uncommented."""
 
     def test_the_example_operator_block_shows_act_and_starts(self):
         text = (PLUGIN / "config.example.toml").read_text(encoding="utf-8")
-        block = text.partition("# [lead]\n")[2].partition("\n\n")[0]
-        lead = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
-        self.assertIn("act", lead)
-        self.assertEqual(set(lead["act"]), {"fix", "merge", "resume", "work_items"})
+        block = text.partition("# [operator]\n")[2].partition("\n\n")[0]
+        table = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
+        self.assertIn("act", table)
+        self.assertEqual(set(table["act"]), {"fix", "merge", "resume", "work_items"})
         tmp = tempfile_dir(self)
         config = tmp / "config.toml"
-        config.write_text("[lead]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in lead.items()) + "\n[repos]\n", encoding="utf-8")
+        config.write_text("[operator]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in table.items()) + "\n[repos]\n", encoding="utf-8")
         err = io.StringIO()
         with mock.patch.dict(os.environ, {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": str(tmp)}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             self.assertEqual(main(["status"]), 0, err.getvalue())

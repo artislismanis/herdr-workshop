@@ -10,6 +10,12 @@ RECORD, FINDINGS = "workstreams/*/record.json", "runs/*/findings.json"
 RUN_COPY, CLICKS = "runs/*/ticket.json", "agent-settings/goes/*.json"
 COPY_NOTES = "test-copies/*.json"  # beside each test copy, so no path in the state folder
 
+# Each key of the old `[lead]` in config.toml, by the table it moves to.
+OLD_TABLE = {
+    "operator": ("enabled", "model", "daily_usd", "stops_usd", "act"),
+    "principal": ("name", "mcp", "allow", "block_questions", "remote_control"),
+}
+
 
 class Row(NamedTuple):
     """One name. `saved` is a path of saved keys, as `tickets.*.ticket`, and with `=` a value of that key, as `type=landed`.

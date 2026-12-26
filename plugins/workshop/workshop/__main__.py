@@ -95,7 +95,7 @@ from .launch import (
 from .launch import waited as take_turn
 from .merging import cancel, merge, merge_listed
 from .open_prs import shared
-from .pipeline import PROSE_SKILLS, RISKS, PipelineError, load
+from .pipeline import PROSE_SKILLS, RISKS, PipelineError, load, role_settings
 from .publishers import publishers
 from .remind import remind
 from .review import needs_you
@@ -749,7 +749,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, root / "lead")):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
-                engine.tools.open_principal(root / "lead", cfg.get("lead", {}).get("mcp", []), cfg.get("lead", {}).get("allow", []), cfg.get("lead", {}).get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=cfg.get("lead", {}).get("remote_control", False))
+                chat = role_settings(cfg, "principal")
+                engine.tools.open_principal(root / "lead", chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0

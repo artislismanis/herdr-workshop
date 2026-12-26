@@ -25,7 +25,7 @@ from workshop.sources import Item  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
 
 PR = "https://github.com/o/r/pull/9"
-CONFIG = """[lead]
+CONFIG = """[operator]
 act = ["land", "merge"]
 [repos.r]
 path = "/"

@@ -408,7 +408,7 @@ class ConfigErrors(unittest.TestCase):
         ("", {"repos.r": "watch = 1"}, "{path}: repos.r.watch must be true or false"),
         ("quiet_minutes = 0", {}, "{path}: quiet_minutes must be a whole number, 1 or more"),
         ("", {"repos.r": "max_open_prs = -1"}, "{path}: repos.r.max_open_prs must be a whole number, 0 or more"),
-        ("", {"lead": "name = 1"}, "{path}: principal.name must be text, and not blank"),
+        ("", {"principal": "name = 1"}, "{path}: principal.name must be text, and not blank"),
         ("", {"repos.r": "intents = 1"}, "{path}: repos.r.intents must be a folder path"),
         ("", {"throttle": "work_days = 1"}, "{path}: [throttle] work_days must be a list of days"),
         ("", {"github": "agent_token_file = 1"}, "{path}: github.agent_token_file must be a full path, or one from ~"),

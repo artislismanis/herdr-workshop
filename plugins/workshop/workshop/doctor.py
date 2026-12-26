@@ -31,6 +31,7 @@ from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES,
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .scoring import scorers
+from .saved_names import OLD_TABLE
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
 from .store import Store, read_jsonl
@@ -1125,6 +1126,11 @@ def old_keys(cfg: dict[str, Any], where: str = "") -> Iterator[str]:
             yield from old_keys(value, f"{where}{key}.")
 
 
+def moved_keys(cfg: dict[str, Any]) -> list[str]:
+    """Each key still under `[lead]`, which works, with the table it moves to. It gives the key and never its value."""
+    return [f"`lead.{key}` to `{table}.{key}`" for table, keys in OLD_TABLE.items() for key in keys if key in cfg.get("lead", {})]
+
+
 def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, token: str = "", probe: bool = False, read: str = "", lead: str = "", say: Callable[[Result], None] = lambda result: None) -> list[Result]:
     """Every check's result. Each is also given to say as it lands, one at a time."""
     # A command's output or an agent's screen can show the token, and a report mustn't.
@@ -1146,6 +1152,8 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         results.append(Result("config keys", False, f"config.toml has old names, which workshop ignores. Rename {', '.join(old)}"))
     if old := list(old_words(cfg)):
         results.append(Result("config values", True, note=f"warning: old words still work, so change {', '.join(old)}"))
+    if old := moved_keys(cfg):
+        results.append(Result("config tables", True, note=f"warning: `[lead]` still works, so move {', '.join(old)}"))
     results.append(settings_check("your Claude settings", claude_settings()))
     results.extend(temp_space(Path(folder)) for folder in dict.fromkeys(["/tmp", temp_folder()]) if folder)
     if token:

@@ -20,7 +20,7 @@ from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread
 from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing
 from .open_prs import TICK_AGE, shared
-from .pipeline import PipelineError
+from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
@@ -625,7 +625,7 @@ def log_change(engine: Engine, at: str, why: str, repo: str, key: str) -> None:
 def consult_operator(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
     """The Operator's looks, which change no run, so they run outside the lock."""
     found: list[tuple[str, str, str, dict[str, Any]]] = []
-    settings = cfg.get("lead", {})
+    settings = role_settings(cfg, "operator")
     for run in engine.store.all():
         if seen := operator.consult(engine, run, settings):
             found.append((run.repo, run.key, "question", seen))

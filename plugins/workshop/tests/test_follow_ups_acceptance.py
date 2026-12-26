@@ -162,18 +162,18 @@ class FollowUps(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_VISIBILITY": self.VISIBILITY, "FAKE_GH_LOG": str(self.gh_log), "WORKSHOP_CONFIG": str(self.root / "config.toml"), "XDG_STATE_HOME": str(self.root / "xdg")})
         env.start()
         self.addCleanup(env.stop)
-        self.lead = {}
+        self.operator = {}
         self.table = {"source": "markdown", "intents": str(self.inbox), "path": str(self.repo)}
         self.engine = Engine(self.tools, Store(self.root / "xdg" / "workshop"), lambda run: source_for(self.cfg)(run), Throttle(), lambda: self.now)
 
     @property
     def cfg(self):
-        return {"repos": {self.NAME: self.table}, "max_active": 0, **({"lead": self.lead} if self.lead else {})}
+        return {"repos": {self.NAME: self.table}, "max_active": 0, **({"operator": self.operator} if self.operator else {})}
 
     def write_config(self):
         lines = ["max_active = 0", f"[repos.{self.NAME}]", *(f"{name} = {toml(value)}" for name, value in self.table.items())]
-        if self.lead:
-            lines += ["[lead]", *(f"{name} = {toml(value)}" for name, value in self.lead.items())]
+        if self.operator:
+            lines += ["[operator]", *(f"{name} = {toml(value)}" for name, value in self.operator.items())]
         (self.root / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def tick(self, *replies):
@@ -461,14 +461,14 @@ class Spend(FollowUps):
     """Done line 10."""
 
     def test_no_drafting_call_with_the_operator_off(self):
-        self.lead = {"enabled": False}
+        self.operator = {"enabled": False}
         self.first_tick()
         self.merged()
         self.assertEqual(self.tick({"drafts": TWO}), [])
         self.assertEqual(self.all_drafts(), [])
 
     def test_no_drafting_call_once_the_days_spend_reaches_the_cap(self):
-        self.lead = {"daily_usd": 0.05}  # what one call costs with the fake tools
+        self.operator = {"daily_usd": 0.05}  # what one call costs with the fake tools
         self.first_tick()
         self.merged("DE-1")
         self.assertEqual(len(self.tick({"drafts": TWO})), 1)

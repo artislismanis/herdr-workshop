@@ -10,7 +10,7 @@ from typing import Any
 from .. import answers, hidden, operator, learn
 from ..engine_base import HELD_CHECK, RETRY_AFTER, STOPS, delivers, files_of, planned, stack_of
 from ..events import ID, NAME, Event, Field, said_no
-from ..pipeline import contract_text, workflow_files
+from ..pipeline import contract_text, role_settings, workflow_files
 from ..review import section, verdicts
 from ..said import PERSON, said_by
 from ..shell import ToolError
@@ -492,7 +492,7 @@ def weigh(engine: Any, run: Run, settings: dict[str, Any]) -> dict[str, Any] | N
 
 
 def consult(engine: Any, cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    return [found for run in engine.store.all() if (found := weigh(engine, run, cfg.get("lead", {})))]
+    return [found for run in engine.store.all() if (found := weigh(engine, run, role_settings(cfg, "operator")))]
 
 
 def settle(engine: Any, looks: list[dict[str, Any]]) -> None:

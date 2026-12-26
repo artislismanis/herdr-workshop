@@ -81,7 +81,7 @@ class Others(test_workstream_lead.Lead):
         self.on()
         self.engine.tools.open_workstream_lead = Tools().open_workstream_lead
         with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, MADE]), mock.patch("workshop.tools.run") as called:
-            workstream_lead.open_session(self.engine, test_workstream_lead.CFG | {"lead": {"remote_control": True}}, "DE-1")
+            workstream_lead.open_session(self.engine, test_workstream_lead.CFG | {"principal": {"remote_control": True}}, "DE-1")
         self.assertEqual(shlex.split(called.call_args.args[4])[3:], ["--name", f"Lead {self.name}"])
 
     def test_property_no_start_but_the_principal_has_the_flag(self):

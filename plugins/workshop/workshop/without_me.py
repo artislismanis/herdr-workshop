@@ -13,7 +13,7 @@ from . import acting, short_paths
 from .engine import STOPS, Engine, Park, ci_state
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
-from .pipeline import RISKS, SIZES
+from .pipeline import RISKS, SIZES, role_settings
 from .prs import review_base
 from .shell import Offline, ToolError
 from .store import Run
@@ -21,7 +21,7 @@ from .tools import PRINCIPAL_TAB
 
 
 def by_person(command: str, via: str, environ: Mapping[str, str]) -> bool:
-    """Whether a person ran this command: a key on the board, or a terminal that no Claude session runs in. Anything else, the tick included, counts as the lead."""
+    """Whether a person ran this command: a key on the board, or a terminal that no Claude session runs in. Anything else, the tick included, counts as the Principal."""
     if command in ("tick", "advance"):
         return False
     return via == "board" or not environ.get("CLAUDECODE") and sys.stdin is not None and sys.stdin.isatty()
@@ -271,7 +271,7 @@ def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
     """The PreToolUse hook of the Principal. A deny rule can't do this, as GitHub reads a label in any case and `gh` takes it in many forms."""
     event = json.loads(stdin or "{}")
     command = (event.get("tool_input") or {}).get("command", "")
-    if drives_itself(command, os.environ, str(cfg.get("lead", {}).get("name", PRINCIPAL_TAB))):
+    if drives_itself(command, os.environ, str(role_settings(cfg, "principal").get("name", PRINCIPAL_TAB))):
         return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
     final = proven(str(event.get("session_id", "")))
     if not adds_label(command, labels_in(cfg), final):

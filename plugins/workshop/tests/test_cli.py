@@ -1217,19 +1217,19 @@ class Cli(unittest.TestCase):
             opened.assert_called_once()
 
     def test_the_principal_gets_your_tag_with_work_items_and_none_without(self):
-        for text, tag in (('[operator]\nact = ["tickets"]\n[repos]\n', "[ai]"), ('comment_prefix = "[bot]"\n[lead]\nact = ["tickets"]\n[repos]\n', "[bot]"), ('[operator]\nact = ["fix"]\n[repos]\n', "")):
+        for text, tag in (('[operator]\nact = ["tickets"]\n[repos]\n', "[ai]"), ('comment_prefix = "[bot]"\n[operator]\nact = ["tickets"]\n[repos]\n', "[bot]"), ('[operator]\nact = ["fix"]\n[repos]\n', "")):
             with self.subTest(text=text), mock.patch.object(cli.Tools, "open_principal") as opened:
                 self.config.write_text(text, encoding="utf-8")
                 self.assertEqual(self.run_main("lead")[0], 0)
                 self.assertEqual(opened.call_args.args[4], tag)
 
     def test_a_principal_name_that_is_blank_or_not_text_is_refused(self):
-        for text in ('[principal]\nname = ""\n', '[principal]\nname = "  "\n', "[principal]\nname = 3\n", "[principal]\nname = true\n", '[principal]\nname = ["Principal"]\n', 'lead = "Principal"\n'):
+        for text in ('[principal]\nname = ""\n', '[principal]\nname = "  "\n', "[principal]\nname = 3\n", "[principal]\nname = true\n", '[principal]\nname = ["Principal"]\n', 'principal = "Principal"\n'):
             with self.subTest(text=text), mock.patch.object(cli.Tools, "open_principal") as opened:
                 self.config.write_text(text, encoding="utf-8")
                 code, err = self.run_main("lead")
                 self.assertEqual(code, 1)
-                self.assertIn(f"workshop: {self.config}: lead", err)
+                self.assertIn(f"workshop: {self.config}: principal", err)
                 opened.assert_not_called()
 
     def test_operator_act_takes_only_a_list_of_fix_merge_resume_and_work_items(self):
@@ -1246,10 +1246,10 @@ class Cli(unittest.TestCase):
 
     def test_the_example_operator_block_shows_act_and_passes_the_check(self):
         text = (Path(cli.__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8")
-        block = text.partition("# [lead]\n")[2].partition("\n\n")[0]
-        lead = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
-        self.assertIn("act", lead)
-        self.assertEqual(cli.bad_roles({"lead": lead}), "")
+        block = text.partition("# [operator]\n")[2].partition("\n\n")[0]
+        table = tomllib.loads("\n".join(line.removeprefix("# ") for line in block.splitlines()))
+        self.assertIn("act", table)
+        self.assertEqual(cli.bad_roles({"operator": table}), "")
 
     def test_a_max_usd_that_isnt_a_number_of_0_or_more_is_refused(self):
         for text in ('max_usd = "20"\n[repos]\n', "max_usd = true\n[repos]\n", "max_usd = -1\n[repos]\n", "max_usd = nan\n[repos]\n", '[repos.r]\npath = "/"\nmax_usd = "20"\n'):

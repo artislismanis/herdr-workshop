@@ -18,7 +18,7 @@ from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, allow_merges  # noqa: E402
 
 class Configured:
-    """The engine the command line builds from a config whose `[lead]` table sets `act`, with this test's fakes swapped in for the real tools."""
+    """The engine the command line builds from a config whose `[operator]` table sets `act`, with this test's fakes swapped in for the real tools."""
 
     repo_name, repo_extra = "r", ""
 

@@ -12,7 +12,7 @@ from typing import Any
 from . import findings as ledger, operator, leaks, saved_names
 from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER, delivers
-from .pipeline import RISKS, SIZES
+from .pipeline import RISKS, SIZES, role_settings
 from .shell import ToolError, run_json
 from .sources import GitHubSource, PrepareSource, _backlog, failures, make_source, needs_labels, owner, together
 from .store import Run, now
@@ -86,7 +86,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
     listed = "\n".join(f"- {k} ({e['kind']}, {e['step']}): {e['summary']}" + (f" Files: {', '.join(e['files'])}." if e["files"] else "") for k, e in found.items())
     reports = "\n\n".join(f"## {step}\n\n{operator.read(folder / f'{step}.md', REPORT)}" for step in SOURCES if (folder / f"{step}.md").is_file())
     shown = "\n".join(f"- {k}: {title}" for k, title in list(work_items.items())[:WORK_ITEMS])
-    settings, reply, failed = cfg.get("lead", {}), {"result": ""}, ""
+    settings, reply, failed = role_settings(cfg, "operator"), {"result": ""}, ""
     try:
         prompt = PROMPT.format(found=listed, reports=reports or "None.", work_items=shown or "None.")
         reply = engine.tools.claude(prompt, settings.get("model", operator.MODEL), [], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "follow-ups"})
@@ -101,7 +101,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
 
 def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
     """A look at each run that merged after the feature first ran, which changes nothing but its spend and the first mark, so it runs outside the lock."""
-    settings = cfg.get("lead", {})
+    settings = role_settings(cfg, "operator")
     if settings.get("enabled") is False:
         return []
     state = read_state(engine)
