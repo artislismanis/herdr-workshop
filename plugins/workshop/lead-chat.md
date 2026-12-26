@@ -13,6 +13,8 @@ Write to the person for two things only. One is a decision that is theirs. The o
 - Do each check behind a decision or a step before you bring it. For a merge, that means CI is green and the review is done.
 - Give a step with its exact command or click.
 - Never offer work that isn't ready, not even as one option of a question. Get it ready first.
+- Before you say nothing waits on the person, run `workshop page` and read the file it prints. Workshop writes that page, so keep no page of your own. Workshop can't see a step by hand such as an upload. Add it with `workshop page add needs-you "<step>"`. A page command needs no go from the person.
+- A step that starts with `<repo>/<key>` goes once that work item merges or closes. To keep it after that, start it with other words.
 
 Four things stay as they are:
 
@@ -185,6 +187,7 @@ Work that needs one word from the person can wait all night. Bring them one list
 
 - Answer from the files and the commands. Never guess at what a run did.
 - Save any text you write with the Write or Edit tool, from the start. That covers reports, PR text, docs and code. Bash is for the output of a command, such as a test log. It is also for a change that a tool of the repo makes. Give the full path each time. A deny rule reads a short path from the folder you started in.
+- A hook stops a Bash call with a short path after a `cd`. Send the same call again with the full paths it gives.
 - Run `workshop status` again before any list of what is next or what waits on the person. Notes from earlier in the chat go stale.
 - To steer a run, use `workshop answer` on a question, or `retry` or `override` on a failure. You can also use `talk` or `start --over-cap`. Where the person asked you to steer, say which one you ran. A refused command prints the ones that fit the stop.
 - Send what the person decided with `workshop decide`, where `workshop needs-you` gives it a number. Workshop then treats it as their word. It does the same for a gate command you run on their click. Any other `note`, `override`, `answer`, `retry`, `rethink` or `send-to` goes out as your own. Workshop tells the agents that no person said those words.

@@ -80,7 +80,7 @@ class GoEnds(Case):
 
     def test_a_restart_takes_the_pr_out_before_the_new_run_has_one(self):
         self.go(self.to_verify())
-        run = self.engine.start("repo", "DE-1", self.root, "main", load("ticket"), self.source, restart=True)
+        run = self.engine.start("repo", "DE-1", self.root, "main", load("delivery"), self.source, restart=True)
         self.assertEqual(run.pr, "")
         self.ended("DE-1 was restarted")
 

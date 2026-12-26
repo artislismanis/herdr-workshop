@@ -343,7 +343,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # auto_approve = ["work_item"] # default: none. Sources whose S-low drafts workshop marks ready, once eligible, when the
 #                             # shadow verdict passes: work item, or a sweep such as deps, docs or backlog. It never merges.
 #                             # docs/reference/cost-and-trust.md, Auto-approve eligibility
-# pipeline = "ticket"         # default: none, and a work item runs the profile cell its size and risk pick, or its profile-floor line raises. Set it to skip the table, or "gated", for your approval after planning. docs/how-to/change-a-pipeline.md, Your own pipelines and step files
+# pipeline = "delivery"       # default: none, and a work item runs the profile cell its size and risk pick, or its profile-floor line raises. Set it to skip the table, or "gated", for your approval after planning. docs/how-to/change-a-pipeline.md, Your own pipelines and step files
 # review_pipeline = "review"  # AI review of someone's PR
 # reply_pipeline = "reply"    # answering comments on your own PR
 # ci_pipeline = "fix-ci"      # fixing your PR's failing CI

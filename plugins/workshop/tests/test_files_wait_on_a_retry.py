@@ -11,7 +11,7 @@ from workshop.store import Run  # noqa: E402
 
 class RetryOfBlockedTasks(Case):
     def test_an_answer_to_a_blocked_tasks_step_runs_it_again_at_once(self):
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "FILES: src/a.py\nVERDICT: BLOCKED\n")
         self.assertEqual(run.stands, "stop")

@@ -263,7 +263,7 @@ class FixLadder(Case):
         self.cfg["repos"]["repo"]["profiles"] = {"S-low": {"max_usd": 3}}
         self.assertEqual(self.fix(), ([], 0.0))
         del self.cfg["repos"]["repo"]["profiles"]
-        self.cfg["repos"]["repo"]["pipeline"] = "ticket"
+        self.cfg["repos"]["repo"]["pipeline"] = "delivery"
         self.assertEqual(self.fix(), ([], 0.0))
         del self.cfg["repos"]["repo"]["pipeline"]
         self.tools.closes = lambda url: {}

@@ -145,7 +145,7 @@ class Ends(OnAPr):
         """A CI fix at work in the checkout of a delivery."""
         work = self.root / "delivered"
         work.mkdir()
-        self.engine.store.save(Run(repo="r", key="7", repo_path=str(self.root), base="main", pipeline=load("ticket"), worktree=str(work), branch="workshop/7", pane="p1", pr=self.URL, stands="finished"))
+        self.engine.store.save(Run(repo="r", key="7", repo_path=str(self.root), base="main", pipeline=load("delivery"), worktree=str(work), branch="workshop/7", pane="p1", pr=self.URL, stands="finished"))
         run = self.engine.start("r", "ci-7", self.root, "main", load("fix-ci"), self.source, pr=self.URL, fixing=True)
         self.assert_locked(work)
         return run, work

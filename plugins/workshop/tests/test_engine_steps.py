@@ -582,7 +582,7 @@ class Standards(Case):
 
     def test_a_step_with_a_rubric_is_sent_the_bases_and_one_without_is_not(self):
         self.tools.files_at[("origin/main", "REVIEW.md")] = "## High risk\n\n- Theirs.\n"
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         next(s for s in pipeline["steps"] if s["id"] == "build")["rubric"] = "high-risk"
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         self.assertNotIn("rubric.md", self.tools.prompts[-1][1])
@@ -596,7 +596,7 @@ class Standards(Case):
         prompts.mkdir()
         (prompts / "security.md").write_text("Check for secrets.\n")
         step = {"prompt": "security.md", "fresh": True, "read_only": True, "verdict": ["PASS", "CHANGES_NEEDED"]}
-        pipeline = expand({"steps": ["security"], "step": {"security": step}}, "ticket", lend=("security",))
+        pipeline = expand({"steps": ["security"], "step": {"security": step}}, "delivery", lend=("security",))
         with mock.patch.dict(os.environ, {"WORKSHOP_PROMPTS": str(prompts)}):
             self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         sent = self.tools.prompts[-1][1]
@@ -1126,7 +1126,7 @@ class SharedFilesAfterTasks(Case):
     """A run with no talk lists its files at tasks, and waits there for an earlier run that plans to change one."""
 
     def earlier(self, files, at=500.0, **fields):
-        other = Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=files, files_at=at, begun=at, **fields)
+        other = Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=files, files_at=at, begun=at, **fields)
         self.engine.store.save(other)
         return other
 
@@ -1230,7 +1230,7 @@ class PriorityHolds(Case):
         self.engine.overlap_waits_for = lambda run: "merge"
 
     def other(self, key="DE-0", files=("src/a.py",), at=2000.0, **fields):
-        run = Run("repo", key, "/x", "main", {"name": "ticket", "steps": []}, files_planned=list(files), files_at=at, begun=at, **fields)
+        run = Run("repo", key, "/x", "main", {"name": "delivery", "steps": []}, files_planned=list(files), files_at=at, begun=at, **fields)
         self.engine.store.save(run)
         return run
 

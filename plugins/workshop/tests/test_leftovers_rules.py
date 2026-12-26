@@ -22,7 +22,7 @@ WORKBENCH = (PLUGIN.parents[1] / "claude" / "rules" / "workbench.md").read_text(
 
 class Rules(unittest.TestCase):
     def prompt(self, step):
-        return step_prompt(Run(repo="r", key="7", repo_path="", base="main", pipeline=load("ticket")), step, "Do it.", {})
+        return step_prompt(Run(repo="r", key="7", repo_path="", base="main", pipeline=load("delivery")), step, "Do it.", {})
 
     def test_all_three_say_the_same_sentence(self):
         steps = tomllib.loads(STEPS.read_text(encoding="utf-8"))["step"]

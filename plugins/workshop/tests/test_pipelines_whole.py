@@ -24,6 +24,8 @@ FIX = {"fixing": True, "pr": PR}
 
 WHOLE = {
     "analysis": {},
+    "delivery": {},
+    "delivery-solo": {},
     "fix-ci": FIX,
     "fix-conflict": FIX,
     "gated": {},
@@ -41,8 +43,6 @@ WHOLE = {
     "sweep-docs": {"sweeping": "docs"},
     "sweep-learn": {"sweeping": "learn"},
     "sweep-logs": {"sweeping": "logs"},
-    "ticket": {},
-    "ticket-solo": {},
 }
 # Give each a reason: the test that runs it whole, or why none can.
 EXCEPTIONS: dict[str, str] = {}
@@ -92,7 +92,7 @@ class Whole(unittest.TestCase):
             source = PrepareSource(source, {})
         engine = Engine(tools, Store(root / "state"), lambda run: source, FakeThrottle(), clock=lambda: now[0])
         if "check_of" in how:
-            engine.store.save(Run(repo="r", key="DE-0", repo_path=str(root), base="main", pipeline=load("ticket"), branch="workshop/de-0"))
+            engine.store.save(Run(repo="r", key="DE-0", repo_path=str(root), base="main", pipeline=load("delivery"), branch="workshop/de-0"))
         commands = {"qa": "make test", "logs": "make logs"}
         run = engine.advance(engine.start("r", "DE-1", root, "main", load(name), source, commands=commands, **how))
         for _ in range(3 * len(run.pipeline["steps"])):

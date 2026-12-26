@@ -78,7 +78,7 @@ class Several(unittest.TestCase):
         self.repo["sources"][1]["pipeline"] = "gated"
         runs, _ = self.start_ready()
         self.assertEqual(runs["md:dark-mode"].pipeline["name"], "gated")
-        self.assertEqual(runs["gh:7"].pipeline["name"], "ticket")
+        self.assertEqual(runs["gh:7"].pipeline["name"], "delivery")
 
     def test_a_source_that_fails_leaves_the_other_starting_and_says_why(self):
         self.github["ready"].side_effect = ToolError("no network")

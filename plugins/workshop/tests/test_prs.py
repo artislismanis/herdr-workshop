@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.backlog import ready_to_merge  # noqa: E402
-from workshop.prs import COMMENTS, classify, fetch, searches  # noqa: E402
+from workshop.prs import COMMENTS, FIELDS, classify, fetch, searches  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 
 ME = "me"
@@ -304,6 +304,11 @@ class Fetch(unittest.TestCase):
     def test_merged_ones_are_done(self):
         with mock.patch("workshop.prs.run_json", return_value=self.data(merged_mine=[pr()])):
             self.assertEqual(fetch("", 0.0)[0]["move"], "done")
+
+    def test_a_merged_pr_keeps_the_time_of_its_merge(self):
+        self.assertRegex(FIELDS, r"\bmergedAt\b")
+        self.assertEqual(classify(pr() | {"mergedAt": "2026-10-31T23:59:00Z"}, ME, merged=True)["merged_at"], "2026-10-31T23:59:00Z")
+        self.assertEqual(classify(pr() | {"mergedAt": None}, ME)["merged_at"], "")
 
     def test_scope_reaches_every_search(self):
         self.assertTrue(all("org:x" in query for query, size in searches("org:x", 0.0).values()))

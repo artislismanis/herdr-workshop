@@ -171,6 +171,8 @@ It asks one at a time, with three options. It acts on your answer before the nex
 
 After that, its rules let it write to you for two things only. One is a decision that is yours. The other is a step you can take right then, with its exact command or click. It does the checks behind each one first, and never offers work that isn't ready.
 
+Before it says that nothing waits on you, it reads [the now and next page](../../plugins/workshop/workshop/features/page.md). It adds to that page any step that workshop can't see, such as an upload.
+
 It still answers what you ask and catches you up when you come back. It says when a mistake of its own affects you. A look that finds nothing for you ends in one short line.
 
 Set `[lead] remote_control = true` to reach the Principal from your phone. The setting is `false` by default. If the Principal is open, close it and open it again.
@@ -180,6 +182,10 @@ A restart can make a new session, so open the newest `Principal` on your phone. 
 The Principal keeps [a wait](../../plugins/workshop/workshop/features/lead_wait.md) running in the background, which uses no model. The wait ends once something needs the Principal, and the Principal acts on what it prints. Every hour the Principal reviews its own work. Once its chat holds over 300,000 tokens, it writes a handover file and starts a fresh chat from that. `workshop lead --fresh` refuses for 30 minutes after you last wrote in the Principal chat. It also refuses while a question from `workshop ask` is open, or where it can't tell. To restart anyway, ask the Principal to add `--now`.
 
 While a run is live, a hook refuses the Principal [a question dialog](../../plugins/workshop/workshop/features/question_guard.md). An open dialog would stop the Principal until you answer. The Principal puts the decision on the list of `workshop needs-you` instead. One box still opens: the one for a work item to queue or a gate to settle. Ask for either in the chat, and [your click](../../plugins/workshop/workshop/features/without_me.md#queueing-on-your-click-in-the-principal-chat) in that box is the go. Set `[lead] block_questions = false` to let other boxes open too. A change to it works at once. A tab keeps the hooks it opened with, so reopen it after an update.
+
+A deny rule reads a short path from the folder the Principal started in. So a hook stops a Bash call with a short path after a `cd`. It gives the full path to send.
+
+The hook checks `sed`, `cp`, `mv`, `rm` and redirects, in the chat and its `Agent` helpers. A call it can't read goes on to the deny rules.
 
 The Principal never builds from its chat. A code or doc change in a repo goes to a work item and a workshop run. Where no work item fits, it opens a worktree with `wt-open` and starts an agent there. It watches and unblocks that agent. Reading, checks and surveys stay with it, and it proposes a work item for what slows delivery.
 

@@ -24,6 +24,7 @@ A file in `features/` can hold any of these names:
 - `consult(engine, cfg)`: work on each tick, outside the lock.
 - `settle(engine, found)`: gets what `consult` returned, inside the lock. An empty return skips it.
 - `tick_ended(engine, cfg)`: work at the end of each tick, inside the lock, once it has started what it can.
+- `tick_done(engine, cfg)`: work once a timed tick has got to its end, outside the lock. It runs after the look at the backlog. A tick that fails skips it.
 - `tick_last(engine, cfg, root)`: work after all else in a timed tick, outside the lock. `root` is the folder of the lock.
 - `pr_opened(engine, run, work)`: work as a run opens its PR. Workshop calls it again for a new PR.
 - `sent_back(engine, run, step, target, verdict)`: a verdict has sent the work from `step` back to `target`. It is `REJECTED` for your no.
@@ -33,7 +34,7 @@ A file in `features/` can hold any of these names:
 - `step_passed(engine, run, step)`: work when you pass a stopped step by hand.
 - `stats_lines(events)` and `stats_figures(events)`: lines for `workshop stats`, and a dict to add to its `--json`.
 
-An error in a hook costs that feature alone. This holds for `consult`, `settle`, `tick_ended`, `tick_last`, `pr_opened`, `prompt_added`, `turn_ended`, `step_finished`, `step_passed` and `sent_back`. Workshop prints it and logs `check_failed`. For `consult`, `settle`, `tick_ended` and `tick_last`, a repeat of an error is not logged. Workshop logs again when the message differs, or when it comes back after the hook has worked. An error in `doctor` is a failed result, and the rest still print. An error in `check_settings` or `check_config` stops most commands. Workshop prints the file and the error. `workshop doctor` carries on and shows a failed result. A file that won't import still stops `workshop` commands with its name.
+An error in a hook costs that feature alone. This holds for `consult`, `settle`, `tick_ended`, `tick_done`, `tick_last`, `pr_opened`, `prompt_added`, `turn_ended`, `step_finished`, `step_passed` and `sent_back`. Workshop prints it and logs `check_failed`. For `consult`, `settle`, `tick_ended`, `tick_done` and `tick_last`, a repeat of an error is not logged. Workshop logs again when the message differs, or when it comes back after the hook has worked. An error in `doctor` is a failed result, and the rest still print. An error in `check_settings` or `check_config` stops most commands. Workshop prints the file and the error. `workshop doctor` carries on and shows a failed result. A file that won't import still stops `workshop` commands with its name.
 
 ### Marks on a feature command
 

@@ -18,7 +18,7 @@ from typing import Any, Protocol
 from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .lead import asked_of, left, question, suggestion
@@ -304,8 +304,7 @@ class Board:
             return ""
         mark = (info.st_mtime_ns, info.st_size, info.st_ino)
         if (kept := self.titles.get((run.repo, run.key))) is None or kept[0] != mark:
-            first = path.read_text(encoding="utf-8").partition("\n")[0]
-            kept = self.titles[run.repo, run.key] = (mark, first.removeprefix("# ").removeprefix(f"{run.key}: "))
+            kept = self.titles[run.repo, run.key] = (mark, title_in(path, run.key))
         return kept[1]
 
     def work_item_text(self, run: Run) -> str:

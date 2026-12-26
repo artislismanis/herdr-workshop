@@ -26,7 +26,7 @@ class NotStarted(Case):
 
     def arrives(self, run):
         """A priority run that shares the file turns up, and the tick looks again."""
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=2000.0, begun=2000.0))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=2000.0, begun=2000.0))
         self.labelled.add("DE-0")
         self.now += 61
         return self.engine.advance(self.engine.store.load("repo", "DE-1"))  # a tick reads each run afresh
