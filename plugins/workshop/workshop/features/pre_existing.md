@@ -48,6 +48,16 @@ If workshop can't put the files of the branch back, the run stops. When you retr
 
 A note while a test runs stops the test. The review then starts again with your note.
 
+## A damaged `checked.json` stops the run
+
+Workshop checks the findings of a review and keeps the results in the folder of the run. The file is `checked.json`, or `security-checked.json` for `security`. Each holds the tests of `pre-existing` findings too.
+
+The run stops where workshop can't read the file, or where it isn't in the form workshop writes. It stops too if a test ends and the file lacks it. The reason gives the path of the file.
+
+Retry the run to start the review with a new file. Workshop keeps the damaged one beside it, as in `checked-1.json`.
+
+You can also pass or drop the run. Workshop then logs `check_failed`, and doesn't record how the findings of that review ended.
+
 ## The work item for an old fault
 
 Workshop files the work item before the run goes on. A model writes the title, the fix, the size and the risk. The work item also holds the finding, its place and the whole test. Its done line is that the test passes. On GitHub it gets the `bug` label. It never gets the label that queues it.

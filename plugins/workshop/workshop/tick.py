@@ -35,7 +35,7 @@ APPROVALS_AFTER = 60  # seconds after a push before comparing, as GitHub takes a
 WATCH_CALLS = "watch_calls.json"  # each repo's totals since its last watch_read
 WATCH_READ_EVERY = 3600  # one event an hour, as a line a tick would soon be most of the log
 DNS = "dns.json"  # why ticks are doing nothing, empty once names resolve
-HOOKS = "hooks.json"  # the last error of each feature hook on a tick, so each is logged once
+HOOKS = "hooks.json"  # the last error of each feature hook and each run on a tick, so each is logged once
 UNSTARTED = "unstarted.json"  # why each work item didn't start, so it's said once and not every tick
 
 def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
@@ -103,16 +103,31 @@ def advance_talks(engine: Engine) -> None:
     note_herdr(engine)
 
 def advance_all(engine: Engine) -> None:
+    """An error in one run costs that run alone: it stays as it was last saved, and the next tick tries it again."""
+    from .features.hide_tokens import hide  # here, as features load this module
+
     engine.tools.begin_tick()
     for found in engine.store.all():
-        run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
-        run = engine.end_if_merged(run)
-        run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
-        if run.stands == "working":
-            engine.live_tick(run)  # a live check's own step: the runs inside move, and the check can end here
-        if run.stands == "working":
-            engine.advance(run)
+        name, why = f"{found.repo}/{found.key}", ""
+        try:
+            _advance_one(engine, found)
+        except Exception as failed:
+            why = hide(f"{type(failed).__name__}: {failed}")
+            print(f"{name}: {why}")
+        try:
+            log_change(engine, name, why, found.repo, found.key)
+        except Exception as unlogged:
+            print(hide(f"{name}: can't log how its turn went: {type(unlogged).__name__}: {unlogged}"))
     note_herdr(engine)
+
+def _advance_one(engine: Engine, found: Run) -> None:
+    run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
+    run = engine.end_if_merged(run)
+    run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
+    if run.stands == "working":
+        engine.live_tick(run)  # a live check's own step: the runs inside move, and the check can end here
+    if run.stands == "working":
+        engine.advance(run)
 
 def resume_answers(engine: Engine) -> None:
     """Answers that waited for a slot go first, in the order they came, before any new work item."""
@@ -596,12 +611,16 @@ def hooked(engine: Engine, name: str, hook: str, act: Callable[[], Any]) -> Any:
     except Exception as failed:
         why = features.failure(name, hook, failed)
         print(why)
+    log_change(engine, at, why, "workshop", name)
+    return found
+
+def log_change(engine: Engine, at: str, why: str, repo: str, key: str) -> None:
+    """Logs the error of what `at` names under this repo and key, where it isn't the one from the last tick. No error clears it."""
     seen = read_state(engine.store, HOOKS)
     if why != seen.get(at, ""):
         if why:
-            engine.store.note("workshop", name, "check_failed", reason=why)
+            engine.store.note(repo, key, "check_failed", reason=why)
         engine.store.write(HOOKS, seen | {at: why})
-    return found
 
 def consult_lead(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
     """The Operator's looks, which change no run, so they run outside the lock."""

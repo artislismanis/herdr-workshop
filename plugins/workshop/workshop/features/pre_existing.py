@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import findings as ledger, followups, hidden
 from ..engine import Engine
-from ..engine_base import STOPS, Park, _review_files, _sorts_findings
+from ..engine_base import STOPS, Park, _review_record, _sorts_findings
 from ..engine_finding_tests import record_key, side_of
 from ..engine_steps import SECURITY_NOTE
 from ..events import ID, Event, Field
@@ -191,8 +191,7 @@ def begins(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     named = finding_tests(text, "pre-existing")
     if not named or review_report(text)["verdict"] not in step["verdict"]:
         return False
-    path = engine.store.files(run) / _review_files(step)[1]
-    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    path, saved = _review_record(engine.store.files(run), step)
     answered = {(d["id"], d["summary"]) for d in saved if "reason" in d or "lines" in d}
     blocks = finding_blocks(text)
     due = [f for f in findings(text) or [] if f["id"] in named and (f["id"], f["summary"]) not in answered and not _breaks(blocks[f["id"]])]
@@ -263,12 +262,13 @@ def ran(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     run.deadline_from += now - since if run.deadline_from else 0  # the tests' time isn't the agent's
     run.phase, run.started_at, run.line_seen = "prompted", now, now
     engine.save(run)  # before the record is read, so a fault there or a killed tick leaves the turn to be looked at
-    path = engine.store.files(run) / _review_files(step)[1]
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    path, saved = _review_record(engine.store.files(run), step)
     side, _, name = phase.removeprefix("proof-old-").partition("-")
     log = hidden.command_file(engine.store.files(run), phase, "log")
     output = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-    tested = next(d for d in reversed(saved) if "test" in d and not d["problem"] and side_of(record_key(step, d["id"])) == name)
+    tested = next((d for d in reversed(saved) if "test" in d and not d["problem"] and side_of(record_key(step, d["id"])) == name), None)
+    if tested is None:
+        raise ValueError(f"{path} lacks the test that ran. A retry starts a new one.")
     tested[side] = {"result": result, "cannot": "" if result == "0" else cannot_run(result, output), "report": engine._run_report(run, phase.removeprefix("proof-"), result, "Where the branch began" if side == "base" else "The branch")}
     path.write_text(json.dumps(saved), encoding="utf-8")
     return True

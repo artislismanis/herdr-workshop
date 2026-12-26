@@ -418,6 +418,36 @@ def _review_files(step: dict[str, Any]) -> tuple[str, str]:
     return ("security-notes.json", "security-checked.json") if _is_security(step) else ("notes.json", CHECKED)
 
 
+def _review_record(folder: Path, step: dict[str, Any]) -> tuple[Path, list[dict[str, Any]]]:
+    """Where workshop keeps what its checks did with a review's findings, and what it holds. One that isn't as workshop wrote it raises, with its path."""
+    path = folder / _review_files(step)[1]
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    except ValueError as broken:
+        raise ValueError(f"{path} isn't JSON: {broken}. A retry starts a new one.") from broken
+    if not isinstance(saved, list) or not all(map(_is_check, saved)):
+        raise ValueError(f"{path} isn't in the shape workshop wrote. A retry starts a new one.")
+    return path, saved
+
+
+def _is_check(entry: Any) -> bool:
+    """Whether an entry of that record has what its readers use. One from an older version can lack the rest."""
+    if not _has_text(entry, ("id", "summary"), ("lines", "note", "failed", "reason", "lacks", "cause", "text")) or "lines" in entry and not _has_text(entry, ("said",)):
+        return False
+    files = entry.get("files", [])
+    if "test" not in entry:
+        return isinstance(files, list) and all(isinstance(name, str) for name in files)
+    if not _has_text(entry, ("test", "problem")) or not isinstance(files, dict) or "head" in entry and "base" not in entry:
+        return False
+    copied = all(isinstance(copy, str) or copy is None and entry["problem"] for copy in files.values())
+    judged = entry.get("judged", ["", ""])
+    return copied and all(_has_text(entry[side], ("result", "cannot", "report")) for side in ("base", "head") if side in entry) and isinstance(judged, list) and [type(one) for one in judged] == [str, str]
+
+
+def _has_text(held: Any, needed: tuple[str, ...], optional: tuple[str, ...] = ()) -> bool:
+    return isinstance(held, dict) and all(isinstance(held.get(name), str) for name in needed) and all(isinstance(held.get(name, ""), str) for name in optional)
+
+
 def _same_json(found: str | None, wrote: str) -> bool:
     try:
         return found is not None and json.loads(found) == json.loads(wrote)
