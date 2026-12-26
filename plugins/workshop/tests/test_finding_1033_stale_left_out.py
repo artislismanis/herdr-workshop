@@ -15,7 +15,7 @@ class StaleLeftOut(Case):
     """`explain` must not say a part held nothing while the run waits on that very part."""
 
     def other(self, key, path, at, **fields):
-        run = Run("repo", key, "/x", "main", {"name": "ticket", "steps": []}, files_planned=[path], files_at=at, begun=at, **fields)
+        run = Run("repo", key, "/x", "main", {"name": "delivery", "steps": []}, files_planned=[path], files_at=at, begun=at, **fields)
         self.engine.store.save(run)
         return run
 

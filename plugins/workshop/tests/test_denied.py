@@ -501,7 +501,7 @@ def own_step(case):
     (mine / "prompts" / "security.md").write_text("Check for secrets.\n")
     (mine / "workflow.md").write_text("Use our other way.\n")
     step = {"prompt": "security.md", "fresh": True, "read_only": True, "verdict": ["PASS"]}
-    pipeline = expand({"steps": ["security"], "step": {"security": step}}, "ticket", lend=("security",))
+    pipeline = expand({"steps": ["security"], "step": {"security": step}}, "delivery", lend=("security",))
     with mock.patch.dict(os.environ, {"WORKSHOP_PROMPTS": str(mine / "prompts")}):
         case.engine.start("repo", "DE-1", case.root, "main", pipeline, case.source)
     return case.tools.prompts[-1][1]

@@ -32,7 +32,7 @@ DELIVERY = 'steps = ["build", "qa", "open-pr"]\n'
 # What a new work item's run lists before `queue`, for S, M and L at low, medium and high risk. None is no run.
 TODAY = (
     ({}, (None, None, ONE, ONE, ONE, TWO, TWO, TWO, TWO)),
-    ({"pipeline": "ticket"}, (None, None, None, ONE, ONE, ONE, TWO, TWO, TWO)),
+    ({"pipeline": "delivery"}, (None, None, None, ONE, ONE, ONE, TWO, TWO, TWO)),
     ({"medium_pipeline": "prepare-draft"}, (None, None, DRAFT, DRAFT, DRAFT, TWO, TWO, TWO, TWO)),
     ({"prepare_pipeline": "prepare-staged"}, (None, None, ONE, ONE, ONE, STAGED, STAGED, STAGED, STAGED)),
 )
@@ -125,7 +125,7 @@ class BySize(Sized):
                 if name in mine:
                     (self.own / f"{name}.toml").write_text(text)
             repo = {key: pick.choice(names) for key in ("medium_pipeline", "prepare_pipeline") if pick.random() < 0.4}
-            repo |= {"pipeline": "ticket"} if pick.random() < 0.2 else {}
+            repo |= {"pipeline": "delivery"} if pick.random() < 0.2 else {}
             repo |= {"profiles": {cell: pick.choice([{"rounds": 1}, {"prepare": pick.choice(names)}]) for cell in pick.sample(CELLS, pick.randint(0, 5))}}
             past = pick.choice([(), (), (), ("planned",), ("planned", "designed")])
             size, risk = ("", "") if past else (pick.choice(("", "S", "M", "L")), pick.choice(("", "low", "medium", "high")))

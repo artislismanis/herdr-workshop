@@ -96,7 +96,7 @@ FILES = {"src/a.py": "def one():\n    pass\n\n\ndef two():\n    pass\n\n\nclass 
 
 class CheckedNames(Case):
     def waits(self, theirs, planned):
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=[theirs], files_at=500.0, begun=500.0))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=[theirs], files_at=500.0, begun=500.0))
         run = self.start()
         for path in FILES:
             (Path(run.worktree) / path).parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +173,7 @@ class CheckedNames(Case):
                 run = self.start()
                 work = Path(run.worktree)
                 repo(work, {"s.py": code}, {"s.py": code})
-                self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=self.tools.planned_parts(work, listed([theirs])), files_at=500.0, begun=500.0))
+                self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=self.tools.planned_parts(work, listed([theirs])), files_at=500.0, begun=500.0))
                 run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", f"FILES: {ours}\nVERDICT: READY\n")
                 self.engine.store.path("repo", "DE-1").unlink()
                 self.assertEqual(run.reason, shares and f"Waits for DE-0, which plans to change `{shares}` too, until its PR opens.")
@@ -198,7 +198,7 @@ class Owned(unittest.TestCase):
 
 class Holding(Case):
     def tasks_ends(self, planned, **other):
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py#one"], files_at=500.0, begun=500.0, **other))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py#one"], files_at=500.0, begun=500.0, **other))
         return self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", f"FILES: {planned}\nVERDICT: READY\n")
 
     def test_another_function_of_one_file_goes_straight_on(self):

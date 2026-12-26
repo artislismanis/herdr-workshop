@@ -27,7 +27,7 @@ SPELLINGS = (URL, f"{URL}/", "https://github.com/O/r/pull/9")
 GREEN = [{"name": "ci", "state": "SUCCESS", "link": ""}]
 GAP = {"behind": 1, "base": "b1", "branch": "main", "mergeable": "CONFLICTING"}
 
-DELIVERS = {"pipeline": {"name": "ticket", "steps": []}}
+DELIVERS = {"pipeline": {"name": "delivery", "steps": []}}
 KINDS = (DELIVERS, DELIVERS, {"pipeline": {"name": "analysis", "steps": []}}, *({**DELIVERS, kind: True} for kind in ("replying", "reviewing", "fixing", "preparing", "independent")), {**DELIVERS, "sweeping": "docs"})
 
 

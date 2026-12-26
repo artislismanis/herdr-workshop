@@ -40,7 +40,7 @@ CASES = EVALS / "ai-review"
 class Rendered(unittest.TestCase):
     def test_it_is_the_prompt_the_engine_writes_for_a_steps_first_round(self):
         # security is in no pipeline, so the engine runs it from a profile cell.
-        for name, shipped in (("ai-review", "ticket"), ("security", "ticket"), ("tasks", "ticket"), ("build", "ticket"), ("tasks", "ticket-solo"), ("build", "ticket-solo"), ("interview-work-item-requirements", "large"), ("interview-work-item", "medium")):
+        for name, shipped in (("ai-review", "delivery"), ("security", "delivery"), ("tasks", "delivery"), ("build", "delivery"), ("tasks", "delivery-solo"), ("build", "delivery-solo"), ("interview-work-item-requirements", "large"), ("interview-work-item", "medium")):
             with self.subTest(step=name, pipeline=shipped):
                 root = Path(tempfile.mkdtemp())
                 source = FakeSource()
@@ -62,7 +62,7 @@ class Rendered(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         tools = FakeTools(root)
         engine = Engine(tools, Store(root / "state"), lambda run: FakeSource(), FakeThrottle(), clock=lambda: 1000.0)
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         pipeline["steps"] = [step for step in pipeline["steps"] if step["id"] in ("build", "ai-review")]
         run = engine.start("r", "7", root, "main", pipeline, FakeSource())
         files = engine.store.files(run)
@@ -132,7 +132,7 @@ class Rendered(unittest.TestCase):
 
     def test_a_pipeline_with_evidence_tells_tasks_what_is_visible_in_both(self):
         root, engine = self.engine()
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         pipeline["steps"].insert(1, {"id": "evidence", "kind": "gate"})
         run = self.start(engine, root, pipeline, "tasks")
         ours = render.render("tasks", Path("/case/run"), "base123", run.branch, pipeline)
@@ -143,7 +143,7 @@ class Rendered(unittest.TestCase):
         for part in ("workstream", "told tests", "decision records"):
             with self.subTest(part=part):
                 root, engine = self.engine()
-                pipeline, gathered = load("ticket"), {}
+                pipeline, gathered = load("delivery"), {}
                 if part == "decision records":
                     engine.keeps_adrs = lambda run: True
                     gathered = {"records": adr.builder_note([], [])}
@@ -181,7 +181,7 @@ class Rendered(unittest.TestCase):
     def test_both_renders_take_their_text_from_the_shared_assembly(self):
         with mock.patch.object(render, "step_prompt", return_value="Another prompt."), mock.patch("workshop.engine_steps.step_prompt", return_value="Another prompt."):
             root, engine = self.engine()
-            run = self.start(engine, root, load("ticket"), "ai-review")
+            run = self.start(engine, root, load("delivery"), "ai-review")
             self.assertEqual((engine.store.files(run) / "prompt-ai-review-1.md").read_text(encoding="utf-8"), "Another prompt.\n")
             self.assertEqual(render.render("ai-review", Path("/case/run"), "base123"), "Another prompt.\n")
             self.assertEqual(render.render_again("ai-review", Path("/case/run"), "base123", "since123", "now123"), "Another prompt.\n")
@@ -831,7 +831,7 @@ class Walk(unittest.TestCase):
                 for name in ("stands", "failed", "next"):
                     self.assertIn("\ntype: llm\nfocus: {source: file, path: answer.md}\n", self.grader(case, name))
                 self.assertEqual(score.tags(folder), {"planted", "walk"})
-                for path in ("/x/plugins/workshop/steps.toml", "/x/plugins/workshop/pipelines/ticket.toml", "/x/plugins/workshop/README.md", "/x/docs/reference/workflow.md", "/x/docs/reference/pipelines.md", "/x/docs/how-to/send-work-back.md", "/x/docs/how-to/review-a-pr.md", "/x/docs/how-to/change-a-pipeline.md"):
+                for path in ("/x/plugins/workshop/steps.toml", "/x/plugins/workshop/pipelines/delivery.toml", "/x/plugins/workshop/README.md", "/x/docs/reference/workflow.md", "/x/docs/reference/pipelines.md", "/x/docs/how-to/send-work-back.md", "/x/docs/how-to/review-a-pr.md", "/x/docs/how-to/change-a-pipeline.md"):
                     self.assertRegex(path, self.pattern(case, "no-docs"))
                 self.assertNotRegex("/x/.cache/workshop-evals.Ab/walk/home/cwd/run/tasks.md", self.pattern(case, "no-docs"))
 
@@ -1033,7 +1033,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.settings("--step", "interview-work-item"), ("interview-work-item", "sonnet", "medium", ["Bash", "Write"]))
 
     def test_a_step_that_names_no_tools_gets_them_all(self):
-        self.assertNotIn("tools", next(s for s in load("ticket")["steps"] if s["id"] == "build"))
+        self.assertNotIn("tools", next(s for s in load("delivery")["steps"] if s["id"] == "build"))
         self.assertEqual(self.settings("--step", "build"), ("build", "sonnet", "high", ["Bash", "Write", "Edit"]))
 
     def test_solo_runs_with_what_its_pipelines_agent_gets(self):
@@ -1142,7 +1142,7 @@ class Key(unittest.TestCase):
         for changed in ("tasks", "build"):
 
             def edited(name, run, since, branch, pipeline):
-                return real(name, run, since, branch, pipeline) + ("More.\n" if (name, pipeline) == (changed, "ticket-solo") else "")
+                return real(name, run, since, branch, pipeline) + ("More.\n" if (name, pipeline) == (changed, "delivery-solo") else "")
 
             with self.subTest(prompt=changed), mock.patch.object(cache.render, "render", edited):
                 self.assertNotEqual(self.key("solo"), before)

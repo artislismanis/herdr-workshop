@@ -39,7 +39,7 @@ class Slots(unittest.TestCase):
         self.cfg = {"repos": {"a": {}, "b": {}}, "max_active": 1}
 
     def run_file(self, key, **fields):
-        self.store.save(Run("a", key, "/x", "main", {"name": "ticket", "steps": []}, **fields))
+        self.store.save(Run("a", key, "/x", "main", {"name": "delivery", "steps": []}, **fields))
 
     def poll(self, **labelled):
         """What the board saves, with every work item queued and these labelled `priority`."""
