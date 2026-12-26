@@ -82,9 +82,11 @@ In a checkout workshop made, it puts clean files back. Any other change stops th
 - The checkout has gone. Workshop reads the branch instead, and a new commit stops the run.
 - You or the Principal set the run going from some other stop. Workshop doesn't look. A new agent takes the worktree as it is, so check it first.
 
-Only you clear a stop for files a read-only step changed. Look at the files, then retry on the board or run `workshop retry <repo>/<key>` in your own terminal. Your answer through `workshop decide` counts too.
+Only you clear a stop for files a read-only step changed. Look at the files, then retry on the board or run `workshop retry <repo>/<key>` in your own terminal. You can use `workshop decide` in both places too.
 
-There, workshop refuses these commands from the Principal and changes nothing: `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
+At that stop, workshop refuses these commands from the Principal and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer.
+
+A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
 
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 

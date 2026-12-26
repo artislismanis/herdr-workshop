@@ -509,8 +509,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     engine.person = by_person(command, via, os.environ)
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
-    by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and not decided and acting.sent_by_principal(root)
-    engine.principal = by_principal and command in WORDED_COMMANDS
+    by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and acting.sent_by_principal(root)
+    engine.principal = by_principal and not decided and command in WORDED_COMMANDS
 
     def again(*args: str, still: Callable[[], None] = still) -> int:
         if via:

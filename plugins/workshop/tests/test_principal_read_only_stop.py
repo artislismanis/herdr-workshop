@@ -72,6 +72,11 @@ class ReadOnlyStop(test_principal_words.Sent):
         self.assertEqual(err.count("`"), 2, "it names another command")
         return err
 
+    def number(self):
+        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "lead"))]):
+            [one] = asks.listing(self.engine, {"repos": {}})
+        return str(one.number)
+
 
 class Refused(ReadOnlyStop):
     def refused_twice(self, name):
@@ -114,6 +119,24 @@ class Refused(ReadOnlyStop):
 
     def test_a_restart(self):
         self.refused_twice("start --restart")
+
+    def test_decide(self):
+        self.stopped()
+        number, before = self.number(), self.everything()
+        for words in ("yes", "1", "retry", "Retry it.", SAID):
+            for by in ("principal", "unread"):
+                with self.subTest(words, by=by):
+                    self.assertEqual(self.refused("decide", number, words, by=by), self.refused("decide", number, words, by=by))
+                    self.assertEqual(self.everything(), before)
+
+    def test_decide_at_each_form_of_the_stop(self):
+        self.stopped()
+        for reason in FORMS:
+            with self.subTest(reason):
+                self.reworded(reason)
+                number, before = self.number(), self.everything()
+                self.refused("decide", number, "retry")
+                self.assertEqual(self.everything(), before)
 
     def test_no_form_of_the_stop_takes_any_command_however_it_was_saved(self):
         """Property, over a fixed seed: the way a stop is worded, saved or held changes nothing."""
@@ -172,11 +195,20 @@ class StillWorks(ReadOnlyStop):
                 self.send(*COMMANDS["retry"], by=by)
                 self.assertEqual((self.load().stands, self.load().current["id"]), ("working", "ai-review"))
 
-    def test_decide_sends_the_word_of_the_person(self):
-        self.stopped()
-        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "lead"))]):
-            [one] = asks.listing(self.engine, {"repos": {}})
-        self.send("decide", str(one.number), SAID)
+    def test_decide_of_the_person_sets_it_going(self):
+        for by in ("board", "terminal"):
+            with self.subTest(by=by):
+                self.setUp()
+                self.stopped()
+                self.send("decide", self.number(), SAID, by=by)
+                self.assertEqual(self.load().stands, "working")
+                self.assertIn(SAID, self.text("answers.md"))
+                self.assertNotIn("Principal", self.text("answers.md"))
+
+    def test_decide_of_the_principal_at_another_stop_sends_the_word_of_the_person(self):
+        self.build(self.to_build(PLAIN))
+        self.park()
+        self.send("decide", self.number(), SAID)
         self.assertEqual(self.load().stands, "working")
         self.assertIn(SAID, self.text("answers.md"))
         self.assertNotIn("Principal", self.text("answers.md"))
