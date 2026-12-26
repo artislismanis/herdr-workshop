@@ -565,6 +565,30 @@ class Decisions(World):
         self.assertFalse(any(line in one.why_now for one in after))
         self.assertIn(f"     {line}", self.needs_you())
 
+    def test_each_draft_says_its_clash_and_an_untested_pair_adds_no_line(self):
+        for number in (1, 2, 3):
+            self.pr(number)
+        self.clash(1, 2)
+        self.clashes[frozenset(("h1", "h3"))] = ToolError("bad object")
+        self.tick()
+        line = f"{url(1)} and {url(2)} clash in docs/log.md. Merge {url(1)} first."
+        found = self.needs_you(as_json=True)
+        self.assertEqual({one["ref"]: (one["kind"], [why for why in one["why_now"] if "clash" in why]) for one in found["decisions"]},
+                         {"repo/DE-101": ("draft", [line]), "repo/DE-102": ("draft", [line]), "repo/DE-103": ("draft", [])})
+        self.assertEqual([pair["prs"] for pair in found["untested"]], [[url(1), url(3)]])
+
+    def test_the_principal_is_told_to_read_the_clashes_before_a_merge(self):
+        root = Path(__file__).resolve().parents[3]
+        brief = (root / "plugins/workshop/lead-chat.md").read_text(encoding="utf-8")
+        decisions = brief.split("\n## Decisions\n")[1].split("\n## ")[0]
+        (told,) = [line for line in decisions.splitlines() if "`clashes`" in line]
+        for words in ("Before you ask for a merge", "needs-you --json", "`merge_first`", "`untested`"):
+            self.assertIn(words, told)
+        skill = (root / "claude/skills/use-workshop/SKILL.md").read_text(encoding="utf-8")
+        (listed,) = [line for line in skill.splitlines() if line.startswith("- `workshop needs-you --json`")]
+        for key in ("`clashes`", "`untested`"):
+            self.assertIn(key, listed)
+
     def test_a_click_in_the_box_of_a_gate_still_counts(self):
         self.pr(1)
         self.pr(2)

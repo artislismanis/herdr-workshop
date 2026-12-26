@@ -38,7 +38,9 @@ The tick works this out, so a merge you start counts from the next tick. It pick
 
 ## A clash holds no merge
 
-The list also adds the clash to `why_now` of each entry that would merge one of the two. That covers a merge entry and a run that lists PRs to merge.
+The list also adds the clash to `why_now` of each entry for either PR, such as a merge or a draft. A run that lists one of them to merge gets it too.
+
+The Principal reads the clashes before it asks you for a merge. It then asks for the PR to merge first and leaves out the other.
 
 The tick [holds a merge](land.md#landing-from-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
 

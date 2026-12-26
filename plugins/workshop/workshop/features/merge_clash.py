@@ -243,14 +243,11 @@ def said_untested(pair: dict[str, Any]) -> str:
 
 
 def mark(engine: Engine, found: list[asks.Found]) -> None:
-    """Says each clash on each decision that would merge one of its PRs: merge_clash.md, "A clash holds no merge"."""
+    """Says each clash on each decision about one of its PRs: merge_clash.md, "A clash holds no merge"."""
     if not (clashes := current(engine)[0]):
         return
     for one in found:
-        urls = {one.url} if one.kind == "merge" else set()
-        if one.run and any(command == "merge-listed" for card in one.cards for _, command, _ in card.options):
-            urls = set(asks.listed(engine.store.files(one.run)))
-        one.clash = [said(clash) for clash in clashes if urls & set(clash["prs"])]
+        one.clash = [said(clash) for clash in clashes if set(one.names) & set(clash["prs"])]
 
 
 def left_by(engine: Engine, url: str) -> list[str]:
