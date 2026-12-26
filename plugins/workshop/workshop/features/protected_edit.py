@@ -405,7 +405,7 @@ def _approved(engine: Engine, run: Run) -> dict[str, list[str]]:
 
 def _lines(engine: Engine, run: Run) -> dict[str, Any]:
     """The line of the PR text for each of those files the branch still changes, and every protected file it changes, then for each work item of an old fault. Nothing where there is neither."""
-    work_items = {"tickets": found} if (found := pre_existing.lines(engine, run)) else {}
+    work_items = {"work_items": found} if (found := pre_existing.lines(engine, run)) else {}
     if not (approved := _approved(engine, run)):
         return work_items
     branch = [path for path, _, _ in engine.tools.changed_lines(Path(run.worktree), run.base) if protected(path)]
@@ -414,7 +414,7 @@ def _lines(engine: Engine, run: Run) -> dict[str, Any]:
 
 
 def _put(text: str, found: dict[str, Any]) -> str:
-    text = pre_existing.with_lines(text, found.get("tickets", {}))
+    text = pre_existing.with_lines(text, found.get("work_items", {}))
 
     def stale(line: str) -> bool:
         path = match[1] if (match := LINE.fullmatch(line.strip())) else ""
