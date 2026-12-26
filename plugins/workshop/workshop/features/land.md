@@ -22,7 +22,21 @@ Last, the tick reads the events of the PR on GitHub. It waits where it can't rea
 
 A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
 
-One PR merges at a time in each repo. The next waits until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `landed_by_tick`.
+One PR merges at a time in each repo. None merges until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `landed_by_tick`.
+
+After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, [`land-soon`](land_soon.md) picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
+
+### The next PR catches up early
+
+The next in line can catch up while the checks on the base still run. Where it [has to catch up](../../../../docs/how-to/deploy.md#deploy), the tick brings its branch up to date. The PR stays a draft until those checks and its own have passed.
+
+A PR that needs nothing from the base gets no update. It waits for the base alone, and no later PR goes past it.
+
+Only a PR that passes every other rule on this page gets this. One with an open thread, asked changes or a missing approval gets no update. Nor does a stack, or any PR where a check on the base failed.
+
+Some required checks start only when a PR leaves draft. They don't stop the tick from marking it ready. It then waits for them.
+
+A push by someone else ends the wait, and the next PR gets the turn. [What is left to the Principal](#what-waits-and-what-is-left-to-the-principal) then applies. A push that only merges the base in cleanly keeps the wait.
 
 ### A head a reply run pushed
 

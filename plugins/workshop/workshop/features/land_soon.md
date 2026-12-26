@@ -1,0 +1,27 @@
+# A merge that starts within a minute
+
+`workshop land-soon` starts a waiting [merge of the tick](land.md#landing-from-the-tick) without waiting for the next tick. The tick starts it as a process of its own. You never need to type it.
+
+## The look
+
+Every 20 seconds it looks at each merge the tick waits on. Once each check on the PR and the base has passed, it takes the lock. It finishes the merge and picks the next PR in line.
+
+A draft is marked ready at that point. It can still wait for checks that this starts. A long tick does the same looks between two runs.
+
+A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the next PR. It doesn't watch your own waiting merges. The tick finishes those, or [the 90-second look](merge_wait.md) does.
+
+## When it stops
+
+- No merge waits
+- `land` or `merge` leaves `[lead] act`
+- The schedule is off
+
+It makes no GitHub call during the hourly limit. Only one runs on a machine at a time. After an install it starts again on the new code. A run agent can't start it.
+
+If the process dies, the next tick takes over. A saved merge is in `merging.json`. A PR that waits for the base alone is in `landing-next.json`.
+
+## The wait in the event log
+
+- `merge_updated`: workshop brought the branch up to date
+- `merge_ready`: each check had passed. The first one for a commit gives the time
+- `landed_by_tick`: the PR merged

@@ -587,7 +587,11 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 waited(root, lambda: rerequest(engine, cfg, argv[1]))
             case "merge":
                 shas = dict(merge_asks(argv[1:]))
-                return each(root, "merge", list(shas), lambda url: (engine.store.all(), engine.log_go(url), print(merge(engine, cfg, url, shas[url]))))
+                from .features import land_soon  # here, as `workshop update` loads no feature file
+
+                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), engine.log_go(url), print(merge(engine, cfg, url, shas[url]))))
+                land_soon.after_merge(engine, cfg)
+                return code
             case "reply":
                 waited(root, lambda: print(engine.explain(begin_reply(engine, cfg, argv[1]))))
             case "fix-ci":
@@ -655,7 +659,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "answer":
                 waited(root, lambda: print(engine.explain(engine.answer(fitting("answer", argv[2]), argv[2], where="on the board" if via == "board" else "with workshop answer"))))
             case "merge-listed":
+                from .features import land_soon  # here, as `workshop update` loads no feature file
+
                 waited(root, lambda: print(merge_listed(engine, cfg, engine.store.find(argv[1]))))
+                land_soon.after_merge(engine, cfg)
             case "merge-cancel":
                 waited(root, lambda: print(cancel(engine, cfg, argv[1])))
             case "merge-after":

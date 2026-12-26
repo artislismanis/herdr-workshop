@@ -22,6 +22,8 @@ A tick by itself costs no tokens. Where `needs_labels` is on, it may start [an A
 
 It only runs while the distro is up.
 
+Some work goes on after a tick ends. One process [starts a waiting merge](../../plugins/workshop/workshop/features/land_soon.md) once its checks pass. Another [looks at merged PRs](../../plugins/workshop/workshop/features/outcome_look.md). `workshop schedule off` stops the first from starting merges.
+
 ## An error in one run leaves the others going
 
 Most errors stop the run they come up in, and the run waits for you. If one gets past that, the tick goes on to the next run. It starts new work items as usual.
