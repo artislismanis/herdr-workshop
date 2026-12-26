@@ -149,6 +149,37 @@ class Stops(base.Old):
                 self.review()
                 self.stopped()
 
+    def test_a_commit_by_the_reviewer_is_named_ahead_of_the_record(self):
+        def ends(text, step, *found):
+            self.start(step).broken(text, step)
+            self.git("commit", "-q", "--allow-empty", "-m", "its own")
+            self.raised(*found) if found else self.review()
+
+        def test_ends(text, step):
+            self.start(step).raised()
+            self.git("commit", "-q", "--allow-empty", "-m", "its own")
+            self.broken(text, step)
+            if text is GONE:
+                self.record.unlink()
+            self.ran(1)
+
+        GONE = "gone"
+        places = {
+            "a turn with a test": (lambda text, step: ends(text, step, base.proven()), ("[1]", "not json")),
+            "a turn with no test": (ends, ("[1]", "not json")),
+            "a test": (test_ends, ("[1]", "not json", "[]", GONE)),
+        }
+        for step in ("ai-review", "security"):
+            for name, (act, texts) in places.items():
+                for text in texts:
+                    with self.subTest(name, text=text, step=step):
+                        self.setUp()
+                        act(text, step)
+                        run = self.run_
+                        self.assertEqual((run.current["id"], run.stands, run.reason_code), (step, "stop", "rule"), run.reason)
+                        self.assertTrue(run.reason.startswith(f"{step} is read-only but changed files. "), run.reason)
+                        self.assertIn(str(self.record), run.reason)
+
     def test_a_record_workshop_wrote_lets_the_review_go_on(self):
         for name, entry in (WRITTEN | OLDER).items():
             with self.subTest(name):

@@ -395,7 +395,7 @@ class Steps:
         from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
 
         if run.phase.startswith("proof-"):
-            if pre_existing.ran(self, run, step):
+            if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
             return
         if run.phase in ("finished", "signed"):  # the agent is done and you said yes: only the write to the work item is left
@@ -1195,7 +1195,7 @@ class Steps:
     def _agent_finished(self, run: Run, step: dict[str, Any], counted: bool = False) -> None:
         signed, denied = run.phase == "signed", False
         if not signed and run.phase != "finished":
-            denied = self._agent_done(run, step, counted)
+            denied = self._told_of_edits(run, step, lambda: self._agent_done(run, step, counted))
             if run.phase:  # it asked something, or was sent back for its brief
                 return
         report = self._report(run, step)
@@ -1278,6 +1278,15 @@ class Steps:
         if running:
             said.append(f"{step['id']} left processes running. Stop them, then retry: {'; '.join(running)}")
         raise Park(" ".join(said), "rule")
+
+    def _told_of_edits(self, run: Run, step: dict[str, Any], act: Callable[[], bool | None]) -> bool | None:
+        """Does part of a turn's end. A stop there says first where a read-only step left changes, as a person's retry takes those as they are."""
+        try:
+            return act()
+        except (Park, *STOPS) as stop:
+            if "is read-only but changed files" in str(stop) or not step.get("read_only") or not self._kept_edits(run, step):
+                raise
+            raise Park(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False)) from stop
 
     def _kept_edits(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether a read-only step left changes behind, or the look for them failed. Files it changed that were clean before it go back as HEAD has them, so its report still counts."""

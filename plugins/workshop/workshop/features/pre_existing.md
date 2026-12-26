@@ -54,6 +54,8 @@ Workshop checks the findings of a review and keeps the results in the folder of 
 
 The run stops where workshop can't read the file, or where it isn't in the form workshop writes. It stops too if a test ends and the file lacks it. The reason gives the path of the file.
 
+If the reviewer made a commit, or an edit workshop can't put back, the reason starts with that. Undo it before you retry, or the next review takes it as part of the branch.
+
 Retry the run to start the review with a new file. Workshop keeps the damaged one beside it, as in `checked-1.json`.
 
 You can also pass or drop the run. Workshop then logs `check_failed`, and doesn't record how the findings of that review ended.
