@@ -21,7 +21,7 @@ from workshop.boardview import WORK, doing, run_style, stage_state  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_landing import PROD_CHECK  # noqa: E402
 from workshop.events import ended_as, render  # noqa: E402
-from workshop.features import shipped, week_figures  # noqa: E402
+from workshop.features import catch_up, shipped, week_figures  # noqa: E402
 from workshop.features.hide_tokens import HIDDEN  # noqa: E402
 from workshop.learn import ledger  # noqa: E402
 from workshop.outcomes import merged_prs  # noqa: E402
@@ -281,7 +281,7 @@ def writes(tree):
 
 def marks(tree):
     """Each write to a field that marks an end."""
-    return (one for one in writes(tree) if one[1] in ("landed", "left_as", "replied", "posted", *NEW) or one[1] == "stands" and one[2] in ("finished", "?"))
+    return (one for one in writes(tree) if one[1] in ("end_word", "left_as", "replied", "posted", *NEW) or one[1] == "stands" and one[2] in ("finished", "?"))
 
 
 class OneSetter(unittest.TestCase):
@@ -290,7 +290,7 @@ class OneSetter(unittest.TestCase):
         *[("engine.py", "_finish", "stands", "finished")] * 4, ("engine.py", "_finish", "left_as", "green"), ("engine.py", "_finish", "posted", ""), ("engine_interventions.py", "_drop", "stands", "finished"),
         *[("engine_planning.py", "_enqueue", "left_as", "designed")] * 3, ("engine_planning.py", "_enqueue", "left_as", "queued"),
         ("engine_reviews.py", "posted", "posted", "?"), ("engine_reviews.py", "send_replies", "replied", True), ("tools.py", "answer_thread", "posted", True),
-        ("note.py", "note", "stands", "?"), ("store.py", "", "stands", "?"), ("store.py", "", "landed", "?"),  # a running run's own state put back, and the two properties
+        ("note.py", "note", "stands", "?"), ("store.py", "", "stands", "?"),  # a running run's own state put back, and the property
     ], key=str)
 
     def test_no_other_code_ends_a_run(self):
@@ -298,7 +298,7 @@ class OneSetter(unittest.TestCase):
         self.assertEqual(sorted(found, key=str), self.ALLOWED, "end the run with `Run.conclude`")
 
     def test_a_new_place_is_caught(self):
-        for line in ('run.stands, run.landed = "finished", "merged"', 'run.stands = "finished"', "run.landed = how", 'run.outcome = "merged"', "run.landed, run.reason = how", 'setattr(run, "landed", how)', 'replace(run, stands="finished")', "run.replied = True", "run.left_as = how", 'replace(run, left_as="queued")'):
+        for line in ('run.stands, run.left_as = "finished", "merged"', 'run.stands = "finished"', "run.end_word = how", 'run.outcome = "merged"', "run.left_as, run.reason = how", 'setattr(run, "left_as", how)', "Run(end_word=how)", 'replace(run, stands="finished")', "run.replied = True", "run.left_as = how", 'replace(run, left_as="queued")'):
             with self.subTest(line):
                 self.assertTrue(list(marks(ast.parse(f"def end(run, how):\n    {line}"))))
 
@@ -456,6 +456,18 @@ class Readers(unittest.TestCase):
         self.assertEqual(figures(log(False)), self.FIGURES)
         self.assertEqual(figures(log(True)), self.FIGURES)
         self.assertEqual(stats_data(log(True)), stats_data(log(False)))
+
+    def test_a_log_on_disk_with_old_landed_lines_gives_each_reader_the_same_figures(self):
+        kept = [e for e in log(False) if e["type"] != "shadow"]  # the source of a verdict has a saved name of its own
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder))
+            text = "".join(json.dumps(e | ({"type": "landed"} if e["type"] == "ended" else {})) + "\n" for e in kept)
+            (store.root / "events.jsonl").write_text(text, encoding="utf-8")
+            self.assertGreater(text.count('"type": "landed"'), 5)
+            found = catch_up.logged(mock.Mock(store=store))
+            self.assertEqual((found, store.history()), (kept, kept))
+        self.assertEqual({name: value for name, value in figures(found).items() if name != "shadow"}, {name: value for name, value in self.FIGURES.items() if name != "shadow"})
+        self.assertEqual([one["ref"] for one in catch_up.merges(found, [])], ["r/1", "r/2", "r/5", "r/pr-6", "r/ci-11"])
 
     def test_any_log_gives_the_same_stats_with_and_without_the_field(self):
         rng, pairs, seen = random.Random(1300), list(zip(log(False), log(True), strict=True)), 0

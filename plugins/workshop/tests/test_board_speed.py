@@ -232,7 +232,7 @@ class SameAsBefore(unittest.TestCase):
         chance = random.Random(1200)
         for _ in range(600):
             urls = [URL.format(n) for n in range(chance.randrange(1, 5))]
-            runs = [run(chance.choice(("", "reply-", "rev-")) + str(n), chance.choice(("working", "finished", "wait")), pr=chance.choice([*urls, ""]), landed=chance.choice(("", "", "merged"))) for n in range(chance.randrange(8))]
+            runs = [run(chance.choice(("", "reply-", "rev-")) + str(n), chance.choice(("working", "finished", "wait")), pr=chance.choice([*urls, ""]), left_as=chance.choice(("", "", "merged"))) for n in range(chance.randrange(8))]
             items = [pr(url, mine=chance.random() < 0.5, state=chance.choice(("draft", "needs review"))) for url in [*urls, "none"]]
             ready = {r.key for r in runs if chance.random() < 0.4}
             self.assertEqual(pr_rows(runs, items, lambda r: r.key in ready), old_pr_rows(runs, items, lambda r: r.key in ready))

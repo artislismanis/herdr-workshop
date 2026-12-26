@@ -10,11 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fakes import FakeWorkItems  # noqa: E402
 from test_gate_pick import Gate, card, report  # noqa: E402
-from workshop import workstreams  # noqa: E402
+from workshop import launch, workstreams  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.features import asks, gate_pick, without_me  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
+from workshop.store import run_fields  # noqa: E402
 
 TALK, GATE = {"id": "design", "kind": "agent", "prompt": "tasks.md"}, {"id": "approve", "kind": "gate", "report": "design", "label": "designed", "then": {"REJECTED": {"goto": "design", "max": 9}}}
 WORDS = "Use the old one. Quick, but mixed."
@@ -252,6 +253,18 @@ class Settles(Planning):
         self.tools.statuses[run.agent] = "idle"
         self.engine.advance(run)
         self.assertEqual(len(self.questions()), 1)
+
+    def test_a_talk_cut_off_after_it_set_its_place_is_open_and_keeps_its_question(self):
+        self.designs({"id": "write-up", "kind": "agent", "prompt": "write-up.md"})
+        self.act("approve", "r/prep-7", WORDS)
+        run = self.engine.store.load("r", "prep-7")
+        run.left_as = "queued"
+        self.engine.store.save(run)
+        self.assertEqual(self.questions(), [])
+        self.assertIn("r/7", self.engine.store.read(asks.STATE)["queue"])
+        shown = run_fields(self.engine.store.load("r", "prep-7"))
+        self.assertEqual((shown["left_as"], shown["outcome"], shown["label"]), ("queued", "", "working"))
+        self.assertTrue(launch.being_prepared(self.engine, "r", "7"))
 
 
 class Answers(Planning):

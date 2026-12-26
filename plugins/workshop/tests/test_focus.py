@@ -513,7 +513,7 @@ class Top(World):
             raise ToolError("no answer")
 
         cases = {"pr": lambda: setattr(self.engine.tools, "health", fail)}
-        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS)}
+        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS, "landed.json")}
         for name, broken in cases.items():
             with self.subTest(name):
                 self.fresh()

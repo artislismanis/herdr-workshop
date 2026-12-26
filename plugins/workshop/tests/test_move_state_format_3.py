@@ -38,13 +38,14 @@ SAMPLE = (
     Row("follow-ups.json", "notes", "drafts"),
     Row("leftovers.json", "looked", "at"),
     Row("landed.json", "*.sha", "head"),
+    Row("landed.json", "", "merged-prs.json"),
     Row("workstreams/*/record.json", "tickets", "work_items"),
     Row("workstreams/*/record.json", "tickets.*.ticket", "work_item"),
     Row("workstreams/reconcile.json", "asks", "cards"),
 )
 OLD = {"sizes.json": {"shop/K-1": {"ticket": "S", "say": "ticket"}}, "follow-ups.json": {"notes": ["notes"]}, "leftovers.json": {"looked": "looked"}, "landed.json": {"u": {"sha": "sha"}},
        RECORD: {"tickets": [{"ticket": "tickets"}], "log": [{"ticket": 1}]}, "workstreams/reconcile.json": {"asks": [{"asks": 1}]}, TICKET: {"ticket": {"ticket": "x"}, "told": 1}}
-NEW = {"sizes.json": {"shop/K-1": {"work_item": "S", "say": "ticket"}}, "follow-ups.json": {"drafts": ["notes"]}, "leftovers.json": {"at": "looked"}, "landed.json": {"u": {"head": "sha"}},
+NEW = {"sizes.json": {"shop/K-1": {"work_item": "S", "say": "ticket"}}, "follow-ups.json": {"drafts": ["notes"]}, "leftovers.json": {"at": "looked"}, "merged-prs.json": {"u": {"head": "sha"}},
        RECORD: {"work_items": [{"work_item": "tickets"}], "log": [{"ticket": 1}]}, "workstreams/reconcile.json": {"cards": [{"asks": 1}]},
        "runs/shop--K-1/work-item.json": {"work_item": {"ticket": "x"}, "told": 1}}
 NO, SENT = event("rejected", note="No.", by="person"), event("sent_to", step="build", by="board", sender="qa", verdict="REJECTED", who="") | {"at": "2026-12-01T10:00:01Z"}
@@ -115,7 +116,7 @@ class Moves(Format3):
                 self.apply()
                 self.assertEqual((self.read("runs/shop--K-1.json")["format"], self.read(MOVED)["format"]), (3, 3))
                 self.assertEqual({name: self.read(name) for name in NEW}, NEW)
-                self.assertFalse((self.root / TICKET).exists())
+                self.assertFalse((self.root / TICKET).exists() or (self.root / "landed.json").exists())
                 before = self.snap()
                 self.assertRegex(self.apply(), r"^Moved at \d{4}-")
                 self.assertEqual(self.snap(), before)
@@ -182,9 +183,24 @@ class Moves(Format3):
             self.undo()
         self.assertEqual(self.snap(), before)
 
+    def test_the_file_of_merged_prs_takes_its_new_name_and_undoes(self):
+        self.run_2()
+        (self.root / "landed.json").write_text(json.dumps({"u": "abc"}, indent=2), encoding="utf-8")
+        before = self.snap()
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            self.apply()
+            moved = self.snap()
+            self.assertEqual((moved["merged-prs.json"], "landed.json" in moved), (before["landed.json"], False))
+            self.undo()
+        self.assertEqual(self.snap(), before)
+
     def lacks(self, row):
         """Whether the script leaves the name of this row in a file it fits."""
         self.fresh()
+        if not row.saved:
+            self.write(row.file, {})
+            self.apply()
+            return (self.root / row.file).exists() or not (self.root / row.code).exists()
         path, is_value, value = row.saved.partition("=")
         *above, last = path.replace("*", "any").split(".")
         name = row.file.replace("*", "x")
@@ -193,7 +209,7 @@ class Moves(Format3):
             found = {key: found}
         self.write(name, [found] if name == LOG else ({"format": 2} if row.file == RUNS else {}) | found)
         self.apply()
-        name = name if (self.root / name).exists() else name.replace("ticket.json", "work-item.json")
+        name = name if (self.root / name).exists() else name.replace("ticket.json", "work-item.json").replace("landed.json", "merged-prs.json")
         found = self.read(name)[0] if name == LOG else self.read(name)
         words = re.findall(r'"([^"]*)"', json.dumps(found))
         return row.code not in words or (value or last) in words
@@ -389,13 +405,13 @@ class Undoes(Format3):
         before = self.snap()
         self.apply()
         self.write("runs/shop--K-8.json", {"format": 3})
-        self.write("landed.json", {"u": {"head": "a"}})
+        self.write("merged-prs.json", {"u": {"head": "a"}})
         self.write("sizes.json", {})
         self.write("runs/shop--K-9.json", {"format": 2})
         stay = self.snapped("runs/shop--K-9.json")
         self.undo()
         found, saved = self.split()
-        self.assertEqual((found, sorted(saved)), (before | stay, ["landed.json", "runs/shop--K-8.json", "sizes.json"]))
+        self.assertEqual((found, sorted(saved)), (before | stay, ["merged-prs.json", "runs/shop--K-8.json", "sizes.json"]))
 
     def test_a_run_cut_off_at_any_write_can_be_finished_and_undone(self):
         def start():
@@ -447,6 +463,7 @@ class Refuses(Format3):
         cases = [
             *((name, text, f"{name}: can't be read") for name in OLD for text in ("", '{"half": ')),
             ("runs/shop--K-1/work-item.json", "{}", f"{TICKET} -> runs/shop--K-1/work-item.json: runs/shop--K-1/work-item.json is already there"),
+            ("merged-prs.json", "{}", "landed.json -> merged-prs.json: merged-prs.json is already there"),
             ("sizes.json", '{"a": {"ticket": 1, "work_item": 2}}', "sizes.json: can't be read: two keys become one: ticket"),
             (LOG, '{"phase": 1, "stage": 2}\n', "line 1: two keys become one: phase"),
             ("runs/shop--K-2.json", '{"format": 1}', "Some run files have format 1 and some format 2"),
@@ -637,7 +654,7 @@ class Rules(Format3):
             old = self.read(LOG)
             self.apply()
             for name, want in read.items():
-                self.assertEqual(self.read(name.replace("ticket.json", "work-item.json")), want | ({"format": 3} if name.count("/") == 1 and name.startswith("runs/") else {}), (seed, name))
+                self.assertEqual(self.read(name.replace("ticket.json", "work-item.json").replace("landed.json", "merged-prs.json")), want | ({"format": 3} if name.count("/") == 1 and name.startswith("runs/") else {}), (seed, name))
             merged = json.loads((self.last() / LIST).read_text())["merged"]
             pairs = {n for pair in merged for n in pair[:2]}
             seconds = {second for _, second, _ in merged}

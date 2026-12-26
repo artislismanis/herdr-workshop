@@ -69,6 +69,7 @@ Each rename adds a row to `ROWS` in that file. A row holds the file, the saved n
 - `Row(EVENTS, "ticket", "work_item")` is a field of an event. With `RUNS` it is a field of a run.
 - `Row(EVENTS, "type=landed", "ended")` is a value. The part before `=` is its field.
 - `Row("workstreams/*/record.json", "tickets.*.ticket", "work_item")` is a key deep in a state file. The path has the saved names, and `*` stands for each item.
+- `Row("landed.json", "", "merged-prs.json")` renames a state file. It is `landed.json` on disk and `merged-prs.json` in the code. The middle part stays empty. `Store.state_path` gives the path on disk.
 - `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one. An old event type can read as one that workshop still writes. It takes a read-only row alone, as `rejected` does for `sent_to`.
 
 The files keep `ticket` in `publish`, `source`, `cause` and `causes`. A rule in them keeps the key `park`. The code reads `ticket` as `work_item`, but as `work item` in a cause. It reads `park` as `stop`.
@@ -162,11 +163,11 @@ Any other report made since stays. A deleted `otel.json` stays gone, as an old c
 
 ## Names, paths and events in a move
 
-The step to format 3 takes the names of fields and values from `ROWS`. It takes the names of files from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
+The step to format 3 takes the names of fields, values and state files from `ROWS`. The names of files in the folder of a run come from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
 
 - Each run file, `events.jsonl`, `otel.json` and each `wait-*.json`
 - `ticket.json` in the folder of a run, which becomes `work-item.json`. Each path to it in a report changes too
-- `sizes.json`, `follow-ups.json`, `leftovers.json`, `landed.json`, `rate.json` and `protected-files.json`
+- `sizes.json`, `follow-ups.json`, `leftovers.json`, `rate.json`, `protected-files.json` and `landed.json`, which becomes `merged-prs.json`
 - `old-faults.json` and `findings.json` in the folder of a run
 - `record.json` and `reconcile.json` of the workstreams
 
@@ -258,7 +259,7 @@ These have not ended, so the field is empty:
 
 Workshop fills an empty or missing `outcome` of an ended run from its older fields. It does so as it loads or saves the run.
 
-The file of a run also holds `landed`, which an older workshop reads. `left_as` says where the run left its PR or work item, where `outcome` does not say enough. The file holds it as `landed_as`, [the saved name](#the-names-in-the-saved-files).
+The file of a run also holds `landed`, which an older workshop reads. A run in the code has no such field. `left_as` says where the run left its PR or work item, where `outcome` does not say enough. The file holds it as `landed_as`, [the saved name](#the-names-in-the-saved-files).
 
 | `left_as` | Where the run left it |
 |---|---|
@@ -272,7 +273,7 @@ The file of a run also holds `landed`, which an older workshop reads. `left_as` 
 
 A step with a `label` gives its talk that word in place of `prepared`. A file can hold a `landed` that your workshop does not know. `left_as` then keeps that word.
 
-On each save, workshop works out `landed` from the two fields. It takes the first of these that fits:
+On each save, workshop works out `landed` from `outcome` and `left_as`. It takes the first of these that fits:
 
 - An open talk gets an empty `landed`, even where `left_as` has a word
 - `landed` takes the word in `left_as`, where there is one
@@ -280,7 +281,7 @@ On each save, workshop works out `landed` from the two fields. It takes the firs
 - `dropped` and `swept` give the same word
 - `reviewed` gives `reviewed` for a second review or check. A sent review or reply gets nothing
 
-On a load, workshop takes a word in `landed` over `landed_as`. An empty `landed` leaves `landed_as` as it is.
+On a load, workshop takes a word in `landed` over `landed_as`. An empty `landed` leaves `landed_as` as it is. `ROWS` maps `landed` to `end_word`, which `Run` takes only as it loads. Code asks `run.over` whether nothing is left to follow. It asks `run.how` for the word.
 
 ## The reason code of a stop
 

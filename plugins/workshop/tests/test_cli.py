@@ -65,7 +65,7 @@ class Merge(unittest.TestCase):
             self.merge({}, "")
         engine, said = self.merge({"merge": "admin"}, "")
         engine.tools.merge.assert_called_once_with(self.URL, True, "head")
-        self.assertIn("landed.json", [call.args[0] for call in engine.store.write.call_args_list])
+        self.assertIn("merged-prs.json", [call.args[0] for call in engine.store.write.call_args_list])
         engine.wait.assert_not_called()
         self.assertIn("admin override", said)
 
@@ -883,7 +883,7 @@ class BoundMerge(unittest.TestCase):
                 self.merge(head)
             self.assertNotIsInstance(caught.exception, HeadMoved)
 
-RUN_KEYS = {"repo", "key", "label", "state", "held_as", "step", "reason", "held", "pr", "landed", "outcome", "outcome_text", "branch", "worktree", "begun", "your_turn", "waits_on", "held_since", "hold_reason", "unread_note"}
+RUN_KEYS = {"repo", "key", "label", "state", "held_as", "step", "reason", "held", "pr", "left_as", "outcome", "outcome_text", "branch", "worktree", "begun", "your_turn", "waits_on", "held_since", "hold_reason", "unread_note"}
 
 
 class Status(unittest.TestCase):

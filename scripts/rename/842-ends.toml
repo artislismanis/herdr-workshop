@@ -77,10 +77,15 @@ landed = { to = "how", except = ["self", "landing"] }
 '("merged", "landed", "dropped", "posted"' = '("merged", "ended", "dropped", "posted"'
 '"landed": {"state": rng.choice' = '"ended": {"state": rng.choice'
 '"independent_verdict", "landed", "posted"' = '"independent_verdict", "ended", "posted"'
+# A map of the board, and an argument that `Run` refuses.
+'saved_landing(self.store, {}).landed' = 'saved_landing(self.store, {}).landed'
+'fields_of(landed="merged")' = 'fields_of(landed="merged")'
 # These are on disk, so they keep the saved name.
+'{"key": "2", "landed": "closed"}' = '{"key": "2", "landed": "closed"}'
 'self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed"' = 'self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed"'
 'fixing=True, landed="closed")' = 'fixing=True, landed="closed")'
 'landed_as="green", landed="merged"' = 'landed_as="green", landed="merged"'
+'self.rewrite(key, landed="merged"' = 'self.rewrite(key, landed="merged"'
 'landed=landed, **' = 'landed=landed, **'
 'self.subTest(landed=landed)' = 'self.subTest(landed=landed)'
 
