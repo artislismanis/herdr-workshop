@@ -348,10 +348,40 @@ class Undoes(Format3):
         self.apply()
         at = self.last() / LIST
         whole = at.read_text()
-        for name in ("../work-item.json", "*.json", 1):
-            at.write_text(json.dumps(json.loads(whole) | {"others": [name]}))
-            self.stops("`others` holds what is no name of a file", "Nothing is written.")
+        listed = json.loads(whole)
+        for part in ("others", "states"):
+            for name in ("../work-item.json", "*.json", 1):
+                at.write_text(json.dumps(listed | {part: [*listed[part], name]}))
+                self.stops(f"`{part}` holds what is no name of a file", "Nothing is written.")
         at.write_text(whole)
+        self.undo()
+        self.assertEqual(self.snap(), before)
+
+    def test_a_list_that_renames_a_state_file_to_another_name_is_refused(self):
+        self.second()
+        self.apply()
+        at = self.last() / LIST
+        listed = json.loads(at.read_text())
+        victim = self.root.parent / "victim.json"
+        victim.write_text("{}")
+        self.write("cancelled.json", {})
+        renamed = lambda **to: [entry | (to if entry["old"] == "landed.json" else {}) for entry in listed["files"]]
+        for more, said in (
+            ({"files": renamed(new="../victim.json"), "states": ["../victim.json"]}, "`states` holds what is no name of a file"),
+            ({"files": renamed(new="cancelled.json")}, "landed.json -> cancelled.json is no path that a move writes"),
+            ({"files": renamed(old="cancelled.json")}, "cancelled.json -> merged-prs.json is no path that a move writes"),
+            *(({"states": wrong}, "`states` is missing or has a wrong type") for wrong in ({"merged-prs.json": 1}, "merged-prs.json", None)),
+        ):
+            at.write_text(json.dumps(listed | more))
+            self.stops(said, "Nothing is written.")
+            self.assertEqual(victim.read_text(), "{}")
+
+    def test_a_file_of_merged_prs_from_before_the_move_stays(self):
+        self.second()
+        (self.root / "landed.json").unlink()
+        self.write("merged-prs.json", {"u": {"head": "before"}})
+        before = self.snap()
+        self.apply()
         self.undo()
         self.assertEqual(self.snap(), before)
 
