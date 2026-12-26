@@ -4,8 +4,15 @@
 [saved.format_3_files]
 "ticket.json" = "work-item.json"
 
+# A key in the config or a pipeline file that has a new name.
+[saved.config]
+"park" = "stop"
+
 # The value of a key in the config, as `key=old value`. A value can have another new name under another key.
 [saved.config_values]
+"publish=ticket" = "work_item"
+"act=tickets" = "work_items"
+"auto_approve=ticket" = "work_item"
 "prepare=prepare" = "large"
 "prepare=prepare-medium" = "medium"
 "pipeline=prepare" = "large"

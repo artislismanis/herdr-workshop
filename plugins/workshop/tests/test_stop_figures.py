@@ -60,7 +60,7 @@ def carried(text: str, given: list[str]) -> list[str]:
 def held() -> list[tuple[str, str]]:
     """Each text the source stops a run for, with each code it can have."""
     at, steps = codes_at(), tomllib.loads((PLUGIN / "steps.toml").read_text(encoding="utf-8"))["step"]
-    routes = {f"{rule['park']} 1": route_code({"id": step}, verdict) for step, found in steps.items() for verdict, rule in found.get("then", {}).items() if "park" in rule}
+    routes = {f"{rule['stop']} 1": route_code({"id": step}, verdict) for step, found in steps.items() for verdict, rule in found.get("then", {}).items() if "stop" in rule}
     return [(text, code) for where, text in reasons() for code in ([routes[text]] if text in routes else carried(text, at[where]) if where in at else [])]  # a call with no code refuses a command
 
 

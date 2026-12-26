@@ -73,9 +73,9 @@ EVENTS = {
     "auto_approved": Event(
         "2026-12-20",
         "Workshop marked a draft ready in place of your review, as its source is switched on and eligible and the shadow verdict passed it. It never merges.",
-        {"source": Field("`ticket`, or a sweep's name", mark=NAME), "pr": Field("the PR's URL", mark=ID)},
+        {"source": Field("`work_item`, or a sweep's name", mark=NAME), "pr": Field("the PR's URL", mark=ID)},
     ),
-    "auto_reset": Event("2026-12-15", "You reset a source's auto-approve record, so its eligibility counts from here.", {"source": Field("`ticket`, or a sweep's name", mark=NAME)}),
+    "auto_reset": Event("2026-12-15", "You reset a source's auto-approve record, so its eligibility counts from here.", {"source": Field("`work_item`, or a sweep's name", mark=NAME)}),
     "board_ask": Event(
         "2026-12-21",
         "What you did about a run's question on the board. It is logged under the run, and holds no text: not the question, an option or your words.",
@@ -150,7 +150,7 @@ EVENTS = {
             "round": Field("the round of the step that raised it", mark=NUMBER, sent_as="step_round"),
             "model": Field("the model of that round, empty if not recorded", mark=NAME),
         },
-        {"reason": Field("what was said as it was settled"), "cause": Field("on a `blocking` finding, what the reviewer traced it to: `plan`, `build`, `test`, `ticket` or `narrow format`, else `unknown`", "2026-12-24", mark=NAME)},
+        {"reason": Field("what was said as it was settled"), "cause": Field("on a `blocking` finding, what the reviewer traced it to: `plan`, `build`, `test`, `work item` or `narrow format`, else `unknown`", "2026-12-24", mark=NAME)},
     ),
     "finished": Event(
         "2026-10-31",
@@ -298,7 +298,7 @@ EVENTS = {
         {"step": STEP, "rule": Field("the rule's name", mark=NAME), "reason": Field("the stop's words, or the names of the rerun checks")},
         {"until": Field("when it tries again, 0 for at once, or for CI pending when the longer watch ends, in seconds since 1970. Not on a rerun of checks", mark=NUMBER)},
     ),
-    "send_back_cause": Event("2026-12-20", "Why work came back: the causes you chose for a your-review send-back, or the ones read from the findings of a reviewer or Copilot that sent it back.", {"source": Field("`your-review`, `ai-review` or `copilot`", mark=NAME), "causes": Field("a list from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`. On `ai-review`, from `plan`, `build`, `test`, `ticket`, `narrow format` and `unknown`, or on older lines the first list", mark=NAME)}),
+    "send_back_cause": Event("2026-12-20", "Why work came back: the causes you chose for a your-review send-back, or the ones read from the findings of a reviewer or Copilot that sent it back.", {"source": Field("`your-review`, `ai-review` or `copilot`", mark=NAME), "causes": Field("a list from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`. On `ai-review`, from `plan`, `build`, `test`, `work item`, `narrow format` and `unknown`, or on older lines the first list", mark=NAME)}),
     "sent_to": Event("2026-12-24", "A run was sent to another step, back by a check or either way by a person. Or you or the Principal said no at a gate.", {"step": Field("the step it went to, empty for a no at a gate with no step after it", mark=ID), "by": Field("`check` for a step's verdict, `note` for `workshop note`, else how a person sent it: `terminal`, `board`, `session` or `comment`. `unknown` on a moved line that doesn't say", mark=NAME), "sender": Field("the step or gate it left, `your-review`, or `note` for a note no builder had read", mark=NAME), "verdict": Field("what that step said, `REJECTED` where a person or a note sent it back, or `PASSED` where a person sent it on", mark=NAME)}, {"who": Field("on a send-back, who sent it: `person` or `principal`, else empty", "2026-12-25", mark=NAME), "note": Field("on a no at a gate alone, what you wrote with it, which may be empty", "2026-12-26")}),
     "scored": Event(
         "2026-12-14",
@@ -317,7 +317,7 @@ EVENTS = {
     "shadow": Event(
         "2026-11-30",
         "What an automatic approval would have decided at a gate or at handover. A gate has only the first four fields and `size`.",
-        {"step": Field("the gate's id, or `handover`", mark=ID), "verdict": Field("`passes` or `asks`", mark=NAME), "why": Field("a list of every reason it asks"), "source": Field("`ticket`, or the sweep that filed the work item", mark=NAME)},
+        {"step": Field("the gate's id, or `handover`", mark=ID), "verdict": Field("`passes` or `asks`", mark=NAME), "why": Field("a list of every reason it asks"), "source": Field("`work_item`, or the sweep that filed the work item", mark=NAME)},
         {
             "score": Field("the diff's risk score", mark=NUMBER),
             "percentile": Field("the share of past scores at or below it, null with too few", mark=NUMBER),

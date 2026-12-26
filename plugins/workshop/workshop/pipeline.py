@@ -12,7 +12,9 @@ from .review import section
 ID = r"[\w-]+"  # a session id that is safe in a file name
 OUTER_STATE = "WORKSHOP_OUTER_STATE_ROOT"  # for an agent in a live check, the state folder of the workshop outside it
 KINDS = ("agent", "gate", "command", "proof", "draft_pr", "ci", "copilot")
-PUBLISH = ("pr", "ticket")
+PUBLISH = ("pr", "work_item")
+OLD_WORDS = {"publish": {"ticket": "work_item"}, "act": {"tickets": "work_items"}, "auto_approve": {"ticket": "work_item"}}
+OLD_RULE_KEYS = {"park": "stop"}
 EFFORTS = ("low", "medium", "high", "xhigh")  # no max: the setting a resume relies on refuses it
 SUBAGENT_MODEL = "sonnet"  # what an agent's own sub-agents run on, for a step that sets none
 FIGURES = ("cost", "minutes", "rounds", "stops", "later_bugs", "ci_failures")  # what can decide or guard a trial, where lower is better: features/trial.md
@@ -44,7 +46,7 @@ COMMAND_KEYS = {"id", "stage", "kind", "minutes", "verdict", "then"}
 COMMAND_VERDICTS = ["PASS", "FAILED"]
 FAILS = {"gate": ["REJECTED"], "ci": ["FAILED"], "proof": ["FAILED"], "copilot": ["COMMENTS"]}  # the one verdict a step of that kind can route, as it has no verdict list
 CI_KEYS = {"id", "stage", "kind", "minutes", "then"}  # a proof step takes the same
-RULE_KEYS = {"goto", "max", "prompt", "park", "last"}
+RULE_KEYS = {"goto", "max", "prompt", "stop", "last"}
 SHIPPED = Path(__file__).resolve().parent.parent / "pipelines"
 STEPS = SHIPPED.parent / "steps.toml"  # workshop's steps, which pipelines list by name
 MARK = "<!-- workshop -->"  # above it, how to do the step, which a repo or you can replace; below, how it reports back
@@ -318,12 +320,26 @@ def move_old_steps(steps: list[dict[str, Any]]) -> dict[str, str]:
     return names
 
 
+def new_word(setting: str, value: Any) -> Any:
+    """The new word for an old value of `setting`. Any other value comes back as it is, so the checks still refuse it."""
+    return OLD_WORDS[setting].get(value, value) if isinstance(value, str) else value
+
+
+def _move_old_words(steps: list[dict[str, Any]]) -> None:
+    """Gives each step the new words. A rule with a key under both names keeps both, so `validate` refuses it."""
+    for step in steps:
+        if "publish" in step:
+            step["publish"] = new_word("publish", step["publish"])
+        if "then" in step:  # copied, as a rule can be the table's own
+            step["then"] = {verdict: {new if (new := OLD_RULE_KEYS.get(key, key)) not in rule else key: value for key, value in rule.items()} if isinstance(rule, dict) else rule for verdict, rule in step["then"].items()}
+
+
 def _check_rule(where: str, rule: Any, ids: set[str]) -> None:
     if not isinstance(rule, dict) or set(rule) - RULE_KEYS:
         raise PipelineError(f"{where}: a rule takes only {sorted(RULE_KEYS)}")
-    if ("goto" in rule) == ("park" in rule) and not set(rule) == {"last"}:
+    if ("goto" in rule) == ("stop" in rule) and not set(rule) == {"last"}:
         raise PipelineError(f"{where}: a rule needs exactly one of goto or stop, or only a last step")
-    if "last" in rule and ("park" in rule or rule["last"] not in ids):
+    if "last" in rule and ("stop" in rule or rule["last"] not in ids):
         raise PipelineError(f"{where}: last names the step a route ends on, after a goto or alone: {rule['last']}")
     if "goto" in rule:
         if rule["goto"] not in ids:
@@ -509,6 +525,7 @@ def expand(raw: dict[str, Any], name: str, lend: tuple[str, ...] = ()) -> dict[s
         step = {"id": id} | {k: v for k, v in (base | mine).items() if k != "then"} | ({"then": then} if then else {}) | ({"own": True} if own else {})
         steps.append(_with_parts(f"{name}.{id}", {"parts": covers} | step, mine) if covers and base and not old else step)
     move_old_steps(steps)
+    _move_old_words(steps)
     return {k: v for k, v in raw.items() if k != "step"} | {"name": raw.get("name", name), "steps": steps}
 
 

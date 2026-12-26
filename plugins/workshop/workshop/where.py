@@ -59,7 +59,7 @@ def _plain(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | 
     if rule is None:
         stops = step["kind"] in FAILS or (step["kind"] == "command" and verdict == "FAILED")  # these stop where an agent's verdict goes on
         return HOLDS if stops else f"goes on to {_next(run, run.step)}"
-    if "park" in rule:
+    if "stop" in rule:
         return HOLDS
     if "hand" in rule:
         return f"waits for a person, in a step called {step['id']}-by-hand"

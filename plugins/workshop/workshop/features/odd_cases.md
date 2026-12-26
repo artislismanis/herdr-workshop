@@ -25,7 +25,7 @@ Each plan that had the list logs an `odd_cases` event with its count.
 | `plan` | the plan missed the case, or got it wrong |
 | `build` | the code is wrong where the plan was right |
 | `test` | a test is missing, wrong or proves nothing |
-| `ticket` | the work item didn't say, or asked for the wrong thing |
+| `work item` | the work item didn't say, or asked for the wrong thing |
 | `narrow format` | a check misses a form that the tool behind it accepts |
 
 Workshop logs `unknown` for a missing line, two causes or a word off this list. A finding raised again takes a newer cause. Where it gives none, the old one stays.

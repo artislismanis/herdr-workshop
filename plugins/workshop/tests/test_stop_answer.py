@@ -405,7 +405,7 @@ class PromptUp(test_send_to.Sends):
 class AnotherStepFirst(test_reviews_together.Case):
     def stopped(self):
         """A run whose `qa` ended with a question."""
-        self.run.pipeline["steps"][3] |= {"verdict": ["PASS", "BLOCKED"], "then": {"BLOCKED": {"park": "It asks."}}}
+        self.run.pipeline["steps"][3] |= {"verdict": ["PASS", "BLOCKED"], "then": {"BLOCKED": {"stop": "It asks."}}}
         self.through("Done\n", test_reviews_together.PASS, test_reviews_together.PASS, test_reviews_together.report("BLOCKED"))
         self.assertEqual((self.run.stands, self.at(), self.run.reason_code), ("stop", "qa", "question"))
 

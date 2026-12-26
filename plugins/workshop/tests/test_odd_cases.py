@@ -129,8 +129,8 @@ class Traced(unittest.TestCase):
 
     def test_a_finding_the_check_dropped_keeps_its_cause(self):
         known = {}
-        ledger.take(known, "ai-review", 1, "m", "t", [], {}, {}, [{"id": "F2", "summary": "s", "reason": "handled", "cause": "ticket"}])
-        self.assertEqual(known["F2"]["cause"], "ticket")
+        ledger.take(known, "ai-review", 1, "m", "t", [], {}, {}, [{"id": "F2", "summary": "s", "reason": "handled", "cause": "work item"}])
+        self.assertEqual(known["F2"]["cause"], "work item")
 
 
 class Logged(Case):

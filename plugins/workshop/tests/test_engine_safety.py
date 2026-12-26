@@ -125,13 +125,13 @@ class Budget(Case):
         self.assertEqual(run.reason, "It has spent $50.00 of its $45.00 budget: tasks $25.00, build $25.00.")
 
     def test_pass_still_publishes_a_report_for_the_work_item(self):
-        run = self.finish_agent(self.two_steps(publish="ticket"), "ws-fd420d-de-1", "tasks", "The plan.")
+        run = self.finish_agent(self.two_steps(publish="work_item"), "ws-fd420d-de-1", "tasks", "The plan.")
         self.assertFalse(any("The plan." in text for text in self.source.reports))
         self.engine.accept(run)
         self.assertTrue(any("The plan." in text for text in self.source.reports))
 
     def test_a_stop_after_a_pass_resumes_by_running_the_step_again(self):
-        run = self.two_steps(verdict=["FAILED"], then={"FAILED": {"park": "No good."}})
+        run = self.two_steps(verdict=["FAILED"], then={"FAILED": {"stop": "No good."}})
         run = self.engine.accept(self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: FAILED\n"))
         self.assertEqual((run.stands, run.phase), ("stop", ""))
 
