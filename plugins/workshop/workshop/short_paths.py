@@ -4,6 +4,7 @@ import os
 import posixpath
 import re
 import shlex
+import traceback
 from collections.abc import Iterator, Mapping
 from typing import Any
 
@@ -19,7 +20,9 @@ SUBSTITUTION = re.compile(rf"'[^']*' | \\. | ({_SUB})", re.VERBOSE | re.DOTALL)
 # A call with one of these goes on to the deny rules, as this file doesn't follow what it does.
 UNKNOWN = {"if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "coproc", "time", "!", "[[", "command", "builtin", "exec", "eval", "source", ".", "pushd", "popd", "trap"}
 AFTER = ("&&", "||", "|", "|&")  # what follows one of these may not run, or runs in a shell of its own
-MESSAGE = "Not run yet, and this is no denial. A deny rule reads a short path after `cd` from the folder this chat started in.Send the same call again with each short path below in full."
+OWN = {"PWD", "OLDPWD", "REPLY", "reply", "MAPFILE", "OPTARG", "_"}  # the shell sets these by itself
+JOINED = {"sed": r"(-[nErsuz]*f|--fi[a-z]*=)(.+)"} | dict.fromkeys(("cp", "mv"), r"(-[a-su-zA-RT-Z]*t|--t[a-z-]*=)(.+)")  # an option with its path in one word
+MESSAGE = "Not run yet, and this is no denial. A deny rule reads a short path after `cd` from the folder this chat started in. Send the same call again with each short path below in full."
 
 
 def _tokens(command: str) -> Iterator[tuple[str, str]]:
@@ -54,10 +57,17 @@ def _tokens(command: str) -> Iterator[tuple[str, str]]:
         yield "word", word
 
 
+def _named(name: str, call: str) -> int:
+    """How often the call names this variable other than to read it, as each time can set it."""
+    return len(re.findall(rf"(?:(?<![\w$/.-])(?<!\$\{{)|(?<!\S)-[a-zA-Z]+){re.escape(name)}(?!\w)", call))
+
+
 def _read(raw: str, variables: Mapping[str, str]) -> str | None:
     """The text the shell makes of this word, or None where it can't be told."""
     at, text = 0, ""
-    if re.match(r"~(/|$)", raw):
+    if re.match(r"~[^/]", raw) or ":~" in raw:
+        return None
+    if raw.startswith("~"):
         at, text = 1, os.path.expanduser("~")
     while at < len(raw):
         if not (piece := PIECE.match(raw, at)):
@@ -78,8 +88,8 @@ def _read(raw: str, variables: Mapping[str, str]) -> str | None:
     return text
 
 
-def _paths(program: str, args: list[str]) -> list[str]:
-    """The words of `sed`, `cp`, `mv` or `rm` that name a file."""
+def _paths(program: str, args: list[str]) -> list[tuple[str, str, str]]:
+    """The words of `sed`, `cp`, `mv` or `rm` that name a file, each with the option joined to it and the path itself."""
     if program == "sed" and any(raw.startswith("$") for raw in args):  # such a word can hold options
         return []
     operands, files, takes, options, script = [], [], "", True, program != "sed"
@@ -87,19 +97,23 @@ def _paths(program: str, args: list[str]) -> list[str]:
         value = _read(raw, {})
         text = raw if value is None else value
         if takes:
-            files += [raw] if takes == "f" else []
+            files += [(raw, "", raw)] if takes == "f" and text != "-" else []
             takes = ""
         elif options and text == "--":
             options = False
+        elif options and value is None and re.match(r"""["'\\]+-""", raw):
+            raise ValueError("an option that can't be read")
         elif options and text.startswith("-") and text != "-":
+            if joined := re.fullmatch(JOINED.get(program, "(?!)"), text, re.DOTALL):
+                files += [(raw, joined[1], joined[2] if value is None else _quoted(joined[2]))] if joined[2] != "-" else []
             if program == "sed":
                 if found := re.fullmatch(r"-[nErsuz]*([efl])|--(e|f|l)(?:xpression|ile|ine-length)", text):
                     takes = found[1] or found[2]
-                script = script or bool(re.match(r"-[nErsuz]*[ef]|--(expression|file)", text))
-            elif program != "rm" and re.fullmatch(r"-[a-zA-Z]*S|--suffix", text):
+                script = script or bool(re.match(r"-[nErsuz]*[ef]|--(e|fi)", text))
+            elif not joined and program != "rm" and re.fullmatch(r"-[a-zA-Z]*S|--suffix", text):
                 takes = "S"
         elif text not in ("-", ""):
-            operands.append(raw)
+            operands.append((raw, "", raw))
     return files + operands[0 if script else 1:]
 
 
@@ -119,65 +133,68 @@ def _walk(command: str, call: str, folder: str | None, moved: bool, variables: d
     """Adds to `found` each short path after a `cd`, beside its full path. `call` is the whole text the hook got."""
     words: list[str] = []
     targets: list[tuple[str, str]] = []
-    outer: list[tuple[str | None, bool, dict[str, str], bool, bool]] = []
-    redirect, before, braces, cd_in_chain, unsure = "", "", 0, False, False
+    outer: list[tuple[str, str | None, bool, dict[str, str], bool, bool, bool]] = []
+    redirect, before, cd_in_chain, unsure, failed = "", "", False, False, False
     for kind, said in [*_tokens(command), ("sep", "\n")]:
+        if kind == "word" and not words and not redirect and said in ("{", "}"):
+            kind = "bracket"
         if kind == "redirect":
             redirect = said.lstrip("0123456789")
         elif kind == "word":
             if redirect:
                 targets.append((redirect, said))
                 redirect = ""
-            elif not words and said in ("{", "}"):
-                braces += 1 if said == "{" else -1
             else:
                 words.append(said)
         elif redirect or said == "(" and words:
             raise ValueError("a redirect with no target, a function or a list")
-        elif said == "(":
-            outer.append((folder, moved, dict(variables), cd_in_chain, unsure))
-            before, cd_in_chain, unsure = "", False, False
+        elif kind == "bracket" and said in "({":
+            outer.append((said, folder, moved, dict(variables), cd_in_chain, unsure, failed))
+            folder = None if failed else folder
+            before, cd_in_chain, unsure, failed = "", False, False, False
         elif said != "\n" or words or targets or before not in AFTER:
+            here = None if failed else folder  # after || the `cd` of this chain has failed or never ran
             start = next((at for at, word in enumerate(words) if not re.match(r"\w+(\[\w*\])?\+?=", word)), len(words))
             program = (_read(words[start], {}) or words[start]) if start < len(words) else ""
             args = words[start + 1:]
             for raw in [*words, *(target for _, target in targets)]:
                 for inside in SUBSTITUTION.finditer(raw):
                     if inside[1]:
-                        _walk(inside[1][2:-1], call, folder, moved, dict(variables), found)
-            if moved and folder:
-                named = [raw for opener, raw in targets if opener not in ("<<", "<<-", "<<<") and not (opener in (">&", "<&") and re.fullmatch(r"\d+-?|-", raw))]
+                        _walk(inside[1][2:-1], call, here, moved, dict(variables), found)
+            if moved and here:
+                named = [(raw, "", raw) for opener, raw in targets if opener not in ("<<", "<<-", "<<<") and not (opener in (">&", "<&") and re.fullmatch(r"\d+-?|-", raw))]
                 named += _paths(program, args) if program in ("sed", "cp", "mv", "rm") else []
-                found += [(raw, _full(folder, raw)) for raw in named if _read(raw, {}) != "" and not re.match(r"""["']?/|"?\$|[~{]""", raw)]
+                found += [(word, option + _full(here, raw)) for word, option, raw in named if _read(raw, {}) != "" and not re.match(r"""["']?/|"?\$|[~{]""", raw)]
             if program == "cd":
-                if braces or before in ("||", "|", "|&"):
+                if before in ("||", "|", "|&") or any(group[0] == "{" for group in outer):
                     raise ValueError("a `cd` that may not run")
                 unsure = unsure or before == "&&"
                 operands = [arg for arg in args if arg not in ("-L", "--")]
-                to = _read(operands[0], variables) if len(operands) == 1 and not operands[0].startswith("-") else None
-                if to is not None and not to.startswith("/"):
-                    to = posixpath.join(folder, to) if folder and to else None
-                folder, moved, cd_in_chain = posixpath.normpath(to) if to else None, True, True
+                to = _read(operands[0], variables) if len(operands) == 1 else None
+                if not to or to[0] in "+-" or to[0] != "/" and (not here or "CDPATH" in os.environ or _named("CDPATH", call) or _named("cdpath", call)):
+                    folder = None
+                else:
+                    folder = posixpath.normpath(posixpath.join(here or "/", to))
+                moved, cd_in_chain, failed = True, True, False
             elif program in UNKNOWN:
                 raise ValueError("a loop, a branch or another way to change folder")
             elif (not words[start:] or program == "export") and before not in AFTER and said not in ("|", "|&", "&"):
                 for word in words if program != "export" else args:
                     name, _, raw = word.partition("=")
                     value = _read(raw, {})
-                    sets = rf"(?<![\w$]){re.escape(name)}(?=\+?=|\[)|(?:\b(?:read|unset|mapfile|readarray|getopts)|(?<!\S)-v)\b[^\n;&|]*?(?<![\w$]){re.escape(name)}(?!\w)"
-                    if value and value.startswith("/") and len(re.findall(sets, call)) == 1:
+                    if value and value.startswith("/") and name not in OWN and _named(name, call) == 1 and not _named("IFS", call):
                         variables[name] = value
             if said in ("|", "|&") and program == "cd" or said == "&" and cd_in_chain:
                 raise ValueError("a `cd` that runs apart")
-            if said == ")":
-                if not outer:
+            if kind == "bracket":
+                if not outer or outer[-1][0] + said not in ("()", "{}"):
                     raise ValueError("a bracket with no start")
-                folder, moved, variables, cd_in_chain, unsure = outer.pop()
+                _, folder, moved, variables, cd_in_chain, unsure, failed = outer.pop()
                 before = ""
             elif said in AFTER:
-                before = said
+                before, failed = said, failed or said == "||" and cd_in_chain
             else:  # the end of a chain, where a `cd` after && may not have run
-                folder, before, cd_in_chain, unsure = None if unsure else folder, "", False, False
+                folder, before, cd_in_chain, unsure, failed = None if unsure else folder, "", False, False, False
             words, targets = [], []
     if outer:
         raise ValueError("a bracket never closes")
@@ -188,7 +205,12 @@ def message(event: Mapping[str, Any]) -> str:
     try:
         command, cwd = event["tool_input"]["command"], event.get("cwd")
         found: list[tuple[str, str]] = []
+        if "~" in command and _named("HOME", command):
+            return ""
         _walk(command, command, cwd if isinstance(cwd, str) and cwd.startswith("/") else None, False, {}, found)
         return "\n".join([MESSAGE, *(f"  {raw} -> {full}" for raw, full in dict.fromkeys(found))]) if found else ""
+    except ValueError:  # the check is in doubt
+        return ""
     except Exception:  # a fault here must not stop every call of the Principal
+        traceback.print_exc()
         return ""
