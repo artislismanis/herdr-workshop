@@ -1,0 +1,10 @@
+[repos.my-api]
+path = "~/src/my-api"
+source = "github"
+label = "ai"
+
+[repos.my-api.commands]
+preflight = "az account show"
+qa = "uv run pytest"
+ci = "az pipelines run --id 12 --branch \"$BRANCH\""
+ci_status = "az pipelines runs list --branch \"refs/heads/$BRANCH\" --top 3 -o table"

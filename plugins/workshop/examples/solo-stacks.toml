@@ -1,0 +1,9 @@
+[repos.my-project]
+path = "~/src/my-project"
+source = "github"
+label = "ai"
+stack = true
+merge = "admin"
+
+[repos.my-project.commands]
+qa = "npm test"

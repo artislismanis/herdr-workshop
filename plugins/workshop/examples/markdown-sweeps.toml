@@ -1,0 +1,8 @@
+[repos.my-notes]
+path = "~/src/my-notes"
+source = "markdown"
+intents = "~/intents/my-notes"
+sweeps = { docs = "monthly", backlog = "weekly" }
+
+[repos.my-notes.commands]
+qa = "./lint.sh"

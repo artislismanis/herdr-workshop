@@ -22,6 +22,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Send work back](../../docs/how-to/send-work-back.md) | Sending work back · Concluding a stopped run · A work item that keeps failing |
 | [Write a qa command](../../docs/how-to/write-a-qa-command.md) | Writing a qa command |
 | [Change a pipeline](../../docs/how-to/change-a-pipeline.md) | Your own pipelines and step files · Changing a pipeline · Changing how a step works |
+| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
 | [Deploy](../../docs/how-to/deploy.md) | Deploy |
 | [Run an experiment](../../docs/how-to/run-an-experiment.md) | Write it down first · Test agent output offline · Test in the field · Stop when more stops helping · Record the result |
 | [Run on a schedule](../../docs/how-to/run-on-a-schedule.md) | Running it on a schedule · Maintain |
