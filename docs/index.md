@@ -14,6 +14,7 @@ license: MIT
 * [Peak context against findings, qa failures and rounds](explanation/peak-context.md) - The data does not support handing over to a fresh agent past a set share, so file no follow-up work item yet.
 * [Keeping big tool output out of context: a trial](explanation/tool-output.md) - Over 17 runs an arm, `build` cost about 5% less a run with the hook, under the 10% bar set before the runs.
 * [Design: keeping a split design or stack aligned as its pieces land](explanation/workstreams.md) - A workstream is one design and the PR-sized work items or stack layers that build it.
+* [Why workshop, and not a hosted agent](explanation/why-workshop.md) - How workshop differs from hosted coding agents, what it lacks and when a hosted one suits you better.
 
 # How-to guides
 
