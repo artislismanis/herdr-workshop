@@ -5,9 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-from . import stops
+from . import gate_background, stops
 from .boardview import EDIT_HALF, edit_counts, files_name
-from .card import BACK, RECOMMENDED, Card, parse, shaped
+from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
 from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
 from .lead import question, repeated, seen_of, suggestion
@@ -46,22 +46,23 @@ WEIGHED = {
 CARRY_ON = "keeps the work, spends more"
 MERGE_ROW = "lands the work, hard to undo"
 GO_ON = "the run moves on, later changes cost more"
+ALL_DONE = "closes the run, a step left out stays undone"
 ACCEPTS_HOOKS = "accepts the new hooks, which skip the deny list"
 KEEPS_SECRET = "keeps the secret if it's still committed"
 ACCEPTS_PUSH = "accepts the commits someone else pushed"
 STOPS_AGAIN = "accepts nothing, and stops again until the worktree has their work"
 USUAL = "Recommendation: the first row, as the usual one here. Nothing was checked."
 NO_ADVICE = "Recommendation: none, as a guard made this stop. Going on {accepts}."
-GAINS = frozenset((*WEIGHED.values(), CARRY_ON, MERGE_ROW, GO_ON, ACCEPTS_HOOKS, KEEPS_SECRET, ACCEPTS_PUSH, STOPS_AGAIN))  # all that `weighed` can put after a label
+GAINS = frozenset((*WEIGHED.values(), CARRY_ON, MERGE_ROW, GO_ON, ALL_DONE, ACCEPTS_HOOKS, KEEPS_SECRET, ACCEPTS_PUSH, STOPS_AGAIN))  # all that `weighed` can put after a label
 REPORT_ABOVE = ("The card didn't parse, so read the full report above.", "The full report is above.")
 
 
-def weighed(options: list[tuple[str, str, str]], risk: str = "") -> list[tuple[str, str, str]]:
-    """Each row with its gain and its cost. `risk` is what going on would accept, which outweighs the usual words."""
+def weighed(options: list[tuple[str, str, str]], risk: str = "", yes: str = GO_ON) -> list[tuple[str, str, str]]:
+    """Each row with its gain and its cost. `risk` is what going on would accept, which outweighs the usual words. `yes` is what an approve does."""
     found = []
     for label, command, words in options:
         name = label.removesuffix(" (recommended)")
-        gain = risk if risk and command in ("retry", "override") else WEIGHED.get(name) or (CARRY_ON if name.startswith("Carry on") else MERGE_ROW if command == "merge-listed" else GO_ON if command == "approve" else "")
+        gain = risk if risk and command in ("retry", "override") else WEIGHED.get(name) or (CARRY_ON if name.startswith("Carry on") else MERGE_ROW if command == "merge-listed" else yes if command == "approve" else "")
         found.append((f"{label}: {gain}" if gain else label, command, words))
     return found
 
@@ -88,6 +89,7 @@ class Ask(NamedTuple):
     stop: tuple[str, ...] = ()  # the stop it was drawn from, which its run must still be at to send. Empty sends anyway
     wrote: tuple[str, ...] = ()  # your typed words on the cards before this one
     logs: tuple[Callable[[], None], ...] = ()  # what logs the answers of those cards, run once the set is sent
+    background: tuple[str, ...] = ()  # the lines of `context` that a report or workshop adds at a gate, which hold no merge
 
 def numbered(asking: Ask) -> list[int]:
     """The number each row of a card shows and is picked by."""
@@ -141,6 +143,33 @@ def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
 
 
 def cards(engine: Engine, run: Run) -> list[Ask]:
+    """The cards of a stop. At a gate, each also says what the change does, what is left to do by hand and what each pick causes."""
+    found = plain_cards(engine, run)
+    if not at_gate(run):
+        return found
+    proposal = stop_report(engine, run)[1] if run.current.get("proposals") else ""
+    shared = gate_background.background(run, engine.store.files(run), proposal)
+    return [with_background(run, card, shared, len(found) > 1) for card in found]
+
+
+def with_background(run: Run, card: Ask, shared: list[str], several: bool) -> Ask:
+    rows = [(number, unweighed(label), command, words) for number, (label, command, words) in zip(numbered(card), card.options) if command not in ("merge-listed", APPLY_EDIT, DROP_IT, SEND_BACK)]
+    lines = (*shared, *gate_background.picks(run, rows, several))
+    return card._replace(context=(*card.context, *lines), background=lines)
+
+
+def unweighed(label: str) -> str:
+    """The label without the marks, the gain and the cost that workshop puts after it."""
+    name, _, gain = label.rpartition(": ")
+    return bare(name if gain in GAINS else label)
+
+
+def yes_of(run: Run) -> str:
+    """What an approve gains and costs. At `release` the PR has merged, so nothing comes after it."""
+    return ALL_DONE if at_gate(run) and run.current["id"] == "release" else GO_ON
+
+
+def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     """One card per decision, each with how it fits in. No brief from the agent means the reason, and the report stays above, because a wall of it here helps nobody."""
     options, typed, command = engine.choices(run)
     if run.edit_digest:  # the diff and its yes are in a terminal: see features/protected_edit.md
@@ -187,7 +216,7 @@ def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str
     rows = [*mine[:1], *merge, *mine[1:]]
     rows += [("Drop it", DROP_IT, "")] * bool(rows)
     advice = NO_ADVICE.format(accepts=accepted(run)) if guard else USUAL
-    return Ask(named(run), reasons[0], (*fits, *why, *[advice] * bool(options)), tuple(weighed(rows, accepted(run))), typed, command, recommended=bool(options) and not guard)
+    return Ask(named(run), reasons[0], (*fits, *why, *[advice] * bool(options)), tuple(weighed(rows, accepted(run), yes_of(run))), typed, command, recommended=bool(options) and not guard)
 
 
 def again_lines(engine: Engine, run: Run) -> list[str]:
@@ -209,7 +238,7 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
     """One card per decision. The agent's options come first with its recommendation picked, then the stop's own. A card that doesn't parse says so and leaves the report to read."""
     agent = bool(re.match(r"\S+ asks: ", run.reason)) or source is not run.reason  # a question workshop puts itself has lists that run on
     overview, found, problems = parse(source, words=agent)
-    options = options if agent else weighed(options)
+    options = options if agent else weighed(options, yes=yes_of(run))
     rework = at_gate(run) and at_rework_gate(run)
     fits = [f"Overview: {overview}"] * bool(overview) + [*listed_heads(engine, run), *again_lines(engine, run)]
     fits += run.reason.splitlines()[1:] if rework else []  # why workshop didn't start the build itself

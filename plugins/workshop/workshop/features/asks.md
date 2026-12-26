@@ -1,6 +1,6 @@
 ## The list of open decisions
 
-`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
+`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. At a gate, `background` holds [what the change does and what each pick causes](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
 
 The list holds these:
 
