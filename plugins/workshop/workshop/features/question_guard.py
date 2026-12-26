@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .. import acting
+from .. import acting, stops
 from .. import without_me as rules
 from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
@@ -128,15 +128,19 @@ def gate_cards(one: asks.Found) -> list[asks.Found]:
 
 
 def labelled(one: asks.Found) -> list[tuple[str, str, str]]:
-    """Each option as its whole text, a short label and its gain and cost. An agent writes the gain after the first full stop, and workshop writes its own after a colon. What a pick at a gate does comes after the gain. A short label that another option can be read as gives way to the whole text."""
+    """Each option as its whole text, a short label and its gain and cost. An agent writes the gain after the first full stop, and workshop writes its own after a colon. What a pick at a gate does comes after the gain. A label gives way to the whole text where another option reads the same or starts with a label that was cut short, and where it ends in `(Recommended)`, which `lacks` leaves out."""
     found = []
     for _, text, _, words in one.options:
         whole = flat(text.replace(" (recommended)", ""))
         does = flat(text.removeprefix(words)) if text != words and bare(text) == words else ""
         label, gain = (whole.removesuffix(does).strip().split(". " if does or text == words else ": ", 1) + [""])[:2]
-        found.append((whole, label.rstrip("."), f"{gain} {does}".strip()))
-    names = [{asks.plain(unmarked(name)) for name in row[:2]} for row in found]  # as `picked` matches a click
-    return [row if sum(asks.plain(unmarked(row[1])) in both for both in names) == 1 else (row[0], row[0], "") for row in found]
+        found.append((whole, label.rstrip("."), f"{gain} {does}".strip(), words, bool(gain)))
+    rows = []
+    for whole, label, more, _, cut in found:
+        read = asks.plain(label)
+        alike = [other for other, _, _, words, _ in found if (asks.plain(other).startswith(read) if cut else read in (asks.plain(other), asks.own(other, words)))]
+        rows.append((whole, label, more) if len(alike) == 1 and label == unmarked(label) else (whole, whole, ""))
+    return rows
 
 
 # Before the box opens
@@ -267,13 +271,13 @@ def answer_to(response: dict[str, Any], question: str) -> str:
 
 
 def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
-    """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words don't say which option they mean."""
-    rows = [(label, whole, command, words) for (whole, label, _), (_, _, command, words) in zip(labelled(card), card.options)]
-    for label, whole, command, words in rows:
-        if asks.plain(unmarked(said)) in (asks.plain(label), asks.plain(whole)):
-            return label, command, words
-    names = {asks.plain(NOT_NOW), *(asks.plain(name) for label, whole, _, _ in rows for name in (label, whole))}
-    if all(asks.plain(unmarked(part)) in names for part in said.split(", ")):
+    """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words don't say which option they mean. The Principal can put `(Recommended)` after a label, so a yes must be that yes without the mark too: docs/reference/commands.md, How typed words pick an option."""
+    rows = [(name, command, words, label) for (whole, label, _), (_, text, command, words) in zip(labelled(card), card.options) for name in (label, whole, text)]
+    hit = asks.matched(rows, said)
+    if hit and not (hit[1] == "approve" and any(row[1:3] != hit[1:3] for row in asks.fitting(rows, unmarked(said)))):
+        return hit[3], hit[1], hit[2]
+    names = {asks.plain(name) for name in (NOT_NOW, *(row[0] for row in rows))}
+    if asks.fitting(rows, said) or all(asks.plain(part) in names for part in said.split(", ")):
         raise ToolError("it names more than one option")
     if all(word.isdecimal() or word in asks.YES_WORDS for word in re.findall(r"\w+", said.casefold())):
         raise ToolError("a number or a yes doesn't say which option of the box it means, so ask the person to pick one")
@@ -296,6 +300,9 @@ def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: lis
     chosen = [picked(card, said) for card, said in zip(cards, given)]
     if len(chosen) == 1:
         [(shown, command, words)] = chosen
+        if command == cards[0].cards[0].command:
+            command, words = stops.meant(engine, one.run, words)
+            stops.change(engine, one.run, words, "") if command == "send-to" else None  # raises where the saved line would be refused
     else:
         command, words = joined(cards[0].cards[0].command, [(card.cards[0].asked, command, words) for card, (_, command, words) in zip(cards, chosen)])
         shown = "; ".join(label for label, _, _ in chosen)
@@ -399,7 +406,7 @@ def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: s
     box = to_the_box(ref)
     if not (click := saved(engine, "gate", ref)):
         raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it. {box}")
-    if click["command"].partition(" ")[0] not in asks.RUN_ANSWERS:
+    if click["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
         raise ToolError(f"The click on {ref} holds a command that workshop has dropped, so that click doesn't count. {box}")
     if not gate_facts(engine, cfg, run, gate_row(engine, run)).items() <= click.items():
         raise ToolError(f"{ref} has changed since the person clicked, so that click doesn't count. {box}")
