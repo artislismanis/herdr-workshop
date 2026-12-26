@@ -23,6 +23,7 @@ SETUPS = {"github.toml", "jira.toml", "markdown-sweeps.toml", "ui-evidence.toml"
 CELLS = ("repos", "*", "profiles")
 LINK = "../../plugins/workshop/examples/"
 BLOCK = re.compile(r"^```toml\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+FENCE = re.compile(r"(?:`{3,}|~{3,}).*toml.*", re.IGNORECASE)
 
 
 def key_paths(table, at=()):
@@ -78,6 +79,7 @@ def page_faults(page, files):
         shown.add(names[0])
         if block[1] != files[names[0]]:
             faults.append(f"{names[0]} differs from its block")
+    faults += [f"write this fence as ```toml: {fence}" for fence in FENCE.findall(BLOCK.sub("", page))]
     return faults + [f"{name} has no block" for name in files if name not in shown]
 
 
@@ -203,7 +205,7 @@ class Page(unittest.TestCase):
         self.assertEqual(page_faults(PAGE, FILES), [])
 
     def test_each_example_has_its_own_section(self):
-        sections = [section for section in re.split(r"^## ", PAGE, flags=re.MULTILINE) if "```toml" in section]
+        sections = [section for section in re.split(r"^## ", PAGE, flags=re.MULTILINE) if FENCE.search(section)]
         self.assertEqual([len(BLOCK.findall(section)) for section in sections], [1] * len(FILES))
 
     def test_any_page_passes_only_while_every_block_is_its_file(self):
@@ -223,6 +225,10 @@ class Page(unittest.TestCase):
             self.assertEqual(page_faults(page(changed), files), [f"{name} differs from its block"])
             self.assertEqual(page_faults(page(pairs[:at] + pairs[at + 1 :]), files), [f"{name} has no block"])
             self.assertEqual(page_faults(page([*pairs, ("gone.toml", text)]), files), ["a block has no file: ['gone.toml']"])
+            fence = rng.choice(["~~~toml", "~~~~ toml", "```TOML", "```toml ", "``` toml", "````toml", "```toml title=x", "```{.toml}"])
+            sections = [page([pair]) for pair in pairs]
+            sections.insert(at, f"{rng.choice(['', '  ', '> ', '- '])}{fence}\n{text}{fence[:3]}\n")
+            self.assertEqual(page_faults("\n".join(sections), files), [f"write this fence as ```toml: {fence}"])
 
 
 if __name__ == "__main__":
