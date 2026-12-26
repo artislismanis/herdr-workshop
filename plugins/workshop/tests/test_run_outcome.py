@@ -102,10 +102,10 @@ class Ends(unittest.TestCase):
     def merges(self, base="main", state="MERGED", body=""):
         self.tools.pr = {"state": state, "isDraft": False, "reviewDecision": "", "headRefOid": "one", "baseRefName": base, "body": body, "mergeCommit": {"oid": "abc"}}
 
-    def check(self, run, outcome, kind, text):
+    def check(self, run, outcome, kind, text, left_as=""):
         """It ended so on disk, in the one event that ended it and in JSON."""
         saved = self.store.load(run.repo, run.key)
-        self.assertEqual((saved.stands, saved.outcome, saved.outcome_text), ("finished", outcome, text))
+        self.assertEqual((saved.stands, saved.outcome, saved.outcome_text, saved.left_as), ("finished", outcome, text, left_as))
         carried = [(e["type"], e["outcome"]) for e in self.store.events(run) if e["type"] != "finding" and "outcome" in e]
         self.assertEqual(carried, [(kind, outcome)])
         self.assertEqual({name: run_fields(saved)[name] for name in NEW}, {"outcome": outcome, "outcome_text": text})
@@ -130,7 +130,7 @@ class Ends(unittest.TestCase):
         self.merges(state="CLOSED")
         run = self.engine.land(self.run_of(opened=True))
         self.assertEqual(run.landed, "closed")
-        self.check(run, "dropped", "landed", "Its PR closed without a merge.")
+        self.check(run, "dropped", "landed", "Its PR closed without a merge.", "closed")
 
     def test_dropped_says_why_as_the_log_does_with_no_token_in_it(self):
         token = "ghp_" + "a1B2" * 9
@@ -162,7 +162,7 @@ class Ends(unittest.TestCase):
                     self.check(run, "reviewed", kind, text)
                     self.merges(state=state)
                     self.assertEqual(self.engine.land(run).landed, state.lower())
-                    self.check(run, "reviewed", kind, text)
+                    self.check(run, "reviewed", kind, text, state.lower())
 
     def posted(self, run):
         self.engine.posted(run)
@@ -187,7 +187,7 @@ class Ends(unittest.TestCase):
         run = self.run_of(key="8", pipeline=ANALYSIS, step=1, pr="")
         (self.store.files(run) / "report.md").write_text("## Summary\n\nFine.\n")
         self.engine._finish(run)
-        self.check(run, "analysed", "finished", "Its report is on the work item.")
+        self.check(run, "analysed", "finished", "Its report is on the work item.", "done")
 
     def finish(self, **fields):
         run = self.run_of(stands="working", **fields)
@@ -200,17 +200,17 @@ class Ends(unittest.TestCase):
                 self.setUp()
                 run = self.finish(preparing=True, key="prep-7", pr="", left_as="" if word == "prepared" else word)
                 self.assertEqual(run.landed, word)
-                self.check(run, "analysed", "prepared", f"The talk ended, with its work item {word}.")
+                self.check(run, "analysed", "prepared", f"The talk ended, with its work item {word}.", word)
 
     def test_a_green_fix_ends_with_its_pr(self):
-        for state, outcome, text in (("MERGED", "merged", "Its PR merged."), ("CLOSED", "dropped", "Its PR closed without a merge.")):
+        for state, outcome, text, left_as in (("MERGED", "merged", "Its PR merged.", ""), ("CLOSED", "dropped", "Its PR closed without a merge.", "closed")):
             with self.subTest(state):
                 self.setUp()
                 run = self.finish(fixing=True)
-                self.assertEqual(run.landed, "green")
+                self.assertEqual((run.landed, run.left_as), ("green", "green"))
                 self.open(run)
                 self.merges(state=state)
-                self.check(self.engine.follow_green(run), outcome, "landed", text)
+                self.check(self.engine.follow_green(run), outcome, "landed", text, left_as)
 
     def test_a_fix_still_at_work_ends_with_its_pr(self):
         run = self.run_of(key="ci-9", stands="working", fixing=True)
