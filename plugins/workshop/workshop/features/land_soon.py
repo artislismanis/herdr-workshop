@@ -10,7 +10,7 @@ from ..engine import STOPS, Engine
 from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
 from ..launch import MOVED, STARTED, acts_of, bad_config, code_commit, config, repo_of
-from ..merging import finish_saved, landing_on, sole
+from ..merging import finish_saved, landing_on, settle_sent, sole
 from ..shell import ToolError
 from ..tick import log_change
 from ..tools import owner_repo
@@ -69,13 +69,15 @@ def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
 def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], merged: bool = False) -> None:
     """One turn at the lock. Where a merge went in or a wait ended, the next PR in line is picked at once."""
     before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
+    engine.unanswered.clear()
+    settle_sent(engine, cfg)  # first, as a merge that went in unread is no base for the next one yet
     for url, read in ready.items():
         if finish_saved(engine, cfg, url):
             engine.soon[url] = read
     keep_reasons(engine, ready.keys())
-    if (merged or first or set(waiting(engine)) != before) and not pick_next(engine, cfg):
-        for url in ready:
-            engine.soon.pop(url, None)  # the process that was busy may not have seen it, so look again
+    busy = (merged or first or set(waiting(engine)) != before) and not pick_next(engine, cfg)
+    for url in ready if busy else ready.keys() & engine.unanswered:
+        engine.soon.pop(url, None)  # the process that was busy, or the failed read, may not have seen it, so look again
 
 
 def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:

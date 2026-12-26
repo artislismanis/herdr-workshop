@@ -657,6 +657,12 @@ class FakeTools:
     def commit_checks(self, repo, sha):
         return []
 
+    def checks_done(self, url):
+        return 0.0
+
+    def commit_done(self, repo, sha):
+        return 0.0
+
     def commit_sha(self, repo, ref):
         return "tip"
 

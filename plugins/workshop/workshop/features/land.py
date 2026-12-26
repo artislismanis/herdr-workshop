@@ -8,7 +8,7 @@ from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDED, LANDING, LANDI
 from ..events import ID, Event, Field
 from ..launch import acts_of, repo_of
 from ..merging import LANDING_LOCK, UNREAD, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
-from ..shell import Offline
+from ..shell import Offline, passes
 from ..tools import HeadMoved, Shadowed
 from ..store import Run
 from ..without_me import allowed, pr_cell
@@ -17,7 +17,7 @@ NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the
 
 EVENTS = {
     "landed_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}),
-    "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. The first for a head says when. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks")}),
+    "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. `passed` in the first for a head says when they did. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks"), "passed": Field("when GitHub says the last of those checks passed, in UTC. Blank where it can't say")}),
 }
 
 
@@ -105,6 +105,8 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
     except StackChanged as failed:
         give_up(engine, cfg, url, ended, str(failed))
     except STOPS as failed:
+        if passes(failed):
+            engine.unanswered.add(url)
         look_again(engine, layers)  # first, so a read that fails below leaves it to be tried again
         now = engine.tools.pr_state(url, fresh=True)
         passing = isinstance(failed, (HeadMoved, Offline)) or now["state"] == "MERGED"
@@ -133,7 +135,8 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
             cells = start_merges(engine, cfg) if landing_on(cfg) else {}
             engine.store.write(LANDING_HELD, engine.holds)
             engine.store.write(VERDICTS, {"at": engine.clock(), "prs": engine.verdicts, "cells": cells})
-            engine.store.write(NEXT, engine.next_up)
+            unread = {url: entry for url, entry in engine.store.read(NEXT).items() if url in engine.unanswered and url not in engine.store.read(MERGING)}
+            engine.store.write(NEXT, unread | engine.next_up)
     engine.holds, engine.verdicts, engine.next_up = {}, {}, {}
     return mine
 

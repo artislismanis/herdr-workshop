@@ -50,6 +50,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
         self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
         self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
+        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log
         self.off_list_for = off_list_for  # why `without_me.queue` leaves out one of these work items, or nothing

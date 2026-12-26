@@ -10,6 +10,8 @@ Any other merge that waits keeps its reason in `workshop status`.
 
 A draft is marked ready at that point. It can still wait for checks that this starts. A long tick does the same looks between two runs.
 
+A read of GitHub can time out or hit another fault that passes. `land-soon` then tries that merge again at the next look. Any other fault is left to the tick.
+
 A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the next PR. It doesn't watch your own waiting merges. The tick finishes those, or [the 90-second look](merge_wait.md) does.
 
 ## When it stops
@@ -28,5 +30,7 @@ If the process dies, the next tick takes over. A saved merge is in `merging.json
 ## The wait in the event log
 
 - `merge_updated`: workshop brought the branch up to date
-- `merge_ready`: each check had passed. The first one for a commit gives the time
+- `merge_ready`: workshop found that each check had passed. `passed` is when GitHub says the last one ended, on the PR or the base
 - `landed_by_tick`: the PR merged
+
+The wait runs from `passed` in the first `merge_ready` for a commit to `landed_by_tick`. That time includes any wait for the lock. Where GitHub gives no time, `passed` is blank.

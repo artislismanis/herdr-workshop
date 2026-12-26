@@ -40,6 +40,14 @@ Some required checks start only when a PR leaves draft. They don't stop the tick
 
 A push by someone else ends the wait, and the next PR gets the turn. [What is left to the Principal](#what-waits-and-what-is-left-to-the-principal) then applies. A push that only merges the base in cleanly keeps the wait.
 
+### An update whose checks fail
+
+The checks of a PR can fail after the tick updates it. The tick then looks at the checks on the base commit that came in:
+
+- They passed: the failure belongs to the PR. The tick gives the merge up and tells you.
+- They failed: the merge waits, and `workshop status` says why. Once the base is green, the tick updates the PR again. That update doesn't count towards [the limit of three](../../../../docs/how-to/deploy.md#deploy).
+- They are running, missing or cancelled: the merge waits for a green base too. The next update counts.
+
 ### A head a reply run pushed
 
 A reply run can push a head that no full review has read. At low risk, a fresh agent reads the whole PR at that head. It works as the [second AI review](../../../../docs/reference/workflow.md#the-path-of-a-work-item) does.
