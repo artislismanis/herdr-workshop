@@ -12,7 +12,7 @@ from test_plan_check import repo  # noqa: E402
 
 BEFORE = {"a.py": "def one():\n    return 1\n"}
 AFTER = "def one():\n    return 3\n"
-PIPELINE = {"name": "ticket", "steps": [{"id": "tasks"}, {"id": "build"}, {"id": "qa"}]}
+PIPELINE = {"name": "delivery", "steps": [{"id": "tasks"}, {"id": "build"}, {"id": "qa"}]}
 
 
 class UncommittedWork(Case):

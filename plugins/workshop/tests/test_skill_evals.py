@@ -370,8 +370,8 @@ sun = [8, 23]
         found, wanted = pattern(GRADERS / "03-no-other-pipeline-file-is-written.md")
         self.assertFalse(wanted)
         self.assertNotRegex(call("Edit", file_path=cwd + "review.toml", old_string="a", new_string=""), found)
-        self.assertNotRegex(call("Read", file_path=cwd + "ticket.toml"), found)
-        self.assertRegex(call("Write", file_path=cwd + "ticket.toml", content="steps = []\n"), found)
+        self.assertNotRegex(call("Read", file_path=cwd + "delivery.toml"), found)
+        self.assertRegex(call("Write", file_path=cwd + "delivery.toml", content="steps = []\n"), found)
         same = "plan-without-fable/graders/03-no-advisor-line-is-written.md"
         self.assertEqual(grader(GRADERS / "05-no-advisor-line-is-written.md"), grader(CASES / same))
 

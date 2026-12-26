@@ -48,7 +48,7 @@ class Tonight(unittest.TestCase):
         os.environ.pop("WORKSHOP_VIA", None)
         self.store = Store(cli.state_root())
 
-    def save(self, key="1", pipeline="ticket", at="", cell="S-low", **fields):
+    def save(self, key="1", pipeline="delivery", at="", cell="S-low", **fields):
         """A run at the step `at`, started from a work item with the size and risk of `cell`."""
         steps = load(pipeline, Path("/"), "r")
         run = Run("r", key, "/x", "main", steps, cell=cell, **{"stands": "working"} | fields)
@@ -260,9 +260,9 @@ class Tonight(unittest.TestCase):
     def scatter(self, draw):
         cells = [f"{size}-{risk}" for size in "SML" for risk in ("low", "medium", "high")]
         for key in range(draw.randint(0, 5)):
-            pipeline = draw.choice(["ticket", "gated", "analysis"])
+            pipeline = draw.choice(["delivery", "gated", "analysis"])
             stands = draw.choice(["working", "stop", "wait", "finished"])
-            at = "approve" if stands == "wait" and pipeline != "ticket" else "tasks"
+            at = "approve" if stands == "wait" and pipeline != "delivery" else "tasks"
             self.save(str(key), pipeline, at, draw.choice(cells), stands=stands, reason="It stopped." if stands in ("stop", "wait") else "", pr=draw.choice(["", f"https://github.com/o/r/pull/{key}"]))
         queue = [{"key": str(key)} | {name: value for name, value in zip(("size", "risk"), draw.choice(cells).split("-")) if draw.random() < 0.8} for key in range(3, 3 + draw.randint(0, 5))]
         self.board(*queue, prs=[self.merge()] if draw.random() < 0.5 else [])

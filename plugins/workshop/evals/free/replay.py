@@ -184,7 +184,7 @@ class Case:
         self.sources[key] = self.work_items.get(key) or FakeSource()
         self.tools.scripts[key] = {step: list(rounds) for step, rounds in action.get("agent", {}).items()}
         self.tools.exits = list(action.get("exits", []))
-        pipeline = load("fix-ci" if url else action.get("pipeline", "ticket"))
+        pipeline = load("fix-ci" if url else action.get("pipeline", "delivery"))
         if only := action.get("steps"):
             pipeline = pipeline | {"steps": [s for s in pipeline["steps"] if s["id"] in only]}
         self.settle(self.engine.start(REPO, key, self.root / "checkout", "main", pipeline, self.sources[key], pr=url, fixing=bool(url), commands=action.get("commands")))
@@ -198,7 +198,7 @@ class Case:
         landed = seed.get("merged") or moved["layer"]
         for key, _ in seed["work_items"]:
             self.sources[key] = self.board
-            run = Run(repo=REPO, key=key, repo_path=str(self.root / "checkout"), base="main", pipeline=load("ticket"), pr="https://github.com/acme/widgets/pull/1" if key == landed else "", below=moved["layer"] if moved and key == moved["above"] else "")
+            run = Run(repo=REPO, key=key, repo_path=str(self.root / "checkout"), base="main", pipeline=load("delivery"), pr="https://github.com/acme/widgets/pull/1" if key == landed else "", below=moved["layer"] if moved and key == moved["above"] else "")
             if key == landed:
                 run.merged_by = "someone" if "merged" in seed else ""
                 for name, text in seed["reports"].items():

@@ -1,4 +1,4 @@
-"""A trial of the builder's model in your own `ticket.toml`, beside the trial of the lighter review."""
+"""A trial of the builder's model in your own `delivery.toml`, beside the trial of the lighter review."""
 
 import isolation  # noqa: F401
 import os
@@ -35,7 +35,7 @@ class Builder(Case):
     def setUp(self):
         super().setUp()
         folder, none = Path(tempfile.mkdtemp()), str(self.root / "none")
-        (folder / "ticket.toml").write_text(MINE, encoding="utf-8")
+        (folder / "delivery.toml").write_text(MINE, encoding="utf-8")
         env = mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(folder), "WORKSHOP_REPOS": none, "WORKSHOP_PROMPTS": none})
         env.start()
         self.addCleanup(env.stop)

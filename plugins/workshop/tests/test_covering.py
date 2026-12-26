@@ -112,7 +112,7 @@ class Runs(Case):
         self.commands = {"qa": "lint", "touched": {"tests/*.bats": "bats {files}"}}
 
     def at(self, step, pipeline=None, **more):
-        run = self.engine.start("r", "1", self.root, "main", pipeline or load("ticket"), self.source, commands=self.commands, **more)
+        run = self.engine.start("r", "1", self.root, "main", pipeline or load("delivery"), self.source, commands=self.commands, **more)
         run.step, run.phase = run.index_of(step), ""
         return run
 
@@ -134,7 +134,7 @@ class Runs(Case):
         for touched in (False, True):
             with self.subTest(touched=touched):
                 commands = self.commands if touched else {"qa": "lint"}
-                run = self.engine.start("r", "1", self.root, "main", load("ticket"), self.source, commands=commands, restart=touched)
+                run = self.engine.start("r", "1", self.root, "main", load("delivery"), self.source, commands=commands, restart=touched)
                 run.step, run.phase = run.index_of("qa"), ""
                 with mock.patch.object(self.tools, "start_command", wraps=self.tools.start_command) as started:
                     run = self.engine.advance(run)

@@ -29,8 +29,8 @@ The hash leaves these out:
 A version has these parts:
 
 - A prompt or another file, by its name. All `workflow.md` files count as one part.
-- The order of the steps and the other settings of the pipeline, as `ticket steps`.
-- The settings of one step, as `ticket.build`.
+- The order of the steps and the other settings of the pipeline, as `delivery steps`.
+- The settings of one step, as `delivery.build`.
 - `settings of the cell`, such as its `max_usd` and `ladder`.
 
 ## Read the result

@@ -16,7 +16,7 @@ class PassPriorityHold(Case):
         self.tools.ahead_count = 0  # no code at the gate
         self.source.labels = lambda asked: ["priority"] if asked == "DE-0" else []
         for key in ("DE-0", "DE-9"):
-            self.engine.store.save(Run("repo", key, "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
+            self.engine.store.save(Run("repo", key, "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
         workstreams.keep_one(self.engine.store, "repo", "DE-1", ["src/a.py"])
         run = self.engine.start("repo", "DE-1", self.root, "main", expand({"steps": ["tasks", "approve", "build"]}, "gated"), self.source)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "FILES: src/a.py\nVERDICT: READY\n")

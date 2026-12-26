@@ -33,7 +33,7 @@ from fakes import FakeSource, FakeThrottle, FakeTools  # noqa: E402
 
 WIDTH = 120  # one list across the window, with no panel beside it
 HEADER = 400  # wide enough that every tab keeps its name
-WORK_ITEM = load("ticket")
+WORK_ITEM = load("delivery")
 STEPS = len(WORK_ITEM["steps"])
 RELEASE = {"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"}
 ASKS = ("held", "fix", "ask", "check", "merge", "respond", "review")  # the order under Needs you

@@ -126,7 +126,7 @@ class Landing(unittest.TestCase):
         self.assertEqual(launched, [(name, Path(repo["path"]), len(repos), threading.main_thread()) for name, repo in repos.items()])
 
     def test_the_profile_table_is_said_once_and_a_repo_only_where_it_differs(self):
-        repos = {"a": {"path": checkout()}, "b": {"path": checkout(), "profiles": {"S-low": {"max_usd": 7}}}, "c": {"path": checkout()}, "d": {"path": checkout(), "pipeline": "ticket"}}
+        repos = {"a": {"path": checkout()}, "b": {"path": checkout(), "profiles": {"S-low": {"max_usd": 7}}}, "c": {"path": checkout()}, "d": {"path": checkout(), "pipeline": "delivery"}}
         _, said, lines = self.said(repos)
         self.assertEqual(len([r for r in lines if r.name == "profiles"]), 1)
         self.assertEqual(len(said["profiles"].note.strip().splitlines()), 9)

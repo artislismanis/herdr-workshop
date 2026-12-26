@@ -21,7 +21,7 @@ def stop(case: str, folder: Path) -> Run:
         kept = dict(os.environ)
         os.environ.update({variable: empty for variable in ("WORKSHOP_PIPELINES", "WORKSHOP_PROMPTS", "WORKSHOP_REPOS")})
         try:
-            pipeline = load("fix-ci" if case == "held-fix" else "ticket")
+            pipeline = load("fix-ci" if case == "held-fix" else "delivery")
         finally:
             os.environ.clear()
             os.environ.update(kept)

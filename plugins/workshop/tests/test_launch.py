@@ -533,7 +533,7 @@ class PreparingBySize(Sized):
         self.refused("closed")
 
     def test_a_work_item_in_delivery_is_refused_before_any_label(self):
-        self.engine.store.save(Run("r", "7", "/x", "main", load("ticket")))
+        self.engine.store.save(Run("r", "7", "/x", "main", load("delivery")))
         self.refused("already in delivery")
 
     def test_a_work_item_being_prepared_is_refused_before_any_label(self):
@@ -561,7 +561,7 @@ class PreparingBySize(Sized):
         self.assertEqual(self.engine.start.call_args.args[4]["name"], "prepare-draft")
 
     def test_a_repo_with_its_own_pipeline_is_prepared_by_size_alone(self):
-        self.assertIsNone(cli.begin_prepare(self.engine, {"repos": {"r": {"path": "/x", "pipeline": "ticket"}}}, "r/7", "S", "high"))
+        self.assertIsNone(cli.begin_prepare(self.engine, {"repos": {"r": {"path": "/x", "pipeline": "delivery"}}}, "r/7", "S", "high"))
         self.engine.start.assert_not_called()
 
     def test_a_replaced_cell_says_how_its_work_items_are_prepared(self):
@@ -917,7 +917,7 @@ class BeginByProfile(unittest.TestCase):
 
     def test_no_size_gets_m_low_which_is_todays_work_item_pipeline_with_only_its_budget_new(self):
         call, event = self.begin()
-        self.assertEqual(call.args[4], load("ticket"))
+        self.assertEqual(call.args[4], load("delivery"))
         self.assertEqual(call.kwargs["budget"], 10)
         self.assertEqual((event.kwargs["cell"], event.kwargs["size"], event.kwargs["sized_by"]), ("M-low", "", "default"))
 
@@ -931,7 +931,7 @@ class BeginByProfile(unittest.TestCase):
         self.assertEqual((event.kwargs["cell"], event.kwargs["sized_by"], call.kwargs["budget"]), ("S-low", "label", 5))
 
     def test_a_repo_with_its_own_pipeline_writes_no_hidden_tests(self):
-        call, _ = self.begin({"pipeline": "ticket"}, sized="L", rated="high")
+        call, _ = self.begin({"pipeline": "delivery"}, sized="L", rated="high")
         self.assertNotIn("acceptance-tests", self.steps(call))
 
     def test_the_risk_logged_at_prepare_wins_over_the_label(self):

@@ -41,7 +41,7 @@ class Stand(unittest.TestCase):
         self.work.mkdir(parents=True)
         self.config()
         self.store = Store(self.state)
-        run = Run(repo="r", key="K-1", repo_path=str(self.home), pipeline={"name": "ticket", "steps": []}, worktree=str(self.work), branch="workshop/K-1", base="main")
+        run = Run(repo="r", key="K-1", repo_path=str(self.home), pipeline={"name": "delivery", "steps": []}, worktree=str(self.work), branch="workshop/K-1", base="main")
         self.store.save(run)
         for _ in range(3):  # send-backs for `cause` to file, so it succeeds where nothing refuses it
             self.store.event(run, "rework")
@@ -155,7 +155,7 @@ class NoRecord(Stand):
         self.assert_refused(self.agent(CAUSE, cwd=inner))
 
     def test_a_run_with_no_worktree_makes_no_folder_a_run_worktree(self):
-        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "ticket", "steps": []}, worktree="", branch="workshop/K-2", base="main"))
+        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "delivery", "steps": []}, worktree="", branch="workshop/K-2", base="main"))
         mine = self.work.parent / "mine"
         mine.mkdir()
         self.assert_not_refused(self.agent(CAUSE, cwd=mine))
@@ -163,7 +163,7 @@ class NoRecord(Stand):
     def test_a_run_that_merged_leaves_its_folder_and_one_at_work_keeps_its_own(self):
         mine = self.work.parent / "mine"
         mine.mkdir()
-        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "ticket", "steps": []}, worktree=str(mine), branch="workshop/K-2", base="main", landed="merged"))
+        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "delivery", "steps": []}, worktree=str(mine), branch="workshop/K-2", base="main", landed="merged"))
         self.assert_not_refused(self.agent(CAUSE, cwd=mine))
         self.assert_refused(self.agent(CAUSE))
 

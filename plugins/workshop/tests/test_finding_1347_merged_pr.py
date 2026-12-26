@@ -31,7 +31,7 @@ class MergedPr(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("WORKSHOP_VIA", None)
         store = Store(cli.state_root())
-        run = Run("r", "1", "/x", "main", load("ticket", Path("/"), "r"), stands="stop", reason="CI is red.", pr=PR)
+        run = Run("r", "1", "/x", "main", load("delivery", Path("/"), "r"), stands="stop", reason="CI is red.", pr=PR)
         run.step = run.index_of("ci")
         store.save(run)
         store.event(run, "stop", reason=run.reason)

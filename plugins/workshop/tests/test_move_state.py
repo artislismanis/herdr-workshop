@@ -255,7 +255,7 @@ class Moves(State):
         self.fresh()
         pairs = [(event("created", ticket="K-2", title="ticket"), event("created", work_item="K-2", title="ticket")), (event("left_alone", ticket="", why="ticket"), event("left_alone", work_item="", why="ticket")),
                  (event("follow_up_filed", ticket="K-3"), event("follow_up_filed", work_item="K-3")), (event("board_ask", tickets=2, waited=1.5), event("board_ask", work_items=2, waited=1.5)),
-                 (event("finished", pipeline="ticket"), event("finished", pipeline="ticket"))]
+                 (event("finished", pipeline="ticket"), event("finished", pipeline="delivery"))]
         self.write("events.jsonl", [old for old, _ in pairs])
         self.apply()
         self.assertEqual([list(line.items()) for line in self.read("events.jsonl")], [list(new.items()) for _, new in pairs])

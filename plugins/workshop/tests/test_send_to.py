@@ -30,7 +30,7 @@ class Sends(Case):
 
     run_main = test_retry_hooks_person.Stopped.run_main
 
-    def at(self, step, stands="stop", pipeline="ticket", **fields):
+    def at(self, step, stands="stop", pipeline="delivery", **fields):
         """A run that stands at this step, or past the last one with none named."""
         run = self.engine.start("repo", "DE-1", self.root, "main", load(pipeline), self.source)
         ids = [one["id"] for one in run.pipeline["steps"]]
@@ -56,7 +56,7 @@ class Sends(Case):
         return files, list(self.source.reports), list(self.tools.started), len(self.tools.prompts)
 
     def test_back_from_a_gate_a_stop_and_your_review_by_each_kind_of_sender(self):
-        stands = {"approve": ("approve", "wait", "gated"), "qa": ("qa", "stop", "ticket"), "your-review": ("", "finished", "gated")}
+        stands = {"approve": ("approve", "wait", "gated"), "qa": ("qa", "stop", "delivery"), "your-review": ("", "finished", "gated")}
         for by, who in WHO.items():
             for sender, (step, status, pipeline) in stands.items():
                 with self.subTest(by=by, sender=sender):
@@ -153,7 +153,7 @@ class Sends(Case):
         dice, seen = random.Random(1230), {True: 0, False: 0}
         for turn in range(120):
             self.setUp()
-            pipeline = dice.choice(("ticket", "gated"))
+            pipeline = dice.choice(("delivery", "gated"))
             ids = [one["id"] for one in load(pipeline)["steps"]]
             step = dice.choice([*ids, ""])
             gate = step in ("approve", "ci")
@@ -206,7 +206,7 @@ class Sends(Case):
         self.assertEqual((self.now_at(), self.sent()), (("stop", "approve"), [("", "terminal", "approve", "REJECTED")]))
 
     def test_a_fix_at_a_stopped_security_review_goes_to_the_build(self):
-        steps = load("ticket")["steps"]
+        steps = load("delivery")["steps"]
         security = blocks()["security"] | {"id": "security"}
         for option, to in ((0, "build"), (1, "security")):
             self.setUp()
