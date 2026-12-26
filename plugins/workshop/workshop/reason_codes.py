@@ -68,7 +68,7 @@ RETRIES = {
     "CI pending": ("broken", r"CI hasn't finished after "),
     "GitHub": ("broken", r"(?si)\S+ failed: gh \S+ failed: .*(HTTP 50[234]\b|connection (timed out|reset)|i/o timeout|TLS handshake timeout)"),
     "quiet": ("broken", r"Agent \S+ showed nothing new for "),
-    "API error": ("report", r"\S+ finished without writing \S+, as its last turn ended on a passing API error: "),
+    "API error": ("report", r"\S+ (finished without writing \S+, as its last turn ended on a passing API error: |was cut off by a passing API error with its report begun, so )"),
     "process died": ("broken", r"qa process died without an exit code\. "),  # the full stop keeps it off a qa that changed files
     "no report": ("report", r"\S+ finished without writing \S+\.\Z"),  # nothing after it, as an API error that won't pass needs you
 }
@@ -93,7 +93,7 @@ KINDS = (
     ("safety", r"\S+ (went against|ended, but) the diff rules|\S+ committed what looks like a secret|\S+ adds or changes hooks|The hooks in|\S+ changed (lockfiles|tracked files)|\S+ left processes running|\S+ is read-only but changed|The agreed glossary and ADRs look like|The clone at .+ has a (tag|local branch) named"),
     ("commit refused", r"origin/\S+ isn't merged into|Merging the PR's head|Couldn't move|The agreed glossary and ADRs weren't written|The \S+( item)?'s design has a glossary"),
     ("push refused", r"Someone else pushed|The PR's head is|The PR is \S+, so workshop won't push|Its checkout is at|The worktree is on|The fixes in|GitHub has"),
-    ("report", r"\S+ finished without writing|\S+ was cut off by the usage limit|\S+ gave no valid verdict|\S+ left (hidden tests|a report)|\S+ showed nothing:|\S+ has nothing to check|\S+ needs (branch|a title)|The line `OWNS:|PR \d+ and PR \d+ both own|A HANDOFF line|PR \d+'s size wasn't set|The report's glossary|\S+ is missing, so there is nothing to post|You approved proposal|\S+ has no readable|\S+ says .* with no blocking finding|This TOPIC line in|\S+ lists no sub-topics"),
+    ("report", r"\S+ finished without writing|\S+ was cut off by|\S+ gave no valid verdict|\S+ left (hidden tests|a report)|\S+ showed nothing:|\S+ has nothing to check|\S+ needs (branch|a title)|The line `OWNS:|PR \d+ and PR \d+ both own|A HANDOFF line|PR \d+'s size wasn't set|The report's glossary|\S+ is missing, so there is nothing to post|You approved proposal|\S+ has no readable|\S+ says .* with no blocking finding|This TOPIC line in|\S+ lists no sub-topics"),
     ("proof", r"The proof's|A hidden test's run|The hidden tests go where|A finding's test run would write|The check says a hidden test"),
     ("step failed", r"\S+ failed\. |The fix after qa failed changed no files|\S+'s fixes failed twice"),
     ("tool error", r"\S+( \S+){0,2} +failed: |GitHub didn't merge |Attaching \S+ to \S+ failed|Publishing to .* failed|The failed checks couldn't be rerun"),

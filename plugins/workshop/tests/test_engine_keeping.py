@@ -1634,6 +1634,7 @@ class RulePatterns(unittest.TestCase):
             gh + "net/http: TLS handshake timeout": rules.GITHUB,
             "Agent ws-fd420d-de-1 showed nothing new for 20 minutes, with no new commit, while herdr said it was working. Its pane: x": rules.QUIET,
             "tasks finished without writing tasks.md, as its last turn ended on a passing API error: Request timed out.": rules.API,
+            "build was cut off by a passing API error with its report begun, so build.md can be half done: Request timed out.": rules.API,
             "qa process died without an exit code. See /runs/qa.md.": rules.DIED,
             "tasks finished without writing tasks.md.": rules.MISSING,
         }
@@ -1662,6 +1663,8 @@ class RulePatterns(unittest.TestCase):
             "preflight process died without an exit code, so qa never ran. See qa.md.",
             "tasks gave no valid verdict.",
             "tasks finished without writing tasks.md, as its last turn ended on an API error: Failed to authenticate. API Error: 401",
+            "build was cut off by an API error with its report begun, so build.md can be half done: Failed to authenticate. API Error: 401",
+            "build was cut off by the usage limit with its report begun, so build.md can be half done. Retry it after the reset.",
             "tasks asks: it finished without writing tasks.md, as its last turn ended on a passing API error: x",
         )
         for reason in left:
