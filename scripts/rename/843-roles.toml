@@ -454,3 +454,6 @@
 "one_lead" = "one_chat"
 "neither_lead" = "neither_chat"
 "both_kinds_of_lead" = "both_kinds_of_chat"
+
+[skip]
+paths = ["plugins/workshop/tests/test_role_tables.py", "plugins/workshop/tests/test_role_names.py"]  # each has an old word that it tests
