@@ -18,6 +18,7 @@ sys.path.insert(0, str(PLUGIN))
 from workshop import events as event_table  # noqa: E402
 from workshop.events import logged_as  # noqa: E402
 from workshop.features import otel  # noqa: E402
+from workshop.saved_names import EVENTS, reader  # noqa: E402
 from workshop.share import build  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
 
@@ -86,17 +87,20 @@ def log(seed):
 
 def old_names(found):
     if isinstance(found, dict):
-        return {RENAMED.get(name, name): old_names(value) for name, value in found.items()}
+        return {RENAMED.get(name, "ticket" if name == "work_item" else name): old_names(value) for name, value in found.items()}
     if isinstance(found, list):
         return [old_names(value) for value in found]
-    return round(found, 6) if isinstance(found, float) else found
+    if isinstance(found, float):
+        return round(found, 6)
+    return "ticket" if found == "work_item" else found
 
 
 def figures(events):
     """The text, `--json` and `--share`, under the old names. Only `schema` differs, so it's left out."""
+    events = [reader(EVENTS)(event) for event in events]
     shared = build(events, "", "2026-12-26", None, None)
     del shared["schema"]
-    return [stats(events), old_names(stats_data(events)), old_names(shared)]
+    return [stats(events).replace("  work_item: ", "  ticket: ").replace("(work_item)", "(ticket)"), old_names(stats_data(events)), old_names(shared)]
 
 
 def keys(found):
