@@ -75,9 +75,10 @@ class Events(unittest.TestCase):
                 else:
                     self.store.note("r", "1", kind, **dict.fromkeys(given))
                 logged[kind] |= set(given)
-        self.assertEqual(spread, {"spent", "finding", "step", "trial_verdict", "week_figure", *ending}, "log what a new ** passes here too")
+        self.assertEqual(spread, {"spent", "finding", "step", "sent_to", "trial_verdict", "week_figure", *ending}, "log what a new ** passes here too")
         for kind in ending:
             logged[kind].add("outcome")  # spread in by `Run.conclude`, only where the event ended the run
+        logged["sent_to"].add("note")  # spread in only for a no at a gate
         logged["finding"].add("reason")  # spread in only where something was said
         logged["finding"].add("cause")  # spread in only on a blocking finding
         logged["step"].add("peak_context")  # spread in only where a round recorded one
@@ -99,6 +100,12 @@ class Events(unittest.TestCase):
         with self.assertRaisesRegex(events.Refused, "'landd' isn't an event"):
             self.store.event(self.run_, "landd", state="merged")
         self.assertFalse(self.log.exists())
+
+    def test_a_no_at_a_gate_is_listed_as_sent_to(self):
+        table = events.table()
+        self.assertNotIn("rejected", table)
+        self.assertIn("note", table["sent_to"].optional)
+        self.assertIn("empty", table["sent_to"].required["step"].meaning)
 
     def test_a_missing_field_is_refused_and_nothing_is_written(self):
         self.store.event(self.run_, "approved")

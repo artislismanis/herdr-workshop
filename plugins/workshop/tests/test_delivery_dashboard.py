@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from test_dashboard import balanced, run_sql
+from workshop import saved_names
 from workshop.events import logged_as, table
 from workshop.features.otel import record
 
@@ -181,9 +182,9 @@ class Time(unittest.TestCase):
         self.assertEqual(self.stopped(("finding", {"outcome": "dropped"})), 10)
 
     def test_the_query_names_each_event_that_begins_or_ends_a_wait(self):
-        old = {"parked", "waiting", "passed"}  # the store still holds lines sent under these
+        old = {"parked", "waiting", "passed", "rejected"}  # the store still holds lines sent under these
         names = set(re.search(r'type=~"([^"]*)"', panels()["Minutes held or stopped"]["targets"][0]["expr"])[1].split("|"))
-        self.assertEqual(names - old, {"held", "overridden", "intervened", "answered", "approved", "rejected", "retried", "resumed", "unparked", "dropped", "claimed", "landed"})
+        self.assertEqual(names - old, {"held", "overridden", "intervened", "answered", "approved", "retried", "resumed", "unparked", "dropped", "claimed", "landed"})
         self.assertLessEqual(names - old, table().keys())
         self.assertLessEqual(old, names - table().keys())
 
@@ -219,6 +220,11 @@ class Quality(unittest.TestCase):
         before = re.search(r'type=~"(\w+)\|sent_to"', panels()["Rounds per merged work item"]["targets"][1]["expr"])[1]
         old = [one | {"type": before} for one in sent]  # a line sent before the swap
         self.assertEqual(figures("Rounds per merged work item", work_items((1, 100), (2, 200)), sent + old), [{"time": 0, "Rounds": 2}])
+
+    def test_an_old_no_that_is_sent_past_is_no_round(self):
+        read = saved_names.reader(saved_names.EVENTS)({"type": "rejected", "note": "No", "by": "person"})
+        lines = [sent(read.pop("type"), 1, 10, **read), sent("sent_to", 1, 20, step="build", sender="qa", verdict="FAILED")]
+        self.assertEqual(figures("Rounds per merged work item", work_items((1, 100)), lines), [{"time": 0, "Rounds": 1}])
 
 
 class Cost(unittest.TestCase):

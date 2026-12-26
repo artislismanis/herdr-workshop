@@ -23,7 +23,8 @@ def back(key, by, verdict):
 
 
 def rejected(key):
-    return {"type": "rejected", "repo": "a", "key": key, "note": "No"}
+    """An old `rejected`, as it is read."""
+    return {"type": "sent_to", "repo": "a", "key": key, "note": "No"}
 
 
 # 1 is clean and prepared first, 2 to 5 the machine sent back, 6 you rejected twice, and you reworked 7.
@@ -71,6 +72,15 @@ class SecurityRounds(unittest.TestCase):
         self.assertEqual(stats_data(log)["security_rounds"], {"before": {"runs": 1, "rounds": 1, "per_run": 1.0}, "after": {"runs": 2, "rounds": 1, "per_run": 0.5}})
         self.assertIn("  after: 0.50 (1 over 2 runs)", stats(log))
         self.assertEqual(stats_data([])["security_rounds"]["after"], {"runs": 0, "rounds": 0, "per_run": None})
+
+
+class Noes(unittest.TestCase):
+    def test_each_counts_once_and_no_retry_to_an_earlier_step_does(self):
+        no = back("1", "approve", "REJECTED") | {"step": "", "note": ""}  # with no words and no step
+        retry = back("2", "ci", "REJECTED")
+        yours = (back("3", "your-review", "REJECTED"), {"type": "rework", "repo": "a", "key": "3"})
+        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["sent_back"], {"you": 3})
+        self.assertEqual(stats_data([retry])["sent_back"], {})
 
 
 class Corrections(unittest.TestCase):
@@ -571,14 +581,14 @@ class Outcomes(unittest.TestCase):
 class SendBacksPerMerged(unittest.TestCase):
     LOG = [
         # Week of 9 November: 1 is clean, and 2 was sent back three times, once on an attempt before this one.
-        on("claimed", "2", 11, 9, 1), on("sent_to", "2", 11, 9, 2, sender="qa", verdict="FAILED"),
+        on("claimed", "2", 11, 9, 1), on("sent_to", "2", 11, 9, 2, step="build", sender="qa", verdict="FAILED"),
         *delivery("1", 11, 10),
-        on("claimed", "2", 11, 10, 1), on("sent_to", "2", 11, 10, 2, sender="ai-review", verdict="CHANGES_NEEDED"), on("sent_to", "2", 11, 10, 3, sender="ci", verdict="FAILED"),
-        on("sent_to", "2", 11, 10, 4, sender="approve", verdict="REJECTED"), on("rework", "2", 11, 10, 5),
+        on("claimed", "2", 11, 10, 1), on("sent_to", "2", 11, 10, 2, step="build", sender="ai-review", verdict="CHANGES_NEEDED"), on("sent_to", "2", 11, 10, 3, step="build", sender="ci", verdict="FAILED"),
+        on("sent_to", "2", 11, 10, 4, step="build", sender="approve", verdict="REJECTED"), on("rework", "2", 11, 10, 5),
         *delivery("2", 11, 11),
         # Week of 16 November. 4 never merged.
-        on("claimed", "3", 11, 16, 1), on("sent_to", "3", 11, 16, 2, sender="proof", verdict="FAILED"), *delivery("3", 11, 17),
-        on("claimed", "4", 11, 16, 1), on("sent_to", "4", 11, 16, 2, sender="qa", verdict="FAILED"),
+        on("claimed", "3", 11, 16, 1), on("sent_to", "3", 11, 16, 2, step="build", sender="proof", verdict="FAILED"), *delivery("3", 11, 17),
+        on("claimed", "4", 11, 16, 1), on("sent_to", "4", 11, 16, 2, step="build", sender="qa", verdict="FAILED"),
     ]
     WEEKS = {"2026-11-09": {"merged": 2, "send_backs": 3, "per_ticket": 1.5}, "2026-11-16": {"merged": 1, "send_backs": 1, "per_ticket": 1.0}}
 
@@ -592,8 +602,8 @@ class SendBacksPerMerged(unittest.TestCase):
 
     def test_a_work_item_that_merged_twice_splits_its_send_backs_by_when(self):
         events = [
-            on("sent_to", "1", 11, 9, 1, sender="qa", verdict="FAILED"), *delivery("1", 11, 10, pr="7"),
-            on("sent_to", "1", 11, 16, 1, sender="qa", verdict="FAILED"), *delivery("1", 11, 17, pr="8"),
+            on("sent_to", "1", 11, 9, 1, step="build", sender="qa", verdict="FAILED"), *delivery("1", 11, 10, pr="7"),
+            on("sent_to", "1", 11, 16, 1, step="build", sender="qa", verdict="FAILED"), *delivery("1", 11, 17, pr="8"),
         ]
         self.assertEqual([n["send_backs"] for n in stats_data(events)["send_backs_per_merged"].values()], [1, 1])
 

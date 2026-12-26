@@ -116,7 +116,7 @@ def attempts(events: list[dict[str, Any]], since: str = "") -> Iterator[Attempt]
                     at = e["step"] if e["state"] == "running" or e.get("verdict") in STOPPING else ""
                     if "arm" in e and e["step"] not in left:
                         arms[e["step"]] = _arm(e)
-                elif e["type"] in ("sent_to", "overridden"):
+                elif e["type"] == "overridden" or e["type"] == "sent_to" and e.get("step"):
                     at = ""
                 elif e["type"] == "trial_start_failed" and e["step"] not in left and e["at"][:10] >= since:
                     one.failed.append(_arm(e | {"arm": "trial"}))

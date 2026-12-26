@@ -6,7 +6,7 @@ from typing import Any
 from ..card import parse
 from ..engine import STOPS, Engine, Park
 from ..engine_base import delivers, pr_key
-from ..events import ID, Event, Field
+from ..events import ID, Event, Field, said_no
 from ..hidden import done_lines
 from ..pipeline import RISKS
 from ..review import section
@@ -75,8 +75,8 @@ def _plan_stops(engine: Engine, run: Run) -> str:
             return f"the plan changes a protected file, {path}"
     since = engine.store.events(run)
     since = since[max((at for at, event in enumerate(since) if event["type"] == "claimed"), default=0) :]
-    if back := next((event for event in since if event["type"] == "rejected" or event["type"] == "sent_to" and event["step"] == run.current["report"] and event["by"] != "check"), None):
-        who = said_by(back.get("who" if back["type"] == "sent_to" else "by"), "you")
+    if back := next((event for event in since if said_no(event) or event["type"] == "sent_to" and event["step"] == run.current["report"] and event["by"] != "check"), None):
+        who = said_by(back.get("who") or back.get("by"), "you")
         return f"{who} sent a plan of this run back" if who else "a plan of this run was sent back"
     return ""
 

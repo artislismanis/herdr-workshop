@@ -69,7 +69,7 @@ Each rename adds a row to `ROWS` in that file. A row holds the file, the saved n
 - `Row(EVENTS, "ticket", "work_item")` is a field of an event. With `RUNS` it is a field of a run.
 - `Row(EVENTS, "type=landed", "ended")` is a value. The part before `=` is its field.
 - `Row("workstreams/*/record.json", "tickets.*.ticket", "work_item")` is a key deep in a state file. The path has the saved names, and `*` stands for each item.
-- `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one.
+- `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one. An old event type can read as one that workshop still writes. It takes a read-only row alone, as `rejected` does for `sent_to`.
 
 `scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script.
 
@@ -183,9 +183,13 @@ The script lists the other state files that hold an old name, and leaves them al
 
 ## Two lines for one no in a move
 
-A no at a gate can leave two lines in `events.jsonl`: a `rejected` and then a `sent_to`. The move makes such a pair one `sent_to` line. In a pair, the `sent_to` is the next line of the same run. Its verdict is `REJECTED`.
+A no at a gate is one `sent_to` line in `events.jsonl`. No other `sent_to` has a `note`, which can be empty. Its `step` is empty where no step follows.
 
-The merged line goes in the place of the first. It has each field of the `sent_to`. It takes the `note` of the `rejected` where the `sent_to` has none. The `by` of the `rejected` becomes `who`, where `who` is empty. A `rejected` with no pair stays a line of its own.
+An older log can hold two lines for one no: a `rejected` and then a `sent_to`. Workshop reads the `rejected` as a `sent_to` with a `note`. It counts a no by its `note`, so the two count once. The line read from a `rejected` has no `step`, and its sender is in `by`.
+
+The move makes such a pair one `sent_to` line. In a pair, the `sent_to` is the next line of the same run. Its verdict is `REJECTED`.
+
+The merged line goes in the place of the first. It has each field of the `sent_to`. It takes the `note` of the `rejected` where the `sent_to` has none. The `by` of the `rejected` becomes `who`, where `who` is empty. A `rejected` with no pair stays a line of its own, as a `sent_to`.
 
 A place in `otel.json` says how far the sends have got. One between the two lines goes ahead of the merged line. That line then goes out. Lines of other runs can lie between the two as well. Where those have gone out, the merged line takes the place of the second. They would go out twice otherwise.
 
