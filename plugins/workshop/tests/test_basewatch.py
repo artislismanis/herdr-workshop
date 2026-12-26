@@ -451,7 +451,7 @@ class Stop(Base):
         (folder / "merge-heads.json").write_text(json.dumps({TWO: "head2"}), encoding="utf-8")
         self.engine.store.write(MERGING, {TWO: {"approved": "head2", "from": "head2", "base": "base", "branch": "main", "checks": ["ci"], "since": self.now, "rounds": 0, "run": "r/DE-1", "ready": True}})
         self.ci["merge1"] = check("FAILURE")
-        run = mock.Mock(key="DE-1", repo="r", independent=False, landed="")
+        run = mock.Mock(key="DE-1", repo="r", independent=False, landed="", over=False)
         with cli_patch("repo_of", return_value=("r", "2")), mock.patch.object(self.engine.store, "files", return_value=folder), mock.patch.object(self.engine.store, "find", return_value=run):
             finish_merges(self.engine, CFG)
         self.assertEqual(self.merged, [ONE])
@@ -854,7 +854,7 @@ class Unread(Base):
         folder = self.engine.store.root
         (folder / "merges.md").write_text(TWO, encoding="utf-8")
         (folder / "merge-heads.json").write_text(json.dumps({TWO: "head2"}), encoding="utf-8")
-        run = mock.Mock(key="DE-1", repo="r", independent=False, landed="")
+        run = mock.Mock(key="DE-1", repo="r", independent=False, landed="", over=False)
         with mock.patch.object(self.engine.store, "files", return_value=folder), mock.patch.object(self.engine.store, "find", return_value=run):
             with cli_patch("repo_of", return_value=("r", "2")):
                 cli.merge_listed(self.engine, CFG, run)

@@ -147,7 +147,7 @@ class Interventions:
         timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run))  # a step waiting to try again, or on shared files, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
         if run.stands not in ("stop", "wait") and not timed and not queued and not (word == "drop" and run.your_turn):
-            if run.landed == "dropped" and run.reason == WORK_ITEM_CLOSED and not (run.on_a_pr or run.preparing):  # those start by other commands
+            if run.how == "dropped" and run.reason == WORK_ITEM_CLOSED and not (run.on_a_pr or run.preparing):  # those start by other commands
                 raise KeyError(f"{run.key} ended as its work item was closed. Open the work item again, then run `workshop start {run.repo} {run.key} --restart`")
             raise stops.Refused(f"{run.key} isn't stopped")
         if word == "retry" and not self.can(run, word):
@@ -514,7 +514,7 @@ class Interventions:
 
     def drop(self, run: Run, reason: str = "", person: bool = True) -> Run:
         """End a stopped run. Its worktree, branch and workspace go where they hold no work."""
-        if run.preparing and run.stands == "finished" and run.landed == "queued" and not run.cleared:
+        if run.preparing and run.stands == "finished" and run.left_as == "queued" and not run.cleared:
             return self._clear_queued(run)
         self._check(run, "drop")
         return self._drop(run, reason, person)

@@ -75,7 +75,7 @@ def holds(engine: Engine, run: Run, head: str) -> str:
     """Why a merge with no person still waits for the second check of head, or nothing."""
     if why := _broken(engine):
         return f"{why}. {YOURS}"
-    if any(r.repo == run.repo and r.check_of == run.key and r.stands == "working" and not r.landed for r in engine.store.all()):
+    if any(r.repo == run.repo and r.check_of == run.key and r.stands == "working" and not r.over for r in engine.store.all()):
         return "its second check hasn't ended"
     recorded = last_verdict(engine.store, run)
     if recorded and (why := _against(engine, run.repo, recorded)):
@@ -165,7 +165,7 @@ def _against(engine: Engine, name: str, record: dict[str, str]) -> str:
     if record.get("verdict") == "not safe":
         return NOT_SAFE
     if commit := record.get("checking"):
-        check = next((r for r in engine.store.all() if r.repo == name and r.check_of and r.start == commit and not r.landed), None)
+        check = next((r for r in engine.store.all() if r.repo == name and r.check_of and r.start == commit and not r.over), None)
         if not check:
             return "its second check gave no verdict"
         return "its second check hasn't ended" if check.stands == "working" else f"its second check, {check.key}, stopped with no verdict"
@@ -304,7 +304,7 @@ def _builds(run: Run) -> bool:
 
 
 def _delivers(run: Run) -> bool:
-    return bool(run.worktree) and _builds(run) and not (run.landed or run.merged_by)
+    return bool(run.worktree) and _builds(run) and not (run.over or run.merged_by)
 
 
 def _past_reviews(run: Run) -> bool:
@@ -355,14 +355,14 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
     if pending and head != (pending.get("fixed") or pending["approved"]):  # the waiting merge brought the base in, and its check still holds
         return
     checks = [r for r in engine.store.all() if r.repo == run.repo and r.check_of == run.key]
-    live = [check for check in checks if not check.landed]
+    live = [check for check in checks if not check.over]
     if any(check.stands == "working" for check in live) or no_room(engine, cfg):
         return
     if not run.pr:  # a restarted run's branch can have its PR open already: second_check.md
         run.pr = engine.tools.find_pr(Path(run.worktree), run.branch)
         pr_opened(engine, run, Path(run.worktree))
     # One check a commit, even where a killed tick didn't save that. A check read under an older PR doesn't count.
-    if _named(engine, run) == head and any(check.start == head and check.landed != "dropped" for check in checks):
+    if _named(engine, run) == head and any(check.start == head and check.how != "dropped" for check in checks):
         run.check_tried = head
         engine.save(run)
         return
@@ -405,10 +405,10 @@ def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
 def _end_stale(engine: Engine) -> None:
     """A check ends with the run it reads, and where that run goes back to work."""
     for check in engine.store.all():
-        if not check.check_of or check.landed:
+        if not check.check_of or check.over:
             continue
         run = engine.store.load(check.repo, check.check_of) if engine.store.exists(check.repo, check.check_of) else None
-        over = not run or run.landed or run.merged_by or run.begun > check.begun
+        over = not run or run.over or run.merged_by or run.begun > check.begun
         if run and not over:
             if _past_reviews(run):
                 continue
@@ -421,8 +421,8 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     """A not safe goes to build, counted against the cell's rounds. It waits while anything else may write in the checkout."""
     steps = run.pipeline["steps"]
     ids = [step["id"] for step in steps]
-    health = engine.tools.health(run.pr) if run.pr and not (run.landed or run.merged_by) else None
-    if run.landed or run.merged_by or "build" not in ids or health and (health["state"] != "OPEN" or not health["draft"]):
+    health = engine.tools.health(run.pr) if run.pr and not (run.over or run.merged_by) else None
+    if run.over or run.merged_by or "build" not in ids or health and (health["state"] != "OPEN" or not health["draft"]):
         _acted(engine, run, "told")
         engine._notify(run, "isn't safe", f"The second check says not safe at {said.get('head', '')[:7]}, and nothing is sent back. {run.pr}\n\n{said.get('findings', '')}")
         return
