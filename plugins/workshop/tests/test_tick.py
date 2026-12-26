@@ -156,7 +156,7 @@ class FinishMerges(unittest.TestCase):
         """Your go waits on conflict-9, which pushed pushed, while the PR's head is head."""
         entry = self.engine.store.read(MERGING)[self.URL]
         self.engine.store.write(MERGING, {self.URL: entry | {"fixing": "conflict-9", "fixed": ""}})
-        fixer = mock.Mock(key="conflict-9", landed="", stands="working", pushed=pushed)
+        fixer = mock.Mock(key="conflict-9", landed="", over=False, stands="working", pushed=pushed)
         self.head = head
         with mock.patch.object(self.engine.store, "load", return_value=fixer):
             return self.finish()
@@ -372,7 +372,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_listed_ready_wait_is_merged_and_its_run_answered(self):
-        run = mock.Mock(key="DE-1", repo="r", landed="")
+        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.find, self.engine.store.files = mock.Mock(return_value=run), mock.Mock(return_value=folder)
         self.engine.mark = "[ai] "
@@ -402,7 +402,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_listed_pr_that_goes_red_is_told_to_its_run(self):
-        run = mock.Mock(key="DE-1", repo="r", landed="")
+        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
         self.engine.store.find = mock.Mock(return_value=run)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.files = mock.Mock(return_value=folder)
@@ -417,7 +417,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_run_that_no_longer_lists_the_pr_is_told_to_you_once(self):
-        self.engine.store.find = mock.Mock(return_value=mock.Mock(key="DE-1", landed=""))
+        self.engine.store.find = mock.Mock(return_value=mock.Mock(key="DE-1", landed="", over=False))
         self.engine.store.files = mock.Mock(return_value=Path(tempfile.mkdtemp()))
         entry = self.engine.store.read(MERGING)[self.URL]
         self.engine.store.write(MERGING, {self.URL: entry | {"run": "r/DE-1"}})
@@ -427,7 +427,7 @@ class FinishMerges(unittest.TestCase):
 
     def listed(self):
         """The entry was started for a run that lists the PR."""
-        run = mock.Mock(key="DE-1", repo="r", landed="")
+        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
         self.engine.store.find = mock.Mock(return_value=run)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.files = mock.Mock(return_value=folder)
@@ -721,12 +721,12 @@ class Filling(unittest.TestCase):
         self.assertEqual(printed.getvalue().splitlines(), ["r: starting 3"])
 
     def test_a_full_pile_starts_nothing_until_it_clears(self):
-        stopped = mock.Mock(stands="stop", pr="u", preparing=False, on_data=False, landed="", merged_by="", operating=False)
+        stopped = mock.Mock(stands="stop", pr="u", preparing=False, on_data=False, landed="", over=False, merged_by="", operating=False)
         self.assertEqual(self.tick(["1"], max_waiting=1, pile=[stopped]), [])
         self.assertEqual(self.tick(["1"], max_waiting=2, pile=[stopped]), ["1"])
 
     def open_pr(self, **more):
-        return mock.Mock(**{"repo": "r", "state": "finished", "pr": "u", "preparing": False, "on_a_pr": False, "landed": "", "merged_by": ""} | more)
+        return mock.Mock(**{"repo": "r", "state": "finished", "pr": "u", "preparing": False, "on_a_pr": False, "landed": "", "over": False, "merged_by": ""} | more)
 
     def test_max_open_prs_holds_a_repos_new_work_items_and_says_why(self):
         for run in (self.open_pr(), self.open_pr(stands="working", current={"kind": "ci"})):

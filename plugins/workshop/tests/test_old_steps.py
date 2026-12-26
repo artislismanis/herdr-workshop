@@ -8,7 +8,6 @@ import random
 import re
 import tempfile
 import unittest
-from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -44,7 +43,7 @@ def saved_step(old, **changes):
 
 def run_text(steps, **fields):
     run = Run("r", "7", "/", "main", {"name": "mine", "steps": copy.deepcopy(steps)}, **fields)
-    return json.dumps(saved_names.writer(RUNS)({"format": FORMAT} | asdict(run)))
+    return json.dumps(saved_names.writer(RUNS)({"format": FORMAT} | run.saved()))
 
 
 def loaded(steps, **fields):
@@ -123,7 +122,7 @@ class OldRuns(Talk):
         kept = {path.name: path.read_text() for path in sorted((self.root / "state").rglob("*.json")) if path.name in ("queue.json", "record.json")}
         # The talk a draft turns into is a step of its own, so its name stays.
         talk = run.current and run.current["id"] != first["id"] and run.current["id"]
-        return (run.stands, run.landed, run.landed_as, talk, here(run.reason), self.work_item.text, self.work_item.tags, self.work_item.reports, self.work_item.moves, self.calls, here(events), kept)
+        return (run.stands, run.landed, run.left_as, talk, here(run.reason), self.work_item.text, self.work_item.tags, self.work_item.reports, self.work_item.moves, self.calls, here(events), kept)
 
     def test_the_same_report_leaves_the_same_from_an_old_step_and_the_one_that_replaces_it(self):
         rand = random.Random(1301)
@@ -193,10 +192,10 @@ class SavedNames(unittest.TestCase):
             }
             with self.subTest(steps=[(s["id"], s["kind"]) for s in steps], fields=fields):
                 once = loaded(steps, **fields)
-                twice = run_from(json.dumps(saved_names.writer(RUNS)({"format": FORMAT} | asdict(once))), Path("r--7.json"))
-                self.assertEqual(asdict(twice), asdict(once))
-                again = copy.deepcopy(asdict(once))
-                self.assertEqual(store_module._moved_steps(again), asdict(once))
+                twice = run_from(json.dumps(saved_names.writer(RUNS)({"format": FORMAT} | once.saved())), Path("r--7.json"))
+                self.assertEqual(twice.saved(), once.saved())
+                again = copy.deepcopy(once.saved())
+                self.assertEqual(store_module._moved_steps(again), once.saved())
 
     def test_beside_its_replacement_an_old_step_keeps_its_name(self):
         for old, new in NEW.items():

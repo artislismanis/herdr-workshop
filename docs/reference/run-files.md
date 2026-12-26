@@ -254,6 +254,30 @@ These have not ended, so the field is empty:
 
 Workshop fills an empty or missing `outcome` of an ended run from its older fields. It does so as it loads or saves the run.
 
+The file of a run also holds `landed`, which an older workshop reads. `left_as` says where the run left its PR or work item, where `outcome` does not say enough. The file holds it as `landed_as`, [the saved name](#the-names-in-the-saved-files).
+
+| `left_as` | Where the run left it |
+|---|---|
+| `closed` | Its PR closed without a merge, even where a review or reply had gone out |
+| `green` | A fix whose checks passed, with its PR open |
+| `queued` | A talk put its work item in the queue |
+| `designed` | A talk designed its work item and left it out of the queue |
+| `prepared` | A talk ended and did not move its work item |
+| `done` | A report went on the work item |
+| `merged` or `dropped` | A sent review or reply, whose PR then merged or which you then dropped |
+
+A step with a `label` gives its talk that word in place of `prepared`. A file can hold a `landed` that your workshop does not know. `left_as` then keeps that word.
+
+On each save, workshop works out `landed` from the two fields. It takes the first of these that fits:
+
+- An open talk gets an empty `landed`, even where `left_as` has a word
+- `landed` takes the word in `left_as`, where there is one
+- `merged` and `released` give `merged`
+- `dropped` and `swept` give the same word
+- `reviewed` gives `reviewed` for a second review or check. A sent review or reply gets nothing
+
+On a load, workshop takes a word in `landed` over `landed_as`. An empty `landed` leaves `landed_as` as it is.
+
 ## The reason code of a stop
 
 `reason_code` in the file of a run says why the run is stopped or held. It is one word from this list, for code to read. The text for you is in `reason`, `held` or `hold_reason`.

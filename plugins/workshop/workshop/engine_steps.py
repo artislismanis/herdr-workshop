@@ -1603,7 +1603,7 @@ class Steps:
     def _file_hold(self, run: Run) -> tuple[str, str]:
         """The run this one waits for and why, or two blanks."""
         due, starting = awaits_files(run), run.underway != run.step
-        if not (planned(run) and delivers(run) and not (run.landed or run.merged_by) and (due or starting)):
+        if not (planned(run) and delivers(run) and not (run.over or run.merged_by) and (due or starting)):
             return "", ""
         until = self.overlap_waits_for(run)
         others = holding(self.store, run.repo, until, self.tools)

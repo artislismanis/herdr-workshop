@@ -66,10 +66,14 @@ def made(fields, key="7"):
     return Run(**{"repo": "r", "key": key, "repo_path": "/", "base": "main", "pipeline": to_draft(), "state": "finished"} | fields)
 
 
+def old_file(run):
+    """What a version with no `outcome` or `left_as` saved of the run."""
+    return {name: value for name, value in run.saved().items() if name not in (*NEW, "left_as")} | {"format": FORMAT}
+
+
 def before(run):
-    """The run as a version with no `outcome` saved it."""
-    saved = json.loads(json.dumps({name: value for name, value in vars(run).items() if name not in NEW} | {"format": FORMAT}))
-    return run_from(json.dumps(saved), Path("r--7.json"))
+    """The run as that version's file loads."""
+    return run_from(json.dumps(old_file(run)), Path("r--7.json"))
 
 
 class Ends(unittest.TestCase):
@@ -194,7 +198,7 @@ class Ends(unittest.TestCase):
         for word in ("queued", "designed", "prepared"):
             with self.subTest(word):
                 self.setUp()
-                run = self.finish(preparing=True, key="prep-7", pr="", landed_as="" if word == "prepared" else word)
+                run = self.finish(preparing=True, key="prep-7", pr="", left_as="" if word == "prepared" else word)
                 self.assertEqual(run.landed, word)
                 self.check(run, "analysed", "prepared", f"The talk ended, with its work item {word}.")
 
@@ -277,15 +281,16 @@ def writes(tree):
 
 def marks(tree):
     """Each write to a field that marks an end."""
-    return (one for one in writes(tree) if one[1] in ("landed", "replied", "posted", *NEW) or one[1] == "stands" and one[2] in ("finished", "?"))
+    return (one for one in writes(tree) if one[1] in ("landed", "left_as", "replied", "posted", *NEW) or one[1] == "stands" and one[2] in ("finished", "?"))
 
 
 class OneSetter(unittest.TestCase):
-    # What marks no end: a handover, a restack, a green fix, a post of the last round cleared, and checks that stop or pass after the merge. Then what went out, which `conclude` reads next.
+    # What marks no end: a handover, a restack, a green fix, a queue talk's place, a post of the last round cleared, and checks that stop or pass after the merge. Then what went out, which `conclude` reads next.
     ALLOWED = sorted([
-        *[("engine.py", "_finish", "stands", "finished")] * 4, ("engine.py", "_finish", "landed", "green"), ("engine.py", "_finish", "posted", ""), ("engine_interventions.py", "_drop", "stands", "finished"),
+        *[("engine.py", "_finish", "stands", "finished")] * 4, ("engine.py", "_finish", "left_as", "green"), ("engine.py", "_finish", "posted", ""), ("engine_interventions.py", "_drop", "stands", "finished"),
+        *[("engine_planning.py", "_enqueue", "left_as", "designed")] * 3, ("engine_planning.py", "_enqueue", "left_as", "queued"),
         ("engine_reviews.py", "posted", "posted", "?"), ("engine_reviews.py", "send_replies", "replied", True), ("tools.py", "answer_thread", "posted", True),
-        ("note.py", "note", "stands", "?"), ("store.py", "", "stands", "?"),  # a running run's own state put back, and the property itself
+        ("note.py", "note", "stands", "?"), ("store.py", "", "stands", "?"), ("store.py", "", "landed", "?"),  # a running run's own state put back, and the two properties
     ], key=str)
 
     def test_no_other_code_ends_a_run(self):
@@ -293,7 +298,7 @@ class OneSetter(unittest.TestCase):
         self.assertEqual(sorted(found, key=str), self.ALLOWED, "end the run with `Run.conclude`")
 
     def test_a_new_place_is_caught(self):
-        for line in ('run.stands, run.landed = "finished", "merged"', 'run.stands = "finished"', "run.landed = how", 'run.outcome = "merged"', "run.landed, run.reason = how", 'setattr(run, "landed", how)', 'replace(run, stands="finished")', "run.replied = True"):
+        for line in ('run.stands, run.landed = "finished", "merged"', 'run.stands = "finished"', "run.landed = how", 'run.outcome = "merged"', "run.landed, run.reason = how", 'setattr(run, "landed", how)', 'replace(run, stands="finished")', "run.replied = True", "run.left_as = how", 'replace(run, left_as="queued")'):
             with self.subTest(line):
                 self.assertTrue(list(marks(ast.parse(f"def end(run, how):\n    {line}"))))
 
@@ -317,7 +322,7 @@ class Loads(unittest.TestCase):
             fields, outcome, *_ = rng.choice(SHAPES)
             noise = {"reason": rng.choice(["", "x"]), "moved": rng.choice(["", "review"]), "claimed": rng.random() < 0.5, "sent": rng.randrange(3), "cleared": rng.random() < 0.5, "begun": rng.uniform(0, 9)}
             run, path = made(noise | fields), self.store.path("r", "7")
-            write_json(path, {name: value for name, value in vars(run).items() if name not in NEW} | {"format": FORMAT})
+            write_json(path, old_file(run))
             old, first = path.read_bytes(), self.store.load("r", "7")
             self.assertEqual((first.outcome, path.read_bytes()), (outcome, old))
             self.store.save(first)
@@ -327,11 +332,12 @@ class Loads(unittest.TestCase):
     def test_a_saved_empty_outcome_never_hides_an_ending(self):
         for fields, outcome, label, word, *_ in SHAPES:
             with self.subTest(fields):
-                saved = json.loads(json.dumps(vars(made(fields)))) | {"outcome": "", "outcome_text": "", "format": FORMAT}
+                saved = made(fields).saved() | {"outcome": "", "outcome_text": "", "left_as": "", "format": FORMAT}
                 run = run_from(json.dumps(saved), Path("r--7.json"))
                 self.assertEqual((run.outcome, bool(run.outcome_text), run.label, doing(run)), (outcome, bool(outcome), label, word))
                 run = made({})
-                vars(run).update(fields)
+                for name, value in fields.items():
+                    setattr(run, name, value)
                 self.store.save(run)
                 self.assertEqual((run.outcome, self.store.load("r", "7")), (outcome, run))
 
@@ -370,7 +376,7 @@ class Loads(unittest.TestCase):
 
     def test_words_this_version_does_not_know(self):
         self.assertEqual(before(made({"landed": "paused"})).outcome, "")
-        saved = vars(made({"landed": "merged"})) | {"format": FORMAT, "outcome": "archived", "outcome_text": "Put away."}
+        saved = made({"landed": "merged"}).saved() | {"format": FORMAT, "outcome": "archived", "outcome_text": "Put away."}
         run = run_from(json.dumps(saved), Path("r--7.json"))
         self.assertEqual((run.outcome, run.outcome_text), ("archived", "Put away."))
 

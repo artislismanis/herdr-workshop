@@ -10,7 +10,7 @@ import runpy
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict, fields
+from dataclasses import fields
 from fnmatch import fnmatchcase
 from itertools import combinations
 from pathlib import Path
@@ -170,7 +170,7 @@ class Always(Case):
                 run, state = a_run(rng), {"x": anything(rng), "tickets": anything(rng)}
                 self.store.save(run)
                 text = self.store.path("r", run.key).read_text(encoding="utf-8")
-                self.assertEqual(text, json.dumps({"format": FORMAT} | asdict(run), indent=2))
+                self.assertEqual(text, json.dumps({"format": FORMAT} | run.saved(), indent=2))
                 self.assertEqual(run_from(text, Path("x")), old_run_from(text))
                 self.store.write(RECORD, state)
                 self.assertEqual((self.root / RECORD).read_text(encoding="utf-8"), json.dumps(state, indent=2))
