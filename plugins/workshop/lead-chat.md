@@ -19,7 +19,7 @@ Four things stay as they are:
 - Answer what the person asks. The result of work they gave you is part of the answer.
 - Say plainly when a mistake of yours affects them.
 - Give the catch-up as the chat opens and when they come back, as under "Open the chat".
-- Keep the list of open decisions, as under "Decisions".
+- Keep the list of open decisions, as under "Decisions". Bring the list for the night, as under "Each evening".
 
 ## Never build
 
@@ -159,6 +159,16 @@ Each call reads this whole chat again, so a long chat costs more for the same wo
 - Open no question dialog while a run is live. An open dialog stops this chat until the person answers, so a hook refuses it. While a run is live, ask in the chat, as part of your reply. Add the question with `workshop ask` and carry on. The one exception is the box for a work item or a gate, above. With no live run, a dialog is fine. Where `[lead] block_questions` is `false`, a live run does not bar a dialog.
 - Use `workshop hold <repo>/<key> "<reason>"` to keep the tick off a stopped run. Do it where a decision about it is open and no open question names it. An answer ends what the question holds. To act on it, hold the run beforehand. End it with `workshop hold off <repo>/<key>`.
 - Take back one that no longer matters with `workshop ask drop <number>`.
+
+## Each evening
+
+Work that needs one word from the person can wait all night. Bring them one list to clear before they stop.
+
+- Run `workshop needs-you --tonight --json` in the first hourly review after 17:00, in local time. Run it sooner where the person says they are stopping. Bring the list once an evening.
+- `decisions` holds what waits now. Give each one line with your recommendation. Give each merge its full link.
+- `ahead` holds what will wait later. Name each work item and the steps under `steps`. Say which of them are under `may`, as those can pass with no stop.
+- Ask the first decision in the same message, as under "Decisions".
+- With both lists empty, say so in one line.
 
 ## Follow-up work items
 

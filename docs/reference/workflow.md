@@ -101,6 +101,8 @@ Press `a` on anything stopped for you. A card opens at the bottom with a short s
 
 `workshop needs-you` numbers each open decision. `workshop decide <number> <choice>` answers one without the board. Name numbers in the Principal chat and the Principal does this for you. A gate there also needs [your click in a question box](../../plugins/workshop/workshop/features/without_me.md#settling-a-gate-on-your-click). See [the list of open decisions](../../plugins/workshop/workshop/features/asks.md).
 
+Before you stop for the day, run `workshop needs-you --tonight`. It adds the runs and queued work items that will wait for you later, with the step each one stops at. The Principal brings you [this list](../../plugins/workshop/workshop/features/tonight.md) each evening.
+
 At the gate of a plan, a pick of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md) starts the build. The next agents get your pick as settled. Any other pick sends the plan back with its words. Each option says which it does. On a work item that is only being planned, the pick settles the plan. At a gate with the label `designed`, workshop then asks whether to queue the work item.
 
 The [Principal chat](operator.md#talk-to-the-principal) opens with what happened since you last spoke. It reads that from [`workshop catch-up`](../../plugins/workshop/workshop/features/catch_up.md). Then it asks about open decisions, one at a time. Those that hold up the most work items come first.

@@ -1,0 +1,105 @@
+"""What waits on the person now, and what will before the morning: tonight.md."""
+
+import json
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..boardview import name
+from ..engine import STOPS, Engine, Park
+from ..engine_base import at_gate, delivers
+from ..launch import being_prepared, pipeline_for, prepare_source
+from ..merging import landing_on, saved_landing
+from ..pipeline import PipelineError
+from ..profiles import RISK
+from ..sources import for_key, needs_labels
+from ..store import SNAPSHOT, Run, read_state
+from ..without_me import allowed, cell_now
+from . import asks
+
+
+@dataclass(frozen=True)
+class Ahead:
+    ref: str
+    steps: dict[str, bool]  # each step only the person can settle, and whether it only happens in some cases
+    pr: str = ""
+
+    def entry(self) -> dict[str, Any]:
+        return {"ref": self.ref, "steps": list(self.steps), "may": [step for step, may in self.steps.items() if may], "pr": self.pr}
+
+    def text(self) -> str:
+        steps = ", ".join(f"{step} (may)" if may else step for step, may in self.steps.items())
+        return f"  {self.ref}: {steps}" + (f"\n     {self.pr}" if self.pr and "merge" in self.steps else "")
+
+
+def passed_over(steps: list[dict[str, Any]], at: int, asked: int) -> bool:
+    """Whether a result of a step from `at` on can skip the one at `asked`, or end the run before it."""
+    ids = [step["id"] for step in steps]
+    rules = [rule for step in steps[at:asked] for rule in step.get("then", {}).values()]
+    return any(rule.get("goto") in ids[asked + 1 :] or rule.get("last") in ids[:asked] for rule in rules)
+
+
+def steps_ahead(run: Run, tick_merges: bool) -> dict[str, bool]:
+    """Each step still to come that only the person can settle, and whether it only happens in some cases. One it waits at already is a decision, so it's left out."""
+    steps = run.pipeline["steps"][: run.until or None]
+    start = run.step + (run.stands in ("stop", "wait") or run.your_turn)
+    found = {step["id"]: bool(step.get("proposals")) or passed_over(steps, run.step, at) for at, step in enumerate(steps) if at >= start and (step["kind"] == "gate" or step.get("interactive"))}
+    if run.reviewing and not run.independent:
+        found["post-review"] = False
+    elif run.replying:
+        found["post-replies"] = False
+    elif run.fixing and not at_gate(run):
+        found["push"] = True  # a draft is pushed with no yes
+    elif delivers(run) and not (tick_merges or run.merged_by or run.deployed) and (run.pr or any(step["kind"] == "draft_pr" for step in steps)):
+        found["merge"] = False
+    return found
+
+
+def queued(engine: Engine, cfg: dict[str, Any]) -> Iterator[Ahead]:
+    """Each work item in the queue with no run yet, from the labels the last look at the backlog saved."""
+    for repo, held in read_state(engine.store, SNAPSHOT).get("repos", {}).items():
+        for item in held["items"] if repo in cfg["repos"] else []:
+            key = item["key"]
+            if item["column"] != "queued" or engine.store.exists(repo, key) or being_prepared(engine, repo, key):
+                continue
+            size, risk = item.get("size", ""), item.get("risk", "")
+            settings = for_key(cfg["repos"][repo], key)
+            if needs_labels(settings, key) and not (size and risk):
+                continue  # it can't start
+            try:
+                cell, _, pipeline, _ = pipeline_for(cfg, repo, key, engine.store.sized(repo, key) or size, engine.store.rated(repo, key) or risk or RISK, analysing=item.get("analysis", False))
+                merges = landing_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
+            except (Park, PipelineError, *STOPS) as failed:
+                print(f"workshop: {repo}/{key}: can't tell what will wait, as it can't start: {failed}", file=sys.stderr)
+                continue
+            run = Run(repo, key, str(Path(settings["path"]).expanduser()), settings.get("base", "main"), pipeline, cell=cell)  # never saved
+            yield Ahead(f"{repo}/{key}", steps_ahead(run, merges))
+
+
+def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
+    landing = saved_landing(engine.store, cfg)
+    live = [run for run in engine.store.all() if run.stands != "finished" and not run.landed]
+    found = [Ahead(name(run), steps_ahead(run, landing.allows(run) and not run.merge_after), run.pr) for run in live]
+    return [one for one in [*found, *queued(engine, cfg)] if one.steps]
+
+
+def full_text(one: asks.Found) -> str:
+    """A decision as `needs-you` words it, then what it leaves out: its work item, and the full link of each PR."""
+    text = asks.text_of(one)
+    return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split())])
+
+
+def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
+    decisions = [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
+    ahead = coming(engine, cfg)
+    if as_json:
+        print(json.dumps({"decisions": [one.entry() for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))
+        return
+    if decisions:
+        print("\n".join(["Waits on you now:", *map(full_text, decisions)]))
+    if ahead:
+        print("\n".join(["Will wait on you:", *(one.text() for one in ahead)]))
+    if not (decisions or ahead):
+        print("Nothing waits on you tonight that workshop can see.")

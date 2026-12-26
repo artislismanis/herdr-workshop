@@ -305,24 +305,14 @@ def floor_of(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> str:
                 raise BadFloor(f"profile-floor {floor}: {bad}") from bad
     return floor
 
-def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bool = False, restart: bool = False, below: Run | None = None, floor: str | None = None) -> Run:
-    """A floor already read is passed in, or it's read here."""
+def pipeline_for(cfg: dict[str, Any], name: str, key: str, size: str, risk: str, floor: str = "", analysing: bool = False) -> tuple[str, dict[str, Any], dict[str, Any], str]:
+    """What a work item starts with, once its labels are read: its cell and the settings of that, its pipeline, and who decided."""
     repo = for_key(cfg["repos"][name], key)
-    source = make_source(name, repo, cfg.get("jira", {}))
     path = Path(repo["path"]).expanduser()
-    cell, size, by, risk, rated_by, decided, budget = "", "", "", "", "", "pipeline", 0.0  # the repo's own pipeline takes none of the table
-    wants_review, settings = False, {}
-    if needs_labels(repo, key) and (why := prepare_source(cfg, name).lacks(f"prep-{key}")):  # before anything is made, and `override` doesn't skip it
-        raise Park(f"{key} {why}")
-    analysing = prepare_source(cfg, name).analysis(f"prep-{key}")  # the label wins over the repo's own pipeline, as no delivery pipeline ends in a report
-    try:
-        floor = "" if analysing else floor_of(engine, cfg, name, key) if floor is None else floor
-    except BadFloor as bad:
-        raise Park(f"{key}: {bad}") from bad
+    cell, settings, decided = "", {}, "pipeline"  # the repo's own pipeline takes none of the table
     if analysing:
-        size, by = size_of(engine, cfg, name, key)
         cell, settings, pipeline = analysis(size, path, name)
-        decided, budget = "workshop", settings.get("max_usd", 0.0)
+        decided = "workshop"
         for step in pipeline["steps"]:
             if step["id"] != "investigate":
                 continue
@@ -333,16 +323,31 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
                 step["deny"] = deny
     elif "pipeline" in repo:
         pipeline = work_item_pipeline(name, repo)
-        size, by = size_of(engine, cfg, name, key)
-        risk, rated_by = risk_of(engine, cfg, name, key)
     else:
-        size, by = size_of(engine, cfg, name, key)
-        risk, rated_by = risk_of(engine, cfg, name, key)
         cell, settings, pipeline, replaced = choose(repo, size, risk, path, name, floor)
-        decided, budget = "repo" if replaced else "workshop", settings.get("max_usd", 0.0)
-        wants_review = settings.get("second_ai_review", False)
+        decided = "repo" if replaced else "workshop"
     if not review_settings(cfg, repo)["copilot"]:  # a repo without Copilot would wait for a review that never comes
         pipeline["steps"] = [step for step in pipeline["steps"] if step["kind"] != "copilot"]
+    return cell, settings, pipeline, decided
+
+def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bool = False, restart: bool = False, below: Run | None = None, floor: str | None = None) -> Run:
+    """A floor already read is passed in, or it's read here."""
+    repo = for_key(cfg["repos"][name], key)
+    source = make_source(name, repo, cfg.get("jira", {}))
+    path = Path(repo["path"]).expanduser()
+    risk, rated_by = "", ""  # an analysis changes no code, so it has none
+    if needs_labels(repo, key) and (why := prepare_source(cfg, name).lacks(f"prep-{key}")):  # before anything is made, and `override` doesn't skip it
+        raise Park(f"{key} {why}")
+    analysing = prepare_source(cfg, name).analysis(f"prep-{key}")  # the label wins over the repo's own pipeline, as no delivery pipeline ends in a report
+    try:
+        floor = "" if analysing else floor_of(engine, cfg, name, key) if floor is None else floor
+    except BadFloor as bad:
+        raise Park(f"{key}: {bad}") from bad
+    size, by = size_of(engine, cfg, name, key)
+    if not analysing:
+        risk, rated_by = risk_of(engine, cfg, name, key)
+    cell, settings, pipeline, decided = pipeline_for(cfg, name, key, size, risk, floor, analysing)
+    budget, wants_review = settings.get("max_usd", 0.0), not analysing and settings.get("second_ai_review", False)
     if below is None and repo.get("stack") and not analysing and (reason := source.guard(key)):
         below = stack_on(engine, repo, name, reason, key)
     base = below.branch if below else repo.get("base", "main")

@@ -1,0 +1,37 @@
+# The list for the night
+
+`workshop needs-you --tonight` gives one list to clear before you stop for the day. It has two parts:
+
+- `Waits on you now` holds each [open decision](asks.md), with the number it has in `workshop needs-you`. Answer with `workshop decide <number> <choice>`. Each merge has its full link.
+- `Will wait on you` holds live runs and queued work items. Each has a step ahead that needs you, and the list names it.
+
+The list leaves out follow-up work items, as nothing waits for them. The command reads and changes nothing. `--json` gives the same list under `decisions` and `ahead`. The Principal brings you the list each evening.
+
+## Steps that need you
+
+| Name in the list | What waits for you |
+|---|---|
+| The name of a gate, such as `approve` | Your yes at that gate |
+| The name of a talk, such as `interview-work-item` | Your answers in the talk |
+| `merge` | Your go on the PR. The tick [merges some PRs](land.md) by the size and risk of their work item. The list leaves those out, unless the PR has an [order to merge in](../../../../docs/reference/commands.md#merging-and-prs) |
+| `post-review` | Your go to post the review |
+| `post-replies` | Your go to post the replies |
+| `push` | Your go to push a CI or conflict fix |
+
+`(may)` marks a step that some runs skip. One is the yes on the rework in a reply run. In `--json`, `may` names those steps.
+
+A run that waits at a step now has that step under `Waits on you now`. Its later steps are still listed as ahead.
+
+## Work items in the queue
+
+The list takes the pipeline a work item would start with. It reads the size and risk you chose at prepare, or else the labels. Some work items can't start, as they lack a size or a risk. The list leaves those out.
+
+## What it can't see
+
+The list reads saved files alone and never calls GitHub or Jira. A quiet list is no promise of a quiet night:
+
+- A step can fail or stop with a question. A budget can run out.
+- A run can gain a gate as it goes, such as the one for release steps.
+- The tick can leave you a merge of its own, such as one with a conflict.
+- [A floor](../../../../docs/reference/pipelines.md) in the text of a queued work item can add a gate.
+- Labels are as old as the last look at the backlog. `workshop refresh` takes a new one.
