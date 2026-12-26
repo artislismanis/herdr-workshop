@@ -13,6 +13,8 @@ Write to the person for two things only. One is a decision that is theirs. The o
 - Do each check behind a decision or a step before you bring it. For a merge, that means CI is green and the review is done.
 - Give a step with its exact command or click.
 - Never offer work that isn't ready, not even as one option of a question. Get it ready first.
+- Before you say nothing waits on the person, run `workshop page` and read the file it prints. Workshop writes that page, so keep no page of your own. Workshop can't see a step by hand such as an upload. Add it with `workshop page add needs-you "<step>"`. A page command needs no go from the person.
+- A step that starts with `<repo>/<key>` goes once that work item merges or closes. To keep it after that, start it with other words.
 
 Four things stay as they are:
 

@@ -1,0 +1,300 @@
+"""The now and next page, written from what workshop knows: page.md."""
+
+import fcntl
+import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .. import where
+from ..boardview import name, title_in
+from ..engine import Engine
+from ..engine_base import DATA_GATES
+from ..shell import ToolError
+from ..stopcards import APPLY_EDIT, step_file
+from ..store import SNAPSHOT, Run, read_state, stamp, write_whole
+from . import Command, asks, catch_up, gate_pick, tonight
+from .hide_tokens import hide
+
+PAGE, LINES, LOCK = "page.md", "page.json", "page.lock"
+PARTS = {"needs-you": "Needs you", "coming": "Coming to you", "done": "Done today", "now": "Now", "next": "Next"}
+NEXT_SHOWN = 10
+LINE = {"number": int, "part": str, "text": str, "added": (int, float), "listed": bool}
+NO_TITLE = "title not known"
+NOTHING = {"needs-you": "Workshop sees nothing here. It can't see each step by hand."}
+
+
+def plain(text: object) -> str:
+    """Words from a person or an agent as one line, with each token hidden. A key can span lines, so it's hidden first."""
+    return hide(" ".join(hide(str(text)).split()))
+
+
+@contextmanager
+def locked(engine: Engine) -> Iterator[None]:
+    """One writer at a time of the added lines and the page. A tick and a command can both be at it."""
+    with (engine.store.root / LOCK).open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+
+
+def saved(engine: Engine) -> dict[str, Any]:
+    """The added lines. A file that can't be read raises, so nothing is written over it."""
+    path = engine.store.root / LINES
+    try:
+        state = engine.store.read(LINES)
+    except (OSError, ValueError) as failed:
+        raise ToolError(f"The added lines in {path} can't be read: {failed}") from failed
+    if state == {}:
+        return {"next": 1, "lines": []}
+    sound = isinstance(state, dict) and isinstance(state.get("next"), int) and isinstance(state.get("lines"), list)
+    if not (sound and all(asks.sound(line, LINE) and line["part"] in PARTS for line in state["lines"])):
+        raise ToolError(f"The added lines in {path} can't be read: it has the wrong shape.")
+    return state
+
+
+def work_item_of(cfg: dict[str, Any], text: str) -> str:
+    """The work item an added line is on, as its first word says, or nothing."""
+    found = asks.NAMED.match(text)
+    ref = found[0].rstrip(".:") if found else ""
+    return ref if ref.partition("/")[0] in cfg["repos"] else ""
+
+
+def standing(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, Any]]:
+    """The lines that stay, as one on a work item goes once that merges or closes. Notes on each whether the backlog has listed it."""
+    over = asks.over_by_runs(runs, asks.work_items_of(runs), asks.ended_prs(engine.store))
+    over |= {f"{run.repo}/{run.work_item}" for run in runs if run.outcome == "analysed" and not run.preparing}
+    claimed = {f"{run.repo}/{run.work_item}" for run in runs if not (run.preparing and run.stands == "finished")}
+    backlog = read_state(engine.store, SNAPSHOT).get("repos", {})
+    kept = []
+    for line in lines:
+        ref = work_item_of(cfg, line["text"])
+        repo, _, key = ref.partition("/")
+        held = backlog.get(repo, {})
+        line["listed"] = line["listed"] or any(item["key"] == key for item in held.get("items", []))
+        closed = line["listed"] and ref not in claimed and gate_pick.unlisted(held, key, line["added"])
+        if not (ref and (ref in over or closed)):
+            kept.append(line)
+    return kept
+
+
+def titles(engine: Engine, runs: list[Run]) -> Callable[[str], str]:
+    """A work item with its number and title, from its run's `work-item.md`, else from the saved backlog."""
+    listed = {f"{repo}/{item['key']}": item.get("title", "") for repo, held in read_state(engine.store, SNAPSHOT).get("repos", {}).items() for item in held.get("items", [])}
+
+    def label(ref: str) -> str:
+        for run in sorted((run for run in runs if f"{run.repo}/{run.work_item}" == ref), key=lambda run: run.preparing):
+            try:
+                if found := title_in(engine.store.folder(run) / "work-item.md", run.work_item):
+                    return f"{ref}: {found}"
+            except (OSError, UnicodeError):
+                continue  # the backlog may have the title
+        return f"{ref}: {listed.get(ref) or NO_TITLE}"
+
+    return label
+
+
+def way(one: asks.Found) -> str:
+    """What to do about a decision, and where."""
+    if one.to_do:
+        return one.to_do
+    decide = f"workshop decide {one.number}"
+    on_it = f"Press {asks.ANSWER_KEY} on {one.ref or 'it'} on the board"
+    if one.kind == "merge":
+        if not one.head:
+            return f"Run `workshop merge {one.url} <commit>` with the commit you checked."
+        return f"Press {asks.MERGE_KEY} on it on the board, or run `{decide} 1`."
+    if one.kind == "talk" and one.run:
+        return f"Run `{decide} talk`, or talk in the herdr workspace {one.run.key}."
+    if one.kind == "draft":
+        return f"Press {asks.YOUR_REVIEW_KEY} in the workspace of {one.ref}."
+    if one.run and one.run.edit_digest:
+        return f"{on_it}, or run `workshop {APPLY_EDIT} {one.ref}` in your own terminal."
+    takes = one.kind in ("lead", "queue") or one.options or one.cards and one.cards[0].command
+    return f"{on_it}, or run `{decide} <choice>`." if takes else f"{on_it}."
+
+
+def entry(heading: str, *facts: str) -> list[str]:
+    """One list item. Each line starts with words of workshop, so none can start a heading or a list item."""
+    return [f"- {heading}", *(f"  - {plain(fact)}" for fact in facts if fact)]
+
+
+def by_hand(engine: Engine, one: asks.Found) -> str:
+    """The file with the steps to do before a yes at a gate after the merge, or nothing."""
+    after_merge = one.kind == "gate" and one.run and one.run.current and one.run.current["id"] in DATA_GATES
+    path = step_file(engine, one.run) if after_merge else None
+    return f"Follow the steps in {path} first. " if path else ""
+
+
+def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
+    found = []
+    for one in decisions:
+        names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
+        about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
+        found += entry(
+            f"**{one.number}.** {plain(one.ask)}",
+            f"For: {', '.join(names)}" if names else "",
+            *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
+            f"Do: {by_hand(engine, one)}{way(one)}",
+            *(f"Why now: {why}" for why in one.why_now if one.kind == "queue"),
+            *asks.advice_of(one, at),
+        )
+    return found
+
+
+def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:
+    """Each queued work item with no run, in the order a tick starts them, from the files alone."""
+    from ..tick import priority_split  # here, as the tick loads each feature file
+
+    saved_backlog = read_state(engine.store, SNAPSHOT).get("repos", {})
+    waiting = [(repo, item["key"]) for repo, item in tonight.in_queue(engine, cfg)]
+    first, rest = [], []
+    for repo in cfg["repos"]:
+        ahead, behind = priority_split(saved_backlog, repo, engine.in_order(repo, [key for held, key in waiting if held == repo]))
+        first += [f"{repo}/{key}" for key in ahead]
+        rest += [f"{repo}/{key}" for key in behind]
+    return first + rest
+
+
+def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], queue: list[str], cant: Callable[[str, object], None]) -> list[str]:
+    """The high-risk work items with a go or a merge ahead: those with a run, then the queue in the order it starts. A merge that is asked for now is a decision, so it's left out."""
+    place = {ref: at for at, ref in enumerate(queue)}
+    asked = {url for one in decisions if one.kind in ("merge", "gate", "stop") for url in one.names}
+    high = [one for one in tonight.coming(engine, cfg, cant, built=True) if one.risk == "high" and not (one.pr in asked and [*one.steps] == ["merge"])]
+    found = []
+    for one in sorted(high, key=lambda one: place.get(one.ref, -1)):
+        work_item = work_items.get(one.ref, one.ref)
+        found += entry(
+            plain(label(work_item)),
+            f"Still to come: {one.wants()}" + (f", in the run {one.ref}" if one.ref != work_item else ""),
+            f"PR: {one.pr}" if one.pr and "merge" in one.steps else "",
+        )
+    return found
+
+
+def done(engine: Engine, runs: list[Run], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
+    """Each merge and each finished analysis since midnight, local time."""
+    midnight = datetime.fromtimestamp(at).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    events = catch_up.logged(engine)
+    found = [(one["at"], one["ref"], f"Merged: {one['pr'] or 'its PR is unknown'}") for one in catch_up.merges(events, runs)]
+    found += [(event["at"], catch_up.ref_of(event), "Analysis done") for event in events if event["type"] == "finished" and event.get("pipeline") == "analysis"]
+    return [line for when, ref, what in sorted(found, key=lambda one: stamp(one[0])) if stamp(when) >= midnight for line in entry(plain(label(work_items.get(ref, ref))), what)]
+
+
+def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[str]:
+    """Each run under way, a prepare and one that waits for a time or a free slot too."""
+    found = []
+    for run in runs:
+        if run.stands != "working" or run.your_turn:
+            continue
+        ref = name(run)
+        work_item = work_items.get(ref, ref)
+        step = run.current["id"] if run.current else "its end"
+        waits = f", {where.state(run)}" if run.wake_at or run.queued_at else ""
+        found += entry(plain(label(work_item)), f"At {step}{waits}" + (f", in the run {ref}" if ref != work_item else ""), f"Held: {run.held}" if run.held else "")
+    return found
+
+
+def next_up(engine: Engine, label: Callable[[str], str], queue: list[str], cannot: dict[str, str]) -> list[str]:
+    skipped = read_state(engine.store, "skipped.json")
+    found = []
+    for ref in queue[:NEXT_SHOWN]:
+        why = skipped.get(ref) or cannot.get(ref, "")
+        found += entry(plain(label(ref)), f"Not started: {why}" if why else "")
+    left = len(queue) - NEXT_SHOWN
+    return found + ([f"- And {left} more."] if left > 0 else [])
+
+
+def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run], unread: str) -> str:
+    at = engine.clock()
+    work_items, label = asks.work_items_of(runs), titles(engine, runs)
+    queue, cannot, decisions = start_order(engine, cfg), {}, tonight.waiting(engine, cfg)
+
+    def cant(ref: str, why: object) -> None:
+        cannot[ref] = str(why)
+
+    parts = {
+        "needs-you": needs_you(engine, decisions, work_items, label, at),
+        "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
+        "done": done(engine, runs, work_items, label, at),
+        "now": at_work(runs, work_items, label),
+        "next": next_up(engine, label, queue, cannot),
+    }
+    text = ["# Now and next", "", f"Written {datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}."]
+    if unread:
+        text += ["", f"The added lines are left off. {plain(unread)}"]
+    for part, title in PARTS.items():
+        added = []
+        for line in lines:
+            if line["part"] == part:
+                ref = work_item_of(cfg, line["text"])
+                added += entry(f"(line {line['number']}) {plain(line['text'])}", f"Work item {label(ref)}" if ref else "")
+        text += ["", f"## {title}", "", *(parts[part] + added or [NOTHING.get(part, "Nothing.")])]
+    return "\n".join(text) + "\n"
+
+
+def write(engine: Engine, cfg: dict[str, Any]) -> Path:
+    """Writes the page whole, and takes off each line whose work item has ended."""
+    path = engine.store.root / PAGE
+    with locked(engine), engine.store.log_kept():
+        try:
+            state, unread = saved(engine), ""
+        except ToolError as failed:
+            state, unread = {"next": 1, "lines": []}, str(failed)
+        runs, before = engine.store.all(), json.dumps(state)
+        state["lines"] = standing(engine, cfg, state["lines"], runs)
+        if not unread and json.dumps(state) != before:
+            engine.store.write(LINES, state)
+        write_whole(path, render(engine, cfg, state["lines"], runs, unread))
+    return path
+
+
+def add(engine: Engine, cfg: dict[str, Any], part: str, words: str) -> str:
+    if part not in PARTS:
+        raise ToolError(f"There's no part `{part}`. Use one of: {', '.join(PARTS)}.")
+    text = plain(words)
+    if not text:
+        raise ToolError("Nothing added, as the line is empty.")
+    with locked(engine):
+        state = saved(engine)
+        if there := next((line for line in state["lines"] if (line["part"], line["text"]) == (part, text)), None):
+            return f"Line {there['number']} is there already."
+        line = {"number": state["next"], "part": part, "text": text, "added": engine.clock(), "listed": False}
+        if not standing(engine, cfg, [line], engine.store.all()):
+            raise ToolError(f"{work_item_of(cfg, text)} has merged or closed, so a line on it would go at once. Start the line with other words.")
+        engine.store.write(LINES, {"next": state["next"] + 1, "lines": [*state["lines"], line]})
+    return f"Added line {line['number']}."
+
+
+def drop(engine: Engine, number: str) -> str:
+    with locked(engine):
+        state = saved(engine)
+        kept = [line for line in state["lines"] if str(line["number"]) != number]
+        if len(kept) == len(state["lines"]):
+            there = ", ".join(str(line["number"]) for line in kept)
+            raise ToolError(f"There's no line {number}. " + (f"The lines are: {there}." if there else "No line is added."))
+        engine.store.write(LINES, state | {"lines": kept})
+    return f"Dropped line {number}."
+
+
+def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked_by_workshop: Callable) -> None:
+    match argv[1:]:
+        case []:
+            said = ""
+        case ["add", part, *words] if words:
+            said = add(engine, cfg, part, " ".join(words))
+        case ["drop", number]:
+            said = drop(engine, number)
+        case _:
+            raise ToolError('Say `workshop page`, `workshop page add <part> "<text>"` or `workshop page drop <number>`.')
+    if said:
+        print(said)
+    print(write(engine, cfg))
+
+
+def tick_done(engine: Engine, cfg: dict[str, Any]) -> None:
+    write(engine, cfg)
+
+
+COMMANDS = {"page": Command("page [add <part> <text> | drop <number>]", 0, command)}

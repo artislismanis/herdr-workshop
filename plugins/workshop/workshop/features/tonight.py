@@ -3,7 +3,7 @@
 import json
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,12 +13,12 @@ from ..engine import STOPS, Engine, Park
 from ..engine_base import at_gate, delivers
 from ..launch import being_prepared, pipeline_for, prepare_source
 from ..merging import landing_on, saved_landing
-from ..pipeline import PipelineError
+from ..pipeline import RISKS, PipelineError
 from ..profiles import RISK
 from ..sources import for_key, needs_labels
 from ..store import SNAPSHOT, Run, read_state
 from ..without_me import allowed, cell_now
-from . import asks
+from . import asks, second_check
 
 
 @dataclass(frozen=True)
@@ -26,13 +26,16 @@ class Ahead:
     ref: str
     steps: dict[str, bool]  # each step only the person can settle, and whether it only happens in some cases
     pr: str = ""
+    risk: str = ""  # the highest given to its work item
 
     def entry(self) -> dict[str, Any]:
         return {"ref": self.ref, "steps": list(self.steps), "may": [step for step, may in self.steps.items() if may], "pr": self.pr}
 
+    def wants(self) -> str:
+        return ", ".join(f"{step} (may)" if may else step for step, may in self.steps.items())
+
     def text(self) -> str:
-        steps = ", ".join(f"{step} (may)" if may else step for step, may in self.steps.items())
-        return f"  {self.ref}: {steps}" + (f"\n     {self.pr}" if self.pr and "merge" in self.steps else "")
+        return f"  {self.ref}: {self.wants()}" + (f"\n     {self.pr}" if self.pr and "merge" in self.steps else "")
 
 
 def passed_over(steps: list[dict[str, Any]], at: int, asked: int) -> bool:
@@ -67,39 +70,57 @@ def steps_ahead(run: Run, tick_merges: bool, pr_ended: str = "") -> dict[str, bo
     return found
 
 
-def queued(engine: Engine, cfg: dict[str, Any]) -> Iterator[Ahead]:
-    """Each work item in the queue with no run yet, from the labels the last look at the backlog saved."""
+def in_queue(engine: Engine, cfg: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Each repo and work item in the queue with no run yet, as the last look at the backlog saved them."""
     for repo, held in read_state(engine.store, SNAPSHOT).get("repos", {}).items():
         for item in held["items"] if repo in cfg["repos"] else []:
-            key = item["key"]
-            if item["column"] != "queued" or engine.store.exists(repo, key) or being_prepared(engine, repo, key):
-                continue
-            size, risk = item.get("size", ""), item.get("risk", "")
-            settings = for_key(cfg["repos"][repo], key)
-            if needs_labels(settings, key) and not (size and risk):
-                continue  # it can't start
-            try:
-                cell, _, pipeline, _ = pipeline_for(cfg, repo, key, engine.store.sized(repo, key) or size, engine.store.rated(repo, key) or risk or RISK, analysing=item.get("analysis", False))
-                merges = landing_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
-            except (Park, PipelineError, *STOPS) as failed:
-                print(f"workshop: {repo}/{key}: can't tell what will wait, as it can't start: {failed}", file=sys.stderr)
-                continue
-            run = Run(repo, key, str(Path(settings["path"]).expanduser()), settings.get("base", "main"), pipeline, cell=cell)  # never saved
-            yield Ahead(f"{repo}/{key}", steps_ahead(run, merges))
+            if item["column"] == "queued" and not engine.store.exists(repo, item["key"]) and not being_prepared(engine, repo, item["key"]):
+                yield repo, item
 
 
-def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
+def complain(ref: str, why: object) -> None:
+    print(f"workshop: {ref}: can't tell what will wait, as it can't start: {why}", file=sys.stderr)
+
+
+def queued(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain) -> Iterator[Ahead]:
+    """Each work item in the queue with no run yet, from the labels the last look at the backlog saved. `cant` hears of one that can't start."""
+    for repo, item in in_queue(engine, cfg):
+        key = item["key"]
+        size, risk = item.get("size", ""), item.get("risk", "")
+        settings = for_key(cfg["repos"][repo], key)
+        if needs_labels(settings, key) and not (size and risk):
+            continue  # it can't start
+        try:
+            rated = engine.store.rated(repo, key) or risk or RISK
+            cell, _, pipeline, _ = pipeline_for(cfg, repo, key, engine.store.sized(repo, key) or size, rated, analysing=item.get("analysis", False))
+            merges = landing_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
+        except (Park, PipelineError, *STOPS) as failed:
+            cant(f"{repo}/{key}", failed)
+            continue
+        run = Run(repo, key, str(Path(settings["path"]).expanduser()), settings.get("base", "main"), pipeline, cell=cell)  # never saved
+        yield Ahead(f"{repo}/{key}", steps_ahead(run, merges), risk=rated)
+
+
+def highest_risk(engine: Engine, run: Run, profiled: str) -> str:
+    """The highest risk workshop has given the run's work item, or nothing. `profiled` is the one its start logged."""
+    return max((risk for risk in (*second_check.ratings(engine, run), profiled) if risk in RISKS), key=RISKS.index, default="")
+
+
+def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain, built: bool = False) -> list[Ahead]:
+    """The steps ahead of each live run and queued work item. With `built`, also the merge of a PR whose run has ended, until it has your go."""
     landing = saved_landing(engine.store, cfg)
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
-    live = [run for run in runs if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
+    live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not landing.entry(run.pr)) and not run.landed and (run.repo, run.key) not in settled]
     found = []
-    for run in live:
-        steps = steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
-        replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
-        found.append(Ahead(name(run), steps, "" if replaced else run.pr))
-    return [one for one in [*found, *queued(engine, cfg)] if one.steps]
+    with engine.store.log_kept():  # each run and queued item asks the log
+        profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
+        for run in live:
+            steps = steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+            replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
+            found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
+        return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
 
 
 def full_text(one: asks.Found) -> str:
@@ -108,8 +129,13 @@ def full_text(one: asks.Found) -> str:
     return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split())])
 
 
+def waiting(engine: Engine, cfg: dict[str, Any]) -> list[asks.Found]:
+    """What waits on the person now: each decision but the drafts of follow-ups."""
+    return [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
+
+
 def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
-    decisions = [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
+    decisions = waiting(engine, cfg)
     ahead = coming(engine, cfg)
     if as_json:
         print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))

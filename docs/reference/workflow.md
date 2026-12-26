@@ -103,6 +103,8 @@ Press `a` on anything stopped for you. A card opens at the bottom with a short s
 
 Before you stop for the day, run `workshop needs-you --tonight`. It lists your open decisions, then the runs and queued work items that will need you later. It names the steps. The Principal brings you [this list](../../plugins/workshop/workshop/features/tonight.md) each evening.
 
+For one view of the day, run `workshop page` and open its file. That file is [the now and next page](../../plugins/workshop/workshop/features/page.md), which each tick writes too.
+
 At the gate of a plan, a pick of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md) starts the build. The next agents get your pick as settled. Any other pick sends the plan back with its words. Each option says which it does. On a work item that is only being planned, the pick settles the plan. At a gate with the label `designed`, workshop then asks whether to queue the work item.
 
 The [Principal chat](operator.md#talk-to-the-principal) opens with what happened since you last spoke. It reads that from [`workshop catch-up`](../../plugins/workshop/workshop/features/catch_up.md). Then it asks about open decisions, one at a time. Those that hold up the most work items come first.
