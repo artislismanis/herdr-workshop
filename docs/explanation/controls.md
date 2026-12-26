@@ -15,7 +15,7 @@ status: draft
 | [Report sign-off](../reference/pipelines.md#analysis-work-items) | Where a report goes | `engine.py` | Your go | No setting | `approved`, `placed` |
 | [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes | No setting | `approved` |
 | [Rework from comments](../../plugins/workshop/workshop/features/own_rework.md#rework-that-starts-with-no-yes) | Bigger changes to a PR | `features/own_rework.py` | Your yes, bar low risk drafts | No setting | `own_rework` |
-| [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go | `fix` in `[lead] act` | `pushed` |
+| [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go, but none on a draft | `fix` in `[lead] act`, for conflict fixes outside a stack | `pushed`, `lead_acted` |
 | [Queue label](../reference/work-items.md#backlog) | What runs on a timer | `sources.py` | `ai`, sized and rated on GitHub | `label`, `needs_labels`, [`skip_statuses`](../reference/work-items.md#work-items) | nothing |
 | [CI by hand](../reference/commands.md#merging-and-prs) | When CI starts | `engine_landing.py` | Off | `commands` `ci`, `ci_by_hand` | `ci_started` |
 | [Queueing without you](../../plugins/workshop/workshop/features/without_me.md#queueing-and-merging-without-a-person) | What gets started | `without_me.py` | Nothing | `without_me.queue` | `queued` from a talk, `queued_by_go` on your click, else nothing |
@@ -26,19 +26,19 @@ status: draft
 | [Diff rules](../../plugins/workshop/workshop/features/diff_rules.md#diff-rules) | Risky files and commands | `features/diff_rules.py` | Off | `diff-rules.toml` | `rule_hit` |
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
-| [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py` | Needs approval | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
+| [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
 | [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[lead] act` | `landed_by_tick`, `lead_acted` |
 | [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `independent_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
 | [Work of others](../reference/safety.md#work-of-others-on-a-branch) | Lost commits on a force push | `tools.py` | On | No setting | `held`, `check_failed` |
 | [PR watch](../how-to/review-a-pr.md#keeping-a-pr-green) | Fixes pushed while you're away | `keep.py` | Off | `watch`, `watch_days`, `bots` | `watching`, `pushed`, `watch_stopped` |
-| [Flaky checks](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | Reruns | `engine_keeping.py` | None | `flaky_checks` | `rule_retried` |
+| [Flaky checks](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | Reruns | `engine_keeping.py` | One rerun a push for [checks the base doesn't require](../reference/pipelines.md#a-red-check-the-base-doesnt-require) | `flaky_checks` adds others | `rule_retried` |
 | [Work item comments](../reference/work-items.md#work-items) | What is said for you | `engine_writes.py` | On | No setting | only failures: `report_failed` |
-| [Comment tag](../reference/safety.md#safety) | Your words apart from workshop's | `engine_base.py` | `[ai]` | `comment_prefix` | nothing |
+| [Comment tag](../reference/safety.md#safety) | Your words apart from workshop's | `engine.py`, `engine_reviews.py` | `[ai]` | `comment_prefix` | nothing |
 | [Work item moves](../reference/work-items.md#work-items) | Status your team sees | `sources.py` | Labels on GitHub, none on Jira | `[jira.moves]`, `skip_statuses` | only failures: `move_failed` |
 | [Reviews of others](../how-to/review-a-pr.md#reviewing-a-pr) | What gets posted | `engine_reviews.py` | Your key, silent | `[review]` `mode`, `claim` | `posted`, `claimed_review` |
-| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go | No setting | `replied`, `pr_body_updated` |
+| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go, but fixes go straight to a draft | No setting | `replied`, `pr_body_updated`, `pushed` |
 | [Copilot threads](../how-to/connect-chat.md#chat) | Replies to a bot | `engine_keeping.py` | Off | `[review] copilot` | `step` |
 | [Chat](../how-to/connect-chat.md#chat) | Messages and reactions | `chat.py` | Off | `[chat]`, `after_post`, `claim` | `spent` |
 | [Publishers](../reference/pipelines.md#analysis-work-items) | Reports posted elsewhere | `publishers.py` | Off | `[[publishers]]` | `published` |
@@ -48,12 +48,12 @@ status: draft
 | [Main checkout](../how-to/run-on-a-schedule.md#keep-checkouts-level) | Your files | `checkouts.py` | Fast-forward only | `update_checkouts` | `checkout_moved`, `checkout_left` |
 | [Read-only steps](../reference/operator.md#changes-left-by-a-read-only-step) | Edits by a reviewer | `engine_steps.py` | On | [`read_only`](../how-to/change-a-pipeline.md#changing-a-pipeline) on a step | `discarded`, `held` |
 | [Deny list](../reference/safety.md#what-an-agent-is-kept-from) | Commands an agent runs | `tools.py`, `spacing.py` | On | `[agents] allow`, `[lead] allow`, `workshop_commands` | `denied` |
-| [Checks at the act](../reference/safety.md#checks-where-the-act-happens) | Acting for you, base pushes | `acting.py`, `pushes.py` | On | `[agents] allow` | nothing |
+| [Checks at the act](../reference/safety.md#checks-where-the-act-happens) | Acting for you, base pushes | `acting.py`, `pushes.py` | On | `[agents] allow`, but not for base pushes | nothing |
 | [Agent tokens](../reference/safety.md#a-token-that-cant-act-as-you) | Your `gh` login | `gh_login.py` | Off: your login | `agent_token_file`, `read_only_token_file`, `lead_token_file` | nothing |
 | [Hidden tokens](../reference/safety.md#tokens-in-what-a-tool-prints) | Tokens Claude reads | `features/hide_tokens.py` | On | No setting | only misses: `output_unhidden` |
 | [Secret files](../reference/safety.md#safety) | Secrets in commits | `leaks.py`, `engine_safety.py` | On | No setting | `committed`, `held` |
 | [Changed hooks](../reference/safety.md#safety) | Code that runs unasked | `engine_safety.py` | Stops the run | Your retry | `held`, `hooks_accepted` |
-| [Connectors](../reference/pipelines.md#analysis-work-items) | Outside services | `tools.py` | None | step [`mcp`](../reference/safety.md#a-token-that-cant-act-as-you), `analysis_mcp`, `analysis_deny` | nothing |
+| [Connectors](../reference/pipelines.md#analysis-work-items) | Outside services | `tools.py` | None | step [`mcp`](../reference/safety.md#a-token-that-cant-act-as-you), `analysis_mcp`, `analysis_deny`, [`[lead] mcp`](../reference/operator.md#talk-to-the-principal) | only refusals: `denied` |
 | [Hidden tests](../how-to/change-a-pipeline.md#changing-how-a-step-works) | Tests the builder can't see | `hidden.py` | `M` and `L` at medium and high risk | profile cell | `hidden_touched`, `hidden_checked` |
 | [AI review](../reference/pipelines.md#pipelines) | Faults before you look | `engine.py` | On | pipeline, `rounds` | `finding`, `checked`, `blamed` |
 | [Security review](../reference/pipelines.md#pipelines) | Security faults | `profiles.toml`, `engine.py` | Medium and high risk | profile cell | `finding` |
@@ -63,7 +63,7 @@ status: draft
 | [Second AI review](../reference/workflow.md#the-path-of-a-work-item) | A fresh read of the PR | `engine_reviews.py` | All cells but `S-low` | `second_ai_review` | `second_ai_review`, `independent_verdict` |
 | [Shadow verdict](../reference/cost-and-trust.md#shadow-verdict) | Trust in auto-approve | `shadow.py` | On | `approvals.toml` | `shadow` |
 | [Scorers](../reference/cost-and-trust.md#scorers) | Drift in quality | `scoring.py` | Off | `[[scorers]]` with `sampling`, `max_usd` | `scored` |
-| [Run budget](../reference/cost-and-trust.md#cost) | Spend on a run | `engine_safety.py` | The cell's, `$5` to `$50` | `max_usd`, `budget_stop` | `budget`, `held` |
+| [Run budget](../reference/cost-and-trust.md#cost) | Spend on a run | `engine_safety.py` | The cell's, `$4` to `$50`. None where the repo sets `pipeline` | `max_usd`, `budget_stop` | `budget`, `held` |
 | [Throttle](../reference/safety.md#limits) | Your Claude limits | `throttle.py` | Holds at 80%, 90% or ahead of the weekly pace | `[throttle]` | `held` |
 | [Runs at once](../reference/commands.md#json-output) | Load on you and the machine | `launch.py` | 2 | `max_active`, `max_waiting`, `max_load` | `slots` |
 | [Open PRs](../reference/commands.md#json-output) | A pile of drafts | `launch.py` | No cap | `max_open_prs` | nothing |
@@ -72,19 +72,19 @@ status: draft
 | [Effort ladder](../../plugins/workshop/workshop/features/ladder.md#set-a-ladder) | A dearer model on retry | `features/ladder.py` | On in the cells | cell `ladder` | `stepped_up` |
 | [Operator budget](../reference/operator.md#the-operator) | Spend on looks | `lead.py` | `$5` a day each | `daily_usd`, `stops_usd` | `spent` |
 | [Reconcile looks](../reference/operator.md#reconcile-on-merge) | Spend on stacks and splits | `reconcile.py` | On, `$5` a day | `[reconcile]` `enabled`, `daily_usd` | `spent`, `reconciled` |
-| [Live checks](../how-to/deploy.md#deploy) | Runs on a scratch repo | `livecheck.py` | Off | `scratch`, `[live_check] max_usd` | `live_check` |
+| [Live checks](../how-to/deploy.md#deploy) | Spend on a scratch repo | `livecheck.py`, `engine_landing.py` | Off, then `$10` a check at most | `scratch`, `[live_check] max_usd` | `live_check` |
 | [Quarantine](../how-to/send-work-back.md#a-work-item-that-keeps-failing) | A work item that keeps failing | `quarantine.py` | After 3 runs | `quarantine_after` | `quarantined`, `released` |
-| [Stops](../how-to/send-work-back.md#concluding-a-stopped-run) | A failed step | `engine.py` | Waits for you | `workshop retry`, `override`, `drop` | `held`, `dropped` |
+| [Stops](../how-to/send-work-back.md#concluding-a-stopped-run) | A failed step | `engine.py`, `engine_rules.py` | A rule or the Operator retries some, the rest wait for you | `workshop retry`, `override`, `drop` | `held`, `rule_retried`, `lead_retried`, `dropped` |
 | [Test time limit](../how-to/write-a-qa-command.md#writing-a-qa-command) | Hung tests | `engine_steps.py` | `qa` 45 minutes | `qa_minutes` | `held`, `rule_retried` |
 | [Agent time limits](../reference/operator.md#what-it-keeps-and-what-it-proposes) | Hung agents | `engine_steps.py` | Quiet 20, prompt 10 minutes | `quiet_minutes`, `prompt_minutes` | `held`, `rule_retried` |
 | [Preflight](../how-to/write-a-qa-command.md#writing-a-qa-command) | An expired login | `engine_steps.py` | None | `commands.preflight` | `held` |
 | [Operator](../reference/operator.md#the-operator) | Answers and retries | `lead.py` | On | `[lead] enabled`, standing decisions | `lead_answered`, `lead_retried`, `lead_left` |
-| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, retries, installs | `lead.py` | None | `[lead] act` | `lead_acted` |
+| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, merges, retries, installs, closed work items and PRs | `lead.py`, `merging.py`, `tools.py` | None | `[lead] act` | `lead_acted`, `landed_by_tick`, nothing for `tickets` |
 | [Event log](../reference/events.md#events) | What happened | `store.py` | On | No setting | each event |
 | [Run folders](../reference/run-files.md#run-files) | Reports and notes | `store.py` | On | No setting | nothing |
 | [Decision log](../../plugins/workshop/workshop/features/audit.md#the-decision-log) | Who approved what | `features/audit.py` | On | No setting | `audit.jsonl` |
 | [Cost records](../reference/cost-and-trust.md#cost) | Spend by step | `cost.py` | On | No setting | `spent` |
-| [Shared stats](../reference/cost-and-trust.md#cost) | What you share | `share.py` | Only when you ask | `stats --share` | nothing |
+| [Shared stats](../reference/cost-and-trust.md#cost) | What you share | `share.py` | A local file, only on the command | `stats --share` | nothing |
 | [Telemetry](../../plugins/workshop/workshop/features/otel.md#events-in-the-telemetry-store) | What leaves the machine | `features/otel.py` | Follows Claude Code telemetry | `env` in your Claude settings | nothing |
 
 Paths in the third column start at `plugins/workshop/workshop/`. `profiles.toml` sits one folder up. A cell is the set of settings for one size and risk. The event log is `events.jsonl`, and `workshop events` lists what each event holds. Keys and tables with no file of their own go in `config.toml`. [`config.example.toml`](../../plugins/workshop/config.example.toml) shows them.
@@ -93,11 +93,18 @@ Paths in the third column start at `plugins/workshop/workshop/`. `profiles.toml`
 
 Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in the Principal. A comment on a work item settles no gate.
 
-With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. It also files a work item for an old fault that a test proves.
+With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. On a draft, it also pushes fixes for CI, conflicts and replies. A fix that changes check config still waits for you.
+
+Workshop files a work item for an old fault that a test proves. A builder can file one for work left out, with [`workshop follow-up`](../reference/commands.md#starting-work). Neither goes in the queue.
 
 ## Merging
 
-You merge, unless `without_me` and `[lead] act` both say otherwise. A merge without you waits for green checks. It needs a review too, unless `without_me.admin` skips it. `merge = "admin"` lets your own merge skip a missing approval and requested changes. Workshop opens every PR as a draft.
+Workshop opens every PR as a draft. You merge, unless `without_me` and `[lead] act` both say otherwise. A merge without you waits for green checks.
+
+Any merge needs an approval where the base asks for one. Where it asks for none, your own merge goes through unapproved. Two settings skip a missing approval:
+
+- `without_me.admin`, on a merge without you.
+- `merge = "admin"`, on your own merge. It skips requested changes too.
 
 ## Speaking for you
 
@@ -115,7 +122,9 @@ Agents use your `gh` login unless you name tokens. A token limits what `gh` does
 
 ## Spend
 
-Each delivery has a budget, checked as each step ends. One long step can pass the budget. A cap on rounds stops endless send-backs. Reconcile looks check stacks and split designs, under their own daily cap.
+A delivery takes its budget from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each step ends, so one long step can pass the budget.
+
+A cap on rounds stops endless send-backs. Reconcile looks check stacks and split designs, under their own daily cap.
 
 The throttle holds new work and new steps near your Claude limits. It also holds them where you use up the week too fast. Running steps still finish.
 
