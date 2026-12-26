@@ -1271,10 +1271,10 @@ class Steps:
             return
         kept = self._kept_edits(run, step)  # puts back what it may, so a resume starts clean
         said = []
-        if locks:
-            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if kept:
             said.append(f"{step['id']} is read-only but changed files. Look in {run.worktree}.")
+        if locks:
+            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if running:
             said.append(f"{step['id']} left processes running. Stop them, then retry: {'; '.join(running)}")
         raise Park(" ".join(said), "rule")
@@ -1284,7 +1284,7 @@ class Steps:
         try:
             return act()
         except (Park, *STOPS) as stop:
-            if "is read-only but changed files" in str(stop) or not step.get("read_only") or not self._kept_edits(run, step):
+            if str(stop).startswith(f"{step['id']} is read-only but changed files.") or not step.get("read_only") or not self._kept_edits(run, step):
                 raise
             raise Park(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False)) from stop
 

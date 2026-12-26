@@ -220,6 +220,22 @@ class TestOfAFinding(base.Old):
         self.ran(1)
         self.assertEqual((self.run_.current["id"], self.run_.stands, self.run_.reason.startswith(CHANGED)), ("ai-review", "stop", True), self.run_.reason)
 
+    def test_a_path_with_the_same_words_hides_no_commit(self):
+        for step in ("ai-review", "security"):
+            for words in ("is read-only but changed files", f"{step} is read-only but changed files."):
+                with self.subTest(step, words=words):
+                    self.setUp()
+                    path = f"tests/{words}.py"
+                    self.start(step).copy(path=path)
+                    self.review(base.proven(path=path, test=path))
+                    self.git("commit", "-q", "--allow-empty", "-m", "its own")
+                    (self.work / path).write_text("edited\n", encoding="utf-8")
+                    self.ran(1)
+                    run = self.run_
+                    self.assertEqual((run.current["id"], run.stands, run.reason_code), (step, "stop", "rule"), run.reason)
+                    self.assertTrue(run.reason.startswith(f"{step} is read-only but changed files. The proof's "), run.reason)
+                    self.assertIn(path, run.reason)
+
     def test_the_files_of_the_base_never_count_as_left_by_the_review(self):
         self.start().raised()
         with mock.patch.object(self.tools, "lay_tree", side_effect=ToolError("disk full")):
