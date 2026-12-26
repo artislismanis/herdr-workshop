@@ -44,7 +44,7 @@ class BrokenOff(test_lead_act_done.Limited):
         return [(e["step"], e["rule"]) for e in self.engine.store.history() if e["type"] == "rule_retried"]
 
     def counts(self, run):
-        return len(self.tools.started), len(self.tools.prompts), self.ruled(), run.ruled
+        return len(self.tools.started), len(self.tools.prompts), self.ruled(), dict(run.ruled)
 
     def test_it_starts_again_after_a_minute_from_the_half_report(self):
         run = self.building()
@@ -151,8 +151,14 @@ class BrokenOff(test_lead_act_done.Limited):
             for turn in range(3):
                 broken = dice.random() < 0.6
                 self.says(*(dice.choice(lines)() for _ in range(dice.randint(0, 4))), dice.choice((self.passing, self.lasting))() if broken else self.reply(), *[lines[3]()] * dice.randint(0, 1))
-                for _ in range(dice.randint(1, 3)):  # looks within the minute's wait
+                run = self.engine.advance(run)
+                first = self.counts(run)
+                for _ in range(dice.randint(0, 2)):  # more looks within the minute's wait
+                    self.now += dice.randint(0, 29)
                     run = self.engine.advance(run)
+                    if broken:
+                        with self.subTest(case=case, turn=turn, now=self.now):
+                            self.assertEqual(self.counts(run), first)
                 with self.subTest(case=case, turn=turn):
                     self.assertEqual(run.current["id"], "build" if broken else "ai-review", run.reason)
                 ends[broken] += 1
