@@ -10,7 +10,7 @@ A PR is tried where all of these hold:
 
 The tick tries the pairs before it starts a merge of its own. A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
 
-One search finds the open PRs of all your repos. Where GitHub refuses it, the tick reads each PR on its own. Where the tick can't reach GitHub, it keeps the results it has.
+The tick takes the PRs from [one search of your repos](github_limit.md#one-read-of-the-open-prs-serves-focus-and-the-tick). It reads a PR on its own where the search leaves it out or GitHub refuses the search. Where the tick can't reach GitHub, it keeps the results it has.
 
 ## What you see
 
