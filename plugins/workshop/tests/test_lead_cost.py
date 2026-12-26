@@ -39,7 +39,7 @@ class Figures(unittest.TestCase):
     LOG = [*merged(10, "1"), *merged(11, "2"), spent(10, 6.0), spent(12, 2.0, step="lead"), *merged(17, "3"), spent(18, 9.0)]
 
     def test_two_weeks_with_their_own_cost(self):
-        self.assertEqual(stats_data(self.LOG)["lead_cost_per_merged"], {"2026-11-09": {"merged": 2, "usd": 8.0, "per_ticket": 4.0}, "2026-11-16": {"merged": 1, "usd": 9.0, "per_ticket": 9.0}})
+        self.assertEqual(stats_data(self.LOG)["lead_cost_per_merged"], {"2026-11-09": {"merged": 2, "usd": 8.0, "per_work_item": 4.0}, "2026-11-16": {"merged": 1, "usd": 9.0, "per_work_item": 9.0}})
 
     def test_the_text_has_the_same(self):
         lines = stats(self.LOG).splitlines()
@@ -48,7 +48,7 @@ class Figures(unittest.TestCase):
 
     def test_a_week_with_no_spend_logged_is_null_and_one_with_no_merge_has_no_figure(self):
         log = [*merged(10, "1"), spent(18, 9.0)]
-        self.assertEqual(stats_data(log)["lead_cost_per_merged"], {"2026-11-09": {"merged": 1, "usd": None, "per_ticket": None}, "2026-11-16": {"merged": 0, "usd": 9.0, "per_ticket": None}})
+        self.assertEqual(stats_data(log)["lead_cost_per_merged"], {"2026-11-09": {"merged": 1, "usd": None, "per_work_item": None}, "2026-11-16": {"merged": 0, "usd": 9.0, "per_work_item": None}})
         self.assertIn("  2026-11-09: not logged (1 merged)\n  2026-11-16: none merged ($9.00 over 0 merged)", stats(log))
 
     def test_a_turn_with_no_price_counts_at_the_dearest_rate(self):
@@ -56,7 +56,7 @@ class Figures(unittest.TestCase):
 
     def test_the_figures_per_work_item_leave_it_out(self):
         without = [e for e in self.LOG if e["type"] != "spent"] + [on(10, "spent", step="build", turns=1, model="m", tokens_in=1, tokens_out=1, minutes=1.0, usd=1.0)]
-        for name in ("cost_per_ticket", "rounds_per_ticket"):
+        for name in ("cost_per_work_item", "rounds_per_work_item"):
             self.assertEqual(stats_data([*without, spent(10, 6.0)])[name], stats_data(without)[name], name)
 
 

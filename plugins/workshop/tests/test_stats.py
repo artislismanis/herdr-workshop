@@ -56,7 +56,7 @@ def acted(key, day, hour, minute=0, what="approve", step="tasks-ok"):
     return at("intervened", key, day, hour, minute, what=what, step=step)
 
 
-DATA = {"tickets_finished", "first_pass", "first_pass_machine", "cost_per_ticket", "rounds_per_ticket", "analysis", "sent_back", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_ticket", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
+DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "sent_back", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
 ROWS = {"rounds", "tokens_in", "tokens_out", "minutes", "usd", "unpriced"}
 
 
@@ -124,26 +124,26 @@ class Data(unittest.TestCase):
     def test_nothing_recorded_has_the_same_keys_with_zeros(self):
         found = stats_data([])
         self.assertEqual(set(found), DATA)
-        self.assertEqual((found["tickets_finished"], found["cost_per_ticket"], found["rounds_per_ticket"]), (0, None, None))
+        self.assertEqual((found["work_items_finished"], found["cost_per_work_item"], found["rounds_per_work_item"]), (0, None, None))
         self.assertEqual((found["sent_back"], found["by_step"], found["stops"]), ({}, {}, {}))
-        self.assertEqual(found["interventions"], {"count": 0, "per_ticket": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0})
+        self.assertEqual(found["interventions"], {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0})
         self.assertEqual((found["board"]["answers"], found["board"]["sessions"], found["board"]["median_seconds_to_answer"]), (0, 0, None))
 
     def test_the_figures_agree_with_the_text(self):
         found, text = stats_data(LOG), stats(LOG)
         self.assertEqual(set(found), DATA)
-        self.assertIn(f"First pass: {found['first_pass']} of {found['tickets_finished']}", text)
-        self.assertIn(f"First pass by the machine: {found['first_pass_machine']} of {found['tickets_finished']}", text)
-        self.assertEqual(set(found["cost_per_ticket"]), {"total", "delivery", "prepare"})
-        self.assertIn(f"${found['cost_per_ticket']['total']:.2f} ", text)
-        self.assertIn(f"Rounds per work item: {found['rounds_per_ticket']:.2f}", text)
+        self.assertIn(f"First pass: {found['first_pass']} of {found['work_items_finished']}", text)
+        self.assertIn(f"First pass by the machine: {found['first_pass_machine']} of {found['work_items_finished']}", text)
+        self.assertEqual(set(found["cost_per_work_item"]), {"total", "delivery", "prepare"})
+        self.assertIn(f"${found['cost_per_work_item']['total']:.2f} ", text)
+        self.assertIn(f"Rounds per work item: {found['rounds_per_work_item']:.2f}", text)
         for who, n in found["sent_back"].items():
             self.assertIn(f"  {who}: {n}", text)
         self.assertEqual(found["sent_back"]["you"], 3)
         build = found["by_step"]["build"]
         self.assertEqual(set(build), ROWS)
         self.assertIn(f"build: {build['rounds']} rounds, {build['tokens_in']:,} tokens in", text)
-        self.assertEqual(set(found["by_ticket"]["a/1"]), ROWS)
+        self.assertEqual(set(found["by_work_item"]["a/1"]), ROWS)
 
     def test_an_unpriced_round_is_flagged_not_counted_as_nothing(self):
         found = stats_data([spent("1", "build", usd=None), spent("1", "build")])
@@ -154,7 +154,7 @@ class Data(unittest.TestCase):
         found = stats_data(log)
         self.assertEqual(found["stops"], {"CI": 1})
         self.assertEqual(found["retried_by_rule"], {"lint": 1})
-        self.assertEqual(set(found["interventions"]), {"count", "per_ticket", "where", "median_wait_minutes", "stops_measured"})
+        self.assertEqual(set(found["interventions"]), {"count", "per_work_item", "where", "median_wait_minutes", "stops_measured"})
         self.assertEqual((found["interventions"]["count"], found["interventions"]["stops_measured"]), (1, 1))
 
 
@@ -590,7 +590,7 @@ class SendBacksPerMerged(unittest.TestCase):
         on("claimed", "3", 11, 16, 1), on("sent_to", "3", 11, 16, 2, step="build", sender="proof", verdict="FAILED"), *delivery("3", 11, 17),
         on("claimed", "4", 11, 16, 1), on("sent_to", "4", 11, 16, 2, step="build", sender="qa", verdict="FAILED"),
     ]
-    WEEKS = {"2026-11-09": {"merged": 2, "send_backs": 3, "per_ticket": 1.5}, "2026-11-16": {"merged": 1, "send_backs": 1, "per_ticket": 1.0}}
+    WEEKS = {"2026-11-09": {"merged": 2, "send_backs": 3, "per_work_item": 1.5}, "2026-11-16": {"merged": 1, "send_backs": 1, "per_work_item": 1.0}}
 
     def test_each_week_of_merges_has_its_send_backs_by_a_step(self):
         self.assertEqual(stats_data(self.LOG)["send_backs_per_merged"], self.WEEKS)
@@ -765,7 +765,7 @@ class Analysis(unittest.TestCase):
     def test_an_analysis_run_is_counted_apart_from_the_work_items(self):
         log = [spent("1", "build", 2.0), done("1"), spent("2", "write-up", 1.0), {**done("2"), "pipeline": "analysis", "pr": ""}]
         found = stats_data(log)
-        self.assertEqual((found["tickets_finished"], found["cost_per_ticket"]["total"]), (1, 2.0))
+        self.assertEqual((found["work_items_finished"], found["cost_per_work_item"]["total"]), (1, 2.0))
         self.assertEqual(found["analysis"], {"finished": 1, "cost_per_run": 1.0})
         self.assertIn("Analysis runs finished: 1, $1.00 each", stats(log))
 

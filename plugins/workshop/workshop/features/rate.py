@@ -104,7 +104,7 @@ def _rate(engine: Engine, name: str, key: str, source: PrepareSource, missing: l
                 settled(kind, found[0], "label")
         read = source.vetted(key)
         for kind in missing:
-            answer = engine.tools.claude(READERS[kind].prompt(read), sizing.MODEL, [], tags={"repo": name, "ticket": key, "step": kind})
+            answer = engine.tools.claude(READERS[kind].prompt(read), sizing.MODEL, [], tags={"repo": name, "work_item": key, "step": kind})
             engine.store.note(name, key, "spent", step=kind, check=True, **{k: v for k, v in answer.items() if k != "result"})
             value = READERS[kind].parse(answer["result"])[0]
             if not value:

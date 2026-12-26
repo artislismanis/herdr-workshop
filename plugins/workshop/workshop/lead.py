@@ -297,7 +297,7 @@ def consult_stopped(engine: Engine, run: Run, settings: dict[str, Any]) -> dict[
 def judge_stop(engine: Engine, run: Run, settings: dict[str, Any], step: str, prompt: str) -> dict[str, Any] | None:
     """What the model made of a stop, empty where the look failed, or None where the usage limit put it off."""
     try:
-        reply = engine.tools.claude(prompt, settings.get("model", MODEL), ["Read", "Grep", "Glob"], tags={"repo": run.repo, "ticket": run.key, "role": "operator", "step": step})
+        reply = engine.tools.claude(prompt, settings.get("model", MODEL), ["Read", "Grep", "Glob"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": step})
         engine.store.event(run, "spent", step="operator", stops=True, **{k: v for k, v in reply.items() if k != "result"})
         found = loads(reply["result"])
         if not isinstance(found, dict):
@@ -458,7 +458,7 @@ def consult(engine: Engine, run: Run, settings: dict[str, Any]) -> dict[str, str
     guidance = repo_guidance(repo)
     seen = {"question": asked, "answer": "", "rule": "", "suggest": "", "card": ""}
     try:
-        reply = engine.tools.claude(ASK.format(question=asked, workflow=", ".join(map(str, flows)) or "none", decisions=rules or "None yet.", guidance=guidance or "None.", work_item=read(files / "work-item.md")), settings.get("model", MODEL), ["Read"], tags={"repo": run.repo, "ticket": run.key, "role": "operator", "step": "operator"})
+        reply = engine.tools.claude(ASK.format(question=asked, workflow=", ".join(map(str, flows)) or "none", decisions=rules or "None yet.", guidance=guidance or "None.", work_item=read(files / "work-item.md")), settings.get("model", MODEL), ["Read"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})
         seen |= parse(reply["result"])
     except UsageLimit as limited:

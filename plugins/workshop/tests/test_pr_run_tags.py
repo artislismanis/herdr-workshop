@@ -71,7 +71,7 @@ class PrRunTags(Case):
         for run in self.kinds():
             if not run.independent:  # it always has the run that opened the PR
                 self.assert_tagged(run, "M-high", fix_budget=25)
-                self.assertEqual(_tags(run, {})["ticket"], run.key)
+                self.assertEqual(_tags(run, {})["work_item"], run.key)
 
     def test_the_run_that_opened_the_pr_comes_before_what_github_says(self):
         with mock.patch.object(Engine, "advance", lambda engine, run: run):

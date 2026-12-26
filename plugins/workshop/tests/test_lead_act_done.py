@@ -373,7 +373,7 @@ class Limited(Case):
         return [e for e in acted(self.engine) if "resume" in e]
 
     def model_calls(self, run):
-        return [a for a in self.tools.asked if (a.get("tags") or {}).get("ticket") == run.key]
+        return [a for a in self.tools.asked if (a.get("tags") or {}).get("work_item") == run.key]
 
 
 class SecondWeeklyCutOffResumes(Limited):

@@ -89,7 +89,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
     settings, reply, failed = cfg.get("lead", {}), {"result": ""}, ""
     try:
         prompt = PROMPT.format(found=listed, reports=reports or "None.", work_items=shown or "None.")
-        reply = engine.tools.claude(prompt, settings.get("model", lead.MODEL), [], tags={"repo": run.repo, "ticket": run.key, "role": "operator", "step": "follow-ups"})
+        reply = engine.tools.claude(prompt, settings.get("model", lead.MODEL), [], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "follow-ups"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})  # under the Operator's own cap
     except UsageLimit as limited:
         engine.store.event(run, "check_failed", reason=f"follow-ups: {limited}")
@@ -258,7 +258,7 @@ def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
     there = next((item for item in work_items.values() if entry and item.title == entry["title"] and entry["mark"] in source.work_item.body(item.key)), None)
     if not entry:
         prompt = PROMPT.format(found=f"- {key} (pre-existing, {step['id']}): {finding['summary']}", reports=said, work_items="\n".join(f"- {k}: {item.title}" for k, item in work_items.items()) or "None.")
-        reply = engine.tools.claude(prompt, lead.MODEL, [], tags={"repo": run.repo, "ticket": run.key, "step": step["id"]})
+        reply = engine.tools.claude(prompt, lead.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": step["id"]})
         engine.store.event(run, "spent", step=step["id"], check=True, **{k: v for k, v in reply.items() if k != "result"})
         if not (made := judged({"reply": reply["result"], "open": work_items}, run, {key: {"step": step["id"]}}, 1)):
             raise ToolError("the text of its work item can't be used")

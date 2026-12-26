@@ -97,7 +97,7 @@ Where you stepped in:
 By step:
   build: 8 rounds, 800 tokens in, 80 out, 8.0 min, $4.00
   tasks: 5 rounds, 500 tokens in, 50 out, 5.0 min, $2.50"""
-DATA = {"tickets_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_ticket": 2.0, "sent_back": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
+DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_work_item": 2.0, "sent_back": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
 
 
 def read(events):

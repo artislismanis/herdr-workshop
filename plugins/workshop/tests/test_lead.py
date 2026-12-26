@@ -61,7 +61,7 @@ class Lead(Case):
         self.assertIn("Use `dev`.", (self.kept() / "answers.md").read_text(encoding="utf-8"))
         self.assertIn("From: " + DECIDED, self.source.reports[-1])
         self.assertIn(DECIDED, self.calls[0])
-        self.assertEqual(self.tagged, [{"repo": run.repo, "ticket": run.key, "role": "operator", "step": "operator"}])
+        self.assertEqual(self.tagged, [{"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"}])
         self.assertNotIn("intervened", [e["type"] for e in self.engine.store.history()])
         self.assertFalse([r for r in self.source.reports if "No longer needed" in r])
 
@@ -217,7 +217,7 @@ class LeadOnTheLimit(Lead):
         self.reply = {"retry": True, "note": "", "why": "Gone."}
         run = lead.look_stopped(self.engine, run, {})
         self.assertEqual((len(self.calls), run.stands), (1, "working"))
-        self.assertEqual(self.tagged, [{"repo": run.repo, "ticket": run.key, "role": "operator", "step": step}])
+        self.assertEqual(self.tagged, [{"repo": run.repo, "work_item": run.key, "role": "operator", "step": step}])
 
     def test_with_resume_in_act_it_skips_a_stop_that_resume_takes(self):
         for acts, calls in (({"resume"}, 0), (set(), 1)):

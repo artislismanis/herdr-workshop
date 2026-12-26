@@ -62,7 +62,7 @@ def shadow(_: dict[str, Any], export: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def outliers(data: dict[str, Any], _: dict[str, Any]) -> list[dict[str, Any]]:
-    cost = {name: row["usd"] for name, row in data["by_ticket"].items() if row["usd"] > 0}
+    cost = {name: row["usd"] for name, row in data["by_work_item"].items() if row["usd"] > 0}
     if len(cost) < MIN_WORK_ITEMS:
         return []
     middle = median(cost.values())

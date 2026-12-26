@@ -49,7 +49,7 @@ def _check(engine: Any, run: Run, step: dict[str, Any], due: dict[int, int]) -> 
         try:
             # Not prompt_text: a prompt folder in the repo mustn't decide how its tests are judged.
             prompt = contract_text("check-hidden-test.md").replace("{lines}", body)
-            reply = engine.tools.claude(prompt, CHECK_MODEL, [], user_settings_only=True, timeout=CHECK_TIMEOUT, tags={"repo": run.repo, "ticket": run.key, "step": step["id"]})
+            reply = engine.tools.claude(prompt, CHECK_MODEL, [], user_settings_only=True, timeout=CHECK_TIMEOUT, tags={"repo": run.repo, "work_item": run.key, "step": step["id"]})
             engine.store.event(run, "spent", step=step["id"], check=True, **{k: v for k, v in reply.items() if k != "result"})
             for line in reply["result"].splitlines():
                 if row := ROW.fullmatch(line.strip()):

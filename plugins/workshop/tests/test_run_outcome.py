@@ -408,7 +408,7 @@ def log(outcomes):
 def figures(events):
     """What `workshop stats`, the Shipped tab and the ledger of corrections say of the log."""
     data = stats_data(events)
-    picked = {name: data[name] for name in ("tickets_finished", "analysis", "send_backs_per_merged", "merged_without_approval", "corrections")}
+    picked = {name: data[name] for name in ("work_items_finished", "analysis", "send_backs_per_merged", "merged_without_approval", "corrections")}
     waits = (data["interventions"]["count"], data["interventions"]["stops_measured"])
     return picked | {"waits": waits, "shadow": _shadow(events), "shipped": sorted((one.key, one.event["type"], _cost(one)) for one in shipped.delivered(events)), "ledger": {key: one["state"] for key, one in ledger(events, "r").items()}}
 
@@ -435,9 +435,9 @@ def _cost(one):
 class Readers(unittest.TestCase):
     maxDiff = None
     FIGURES = {  # from the code before `outcome`
-        "tickets_finished": 7,
+        "work_items_finished": 7,
         "analysis": {"finished": 1, "cost_per_run": 1.0},
-        "send_backs_per_merged": {"2026-10-26": {"merged": 3, "send_backs": 0, "per_ticket": 0.0}},
+        "send_backs_per_merged": {"2026-10-26": {"merged": 3, "send_backs": 0, "per_work_item": 0.0}},
         "merged_without_approval": {"r": 3},
         "corrections": {"r": {"open": {}, "landed": 1, "rejected": 0, "released": 2}},
         "waits": (7, 6),
@@ -478,7 +478,7 @@ class Readers(unittest.TestCase):
 
     def reports(self, **fields):
         found = figures([event("claimed"), event("spent", step="build", model="m", usd=1.0, tokens_in=1, tokens_out=1, turns=1, minutes=1.0), event("finished", pr="", **fields)])
-        return found["analysis"]["finished"], found["tickets_finished"]
+        return found["analysis"]["finished"], found["work_items_finished"]
 
     def test_each_reader_follows_the_outcome_where_the_older_fields_say_another_end(self):
         self.assertEqual((self.waits("landed", state="merged", outcome="reviewed"), self.waits("swept", outcome="dropped")), (1, 0))
@@ -502,8 +502,8 @@ class Readers(unittest.TestCase):
         lead = at(merged, "spent", "lead", step="principal", model="m", usd=6.0, tokens_in=1, tokens_out=1, turns=1, minutes=1.0) | {"repo": "workshop"}
         found = merge_figures([at(merged - 7200, "claimed", "1"), lead, at(merged + 7200, "merged", "1", by="me", approved=True, merged_at=merged), at(merged + 7300, "deployed", "1", environment="preprod")])
         self.assertEqual((found["prs"], found["finish"]), ([("1", merged)], [(round(1 / 7, 4), 0), (2, None)]))
-        self.assertEqual(found["send_backs_per_merged"], {"2026-12-07": {"merged": 1, "send_backs": 0, "per_ticket": 0}})
-        self.assertEqual(found["lead_cost_per_merged"], {"2026-12-07": {"merged": 1, "usd": 6.0, "per_ticket": 6.0}})
+        self.assertEqual(found["send_backs_per_merged"], {"2026-12-07": {"merged": 1, "send_backs": 0, "per_work_item": 0}})
+        self.assertEqual(found["lead_cost_per_merged"], {"2026-12-07": {"merged": 1, "usd": 6.0, "per_work_item": 6.0}})
 
     def test_no_merge_is_counted_or_timed_from_an_outcome(self):
         rng, seen = random.Random(1300), 0

@@ -79,7 +79,7 @@ class Followups(Case):
         self.assertEqual((group["repo"], group["key"], [d["number"] for d in group["drafts"]]), ("repo", "DE-1", [1, 2]))
         first = group["drafts"][0]
         self.assertEqual({k: first[k] for k in ("finding", "title", "problem", "where", "fix", "test", "size", "state", "source")}, {"finding": "1", "title": "Fix 1", "problem": "It breaks.", "where": "a.py:3", "fix": "Change it.", "test": "test_it", "size": "S", "state": "waiting", "source": "ai-review"})
-        self.assertEqual(self.tools.asked[0]["tags"], {"repo": "repo", "ticket": "DE-1", "role": "operator", "step": "follow-ups"})
+        self.assertEqual(self.tools.asked[0]["tags"], {"repo": "repo", "work_item": "DE-1", "role": "operator", "step": "follow-ups"})
 
 
     def test_a_second_tick_drafts_nothing_new(self):
