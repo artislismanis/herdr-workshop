@@ -96,6 +96,8 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 
 Where the checks on a held PR have passed, `workshop status` says why in one `unlanded` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
 
+Where a check on the base failed, the line says which: `main is red: ci failed`. For one that is running, missing or cancelled, it says `the checks on main haven't all passed`.
+
 These are left to the Principal, also without a notice:
 
 - A [stack on GitHub](#a-stack-on-github) with a layer on this list.

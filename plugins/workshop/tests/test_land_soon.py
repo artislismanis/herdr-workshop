@@ -109,9 +109,22 @@ class Soon(test_land.Lands):
         self.tip = RED
         self.assertEqual(self.finish(), [])
         self.assertEqual((self.tools.notes, self.tools.pr["isDraft"], self.saved()["rounds"]), ([], True, 1))
-        self.assertEqual(self.engine.holds, {URL: "the checks on main haven't all passed"})
+        self.assertEqual(self.engine.holds, {URL: "main is red: ci failed"})
         self.tip = GREEN
         self.assertEqual(self.finish(60), [(URL, "u1")])
+
+    def test_status_tells_a_failed_check_on_the_base_from_checks_that_have_not_ended(self):
+        cancelled = [{"name": "ci", "state": "CANCELLED", "link": ""}]  # a newer push does this, so it is no failure
+        lint = [{"name": "lint", "state": "TIMED_OUT", "link": ""}]
+        for tip, why in ((RED, "main is red: ci failed"), ([*RUNNING, *lint], "main is red: lint failed"), (RUNNING, "the checks on main haven't all passed"), (cancelled, "the checks on main haven't all passed")):
+            with self.subTest(tip=tip):
+                self.setUp()
+                self.tick()
+                self.update_lands()
+                self.tip = tip
+                self.finish()
+                self.tick()
+                self.assertEqual(self.status(), [f"unlanded repo/DE-1 {why}"])
 
     def test_a_red_merge_of_workshops_stops_the_next_one_and_status_says_why(self):
         self.tick()

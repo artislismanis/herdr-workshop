@@ -625,7 +625,8 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         first = ahead and not stack and ci_state(tip) != "failed" and not unstarted
         if first and not basewatch.refusal(engine, url, pr, head, usual, checks) and not last_rules(engine, cfg, url, cells, stack, layers)[0]:
             return "ahead", f"the checks on {base} haven't all passed"
-        return "wait", f"the checks on {base} haven't all passed"
+        failed = sorted({c["name"] for c in tip if c["state"] in tools.BASE_RED})
+        return "wait", f"{base} is red: {', '.join(failed)} failed" if failed else f"the checks on {base} haven't all passed"
     if unstarted:
         return "wait", f"a check {base} requires hasn't started on it"
     if red := basewatch.refusal(engine, url, pr, head, usual, checks):
