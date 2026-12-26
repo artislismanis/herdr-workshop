@@ -549,10 +549,9 @@ def pipeline_source(name: str, path: Path | None = None, repo: str = "") -> str:
 
 
 def under_old_name(name: str, path: Path | None = None, repo: str = "") -> str:
-    """The old name of a pipeline, where you have a file under that and none under this one. Otherwise this name."""
-    if pipeline_source(name, path, repo) != "workshop":
-        return name
-    return next((old for old, new in RENAMED.items() if new == name and pipeline_source(old, path, repo) != "workshop"), name)
+    """The old name of a pipeline, where the first of `folders` with a file under either name has only the old one. Otherwise this name."""
+    names = [name, *(old for old, new in RENAMED.items() if new == name)]
+    return next((one for _, folder in folders("pipelines", path, repo) for one in names if (folder / f"{one}.toml").is_file()), name)
 
 
 def renamed(name: str, path: Path | None = None, repo: str = "") -> str:

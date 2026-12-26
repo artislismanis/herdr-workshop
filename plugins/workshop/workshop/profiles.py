@@ -192,7 +192,7 @@ def analysis(size: str, path: Path | None = None, repo_name: str = "") -> tuple[
 
 
 def stand_in(repo: dict[str, Any], name: str, path: Path | None = None, repo_name: str = "") -> str:
-    """The pipeline that runs for medium or large: the one the repo's key names, or else your own file under the old name, where you have none under the new one. Any other name is itself. An old name with no file of yours comes back as the new one."""
+    """The pipeline that runs for medium or large: the one the repo's key names, or else the one `under_old_name` gives. Any other name is itself. An old name with no file of yours comes back as the new one."""
     if (key := REPO_KEYS.get(RENAMED.get(name, name))) in repo:
         name = repo[key]
     else:

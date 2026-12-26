@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import ast
+import itertools
 import json
 import random
 import sys
@@ -22,7 +23,7 @@ from workshop import launch, saved_names  # noqa: E402
 from workshop.doctor import Result, _repo  # noqa: E402
 from workshop.engine import CI_SETTLE, Engine  # noqa: E402
 from workshop.pipeline import DELIVERIES, PipelineError, load  # noqa: E402
-from workshop.profiles import CELLS, build, shipped, table  # noqa: E402
+from workshop.profiles import CELLS, build, choose, shipped, table  # noqa: E402
 from workshop.sources import for_key  # noqa: E402
 from workshop.store import FORMAT, Run, Store  # noqa: E402
 
@@ -171,6 +172,29 @@ class OwnFile(Own):
         found = self.doctor()
         self.assertIn(f"`{self.own / 'ticket.toml'}` to `delivery.toml`", found["r old pipeline names"].note)
         self.assertIn("delivery from yours for this repo", found["r pipelines"].note)
+
+    def test_the_first_folder_with_either_name_wins_and_a_tie_goes_to_the_new_one(self):
+        folders = [self.own, self.path / ".workshop" / "pipelines", self.own.parents[1] / "none"]  # in the order workshop looks
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+        for old, new in DELIVERIES.items():
+            files = [folder / f"{name}.toml" for folder in folders for name in (new, old)]  # the first one there is the one that runs
+            for there in itertools.product((False, True), repeat=len(files)):
+                if not any(there):
+                    continue
+                with self.subTest(old, there=there):
+                    for minutes, (file, has) in enumerate(zip(files, there), 1):
+                        file.unlink(missing_ok=True)
+                        if has:
+                            file.write_text(f'steps = ["build"]\n[step.build]\nminutes = {minutes}\n', encoding="utf-8")
+                    self.assertEqual(by_id(load(new, self.path, "r"))["build"]["minutes"], there.index(True) + 1)
+
+    def test_your_gate_stays_when_the_repo_adds_a_file_under_the_new_name(self):
+        shared = self.path / ".workshop" / "pipelines"
+        shared.mkdir(parents=True)
+        self.write("ticket", 'steps = ["tasks", "approve", "build"]\n')
+        (shared / "delivery.toml").write_text('steps = ["tasks", "build"]\n', encoding="utf-8")
+        self.assertIn("approve", ids(choose({}, "M", "low", self.path, "r")[2]))
 
     def test_doctor_says_to_rename_your_file_and_which_shipped_steps_it_lacks(self):
         for old, new in DELIVERIES.items():

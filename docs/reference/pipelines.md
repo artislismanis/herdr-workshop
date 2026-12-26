@@ -34,7 +34,9 @@ steps = ["tasks", "build", "qa", "proof", "ai-review", "open-pr", "ci", "copilot
 
 `prepare-draft` and `prepare-staged` are other ways to prepare, for a repo to pick.
 
-These old names work too: `ticket` for `delivery`, `ticket-solo` for `delivery-solo`, `prepare` for `large` and `prepare-medium` for `medium`. A config that names an old one gets the new pipeline. Your own file under an old name wins where the config names it. It also runs in place of the new pipeline, unless you have that file too. `workshop doctor` warns of each old name and gives the new one.
+These old names work too: `ticket` for `delivery`, `ticket-solo` for `delivery-solo`, `prepare` for `large` and `prepare-medium` for `medium`. A config that names an old one gets the new pipeline. `workshop doctor` warns of each old name and gives the new one.
+
+Your own file under an old name wins where the config names it. Where the config doesn't, that file still runs in place of the new pipeline. If you also have a file under the new name, the one in the [earlier folder](../how-to/change-a-pipeline.md#your-own-pipelines-and-step-files) runs. In the same folder, the one under the new name does.
 
 Workshop runs your own `delivery.toml` as the default pipeline. It does so even where you wrote that file for something else. Rename such a file, and each setting that names it.
 

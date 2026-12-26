@@ -17,5 +17,5 @@ if [ "${1:-}" = solo ]; then
   render build delivery-solo
 else
   cp "$here/tasks.md" run/
-  render build ticket
+  render build delivery
 fi
