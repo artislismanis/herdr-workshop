@@ -34,8 +34,8 @@ class Rules(unittest.TestCase):
         self.assertIn(LEFTOVERS, WORKBENCH)
 
     def test_the_principal_passes_the_rule_to_each_helper_that_checks(self):
-        self.assertIn(f"- {LEFTOVERS}", LEAD)
-        self.assertIn("- Put these rules in the task of each helper that checks work.", LEAD)
+        self.assertIn(f"- {LEFTOVERS}", BRIEF)
+        self.assertIn("- Put these rules in the task of each helper that checks work.", BRIEF)
 
     def test_the_principal_passes_the_command_too(self):
         line = next(line for line in BRIEF.splitlines() if "how to make a test copy" in line)

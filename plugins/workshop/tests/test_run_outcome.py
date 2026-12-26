@@ -428,7 +428,7 @@ def at(when, kind, key, **fields):
 
 
 def merge_figures(events):
-    """Each figure on the count or time of merges: in `workshop stats`, the week figures and the cost of the leads."""
+    """Each figure on the count or time of merges: in `workshop stats`, the week figures and the cost of the Principal and the Leads."""
     data = stats_data(events)
     finish = [(one["now"], one["before"]) for one in week_figures.rows(events, MONDAY, WORK) if one["question"] == "finish"]
     return {"prs": [(m.key, m.at) for m in merged_prs(events)], "months": _outcomes(events), "finish": finish} | {name: data[name] for name in ("send_backs_per_merged", "merged_without_approval", "lead_cost_per_merged")}

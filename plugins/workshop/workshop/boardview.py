@@ -437,7 +437,7 @@ class LogFigures(NamedTuple):
     spent: bool
     totals: dict[str, dict[str, Any]]  # by period, with no sample in them
     top: tuple[str, str]
-    lead: list[Line]
+    operator: list[Line]
 
 
 def log_figures(events: list[dict[str, Any]], now: float, width: int) -> LogFigures:
@@ -457,7 +457,7 @@ def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine
         lines.append(plain(f"  {label:8}{found['agents']:.0f} agents at once   {count(found['tokens_in'])} tokens in, {count(found['tokens_out'])} out   ${found['spend']:.2f}"))
     model, step = found_in_log.top
     lines += [plain(f"  Most of this week's spend: {model}, on {step}", "dim")] if model else []
-    return lines + found_in_log.lead
+    return lines + found_in_log.operator
 
 
 def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:

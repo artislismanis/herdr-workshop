@@ -30,7 +30,7 @@ from workshop.store import FORMAT, SIZING, Run, Store, write_json  # noqa: E402
 from board_fakes import as_saved, run  # noqa: E402
 
 CODE = PLUGIN / "workshop"
-MODULES = ("board", "boardview", "card", "stopcards", "store", "engine", "sources", "tools", "lead", "learn", "merging", "tick", "where", "scoring", "hidden", "features/hidden_check", "features/protected_edit")
+MODULES = ("board", "boardview", "card", "stopcards", "store", "engine", "sources", "tools", "operator", "learn", "merging", "tick", "where", "scoring", "hidden", "features/hidden_check", "features/protected_edit")
 FILES = [*(CODE / f"{name}.py" for name in MODULES), *sorted(CODE.glob("engine_*.py")), PLUGIN / "evals" / "escaped.py"]
 OLD = re.compile("brief|ticket", re.IGNORECASE)
 # The card of a decision, the handover, the verb and the text a chat is given.

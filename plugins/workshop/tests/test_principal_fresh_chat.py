@@ -1,4 +1,4 @@
-"""A lead starts a fresh chat from its handover file: how the tab opens, who may write the file and what the briefs say."""
+"""The Principal or a Lead starts a fresh chat from its handover file: how the tab opens, who may write the file and what the briefs say."""
 
 import isolation  # noqa: F401
 import json

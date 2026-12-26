@@ -1,4 +1,4 @@
-"""Two events that differ in a number a person or an agent wrote are two things, so a lead is told of both."""
+"""Two events that differ in a number a person or an agent wrote are two things, so the Principal is told of both."""
 
 import isolation  # noqa: F401
 import sys

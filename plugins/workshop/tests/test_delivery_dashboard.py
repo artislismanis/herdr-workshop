@@ -321,7 +321,7 @@ class BothLabels(unittest.TestCase):
 
     def test_each_query_of_work_items_joins_the_labels_before_it_reads_them(self):
         for text in self.every():
-            for part in text.split(" / "):  # the spend of the leads has no work item, and its merges do
+            for part in text.split(" / "):  # the spend of the Principal and the Leads has no work item, and its merges do
                 if not re.search(r"\bwork_item\b", part):
                     continue
                 for selector in part.split("{service_name=")[1:]:

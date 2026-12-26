@@ -1,4 +1,4 @@
-"""`workshop wait` waits with no model until something needs a lead, tells it once, and ends."""
+"""`workshop wait` waits with no model until something needs the Principal or a Lead, tells it once, and ends."""
 
 import isolation  # noqa: F401
 import json

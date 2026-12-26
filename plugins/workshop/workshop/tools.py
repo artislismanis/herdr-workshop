@@ -169,7 +169,7 @@ BASES: list[str] = []  # the base branch of every repo in the config, which no a
 BASE_STARTS = (" ", '"', "'", ":", "+", "refs/heads/")
 BASE_ENDS = ("", " *", '"*', "'*", ">*", "<*", "&*")
 LOCAL_SETTINGS = ".claude/settings.local.json"
-LEAD_FLAG = ".claude/settings.flag.json"  # a name the deny list keeps the lead from editing
+LEAD_FLAG = ".claude/settings.flag.json"  # a name the deny list keeps the Principal and each Lead from editing
 SHARED_SETTINGS = ".claude/settings.json"
 ENV_EXAMPLES = (".example", ".sample", ".template", ".dist")
 # Files that set the rules for agents, reviews or checks, so a change to one is worth your look first.
@@ -198,7 +198,7 @@ PRINCIPAL_MERGES = (
     *(f"Bash({wrap}gh api {form}*)" for wrap in WORKSHOP_WRAPS[1:] for form in ("*/merge", "graphql")),
     "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
 )
-HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as each lead is refused edits inside it
+HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
 LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places principal-chat.md names
 HANDOVER_READ = "handover.read"  # in the Principal's folder: the time of the handover its last fresh chat began from
 HANDED_ON = "Read {} first, then carry on from it."  # typed into a fresh chat, so catch-up never takes it for the person's
@@ -726,7 +726,7 @@ def _state_bash(path: Path, folder: bool, checks: Path | None) -> list[str]:
 def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_folder: RunFolder | None = None, principal: bool = False) -> list[str]:
     """Keeps an agent from writing what workshop decides from: your config, and its state but for the run folders.
 
-    A deny beats every allow, so the state folder is never denied whole: each rule names what it holds beside the run folders. A live check's workshop also keeps the denies of the one outside it. `whole_state` denies the state folder, for a session with no run folder. `run_folder` is the agent's own, which decides what it may write of a check. Only the Principal, `lead`, may write its own handover, and only the leads may write any: the next chat does what one says.
+    A deny beats every allow, so the state folder is never denied whole: each rule names what it holds beside the run folders. A live check's workshop also keeps the denies of the one outside it. `whole_state` denies the state folder, for a session with no run folder. `run_folder` is the agent's own, which decides what it may write of a check. Only the Principal, `principal`, may write its own handover, and only it and the Leads may write any: the next chat does what one says.
     """
     from . import suite, work_item_copy  # here, as they import this file
 
@@ -960,7 +960,7 @@ def agent_settings(work: Path | None = None, servers: list[str] | None = None, b
     # A deny can't be lifted by a settings file an agent edits, so it covers every step that names no server. The allowlist stops servers connecting, and lists from all settings add up.
     pushes = _base_pushes((base, *(BASES if bases else ())))
     gh = [*DENY, *GH_GROUPED, *(ISSUE_WRITES if issues else ())]
-    rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, lead)]
+    rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, principal)]
     deny = behind_suite(uncovered(unlifted(rules, AGENT_ALLOW))) + token_file_rules() + ([] if servers else ["mcp__*"])
     return {"permissions": {"deny": deny}, "hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
 
@@ -978,7 +978,7 @@ def hide_hooks() -> dict[str, Any]:
 
 
 def handover(name: str = "lead") -> Path:
-    """Where a lead writes what its next chat starts from: the Principal's, or that of the workstream named."""
+    """Where the Principal or a Lead writes what its next chat starts from: the Principal's, or that of the workstream named."""
     return Path(HANDOVERS.replace("~", str(Path.home()), 1)) / f"{name}.md"
 
 

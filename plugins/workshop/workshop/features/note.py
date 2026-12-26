@@ -211,7 +211,7 @@ def _new_plan(engine: Engine, run: Run, same: bool, changed: tuple[str, str] | N
 
 
 def note(engine: Engine, argv: list[str], by: str = "") -> str:
-    """Leaves a note. `by` is `LEAD` for a pick of the Principal and `CHAT` for its own command, so no text gives either as the word of a person."""
+    """Leaves a note. `by` is `PICK` for a pick of the Principal and `CHAT` for its own command, so no text gives either as the word of a person."""
     key, text, stop, same, changed = _parsed(argv[1:])
     run = engine.store.find(key)
     if engine.principal:

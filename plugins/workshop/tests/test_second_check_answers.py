@@ -290,7 +290,7 @@ class NotThePersons(Answered):
             self.engine.principal = True
             self.engine.answer(self.asked(), "Waive it")
 
-        def operator():
+        def by_operator():
             run = self.asked()
             operator.settle(self.engine, run, {"question": run.reason, "answer": "Waive it", "rule": "r", "suggest": ""})
 
@@ -301,7 +301,7 @@ class NotThePersons(Answered):
             self.start()
             (self.kept() / "answers.md").write_text("Q: Which?\n\nA: Waive it\n\n", encoding="utf-8")
 
-        for act in (principal, operator, workshop, agent):
+        for act in (principal, by_operator, workshop, agent):
             with self.subTest(act.__name__):
                 self.setUp()
                 act()

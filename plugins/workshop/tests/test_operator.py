@@ -21,7 +21,7 @@ from workshop.tools import UsageLimit  # noqa: E402
 DECIDED = "- Databricks profile: `dev`, for every command and check."
 
 
-class Lead(Case):
+class Operator(Case):
     def setUp(self):
         super().setUp()
         self.repos = self.root / "repos"

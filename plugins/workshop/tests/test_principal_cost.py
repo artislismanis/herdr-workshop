@@ -1,4 +1,4 @@
-"""What the leads cost for each merged work item, and the log of what the Principal spends."""
+"""What the Principal and the Leads cost for each merged work item, and the log of what the Principal spends."""
 
 import isolation  # noqa: F401
 import fcntl

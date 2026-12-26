@@ -61,7 +61,7 @@ class Launched(unittest.TestCase):
 
     def test_the_principal_a_talk_and_a_one_off_call_are_not(self):
         work = repo()
-        for how in ({}, {"lead": True}, {"changes_nothing": True}):
+        for how in ({}, {"principal": True}, {"changes_nothing": True}):
             self.assertEqual(refused(work, agent_settings(work, **how)["permissions"]["deny"]), [], how)
 
 

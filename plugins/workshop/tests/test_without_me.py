@@ -1,4 +1,4 @@
-"""`[repos.<name>.without_me]`: what workshop merges with no person, and how it tells a person's merge from the lead's."""
+"""`[repos.<name>.without_me]`: what workshop merges with no person, and how it tells a person's merge from the Principal's."""
 
 import isolation  # noqa: F401
 import contextlib

@@ -153,8 +153,8 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: tuple[Standing, list[Run]
 
     with locked_state(engine) as state:
         runs = seen[1] if seen else engine.store.all()
-        lead = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
-        found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *lead]
+        asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
+        found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked]
         merge_clash.mark(engine, found)
         rows = state["rows"]
         for one in found:

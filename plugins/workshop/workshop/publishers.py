@@ -19,7 +19,7 @@ MODEL = "claude-sonnet-5-5"
 MAX_USD = 1.0
 COMMAND_SECONDS = 120
 LINKS = "links.json"  # in the run folder: each place a report went, with its publisher and link
-PAGE = "page"  # in the run folder: the page a lead publisher puts out, with its index.html
+PAGE = "page"  # in the run folder: the page that a publisher with `lead = true` puts out, with its index.html
 ADDRESS = re.compile(r"https?://\S+")
 DELETES = re.compile(r"delete|remove|archive|trash|destroy|purge", re.IGNORECASE)  # tool names a publisher has no use for
 

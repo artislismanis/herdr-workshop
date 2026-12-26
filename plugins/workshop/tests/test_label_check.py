@@ -41,7 +41,7 @@ sys.exit(int(os.environ.get("CODE", "0")))
 """
 
 
-class Lead(unittest.TestCase):
+class Principal(unittest.TestCase):
     """A shell set up as the Principal sets it up, with a fake `gh` behind the check."""
 
     def setUp(self):

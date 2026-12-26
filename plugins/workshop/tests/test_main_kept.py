@@ -12,7 +12,7 @@ KEPT = ("test_operator_act_done", "test_operator_work_item_case", "test_live_che
 
 
 class MainKept(unittest.TestCase):
-    """The branch keeps what main holds: the live checks after a merge and the lead that resumes a stopped step."""
+    """The branch keeps what main holds: the live checks after a merge and the Operator that resumes a stopped step."""
 
     def test_the_live_checks_and_the_operator_resume_from_main_are_still_there(self):
         livecheck = importlib.import_module("workshop.livecheck")

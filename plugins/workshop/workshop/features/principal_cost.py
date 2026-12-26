@@ -1,4 +1,4 @@
-"""What the leads cost for each merged work item: principal_cost.md."""
+"""What the Principal and the Leads cost for each merged work item: principal_cost.md."""
 
 import fcntl
 from collections import defaultdict

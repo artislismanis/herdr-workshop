@@ -380,10 +380,10 @@ class Clash(Sent):
             with mock.patch.object(operator, "resume_at", return_value=1.0):
                 operator.resume(self.engine, self.load())
 
-        def operator():
+        def by_operator():
             operator.settle_stopped(self.engine, self.load(), {"seen": {"suggest": "Gone."}, "retry": True, "note": "", "step": "tasks"})
 
-        for retry, said in ((limit, "Workshop answered:\n\nThe usage limit has reset"), (operator, "The Operator answered:\n\nThe Operator: Gone.")):
+        for retry, said in ((limit, "Workshop answered:\n\nThe usage limit has reset"), (by_operator, "The Operator answered:\n\nThe Operator: Gone.")):
             for order, who in (("principal", retry), "the Principal, an agent,"), ((retry, "principal"), "the Principal, an agent,"), (("terminal", retry), "the person,"), ((retry, "terminal"), "the person,"):
                 with self.subTest(retry=retry.__name__, order=[getattr(one, "__name__", one) for one in order]):
                     self.setUp()

@@ -1,4 +1,4 @@
-"""`workshop wait` waits with no model until something needs a lead, prints that and ends: principal_wait.md."""
+"""`workshop wait` waits with no model until something needs the Principal or a Lead, prints that and ends: principal_wait.md."""
 
 import json
 import os
@@ -19,8 +19,8 @@ from . import Command, asks, focus
 
 USAGE = "Usage: workshop wait [<repo>/<key>] [--running]"
 EVERY, PAUSE, QUIET = 5 * 60, 5, 30 * 60  # seconds between looks, between reads of the log, and before a thing is told again
-FULL = 300_000  # tokens of context past which a lead starts a fresh chat. Both briefs name it
-TALK = 30 * 60  # seconds after the person last wrote in a lead's chat in which it isn't restarted
+FULL = 300_000  # tokens of context past which the Principal or a Lead starts a fresh chat. Both briefs name it
+TALK = 30 * 60  # seconds after the person last wrote in the chat in which it isn't restarted
 COUNT = re.compile(r"(?<![\w/#.-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the number in a work item, a PR or a version
 NUMBERED = re.compile(r"(?<!\S)[^\s/]*\d[^\s/]*(?!\S)")  # any word with a digit, such as the id of a failed request, but no path or work item
 COUNTED = ("base_red", "write_gave_up")  # the events whose text is a fault. A number in what an agent or a person wrote makes it another thing
@@ -38,13 +38,13 @@ def told_of(engine: Engine, event: dict[str, Any]) -> str:
     ref, kind = f"{event['repo']}/{event['key']}", event.get("held_as", event["type"])
     if kind == "wait" and still(engine, event, "wait"):
         said = f"{ref} waits for the person: {quoted(event['reason'])}"
-    elif kind == "lead_left" and still(engine, event, "stop"):  # a question it left has woken the lead already
+    elif kind == "lead_left" and still(engine, event, "stop"):  # a question it left has woken the chat already
         said = f"{ref} is stopped, and the Operator left it: {quoted(event['suggest']) if event['suggest'] else 'it suggests nothing'}"
     elif kind == "base_red":
         said = f"{event['repo']}: the base is red after the merge of {event['pr']}: {', '.join(event['checks'])}"
     elif kind == "write_gave_up":
         said = f"{ref}: workshop gave up on a {event['write']} for its work item: {quoted(event['reason'])}"
-    elif kind == "decided" and event["via"] != "chat":  # the lead sent an answer given in the chat
+    elif kind == "decided" and event["via"] != "chat":  # the Principal sent an answer given in the chat
         said = f"{ref}: the person answered {quoted(event['ask'])} with {quoted(event['choice'])}"
     else:
         return ""
@@ -52,7 +52,7 @@ def told_of(engine: Engine, event: dict[str, Any]) -> str:
 
 
 def still(engine: Engine, event: dict[str, Any], status: str) -> bool:
-    """Whether the run is where the event left it, as it can have moved on before the lead's next wait. One that can't be read counts, as nothing says it moved."""
+    """Whether the run is where the event left it, as it can have moved on before the next wait. One that can't be read counts, as nothing says it moved."""
     try:
         return engine.store.load(event["repo"], event["key"]).stands == status
     except focus.BROKEN:
@@ -93,7 +93,7 @@ def logged(engine: Engine, events: list[Any], name: str) -> Iterator[tuple[str, 
 
 
 def held(home: Path) -> int:
-    """The tokens the lead's own chat holds: the input of its last turn. Without the chat's id, the last chat written to."""
+    """The tokens the chat in `home` holds: the input of its last turn. Without the chat's id, the last chat written to."""
     folder = transcripts.transcripts(home)
     mine = folder / f"{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.jsonl"
     chat = mine if mine.is_file() else max(folder.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, default=None)
@@ -102,7 +102,7 @@ def held(home: Path) -> int:
 
 
 def keep_chat(engine: Engine, home: Path) -> str:
-    """Why the chat of the lead in `home` isn't to be restarted now, or nothing: "A fresh chat past 300,000 tokens" in principal_wait.md."""
+    """Why the chat in `home` isn't to be restarted now, or nothing: "A fresh chat past 300,000 tokens" in principal_wait.md."""
     try:
         spoke = transcripts.spoke_at(transcripts.transcripts(home), HANDED_ON.format(handover()), replied=False)
         if engine.clock() - spoke < TALK:
