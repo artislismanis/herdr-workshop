@@ -2,12 +2,13 @@
 
 import json
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..boardview import name
+from ..boardview import Standing, name
 from ..engine import STOPS, Engine, Park
 from ..engine_base import at_gate, delivers
 from ..launch import being_prepared, pipeline_for, prepare_source
@@ -80,7 +81,8 @@ def queued(engine: Engine, cfg: dict[str, Any]) -> Iterator[Ahead]:
 
 def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
     landing = saved_landing(engine.store, cfg)
-    live = [run for run in engine.store.all() if run.stands != "finished" and not run.landed]
+    settled = Standing.settled_in(engine.store, time.time())
+    live = [run for run in engine.store.all() if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
     found = [Ahead(name(run), steps_ahead(run, landing.allows(run) and not run.merge_after), run.pr) for run in live]
     return [one for one in [*found, *queued(engine, cfg)] if one.steps]
 
@@ -95,7 +97,7 @@ def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
     decisions = [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
     ahead = coming(engine, cfg)
     if as_json:
-        print(json.dumps({"decisions": [one.entry() for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))
+        print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))
         return
     if decisions:
         print("\n".join(["Waits on you now:", *map(full_text, decisions)]))

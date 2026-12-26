@@ -9,6 +9,7 @@ import random
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import __main__ as cli  # noqa: E402
-from workshop import followups  # noqa: E402
+from workshop import followups, settle  # noqa: E402
 from workshop.backlog import poll  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.sources import Item  # noqa: E402
@@ -85,7 +86,7 @@ class Tonight(unittest.TestCase):
         self.save("1", "gated", "approve", stands="wait", reason="Accept the plan?")
         found = self.tonight()["decisions"]
         self.assertEqual([(one["kind"], one["ref"]) for one in found], [("gate", "r/1")])
-        self.assertEqual(found, json.loads(self.run_main("needs-you", "--json"))["decisions"])
+        self.assertEqual(found, [one | {"prs": []} for one in json.loads(self.run_main("needs-you", "--json"))["decisions"]])
         text = self.run_main("needs-you", "--tonight")
         self.assertIn(f"  {found[0]['number']}. ", text)
         self.assertIn("r/1", text.split())
@@ -132,6 +133,12 @@ class Tonight(unittest.TestCase):
         self.save("1", at="ci", cell="S-high", pr=PR)
         self.assertEqual(self.tonight()["ahead"], [{"ref": "r/1", "steps": ["merge"], "may": [], "pr": PR}])
         self.assertIn(PR, self.run_main("needs-you", "--tonight").split())
+
+    def test_a_run_the_person_settled_has_no_step_ahead(self):
+        self.save("1", at="ci", cell="S-high", stands="stop", reason="CI is red.")
+        self.assertEqual(self.ahead(), {"r/1": ["merge"]})
+        settle.keep_settled(self.store, {"r/1": time.time() + 60})
+        self.assertEqual(self.ahead(), {})
 
     def test_a_talk_a_review_and_replies_count_and_a_second_review_does_not(self):
         self.save("prep-1", "large", preparing=True, until=1)
@@ -201,7 +208,7 @@ class Tonight(unittest.TestCase):
                 self.assertEqual(self.tonight(), first)
                 self.assertEqual(self.ageless(), text)
                 plain = plain or json.loads(self.run_main("needs-you", "--json"))["decisions"]
-                self.assertEqual([one for one in plain if not one["ask"].startswith("File a follow-up")], first["decisions"])
+                self.assertEqual([one for one in plain if not one["ask"].startswith("File a follow-up")], [{field: value for field, value in one.items() if field != "prs"} for one in first["decisions"]])
                 for one in first["decisions"]:
                     self.assertIn(f"  {one['number']}. {one['ask']}", text)
                 for one in first["ahead"]:

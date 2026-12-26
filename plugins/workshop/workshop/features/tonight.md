@@ -5,7 +5,7 @@
 - `Waits on you now` holds each [open decision](asks.md), with the number it has in `workshop needs-you`. Answer with `workshop decide <number> <choice>`. Where no answer clears one, `decide` names the key or command. Each merge has its full link.
 - `Will wait on you` holds live runs and queued work items. Each has a step ahead that needs you, and the list names it.
 
-The list leaves out follow-up work items, as nothing waits for them. The command starts nothing and answers nothing. `--json` gives the same list under `decisions` and `ahead`. The Principal brings you the list each evening.
+The list leaves out follow-up work items, as nothing waits for them. It leaves out [settled runs](../../../../docs/reference/board.md#settled-and-snoozed-runs) too. The command starts nothing and answers nothing. `--json` gives the same list under `decisions` and `ahead`. The Principal brings you the list each evening.
 
 ## Steps that need you
 
