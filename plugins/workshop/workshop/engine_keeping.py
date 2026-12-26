@@ -241,8 +241,8 @@ class Keeping:
             # A new agent, as the run's own may be the planner, which can't edit.
             steps[start:start] = [s | {"clash": True} | ({"fresh": True} if s["kind"] == "agent" else {}) for s in fix]
             run.until += len(fix) if run.until else 0
-        unnamed = fix[0].get("then", {}).get("NEEDS_YOU", {"park": "A conflict needs your call."})
-        named = {"park": f"A conflict needs your call: {', '.join(files)}."} if files else unnamed  # else a step run before names old files
+        unnamed = fix[0].get("then", {}).get("NEEDS_YOU", {"stop": "A conflict needs your call."})
+        named = {"stop": f"A conflict needs your call: {', '.join(files)}."} if files else unnamed  # else a step run before names old files
         steps[start]["then"] = steps[start].get("then", {}) | {"NEEDS_YOU": named}
         for name in (self._report(run, steps[start]).name, "qa.md", "ci.md", "feedback.md"):
             self._keep_earlier(self.store.files(run) / name)

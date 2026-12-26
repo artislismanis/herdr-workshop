@@ -1,4 +1,4 @@
-"""`[lead] act = ["tickets"]` lets the Principal close and comment. Run agents and Leads keep every rule."""
+"""`[lead] act = ["work_items"]` lets the Principal close and comment. Run agents and Leads keep every rule."""
 
 import isolation  # noqa: F401
 import json
@@ -10,8 +10,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cli_patch import cli_patch  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from workshop import launch, tools  # noqa: E402
+from workshop.__main__ import main  # noqa: E402
 from workshop.tools import Tools, agent_settings  # noqa: E402
 
 FOUR = ("gh issue close 5", "gh issue comment 5 -b x", "gh pr comment 5 -b x", "gh pr close 5")
@@ -84,9 +86,20 @@ class RunAgents(unittest.TestCase):
             self.assertTrue(refused(deny, "Bash", command), command)
 
 
+class Command(unittest.TestCase):
+    def test_the_config_value_opens_the_principal_with_the_lift(self):
+        for act, prefix in (("work_items", "[ai]"), ("tickets", "[ai]"), ("fix", "")):
+            with self.subTest(act=act), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / "config.toml"
+                config.write_text(f'[lead]\nact = ["{act}"]\n[repos]\n', encoding="utf-8")
+                with mock.patch.dict("os.environ", {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": home}), cli_patch("Engine") as engine:
+                    self.assertEqual(main(["lead"]), 0)
+                self.assertEqual(engine.return_value.tools.open_lead.call_args.args[4], prefix)
+
+
 class Doctor(unittest.TestCase):
     def test_the_check_takes_work_items_and_refuses_an_unknown_word(self):
-        self.assertEqual(launch.bad_lead({"lead": {"act": ["fix", "tickets"]}}), "")
+        self.assertEqual(launch.bad_lead({"lead": {"act": ["fix", "work_items"]}}), "")
         self.assertIn("lead.act", launch.bad_lead({"lead": {"act": ["ticket"]}}))
 
 

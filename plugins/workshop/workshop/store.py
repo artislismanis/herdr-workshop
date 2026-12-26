@@ -501,7 +501,7 @@ class Run:
         stops = []
         for one in pending:
             rule = one["then"][said[1] if one["id"] == said[0] else self.reads[one["id"]][1]]
-            if "park" in rule or self.loops.get(one["id"], 0) >= rule.get("max", 0):
+            if "stop" in rule or self.loops.get(one["id"], 0) >= rule.get("max", 0):
                 stops.append(one)
         # A reviewer left out of a round reads before a stop, or once nothing is left to send back.
         if reads := due or (behind if stops or not pending else []):

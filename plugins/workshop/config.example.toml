@@ -271,7 +271,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # allow = ["gh pr merge", "git restore"]   # deny rules the Principal may skip, by phrase
 # block_questions = true      # no question dialog in the Principal while a run is live. An open one stops the tab. false allows it
 # remote_control = false      # true starts the Principal with Remote Control on, so you can reach it from a phone
-# act = ["fix", "merge", "resume", "tickets"]   # chores the lead does alone, each logged: push a conflict fix, merge on your go once a fix is green, rerun a step after a usage reset. "tickets" lets the Principal close and comment, with your AI tag, and logs nothing. Add "land", with "merge", to let the tick merge finished, green drafts that without_me allows. Without both, the tick starts no merge of its own. Add "install" to let the tick install a new main of workshop once its checks pass. It logs only a failed install. "fix" also retries a run at the ai-review round cap, twice a run at most. Default none
+# act = ["fix", "merge", "resume", "work_items"]   # chores the lead does alone, each logged: push a conflict fix, merge on your go once a fix is green, rerun a step after a usage reset. "work_items" lets the Principal close and comment, with your AI tag, and logs nothing. Add "land", with "merge", to let the tick merge finished, green drafts that without_me allows. Without both, the tick starts no merge of its own. Add "install" to let the tick install a new main of workshop once its checks pass. It logs only a failed install. "fix" also retries a run at the ai-review round cap, twice a run at most. Default none
 
 # ── Live checks ──────────────────────────────────────────────────────────────────────────────────
 # A release step of the form: - Live check: `<recipe>` on `<repo>`, $<budget>, with `stack = true`
@@ -340,7 +340,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # analysis_deny_commands = ["Bash(gh pr merge:*)"]   # CLI writes investigate never runs. A rule matches the start of a command only
 # stack = true                # default: a blocked work item waits for its blocker to merge. true starts it
 #                             # on top of the blocker's open PR, up to five layers deep
-# auto_approve = ["ticket"]   # default: none. Sources whose S-low drafts workshop marks ready, once eligible, when the
+# auto_approve = ["work_item"] # default: none. Sources whose S-low drafts workshop marks ready, once eligible, when the
 #                             # shadow verdict passes: work item, or a sweep such as deps, docs or backlog. It never merges.
 #                             # docs/reference/cost-and-trust.md, Auto-approve eligibility
 # pipeline = "ticket"         # default: none, and a work item runs the profile cell its size and risk pick, or its profile-floor line raises. Set it to skip the table, or "gated", for your approval after planning. docs/how-to/change-a-pipeline.md, Your own pipelines and step files

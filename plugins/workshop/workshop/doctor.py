@@ -27,7 +27,7 @@ from .backlog import github_repo
 from .transcripts import NOTICE
 from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
-from .pipeline import OLD_STEPS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
+from .pipeline import OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .scoring import scorers
@@ -551,6 +551,24 @@ def old_settings(table: Any, where: str) -> Iterator[str]:
                 yield from old_settings(value, f"{where}.{key}")
 
 
+def old_words(table: Any, where: str = "") -> Iterator[str]:
+    """Each old value or rule key in `table`, with its place and new word. It gives no other value, as that can be a token."""
+    if isinstance(table, list):
+        for at, entry in enumerate(table):
+            yield from old_words(entry, f"{where}[{at}]")
+    if not isinstance(table, dict):
+        return
+    for key, value in table.items():
+        at = f"{where}.{key}" if where else key
+        for old, new in OLD_WORDS.get(key, {}).items():
+            if value == old or isinstance(value, list) and old in value:
+                yield f"`{at}` from `{old}` to `{new}`"
+        if key == "then" and isinstance(value, dict):
+            yield from (f"`{at}.{verdict}.{old}` to `{new}`" for verdict, rule in value.items() if isinstance(rule, dict) for old, new in OLD_RULE_KEYS.items() if old in rule)
+        else:
+            yield from old_words(value, at)
+
+
 def old_pipelines(name: str, repo: dict[str, Any], path: Path) -> list[Result]:
     """A warning for the settings and files of yours that use an old pipeline name, or nothing."""
     found = list(old_settings(repo, f"repos.{name}"))
@@ -561,14 +579,15 @@ def old_pipelines(name: str, repo: dict[str, Any], path: Path) -> list[Result]:
 
 
 def old_steps(name: str, path: Path) -> list[Result]:
-    """A warning for each pipeline of yours that lists an old step, and one for each prompt of yours under an old step's name."""
-    listed = []
+    """A warning for each pipeline of yours that lists an old step or word, and one for each prompt of yours under an old step's name."""
+    listed, words = [], []
     for _, folder in folders("pipelines", path, name):
         for file in sorted(folder.glob("*.toml")):
             try:
                 found = tomllib.loads(file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue  # one that's named fails the pipelines check, and no run loads any other
+            words += [f"{said} in `{file}`" for said in old_words(found)]
             steps, tables = found.get("steps"), found.get("step")
             for old, (new, _, _) in OLD_STEPS.items():
                 table = tables.get(old) if isinstance(tables, dict) else None
@@ -576,6 +595,7 @@ def old_steps(name: str, path: Path) -> list[Result]:
                     listed.append(f"`{old}` to `{new}` in `{file}`")
     unread = [f"`{folder / prompt}` to `{blocks()[PREPARES[new][0]]['prompt']}`" for new, prompt, _ in OLD_STEPS.values() for _, folder in prompt_dirs(path, name) if (folder / prompt).is_file()]
     results = [Result(f"{name} old step names", True, note=f"warning: old steps still work, so change {', '.join(listed)}")] if listed else []
+    results += [Result(f"{name} old words", True, note=f"warning: old words still work, so change {', '.join(words)}")] if words else []
     return results + ([Result(f"{name} old prompt names", True, note=f"warning: workshop doesn't read these, so move what you want to keep from {', '.join(unread)}")] if unread else [])
 
 
@@ -1124,6 +1144,8 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
     results.extend(_scanners())
     if old := list(old_keys(cfg)):
         results.append(Result("config keys", False, f"config.toml has old names, which workshop ignores. Rename {', '.join(old)}"))
+    if old := list(old_words(cfg)):
+        results.append(Result("config values", True, note=f"warning: old words still work, so change {', '.join(old)}"))
     results.append(settings_check("your Claude settings", claude_settings()))
     results.extend(temp_space(Path(folder)) for folder in dict.fromkeys(["/tmp", temp_folder()]) if folder)
     if token:

@@ -229,7 +229,7 @@ class Routes(unittest.TestCase):
         self.assertIn("- NO: goes back to build (1 of 2 used)", where.text(run, self.root))
 
     def test_a_stop_says_a_person_decides(self):
-        steps = [{"id": "a", **self.AGENT, "verdict": ["PASS", "STUCK"], "then": {"STUCK": {"park": "Stuck."}}}]
+        steps = [{"id": "a", **self.AGENT, "verdict": ["PASS", "STUCK"], "then": {"STUCK": {"stop": "Stuck."}}}]
         run = self.run_of(steps)
         self.assertIn("- STUCK: stops the run, and a person decides", where.text(run, self.root))
 

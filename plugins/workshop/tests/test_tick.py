@@ -1234,12 +1234,12 @@ class CheckOutcomes(unittest.TestCase):
         self.assertEqual(self.tools.base_log.call_args.args, (self.root, "dev", self.AT))
 
     def test_a_revert_of_an_auto_approved_pr_says_so_once(self):
-        self.engine.store.note("r", "7", "auto_approved", source="ticket", pr=self.URL)
+        self.engine.store.note("r", "7", "auto_approved", source="work_item", pr=self.URL)
         self.look()
         self.look()
         [said] = [body for call in self.tools.notify.call_args_list for body in call.args[1:]]
         self.assertIn(self.URL, said)
-        self.assertIn("workshop reset-auto r ticket", said)
+        self.assertIn("workshop reset-auto r work_item", said)
 
     def test_a_revert_of_a_pr_you_approved_sends_no_notice(self):
         self.look()
