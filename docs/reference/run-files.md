@@ -123,6 +123,7 @@ The script names each of these and writes nothing:
 - Two keys in one place that would become one.
 - A format it doesn't know. Run files in both format 1 and 2 stop it too, where there is no `moved.json`.
 - Half a move to format 2. Run the `--undo` command that the script prints, then start again.
+- An unfinished `before-move-*` folder that is a link, or has one where a copy goes. A path in its `list.json` that no move writes stops it too. Find out who made the folder before you remove it.
 
 ## The format of the log in a move
 
