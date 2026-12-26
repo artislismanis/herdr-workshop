@@ -21,6 +21,16 @@ Each word is a size and a risk, from `S-low` to `L-high`. No word stands for eve
 - `workshop start` on a work item that isn't queued. The Principal can always start one that is in the queue or ran already.
 - `workshop prepare` on a work item that needs no talk, as it goes straight to the queue.
 
+### A start by the Principal with every slot taken
+
+Once `max_active` runs are going, `workshop start` from the Principal queues the work item and starts nothing. It says which runs hold the slots. The work item starts by itself when a slot is free. The rules of the queue apply. Your own start on the board or in your terminal goes ahead at any time.
+
+- Workshop still refuses a work item the list leaves out, or a closed or blocked one. None of them gets a label.
+- It refuses `--restart`, as the queue can't take a restart. A run that holds a slot can restart in its own.
+- `--over-cap` doesn't lift `max_active`. The queue drops the flag and checks the last editor again.
+- The command queues the work items you list and none split off from them.
+- A [live check](../../../../docs/how-to/deploy.md) starts what its recipe says.
+
 ### Queueing on your click in the Principal chat
 
 Ask the Principal to queue any work item. It opens a question box with the title, the size and the risk. The box also says what the work item waits on and what it clashes with. Your click on `Queue <repo>/<key>` lets the Principal queue that work item, whatever the list holds. Your typed words alone never do.

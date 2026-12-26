@@ -30,6 +30,7 @@ from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread
 from .checkouts import bad_setting, sync_checkouts  # noqa: F401  # patched here by tests
 from .launch import (
     FOLLOW_UP_FIELDS,
+    Full,
     MOVED,
     PATIENCE,
     STARTED,
@@ -84,6 +85,7 @@ from .launch import (
     risk_for,
     save_skipped,
     set_room,
+    slots_taken,
     source_for,
     stack_on,
     state_root,
@@ -154,6 +156,26 @@ def each(root: Path, command: str, items: list[str], act: Callable[[str], None])
             print(f"workshop: {item}: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)
             failed = 1
     return failed
+
+
+def start_one(engine: Engine, cfg: dict[str, Any], name: str, key: str, over_cap: bool, restart: bool) -> str:
+    """Starts a work item. With no person behind it, `max_active` holds and a full house queues it: features/without_me.md. It runs under the lock, so two starts can't share the last slot."""
+    start_check(engine, cfg, name, key)
+    if engine.person or cfg.get("live_check", {}).get("inside"):
+        return engine.explain(begin(engine, cfg, name, key, over_cap, restart))
+    if restart and (full := slots_taken(engine, cfg, f"{name}/{key}")):
+        raise Park(f"nothing was restarted, and the queue can't take a restart. {full} Try again when a slot is free.")
+
+    def room() -> None:
+        if full := slots_taken(engine, cfg, f"{name}/{key}"):
+            raise Full(full)
+
+    try:
+        return engine.explain(begin(engine, cfg, name, key, over_cap, restart, room=room))
+    except Full as full:
+        from .features.without_me import queue_start  # here, as `workshop update` loads no feature file
+
+        return queue_start(engine, cfg, name, key, str(full), over_cap)
 
 
 def merge_after(engine: Engine, run: Run, order: str) -> str:
@@ -553,7 +575,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "advance":
                 locked(root, lambda: advance_all(engine), ADVANCE_WAIT, "advance")  # an agent's event comes once, so a busy tick mustn't drop it
             case "start":
-                return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], lambda key: (engine.store.all(), start_check(engine, cfg, argv[1], key), print(engine.explain(begin(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv)))))
+                return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], lambda key: (engine.store.all(), print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))))
             case "needs-you" if "--tonight" in argv:
                 from .features import tonight  # here, as `workshop update` loads no feature file
 
