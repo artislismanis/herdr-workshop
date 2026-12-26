@@ -5,7 +5,7 @@ import json
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +23,7 @@ from ..launch import repo_of
 from ..merging import saved_landing
 from ..pipeline import PipelineError
 from ..shell import ToolError
-from ..stopcards import APPLY_EDIT, DROP_IT, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
+from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, now, read_state, stamp
 from ..without_me import merge_refusal
 from . import Command, second_check
@@ -482,13 +482,35 @@ def option(one: Found, choice: str) -> tuple[int, str, str, str] | None:
 
 
 def plain(words: str) -> str:
-    """As a label is matched: any case, with no end mark and no `(recommended)`."""
-    return words.replace("\u2019", "'").replace(" (recommended)", "").strip().rstrip(".!? ").casefold()
+    """As a label is matched: any case and spacing, with no end mark and no `(recommended)`."""
+    return " ".join(words.casefold().replace("\u2019", "'").split()).replace(RECOMMENDED, "").rstrip(".!? ")
 
 
-def forms(label: str) -> set[str]:
-    """The ways to type a card's label: with or without its gain and cost, and without the marks."""
-    return {plain(part) for part in (label, bare(label), label.rsplit(": ", 1)[0])}
+def own(label: str, words: str) -> str:
+    """A label less what workshop put after it, as `plain` reads it: the words of an agent's option, or a row of workshop with no gain and cost."""
+    read, mine = plain(label), plain(words)
+    if mine and (read.startswith(mine) or mine.startswith(read)):
+        return mine
+    name, _, gain = label.rpartition(": ")
+    return plain(name) if gain in GAINS else read
+
+
+def fitting(rows: Iterable[tuple[Any, ...]], said: str) -> list[tuple[Any, ...]]:
+    """The rows of a label, a command and words whose whole label or own words were typed: letter for letter, or where none was, in any case and with any end mark. The text of a row that sends nothing counts as its words. Where every fit is a yes, the one with exactly the typed words as its own goes first."""
+    typed, read = said.split(), plain(said)
+    rows = [row if any(row[1:3]) else (row[0], "", row[0], *row[3:]) for row in rows]
+    exact = [row for row in rows if typed in (row[0].split(), row[0].removesuffix(RECOMMENDED * (row[0] != row[2])).split(), row[2].split())]
+    loose = [row for row in rows if read in (plain(row[0]), own(row[0], row[2])) or said.casefold().split() == row[2].casefold().split()]
+    found = (exact or loose) if read else []
+    if {row[1] for row in found} == {"approve"}:
+        found = [row for row in found if row[2].split() == typed] or found
+    return found
+
+
+def matched(rows: Iterable[tuple[Any, ...]], said: str) -> tuple[Any, ...] | None:
+    """The row that was typed, or None where the words fit none, or fit two that differ in what they send: docs/reference/commands.md, How typed words pick an option."""
+    found = fitting(rows, said)
+    return found[0] if len({row[1:3] for row in found}) == 1 else None
 
 
 def no_yes(one: Found) -> ToolError:
@@ -499,11 +521,10 @@ def spelled(one: Found, choice: str) -> str:
     """The choice, as a number where it spells out an option. Refuses what would send back a gate or retry a run by mistake."""
     if choice in ("yes", "talk") or choice.isdecimal():
         return choice
-    rows = [(n, label, command) for card in one.cards for n, (label, command, _) in zip(numbered(card), card.options)] or [(n, text, command) for n, text, command, _ in one.options]
-    ways = (lambda label: {plain(label)}, lambda label: {plain(bare(label))}, forms)  # the closest first, as one label can open another
-    hits = [(n, command) for way in ways for n, label, command in rows if plain(choice) in way(label)]
-    if hits and len(one.cards) < 2:
-        number, command = hits[0]
+    rows = [(*row, n) for card in one.cards for n, row in zip(numbered(card), card.options)] or [(*row, n) for n, *row in one.options]
+    hit = matched(rows, choice)
+    if hit and len(one.cards) < 2:
+        _, command, _, number = hit
         if command == TALK:
             return "talk"
         if command == APPLY_EDIT:
@@ -514,7 +535,7 @@ def spelled(one: Found, choice: str) -> str:
         return str(number)
     typed = [word for word in re.findall(r"\w+", choice.casefold()) if not word.isdecimal()]
     first = next((word for word in typed if word != "i"), "")
-    agrees = hits or plain(choice) in YES_PHRASES or first in CLEAR_YES or all(word in YES_WORDS for word in typed)
+    agrees = fitting(rows, choice) or plain(choice) in YES_PHRASES or first in CLEAR_YES or all(word in YES_WORDS for word in typed)
     if one.run and one.run.edit_digest and (agrees or first == APPLY):
         raise no_yes(one)
     if one.cards and one.run and at_gate(one.run) and agrees:
@@ -551,7 +572,7 @@ def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int
 
 def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, choice: str) -> int:
     choice = choice.lower() if choice.lower() in ("yes", "talk") else choice
-    choice = "talk" if plain(choice) in forms(TALK_ROW) | {"talk it through"} else choice
+    choice = "talk" if plain(choice) in (plain(TALK_ROW), "talk it through") else choice
     if not choice:
         raise ToolError("Say `yes`, the number of an option, `talk` or your own words.")
     if one.kind == "lead":
@@ -578,6 +599,10 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
     choice = spelled(one, choice)
     if choice == "talk":  # the card's own row, spelled out
         return engine.dispatch("talk", one.ref)
+    if one.run and at_gate(one.run) and one.cards and one.cards[0].command.startswith("send-to") and choice != "yes" and not choice.isdecimal():
+        command, words = stops.meant(engine, one.run, choice)
+        if command == "approve":  # `Waiting on data` or `places:`, which are no option of the card
+            return send(engine, cfg, one, command, words, choice)
     if len(one.cards) > 1:
         return send_series(engine, cfg, one, choice)
     found = option(one, choice)
