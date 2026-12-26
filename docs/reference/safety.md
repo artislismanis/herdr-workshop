@@ -7,6 +7,8 @@ status: draft
 ---
 ## Safety
 
+[Controls](../explanation/controls.md) lists each control, its default and its setting.
+
 - A work item runs only if you were the last person to change it, because work item text steers the agent. Use `--over-cap`, or add the `<label>-override` label yourself, to run one anyway. A `command` source's items always count as someone else's until its entry sets `trusted = true`.
 - A work item waits while a work item blocking it is still open: GitHub's "blocked by" or Jira's "is blocked by". On Jira a blocker counts as finished when it's Done, or in a status listed in `[jira] unblocked`.
 - In a repo whose table sets `stack = true`, a work item with one blocker starts once the PR for that blocker is open. It starts on top of the branch of that PR, and its own PR targets that branch, so its diff holds only its own change. `workshop start` stacks it the same way. With `--restart`, it moves the branch of the run onto that PR, but refuses where the branch holds commits of its own. Each tick moves it onto new commits below, and onto the base once the PR below merges, though not while another run, such as a CI fix, is working or stopped on its PR. A tick leaves the branch alone once an agent step starts. That lasts until the checks for secrets and [the diff rules](../../plugins/workshop/workshop/features/diff_rules.md) pass, or you say yes or pass. Above the bottom layer, workshop checks the commits of read-only steps for secrets too. A tick never moves a branch with an open PR that someone else pushed to. When a move is due, you get a stop. A finished run gets one notice instead. So does a run that waits on you, which keeps its card. Once you answer, a later tick tries the move again. The branch moves once you merge the pushed commits into the worktree. A newer push of theirs stops it again. A move also stops where the push would [lose their work](#work-of-others-on-a-branch), or where the worktree is on another branch. A conflict goes to a fresh agent, and waits on you after three. `M` refuses a PR until the one below it has merged. A stack stops at five layers: the sixth work item waits for the bottom one to merge.
@@ -191,7 +193,9 @@ Without `read_only_token_file`, each of these gets what it did before. The run's
 
 After a `/clear` the session has a new id. With both keys it gets a new record, for the read-only token. With only `read_only_token_file`, a cleared builder runs on your `gh` login, as it did before the clear. With that key and no `agent_token_file`, `workshop doctor` warns that builders use your full `gh` login. A talk is closed when any builder starts in the worktree, including a fix run's, and when you answer a live agent. A restart of the run keeps the record of its talk. With both keys set, a Claude session of yours in a delivered worktree gets the read-only token. It can't push with it.
 
-The Principal and each Lead can use a token of their own, so a slip or an injected order there can do no more than that token allows. Name its file:
+The Principal and each Lead can use a token of their own, so a slip there uses that token by default. They can still reach your own `gh` login. A command that drops `GH_TOKEN` and `GH_CONFIG_DIR` and runs the real `gh` reads your own config. [Deny rules](#what-an-agent-is-kept-from) refuse some such commands. They refuse more of them for a Lead than for the Principal. A script gets past them.
+
+To use a token, name its file:
 
 ```toml
 [github]

@@ -69,6 +69,7 @@ Go and do something else until your pull request is ready. If a step fails, [sta
 
 - [Follow a ticket from idea to merge](docs/reference/workflow.md)
 - [See what an agent can't do](docs/reference/safety.md)
+- [Check what workshop does without you](docs/explanation/controls.md)
 - [Start tickets on a timer](docs/how-to/run-on-a-schedule.md)
 - [Open links and see toasts on Windows](docs/how-to/windows-and-wsl.md)
 - [Browse all the docs](docs/index.md)
