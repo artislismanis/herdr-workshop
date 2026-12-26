@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from .. import where
-from ..boardview import name, title_in
+from ..boardview import name, number_of, title_in
 from ..engine import Engine
-from ..engine_base import DATA_GATES
+from ..engine_base import DATA_GATES, LANDED
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, step_file
 from ..store import SNAPSHOT, Run, read_state, stamp, write_whole
@@ -23,6 +23,7 @@ PARTS = {"needs-you": "Needs you", "coming": "Coming to you", "done": "Done toda
 NEXT_SHOWN = 10
 LINE = {"number": int, "part": str, "text": str, "added": (int, float), "listed": bool}
 NO_TITLE = "title not known"
+NO_RUN = "merge"  # what `merging.key_of` logs a PR with no run under
 NOTHING = {"needs-you": "Workshop sees nothing here. It can't see each step by hand."}
 
 
@@ -63,7 +64,8 @@ def work_item_of(cfg: dict[str, Any], text: str) -> str:
 
 def standing(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, Any]]:
     """The lines that stay, as one on a work item goes once that merges or closes. Notes on each whether the backlog has listed it."""
-    over = asks.over_by_runs(runs, asks.work_items_of(runs), asks.ended_prs(engine.store))
+    merged = {url: how for url, how in asks.ended_prs(engine.store).items() if how == "merged"}  # a closed PR ends no live run: page.md
+    over = asks.over_by_runs(runs, asks.work_items_of(runs), merged)
     over |= {f"{run.repo}/{run.work_item}" for run in runs if run.outcome == "analysed" and not run.preparing}
     claimed = {f"{run.repo}/{run.work_item}" for run in runs if not (run.preparing and run.stands == "finished")}
     backlog = read_state(engine.store, SNAPSHOT).get("repos", {})
@@ -173,13 +175,33 @@ def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], wor
     return found
 
 
+def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[tuple[str, str, str]]:
+    """Each merge the log or the saved PRs have, once: when, its heading and its link. GitHub's time wins, as a tick can log a merge late."""
+    prs = {pr["url"]: pr for pr in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+    landed = read_state(engine.store, LANDED)
+    delivered = {run.pr: name(run) for run in runs if run.pr and not run.on_a_pr}
+    no_work_item = {name(run) for run in runs if run.on_a_pr}
+    found = {one["pr"] or one["ref"]: one for one in catch_up.merges(events, runs)}
+    found |= {url: {"ref": f"{pr['repo']}/{NO_RUN}", "at": pr["merged_at"], "pr": url} for url, pr in prs.items() if url not in found and pr["state"] == "merged" and pr.get("merged_at") and (pr["mine"] or url in landed)}
+
+    def heading(ref: str, url: str) -> str:
+        ref = delivered.get(url, ref)
+        repo, _, key = ref.partition("/")
+        if url and (key == NO_RUN or ref in no_work_item):
+            pr = prs.get(url, {})
+            return f"PR {pr.get('repo') or repo}#{number_of(url)}: {pr.get('title') or NO_TITLE}"
+        return label(work_items.get(ref, ref))
+
+    return [(prs.get(one["pr"], {}).get("merged_at") or one["at"], heading(one["ref"], one["pr"]), f"Merged: {one['pr'] or 'its PR is unknown'}") for one in found.values()]
+
+
 def done(engine: Engine, runs: list[Run], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
     """Each merge and each finished analysis since midnight, local time."""
     midnight = datetime.fromtimestamp(at).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     events = catch_up.logged(engine)
-    found = [(one["at"], one["ref"], f"Merged: {one['pr'] or 'its PR is unknown'}") for one in catch_up.merges(events, runs)]
-    found += [(event["at"], catch_up.ref_of(event), "Analysis done") for event in events if event["type"] == "finished" and event.get("pipeline") == "analysis"]
-    return [line for when, ref, what in sorted(found, key=lambda one: stamp(one[0])) if stamp(when) >= midnight for line in entry(plain(label(work_items.get(ref, ref))), what)]
+    found = merged_since(engine, events, runs, work_items, label)
+    found += [(event["at"], label(work_items.get(ref, ref)), "Analysis done") for event in events if event["type"] == "finished" and event.get("pipeline") == "analysis" for ref in [catch_up.ref_of(event)]]
+    return [line for when, heading, what in sorted(found, key=lambda one: stamp(one[0])) if stamp(when) >= midnight for line in entry(plain(heading), what)]
 
 
 def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[str]:

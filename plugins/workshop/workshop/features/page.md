@@ -21,6 +21,7 @@ Each work item has its number and title. The title comes from the run or from th
 - The page leaves out a merge that has your go. It leaves out one that the tick makes too.
 - "Now" has prepare runs too. It also has runs that wait for a set time or a free slot.
 - A run that waits on you is under "Needs you".
+- "Done today" can list a PR with no work item. The entry gives the number and title of that PR.
 
 ## When it is written
 
@@ -37,6 +38,8 @@ workshop page drop 3
 
 A line that starts with `<repo>/<key>` is on that work item. It goes once the item merges or closes, with no command. With no run, an item counts as closed once it leaves the saved backlog. The backlog must have listed it since you added the line. `page add` refuses a line on an item that has ended. To keep a line after a merge, start it with other words.
 
+A closed PR takes a line off once the delivery run ends on it. The line stays while that run is under way. It stays for a run you dropped too.
+
 The Principal runs `workshop page` and its `add` and `drop` with no go from you. Run agents are refused all three.
 
 The lines are in `page.json` in the state folder. Where that file can't be read, the page says so and leaves them off. `page add` and `page drop` then refuse and leave the file as it is.
@@ -46,6 +49,6 @@ The lines are in `page.json` in the state folder. Where that file can't be read,
 The page comes from saved files alone and calls no GitHub or Jira:
 
 - A step by hand that no file holds, such as an upload. Add it as a line.
-- A merge made on GitHub, until workshop next reads the PRs.
+- A merge with no log event, until workshop next reads the PRs. One you made on GitHub can be such a merge. That read takes at most 25 merged PRs of yours and 25 you reviewed. Any past those stay off the page. With no log event, a PR of another person also needs a merge by workshop.
 - What [`needs-you --tonight` can't see](tonight.md#what-it-cant-see).
 - A work item closed on its tracker while it has a run. It stays on the page until workshop sees that its run or PR has ended.

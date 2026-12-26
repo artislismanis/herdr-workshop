@@ -341,7 +341,7 @@ class Page(unittest.TestCase):
         ways = {
             "merged run": lambda run: self.save("1", stands="finished", pr=OTHER, landed="merged"),
             "merged by hand": lambda run: self.save("1", stands="finished", pr=OTHER, merged_by="someone"),
-            "PR closed": lambda run: self.board(prs=[self.merge(url=OTHER, state="closed", move="done")]),
+            "PR closed": lambda run: self.save("1", stands="finished", pr=OTHER, landed="closed"),
             "work item closed under a run": lambda run: self.save("1", at="build", stands="stop", reason=WORK_ITEM_CLOSED),
             "closed with no run": None,
         }
@@ -360,6 +360,63 @@ class Page(unittest.TestCase):
                 self.tick()
                 self.assertNotIn("r/1 upload the file", self.text())
                 self.assertEqual([line["text"] for line in self.lines()], ["upload for r/1 stays"])
+
+    def test_a_line_stays_where_a_pr_closed_and_its_run_goes_on_or_was_dropped(self):
+        for case, fields in {"live": {"at": "build"}, "past its draft": {"at": "ci"}, "dropped": {"stands": "finished", "landed": "dropped"}}.items():
+            with self.subTest(case):
+                self.reset()
+                self.save("1", pr=OTHER, **fields)
+                self.board(prs=[self.merge(url=OTHER, state="closed", move="done")])
+                self.run_main("page", "add", "now", "r/1 upload the file")
+                self.assertIn("r/1 upload the file", self.tick())
+
+    def test_a_live_run_whose_merge_has_your_go_keeps_its_other_steps_alone(self):
+        for go in ({PR: {"run": "", "since": 0}}, {OTHER: {"run": "", "since": 0, "stack": {PR: "a", OTHER: "b"}}}):
+            self.reset()
+            self.save("1", "gated", cell="S-high", pr=PR)
+            self.save("2", at="ci", cell="S-high", pr=PR)
+            before = self.run_main("needs-you", "--tonight")
+            self.assertIn("merge", self.part("Coming to you", self.tick()))
+            self.store.write(MERGING, go)
+            found = self.part("Coming to you", self.tick())
+            self.assertIn("Still to come: approve\n", found + "\n")
+            self.assertNotIn("merge", found)
+            self.assertNotIn("r/2", found)
+            self.assertEqual(self.run_main("needs-you", "--tonight"), before)
+
+    def test_done_today_has_a_merge_of_a_pr_with_no_run_once(self):
+        now = datetime.now(UTC).isoformat()
+        merged = {"move": "done", "state": "merged", "merged_at": now}
+        cases = {
+            "your PR, nothing logged": (self.merge(**merged), False, False, True),
+            "your PR, logged by the tick": (self.merge(**merged), True, True, True),
+            "a PR of another, merged by workshop": (self.merge(**merged, mine=False), False, True, True),
+            "a PR of another": (self.merge(**merged, mine=False), False, False, False),
+            "touched today, merged before": (self.merge(**merged | {"merged_at": "2026-01-01T10:00:00Z"}, updated=now), True, True, False),
+            "a saved PR with no time": (self.merge(move="done", state="merged", updated=now), False, True, False),
+        }
+        for case, (pr, logged, landed, there) in cases.items():
+            with self.subTest(case):
+                self.reset()
+                self.board(prs=[pr])
+                self.store.write("landed.json", {PR: "abc1234"} if landed else {})
+                if logged:
+                    self.store.note("r", "merge", "landed_by_tick", pr=PR)
+                self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
+
+    def test_done_today_names_a_pr_with_no_saved_title_by_its_number(self):
+        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
+
+    def test_done_today_takes_the_title_and_repo_of_a_saved_pr_with_no_merge_time(self):
+        self.board(prs=[self.merge(repo="shop", state="open")])
+        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.assertEqual(self.part("Done today", self.tick()), f"- PR shop#9: A change\n  - Merged: {PR}")
+
+    def test_done_today_has_the_work_item_of_a_merge_no_tick_has_logged_yet(self):
+        self.titled(self.save("1", stands="finished", pr=PR), "First")
+        self.board(prs=[self.merge(move="done", state="merged", merged_at=datetime.now(UTC).isoformat())])
+        self.assertEqual(self.part("Done today", self.tick()), f"- r/1: First\n  - Merged: {PR}")
 
     def test_a_line_on_a_work_item_that_has_ended_is_refused(self):
         self.save("1", stands="finished", pr=OTHER, landed="merged")

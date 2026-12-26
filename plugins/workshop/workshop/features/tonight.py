@@ -107,7 +107,7 @@ def highest_risk(engine: Engine, run: Run, profiled: str) -> str:
 
 
 def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain, built: bool = False) -> list[Ahead]:
-    """The steps ahead of each live run and queued work item. With `built`, also the merge of a PR whose run has ended, until it has your go."""
+    """The steps ahead of each live run and queued work item. With `built`, also the merge of a PR whose run has ended, and no merge that has your go."""
     landing = saved_landing(engine.store, cfg)
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
@@ -117,7 +117,8 @@ def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
     with engine.store.log_kept():  # each run and queued item asks the log
         profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
         for run in live:
-            steps = steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+            given = built and run.pr and landing.entry(run.pr)
+            steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
             replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
             found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
         return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
