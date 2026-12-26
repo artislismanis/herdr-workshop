@@ -514,7 +514,7 @@ class Card(unittest.TestCase):
             ("secret", {"reason": "It committed what looks like a secret: .env"}, [f"Run it again: {KEEPS_SECRET}", "Drop it: frees the slot, ends the work"]),
             ("merge", {"stands": "wait", "reason": offer, "offered": True}, ["Approve and merge the 1 PR listed: lands the work, hard to undo"]),
             ("proposal", {"stands": "wait", "pipeline": sweep}, ["Create it: files the work item, adds to the pile", "Skip it: moves on, without this one"]),
-            ("data wait", {"stands": "wait", "pipeline": release}, ["Accept it (recommended): the run moves on, later changes cost more", f"{DATA_WAIT}: leaves your list, the run stays open", "Drop it: frees the slot, ends the work"]),
+            ("data wait", {"stands": "wait", "pipeline": release}, ["Accept it (recommended): closes the run, a step left out stays undone", f"{DATA_WAIT}: leaves your list, the run stays open", "Drop it: frees the slot, ends the work"]),
         ):
             with self.subTest(name):
                 found = self.stopped(**fields)

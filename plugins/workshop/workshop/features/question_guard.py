@@ -114,7 +114,7 @@ def gate_facts(engine: Engine, cfg: dict[str, Any], run: Run, one: asks.Found) -
 
 
 def card_hash(one: asks.Found) -> str:
-    """Changes with any question, reason or option of the gate. What waits on the gate is left out, as that can change while the box is open."""
+    """Changes with any question, reason, background line or option of the gate. What waits on the gate is left out, as that can change while the box is open."""
     return hashlib.sha256(repr(one.cards).encode()).hexdigest()
 
 
@@ -124,7 +124,7 @@ def gate_row(engine: Engine, run: Run) -> asks.Found:
 
 def gate_cards(one: asks.Found) -> list[asks.Found]:
     """A row for each question of the gate, with the options a click may send. A merge is never one."""
-    return [asks.Found(one.ident, one.kind, flat(card.question), ref=one.ref, why_now=[flat(line) for line in asks.reasons(card)], options=[o for o in asks.choices_of(card) if o[2] != "merge-listed"], picked=asks.numbered(card)[0] if card.recommended else None, cards=[card], run=one.run) for card in one.cards]
+    return [asks.Found(one.ident, one.kind, flat(card.question), ref=one.ref, why_now=[flat(line) for line in asks.reasons(card)], options=[o for o in asks.choices_of(card) if o[2] != "merge-listed"], background=[*card.background], picked=asks.numbered(card)[0] if card.recommended else None, cards=[card], run=one.run) for card in one.cards]
 
 
 def labelled(one: asks.Found) -> list[tuple[str, str, str]]:
@@ -168,7 +168,7 @@ def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, s
     said = {flat(line) for line in text.splitlines()}
     offered = {unmarked(one.get("label")): flat(one.get("description", "")) for one in options_of(question)}
     ours = [next((name for name in (label, whole) if name in offered and (name == whole or gain in offered[name] or gain in flat(text))), None) for whole, label, gain in options]
-    return bool(question.get("multiSelect")) or not set(lines) <= said or None in ours or bool(set(offered) - {*ours, NOT_NOW})
+    return bool(question.get("multiSelect")) or not set(map(flat, lines)) <= said or None in ours or bool(set(offered) - {*ours, NOT_NOW})
 
 
 def should_say(lines: list[str], options: list[tuple[str, str, str]], more: str = "") -> str:
@@ -199,7 +199,7 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     for card in cards:
         shown = labelled(card)
         typed = [f"Type it to pick it: {whole}" for whole, _, _ in shown[4:]]  # a question takes four options
-        texts.append(([facts["title"], facts["rated"], card.ask, *card.why_now, flat(one.holds_up), *([NO_MERGE] if merges else []), *typed], shown[:4]))
+        texts.append(([facts["title"], facts["rated"], card.ask, *card.why_now, *card.background, flat(one.holds_up), *([NO_MERGE] if merges else []), *typed], shown[:4]))
     if len(questions) != len(cards) or any(lacks(question, *text) for question, text in zip(questions, texts)):
         return "\n".join(should_say(*text) for text in texts), []
     return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions]

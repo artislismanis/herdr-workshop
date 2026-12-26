@@ -77,10 +77,11 @@ class Found:
     choice: str = ""
     your_key: str = ""
     names: list[str] = field(default_factory=list)  # the PRs whose row on the board has its number
+    background: list[str] = field(default_factory=list)  # at a gate, what its reports and options come to. Kept out of `why_now`, as a name in it holds no merge
     to_do: str = ""  # the key or command for one that `decide` can't answer
 
     def entry(self) -> dict[str, Any]:
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": self.why_now, "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
+        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": self.why_now, "background": self.background, "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -360,7 +361,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
 
 
 def reasons(card: Ask) -> list[str]:
-    return [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ")]
+    return [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ") and line not in card.background]
 
 
 def choices_of(card: Ask) -> list[tuple[int, str, str, str]]:
@@ -379,6 +380,7 @@ def why_of(card: Ask) -> str:
 
 def fill(one: Found, asked: list[Ask]) -> None:
     one.cards = asked
+    one.background = list(dict.fromkeys(line for card in asked for line in card.background))
     if len(asked) == 1:
         card = asked[0]
         one.ask, one.why_now, one.options = card.question, reasons(card), choices_of(card)
