@@ -164,9 +164,9 @@ Each call reads this whole chat again, so a long chat costs more for the same wo
 
 Work that needs one word from the person can wait all night. Bring them one list to clear before they stop.
 
-- Run `workshop needs-you --tonight --json` in the first hourly review after 17:00, in local time. Run it sooner where the person says they are stopping. Bring the list once an evening.
-- `decisions` holds what waits now. Give each one line with your recommendation. Give each merge its full link.
-- `ahead` holds what will wait later. Name each work item and the steps under `steps`. Say which of them are under `may`, as those can pass with no stop.
+- Run `workshop needs-you --tonight` in the first hourly review after 17:00, in local time. Run it sooner where the person says they are stopping. Bring the list once an evening. It is not part of the review, so send it.
+- `Waits on you now` holds the open decisions. Give each decision one line, with your recommendation. Give each merge its full link.
+- `Will wait on you` holds what comes later. Name each run or work item and its steps. Say which steps are marked `(may)`, as those can pass with no stop.
 - Ask the first decision in the same message, as under "Decisions".
 - With both lists empty, say so in one line.
 

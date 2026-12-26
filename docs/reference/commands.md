@@ -76,7 +76,7 @@ Without `json=True`, `--json` stays where you typed it, like any other word.
 
 `workshop needs-you`: The full list, so it has the runs under Needs you, Merging by itself, On hold and Snoozed: stopped ones, and ones waiting for you to finish, and what to do. A settled run, such as a helper waiting on a PR that has merged, is left out. Then each go on a merge that ended without you asking, with its PR and why, until the PR merges or closes or you go again. Then each [red base](../how-to/deploy.md#deploy), with the last merged PR that turned it red. Last comes [each open decision](../../plugins/workshop/workshop/features/asks.md) with its number.
 
-`workshop needs-you --tonight`: The list to clear before you stop for the day. It holds each open decision and each run or queued work item that will wait for you later. It leaves out follow-up work items. See [the list for the night](../../plugins/workshop/workshop/features/tonight.md).
+`workshop needs-you --tonight`: The list to clear before you stop for the day. It holds your open decisions and what will need you later. See [the list for the night](../../plugins/workshop/workshop/features/tonight.md).
 
 `workshop review`: Opens a finished run in hunk, with the reviewer's notes on the diff. A run does this itself when its PR is ready.
 
