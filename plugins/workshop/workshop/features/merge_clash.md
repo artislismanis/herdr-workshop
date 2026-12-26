@@ -21,7 +21,9 @@ If that fails too, the tick uses the last green head it saved. A PR with none wa
 A pair never counts in two cases:
 
 - Both are layers of one stack.
-- The two merge into different branches.
+- The two merge into different branches. A whole stack counts as merging into the base of its bottom PR.
+
+A PR can change its base or stack with no new commit. For each pair that conflicts, every tick reads both bases and stacks again. If a read fails, the tick uses what it read last.
 
 ## Which PR to merge first
 
@@ -45,6 +47,8 @@ Workshop keeps the clash off the cards of a run. So your click in a question box
 ## After a merge by the tick
 
 Your own merges send no notice. Where the tick merges one of the two, `landed_by_tick` lists the other under `needs_fix`. You get one notice with its number.
+
+A tick that reads a new head drops the old results. The list in `needs_fix` then leaves that PR out until a new trial finds a clash. Failed checks at the same head don't take a PR out.
 
 ## Untested pairs
 

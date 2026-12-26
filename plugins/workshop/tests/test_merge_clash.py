@@ -388,6 +388,102 @@ class Pairs(World):
         self.assertEqual(len(self.current()[0]), 2)
 
 
+class Place(World):
+    """Where the two PRs of a saved clash land, which can change with no new head."""
+
+    def setUp(self):
+        super().setUp()
+        self.pr(1)
+        self.pr(2)
+        self.clash(1, 2)
+
+    def listed(self):
+        """What a tick lists. No tick but the first tries a merge."""
+        self.tick()
+        self.assertEqual(self.tried, [("h1", "h2")])
+        return [one["prs"] for one in self.current()[0]]
+
+    def test_a_clash_goes_and_comes_back_as_a_pr_changes_branch_or_stack(self):
+        both = [[url(1), url(2)]]
+        self.assertEqual(self.listed(), both)
+        self.bases[url(2)] = "release"
+        self.assertEqual(self.listed(), [])
+        self.bases = {}
+        self.assertEqual(self.listed(), both)
+        self.stacks = {url(n): both[0] for n in (1, 2)}
+        self.assertEqual(self.listed(), [])
+        self.stacks = {}
+        self.assertEqual(self.listed(), both)
+        self.pr(2, below="DE-101")
+        self.assertEqual(self.listed(), [])
+        self.pr(2)
+        self.assertEqual(self.listed(), both)
+
+    def test_a_pr_that_joins_a_stack_above_another_is_no_longer_first(self):
+        self.listed()
+        self.assertEqual(self.current()[0][0]["merge_first"], url(1))
+        self.stacks = {url(1): [url(7), url(1)]}
+        self.listed()
+        self.assertEqual(self.current()[0][0]["merge_first"], url(2))
+
+    def test_a_place_that_cannot_be_read_stays_as_it_was_and_is_logged_once(self):
+        self.listed()
+        for name in ("pr_state", "open_stack"):
+            with mock.patch.object(self.tools, name, side_effect=ToolError("HTTP 502")):
+                self.assertEqual(self.listed(), [[url(1), url(2)]])
+                self.assertEqual(self.listed(), [[url(1), url(2)]])
+        self.assertEqual(self.current()[1], [])
+        self.assertEqual(self.failures(), [f"merge clash: {url(1)} and {url(2)} keep the place read last: HTTP 502"])
+
+    def test_an_upper_layer_lands_where_github_has_the_bottom_pr(self):
+        self.pr(3, below="DE-102", base="workshop/DE-102")
+        self.clash(1, 3)
+        self.clashes.pop(frozenset(("h1", "h2")))
+        for upper, bottom, there in (("workshop/DE-102", "main", True), ("workshop/DE-102", "release", False), ("release", "main", False), ("main", "release", True)):
+            with self.subTest(upper=upper, bottom=bottom):
+                self.bases = {url(3): upper, url(2): bottom}
+                self.tick()
+                self.assertEqual([one["prs"] for one in self.current()[0]], [[url(1), url(3)]] if there else [])
+
+
+class LeftBy(World):
+    """Which PRs a merge leaves in need of a conflict fix."""
+
+    def setUp(self):
+        super().setUp()
+        self.pr(1)
+        self.pr(2)
+        self.clash(1, 2)
+        self.tick()
+
+    def left(self):
+        return merge_clash.left_by(self.engine, url(1))
+
+    def test_a_red_pr_at_the_same_head_is_still_named_where_it_lands_on_the_same_branch(self):
+        self.health[url(2)]["checks"] = FAILED
+        for base, left in (("main", [url(2)]), ("release", []), ("main", [url(2)])):
+            with self.subTest(base=base):
+                self.bases[url(2)] = base
+                self.tick()
+                self.assertEqual(self.left(), left)
+
+    def test_a_head_that_moves_during_the_next_trial_drops_the_old_result_too(self):
+        self.health[url(2)]["head"] = "second"
+
+        def during(repo, ours, theirs):
+            self.health[url(2)] = self.health[url(2)] | {"head": "third"}
+            return ["a.md"]
+
+        self.tools.clashing_pair = during
+        self.tick()
+        self.assertEqual(self.left(), [])
+
+    def test_a_head_that_cannot_be_read_keeps_the_result(self):
+        with mock.patch.object(self.tools, "health", side_effect=ToolError("HTTP 500")):
+            self.tick()
+        self.assertEqual(self.left(), [url(2)])
+
+
 class First(World):
     """Which PR to merge first, by each part of the rule."""
 

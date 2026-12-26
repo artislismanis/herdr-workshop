@@ -45,10 +45,10 @@ def builds(engine: Engine, cfg: dict[str, Any], runs: list[Run]) -> dict[str, Ru
     return found
 
 
-def green(engine: Engine, url: str, health: dict[str, dict[str, Any]]) -> str:
-    """The head of the PR where it's open, its checks passed and it doesn't conflict with its base, else nothing."""
+def head_of(engine: Engine, url: str, health: dict[str, dict[str, Any]]) -> tuple[str, bool]:
+    """The head of the PR, and whether it's open, its checks passed and it doesn't conflict with its base."""
     now = health.get(url) or engine.tools.health(url, fresh=True)
-    return now["head"] if now["state"] == "OPEN" and now["mergeable"] != "CONFLICTING" and ci_state(now["checks"]) == "passed" else ""
+    return now["head"], now["state"] == "OPEN" and now["mergeable"] != "CONFLICTING" and ci_state(now["checks"]) == "passed"
 
 
 def trial(engine: Engine, path: Path, pair: dict[str, str], fetched: dict[str, str]) -> list[str]:
@@ -70,27 +70,43 @@ def trial(engine: Engine, path: Path, pair: dict[str, str], fetched: dict[str, s
             raise ToolError("; ".join([str(again), *filter(None, map(fetched.get, pair))])) from again
 
 
-def placed(engine: Engine, pair: dict[str, str], seen: dict[str, tuple[str, str, str, list[str]]]) -> tuple[str, list[str]] | None:
+def lands_on(engine: Engine, run: Run, base: str) -> str:
+    """The branch a PR with this base lands on. In a stack workshop built, that is the base of the bottom PR."""
+    for layer in engine.store.stacked_on(run):
+        if base != run.base:  # GitHub has it on another branch than the layer below
+            break
+        run, base = layer, engine.tools.pr_state(layer.pr, fresh=True)["baseRefName"] if layer.pr else layer.base
+    return base
+
+
+def one_stack(engine: Engine, prs: dict[str, Run], a: str, b: str) -> bool:
+    """Whether workshop built the two as layers of one stack."""
+    return prs[b].key in stack_of(engine.store, prs[a], list(prs.values()))
+
+
+def placed(engine: Engine, prs: dict[str, Run], pair: dict[str, str], seen: dict[str, tuple[str, str, str, list[str]]]) -> tuple[str, list[str]] | None:
     """For a pair that conflicts: why it's left out, if it is, and which sits on a lower layer. None where a head has moved or a PR is over."""
     for url, head in pair.items():
         if url not in seen:
             pr, stack = engine.tools.pr_state(url, fresh=True), engine.tools.open_stack(url)
-            seen[url] = pr.get("state", "OPEN"), pr.get("headRefOid", head), engine.tools.stack_base(url) if stack else pr["baseRefName"], stack
+            seen[url] = pr.get("state", "OPEN"), pr.get("headRefOid", head), engine.tools.stack_base(url) if stack else lands_on(engine, prs[url], pr["baseRefName"]), stack
     if any(seen[url][:2] != ("OPEN", head) for url, head in pair.items()):
         return None
     a, b = pair
-    apart = "stack" if b in seen[a][3] or a in seen[b][3] else "branches" if seen[a][2] != seen[b][2] else ""
+    apart = "stack" if b in seen[a][3] or a in seen[b][3] or one_stack(engine, prs, a, b) else "branches" if seen[a][2] != seen[b][2] else ""
     return apart, [url for url in pair if url in seen[url][3][1:]]
 
 
 def try_pairs(engine: Engine, cfg: dict[str, Any], prs: dict[str, Run], health: dict[str, dict[str, Any]], saved: dict[str, Any], found: dict[str, Any]) -> None:
-    """Tries each pair of green PRs in one repo that has no result at these heads."""
+    """Tries each pair of green PRs in one repo that has no result at these heads. A saved clash gets no new trial, but its place is read again."""
     name = next(iter(prs.values())).repo
-    heads = {}
+    heads: dict[str, str] = {}  # of the green ones
+    now: dict[str, str] = {}
     for url, run in prs.items():
         why = ""
         try:
-            head = green(engine, url, health)
+            now[url], passed = head_of(engine, url, health)
+            head = now[url] if passed else ""
         except Exception as failed:  # the head saved last stands, so a known pair stays listed
             head, why = saved["green"].get(url, ""), f"merge clash: reading {url}: {failed}"
         found["read"].append(url)
@@ -101,19 +117,25 @@ def try_pairs(engine: Engine, cfg: dict[str, Any], prs: dict[str, Run], health: 
     path = Path(cfg["repos"][name]["path"]).expanduser()
     fetched: dict[str, str] = {}
     seen: dict[str, tuple[str, str, str, list[str]]] = {}
-    for a, b in combinations(sorted(heads), 2):
-        key, pair = f"{a} {b}", {a: heads[a], b: heads[b]}
-        if saved["pairs"].get(key, {}).get("heads") == pair or prs[b].key in stack_of(engine.store, prs[a], list(prs.values())):
+    for a, b in combinations(sorted(now | heads), 2):
+        key, pair = f"{a} {b}", {url: (now | heads)[url] for url in (a, b)}
+        old = saved["pairs"].get(key, {})
+        old = old if old.get("heads") == pair else {}
+        if old and not old["files"]:
+            continue
+        if not old and (not pair.keys() <= heads.keys() or one_stack(engine, prs, a, b)):
             continue
         why = ""
         try:
-            files = trial(engine, path, pair, fetched)
-            if (place := placed(engine, pair, seen) if files else ("", [])) is not None:
-                found["pairs"][key] = {"heads": pair, "files": files, "first": a, "apart": place[0], "below": place[1]}
+            files = old["files"] if old else trial(engine, path, pair, fetched)
+            if (place := placed(engine, prs, pair, seen) if files else ("", [])) is not None:
+                found["pairs"][key] = {"heads": pair, "files": files, "first": old.get("first", a), "apart": place[0], "below": place[1]}
         except Exception as failed:
             why = " ".join(str(failed).split())
-            found["untested"][key] = {"heads": pair, "why": why}
-        found["said"][f"merge_clash {key}"] = name, prs[a].key, why and f"merge clash: {a} and {b} are untested: {why}"
+            if not old:
+                found["untested"][key] = {"heads": pair, "why": why}
+        found["said"][f"merge_clash {key}"] = name, prs[a].key, why and f"merge clash: {a} and {b} {'keep the place read last' if old else 'are untested'}: {why}"
+    found["heads"] |= now | {url: head for url, (_, head, _, _) in seen.items()}
 
 
 def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
@@ -125,7 +147,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
     repos = {name: prs for name, prs in repos.items() if len(prs) > 1}
     if not repos:
         return None
-    found: dict[str, Any] = {"cfg": cfg, "read": [], "green": {}, "pairs": {}, "untested": {}, "said": {}}
+    found: dict[str, Any] = {"cfg": cfg, "read": [], "heads": {}, "green": {}, "pairs": {}, "untested": {}, "said": {}}
     health, why = {}, ""
     try:
         health = shared(engine.store.root, cfg, engine.clock, SAME_TICK)
@@ -144,11 +166,13 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def settle(engine: Engine, found: dict[str, Any]) -> None:
-    """Saves what this tick read."""
+    """Saves what this tick read, less each result for a head that has moved."""
     state = load(engine)
     state["green"] = {url: head for url, head in state["green"].items() if url not in found["read"]} | found["green"]
     state["untested"] = {key: entry for key, entry in state["untested"].items() if key not in found["pairs"]} | found["untested"]
     state["pairs"] = {key: entry for key, entry in state["pairs"].items() if key not in found["untested"]} | found["pairs"]
+    for name in SAVED:
+        state[name] = {key: entry for key, entry in state[name].items() if all(found["heads"].get(url, head) == head for url, head in entry["heads"].items())}
     for at, (repo, key, why) in found["said"].items():
         log_change(engine, at, why, repo, key)
     keep(engine, found["cfg"], state)
