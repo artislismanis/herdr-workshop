@@ -1,4 +1,4 @@
-"""The tick installs a new `main` of workshop, where `[lead] act` has `install`: install.md."""
+"""The tick installs a new `main` of workshop, where `[operator] act` has `install`: install.md."""
 
 import textwrap
 from collections import Counter
@@ -27,8 +27,8 @@ def saved(store: Store) -> dict[str, Any]:
 
 
 def reason(store: Store, cfg: dict[str, Any]) -> str:
-    """Why the tick hasn't installed, on one line, or nothing. The text of the fault is in quotes: "Quotes mark text from an agent" in lead_wait.md."""
-    from .lead_wait import quoted  # here, as lead_wait imports focus, which imports this file
+    """Why the tick hasn't installed, on one line, or nothing. The text of the fault is in quotes: "Quotes mark text from an agent" in principal_wait.md."""
+    from .principal_wait import quoted  # here, as principal_wait imports focus, which imports this file
 
     state = saved(store)
     if "waits" in state:
@@ -41,7 +41,7 @@ def reason(store: Store, cfg: dict[str, Any]) -> str:
 
 def likeness(lines: list[str]) -> Counter[str]:
     """The lines as they compare: in any order, and with no word that holds a digit told from another."""
-    from .lead_wait import NUMBERED  # here, as lead_wait imports focus, which imports this file
+    from .principal_wait import NUMBERED  # here, as principal_wait imports focus, which imports this file
 
     return Counter(NUMBERED.sub("N", line) for line in lines)
 

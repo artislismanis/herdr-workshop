@@ -61,7 +61,7 @@ class Lands(Case):
             self.addCleanup(patch.stop)
 
     def cfg(self, act=("land", "merge")):
-        return {"lead": {"act": list(act)}, "repos": {"repo": {"path": str(self.root), "without_me": {"merge": ["S-low", "M-medium"], "admin": ["S-low", "M-medium"]}}}}
+        return {"operator": {"act": list(act)}, "repos": {"repo": {"path": str(self.root), "without_me": {"merge": ["S-low", "M-medium"], "admin": ["S-low", "M-medium"]}}}}
 
     def tick(self, **how):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -138,7 +138,7 @@ class Lands(Case):
         self.tools.pr_state.assert_not_called()
 
     def test_doctor_says_whether_landing_is_on(self):
-        self.assertEqual(land.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[lead] act` leaves out land")
+        self.assertEqual(land.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[operator] act` leaves out land")
         self.assertTrue(land.doctor(self.cfg())[0].note.startswith("on:"))
 
     def other(self, key, **fields):
@@ -146,7 +146,7 @@ class Lands(Case):
         self.engine.save(run)
         return run
 
-    def test_a_push_by_someone_else_waits_for_the_lead_at_low_risk(self):
+    def test_a_push_by_someone_else_waits_for_the_principal_at_low_risk(self):
         self.change(pushed="a0")
         self.assertEqual(self.tick(), [])
         self.verdict("PASS")
@@ -334,7 +334,7 @@ class Lands(Case):
             show_status(self.engine, self.cfg())
         return [line for line in out.getvalue().splitlines() if line.startswith("unlanded")]
 
-    def test_a_gate_a_stop_or_a_lead_question_that_names_it_holds_it_and_status_says_why(self):
+    def test_a_gate_a_stop_or_a_principal_question_that_names_it_holds_it_and_status_says_why(self):
         for kind in ("gate", "stop", "lead"):
             for named in ("DE-1", URL, "#9"):
                 with self.subTest(kind=kind, named=named), mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
@@ -471,7 +471,7 @@ class Lands(Case):
             Tools().pr_state(URL, fresh=True)
         self.assertNotIn("author", read.call_args.args[-1])
 
-    def test_what_the_lead_is_left(self):
+    def test_what_the_principal_is_left(self):
         for why, attr, value in (
             ("an unlisted cell", "labels", ["size-l", "risk-low"]),
             ("no size", "labels", ["risk-low"]),
@@ -520,7 +520,7 @@ class Lands(Case):
         self.engine.store.event(self.run_, "overridden", step="ai-review", note="")
         self.assertEqual(self.tick(), [])
 
-    def test_a_send_past_the_ai_review_leaves_the_merge_to_the_lead(self):
+    def test_a_send_past_the_ai_review_leaves_the_merge_to_the_principal(self):
         for to, merges in (("ai-review", [(URL, "a1")]), ("open-pr", [])):
             with self.subTest(to=to):
                 self.setUp()
@@ -572,7 +572,7 @@ class Lands(Case):
         merge(self.engine, self.cfg(), URL)
         self.engine.person = False
 
-    def test_a_pr_put_back_to_draft_is_left_to_the_lead_for_good(self):
+    def test_a_pr_put_back_to_draft_is_left_to_the_principal_for_good(self):
         self.go_that_waits()
         self.tools.pr["isDraft"], self.tools.ci, self.tools.timeline_events = True, GREEN, TO_DRAFT
         finish_merges(self.engine, self.cfg())
@@ -703,7 +703,7 @@ class Lands(Case):
         self.assertEqual(self.tick(), [])
         self.assertEqual(self.tools.notes, [])
 
-    def test_a_stack_whose_top_has_no_finished_run_is_left_to_the_lead(self):
+    def test_a_stack_whose_top_has_no_finished_run_is_left_to_the_principal(self):
         self.tools.open_stack = lambda url: [URL, TOP]
         self.tools.checks = mock.Mock(side_effect=AssertionError)  # local state says enough
         self.assertEqual((self.tick(), self.tools.pr["isDraft"], self.tools.notes), ([], True, []))
@@ -896,7 +896,7 @@ class Lands(Case):
                 self.assertEqual(self.give_listed(self.listed(head)), 1)
                 self.assertEqual((self.engine.store.read(MERGING)[URL], self.tools.approve.call_count, self.merged), (entry, 0, []))
 
-    def test_a_listed_go_of_the_lead_is_not_one_of_a_person(self):
+    def test_a_listed_go_of_the_principal_is_not_one_of_a_person(self):
         self.tick_waits()
         self.engine.person, self.tools.approve = False, mock.Mock()
         self.assertEqual(self.give_listed(self.listed("a1")), 1)

@@ -43,8 +43,8 @@ class Side(World):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def ask_lead(self):
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+    def ask_operator(self):
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.assertEqual(self.cli("ask", str(self.tmp / "card.md"))[0], 0)
 
     def click(self, board, wanted):
@@ -232,8 +232,8 @@ class Side(World):
         self.assertIn("Which table holds widgets?", text)
         self.assertLess(text.index("2. Add a new table."), text.index("Your answer goes to: Store widgets in the existing table?"))
 
-    def test_a_question_from_the_lead_keeps_its_holds_up_line(self):
-        self.ask_lead()
+    def test_a_question_from_the_principal_keeps_its_holds_up_line(self):
+        self.ask_operator()
         board = self.board()
         ref = next(row.ref for row in board.standing().rows if row.ref[0] == "#ask")
         text = "\n".join(self.shown(board, ref))

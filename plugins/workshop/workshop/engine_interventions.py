@@ -13,7 +13,7 @@ from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLIN
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
-from .publishers import PAGE, for_lead, forget_lead_links, name_of
+from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import code_of, leaked, moved, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PRINCIPAL, marked
@@ -267,7 +267,7 @@ class Interventions:
             for suffix in (".exit", ".preflight"):
                 report.with_suffix(suffix).unlink(missing_ok=True)
         self._keep_earlier(files / PAGE)
-        forget_lead_links(files, self.publishers)
+        forget_principal_links(files, self.publishers)
         hidden.set_aside(files / hidden.FOLDER)
 
     def _end_attempt(self, run: Run) -> None:
@@ -666,7 +666,7 @@ class Interventions:
                 named = ", ".join(self.publishers) or "none"
                 raise KeyError(f"No publisher is set up for {'; '.join(unknown)}. The publishers are: {named}. Type `{PLACES_ANSWER}` with places that start with one, or `{PLACES_ANSWER} none` for the work item alone")
             page = self.store.files(run) / PAGE / "index.html"
-            if (theirs := for_lead(chosen, self.publishers)) and not page.is_file():
+            if (theirs := for_principal(chosen, self.publishers)) and not page.is_file():
                 raise KeyError(f"{'; '.join(theirs)} needs a page to publish, and {page} is missing. Send the report back with a note that asks for the page, or type `{PLACES_ANSWER}` with other places")
         self._log_answer(run, "approved")
         if run.analysing:
@@ -937,7 +937,7 @@ class Interventions:
     def _set_aside(self, run: Run, at: int, *more: Path, keep: bool = True) -> None:
         """Renames what the steps from `at` on wrote, earlier rounds too, to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
         folder = self.store.files(run)
-        forget_lead_links(folder, self.publishers)
+        forget_principal_links(folder, self.publishers)
         nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
         steps = run.pipeline["steps"]
         names = [*more, *(folder / name for name in YOUR_REVIEW_FILES)]

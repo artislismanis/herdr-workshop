@@ -3,11 +3,11 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from fakes import to_draft
 
 
-class CutOffStopPutsReadOnlyEditsBack(test_lead_act_done.Limited):
+class CutOffStopPutsReadOnlyEditsBack(test_operator_act_done.Limited):
     def test_a_stray_edit_is_put_back_at_the_stop(self):
         pipeline = to_draft()
         next(step for step in pipeline["steps"] if step["id"] == "build")["read_only"] = True

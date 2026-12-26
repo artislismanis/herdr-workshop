@@ -1,6 +1,6 @@
 ## Installing from the tick
 
-The tick can install a new `main` of workshop, which saves pulling by hand. Add `install` to `[lead] act` to turn it on. It is off by default, and works without `land` and `merge`.
+The tick can install a new `main` of workshop, which saves pulling by hand. Add `install` to `[operator] act` to turn it on. It is off by default, and works without `land` and `merge`.
 
 ```toml
 [lead]
@@ -44,7 +44,7 @@ Lines match in any order. Any two words with a digit match, unless they hold a `
 - Once that doctor passes, the same tick tries the newest commit on `main`.
 - Anything under [What waits](#what-waits) can still hold that commit, such as a red check. `workshop focus` then gives no reason, as the fault is over.
 
-Take `install` out of `[lead] act` and the tick skips both the doctor and the install. `workshop focus` then leaves out the reason for a waiting commit.
+Take `install` out of `[operator] act` and the tick skips both the doctor and the install. `workshop focus` then leaves out the reason for a waiting commit.
 
 The installed doctor can be wrong itself. While a commit waits, a fix for that doctor waits too. Run `workshop update` by hand to install the fix.
 
@@ -58,6 +58,6 @@ The tick marks a failed commit and leaves it alone, unless that commit waits. A 
 
 You get one notice with the commit and the reason. The log gets one `check_failed` event. The tick [hides tokens](hide_tokens.md) in the saved reason, the event and the notice.
 
-The tick leaves a marked commit alone until `main` has a newer one. You can still try it with `workshop update`. [`workshop focus`](focus.md#the-lines-worst-first) gives the reason [in quotes](lead_wait.md#quotes-mark-text-from-an-agent), cut at 500 characters.
+The tick leaves a marked commit alone until `main` has a newer one. You can still try it with `workshop update`. [`workshop focus`](focus.md#the-lines-worst-first) gives the reason [in quotes](principal_wait.md#quotes-mark-text-from-an-agent), cut at 500 characters.
 
 The tick saves the commit in `workshop-install-failed.json` before the clone moves. A tick killed during the install or the doctor runs leaves it marked. Later ticks don't finish a half-done install, so press `u` on the board.

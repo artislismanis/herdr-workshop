@@ -98,7 +98,7 @@ Old words still work in a pipeline, a profile cell and `config.toml`. `workshop 
 | Where | Old | New |
 |---|---|---|
 | `publish` of a step | `ticket` | `work_item` |
-| `[lead] act` | `tickets` | `work_items` |
+| `[operator] act` | `tickets` | `work_items` |
 | `auto_approve` of a repo | `ticket` | `work_item` |
 | Key of a rule under `then` | `park` | `stop` |
 

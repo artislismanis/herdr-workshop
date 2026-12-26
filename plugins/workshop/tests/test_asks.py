@@ -31,7 +31,7 @@ from workshop.store import Run, Store  # noqa: E402
 PIPELINE = {"name": "x", "steps": [{"id": "plan", "kind": "agent", "prompt": "tasks.md"}, {"id": "approve", "kind": "gate", "report": "plan"}, {"id": "verify", "kind": "agent", "prompt": "ai-review.md"}]}
 PR = "https://github.com/o/r/pull/9"
 CARD = "Ask: Which table holds widgets?\nWhy now: Two tables could hold them.\nOption 1: Use the existing table.\nOption 2: Add a new table.\nRecommendation: 2, it keeps them apart.\n"
-LEAD = CARD + "Holds up: r/1 and r/2 wait.\n"
+PRINCIPAL = CARD + "Holds up: r/1 and r/2 wait.\n"
 
 
 class Listed(unittest.TestCase):
@@ -80,12 +80,12 @@ class Listed(unittest.TestCase):
     def decided(self):
         return [e for e in self.store.history() if e["type"] == "decided"]
 
-    def test_a_stopped_run_a_gate_a_pr_and_a_lead_question_are_each_one_entry(self):
+    def test_a_stopped_run_a_gate_a_pr_and_a_principal_question_are_each_one_entry(self):
         self.stop("1")
         self.stop("2", stands="wait", step=1, reason="Accept the plan?")
         self.save("3", stands="working", your_turn=True, reason="")
         self.pr()
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.assertEqual(self.run_main("ask", str(self.tmp / "card.md"))[0], 0)
         found = {one["kind"]: one for one in self.listed()}
         self.assertEqual(sorted(found), ["gate", "lead", "merge", "stop", "talk"])
@@ -148,9 +148,9 @@ class Listed(unittest.TestCase):
         self.assertEqual(found[0], found[1])
         self.assertEqual(sorted(number for _, number in found[0]), [1, 999])
 
-    def test_a_lead_question_is_ordered_by_the_runs_it_names(self):
+    def test_a_principal_question_is_ordered_by_the_runs_it_names(self):
         self.stop("1")
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         self.assertEqual([one["kind"] for one in self.listed()], ["lead", "stop"])
 
@@ -266,7 +266,7 @@ class Listed(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Which table holds gadgets?", err)
 
-    def test_a_merge_the_lead_may_not_make_waits_for_your_key(self):
+    def test_a_merge_the_principal_may_not_make_waits_for_your_key(self):
         self.pr()
         number = self.only()["number"]
         with cli_patch("repo_of", return_value=("r", "9")), cli_patch("merge") as merged:
@@ -333,8 +333,8 @@ class Listed(unittest.TestCase):
                 self.assertEqual(self.listed(), [])
                 self.assertEqual([e["via"] for e in self.decided()[before:]], ["card"])
 
-    def test_a_lead_question_is_recorded_or_dropped(self):
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+    def test_a_principal_question_is_recorded_or_dropped(self):
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         for _ in range(2):
             self.run_main("ask", str(self.tmp / "card.md"))
         first, second = [one["number"] for one in self.listed()]
@@ -345,7 +345,7 @@ class Listed(unittest.TestCase):
         self.assertEqual(len(self.decided()), 1)
 
     def test_a_faulty_card_adds_nothing(self):
-        for text, said in ((CARD, "Holds up"), (LEAD.replace("Which table holds widgets?", "word " * 16), "16 words"), (LEAD + LEAD, "one card")):
+        for text, said in ((CARD, "Holds up"), (PRINCIPAL.replace("Which table holds widgets?", "word " * 16), "16 words"), (PRINCIPAL + PRINCIPAL, "one card")):
             (self.tmp / "card.md").write_text(text, encoding="utf-8")
             code, _, err = self.run_main("ask", str(self.tmp / "card.md"))
             self.assertEqual(code, 1)
@@ -362,7 +362,7 @@ class Listed(unittest.TestCase):
         self.stop("2", stands="wait", step=1, reason="plan needs your approval.")
         self.pr()
         self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         self.assertEqual(sorted(one["kind"] for one in self.listed()), ["draft", "gate", "lead", "merge", "stop"])
         _, out, _ = self.run_main("needs-you")
@@ -394,7 +394,7 @@ class Listed(unittest.TestCase):
         merged.assert_not_called()
         self.assertEqual((self.only()["number"], self.decided()), (one["number"], []))
 
-    def test_listed_prs_the_lead_may_not_merge_keep_the_question(self):
+    def test_listed_prs_the_principal_may_not_merge_keep_the_question(self):
         run = self.stop("1", stands="wait", step=2, reason="Merge these?")
         listed = self.store.files(run) / "merges.md"
         listed.write_text(f"{PR}\n", encoding="utf-8")
@@ -429,8 +429,8 @@ class Listed(unittest.TestCase):
         _, out, _ = self.run_main("events")
         self.assertRegex(out, r"(?s)## `decided`.*`decision`.*`ask`.*`choice`.*`via`")
 
-    def test_the_lead_chat_is_told_the_commands(self):
-        text = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+    def test_the_principal_chat_is_told_the_commands(self):
+        text = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         for words in ("needs-you --json", "workshop decide", "workshop ask", "your_key"):
             self.assertIn(words, text)
 
@@ -455,7 +455,7 @@ class Listed(unittest.TestCase):
         dropped = "https://github.com/o/r/pull/6"
         self.store.write("dropped-merges.json", {dropped: {"why": "its run went back to work", "run": "", "told": True}})
         self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         found = self.listed()
         self.assertEqual(sorted(one["kind"] for one in found), ["draft", "draft", "draft", "gate", "lead", "merge", "merge", "stop", "talk"])
@@ -518,9 +518,9 @@ class Listed(unittest.TestCase):
             self.run_main("decide", str(self.only()["number"]), "looks good to me, but split step 2")
         rejected.assert_called_once()
 
-    def test_talk_it_through_never_answers_a_lead_question(self):
+    def test_talk_it_through_never_answers_a_principal_question(self):
         card = self.tmp / "ask.md"
-        card.write_text(LEAD, encoding="utf-8")
+        card.write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(card))
         self.run_main("decide", "1", "Talk it through")
         self.assertEqual(self.only()["ask"], "Which table holds widgets?")
@@ -616,7 +616,7 @@ class Listed(unittest.TestCase):
         self.assertEqual([e["via"] for e in self.decided()], ["terminal"])
         self.assertEqual(moved_at([{"repo": "r", "key": "1", "at": "x", "type": "decided"}]), {})
 
-    def test_a_merge_the_lead_may_make_is_made(self):
+    def test_a_merge_the_principal_may_make_is_made(self):
         self.pr()
         number = str(self.only()["number"])
         with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("landed.json", {url: sha}) or "Merged.") as merged:
@@ -727,7 +727,7 @@ class Listed(unittest.TestCase):
         workstreams.split(self.store, "r", [("1", "2"), ("2", "1")], "design")
         self.assertEqual(self.holds(), {"r/1": ["r/1", "r/2"]})
 
-    def test_a_lead_question_holds_what_it_names_and_all_behind(self):
+    def test_a_principal_question_holds_what_it_names_and_all_behind(self):
         self.save("2", stands="working", below="1")
         workstreams.split(self.store, "r", [("7", ""), ("8", "7")], "design")
         (self.tmp / "card.md").write_text(CARD + "Holds up: r/1 and r/7, see https://github.com/o/r/pull/9 and/or later.\n", encoding="utf-8")

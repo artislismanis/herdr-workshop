@@ -54,7 +54,7 @@ class BasePushes(unittest.TestCase):
             argv = shlex.split(called.call_args.args[-1])
             self.check(json.loads(Path(argv[argv.index("--settings") + 1]).read_text())["permissions"]["deny"])
 
-    def test_the_lead_tab_is_refused_every_base_and_allow_lifts_it(self):
+    def test_the_principal_is_refused_every_base_and_allow_lifts_it(self):
         made = {"result": {"root_pane": {"pane_id": "p1"}}}
         for allow, held in (([], True), (["push *:trunk"], False)):
             with tempfile.TemporaryDirectory() as home, mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value=made), mock.patch.object(tools, "BASES", ["main", "trunk"]):

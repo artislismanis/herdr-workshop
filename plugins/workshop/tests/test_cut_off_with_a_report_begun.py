@@ -7,7 +7,7 @@ import random
 import time
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from fakes import to_draft
 from workshop import transcripts
 from workshop.engine import RETRY_AFTER
@@ -18,7 +18,7 @@ DAY = 86400.0
 STOPPED = "build was cut off by the usage limit with its report begun, so build.md can be half done. Retry it after the reset."
 
 
-class ReportBegun(test_lead_act_done.Limited):
+class ReportBegun(test_operator_act_done.Limited):
     def building(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertEqual(run.current["id"], "build", run.reason)

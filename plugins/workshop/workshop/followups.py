@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from . import findings as ledger, lead, leaks, saved_names
+from . import findings as ledger, operator, leaks, saved_names
 from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER, delivers
 from .pipeline import RISKS, SIZES
@@ -84,12 +84,12 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
         return {"id": ref, "unread": str(unread)}
     folder = engine.store.files(run)
     listed = "\n".join(f"- {k} ({e['kind']}, {e['step']}): {e['summary']}" + (f" Files: {', '.join(e['files'])}." if e["files"] else "") for k, e in found.items())
-    reports = "\n\n".join(f"## {step}\n\n{lead.read(folder / f'{step}.md', REPORT)}" for step in SOURCES if (folder / f"{step}.md").is_file())
+    reports = "\n\n".join(f"## {step}\n\n{operator.read(folder / f'{step}.md', REPORT)}" for step in SOURCES if (folder / f"{step}.md").is_file())
     shown = "\n".join(f"- {k}: {title}" for k, title in list(work_items.items())[:WORK_ITEMS])
     settings, reply, failed = cfg.get("lead", {}), {"result": ""}, ""
     try:
         prompt = PROMPT.format(found=listed, reports=reports or "None.", work_items=shown or "None.")
-        reply = engine.tools.claude(prompt, settings.get("model", lead.MODEL), [], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "follow-ups"})
+        reply = engine.tools.claude(prompt, settings.get("model", operator.MODEL), [], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "follow-ups"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})  # under the Operator's own cap
     except UsageLimit as limited:
         engine.store.event(run, "check_failed", reason=f"follow-ups: {limited}")
@@ -119,7 +119,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
         if not (new := due(engine, run, state)):
             found.append({"id": ref, "none": True})
             continue
-        if lead.spent_today(engine) >= settings.get("daily_usd", lead.DAILY_USD):
+        if operator.spent_today(engine) >= settings.get("daily_usd", operator.DAILY_USD):
             break
         found.append(ask(engine, cfg, run, new))
         if "after" in found[-1]:
@@ -134,7 +134,7 @@ def line_of(value: Any) -> str:
 def judged(found: dict[str, Any], run: Run, allowed: dict[str, dict[str, Any]], first: int) -> list[dict[str, Any]]:
     """The follow-up work items of a reply that hold up: for a finding that is due, once, with a title, the problem, the fix, the test and a size. A `duplicate` that names no open work item is ignored."""
     try:
-        said = lead.loads(found["reply"])["drafts"]
+        said = operator.loads(found["reply"])["drafts"]
     except (ValueError, TypeError, KeyError, AttributeError):
         return []
     made: list[dict[str, Any]] = []
@@ -258,7 +258,7 @@ def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
     there = next((item for item in work_items.values() if entry and item.title == entry["title"] and entry["mark"] in source.work_item.body(item.key)), None)
     if not entry:
         prompt = PROMPT.format(found=f"- {key} (pre-existing, {step['id']}): {finding['summary']}", reports=said, work_items="\n".join(f"- {k}: {item.title}" for k, item in work_items.items()) or "None.")
-        reply = engine.tools.claude(prompt, lead.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": step["id"]})
+        reply = engine.tools.claude(prompt, operator.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": step["id"]})
         engine.store.event(run, "spent", step=step["id"], check=True, **{k: v for k, v in reply.items() if k != "result"})
         if not (made := judged({"reply": reply["result"], "open": work_items}, run, {key: {"step": step["id"]}}, 1)):
             raise ToolError("the text of its work item can't be used")

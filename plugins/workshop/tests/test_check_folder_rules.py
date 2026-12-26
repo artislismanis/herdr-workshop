@@ -135,11 +135,11 @@ class Folders(unittest.TestCase):
                     for command in writes(own / "build.md"):
                         self.assertFalse(refused(settings, command), command)
 
-    def test_the_lead_a_workstream_lead_a_talk_and_a_one_off_call_are_kept_out(self):
+    def test_the_principal_a_workstream_lead_a_talk_and_a_one_off_call_are_kept_out(self):
         found = {}
         listed = {"result": {"workspaces": [{"label": "workshop", "workspace_id": "w1"}], "tabs": [], "root_pane": {"pane_id": "p1"}}}
         with mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value=listed), mock.patch.object(Tools, "open_board"):
-            for name, open_it in (("lead", Tools().open_lead), ("workstream", lambda home: Tools().open_workstream_lead(home, "brief", None, None, "Lead x"))):
+            for name, open_it in (("lead", Tools().open_principal), ("workstream", lambda home: Tools().open_workstream_lead(home, "brief", None, None, "Lead x"))):
                 home = state_root() / name
                 open_it(home)
                 found[name] = json.loads((home / ".claude" / "settings.local.json").read_text())

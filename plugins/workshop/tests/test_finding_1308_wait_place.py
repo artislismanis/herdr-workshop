@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import test_move_state as base
-from workshop.features import lead_wait
+from workshop.features import principal_wait
 from workshop.store import Store
 
 WAIT = "wait-lead.json"
@@ -26,7 +26,7 @@ class WaitPlace(base.State):
         def sleep(_):
             raise Quiet
 
-        for patch in (mock.patch.object(lead_wait, "time", SimpleNamespace(sleep=sleep)), mock.patch.object(lead_wait, "looked", lambda *_: []), mock.patch.object(lead_wait, "full", lambda *_: [])):
+        for patch in (mock.patch.object(principal_wait, "time", SimpleNamespace(sleep=sleep)), mock.patch.object(principal_wait, "looked", lambda *_: []), mock.patch.object(principal_wait, "full", lambda *_: [])):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -41,7 +41,7 @@ class WaitPlace(base.State):
         """What the next wait tells, a day after the last one."""
         self.now += 86_400
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.suppress(Quiet):
-            lead_wait.wait(SimpleNamespace(store=Store(self.root), clock=lambda: self.now), {}, "", WAIT)
+            principal_wait.wait(SimpleNamespace(store=Store(self.root), clock=lambda: self.now), {}, "", WAIT)
         return out.getvalue()
 
     def told_all(self):

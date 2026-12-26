@@ -185,7 +185,7 @@ class Words(unittest.TestCase):
         draft = r"(?<![a-z])drafts?(?![a-z])"
         self.assertEqual(self.left(CODE / "followups.py", draft, '"drafts"'), [])
         self.assertEqual(self.left(OPERATOR, draft, "drafts a work item", "workshop drafts them", "`drafts`", under="### Follow-up work items"), [])
-        self.assertEqual(self.left(PLUGIN / "lead-chat.md", draft, under="## Follow-up work items"), [])
+        self.assertEqual(self.left(PLUGIN / "principal-chat.md", draft, under="## Follow-up work items"), [])
 
     def test_reconcile_never_says_brief(self):
         self.assertEqual(self.left(CODE / "reconcile.py", r"brief(?!ing)"), [])

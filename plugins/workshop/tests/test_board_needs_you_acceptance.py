@@ -65,7 +65,7 @@ class OneSource(Everything):
         self.assertEqual(len(pile), len(self.WAITING), "each ask once")
         self.assertEqual(self.reminded(), self.WAITING, "the reminders")
 
-    def test_a_question_from_the_lead_counts_on_now_alone_and_what_waits_by_itself_on_no_tab(self):
+    def test_a_question_from_the_principal_counts_on_now_alone_and_what_waits_by_itself_on_no_tab(self):
         card = self.tmp / "card.md"
         card.write_text("Ask: Which table?\nWhy now: Two could hold them.\nOption 1: The old one.\nRecommendation: 1, it is there.\nHolds up: r/1 waits.\n", encoding="utf-8")
         self.assertEqual(self.cli("ask", str(card))[0], 0)

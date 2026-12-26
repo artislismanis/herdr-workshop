@@ -579,7 +579,7 @@ class Decisions(World):
 
     def test_the_principal_is_told_to_read_the_clashes_before_a_merge(self):
         root = Path(__file__).resolve().parents[3]
-        brief = (root / "plugins/workshop/lead-chat.md").read_text(encoding="utf-8")
+        brief = (root / "plugins/workshop/principal-chat.md").read_text(encoding="utf-8")
         decisions = brief.split("\n## Decisions\n")[1].split("\n## ")[0]
         (told,) = [line for line in decisions.splitlines() if "`clashes`" in line]
         for words in ("Before you ask for a merge", "needs-you --json", "`merge_first`", "`untested`"):

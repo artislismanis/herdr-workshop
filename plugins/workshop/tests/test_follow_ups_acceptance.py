@@ -460,7 +460,7 @@ class BeforeFirstRun(FollowUps):
 class Spend(FollowUps):
     """Done line 10."""
 
-    def test_no_drafting_call_with_the_lead_off(self):
+    def test_no_drafting_call_with_the_operator_off(self):
         self.lead = {"enabled": False}
         self.first_tick()
         self.merged()
@@ -496,11 +496,11 @@ class Status(FollowUps):
         self.assertRegex(line, r"\b1\b")
 
 
-class LeadChat(unittest.TestCase):
+class PrincipalChat(unittest.TestCase):
     """Done line 12."""
 
-    def test_the_lead_tab_asks_one_multi_select_and_files_what_is_picked(self):
-        text = (PLUGIN / "lead-chat.md").read_text(encoding="utf-8")
+    def test_the_principal_asks_one_multi_select_and_files_what_is_picked(self):
+        text = (PLUGIN / "principal-chat.md").read_text(encoding="utf-8")
         self.assertIn("workshop follow-ups file", text)
         self.assertRegex(text, r"(?i)multi[- ]?select")
 

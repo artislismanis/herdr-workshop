@@ -43,13 +43,13 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The now and next page](workshop/features/page.md) | The five parts · What goes under which part · When it is written · Add a line · What it can't see |
-| [The wait of a lead](workshop/features/lead_wait.md) | `workshop wait` · What wakes a lead · A fresh chat |
+| [The wait of a lead](workshop/features/principal_wait.md) | `workshop wait` · What wakes a lead · A fresh chat |
 | [Rework that starts with no yes](workshop/features/own_rework.md) | Stops that need your yes · The rounds · Your pick on the card |
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
-| [Lead cost](workshop/features/lead_cost.md) | Lead cost per merged work item |
+| [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
 | [Pairs of hand-copied values](workshop/features/pairs.md) | `workshop pairs` and its map, `.workshop/pairs.toml` or `pairs.toml` in your config folder |
 | [What happened since you last spoke](workshop/features/catch_up.md) | `workshop catch-up` and its JSON |
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |

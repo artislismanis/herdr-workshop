@@ -230,7 +230,7 @@ class Caught(unittest.TestCase):
         """What the Operator kept of its look at a run."""
         (self.store.files(self.store.load("r", key)) / "lead.json").write_text(json.dumps({"answer": "", "rule": ""} | seen), encoding="utf-8")
 
-    def test_stuck_suggests_only_what_the_lead_agent_said_of_this_stop(self):
+    def test_stuck_suggests_only_what_the_operator_said_of_this_stop(self):
         self.save("1", stands="wait", reason="Which colour?")
         self.looked("1", question="Which colour?", suggest="Blue.")  # a question keeps no count of stops
         self.save("2")

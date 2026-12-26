@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from test_lead_wait import Wait  # noqa: E402
+from test_principal_wait import Wait  # noqa: E402
 
 
 class EventNumbers(Wait):

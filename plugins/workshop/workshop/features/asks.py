@@ -153,7 +153,7 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: tuple[Standing, list[Run]
 
     with locked_state(engine) as state:
         runs = seen[1] if seen else engine.store.all()
-        lead = [lead_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
+        lead = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *lead]
         merge_clash.mark(engine, found)
         rows = state["rows"]
@@ -194,7 +194,7 @@ def open_question(store: Store) -> bool:
     return any("card" in row for row in rows.values())
 
 
-def lead_row(ident: str, row: dict[str, Any]) -> Found:
+def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
     named = sorted(named_in(LINK.sub("", card["holds_up"])))
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
@@ -594,7 +594,7 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
     if not choice:
         raise ToolError("Say `yes`, the number of an option, `talk` or your own words.")
     if one.kind == "lead":
-        return decide_lead(engine, one, choice)
+        return decide_principal(engine, one, choice)
     if one.kind == "queue":
         return decide_queue(engine, cfg, one, choice)
     if one.to_do:
@@ -691,7 +691,7 @@ def send_and_record(engine: Engine, cfg: dict[str, Any], one: Found, choice: str
     return 0
 
 
-def decide_lead(engine: Engine, one: Found, choice: str) -> int:
+def decide_principal(engine: Engine, one: Found, choice: str) -> int:
     if choice == "talk":
         print(f"Decision {one.number} stays open while you talk it through.")
         return 0

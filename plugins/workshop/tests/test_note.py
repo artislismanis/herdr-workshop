@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_asks  # noqa: E402
 from fakes import HOOKS  # noqa: E402
 from test_engine_proof_hidden import STEPS, Hidden  # noqa: E402
-from workshop import answers, hidden, lead  # noqa: E402
+from workshop import answers, hidden, operator  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import REVIEW_CALL  # noqa: E402
 from workshop.features import note  # noqa: E402
@@ -146,14 +146,14 @@ class Delivery(Noted):
         run = self.leave("--stop", "--no-done-line")
         self.assertEqual((run.stands, run.reason, run.hold_reason, run.unread_note), ("stop", "It broke.", "", True))
 
-    def test_a_line_the_lead_changes_on_a_stopped_run_never_reads_as_a_stop_of_yours(self):
+    def test_a_line_the_principal_changes_on_a_stopped_run_never_reads_as_a_stop_of_yours(self):
         run = self.to_build()
         self.engine._park(run, "It broke.", "broken")
         self.engine.save(run)
-        note.note(self.engine, ["note", "DE-1", SAID, "--done-line", "1", NEW], note.LEAD)
+        note.note(self.engine, ["note", "DE-1", SAID, "--done-line", "1", NEW], note.PICK)
         run = self.load()
         self.assertTrue(run.reason.startswith("It broke.\n\nThe Principal changed its plan at build with a note."), run.reason)
-        self.assertEqual((run.stands, run.hold_reason), ("stop", note.LEAD_HOLD))
+        self.assertEqual((run.stands, run.hold_reason), ("stop", note.PICK_HOLD))
         self.assertNotIn("You stopped it", run.reason)
         self.assertFalse(self.engine.store.events(run)[-1].get("yours"))
 
@@ -164,7 +164,7 @@ class Stop(Noted):
         before = len(self.tools.started), len(self.tools.prompts), len(self.tools.commands), len(self.tools.asked)
         self.assertEqual((self.at(), run.phase, run.command_pid), (("stop", step), "", 0))
         self.assertIn(way, run.reason)
-        self.assertTrue(lead.set_aside(self.engine, run))
+        self.assertTrue(operator.set_aside(self.engine, run))
         self.tick(3)
         self.assertEqual((self.at(), before), (("stop", step), (len(self.tools.started), len(self.tools.prompts), len(self.tools.commands), len(self.tools.asked))))
 
@@ -416,9 +416,9 @@ class Shown(unittest.TestCase):
         del old["guidance"]
         self.assertFalse(run_from(json.dumps(old), Path("run.json")).unread_note)
 
-    def test_the_lead_and_the_skill_say_when_to_use_each_form(self):
+    def test_the_principal_and_the_skill_say_when_to_use_each_form(self):
         root = Path(__file__).resolve().parents[1]
-        for path in (root / "lead-chat.md", root.parents[1] / "claude/skills/use-workshop/SKILL.md"):
+        for path in (root / "principal-chat.md", root.parents[1] / "claude/skills/use-workshop/SKILL.md"):
             with self.subTest(path=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertTrue("workshop note" in text and "--stop" in text and "--done-line" in text)

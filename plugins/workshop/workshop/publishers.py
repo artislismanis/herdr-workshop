@@ -103,14 +103,14 @@ def unposted(files: Path) -> list[str]:
     return [place for place in places if place.strip() and place not in posted]
 
 
-def for_lead(places: list[str], known: dict[str, dict[str, Any]]) -> list[str]:
+def for_principal(places: list[str], known: dict[str, dict[str, Any]]) -> list[str]:
     return [place for place in places if known.get(name_of(place), {}).get("lead")]
 
 
-def forget_lead_links(files: Path, known: dict[str, dict[str, Any]]) -> None:
+def forget_principal_links(files: Path, known: dict[str, dict[str, Any]]) -> None:
     """A new report has a new page, so the link to the old one goes."""
     links = links_of(files)
-    kept = [found for found in links if not for_lead([found["place"]], known)]
+    kept = [found for found in links if not for_principal([found["place"]], known)]
     if kept != links:
         (files / LINKS).write_text(json.dumps(kept, indent=2), encoding="utf-8")
 

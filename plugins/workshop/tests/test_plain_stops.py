@@ -10,7 +10,7 @@ from unittest import mock
 from fakes import HOOKS, Case, to_draft
 from test_stop_figures import WAITS, filled, held
 from test_stop_readers import NEW_RULES, OLD_RULES, RAW
-from workshop import lead, rules, stats
+from workshop import operator, rules, stats
 from workshop.engine import STEP_TIMEOUT
 from workshop.engine_base import Park
 from workshop.reason_codes import CODES, RETRIES
@@ -90,7 +90,7 @@ class PlainStops(Case):
         run = self.begin("qa")
         before = self.heard()
         run = self.dies(run)
-        self.assertEqual((run.stands, run.reason, run.wake_at, self.heard(), lead.stopped(run)), ("working", "", self.now + 600, before, ""))
+        self.assertEqual((run.stands, run.reason, run.wake_at, self.heard(), operator.stopped(run)), ("working", "", self.now + 600, before, ""))
         self.now += 599
         self.assertEqual(self.engine.advance(run).phase, "")
         self.now += 1

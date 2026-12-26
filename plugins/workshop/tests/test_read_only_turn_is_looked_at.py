@@ -5,9 +5,9 @@ import shutil
 import unittest
 from unittest import mock
 
-import test_lead_act_done
+import test_operator_act_done
 import test_pre_existing_tests as base
-from workshop import lead
+from workshop import operator
 from workshop.engine_base import Park
 from workshop.engine_steps import STEP_TIMEOUT
 from workshop.shell import ToolError, Unanswered
@@ -17,7 +17,7 @@ PASSED = "## Findings\n\n## Needs you\n\n## Handover\n\nVERDICT: PASS\n"
 OPERATOR = {"person": False, "who": "The Operator"}
 
 
-class Turn(test_lead_act_done.Case):
+class Turn(test_operator_act_done.Case):
     def reading(self):
         self.setUp()
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
@@ -34,7 +34,7 @@ class Turn(test_lead_act_done.Case):
     def held(self, run):
         """The stop is the person's, and names the change."""
         self.assertEqual((run.current["id"], run.stands, run.reason_code, run.reason.startswith(CHANGED)), ("ai-review", "stop", "rule", True), run.reason)
-        self.assertFalse(lead.stopped(run))
+        self.assertFalse(operator.stopped(run))
 
     def gone(self, run):
         self.tools.statuses[run.step_agent] = "gone"

@@ -12,7 +12,7 @@ from workshop.features import focus  # noqa: E402
 
 
 class InstallOff(Machine):
-    """`workshop focus` promises no retry once `[lead] act` leaves out `install`."""
+    """`workshop focus` promises no retry once `[operator] act` leaves out `install`."""
 
     def test_no_retry_is_promised_with_the_tick_install_off(self):
         self.broken(TOKEN)
@@ -20,7 +20,7 @@ class InstallOff(Machine):
         self.tick()
         self.well()
         self.tick(act=())
-        cfg = {"repos": {}, "lead": {"act": []}}
+        cfg = {"repos": {}, "operator": {"act": []}}
         (line,) = focus.not_installed(SimpleNamespace(engine=self.engine, cfg=cfg))
         self.assertNotIn("tick will try again", line)
 

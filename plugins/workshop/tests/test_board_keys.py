@@ -368,7 +368,7 @@ class Keys(unittest.TestCase):
         self.tools.workshop.assert_called_once_with("refresh")
         self.assertFalse(self.board.refreshing)
 
-    def test_capital_l_opens_the_lead_chat(self):
+    def test_capital_l_opens_the_principal_chat(self):
         with mock.patch("workshop.board.threading.Thread") as thread:
             self.board.press(ord("L"))
             thread.call_args.kwargs["target"]()
@@ -475,7 +475,7 @@ class Keys(unittest.TestCase):
         self.tools.workshop.assert_not_called()
         self.assertIn("changed since this card opened", self.board.message)
 
-    def answered_with_lead(self, left):
+    def answered_with_operator(self, left):
         self.stopped(stands="wait")
         self.board.press(ord("a"))
         self.type_in("Use dev")
@@ -486,12 +486,12 @@ class Keys(unittest.TestCase):
         return sent
 
     def test_an_answer_becomes_a_standing_decision_only_on_a_yes(self):
-        self.answered_with_lead(True)
+        self.answered_with_operator(True)
         self.assertEqual(self.board.asking.command, "keep")
         self.assertEqual(self.sent(), ("keep", "r/1", "Use dev"))
 
-    def test_no_offer_to_keep_an_answer_the_lead_agent_never_saw(self):
-        self.answered_with_lead(False)
+    def test_no_offer_to_keep_an_answer_the_operator_never_saw(self):
+        self.answered_with_operator(False)
         self.assertNotEqual(getattr(self.board.asking, "command", ""), "keep")
 
     def test_a_stop_offers_a_talk_and_it_leaves_the_card_for_later(self):

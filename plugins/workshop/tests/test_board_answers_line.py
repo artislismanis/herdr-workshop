@@ -28,7 +28,7 @@ class Painted(test_board_keys.Screen):
 class AnswersLine(unittest.TestCase):
     setUp = test_board_keys.Keys.setUp
 
-    def test_a_long_lead_ask_leaves_the_agent_ask_on_screen(self):
+    def test_a_long_operator_ask_leaves_the_agent_ask_on_screen(self):
         reason = "Dev asks: " + CARD
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}

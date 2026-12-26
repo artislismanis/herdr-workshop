@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fakes import Case, to_draft  # noqa: E402
-from workshop import events, lead, tick  # noqa: E402
+from workshop import events, operator, tick  # noqa: E402
 from workshop.features import asks, note, plan_clash, versions  # noqa: E402
 from workshop.pipeline import contract_text, expand, load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -74,7 +74,7 @@ class Clashes(Case):
 
     def look(self, cfg=None):
         self.now += 61
-        tick.ask_lead(self.engine, cfg or {})
+        tick.ask_operator(self.engine, cfg or {})
         return self.load()
 
 
@@ -152,13 +152,13 @@ class Prompt(Clashes):
 
 
 class Wait(Clashes):
-    def test_a_clash_waits_before_the_build_and_only_the_lead_hears(self):
+    def test_a_clash_waits_before_the_build_and_only_the_principal_hears(self):
         run = self.clashing()
         self.assertEqual((run.stands, run.current["id"], run.held), ("working", "tasks", "Waits for the Principal to weigh a clash with the plan of DE-1."))
         for part in ("DE-1", "DE-2", OURS, THEIRS):
             self.assertIn(part, self.tasks_of())
         self.assertEqual([(e["other"], e["risk"]) for e in self.logged("plan_clash_found")], [("DE-1", "medium")])
-        self.assertEqual((self.tools.notes, lead.question(run)), ([], ""))
+        self.assertEqual((self.tools.notes, operator.question(run)), ([], ""))
         self.now += 61
         self.assertEqual(self.engine.advance(self.load()).current["id"], "tasks")
         self.assertEqual((self.tools.notes, len(self.logged("spent"))), ([], 1))
@@ -171,7 +171,7 @@ class Wait(Clashes):
                 self.assertEqual((run.current["id"], run.held), ("build", ""))
         self.assertEqual(self.logged("plan_clash_found"), [])
 
-    def test_the_prompt_of_the_lead_holds_the_five_signs_both_work_items_and_the_done_lines(self):
+    def test_the_prompt_of_the_principal_holds_the_five_signs_both_work_items_and_the_done_lines(self):
         self.clashing()
         self.says()
         self.look()
@@ -326,7 +326,7 @@ class Settled(Clashes):
         self.assertEqual((run.stands, len(self.tools.notes)), ("wait", 1))
         for part in ("Ask: Which rule holds, the one of DE-2 or of DE-1?", "The risk is high.", f"Option 1: DE-2 holds: {OURS}.", f"Option 2: DE-1 holds: {THEIRS}.", "Recommendation: 2, the advice of the Principal. It is older"):
             self.assertIn(part, run.reason)
-        self.assertEqual((plan_clash.lead.question(run), len(self.tools.asked)), ("", 1))
+        self.assertEqual((plan_clash.operator.question(run), len(self.tools.asked)), ("", 1))
         self.look()
         self.assertEqual(len(self.tools.asked), 1)
         run = self.engine.answer(self.load(), "DE-1 holds")
@@ -336,9 +336,9 @@ class Settled(Clashes):
 
     def test_a_question_at_a_later_step_still_gets_its_look(self):
         run = Run("repo", "DE-1", "/x", "main", {"name": "delivery", "steps": [{"id": "build", "kind": "agent"}]}, stands="wait", reason="Why?", plan_clash={"asked": True})
-        self.assertEqual(lead.question(run), "Why?")
+        self.assertEqual(operator.question(run), "Why?")
 
-    def test_the_lead_never_lowers_the_rating_of_the_planner(self):
+    def test_the_principal_never_lowers_the_rating_of_the_planner(self):
         self.clashing("high, a guard")
         self.says(risk="low")
         run = self.look()
@@ -364,13 +364,13 @@ class Settled(Clashes):
         self.assertEqual(run.current["id"], "build")
         self.assertEqual([(e["by"], e["pick"], e["why"]) for e in self.logged("plan_clash_settled")], [("none", "", "They fit")])
 
-    def test_no_answer_from_the_lead_gives_the_person_the_clash(self):
+    def test_no_answer_from_the_principal_gives_the_person_the_clash(self):
         cases = {
             "can't be read": ({}, ["not json"]),
             "The answer of the Operator": ({}, [ValueError("down")]),
             "gave no answer on it": ({}, ['{"clashes": []}']),
-            "is off": ({"lead": {"enabled": False}}, []),
-            "spent its budget": ({"lead": {"daily_usd": 0}}, []),
+            "is off": ({"operator": {"enabled": False}}, []),
+            "spent its budget": ({"operator": {"daily_usd": 0}}, []),
         }
         for why, (cfg, replies) in cases.items():
             with self.subTest(why=why):
@@ -400,7 +400,7 @@ class Settled(Clashes):
         self.says(pick="DE-2")
         self.now += 61
         with mock.patch.object(self.engine, "advance", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
-            tick.ask_lead(self.engine, {})
+            tick.ask_operator(self.engine, {})
         self.assertEqual(self.logged("plan_clash_settled"), [])
         self.engine = self.fresh_engine()
         run = self.engine.advance(self.load())
@@ -408,7 +408,7 @@ class Settled(Clashes):
         self.assertEqual((len(self.tools.asked), len(self.load("DE-1").guidance), len(self.logged("plan_clash_settled"))), (1, 1, 1))
 
 
-class LeadsNote(Clashes):
+class PrincipalsNote(Clashes):
     """A note of the Principal never reads as the word of a person."""
 
     STEPS = ({"id": "build", "kind": "agent"}, {"id": "ai-review", "kind": "agent", "read_only": True})
@@ -420,7 +420,7 @@ class LeadsNote(Clashes):
             self.look()
         return self.load("DE-1")
 
-    def test_each_text_names_the_lead_and_rules_out_no_finding(self):
+    def test_each_text_names_the_principal_and_rules_out_no_finding(self):
         run = self.left()
         self.assertEqual([e.get("by") for e in self.logged("note_left", "DE-1")], ["lead"])
         build, review = (note.prompt_added(self.engine, run, step) for step in self.STEPS)
@@ -596,7 +596,7 @@ class Again(Clashes):
         self.assertEqual(self.ends(run, plan()).current["id"], "build")
         self.assertEqual([(e["by"], e["pick"]) for e in self.logged("plan_clash_settled")], [("lead", "DE-1"), ("person", "")])
 
-    def test_a_pick_the_person_keeps_stays_the_leads(self):
+    def test_a_pick_the_person_keeps_stays_the_principals(self):
         self.clashing()
         self.says()
         run = self.ends(self.ends(self.look(), plan()), plan())

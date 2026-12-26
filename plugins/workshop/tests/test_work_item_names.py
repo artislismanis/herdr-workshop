@@ -21,7 +21,7 @@ sys.path.insert(0, str(PLUGIN))
 sys.path.insert(0, str(PLUGIN / "evals"))
 
 import escaped  # noqa: E402
-from workshop import hidden, lead, scoring, workstreams  # noqa: E402
+from workshop import hidden, operator, scoring, workstreams  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.boardview import WORK_ITEM_LINES, plain, work_item_context, wrapped  # noqa: E402
 from workshop.features import hidden_check, protected_edit  # noqa: E402
@@ -34,10 +34,10 @@ MODULES = ("board", "boardview", "card", "stopcards", "store", "engine", "source
 FILES = [*(CODE / f"{name}.py" for name in MODULES), *sorted(CODE.glob("engine_*.py")), PLUGIN / "evals" / "escaped.py"]
 OLD = re.compile("brief|ticket", re.IGNORECASE)
 # The card of a decision, the handover, the verb and the text a chat is given.
-OTHER_MEANINGS = {"BRIEF", "BRIEF_ROWS", "BRIEF_LINE", "briefing", "_brief_lead", "lead_brief"}
+OTHER_MEANINGS = {"BRIEF", "BRIEF_ROWS", "BRIEF_LINE", "briefing", "_brief_lead", "principal_brief"}
 # A function and its name for a card or for the text of a chat.
 OTHER_ARGUMENTS = {("ask_again", "brief"), ("merge_listed", "brief"), ("open_workstream_lead", "brief"), ("_lead_tab", "brief")}
-RECORDS = [CODE / f"{name}.py" for name in ("workstreams", "reconcile", "workstream_lead", "features/lead_wait")]
+RECORDS = [CODE / f"{name}.py" for name in ("workstreams", "reconcile", "workstream_lead", "features/principal_wait")]
 ROUNDS = 200
 
 
@@ -342,28 +342,28 @@ class Renamed(unittest.TestCase):
 
     def test_the_operator_is_asked_in_the_same_words(self):
         found = run()
-        self.assertIn("{work_item}", lead.ASK)
+        self.assertIn("{work_item}", operator.ASK)
         for name, value in (("set_aside", False), ("spent_today", 0.0), ("workflow_files", []), ("repo_guidance", "")):
-            self.fake(lead, name, return_value=value)
-        self.fake(lead.learn, "standing", return_value="")
+            self.fake(operator, name, return_value=value)
+        self.fake(operator.learn, "standing", return_value="")
         self.engine.tools.claude.return_value = {"result": "{}"}
         for _ in range(ROUNDS):
             asked, work_item = f"Ask: {self.text()}", self.maybe()
             self.put(self.store.files(found) / "work-item.md", work_item)
-            with mock.patch.object(lead, "question", return_value=asked):
-                lead.consult(self.engine, found, {})
-            old = lead.ASK.replace("{work_item}", "{brief}").format(question=asked, workflow="none", decisions="None yet.", guidance="None.", brief=lead.read(self.store.files(found) / "work-item.md"))
+            with mock.patch.object(operator, "question", return_value=asked):
+                operator.consult(self.engine, found, {})
+            old = operator.ASK.replace("{work_item}", "{brief}").format(question=asked, workflow="none", decisions="None yet.", guidance="None.", brief=operator.read(self.store.files(found) / "work-item.md"))
             self.assertEqual(self.engine.tools.claude.call_args.args[0], old)
 
     def test_a_look_for_decisions_calls_each_answer_by_its_work_item(self):
         self.engine.tools.claude.return_value = {"result": '{"proposals": []}'}
         for _ in range(ROUNDS):
-            log = [{"id": n, "repo": "r", "key": str(n), "at": "2026-10-31T12:30:00Z", "act": "answer", "question": self.text(), "answer": self.text(), "by": lead.BY_PERSON} for n in range(1, self.random.randint(2, 4))]
-            with mock.patch.object(lead.answers, "not_principals", return_value=log), mock.patch.object(lead, "spent_today", return_value=0.0):
-                lead.consult_proposals(self.engine, {})
+            log = [{"id": n, "repo": "r", "key": str(n), "at": "2026-10-31T12:30:00Z", "act": "answer", "question": self.text(), "answer": self.text(), "by": operator.BY_PERSON} for n in range(1, self.random.randint(2, 4))]
+            with mock.patch.object(operator.answers, "not_principals", return_value=log), mock.patch.object(operator, "spent_today", return_value=0.0):
+                operator.consult_proposals(self.engine, {})
             shown = [{"id": e["id"], "repo": e["repo"], "work_item": e["key"], "date": "2026-10-31", "act": e["act"], "question": e["question"], "answer": e["answer"]} for e in log]
             prompt = self.engine.tools.claude.call_args.args[0]
-            self.assertEqual(prompt, lead.PROPOSE.format(opening="what a person answered the team's runs", answers=json.dumps(shown, indent=1), known="None."))
+            self.assertEqual(prompt, operator.PROPOSE.format(opening="what a person answered the team's runs", answers=json.dumps(shown, indent=1), known="None."))
             self.assertNotIn('"ticket":', prompt)
 
     def test_a_delivery_is_graded_in_the_same_words(self):

@@ -18,7 +18,7 @@ from test_learn import a_run  # noqa: E402
 from test_note import BLOCKS, PASS, PLAIN  # noqa: E402
 from test_own_rework import PLAN, REPORT  # noqa: E402
 from test_principal_words import FROM_PRINCIPAL, SAID, Sent  # noqa: E402
-from workshop import __main__ as cli, answers, boardview, engine_base, events, hidden, lead, learn, said  # noqa: E402
+from workshop import __main__ as cli, answers, boardview, engine_base, events, hidden, operator, learn, said  # noqa: E402
 from workshop.features import catch_up, note, own_rework, plan_clash, second_check  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 
@@ -48,9 +48,9 @@ READS = [
     ("answers.py:not_principals", "proposed", "From:\n  repo/7", "No standing decisions are proposed.", "From:\n  repo/7"),
     ("answers.py:settled", "checked_with", SAID, "No answer counts.", "No answer counts."),
     ("features/second_check.py:prompt_added", "checked_with", "## What the person has settled", "No answer counts.", "No answer counts."),
-    ("lead.py:consult_proposals", "proposed", "Below is what a person answered the team's runs.", "No standing decisions are proposed.", "Below is how the stops of the team's runs were answered."),
-    ("lead.py:settle_proposals", "proposed", "1. Add the standing decision", "No standing decisions are proposed.", "1. Add the standing decision"),
-    ("lead.py:cards", "proposed", "From:\n  repo/7", "No standing decisions are proposed.", "From:\n  repo/7"),
+    ("operator.py:consult_proposals", "proposed", "Below is what a person answered the team's runs.", "No standing decisions are proposed.", "Below is how the stops of the team's runs were answered."),
+    ("operator.py:settle_proposals", "proposed", "1. Add the standing decision", "No standing decisions are proposed.", "1. Add the standing decision"),
+    ("operator.py:cards", "proposed", "From:\n  repo/7", "No standing decisions are proposed.", "From:\n  repo/7"),
     ("features/plan_clash.py:decided", "weighed", "where you gave an answer or a note", "Nothing decided.", "where an answer or a note was given"),
     ("features/plan_clash.py:decided", "weighed_elsewhere", "and you settled its clash with DE-5", "and the Principal, an agent, settled its clash with DE-5", "and its clash with DE-5 was settled"),
     ("features/plan_clash.py:by_person", "settled", "by the person, in `answers.md`", "by the Principal, an agent, in `answers.md`", "answered in `answers.md`"),
@@ -187,8 +187,8 @@ class EachPlace(Sent):
             self.to_build(PLAIN)
             self.park()
             self.engine.acts = ["resume"]
-            with mock.patch.object(lead, "resume_at", return_value=1.0):
-                lead.resume(self.engine, self.load())
+            with mock.patch.object(operator, "resume_at", return_value=1.0):
+                operator.resume(self.engine, self.load())
 
         def unread():
             self.tools.tree = "same"
@@ -317,8 +317,8 @@ class EachPlace(Sent):
         self.recorded(by)
         one = {"proposals": [{"line": "Use the old parser.", "why": "Said.", "answers": [1], "beyond": "Always."}]}
         self.tools.replies = [json.dumps(one)]
-        lead.settle_proposals(self.engine, lead.consult_proposals(self.engine, {}) or one)
-        return "\n".join([*(asked["prompt"] for asked in self.tools.asked), lead.cards(self.engine)])
+        operator.settle_proposals(self.engine, operator.consult_proposals(self.engine, {}) or one)
+        return "\n".join([*(asked["prompt"] for asked in self.tools.asked), operator.cards(self.engine)])
 
     def weighed(self, by):
         self.to_build(PLAIN)

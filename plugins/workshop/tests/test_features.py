@@ -43,8 +43,8 @@ class Hooks(unittest.TestCase):
         return [(line["key"], line["reason"]) for line in self.engine.store.history() if line["type"] == "check_failed"]
 
     def consult(self):
-        with mock.patch.object(tick.lead, "consult_proposals", return_value=None), mock.patch("workshop.features.digest.consult", return_value=None), mock.patch.object(tick.reconcile, "consult", return_value=[]), mock.patch.object(tick.followups, "consult", return_value=[]), redirect_stdout(io.StringIO()) as out:
-            found = tick.consult_lead(SimpleNamespace(store=self.engine.store), {})
+        with mock.patch.object(tick.operator, "consult_proposals", return_value=None), mock.patch("workshop.features.digest.consult", return_value=None), mock.patch.object(tick.reconcile, "consult", return_value=[]), mock.patch.object(tick.followups, "consult", return_value=[]), redirect_stdout(io.StringIO()) as out:
+            found = tick.consult_operator(SimpleNamespace(store=self.engine.store), {})
         return found, out.getvalue()
 
     def test_a_consult_that_raises_leaves_the_others_and_is_logged_once(self):
@@ -69,7 +69,7 @@ class Hooks(unittest.TestCase):
         good = "def settle(engine, found):\n    found.append('settled')\n"
         settled = []
         with added(abad=broken("settle"), good=good), redirect_stdout(io.StringIO()):
-            tick.ask_lead(self.engine, {}, [("", "abad", "feature", []), ("", "good", "feature", settled)])
+            tick.ask_operator(self.engine, {}, [("", "abad", "feature", []), ("", "good", "feature", settled)])
         self.assertEqual(settled, ["settled"])
         self.assertEqual(self.logged(), [("abad", "features/abad.py settle failed: ValueError: boom")])
 
@@ -118,13 +118,13 @@ class Checks(unittest.TestCase):
 
 class OnTheEngine(Case):
     def test_a_tick_ended_that_raises_leaves_the_others_and_the_tick_finishes(self):
-        names = ("advance_all", "ask_lead", "check_work_items", "check_approvals", "finish_merges", "watch_prs", "check_outcomes", "start_reviews", "check_chat", "start_ready", "start_sweeps", "note_herdr")
+        names = ("advance_all", "ask_operator", "check_work_items", "check_approvals", "finish_merges", "watch_prs", "check_outcomes", "start_reviews", "check_chat", "start_ready", "start_sweeps", "note_herdr")
         good = "def tick_ended(engine, cfg):\n    cfg['ran'] = True\n"
         cfg = {"repos": {}}
         with contextlib.ExitStack() as stack:
             for name in names:
                 stack.enter_context(cli_patch(name))
-            with added(abad=broken("tick_ended"), good=good), mock.patch.object(tick.lead, "resume"), redirect_stdout(io.StringIO()):
+            with added(abad=broken("tick_ended"), good=good), mock.patch.object(tick.operator, "resume"), redirect_stdout(io.StringIO()):
                 tick.tick(self.engine, cfg)
         self.assertTrue(cfg["ran"])
         self.assertIn("features/abad.py tick_ended failed: ValueError: boom", [line.get("reason") for line in self.engine.store.history()])
@@ -294,9 +294,9 @@ class Added(unittest.TestCase):
             engine = mock.Mock()
             engine.store.all.return_value, engine.store.read.return_value = [], {}
             calls = importlib.import_module("workshop.features.decisions").CALLS
-            with mock.patch("workshop.features.digest.consult", return_value=None), mock.patch("workshop.reconcile.consult", return_value=[]), mock.patch("workshop.followups.consult", return_value=[]), mock.patch("workshop.lead.consult_proposals", return_value=None):
-                tick.ask_lead(engine, {})
-                tick.ask_lead(engine, {"seen": ["x"]})
+            with mock.patch("workshop.features.digest.consult", return_value=None), mock.patch("workshop.reconcile.consult", return_value=[]), mock.patch("workshop.followups.consult", return_value=[]), mock.patch("workshop.operator.consult_proposals", return_value=None):
+                tick.ask_operator(engine, {})
+                tick.ask_operator(engine, {"seen": ["x"]})
         self.assertEqual(calls, [["x"]])
 
     def test_a_tick_consults_outside_the_lock_and_settles_inside_it(self):
@@ -408,7 +408,7 @@ class ConfigErrors(unittest.TestCase):
         ("", {"repos.r": "watch = 1"}, "{path}: repos.r.watch must be true or false"),
         ("quiet_minutes = 0", {}, "{path}: quiet_minutes must be a whole number, 1 or more"),
         ("", {"repos.r": "max_open_prs = -1"}, "{path}: repos.r.max_open_prs must be a whole number, 0 or more"),
-        ("", {"lead": "name = 1"}, "{path}: lead.name must be text, and not blank"),
+        ("", {"lead": "name = 1"}, "{path}: principal.name must be text, and not blank"),
         ("", {"repos.r": "intents = 1"}, "{path}: repos.r.intents must be a folder path"),
         ("", {"throttle": "work_days = 1"}, "{path}: [throttle] work_days must be a list of days"),
         ("", {"github": "agent_token_file = 1"}, "{path}: github.agent_token_file must be a full path, or one from ~"),

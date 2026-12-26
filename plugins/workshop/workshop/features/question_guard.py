@@ -395,7 +395,7 @@ def to_the_box(ref: str) -> str:
 
 
 def needs_click(engine: Engine, run: Run) -> bool:
-    return not engine.person and at_gate(run) and acting.in_lead_tab(engine.store.root)
+    return not engine.person and at_gate(run) and acting.in_principal_tab(engine.store.root)
 
 
 def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: str, act: Callable[[Run], Run]) -> Run:

@@ -205,7 +205,7 @@ print(acting.refusal(["approve", "K-1"]))
         record.write_text("{")
         self.assert_refused(self.agent(CAUSE, cwd=self.home))
 
-    def test_the_lead_tab_and_a_workstream_lead_are_not(self):
+    def test_the_principal_and_a_workstream_lead_are_not(self):
         for cwd in (self.home, self.state):
             with self.subTest(cwd=cwd):
                 done = self.agent(CAUSE, cwd=cwd)

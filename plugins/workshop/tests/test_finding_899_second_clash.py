@@ -26,7 +26,7 @@ class SecondClash(Clashes):
         self.assertEqual(run.current["id"], "build")
         self.assertEqual(self.plans_again(run, "").current["id"], "tasks")
 
-    def test_after_the_lead_settled_the_first_and_the_old_line_stays(self):
+    def test_after_the_principal_settled_the_first_and_the_old_line_stays(self):
         self.clashing()
         self.says()
         self.look()

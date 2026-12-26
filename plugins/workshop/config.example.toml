@@ -324,7 +324,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # with GitHub's admin override, for repos you merge alone
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what
 #                             # workshop merges with no go from you, and which of those skip the review by someone else. Default: nothing.
-#                             # merge needs merge in [lead] act too
+#                             # merge needs merge in [operator] act too
 # second_check = ["medium", "high"]
 #                             # default: off. Takes medium and high. A fresh agent checks each PR a build run opens
 #                             # at these risks, and the tick lands it only on safe. workshop/features/second_check.md

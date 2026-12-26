@@ -13,13 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, to_draft  # noqa: E402
 
-from workshop import lead, reconcile, workstreams  # noqa: E402
+from workshop import operator, reconcile, workstreams  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.engine import RETRY_AFTER  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import WorkItem, noted  # noqa: E402
 from workshop.store import Run  # noqa: E402
-from workshop.tick import consult_lead  # noqa: E402
+from workshop.tick import consult_operator  # noqa: E402
 from workshop.tools import UsageLimit  # noqa: E402
 
 PR = "https://github.com/acme/repo/pull/1"
@@ -72,7 +72,7 @@ class Reconcile(Case):
 
     def look(self, *replies):
         self.tools.replies.extend(json.dumps(r) if isinstance(r, dict) else r for r in replies)
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         for _, _, kind, found in done:
             if kind == "reconcile":
                 reconcile.settle(self.engine, found)
@@ -141,7 +141,7 @@ class Reconcile(Case):
     def test_a_merge_refused_by_the_usage_limit_is_looked_at_after_the_reset(self):
         self.merge()
         self.tools.replies.append(UsageLimit("limit", 5000.0))
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         reconcile.settle(self.engine, done[0][3])
         self.assertEqual(self.look(), [])  # still waiting for the reset
         self.now = 5000.0 + RETRY_AFTER + 1
@@ -199,7 +199,7 @@ class Reconcile(Case):
         self.look(DEVIATION)
         spent = [e for e in self.store.history() if e["type"] == "spent"]
         self.assertEqual([(e["key"], e["step"], e["usd"]) for e in spent], [("DE-1", "reconcile", 0.05)])
-        self.assertEqual(lead.spent_today(self.engine), 0.0)
+        self.assertEqual(operator.spent_today(self.engine), 0.0)
 
     def test_a_merge_with_every_sibling_already_merged_makes_no_call_and_is_looked_at_once(self):
         self.run_of("DE-2", merged_by="someone")
@@ -491,7 +491,7 @@ class Restack(Reconcile):
         self.assertEqual(self.tools.asked, [])
         self.throttle.held = ""
         self.tools.replies.append(UsageLimit("limit", 5000.0))
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         reconcile.settle(self.engine, done[-1][3])
         self.assertEqual(self.look(), [])
         self.now = 5000.0 + RETRY_AFTER + 1

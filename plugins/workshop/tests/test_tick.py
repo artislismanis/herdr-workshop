@@ -58,7 +58,7 @@ class FinishMerges(unittest.TestCase):
 
     def finish(self, table=None, act=("merge",)):
         with cli_patch("repo_of", return_value=("r", "9")):
-            finish_merges(self.engine, {"lead": {"act": list(act)}, "repos": {"r": {"path": "/clone"} | ({"merge": "admin", "without_me": ALONE} if table is None else table)}})
+            finish_merges(self.engine, {"operator": {"act": list(act)}, "repos": {"r": {"path": "/clone"} | ({"merge": "admin", "without_me": ALONE} if table is None else table)}})
         return self.engine.store.read(MERGING)
 
     def logged(self):
@@ -182,7 +182,7 @@ class FinishMerges(unittest.TestCase):
         if how == "found":
             self.tools.update_branch.side_effect = tools.MergeConflict("conflict")
         with cli_patch("repo_of", return_value=("r", "9")), cli_patch("begin_fix_conflict", return_value=mock.Mock(key="conflict-9")) as begun:
-            said = merge(self.engine, {"lead": {"act": sorted(acts)}, "repos": {"r": {"merge": "admin", "path": "/clone", "without_me": ALONE}}}, self.URL)
+            said = merge(self.engine, {"operator": {"act": sorted(acts)}, "repos": {"r": {"merge": "admin", "path": "/clone", "without_me": ALONE}}}, self.URL)
         return said, begun
 
     def test_with_fix_and_merge_in_act_a_conflict_on_your_go_starts_the_fix_and_keeps_the_go(self):
@@ -606,8 +606,8 @@ class Order(unittest.TestCase):
         engine.store.all.return_value = []
         engine.store.read.return_value = {}
         with (
-            mock.patch("workshop.lead.consult_proposals", step("consult lead", {"a": 1})),
-            mock.patch("workshop.lead.settle_proposals", step("settle lead", None)),
+            mock.patch("workshop.operator.consult_proposals", step("consult lead", {"a": 1})),
+            mock.patch("workshop.operator.settle_proposals", step("settle lead", None)),
             mock.patch("workshop.features.digest.consult", step("consult digest", {"b": 1})),
             mock.patch("workshop.features.digest.settle", step("settle digest", None)),
             mock.patch("workshop.reconcile.consult", step("consult reconcile", [{"c": 1}])),
@@ -615,7 +615,7 @@ class Order(unittest.TestCase):
             mock.patch("workshop.followups.consult", step("consult follow-ups", [{"d": 1}])),
             mock.patch("workshop.followups.settle", step("settle follow-ups", None)),
         ):
-            cli.ask_lead(engine, {})
+            cli.ask_operator(engine, {})
         self.assertEqual(called, [f"{kind} {part}" for kind in ("consult", "settle") for part in ("lead", "digest", "reconcile", "follow-ups")])
 
 
@@ -638,7 +638,7 @@ class Filling(unittest.TestCase):
         with (
             cli_patch("read_limits"),
             cli_patch("advance_all"),
-            cli_patch("ask_lead"),
+            cli_patch("ask_operator"),
             cli_patch("check_work_items", side_effect=check),
             cli_patch("check_outcomes"),
             cli_patch("poll"),
@@ -1287,7 +1287,7 @@ class CheckOutcomes(unittest.TestCase):
         self.assertEqual(self.reopened_between(14.5, 14.9), 0)
 
     def tick(self, consulting=False):
-        quiet = ("read_limits", "warm_work_items", "warm_watched", *([] if consulting else ["consult_lead"]), "check_chat", "poll", "advance_all", "ask_lead", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts")
+        quiet = ("read_limits", "warm_work_items", "warm_watched", *([] if consulting else ["consult_operator"]), "check_chat", "poll", "advance_all", "ask_operator", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts")
         with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("make_source", return_value=self.source), cli_patch("name_check", return_value=False):
             cli.timed_tick(self.engine, self.cfg, self.root)
 
@@ -1310,7 +1310,7 @@ class CheckOutcomes(unittest.TestCase):
             calls.append("sync")
             free.append(cli.locked(self.root, lambda: None))
 
-        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_lead", "check_chat", "advance_all", "ask_lead", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps")
+        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_operator", "check_chat", "advance_all", "ask_operator", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps")
         with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("poll", side_effect=lambda *a: calls.append("poll")), cli_patch("sync_checkouts", side_effect=synced), cli_patch("make_source", return_value=self.source), cli_patch("name_check", return_value=False):
             cli.timed_tick(self.engine, self.cfg, self.root)
         self.assertEqual(calls, ["poll", "sync"])
@@ -1502,7 +1502,7 @@ class FailedStarts(unittest.TestCase):
     def test_the_other_repos_the_sweeps_and_the_work_after_the_lock_still_happen(self):
         self.ready = {"r": ["1"], "s": ["2"]}
         self.errors = {"r/1": Park("first")}
-        quiet = ("read_limits", "warm_work_items", "consult_lead", "check_chat", "advance_all", "ask_lead", "check_work_items", "check_approvals", "finish_merges", "restack_all", "watch_prs", "check_outcomes", "score", "sync_checkouts")
+        quiet = ("read_limits", "warm_work_items", "consult_operator", "check_chat", "advance_all", "ask_operator", "check_work_items", "check_approvals", "finish_merges", "restack_all", "watch_prs", "check_outcomes", "score", "sync_checkouts")
         with (
             self.patched(),
             mock.patch("workshop.tick.work_item_pipeline"),
@@ -1708,7 +1708,7 @@ class NameCheck(unittest.TestCase):
         """What the ticks printed, and whether each went on to tick, poll and warm."""
         self.engine.tools.unresolved_hosts = list(down)
         out = io.StringIO()
-        with cli_patch_multiple(**{name: mock.DEFAULT for name in ("read_limits", "warm_work_items", "warm_watched", "look_outcomes", "consult_lead", "check_chat", "tick", "poll")}) as made, contextlib.redirect_stdout(out):
+        with cli_patch_multiple(**{name: mock.DEFAULT for name in ("read_limits", "warm_work_items", "warm_watched", "look_outcomes", "consult_operator", "check_chat", "tick", "poll")}) as made, contextlib.redirect_stdout(out):
             made["warm_watched"].return_value = {}
             for _ in range(times):
                 cli.timed_tick(self.engine, self.CFG, self.root)

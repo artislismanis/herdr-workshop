@@ -140,7 +140,7 @@ def closing(step: dict[str, Any]) -> str:
 
 
 WORK_ITEM_CLOSED = "The work item was closed."  # why a run ended with nobody asking for it
-LEFTOVERS = "Clear up your own leftovers in the same look, and don't ask."  # lead-chat.md and claude/rules/workbench.md say it too, and a test holds them to it
+LEFTOVERS = "Clear up your own leftovers in the same look, and don't ask."  # principal-chat.md and claude/rules/workbench.md say it too, and a test holds them to it
 TEST_COPY = (
     "To try a merge or another commit, make a test copy with `workshop test-copy <repo>/<key> <commit> <your name>`. Take `<repo>` and `<key>` from the last folder of `{run}`, which is named `<repo>--<key>`. The command prints the folder of the copy. Merge there with `git merge --no-commit`, as a commit found nowhere else keeps the folder. Edits and new files with no such merge keep it too. Save what you want to keep outside the copy. "
     "Once done, run `git worktree remove --force <folder>`. If that is refused, leave the folder and go on, as workshop clears it later."

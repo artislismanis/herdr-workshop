@@ -63,13 +63,13 @@ class Wordings(unittest.TestCase):
                         'grep -rn "workshop approve" .', "rg 'workshop merge' docs", 'git commit -m "Deny workshop approve to run agents"'):
             self.assertEqual(refused(deny(), "Bash", command), [], command)
 
-    def test_a_run_agent_is_refused_the_commands_on_the_list_of_decisions_and_the_lead_is_not(self):
+    def test_a_run_agent_is_refused_the_commands_on_the_list_of_decisions_and_the_principal_is_not(self):
         lead = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         for command in ("workshop decide 3 yes", "workshop ask /w/card.md", "workshop ask drop 3", "workshop focus --top r/5", "workshop focus --json --top r/5"):
             self.assertTrue(refused(deny(), "Bash", command), command)
             self.assertEqual(refused(lead, "Bash", command), [], command)
 
-    def test_run_agents_and_workstream_leads_are_refused_a_note_and_the_lead_tab_is_not(self):
+    def test_run_agents_and_workstream_leads_are_refused_a_note_and_the_principal_is_not(self):
         tab = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         workstream = agent_settings(prepare=False, acting=False, changes_nothing=True)["permissions"]["deny"]
         for form in ("'x'", "'x' --stop", "'x' --no-done-line", "'x' --done-line 1 'y'", "'x' --stop --done-line 1 'y'"):
@@ -119,7 +119,7 @@ class Wordings(unittest.TestCase):
 
 
 class Who(unittest.TestCase):
-    def test_the_lead_tab_and_a_talk_keep_every_command(self):
+    def test_the_principal_and_a_talk_keep_every_command(self):
         for settings in (agent_settings(Path("/w"), [], prepare=False, acting=False), agent_settings(prepare=False, acting=False)):
             for name in ACTING:
                 self.assertEqual(refused(settings["permissions"]["deny"], "Bash", typed(name)), [], name)

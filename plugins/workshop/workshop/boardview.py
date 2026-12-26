@@ -442,7 +442,7 @@ class LogFigures(NamedTuple):
 
 def log_figures(events: list[dict[str, Any]], now: float, width: int) -> LogFigures:
     spent = [e for e in events if e["type"] == "spent"]
-    return LogFigures(bool(spent), {label: totals([], spent, now, days) for label, days in PERIODS}, top(spent, now), lead_view(events, now, width))
+    return LogFigures(bool(spent), {label: totals([], spent, now, days) for label, days in PERIODS}, top(spent, now), operator_view(events, now, width))
 
 
 def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine: dict[str, Any] | None, now: float, width: int = 120, usage: Usage | None = None, kept: LogFigures | None = None) -> list[Line]:
@@ -460,7 +460,7 @@ def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine
     return lines + found_in_log.lead
 
 
-def lead_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
+def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
     week = [e for e in events if e["type"] in ("lead_answered", "lead_retried", "lead_left") and recent(e, 7)]

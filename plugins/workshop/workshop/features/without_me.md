@@ -12,7 +12,7 @@ merge = ["S-low", "S-medium", "M-low"]   # what workshop merges by itself
 admin = ["S-low", "M-low"]               # of those, what skips a missing review
 ```
 
-Each word is a size and a risk, from `S-low` to `L-high`. No word stands for every high risk, so list `S-high`, `M-high` and `L-high` one by one. Workshop won't start on an unknown word, or on one in `admin` that `merge` leaves out. Where `[lead] act` leaves out `merge`, these merges are off in every repo. `workshop doctor` prints what each repo allows.
+Each word is a size and a risk, from `S-low` to `L-high`. No word stands for every high risk, so list `S-high`, `M-high` and `L-high` one by one. Workshop won't start on an unknown word, or on one in `admin` that `merge` leaves out. Where `[operator] act` leaves out `merge`, these merges are off in every repo. `workshop doctor` prints what each repo allows.
 
 ### Queueing by the Principal
 
@@ -142,10 +142,10 @@ Your own merge needs no table, unless workshop fixes a conflict in it first. A s
 
 The settings of the Principal refuse the merge commands of `gh`. They refuse the usual ways to pass for a person too. Those rules match the text of a command, which guards against mistakes. They don't hold against a script. Nor do they hold against a command sent to another pane or to the board.
 
-- `[lead] allow` lifts a rule where you ask it to, such as the one on merges by `gh`.
+- `[principal] allow` lifts a rule where you ask it to, such as the one on merges by `gh`.
 - The Principal can rate work items. A wrong label can let a work item or a merge through.
 - It can write in the folder of a run, and so fake the report of a talk. A faked `QUEUE:` line queues only what the list holds.
-- A connector in `[lead] mcp` that writes to Jira can add the label there.
+- A connector in `[principal] mcp` that writes to Jira can add the label there.
 - An agent you start outside workshop has none of these rules.
 - A script of the Principal can fake a click, as it runs as you. It can write the saved click or hide that it runs in the Principal.
 - A Lead can press keys in the pane of the Principal. So can an agent you start outside workshop. The Principal itself is refused `herdr` commands that type into its own pane.
@@ -163,4 +163,4 @@ It also refuses some harmless commands, [as it ignores word order](#the-check-on
 
 ### A conflict fix cancels your `M` unless the table allows the merge
 
-This applies where `[lead] act` has `merge`. You press `M`, then workshop fixes a conflict in the PR. You haven't seen that code, so your `M` doesn't cover it. Workshop merges it only where `merge` in the table lists its size and risk. Otherwise it tells you, and you press `M` again on the new commit. That second press needs no table. With `fix` in `act` too, `M` on a conflict starts the fix where the table allows the merge.
+This applies where `[operator] act` has `merge`. You press `M`, then workshop fixes a conflict in the PR. You haven't seen that code, so your `M` doesn't cover it. Workshop merges it only where `merge` in the table lists its size and risk. Otherwise it tells you, and you press `M` again on the new commit. That second press needs no table. With `fix` in `act` too, `M` on a conflict starts the fix where the table allows the merge.

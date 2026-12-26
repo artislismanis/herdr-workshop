@@ -16,7 +16,7 @@ from workshop.store import Run  # noqa: E402
 from workshop.tools import agent_settings, refuses_acting  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
-LEAD = (PLUGIN / "lead-chat.md").read_text(encoding="utf-8")
+BRIEF = (PLUGIN / "principal-chat.md").read_text(encoding="utf-8")
 WORKBENCH = (PLUGIN.parents[1] / "claude" / "rules" / "workbench.md").read_text(encoding="utf-8")
 
 
@@ -30,15 +30,15 @@ class Rules(unittest.TestCase):
             self.assertIn(LEFTOVERS, self.prompt(steps[name] | {"id": name}), name)
             self.assertIn(TEST_COPY, self.prompt(steps[name] | {"id": name}), name)
         self.assertNotIn(LEFTOVERS, self.prompt(steps["build"] | {"id": "build"}))
-        self.assertIn(LEFTOVERS, LEAD)
+        self.assertIn(LEFTOVERS, BRIEF)
         self.assertIn(LEFTOVERS, WORKBENCH)
 
-    def test_the_lead_passes_the_rule_to_each_helper_that_checks(self):
+    def test_the_principal_passes_the_rule_to_each_helper_that_checks(self):
         self.assertIn(f"- {LEFTOVERS}", LEAD)
         self.assertIn("- Put these rules in the task of each helper that checks work.", LEAD)
 
-    def test_the_lead_passes_the_command_too(self):
-        line = next(line for line in LEAD.splitlines() if "how to make a test copy" in line)
+    def test_the_principal_passes_the_command_too(self):
+        line = next(line for line in BRIEF.splitlines() if "how to make a test copy" in line)
         for part in (f"workshop {leftovers.COMMAND} <repo>/<key> <commit> <name>", "git merge --no-commit", "Edits and new files with no such merge keep it too.", "saves what it wants to keep outside the copy"):
             self.assertIn(part, line)
         self.assertIn("Edits and new files with no such merge keep it too. Save what you want to keep outside the copy.", TEST_COPY)

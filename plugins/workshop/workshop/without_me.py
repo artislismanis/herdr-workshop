@@ -17,7 +17,7 @@ from .pipeline import RISKS, SIZES
 from .prs import review_base
 from .shell import Offline, ToolError
 from .store import Run
-from .tools import LEAD_TAB
+from .tools import PRINCIPAL_TAB
 
 
 def by_person(command: str, via: str, environ: Mapping[str, str]) -> bool:
@@ -80,7 +80,7 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
     if not (listed := allowed(cfg, name, "merge")):
         return f"repos.{name}.without_me allows no merge", []
     if "merge" not in acts_of(cfg):
-        return "`[lead] act` leaves out merge", []
+        return "`[operator] act` leaves out merge", []
     cells = []
     for layer in landing(engine, url):
         what, cell = pr_cell(engine, cfg, name, layer)
@@ -202,7 +202,7 @@ def queue_refusal(engine: Engine, cfg: dict[str, Any], name: str, key: str, size
     given = tuple(label for label in (size and source._size_label(size), risk and source._risk_label(risk)) if label)
     if not (why := off_list(engine, cfg, name, list(keys or (key,)), given, key)):
         return ""
-    if acting.in_lead_tab(engine.store.root):
+    if acting.in_principal_tab(engine.store.root):
         waiting = [f"{name}/{one}" for one in keys or (key,) if off_list(engine, cfg, name, [one], given)]
         return f"{key} waits for a click of the person: {why}. Open a question box now, with one question for each of these: {', '.join(waiting)}. The options are `Queue {waiting[0]}`, by its own name, and `Not now`. Workshop then gives the lines it needs."
     press = "Press Q on its card on the Backlog tab" if "designed" in source.stages(key) else "Press p on the Backlog tab"
@@ -271,7 +271,7 @@ def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
     """The PreToolUse hook of the Principal. A deny rule can't do this, as GitHub reads a label in any case and `gh` takes it in many forms."""
     event = json.loads(stdin or "{}")
     command = (event.get("tool_input") or {}).get("command", "")
-    if drives_itself(command, os.environ, str(cfg.get("lead", {}).get("name", LEAD_TAB))):
+    if drives_itself(command, os.environ, str(cfg.get("lead", {}).get("name", PRINCIPAL_TAB))):
         return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
     final = proven(str(event.get("session_id", "")))
     if not adds_label(command, labels_in(cfg), final):

@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import lead, rules, tick, transcripts, workstreams  # noqa: E402
+from workshop import operator, rules, tick, transcripts, workstreams  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.engine import CUT_OFF, RETRY_AFTER, STEP_TIMEOUT, Engine  # noqa: E402
 from workshop.engine_base import sharing  # noqa: E402
@@ -142,7 +142,7 @@ class Commands(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertEqual(run.stands, "stop")
         self.assertEqual(self.tools.stopped, [4242, 4242])
-        self.assertTrue(lead.stopped(run))  # nothing changed, so the Operator may try it again
+        self.assertTrue(operator.stopped(run))  # nothing changed, so the Operator may try it again
 
     def stopped(self):
         run = self.at_qa({"qa": "x"})
@@ -213,7 +213,7 @@ class Commands(unittest.TestCase):
         self.assertTrue(run.reason.startswith("qa process died without an exit code. See "))
         self.assertNotIn("time limit", run.reason)
         self.assertEqual(rules.match(run.reason, run.reason_code), rules.DIED)
-        self.assertTrue(lead.stopped(run))
+        self.assertTrue(operator.stopped(run))
         self.assertFalse([e for e in self.engine.store.events(run) if e.get("verdict") == "FAILED"])
         self.tools.dead = set()
         run = self.engine.retry(run)
@@ -238,7 +238,7 @@ class Commands(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertIn("- uv.lock", (self.engine.store.files(run) / "qa.md").read_text(encoding="utf-8"))
         self.assertIn("changed files, which would land in the PR", run.reason)
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_a_qa_that_died_whose_files_cant_be_checked_says_so(self):
         run = self.at_qa({"qa": "x"})
@@ -246,7 +246,7 @@ class Commands(unittest.TestCase):
         self.tools.dead = {4242}
         run = self.engine.advance(run)
         self.assertIn("couldn't check whether it changed files", run.reason)
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_a_command_with_no_pid_never_reads_as_dead(self):
         run = self.at_qa({"qa": "x"})
@@ -262,7 +262,7 @@ class Commands(unittest.TestCase):
         self.assertIn("preflight process died", run.reason)
         self.assertIn("qa never ran", run.reason)
         self.assertFalse(run.reason.startswith("login:"))
-        self.assertEqual((rules.match(run.reason, run.reason_code), lead.stopped(run)), (None, ""))
+        self.assertEqual((rules.match(run.reason, run.reason_code), operator.stopped(run)), (None, ""))
 
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
@@ -309,7 +309,7 @@ class Commands(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertIn("- uv.lock", (self.engine.store.files(run) / "qa.md").read_text(encoding="utf-8"))
         self.assertIn("time limit", run.reason)
-        self.assertEqual((run.stands, lead.stopped(run)), ("stop", ""))
+        self.assertEqual((run.stands, operator.stopped(run)), ("stop", ""))
 
     def test_a_qa_past_its_time_whose_files_cant_be_checked_waits_for_you(self):
         run = self.at_qa({"qa": "x"})
@@ -317,13 +317,13 @@ class Commands(unittest.TestCase):
         self.now += 301
         run = self.engine.advance(run)
         self.assertIn("time limit", run.reason)
-        self.assertEqual((run.stands, lead.stopped(run)), ("stop", ""))
+        self.assertEqual((run.stands, operator.stopped(run)), ("stop", ""))
 
     def test_changed_files_with_no_round_to_fix_them_wait_for_you(self):
         del self.steps["steps"][1]["then"]
         self.tools.touched_files = ["uv.lock"]
         run = self.end(self.at_qa({"qa": "x"}), 0)
-        self.assertEqual((run.stands, lead.stopped(run)), ("stop", ""))
+        self.assertEqual((run.stands, operator.stopped(run)), ("stop", ""))
 
     def test_a_review_leaves_new_files_alone(self):
         self.tools.touched_files = ["coverage.xml"]
@@ -897,7 +897,7 @@ class CutOff(Case):
             self.assertEqual((run.stands, run.reason), ("stop", "tasks finished without writing tasks.md."))
 
     def usage(self, week=0, week_resets=0.0, five=10):
-        """`resume` in `[lead] act`, and a real throttle on a real `claude-usage.json`."""
+        """`resume` in `[operator] act`, and a real throttle on a real `claude-usage.json`."""
         self.engine.acts = frozenset({"resume"})
         path = self.root / "claude-usage.json"
         path.write_text(json.dumps({"seven_day": {"used_percentage": week, "resets_at": week_resets}, "five_hour": {"used_percentage": five, "resets_at": self.now + 3600}}), encoding="utf-8")
@@ -918,9 +918,9 @@ class CutOff(Case):
             self.assertEqual(run.stands, "stop")
             self.usage()
             self.now = second
-            self.assertEqual((lead.resume(self.engine, run).stands, self.resumed()), ("stop", []))
+            self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", []))
             self.now = second + RETRY_AFTER
-            tick.tick(self.engine, {"max_active": 0, "lead": {"act": ["resume"]}, "repos": {}})
+            tick.tick(self.engine, {"max_active": 0, "operator": {"act": ["resume"]}, "repos": {}})
             self.assertEqual((self.engine.store.find(run.key).stands, self.resumed()), ("working", [("resume", "tasks")]))
 
     def test_with_resume_in_act_a_stop_resumes_at_the_weekly_reset_only_at_100(self):
@@ -930,40 +930,40 @@ class CutOff(Case):
                 self.tools.hit_limit = True  # the transcript ends on the notice, which gives no reset
                 run = self.park_gone(self.start())
                 self.usage(week, 9000.0)
-                self.assertEqual(lead.resume_at(self.engine, run), 9000.0 + RETRY_AFTER if resumes else 0.0)
+                self.assertEqual(operator.resume_at(self.engine, run), 9000.0 + RETRY_AFTER if resumes else 0.0)
 
     def test_a_resume_waits_for_the_throttle_and_runs_once_for_each_reset(self):
         self.tools.hit_limit = True
         run = self.park_gone(self.start())
         self.usage(100, 9000.0)
-        self.assertEqual(lead.resume(self.engine, run).stands, "stop")  # the week at 100% holds steps too
+        self.assertEqual(operator.resume(self.engine, run).stands, "stop")  # the week at 100% holds steps too
         self.now = 9000.0 + RETRY_AFTER
         self.usage(five=95)
-        self.assertEqual((lead.resume(self.engine, run).stands, self.resumed()), ("stop", []))
+        self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", []))
         self.usage()
-        run = lead.resume(self.engine, run)
+        run = operator.resume(self.engine, run)
         self.assertEqual((run.stands, self.resumed()), ("working", [("resume", "tasks")]))
         run = self.park_gone(run)
         self.now += 86400
-        self.assertEqual((lead.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
+        self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
 
-    def test_a_look_by_the_lead_agent_keeps_the_resets_a_resume_ran_for(self):
+    def test_a_look_by_the_operator_keeps_the_resets_a_resume_ran_for(self):
         self.tools.resets = 9000.0
         run = self.park_gone(self.start())
         self.usage()
         self.now = 9000.0 + RETRY_AFTER
-        run = self.park_gone(lead.resume(self.engine, run))  # the limit refuses again, with that same reset
-        lead.settle_stopped(self.engine, run, {"seen": {"question": run.reason, "answer": "", "rule": "", "suggest": ""}, "retry": False, "note": "", "step": "tasks"})
-        self.assertEqual((lead.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
+        run = self.park_gone(operator.resume(self.engine, run))  # the limit refuses again, with that same reset
+        operator.settle_stopped(self.engine, run, {"seen": {"question": run.reason, "answer": "", "rule": "", "suggest": ""}, "retry": False, "note": "", "step": "tasks"})
+        self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
 
     def test_with_resume_in_act_a_stop_for_your_call_stays_yours(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: BLOCKED\n")
         self.assertTrue(run.reason.startswith("The work item needs clarifying"), run.reason)
         self.usage(100, 9000.0)  # the week fills up later, from other runs
-        self.assertEqual(lead.resume_at(self.engine, run), 0.0)
+        self.assertEqual(operator.resume_at(self.engine, run), 0.0)
         self.now = 9000.0 + RETRY_AFTER
         self.usage()
-        self.assertEqual((lead.resume(self.engine, run).stands, self.resumed()), ("stop", []))
+        self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", []))
 
     def test_without_resume_in_act_a_stop_on_the_limit_stays_yours(self):
         self.tools.hit_limit = True
@@ -971,7 +971,7 @@ class CutOff(Case):
         self.usage(100, 9000.0)
         self.engine.acts = frozenset({"fix", "merge"})
         self.now = 9000.0 + RETRY_AFTER
-        self.assertEqual((lead.resume_at(self.engine, run), lead.resume(self.engine, run).stands), (0.0, "stop"))
+        self.assertEqual((operator.resume_at(self.engine, run), operator.resume(self.engine, run).stands), (0.0, "stop"))
 
     def test_a_reset_later_today_shows_only_the_time(self):
         with mock.patch.dict(os.environ, {"TZ": "UTC"}):

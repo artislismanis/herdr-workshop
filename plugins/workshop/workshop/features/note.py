@@ -10,7 +10,7 @@ from ..engine_base import REVIEW_CALL, STOPS
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..pipeline import is_security, moves_branch
 from ..reason_codes import ON_HOLD
-from ..said import FROM_PRINCIPAL, LEAD, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
+from ..said import FROM_PRINCIPAL, PICK, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
 from ..shell import ToolError
 from ..store import Run
 from . import Command, hidden_check
@@ -19,8 +19,8 @@ USAGE = "note <[repo/]key> <text> [--stop] [--no-done-line | --done-line <n> <ne
 PLANNER = "tasks"
 SHIPS = ("draft_pr", "ci", "copilot", "gate")
 HOLD = "your stop with `workshop note --stop`"
-LEAD_HOLD = "a done line the Principal changed"
-HOLDS = {LEAD: LEAD_HOLD, CHAT: "a stop of the Principal with `workshop note --stop`"}
+PICK_HOLD = "a done line the Principal changed"
+HOLDS = {PICK: PICK_HOLD, CHAT: "a stop of the Principal with `workshop note --stop`"}
 WEIGHED = "The Principal, an agent, settled a clash between two plans. No person decided it."
 OURS = re.compile(r"You stopped it at |The Principal stopped it at |The Principal changed its plan at |Done line \d+ is saved|The note at ")  # how this file words its own stops
 
@@ -38,8 +38,8 @@ def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
 def _worded(notes: list[dict[str, Any]], yours: str, leads: str, chats: str) -> str:
     """The notes of a person, the picks of the Principal and what it sent by command, each under its own opening."""
     kinds = (
-        (yours, [one["text"] for one in notes if one.get("by") not in (LEAD, CHAT)]),
-        (leads, [one["text"] for one in notes if one.get("by") == LEAD]),
+        (yours, [one["text"] for one in notes if one.get("by") not in (PICK, CHAT)]),
+        (leads, [one["text"] for one in notes if one.get("by") == PICK]),
         (chats, [one["text"] for one in notes if one.get("by") == CHAT]),
     )
     return "\n\n".join("\n\n".join([opening, *texts]) for opening, texts in kinds if texts)
@@ -145,7 +145,7 @@ def _stopped_for(run: Run) -> str:
 
 
 def _stop(engine: Engine, run: Run, reason: str, by: str = "") -> None:
-    engine._park(run, reason, ON_HOLD, yours=by != LEAD)
+    engine._park(run, reason, ON_HOLD, yours=by != PICK)
     run.hold_reason = HOLDS.get(by, HOLD)
     engine.save(run)
 
@@ -257,7 +257,7 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     if going and stop or rewrite and not going:
         moved = f" It waits at {hidden.STEP}." if moves else ""
         failed = f" {engine._failed_so_far(run)}".rstrip()
-        did = {LEAD: "The Principal changed its plan", CHAT: "The Principal stopped it"}.get(by, "You stopped it")
+        did = {PICK: "The Principal changed its plan", CHAT: "The Principal stopped it"}.get(by, "You stopped it")
         _stop(engine, run, f"{before}{did} at {at} with a note.{moved}{wrong}{failed} `workshop retry {name} \"<text>\"` sets it going again.", by)
         return f"{name} is stopped, and its next build step gets the note."
     if step and going and not rewrite:

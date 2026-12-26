@@ -44,7 +44,7 @@ class Checks(Case):
         self.full = False
         self.cfg = {
             "max_active": 5,
-            "lead": {"act": ["land", "merge"]},
+            "operator": {"act": ["land", "merge"]},
             "repos": {"repo": {"path": str(self.root), "second_check": ["medium", "high"], "without_me": {"merge": ["S-medium"], "admin": ["S-medium"]}}},
         }
         for patch in (
@@ -703,7 +703,7 @@ class Lands(Checks):
         self.engine.person = True
         self.assertEqual(self.merged(head="two"), [(URL, "two")])
 
-    def test_a_listed_merge_from_the_lead_waits_for_the_check_of_a_new_push(self):
+    def test_a_listed_merge_from_the_principal_waits_for_the_check_of_a_new_push(self):
         self.checked()
         answer, asked, merged = self.listed_merge("two")
         self.assertEqual(merged, [])
@@ -776,7 +776,7 @@ class Lands(Checks):
             merge_listed(self.engine, self.cfg, listing)
         return answer, asked, merged
 
-    def test_a_listed_merge_from_the_lead_stops_at_a_not_safe(self):
+    def test_a_listed_merge_from_the_principal_stops_at_a_not_safe(self):
         self.checked(NOT_SAFE)
         listing = type(self.run_())(**{**self.run_().__dict__, "key": "DE-5", "pr": "", "state": "held", "held_as": "wait", "independent": True, "offered": True})
         self.engine.save(listing)

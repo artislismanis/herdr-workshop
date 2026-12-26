@@ -1,6 +1,6 @@
 ## Landing from the tick
 
-The tick merges the draft of a finished run, so it doesn't wait for you or the Principal. It needs `land` and `merge` in `[lead] act`, and the size and risk in [`without_me.merge`](without_me.md). Without both words, the tick lands nothing and asks GitHub nothing for this. `workshop doctor` says whether it is on. Your own waiting merges still finish.
+The tick merges the draft of a finished run, so it doesn't wait for you or the Principal. It needs `land` and `merge` in `[operator] act`, and the size and risk in [`without_me.merge`](without_me.md). Without both words, the tick lands nothing and asks GitHub nothing for this. `workshop doctor` says whether it is on. Your own waiting merges still finish.
 
 Each merge goes through [the rules for a merge without you](without_me.md). The tick also needs these:
 
@@ -121,7 +121,7 @@ The tick rates finished PRs where it can merge, held ones too. It counts prepare
 
 With no saved cell, the board rates the PR from the log. It counts prepare, the labels at the start and a higher run cell. With no size or risk there, the row goes to Needs you.
 
-A work item that finished since the last tick is under Merging by itself. That needs `land` and `merge` in `[lead] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
+A work item that finished since the last tick is under Merging by itself. That needs `land` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
 
 ### Your own go
 

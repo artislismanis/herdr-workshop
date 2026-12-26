@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..engine import Engine
-from ..publishers import ADDRESS, add_link, for_lead, links_of, name_of, unposted
+from ..publishers import ADDRESS, add_link, for_principal, links_of, name_of, unposted
 from ..shell import ToolError
 from . import Command
 
@@ -18,7 +18,7 @@ def published(engine: Engine, argv: list[str]) -> str:
     link = link.strip()
     if not ADDRESS.fullmatch(link):
         raise ToolError(f"Give the publisher, then one http or https address. {link!r} isn't one. Say `workshop {USAGE}`.")
-    waiting = for_lead(unposted(files), engine.publishers) if run.analysing and run.stands == "wait" and run.current is None else []
+    waiting = for_principal(unposted(files), engine.publishers) if run.analysing and run.stands == "wait" and run.current is None else []
     if not waiting:
         raise ToolError(f"{ref} isn't waiting for the Principal to publish anything.")
     if not (mine := [place for place in waiting if name_of(place) == name]):

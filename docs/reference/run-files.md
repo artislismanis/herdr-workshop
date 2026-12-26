@@ -53,7 +53,7 @@ Workshop refuses a file whose `format` it does not know. The error gives the pat
 One such file stops each command that reads, starts, merges or changes a run. Some things still run:
 
 - `workshop update`, which skips such a file when it looks for agents at work
-- The install at the end of a tick, where `[lead] act` lists `install`
+- The install at the end of a tick, where `[operator] act` lists `install`
 - `workshop doctor`, `workshop help` and `workshop events`
 
 Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop would misread the file. That means a field you rename or remove, or a value with a new meaning. A rename that [keeps the saved name](#the-names-in-the-saved-files) needs no raise.

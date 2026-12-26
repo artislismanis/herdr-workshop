@@ -21,7 +21,7 @@ class DamagedHooks(unittest.TestCase):
                 Path(folder, tick.HOOKS).write_text(text, encoding="utf-8")
                 settled = []
                 with added(good="def settle(engine, found):\n    found.append('settled')\n"), redirect_stdout(io.StringIO()):
-                    tick.ask_lead(engine, {}, [("", "good", "feature", settled)])
+                    tick.ask_operator(engine, {}, [("", "good", "feature", settled)])
                 self.assertEqual(settled, ["settled"])
 
 

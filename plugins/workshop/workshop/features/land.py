@@ -105,7 +105,7 @@ def doctor(cfg: dict[str, Any]) -> list[Result]:
     if "land" not in acts_of(cfg) and not any(allowed(cfg, name, "merge") for name in cfg.get("repos", {})):
         return []
     off = " and ".join(sorted({"land", "merge"} - acts_of(cfg)))
-    return [Result("landing from the tick", True, note=f"off, as `[lead] act` leaves out {off}" if off else "on: the tick merges finished drafts where without_me allows")]
+    return [Result("landing from the tick", True, note=f"off, as `[operator] act` leaves out {off}" if off else "on: the tick merges finished drafts where without_me allows")]
 
 
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:

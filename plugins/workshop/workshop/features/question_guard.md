@@ -12,7 +12,7 @@ A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-pr
 
 The Principal waits while that box is open. Its rules say to open one only straight after your message, but nothing enforces that.
 
-After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[lead] allow` doesn't lift that.
+After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[principal] allow` doesn't lift that.
 
 At a gate, the box must hold [the background](#the-background-of-a-gate) too.
 

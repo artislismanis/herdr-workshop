@@ -213,7 +213,7 @@ class Install(Clone):
         engine = Engine(fake, self.store, lambda run: FakeSource(), FakeThrottle(), lambda: 1000.0)
         with mock.patch.multiple(updates, CHECKOUT=self.clone, LINK=self.link), mock.patch.object(tick, "read_limits"), mock.patch.object(tick, "tick") as work:
             with self.assertRaises(UnknownFormat):
-                tick.timed_tick(engine, {"repos": {}, "lead": {"act": ["install"]}}, self.store.root)
+                tick.timed_tick(engine, {"repos": {}, "operator": {"act": ["install"]}}, self.store.root)
         work.assert_not_called()
         self.assertEqual(self.head(self.clone), new)
 

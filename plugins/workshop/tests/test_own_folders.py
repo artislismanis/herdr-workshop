@@ -96,7 +96,7 @@ class Rules(Folders):
         self.assert_refused(deny, f"cp /tmp/x {self.config}", f"cp /tmp/x {self.config}/", f"sh -c 'echo x >> {events}'")
 
     def test_nothing_writes_the_decision_log_or_its_record(self):
-        for deny in (self.deny(), own_folder_rules(whole_state=True, lead=True)):
+        for deny in (self.deny(), own_folder_rules(whole_state=True, principal=True)):
             for path in (self.state / "audit.jsonl", self.state / "audit.json"):
                 self.assertTrue(refused(deny, "Write", str(path)), path)
                 for spelled in (path, f"~/{path.relative_to(self.home)}", f"$XDG_STATE_HOME/workshop/{path.name}"):
@@ -236,11 +236,11 @@ class EveryLaunch(Folders):
             Tools().talk("p", self.run_folder, "hello")
         self.assert_guarded(json.loads((self.run_folder / "talk-settings.json").read_text()), prepare=True)
 
-    def test_the_lead_tab(self):
+    def test_the_principal(self):
         lead = self.state / "lead"
         replies = {"workspace": {"result": {"workspaces": [{"label": "workshop", "workspace_id": "w"}]}}, "tab": {"result": {"tabs": [], "root_pane": {"pane_id": "p"}}}}
         with mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", side_effect=lambda *a: replies[a[1]]), mock.patch.object(Tools, "open_board"):
-            Tools().open_lead(lead)
+            Tools().open_principal(lead)
         self.assert_guarded(*(json.loads((lead / ".claude" / name).read_text()) for name in ("settings.flag.json", "settings.local.json")), prepare=True)
 
     def test_a_single_call_with_or_without_a_connector(self):

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_second_check as checks  # noqa: E402
 from test_principal_words import Sent  # noqa: E402
-from workshop import answers, lead, stopcards  # noqa: E402
+from workshop import answers, operator, stopcards  # noqa: E402
 from workshop.engine_base import step_prompt  # noqa: E402
 from workshop.features import second_check  # noqa: E402
 from workshop.pipeline import load, prompt_text  # noqa: E402
@@ -292,7 +292,7 @@ class NotThePersons(Answered):
 
         def operator():
             run = self.asked()
-            lead.settle(self.engine, run, {"question": run.reason, "answer": "Waive it", "rule": "r", "suggest": ""})
+            operator.settle(self.engine, run, {"question": run.reason, "answer": "Waive it", "rule": "r", "suggest": ""})
 
         def workshop():
             self.engine.answer(self.asked(), "Waive it", who="Workshop, on the person's go,", where="with merge-listed")

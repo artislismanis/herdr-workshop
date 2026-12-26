@@ -191,7 +191,7 @@ class BeforeItsFirstCheck(AtCi):
     merged = checks.Lands.merged
     NONE_YET = "waits for you: it has no second check yet"
 
-    def test_the_lead_cannot_merge_a_pushed_fix_while_no_slot_is_free(self):
+    def test_the_principal_cannot_merge_a_pushed_fix_while_no_slot_is_free(self):
         run = self.clash()
         run.pr = checks.URL
         self.engine.save(run)
@@ -215,7 +215,7 @@ class BeforeItsFirstCheck(AtCi):
             with self.subTest(url), self.assertRaisesRegex(ToolError, f"pull/9 {self.NONE_YET}"):
                 self.merged(url)
 
-    def test_a_drop_of_the_run_does_not_let_the_lead_merge(self):
+    def test_a_drop_of_the_run_does_not_let_the_principal_merge(self):
         self.engine.drop(self.delivery(stands="stop"))
         self.assertEqual(self.run_().landed, "dropped")
         with self.assertRaisesRegex(ToolError, f"pull/9 {self.NONE_YET}"):
@@ -268,7 +268,7 @@ class AfterARestart(Conflicts):
         self.restart()
         self.refused()
 
-    def test_a_lower_risk_on_the_new_run_does_not_let_the_lead_merge(self):
+    def test_a_lower_risk_on_the_new_run_does_not_let_the_principal_merge(self):
         self.waiting()
         self.engine.start("repo", "DE-1", self.root, "main", checks.to_draft(), self.source, restart=True, cell="S-low")
         self.refused()

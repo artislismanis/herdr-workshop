@@ -231,7 +231,7 @@ class Tonight(unittest.TestCase):
             self.assertEqual([item["key"] for item in found if item.get("analysis")], marked)
 
     def test_the_principal_is_told_to_bring_it_each_evening(self):
-        told = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+        told = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         self.assertIn("`workshop needs-you --tonight`", told.partition("## Each evening")[2].partition("\n## ")[0])
 
     def test_any_list_is_the_same_the_second_time_and_changes_no_run(self):

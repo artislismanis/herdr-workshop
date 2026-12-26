@@ -13,11 +13,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_lead_box  # noqa: E402
+import test_principal_box  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 from test_engine_proof import REVIEW  # noqa: E402
 from test_note import BLOCKS, PASS, PLAIN, Noted  # noqa: E402
-from workshop import __main__ as cli, acting, engine_base, lead  # noqa: E402
+from workshop import __main__ as cli, acting, engine_base, operator  # noqa: E402
 from workshop.features import asks, plan_clash  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
 
@@ -341,7 +341,7 @@ class AsThePerson(Sent):
         self.assertIn(f"A person answered:\n\n{SAID}", self.tools.prompts[-1][1])
 
     def test_a_gate_settled_on_a_saved_click_reads_as_the_person(self):
-        box = test_lead_box.Gates()
+        box = test_principal_box.Gates()
         self.addCleanup(box.doCleanups)
         box.setUp()
         box.gate()
@@ -377,11 +377,11 @@ class Clash(Sent):
 
     def test_a_retry_workshop_makes_itself_is_no_answer_of_a_person_to_a_clash(self):
         def limit():
-            with mock.patch.object(lead, "resume_at", return_value=1.0):
-                lead.resume(self.engine, self.load())
+            with mock.patch.object(operator, "resume_at", return_value=1.0):
+                operator.resume(self.engine, self.load())
 
         def operator():
-            lead.settle_stopped(self.engine, self.load(), {"seen": {"suggest": "Gone."}, "retry": True, "note": "", "step": "tasks"})
+            operator.settle_stopped(self.engine, self.load(), {"seen": {"suggest": "Gone."}, "retry": True, "note": "", "step": "tasks"})
 
         for retry, said in ((limit, "Workshop answered:\n\nThe usage limit has reset"), (operator, "The Operator answered:\n\nThe Operator: Gone.")):
             for order, who in (("principal", retry), "the Principal, an agent,"), ((retry, "principal"), "the Principal, an agent,"), (("terminal", retry), "the person,"), ((retry, "terminal"), "the person,"):
