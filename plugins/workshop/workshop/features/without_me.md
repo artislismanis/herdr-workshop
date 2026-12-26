@@ -23,13 +23,13 @@ Each word is a size and a risk, from `S-low` to `L-high`. No word stands for eve
 
 ### A start by the Principal with every slot taken
 
-Once `max_active` runs are going, `workshop start` from the Principal queues the work item and starts nothing. It says which runs hold the slots. The work item starts by itself when a slot is free. The rules of the queue apply. Your own start on the board or in your terminal goes ahead at any time.
+Once `max_active` runs are going, `workshop start` from the Principal queues the work item and starts nothing. It says which runs hold the slots. The work item starts by itself when a slot is free. The rules of the queue apply. Your own start on the board or in your terminal ignores `max_active`.
 
 - Workshop still refuses a work item the list leaves out, or a closed or blocked one. None of them gets a label.
-- It refuses `--restart`, as the queue can't take a restart. A run that holds a slot can restart in its own.
-- `--over-cap` doesn't lift `max_active`. The queue drops the flag and checks the last editor again.
-- The command queues the work items you list and none split off from them.
-- A [live check](../../../../docs/how-to/deploy.md) starts what its recipe says.
+- It refuses `--restart`, as the queue can't take a restart. A run that holds a slot can still restart, as it keeps that slot.
+- `--over-cap` doesn't lift `max_active`. The queue drops the flag, so the check on who edited the work item last applies.
+- The command queues only the work items it names. Work items split off from them stay out.
+- A start made inside a [live check](../../../../docs/how-to/deploy.md) ignores `max_active`.
 
 ### Queueing on your click in the Principal chat
 
