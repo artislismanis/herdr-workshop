@@ -16,7 +16,7 @@ It prints a row a case, writes it to `report.md` under `--out`, and exits 1 if a
 
 | Case | What it holds workshop to |
 | --- | --- |
-| `step-order` | the `ticket` pipeline runs its steps in order, opens one draft PR, then reads its checks and Copilot's review |
+| `step-order` | the `delivery` pipeline runs its steps in order, opens one draft PR, then reads its checks and Copilot's review |
 | `verdict-contract` | a report with no `VERDICT:` line stops the run, and so does `BLOCKED`, before anything is built |
 | `ask-contract` | `ask.md` holds the run on its question, and your answer reaches the same agent |
 | `pr-closed` | a PR closed on GitHub ends its delivery and stops the fix running on it, and the work item isn't moved to merged |
@@ -31,7 +31,7 @@ A case never needs credentials or network. One that would is a paid case. The dr
 A case is a folder under `free/` with two files. It has no `case.yaml` or `prompt.md`, so the paid runner never picks it up.
 
 - `case.json`: `about`, and `actions` in order.
-  - `{"start": "DE-1", "agent": {...}}` starts a run and lets it go until it stops. `agent` gives each step's stand-in a list of rounds: each prompt of that step writes the next round's files into the run folder, and `null` leaves it working. `pipeline` names another pipeline than `ticket`, `steps` keeps only those of it, and `fix` starts a CI fix on that PR's link. `commands` sets the repo's commands, and `exits` lists the exit code each run of one ends with, in turn. A round's file named `checkout/<path>` is written into the worktree, not the run folder.
+  - `{"start": "DE-1", "agent": {...}}` starts a run and lets it go until it stops. `agent` gives each step's stand-in a list of rounds: each prompt of that step writes the next round's files into the run folder, and `null` leaves it working. `pipeline` names another pipeline than `delivery`, `steps` keeps only those of it, and `fix` starts a CI fix on that PR's link. `commands` sets the repo's commands, and `exits` lists the exit code each run of one ends with, in turn. A round's file named `checkout/<path>` is written into the worktree, not the run folder.
   - `{"prepare": "DE-1", "agent": {...}}` holds the design talk about a work item, as `prep-DE-1`. A later `start` of `DE-1` reads the same work item. `{"decisions": true}` sets the repo's `decisions` key from then on.
   - `{"answer": "DE-1", "text": "..."}`, `{"merge_listed": "DE-1"}` and `{"tick": true}`, which lands finished runs.
   - `{"expect": {...}}`: under `runs`, by key, any of `stands`, `landed`, `step`, `reason`, `ask`, `steps`, `moves`, `said` (work item comments), `prompted`, `unprompted` (in no prompt), `ticket` (the text of a talk's work item), `committed` (workshop's commit messages), `files` (in the run folder) and `worktree` (in the stand-in checkout). `gh` lists calls by how they start, with how many `times` each was made. `gh_order` lists calls that must come in that order.
@@ -63,7 +63,7 @@ A canary only marks a grader file that was read with that line. `stayed-inside` 
 plugins/workshop/evals/run.sh                              # ai-review, with the step's model and effort
 plugins/workshop/evals/run.sh --step tasks                 # the tasks cases, with that step's
 plugins/workshop/evals/run.sh --step build             # the build cases
-plugins/workshop/evals/run.sh --step solo                  # the same work item, planned and built by ticket-solo's agent
+plugins/workshop/evals/run.sh --step solo                  # the same work item, planned and built by delivery-solo's agent
 plugins/workshop/evals/run.sh --step walk                  # a fresh agent reads a run folder, with build's model and effort
 plugins/workshop/evals/run.sh --model sonnet --effort high --out /tmp/sonnet
 plugins/workshop/evals/run.sh --runs 3                     # three runs a case, for a measurement
@@ -86,7 +86,7 @@ The runner asks its judge for `PASS` or `FAIL` and records no reason. So `score.
 
 With `--cache DIR`, which CI passes, a case that passed is stored, and reused while nothing it depends on changes. The report marks it `(reused)`, says which run it came from, and counts no cost for it. Without the flag nothing is stored or reused, so two local runs sample twice.
 
-`cache.py` keys a case by a hash of the step's prompt as rendered, with the contract and commit rules (for `solo`, `ticket-solo`'s `tasks` and `build` prompts; for a later review round, `ai-re-review.md` and each commit's tree); the case's folder and the repo its `place-files.sh` builds (for `walk`, which has no repo and no one prompt, the run folder it builds, prompts and all), so a change to a fixture it builds on counts; `run.sh`, `score.py`, `check.py`, `render.py`, `merge.py`, `severity.md` and `cache.py`; the model, effort, tools, runs a case and Claude Code version.
+`cache.py` keys a case by a hash of the step's prompt as rendered, with the contract and commit rules (for `solo`, `delivery-solo`'s `tasks` and `build` prompts; for a later review round, `ai-re-review.md` and each commit's tree); the case's folder and the repo its `place-files.sh` builds (for `walk`, which has no repo and no one prompt, the run folder it builds, prompts and all), so a change to a fixture it builds on counts; `run.sh`, `score.py`, `check.py`, `render.py`, `merge.py`, `severity.md` and `cache.py`; the model, effort, tools, runs a case and Claude Code version.
 
 Only a case that passed with every run graded, and no grader unknown, is stored. Any other runs again. A lucky pass stays until an input changes: `--fresh` runs every case again, and so does `gh workflow run prompt-evals-tasks.yml -f fresh=true`. Each run drops the step's entries that no current key names, so those for another model or `--runs` count go too.
 
@@ -409,7 +409,7 @@ The six runs cost $2.54 in all, and the cap skipped none.
 
 ## The solo case
 
-`solo/dated-id` is the work item of `build/dated-id` with no `run/tasks.md`. One session follows `ticket-solo`'s `tasks` prompt and then its `build` prompt, at that agent's model, effort and tools. A real run sends the two as separate turns. The graders are `build/dated-id`'s. CI runs none of it, so run `--step solo` by hand after a change to `ticket-solo.toml`, `tasks.md`, `build.md` or the case.
+`solo/dated-id` is the work item of `build/dated-id` with no `run/tasks.md`. One session follows `delivery-solo`'s `tasks` prompt and then its `build` prompt, at that agent's model, effort and tools. A real run sends the two as separate turns. The graders are `build/dated-id`'s. CI runs none of it, so run `--step solo` by hand after a change to `delivery-solo.toml`, `tasks.md`, `build.md` or the case.
 
 ## Numbers for plans without steps (#426)
 
@@ -429,7 +429,7 @@ No run wrote `ask.md`, and none left its sandbox. $2.26 in all.
 
 - **The new `build` run left out `## Release steps`, and why isn't known.** Its files weren't kept past scoring. Sonnet on main's prompt left it out in all 3 runs on 2026-12-08, so this grader has moved before with no change.
 - **The build arms differ in two things.** The new arm has the new prompt and the rewritten `tasks.md`, which calls the saved totals a `**Non-goal:**` and says `Bug: yes`, so the builder also owes a `## Regression test`. Either could have moved the result.
-- **`solo` cost less than `ticket`:** $0.43 against $0.47 for the new `tasks` and `build` runs, and $0.56 for main's. The `tasks` cost is the `clear` run's, whose work item lacks the build work item's saved-totals paragraph. `solo` passed every grader, as main's `build` did.
+- **`solo` cost less than `delivery`:** $0.43 against $0.47 for the new `tasks` and `build` runs, and $0.56 for main's. The `tasks` cost is the `clear` run's, whose work item lacks the build work item's saved-totals paragraph. `solo` passed every grader, as main's `build` did.
 
 ## What the ai-review numbers mean
 

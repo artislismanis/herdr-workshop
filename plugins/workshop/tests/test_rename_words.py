@@ -293,7 +293,7 @@ class Tables(Repo):
 
     def test_the_real_tables_pass(self):
         paths = sorted(rename_words.TABLES.glob("*.toml"))
-        self.assertEqual([path.name[:3] for path in paths], ["838", "839", "840", "841", "842", "843"])
+        self.assertEqual([path.name[:3] for path in paths], ["838", "839", "840", "841", "841", "842", "843"])
         self.assertEqual(rename_words.load(paths)[1], [])
 
 

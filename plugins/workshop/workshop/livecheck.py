@@ -122,7 +122,7 @@ GITHUB_KEYS = ("agent_token_file", "read_only_token_file")  # paths only, so age
 
 
 def write_config(where: Path, name: str, table: dict[str, Any], overlay: dict[str, Any], github: dict[str, Any] | None = None) -> Path:
-    """The config of a check: one repo table, the scratch repo's, with no token, the `ticket` pipeline and one run at a time unless the overlay says more. It keeps the token file paths of `[github]`. Mode 600."""
+    """The config of a check: one repo table, the scratch repo's, with no token, the `delivery` pipeline and one run at a time unless the overlay says more. It keeps the token file paths of `[github]`. Mode 600."""
     kept = {k: v for k, v in table.items() if k not in ("token", "scratch")}
     made = {**kept, "pipeline": "delivery", "max_active": 1, **overlay}
     files = {k: v for k, v in (github or {}).items() if k in GITHUB_KEYS}

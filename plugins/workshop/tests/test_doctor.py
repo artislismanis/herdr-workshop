@@ -721,10 +721,10 @@ class Prompts(unittest.TestCase):
         with mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(tmp / "repos")}):
             found, loaded = pipelines("r", tmp / "r", ["delivery", "review"])
             self.assertEqual((found.ok, found.note, len(loaded)), (True, "workshop's own", 2))
-            (mine / "ticket.toml").write_text('steps = ["build", "securty"]\n')
+            (mine / "delivery.toml").write_text('steps = ["build", "securty"]\n')
             found, loaded = pipelines("r", tmp / "r", ["delivery", "review"])
-            self.assertEqual((found.ok, found.note, len(loaded)), (False, "ticket from yours for this repo", 1))
-            self.assertEqual(found.detail, "ticket: workshop has no step called securty, so define it with [step.securty]")
+            self.assertEqual((found.ok, found.note, len(loaded)), (False, "delivery from yours for this repo", 1))
+            self.assertEqual(found.detail, "delivery: workshop has no step called securty, so define it with [step.securty]")
 
     def checked(self, work_item):
         """A repo's checks, where its work item pipeline is this file."""
@@ -732,7 +732,7 @@ class Prompts(unittest.TestCase):
         (tmp / ".git").mkdir()
         mine = tmp / "repos" / "r" / "pipelines"
         mine.mkdir(parents=True)
-        (mine / "ticket.toml").write_text(work_item)
+        (mine / "delivery.toml").write_text(work_item)
         with mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(tmp / "repos")}), mock.patch("workshop.doctor.source_check", return_value=Result("r source", True)):
             return {r.name: r for r in _repo("r", {"path": str(tmp)}, {}, [])}
 
@@ -745,7 +745,7 @@ class Prompts(unittest.TestCase):
 
     def test_a_shipped_override_that_wont_parse_fails_its_check_alone(self):
         found = self.checked("# mine\nsteps = \n")
-        self.assert_fails_on(found, "repos/r/pipelines/ticket.toml")
+        self.assert_fails_on(found, "repos/r/pipelines/delivery.toml")
         self.assertEqual((found["r pipeline steps"].ok, found["r pipeline steps"].note), (True, ""))
 
     def test_a_repos_own_pipeline_that_wont_parse_fails_its_check(self):
@@ -765,8 +765,8 @@ class Prompts(unittest.TestCase):
     def test_warns_of_a_shipped_step_your_pipeline_lacks(self):
         found = self.checked('steps = ["tasks", "build", "qa", "ai-review", "open-pr"]\n')
         warned = [r for r in found.values() if r.note.startswith("warning:") and "`proof`" in r.note]
-        self.assertEqual([(r.ok, "ticket pipeline has no" in r.note) for r in warned], [(True, True)])
-        ours = tomllib.loads((SHIPPED / "ticket.toml").read_text())["steps"]
+        self.assertEqual([(r.ok, "delivery pipeline has no" in r.note) for r in warned], [(True, True)])
+        ours = tomllib.loads((SHIPPED / "delivery.toml").read_text())["steps"]
         self.assertIn(", ".join(f"`{s}`" for s in ours if s not in ("tasks", "build", "qa", "ai-review", "open-pr")), warned[0].note)
 
     def test_a_step_named_in_skips_is_not_warned_of(self):
@@ -775,7 +775,7 @@ class Prompts(unittest.TestCase):
         self.assertEqual([r.note for r in found.values() if "pipeline has no" in r.note], [])
 
     def test_a_pipeline_with_every_shipped_step_is_not_warned_of(self):
-        found = self.checked((SHIPPED / "ticket.toml").read_text())
+        found = self.checked((SHIPPED / "delivery.toml").read_text())
         self.assertTrue(found["r pipelines"].ok, found["r pipelines"].detail)
         self.assertEqual([r.note for r in found.values() if "pipeline has no" in r.note], [])
 
@@ -1406,8 +1406,8 @@ class Models(unittest.TestCase):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(Path(tempfile.mkdtemp()))}):
             _, cells = profiles("r", repo, Path(tempfile.mkdtemp()))
         found, _ = self.check(*cells, launch=False)
-        self.assertEqual([name for name in found if name.startswith("advisor")], ["advisor ticket.build in cell S-low"])
-        self.assertIn("advisor is fable", found["advisor ticket.build in cell S-low"].note)
+        self.assertEqual([name for name in found if name.startswith("advisor")], ["advisor delivery.build in cell S-low"])
+        self.assertIn("advisor is fable", found["advisor delivery.build in cell S-low"].note)
 
     def test_the_shipped_config_and_an_empty_advisor_say_nothing(self):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(Path(tempfile.mkdtemp()))}):

@@ -73,6 +73,8 @@ Each rename adds a row to `ROWS` in that file. A row holds the file, the saved n
 
 The files keep `ticket` in `publish`, `source`, `cause` and `causes`. A rule in them keeps the key `park`. The code reads `ticket` as `work_item`, but as `work item` in a cause. It reads `park` as `stop`.
 
+The files keep `ticket` and `ticket-solo` as names of pipelines, in a run and in an event. The code reads them as `delivery` and `delivery-solo`. The code also reads a run on your own `ticket.toml` as `delivery`.
+
 `scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
 
 Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py`, `leftovers.py` and `findings.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy is in `~/.herdr/worktrees/test-copies/`. Its row takes the pattern `COPY_NOTES`.
@@ -187,7 +189,7 @@ The events `parked` and `waiting` become `held`. A new field on each moved line,
 | `wait` | `waiting`, where it stopped for you as planned |
 | `limit` | `held`, where a usage limit began or ended |
 
-The field `brief_changed` of a run becomes `work_item_changed`. In an event, `ticket` becomes `work_item` and `tickets` becomes `work_items`. The name of the pipeline `ticket` stays the same.
+The field `brief_changed` of a run becomes `work_item_changed`. In an event, `ticket` becomes `work_item` and `tickets` becomes `work_items`. The step to format 3 changes the pipeline names `ticket` and `ticket-solo` to `delivery` and `delivery-solo`.
 
 The script lists the other state files that hold an old name, and leaves them alone.
 

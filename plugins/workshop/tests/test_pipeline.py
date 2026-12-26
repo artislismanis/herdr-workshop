@@ -661,7 +661,7 @@ class StepLists(unittest.TestCase):
     def test_yours_for_the_repo_beats_the_repos_which_beats_yours_and_workshops(self):
         self.assertEqual(pipeline_source("delivery", self.repo, "r"), "workshop")
         for folder, where in ((self.mine, "yours"), (self.repo / ".workshop" / "pipelines", "repo"), (self.repos / "r" / "pipelines", "yours for this repo")):
-            (folder / "ticket.toml").write_text(f'steps = ["build"]\n[step.build]\nmodel = "{where}"\n')
+            (folder / "delivery.toml").write_text(f'steps = ["build"]\n[step.build]\nmodel = "{where}"\n')
             self.assertEqual(pipeline_source("delivery", self.repo, "r"), where)
             self.assertEqual(load("delivery", self.repo, "r")["steps"][0]["model"], where)
         self.assertEqual(load("delivery", self.repo)["steps"][0]["model"], "repo")
@@ -828,7 +828,7 @@ class Profiles(unittest.TestCase):
     def own_security(self, table):
         """Every cell's security step, where the repo's work item pipeline lists one of its own."""
         folder = Path(tempfile.mkdtemp())
-        (folder / "ticket.toml").write_text(f'steps = ["tasks", "build", "qa", "proof", "ai-review", "security", "open-pr"]\n[step.security]\n{table}')
+        (folder / "delivery.toml").write_text(f'steps = ["tasks", "build", "qa", "proof", "ai-review", "security", "open-pr"]\n[step.security]\n{table}')
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(folder), "WORKSHOP_REPOS": str(folder / "repos")}):
             return {name: next(s for s in profiles.build(name, profiles.shipped()[name])["steps"] if s["id"] == "security") for name in profiles.CELLS}
 
@@ -849,7 +849,7 @@ class Profiles(unittest.TestCase):
 
     def test_a_cell_that_replaces_the_steps_lends_what_it_adds(self):
         folder = Path(tempfile.mkdtemp())
-        (folder / "ticket.toml").write_text('steps = ["tasks", "build", "ai-review", "open-pr"]\n')
+        (folder / "delivery.toml").write_text('steps = ["tasks", "build", "ai-review", "open-pr"]\n')
         cell = {"steps": ["tasks", "build", "ai-review", "security", "open-pr"], "step": {"security": {"prompt": "audit.md"}}}
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(folder), "WORKSHOP_REPOS": str(folder / "repos")}):
             step = next(s for s in profiles.build("S-low", cell)["steps"] if s["id"] == "security")
@@ -904,7 +904,7 @@ class Profiles(unittest.TestCase):
         self.addCleanup(env.stop)
         repo = folder / "repo"
         (repo / ".workshop" / "pipelines").mkdir(parents=True)
-        (repo / ".workshop" / "pipelines" / "ticket.toml").write_text('steps = ["tasks", "build", "security", "qa", "open-pr", "copilot"]\n[step.security]\nkind = "agent"\nprompt = "tasks.md"\nfresh = true\n[step.qa.then]\nFAILED = { goto = "build", max = 3 }\n')
+        (repo / ".workshop" / "pipelines" / "delivery.toml").write_text('steps = ["tasks", "build", "security", "qa", "open-pr", "copilot"]\n[step.security]\nkind = "agent"\nprompt = "tasks.md"\nfresh = true\n[step.qa.then]\nFAILED = { goto = "build", max = 3 }\n')
         base = load("delivery", repo, "r")
         self.assertEqual(profiles.build("M-low", profiles.shipped()["M-low"], repo, "r"), base)
         for name, want in (("S-low", ["tasks", "build", "security", "qa", "open-pr"]), ("M-high", ["tasks", "approve", "acceptance-tests", "build", "security", "qa", "open-pr", "copilot"])):
@@ -918,7 +918,7 @@ class Profiles(unittest.TestCase):
         self.addCleanup(env.stop)
         repo = folder / "repo"
         (repo / ".workshop" / "pipelines").mkdir(parents=True)
-        work_item = repo / ".workshop" / "pipelines" / "ticket.toml"
+        work_item = repo / ".workshop" / "pipelines" / "delivery.toml"
         risky = [n for n in profiles.CELLS if not n.endswith("-low")]
         tested = ("M-medium", "M-high", "L-medium", "L-high")
         for steps, refused, why in ((["build", "qa", "ai-review", "open-pr"], tested, "insert (approve|acceptance-tests) after tasks"), (["tasks", "approve", "build", "open-pr"], risky, "insert security after ai-review")):

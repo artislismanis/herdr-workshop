@@ -37,8 +37,6 @@ OLD = re.compile("brief|ticket", re.IGNORECASE)
 OTHER_MEANINGS = {"BRIEF", "BRIEF_ROWS", "BRIEF_LINE", "briefing", "_brief_lead", "lead_brief"}
 # A function and its name for a card or for the text of a chat.
 OTHER_ARGUMENTS = {("ask_again", "brief"), ("merge_listed", "brief"), ("open_workstream_lead", "brief"), ("_lead_tab", "brief")}
-# The name of the pipeline, which stays until it has a move of its own.
-SAVED = {("tick.py", "ticket")}
 RECORDS = [CODE / f"{name}.py" for name in ("workstreams", "reconcile", "workstream_lead", "features/lead_wait")]
 ROUNDS = 200
 
@@ -60,14 +58,14 @@ class Names(unittest.TestCase):
                 found = {(function, name) for function, name in names(ast.parse(path.read_text(encoding="utf-8"))) if OLD.search(name) and name not in OTHER_MEANINGS}
                 self.assertEqual(found - OTHER_ARGUMENTS, set())
 
-    def test_only_saved_names_and_config_values_are_the_old_words(self):
+    def test_no_value_is_an_old_word(self):
         found = {
             (path.name, node.value)
             for path in [*FILES, *RECORDS, CODE / "boardlog.py"]
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch("#?(brief|ticket)s?", node.value)
         }
-        self.assertEqual(found, SAVED)
+        self.assertEqual(found, set())
 
     def test_no_test_file_is_named_with_an_old_word(self):
         self.assertEqual([path.name for path in (PLUGIN / "tests").rglob("*") if "__pycache__" not in path.parts and OLD.search(path.name)], [])

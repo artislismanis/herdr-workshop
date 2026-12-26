@@ -24,6 +24,8 @@ FIX = {"fixing": True, "pr": PR}
 
 WHOLE = {
     "analysis": {},
+    "delivery": {},
+    "delivery-solo": {},
     "fix-ci": FIX,
     "fix-conflict": FIX,
     "gated": {},
@@ -41,8 +43,6 @@ WHOLE = {
     "sweep-docs": {"sweeping": "docs"},
     "sweep-learn": {"sweeping": "learn"},
     "sweep-logs": {"sweeping": "logs"},
-    "ticket": {},
-    "ticket-solo": {},
 }
 # Give each a reason: the test that runs it whole, or why none can.
 EXCEPTIONS: dict[str, str] = {}

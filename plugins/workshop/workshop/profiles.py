@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .pipeline import EFFORTS, OLD_STEPS, RENAMED, RISKS, SHIPPED, SIZES, PipelineError, blocks, expand, pipeline_source, raw, renamed, validate
+from .pipeline import EFFORTS, OLD_STEPS, RENAMED, RISKS, SHIPPED, SIZES, PipelineError, blocks, expand, pipeline_source, raw, renamed, under_old_name, validate
 
 CELLS = tuple(f"{size}-{risk}" for size in SIZES for risk in RISKS)
 FILE = SHIPPED.parent / "profiles.toml"
@@ -128,7 +128,8 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
             raw(cell["prepare"], path, repo)  # a name no pipeline has fails here
         except PipelineError as bad:
             raise PipelineError(f"{where_of(name)}: {bad}") from bad
-    base = raw(cell.get("pipeline", "delivery"), path, repo)
+    start = renamed(cell.get("pipeline", "delivery"), path, repo)
+    base = raw(start, path, repo)
     steps = list(cell["steps"]) if "steps" in cell else [i for i in base["steps"] if not isinstance(i, str) or i not in cell.get("drop", [])]
     for new, after in cell.get("insert", {}).items():
         if new in steps:  # the pipeline has it already, where it wants it
@@ -141,7 +142,7 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
     # A repo's own pipeline may lack one of workshop's steps, and then the cell's settings for it have nothing to change.
     mine = {id: table for id, table in cell.get("step", {}).items() if id in steps or id not in {*blocks(), *OLD_STEPS}}
     merged = {id: tables.get(id, {}) | mine.get(id, {}) for id in tables.keys() | mine.keys() if id not in cell.get("drop", [])}
-    expanded = expand({k: v for k, v in base.items() if k != "step"} | {"steps": steps} | ({"step": merged} if merged else {}), cell.get("pipeline", "delivery"), lend)
+    expanded = expand({k: v for k, v in base.items() if k != "step"} | {"steps": steps} | ({"step": merged} if merged else {}), start, lend)
     for step in expanded["steps"]:
         if step["kind"] != "agent":  # a repo's command step named security has no reviewer to hold to a rubric
             step.pop("rubric", None)
@@ -194,8 +195,8 @@ def stand_in(repo: dict[str, Any], name: str, path: Path | None = None, repo_nam
     """The pipeline that runs for medium or large: the one the repo's key names, or else your own file under the old name, where you have none under the new one. Any other name is itself. An old name with no file of yours comes back as the new one."""
     if (key := REPO_KEYS.get(RENAMED.get(name, name))) in repo:
         name = repo[key]
-    elif pipeline_source(name, path, repo_name) == "workshop":
-        name = next((old for old, new in RENAMED.items() if new == name and pipeline_source(old, path, repo_name) != "workshop"), name)
+    else:
+        name = under_old_name(name, path, repo_name)
     return renamed(name, path, repo_name)
 
 

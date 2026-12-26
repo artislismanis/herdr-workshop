@@ -658,7 +658,7 @@ class Filling(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         mine = tmp / "repos" / "broken" / "pipelines"
         mine.mkdir(parents=True)
-        (mine / "ticket.toml").write_text("# mine\nsteps = \n")
+        (mine / "delivery.toml").write_text("# mine\nsteps = \n")
         engine = mock.Mock()
         engine.store.all.return_value = []
         engine.store.read.return_value = {}
@@ -683,7 +683,7 @@ class Filling(unittest.TestCase):
             cli.start_ready(engine, {"repos": repos, "max_active": 9})
         said = [line for line in printed.getvalue().splitlines() if line.startswith("broken:")]
         self.assertEqual(len(said), 1, said)
-        self.assertIn(str(mine / "ticket.toml"), said[0])
+        self.assertIn(str(mine / "delivery.toml"), said[0])
         self.assertIn("line 2", said[0])
         self.assertNotIn("broken: starting", printed.getvalue())
         self.assertEqual([c.args[:2] for c in engine.start.call_args_list], [("fine", "1"), ("fine", "2")])
@@ -1423,8 +1423,8 @@ class FailedStarts(unittest.TestCase):
         self.errors = {"r/1": PipelineError("a pipeline has name, steps")}
         printed = self.fill()
         self.assertEqual(self.started, ["r/2"])
-        self.assertEqual(self.skipped, {"r/1": "ticket pipeline: a pipeline has name, steps"})
-        self.assertEqual(printed, ["r: starting 1", "r: 1 didn't start, ticket pipeline: a pipeline has name, steps"])
+        self.assertEqual(self.skipped, {"r/1": "delivery pipeline: a pipeline has name, steps"})
+        self.assertEqual(printed, ["r: starting 1", "r: 1 didn't start, delivery pipeline: a pipeline has name, steps"])
 
     def cells(self, cell):
         """Work item 1 of r, sized S, gets this cell, and work item 2, sized M, the shipped one. begin and choose are the real ones."""
@@ -1445,7 +1445,7 @@ class FailedStarts(unittest.TestCase):
 
     def test_a_cells_bad_step_setting_names_the_cell(self):
         self.assertEqual(self.cells({"step": {"build": {"foo": 1}}}), ["2"])
-        self.assertEqual(self.skipped, {"r/1": "profiles.S-low: ticket.build: unknown keys ['foo']"})
+        self.assertEqual(self.skipped, {"r/1": "profiles.S-low: delivery.build: unknown keys ['foo']"})
 
     def test_a_missing_prompt_under_a_cell_names_the_cell(self):
         missing = Park(self.NO_PROMPT)
@@ -1460,10 +1460,10 @@ class FailedStarts(unittest.TestCase):
         self.errors = {"r/1": missing}
         self.fill()
         self.assertEqual(self.started, ["r/2"])
-        self.assertEqual(self.skipped, {"r/1": f"ticket pipeline: {self.NO_PROMPT}"})
+        self.assertEqual(self.skipped, {"r/1": f"delivery pipeline: {self.NO_PROMPT}"})
 
     def test_a_reason_that_names_the_pipeline_or_isnt_about_it_is_left_as_it_is(self):
-        named = ("/p/ticket.toml: bad", "no pipeline called ticket", "ticket: steps is a list of step names", "ticket.build: unknown keys ['foo']", "profiles.S-low: rounds is a whole number")
+        named = ("/p/delivery.toml: bad", "no pipeline called delivery", "delivery: steps is a list of step names", "delivery.build: unknown keys ['foo']", "profiles.S-low: rounds is a whole number")
         for error in (*map(PipelineError, named), Park("Set git user.name first")):
             self.errors = {"r/1": error}
             self.fill()

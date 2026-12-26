@@ -156,7 +156,7 @@ EVENTS = {
         "2026-10-31",
         "A run delivered its PR, or an analysis run posted its report.",
         {"pr": Field("the PR's URL, empty for an analysis run", mark=ID)},
-        {"head": Field("the commit handed over, empty on a run on a PR", "2026-12-01", mark=ID), "fork": Field("the commit it branched from, empty on a run on a PR", "2026-12-01", mark=ID), "pipeline": Field("the pipeline's name, such as `ticket` or `analysis`", "2026-12-19", mark=NAME), **ENDED},
+        {"head": Field("the commit handed over, empty on a run on a PR", "2026-12-01", mark=ID), "fork": Field("the commit it branched from, empty on a run on a PR", "2026-12-01", mark=ID), "pipeline": Field("the pipeline's name, such as `delivery` or `analysis`", "2026-12-19", mark=NAME), **ENDED},
     ),
     "follow_up_filed": Event("2026-12-02", "A follow-up work item was filed for work the person left out of the run, for a finding the person picked, or by workshop for an old fault a review found (features/pre_existing.md).", {"work_item": Field("the key of the new work item", mark=ID, sent_as="other_work_item")}),
     "followed_up": Event("2026-12-01", "A fix was merged within 14 days of a PR it mentions, or whose GitHub work item it mentions.", {"pr": Field("the PR followed", mark=ID), "fix": Field("the fixing PR's URL", mark=ID)}),

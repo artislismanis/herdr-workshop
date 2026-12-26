@@ -534,7 +534,7 @@ class Docs(unittest.TestCase):
         block = next(b for b in blocks if "ai-review-light.md" in b)
         self.assertEqual(tomllib.loads(block)["steps"], shipped_steps("delivery"))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": tmp, "WORKSHOP_REPOS": f"{tmp}/none"}):
-            Path(tmp, "ticket.toml").write_text(block, encoding="utf-8")
+            Path(tmp, "delivery.toml").write_text(block, encoding="utf-8")
             for name, (_, pipeline, _) in profiles.table({}).items():
                 with self.subTest(cell=name):
                     self.assertEqual(next(s for s in pipeline["steps"] if s["id"] == "ai-review")["trial"], TRIAL)

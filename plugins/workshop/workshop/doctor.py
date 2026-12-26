@@ -27,7 +27,7 @@ from .backlog import github_repo
 from .transcripts import NOTICE
 from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
-from .pipeline import OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
+from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .scoring import scorers
@@ -525,7 +525,7 @@ def left_out(name: str, path: Path, named: list[str]) -> Result:
     """A pipeline of yours replaces workshop's whole, so a step workshop adds later never reaches it. Says which ones it lacks."""
     lacking = []
     for pipeline in dict.fromkeys(named):
-        if pipeline_source(pipeline, path, name) == "workshop" or (ours := shipped_steps(pipeline)) is None:
+        if pipeline_source(pipeline, path, name) == "workshop" or (ours := shipped_steps(DELIVERIES.get(pipeline, pipeline))) is None:
             continue
         try:
             mine = load(pipeline, path, name)

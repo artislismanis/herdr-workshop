@@ -19,7 +19,8 @@ EFFORTS = ("low", "medium", "high", "xhigh")  # no max: the setting a resume rel
 SUBAGENT_MODEL = "sonnet"  # what an agent's own sub-agents run on, for a step that sets none
 FIGURES = ("cost", "minutes", "rounds", "stops", "later_bugs", "ci_failures")  # what can decide or guard a trial, where lower is better: features/trial.md
 EFFORT = "medium"  # for a step that sets none, so custom steps and ones workshop slots in get it too
-RENAMED = {"prepare": "large", "prepare-medium": "medium"}  # old pipeline names that a config may still use
+DELIVERIES = {"ticket": "delivery", "ticket-solo": "delivery-solo"}  # the old names that saved runs hold too: `ROWS` in saved_names.py
+RENAMED = {"prepare": "large", "prepare-medium": "medium"} | DELIVERIES  # old pipeline names that a config may still use
 SECTIONS = ("Requirements", "Design")  # what a gate can write to a work item, in the order they read
 STAGES = ("planned", "designed")
 SIZES = ("S", "M", "L")  # how much preparing a new work item gets
@@ -478,7 +479,7 @@ def validate(raw: Any) -> dict[str, Any]:
     for key, unset in (("model", None), ("effort", EFFORT), ("advisor", None), ("tools", None), ("skills", None), ("subagent_model", None), ("read_only", False)):
         if len({str(s.get(key, unset)) for s in steps if s["kind"] == "agent" and not s.get("fresh") and (key != "advisor" or key in s)}) > 1:
             raise PipelineError(f"{raw['name']}: steps that aren't fresh share an agent, so they need the same {key}")
-    return raw
+    return raw | {"name": DELIVERIES.get(str(raw["name"]), raw["name"])}  # last, so a fault above names your file
 
 
 def blocks() -> dict[str, dict[str, Any]]:
@@ -547,13 +548,22 @@ def pipeline_source(name: str, path: Path | None = None, repo: str = "") -> str:
     return next((where for where, folder in folders("pipelines", path, repo) if (folder / f"{name}.toml").is_file()), "workshop")
 
 
+def under_old_name(name: str, path: Path | None = None, repo: str = "") -> str:
+    """The old name of a pipeline, where you have a file under that and none under this one. Otherwise this name."""
+    if pipeline_source(name, path, repo) != "workshop":
+        return name
+    return next((old for old, new in RENAMED.items() if new == name and pipeline_source(old, path, repo) != "workshop"), name)
+
+
 def renamed(name: str, path: Path | None = None, repo: str = "") -> str:
-    """The name a pipeline loads by: the new one for an old name, unless you have a file under the old one."""
+    """The name of the file a pipeline loads from: the new one for an old name, unless you have a file under the old one. That file also stands in for a new name of DELIVERIES. `stand_in` in profiles.py does so for the rest."""
+    if name in DELIVERIES.values():
+        return under_old_name(name, path, repo)
     return RENAMED[name] if name in RENAMED and pipeline_source(name, path, repo) == "workshop" else name
 
 
 def raw(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
-    """A pipeline file as written, before its steps are looked up. An old name gets the file and the name of the new one."""
+    """A pipeline file as written, before its steps are looked up. The file is the one `renamed` says, whose name it gets."""
     if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
         raise PipelineError(f"bad pipeline name: {name}")
     asked, name = name, renamed(name, path, repo)
@@ -569,4 +579,4 @@ def raw(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
 
 
 def load(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
-    return validate(expand(raw(name, path, repo), name))
+    return validate(expand(raw(name, path, repo), renamed(name, path, repo)))

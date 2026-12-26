@@ -187,7 +187,7 @@ Who gets which token, with this key set:
 | A talk beside a stopped run | Read-only. It is told to commit, push and post nothing |
 | Workshop's single calls, and the triage agent that looks at a stopped run | Read-only |
 | The call of an agent publisher | `agent_token_file`, or your login, as it writes |
-| The agent in your-review | The token of its own step. In `ticket` that is `tasks`, so read-only |
+| The agent in your-review | The token of its own step. In `delivery` that is `tasks`, so read-only |
 
 Without `read_only_token_file`, each of these gets what it did before. The run's own agent starts again, as a new agent, where its next step needs the other kind, including after the key is removed. Workshop records the kind of each session by its id, in `agent-settings/sessions/`, before the agent starts. In a live check, the outer workshop keeps the record. The kind comes from that record alone, on a start and on a resume. The record stays after the session ends, so a command left running keeps its token. An agent that points `XDG_STATE_HOME` or `WORKSHOP_CONFIG` at files of its own can still change it on purpose.
 

@@ -397,7 +397,7 @@ class Bugs(Proving):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
             pipeline = load("delivery-solo")
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=self.commands)
-        self.assertEqual(self.tools.kinds, [("start", False)])  # tasks is read-only in `ticket`, and a builder here
+        self.assertEqual(self.tools.kinds, [("start", False)])  # tasks is read-only in `delivery`, and a builder here
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertEqual(self.tools.started, ["ws-fd420d-de-1"])  # the same kind, so the same agent
         run = self.finish_agent(run, "ws-fd420d-de-1", "build", built())
