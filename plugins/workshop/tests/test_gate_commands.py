@@ -77,7 +77,7 @@ class GateCommands(test_send_to.Sends):
             run = self.at("approve", "wait", "analysis", reason="Post it?")
             (self.kept() / "report.md").write_text(REPORT, encoding="utf-8")
         elif name == "push":
-            run = self.at("ci", "wait", "ticket", reason="Push the fix?", pr=URL)
+            run = self.at("ci", "wait", "delivery", reason="Push the fix?", pr=URL)
         else:
             run = self.at("approve", "wait", "gated", reason="Accept it?")
             if name == "own":

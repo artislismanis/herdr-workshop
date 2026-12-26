@@ -719,10 +719,10 @@ class Prompts(unittest.TestCase):
         mine = tmp / "repos" / "r" / "pipelines"
         mine.mkdir(parents=True)
         with mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(tmp / "repos")}):
-            found, loaded = pipelines("r", tmp / "r", ["ticket", "review"])
+            found, loaded = pipelines("r", tmp / "r", ["delivery", "review"])
             self.assertEqual((found.ok, found.note, len(loaded)), (True, "workshop's own", 2))
             (mine / "ticket.toml").write_text('steps = ["build", "securty"]\n')
-            found, loaded = pipelines("r", tmp / "r", ["ticket", "review"])
+            found, loaded = pipelines("r", tmp / "r", ["delivery", "review"])
             self.assertEqual((found.ok, found.note, len(loaded)), (False, "ticket from yours for this repo", 1))
             self.assertEqual(found.detail, "ticket: workshop has no step called securty, so define it with [step.securty]")
 

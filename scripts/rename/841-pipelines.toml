@@ -1,0 +1,45 @@
+# The default pipelines `ticket` and `ticket-solo`, by the code around each name, as `ticket` alone has other meanings. Run this table by itself. The two files and the docs are a hand edit.
+[code]
+'load("ticket"' = 'load("delivery"'
+'load("ticket-solo"' = 'load("delivery-solo"'
+'pipeline_source("ticket"' = 'pipeline_source("delivery"'
+'shipped_steps("ticket"' = 'shipped_steps("delivery"'
+'"name": "ticket"' = '"name": "delivery"'
+'"pipeline": "ticket"' = '"pipeline": "delivery"'
+'"pipeline": "ticket-solo"' = '"pipeline": "delivery-solo"'
+'pipeline="ticket"' = 'pipeline="delivery"'
+'pipeline="ticket-solo"' = 'pipeline="delivery-solo"'
+'"pipeline"] = "ticket"' = '"pipeline"] = "delivery"'
+'"pipeline", "ticket")' = '"pipeline", "delivery")'
+'"pipeline", "ticket"), "ticket"' = '"pipeline", "delivery"), "delivery"'
+'pipeline != "ticket"' = 'pipeline != "delivery"'
+'pipeline["name"], "ticket"' = 'pipeline["name"], "delivery"'
+'PIPELINES.get(name, "ticket"' = 'PIPELINES.get(name, "delivery"'
+'"held-fix" else "ticket"' = '"held-fix" else "delivery"'
+'rendered(name, "ticket-solo"' = 'rendered(name, "delivery-solo"'
+'(changed, "ticket-solo"' = '(changed, "delivery-solo"'
+'"ticket", lend=' = '"delivery", lend='
+'list(steps)}, "ticket"' = 'list(steps)}, "delivery"'
+'"build"))}, "ticket"' = '"build"))}, "delivery"'
+'expand(steps, "ticket"' = 'expand(steps, "delivery"'
+'"ticket", "gated"' = '"delivery", "gated"'
+'"ticket", "review"' = '"delivery", "review"'
+'"wait", "ticket"' = '"wait", "delivery"'
+'"stop", "ticket"' = '"stop", "delivery"'
+'"ai-review", "ticket"' = '"ai-review", "delivery"'
+'"security", "ticket"' = '"security", "delivery"'
+'"tasks", "ticket"' = '"tasks", "delivery"'
+'"tasks", "ticket-solo"' = '"tasks", "delivery-solo"'
+'"build", "ticket"' = '"build", "delivery"'
+'"build", "ticket-solo"' = '"build", "delivery-solo"'
+'assertIn("ticket", names)' = 'assertIn("delivery", names)'
+'[("ticket", load("ticket")' = '[("delivery", load("delivery")'
+
+[strings]
+'plugins/workshop/pipelines/ticket.toml' = 'plugins/workshop/pipelines/delivery.toml'
+'/x/plugins/workshop/pipelines/ticket.toml' = '/x/plugins/workshop/pipelines/delivery.toml'
+'pipelines/ticket.toml' = 'pipelines/delivery.toml'
+
+# These tests hold the old names on purpose.
+[skip]
+paths = ["plugins/workshop/tests/test_delivery_names.py"]

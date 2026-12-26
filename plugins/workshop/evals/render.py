@@ -45,7 +45,7 @@ def filled(prompt: str, marks: dict[str, str], name: str, run: Path, base: str, 
         kept = dict(os.environ)
         os.environ.update({variable: empty for variable in ("WORKSHOP_PIPELINES", "WORKSHOP_PROMPTS", "WORKSHOP_REPOS")})
         try:
-            loaded = pipeline if isinstance(pipeline, dict) else load(pipeline or PIPELINES.get(name, "ticket"))
+            loaded = pipeline if isinstance(pipeline, dict) else load(pipeline or PIPELINES.get(name, "delivery"))
             # security is in the profile table's cells and no pipeline, so it's taken as steps.toml has it.
             step = next((step for step in loaded["steps"] if step["id"] == name), None) or expand({"steps": [name]}, name)["steps"][0]
             work_item = Run(repo="", key="", repo_path="", base="main", pipeline=loaded, branch=branch, fixing=fixing)

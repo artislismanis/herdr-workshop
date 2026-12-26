@@ -13,7 +13,7 @@ class MergedPr(Case):
         self.tools.changed_parts = lambda work, base, ref="HEAD": ["src/a.py"]  # what a run past build built
         self.source.labels = lambda key: ["priority"] if key in labelled else []
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "FILES: src/a.py\nVERDICT: READY\n")
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=2000.0, begun=2000.0))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=2000.0, begun=2000.0))
         labelled.add("DE-0")
         self.now += 61
         run = self.finish_agent(run, run.step_agent, "build")

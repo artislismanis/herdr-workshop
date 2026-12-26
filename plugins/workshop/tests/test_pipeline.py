@@ -36,7 +36,7 @@ class Validate(unittest.TestCase):
     def test_every_shipped_pipeline_loads_with_its_prompts(self):
         empty = tempfile.mkdtemp()
         names = sorted(f.stem for f in SHIPPED.glob("*.toml"))
-        self.assertIn("ticket", names)
+        self.assertIn("delivery", names)
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": empty, "WORKSHOP_PROMPTS": empty, "WORKSHOP_REPOS": empty}):
             for name in names:
                 with self.subTest(name):
@@ -191,7 +191,7 @@ class Validate(unittest.TestCase):
         self.rejects({"name": "x", "steps": [agent(), gate | {"section": "Design", "label": "ai"}]}, "label must be one of")
 
     def test_the_shipped_pipeline_is_valid(self):
-        self.assertEqual([s["id"] for s in load("ticket")["steps"]], ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"])
+        self.assertEqual([s["id"] for s in load("delivery")["steps"]], ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"])
 
     def test_the_review_pipeline_is_valid_and_can_post_nothing(self):
         steps = load("review")["steps"]
@@ -264,7 +264,7 @@ class Validate(unittest.TestCase):
                 validate(mine({"advisor": "opus"}, {"advisor": other}))
 
     def test_the_solo_pipeline_is_work_item_with_one_opus_agent_planning_and_building(self):
-        solo, work_item = load("ticket-solo"), load("ticket")
+        solo, work_item = load("delivery-solo"), load("delivery")
         self.assertEqual([s["id"] for s in solo["steps"]], [s["id"] for s in work_item["steps"]])
         shared = [(s["id"], s["model"], s.get("read_only", False)) for s in solo["steps"] if s["kind"] == "agent" and not s.get("fresh")]
         self.assertEqual(shared, [("tasks", "opus", False), ("build", "opus", False)])
@@ -410,7 +410,7 @@ class Validate(unittest.TestCase):
         self.rejects({"name": "x", "steps": [{"id": "p", "kind": "draft_pr", "prompt": "x"}]}, "takes no options")
 
     def test_validate_leaves_the_pipeline_unchanged(self):
-        raw = load("ticket")
+        raw = load("delivery")
         self.assertEqual(validate(copy.deepcopy(raw)), raw)
 
 
@@ -567,7 +567,7 @@ class Prompts(unittest.TestCase):
         self.assertIn("fix only the `blocking` ones, and leave each `note` to the person", prompt_text("fix.md"))
 
     def test_the_ai_review_can_ask_for_your_call(self):
-        review = next(s for s in load("ticket")["steps"] if s["id"] == "ai-review")
+        review = next(s for s in load("delivery")["steps"] if s["id"] == "ai-review")
         self.assertIn("NEEDS_YOU", review["verdict"])
         self.assertEqual(review["then"]["NEEDS_YOU"], {"stop": "The AI review needs your call."})
         self.assertNotIn("NEEDS_YOU", next(s for s in load("review")["steps"] if s["id"] == "ai-review").get("then", {}))
@@ -659,13 +659,13 @@ class StepLists(unittest.TestCase):
         self.rejects("work_item_stage = \"Plan\"\n", "steps is a list of step names")
 
     def test_yours_for_the_repo_beats_the_repos_which_beats_yours_and_workshops(self):
-        self.assertEqual(pipeline_source("ticket", self.repo, "r"), "workshop")
+        self.assertEqual(pipeline_source("delivery", self.repo, "r"), "workshop")
         for folder, where in ((self.mine, "yours"), (self.repo / ".workshop" / "pipelines", "repo"), (self.repos / "r" / "pipelines", "yours for this repo")):
             (folder / "ticket.toml").write_text(f'steps = ["build"]\n[step.build]\nmodel = "{where}"\n')
-            self.assertEqual(pipeline_source("ticket", self.repo, "r"), where)
-            self.assertEqual(load("ticket", self.repo, "r")["steps"][0]["model"], where)
-        self.assertEqual(load("ticket", self.repo)["steps"][0]["model"], "repo")
-        self.assertEqual(load("ticket")["steps"][0]["model"], "yours")
+            self.assertEqual(pipeline_source("delivery", self.repo, "r"), where)
+            self.assertEqual(load("delivery", self.repo, "r")["steps"][0]["model"], where)
+        self.assertEqual(load("delivery", self.repo)["steps"][0]["model"], "repo")
+        self.assertEqual(load("delivery")["steps"][0]["model"], "yours")
 
     def test_workflow_choices_come_from_one_file_nearest_first_and_sit_between_contract_and_rules(self):
         self.assertIsNone(workflow_source(self.repo, "r"))
@@ -760,7 +760,7 @@ class Profiles(unittest.TestCase):
                 self.cell(name)
 
     def test_m_low_is_the_work_item_pipeline_as_it_is_today(self):
-        self.assertEqual(self.cell("M-low"), load("ticket"))
+        self.assertEqual(self.cell("M-low"), load("delivery"))
 
     def test_nothing_shipped_names_an_advisor(self):
         found = [*blocks().values(), RESTACK_STEP, AFTER_MERGE_STEP, LIVE_CHECK_STEP]
@@ -774,7 +774,7 @@ class Profiles(unittest.TestCase):
         light, sonnet, opus = ("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium")
         wanted = {"S-low": light, "S-medium": sonnet, "S-high": opus, "M-low": sonnet, "M-medium": sonnet, "M-high": opus, "L-low": opus, "L-medium": opus, "L-high": ("opus", "high")}
         self.assertEqual(set(wanted), set(profiles.CELLS))
-        for name, pipeline in [("ticket", load("ticket")), *((name, self.cell(name)) for name in wanted)]:
+        for name, pipeline in [("delivery", load("delivery")), *((name, self.cell(name)) for name in wanted)]:
             with self.subTest(name):
                 build = {s["id"]: s for s in pipeline["steps"]}["build"]
                 self.assertEqual((build["model"], build["effort"]), wanted.get(name, sonnet))
@@ -782,7 +782,7 @@ class Profiles(unittest.TestCase):
     def test_s_low_is_light_and_reviews_on_sonnet_high(self):
         found = self.cell("S-low")
         by = {s["id"]: s for s in found["steps"]}
-        self.assertEqual([s["id"] for s in found["steps"]], [s["id"] for s in load("ticket")["steps"] if s["kind"] != "copilot"])
+        self.assertEqual([s["id"] for s in found["steps"]], [s["id"] for s in load("delivery")["steps"] if s["kind"] != "copilot"])
         self.assertEqual([(by[i]["model"], by[i]["effort"]) for i in ("tasks", "build", "ai-review")], [("sonnet", "medium"), ("sonnet", "medium"), ("sonnet", "high")])
         self.assertEqual((by["build"]["model"], by["build"]["effort"]), ("sonnet", "medium"))
         self.assertEqual(set(self.rules(found).values()), {1})
@@ -801,7 +801,7 @@ class Profiles(unittest.TestCase):
 
     def test_the_high_cells_add_the_approve_gate_after_tasks(self):
         for name in ("M-high", "L-high"):
-            ids = [s["id"] for s in load("ticket")["steps"]]
+            ids = [s["id"] for s in load("delivery")["steps"]]
             want = ids[:1] + ["approve", "acceptance-tests"] + ids[1:]
             want.insert(want.index("ai-review") + 1, "security")
             self.assertEqual([s["id"] for s in self.cell(name)["steps"]], want)
@@ -905,7 +905,7 @@ class Profiles(unittest.TestCase):
         repo = folder / "repo"
         (repo / ".workshop" / "pipelines").mkdir(parents=True)
         (repo / ".workshop" / "pipelines" / "ticket.toml").write_text('steps = ["tasks", "build", "security", "qa", "open-pr", "copilot"]\n[step.security]\nkind = "agent"\nprompt = "tasks.md"\nfresh = true\n[step.qa.then]\nFAILED = { goto = "build", max = 3 }\n')
-        base = load("ticket", repo, "r")
+        base = load("delivery", repo, "r")
         self.assertEqual(profiles.build("M-low", profiles.shipped()["M-low"], repo, "r"), base)
         for name, want in (("S-low", ["tasks", "build", "security", "qa", "open-pr"]), ("M-high", ["tasks", "approve", "acceptance-tests", "build", "security", "qa", "open-pr", "copilot"])):
             with self.subTest(name):

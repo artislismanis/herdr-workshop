@@ -410,7 +410,7 @@ class Output(unittest.TestCase):
         self.assertEqual((found["work_items"]["finished"], found["work_items"]["other_runs_finished"]), (6, 5))
 
     def test_an_analysis_run_is_counted_apart_from_the_work_items(self):
-        log = [spent(5, "1", "build", 2.0), ev("finished", 5, key="1", pr="u", pipeline="ticket"), spent(5, "2", "write-up", 1.0), spent(4, "prep-2", "grill-plan", 0.5), ev("finished", 5, key="2", pr="", pipeline="analysis")]
+        log = [spent(5, "1", "build", 2.0), ev("finished", 5, key="1", pr="u", pipeline="delivery"), spent(5, "2", "write-up", 1.0), spent(4, "prep-2", "grill-plan", 0.5), ev("finished", 5, key="2", pr="", pipeline="analysis")]
         found = build(log, "", "2026-12-20", None, None)
         self.assertEqual((found["work_items"]["finished"], found["work_items"]["other_runs_finished"], found["work_items"]["cost_usd"]), (1, 0, spread(2.0)))
         self.assertEqual(found["analysis"], {"finished": 1, "cost_usd": spread(1.5)})

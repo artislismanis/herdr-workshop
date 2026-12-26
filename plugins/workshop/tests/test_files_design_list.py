@@ -14,7 +14,7 @@ from workshop.pipeline import expand  # noqa: E402
 
 class DesignList(Case):
     def begin(self, key, *steps):
-        return self.engine.start("repo", key, self.root, "main", expand({"steps": list(steps or ("tasks", "build"))}, "ticket"), self.source)
+        return self.engine.start("repo", key, self.root, "main", expand({"steps": list(steps or ("tasks", "build"))}, "delivery"), self.source)
 
     def ends(self, run, line):
         (self.engine.store.files(run) / "tasks.md").write_text(f"## Decision\n\nAsk: B?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n\n{line}\nVERDICT: READY\n", encoding="utf-8")

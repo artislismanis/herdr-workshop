@@ -790,7 +790,7 @@ def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
                 continue
             below, work_item = None, f"{name}/{key}"
             settings = for_key(repo, key)
-            pipeline = settings.get("pipeline", "ticket")
+            pipeline = settings.get("pipeline", "delivery")
             try:
                 if (reason := source.guard(key)) and not (below := stack_on(engine, repo, name, reason, key)):
                     skipped[work_item] = reason

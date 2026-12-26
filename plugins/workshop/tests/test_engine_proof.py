@@ -378,7 +378,7 @@ class Bugs(Proving):
 
     def test_a_solo_run_proves_its_bug_and_fixes_it_in_the_one_agent(self):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
-            pipeline = load("ticket-solo")
+            pipeline = load("delivery-solo")
         said = "\n## Departures\n\n- The plan said two lists, and one does it.\n"
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=self.commands)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: yes\n\nVERDICT: READY\n")
@@ -395,7 +395,7 @@ class Bugs(Proving):
     def test_a_solo_run_gives_each_step_its_own_kind_of_token_in_either_order(self):
         self.tools.read_token = "t"
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
-            pipeline = load("ticket-solo")
+            pipeline = load("delivery-solo")
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=self.commands)
         self.assertEqual(self.tools.kinds, [("start", False)])  # tasks is read-only in `ticket`, and a builder here
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
@@ -411,7 +411,7 @@ class Bugs(Proving):
     def test_a_solo_agent_that_started_with_the_read_token_starts_again_once_the_key_is_gone(self):
         self.tools.read_token = "t"
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
-            pipeline = load("ticket-solo")
+            pipeline = load("delivery-solo")
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=self.commands)
         run.agent_kind = "read"
         self.engine.save(run)
@@ -421,7 +421,7 @@ class Bugs(Proving):
 
     def test_a_solo_run_tells_the_builder_the_work_item_changed_when_work_is_sent_back_after_the_reviewer_saw_the_line(self):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
-            pipeline = load("ticket-solo")
+            pipeline = load("delivery-solo")
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=self.commands)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: yes\n\nVERDICT: READY\n")
         run.work_item_changed = True  # set while it builds, as apply does
@@ -579,7 +579,7 @@ class Bugs(Proving):
         self.assertIn("FAILED", [e.get("verdict") for e in self.events(run, "step")])
 
     def test_the_shipped_proof_step_sends_a_failure_to_the_builder(self):
-        self.assertEqual(next(s for s in load("ticket")["steps"] if s["id"] == "proof")["then"]["FAILED"]["goto"], "build")
+        self.assertEqual(next(s for s in load("delivery")["steps"] if s["id"] == "proof")["then"]["FAILED"]["goto"], "build")
 
 
 class Interrupted(Proving):

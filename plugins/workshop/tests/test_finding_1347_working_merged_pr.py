@@ -31,7 +31,7 @@ class WorkingMergedPr(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("WORKSHOP_VIA", None)
         store = Store(cli.state_root())
-        run = Run("r", "1", "/x", "main", load("ticket", Path("/"), "r"), stands="working", pr=PR)
+        run = Run("r", "1", "/x", "main", load("delivery", Path("/"), "r"), stands="working", pr=PR)
         run.step = run.index_of("ci")
         store.save(run)
         merged = {"repo": "r", "number": 9, "title": "A change", "url": PR, "head": "abc1234", "mine": True, "move": "done", "state": "merged", "checks": "SUCCESS", "updated": "2026-11-01T10:00:00Z"}

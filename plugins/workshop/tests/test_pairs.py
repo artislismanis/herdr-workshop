@@ -134,7 +134,7 @@ class Base(Repo):
         self.commit()
         git(self.work, "push", "-q", "origin", "topic:below")
         self.fails()
-        Store(self.root / "state" / "workshop").save(Run(repo="r", key="1", repo_path=str(self.work), base="below", pipeline={"name": "ticket", "steps": []}, worktree=str(self.work)))
+        Store(self.root / "state" / "workshop").save(Run(repo="r", key="1", repo_path=str(self.work), base="below", pipeline={"name": "delivery", "steps": []}, worktree=str(self.work)))
         self.passes()
         self.fails(argv=("--base", "origin/main"))
 
@@ -449,4 +449,4 @@ class Told(Repo):
         self.write({"client.ts": CLIENT.replace("users", "people")})
         self.fails("'users route'")
         steps = next(tomllib.loads(block) for block in blocks if "[step.pairs]" in block)
-        self.assertEqual(next(step for step in validate(expand(steps, "ticket"))["steps"] if step["id"] == "pairs")["kind"], "command")
+        self.assertEqual(next(step for step in validate(expand(steps, "delivery"))["steps"] if step["id"] == "pairs")["kind"], "command")

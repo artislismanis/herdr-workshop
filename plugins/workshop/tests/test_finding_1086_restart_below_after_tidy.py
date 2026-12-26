@@ -37,14 +37,14 @@ class RestartOntoANewPrBelow(leftovers_tests.ClosedWorkItems):
         git(self.repo, "commit", "-q", "-m", "parent6")
         git(self.repo, "push", "-q", "origin", "six:workshop/6")
         git(self.repo, "switch", "-q", "main")
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         pipeline["steps"].append({"id": "sign", "stage": "review", "kind": "gate", "report": "build", "ask": "Fine?"})
         at = [s["id"] for s in pipeline["steps"]].index("sign")
         self.engine.store.save(Run(repo="r", key="7", repo_path=str(self.repo), base="workshop/5", below="5", below_head=five, pipeline=pipeline, step=at, worktree=str(self.work), branch="workshop/7", pane="w5:1", stands="wait", reason="stopped"))
         self.look()
         self.assertFalse(self.work.exists())
         self.source.is_closed = False
-        return self.engine.start("r", "7", self.repo, "workshop/6", load("ticket"), self.source, restart=True, below="6")
+        return self.engine.start("r", "7", self.repo, "workshop/6", load("delivery"), self.source, restart=True, below="6")
 
     def test_a_branch_with_commits_of_its_own_is_refused(self):
         with self.assertRaisesRegex(Park, "commits of its own"):

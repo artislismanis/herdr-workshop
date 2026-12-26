@@ -54,7 +54,7 @@ class Capped(Case):
         return run
 
     def at_cap(self, body=BLOCKING):
-        review = next(s for s in load("ticket")["steps"] if s["id"] == "ai-review")
+        review = next(s for s in load("delivery")["steps"] if s["id"] == "ai-review")
         build = next(s for s in to_draft()["steps"] if s["id"] == "build")
         run = self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": [build, review]}, self.source)
         return self.to_cap(run, body)

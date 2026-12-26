@@ -18,7 +18,7 @@ class NewPlanAddsATakenFile(Case):
         self.assertEqual(run.stands, "wait")
         # A second run ends tasks later, shares nothing with the first plan and goes on to build.
         self.now += 100
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=self.now, begun=self.now))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=self.now, begun=self.now))
         self.now += 100
         run = self.engine.reject(run, "Change src/a.py too.")
         run = self.finish_agent(run, run.step_agent or run.agent, "tasks", "FILES: src/a.py src/b.py\nVERDICT: READY\n")

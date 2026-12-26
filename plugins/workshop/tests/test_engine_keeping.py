@@ -66,7 +66,7 @@ class FixingCi(OnAPr):
                 self.setUp()
                 run = self.agent_says(self.start(), "FIXED")
                 if below:
-                    delivery = Run(repo="r", key="DE-1", repo_path=str(self.root), base="main", pipeline=load("ticket"), pr=self.URL, below=below, stands="finished")
+                    delivery = Run(repo="r", key="DE-1", repo_path=str(self.root), base="main", pipeline=load("delivery"), pr=self.URL, below=below, stands="finished")
                     self.engine.save(delivery)
                 self.tools.mergeable, self.tools.tips, self.tools.absent = "CONFLICTING", {"main": "newbase"}, frozenset({"newbase"})
                 run = self.later(run)

@@ -262,7 +262,7 @@ class Prompts(Gate):
 
     def test_the_line_counts_in_the_version_of_a_pipeline_with_such_a_gate(self):
         self.assertIn("built-on.md", _added(load("gated"), "", {}))
-        self.assertNotIn("built-on.md", _added(load("ticket"), "", {}))
+        self.assertNotIn("built-on.md", _added(load("delivery"), "", {}))
 
 
 # The named rules, each on many made cards from a fixed seed

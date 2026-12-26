@@ -21,7 +21,7 @@ class SendBack(unittest.TestCase):
         engine = Engine(FakeTools(root), Store(root / "state"), lambda run: source, FakeThrottle(), clock=lambda: 1000.0)
         for prompt, sender in (("fix-finding-test.md", "qa"), ("fix-ci.md", "ci"), ("fix-copilot.md", ""), ("fix-commit.md", ""), ("rework.md", "")):
             with self.subTest(prompt=prompt):
-                run = engine.start("r", "1", root, "main", load("ticket"), source, commands=COMMANDS, restart=True)
+                run = engine.start("r", "1", root, "main", load("delivery"), source, commands=COMMANDS, restart=True)
                 run.step, run.phase = run.index_of("build"), ""
                 run.next_prompt, run.sent_back = prompt, sender
                 run = engine.advance(run)

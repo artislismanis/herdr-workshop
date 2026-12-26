@@ -25,7 +25,7 @@ class Finding(unittest.TestCase):
         load("mine")
 
     def test_a_replaced_cell_with_an_empty_advisor_loads_on_work_item_solo(self):
-        cell = {"pipeline": "ticket-solo", "step": {"build": {"model": "opus", "effort": "medium", "advisor": ""}}}
+        cell = {"pipeline": "delivery-solo", "step": {"build": {"model": "opus", "effort": "medium", "advisor": ""}}}
         table({"profiles": {"S-low": cell}}, self.folder, "r")
 
 

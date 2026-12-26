@@ -447,7 +447,7 @@ class Files(unittest.TestCase):
         self.store = Store(Path(tmp.name))
 
     def made(self, **fields):
-        return Run("r", "7", "/x", "main", {"name": "ticket", "steps": []}, **fields)
+        return Run("r", "7", "/x", "main", {"name": "delivery", "steps": []}, **fields)
 
     def file(self):
         return self.store.root / "runs/r--7.json"

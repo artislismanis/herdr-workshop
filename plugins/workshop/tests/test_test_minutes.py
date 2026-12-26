@@ -49,7 +49,7 @@ class Case(unittest.TestCase):
         self.commands = {"qa": "lint", "touched": {"tests/*.bats": "bats {files}", "tests/test_*.py": "python3 -m pytest -n 4 {files}"}}
 
     def at(self, step, **more):
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         by = {s["id"]: s for s in profiles.build("S-medium", profiles.shipped()["S-medium"])["steps"]}
         pipeline["steps"].insert(5, by["security"])
         run = self.engine.start("r", "1", self.root, "main", pipeline, self.source, commands=self.commands, **more)
@@ -89,7 +89,7 @@ class Prompts(Case):
         self.assertEqual({name for name, text in texts.items() if "{own-tests}" in text}, {name for name, text in texts.items() if FULL_SUITE in text} - others | replies | {"after-merge.md"})
 
     def test_the_agent_that_fixes_after_a_merge_gets_the_limit_and_the_commands(self):
-        run = self.engine.start("r", "1", self.root, "main", load("ticket"), self.source, commands=self.commands)
+        run = self.engine.start("r", "1", self.root, "main", load("delivery"), self.source, commands=self.commands)
         run.pipeline["steps"].append(dict(engine_base.AFTER_MERGE_STEP))
         run.step, run.phase, run.pr, run.merged_by = len(run.pipeline["steps"]) - 1, "", "https://github.com/o/r/pull/1", "person"
         text = self.sent(self.engine.advance(run), "after-merge")

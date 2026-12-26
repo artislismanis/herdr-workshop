@@ -19,7 +19,7 @@ PLAIN_NEW_TEST = """diff --git a/tests/test_a.py b/tests/test_a.py
 
 class Finding(unittest.TestCase):
     def test_a_builder_is_not_told_that_a_plain_new_test_is_refused(self):
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         step = next(step for step in pipeline["steps"] if step["id"] == "build")
         text = step_prompt(Run(repo="", key="7", repo_path="", base="main", pipeline=pipeline), step, prompt_text(step["prompt"]), {})
         self.assertEqual(list(weakened(PLAIN_NEW_TEST)), [])

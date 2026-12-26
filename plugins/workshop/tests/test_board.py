@@ -828,7 +828,7 @@ class PRs(unittest.TestCase):
     def delivered(self, *names, staged=True):
         done = run("7", "finished")
         steps = [{"id": step, "kind": "agent"} for step in ("tasks", "build", "proof", "pr-text", "open-pr", "ci", "security", "restack", "copilot")]
-        done.pipeline = {"name": "ticket", "steps": steps, **({"work_item_stage": "Plan and Design"} if staged else {})}
+        done.pipeline = {"name": "delivery", "steps": steps, **({"work_item_stage": "Plan and Design"} if staged else {})}
         done.step = len(steps)
         return [line.text for line in timeline(done, [], tuple(f"/x/{name}" for name in ("work-item.md", *names)), WIDE, earlier=True)]
 
@@ -841,7 +841,7 @@ class PRs(unittest.TestCase):
 
     def test_the_write_time_picks_the_step(self):
         ran = run("7", "finished")
-        ran.pipeline = {"name": "ticket", "steps": [{"id": step, "kind": "agent"} for step in ("tasks", "build", "ci")]}
+        ran.pipeline = {"name": "delivery", "steps": [{"id": step, "kind": "agent"} for step in ("tasks", "build", "ci")]}
         ran.step = 2
         events = [event("step", step=step, state="running", at=f"2026-10-31T12:3{n}:00Z") for n, step in enumerate(("tasks", "build", "ci"))]
         start = datetime(2026, 10, 31, 12, 30, tzinfo=UTC).timestamp()

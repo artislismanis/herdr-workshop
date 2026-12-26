@@ -33,7 +33,7 @@ def steps():
 
 
 def built(step, method):
-    return step_prompt(Run(repo="", key="7", repo_path="", base="main", pipeline=load("ticket")), step, method, {})
+    return step_prompt(Run(repo="", key="7", repo_path="", base="main", pipeline=load("delivery")), step, method, {})
 
 
 def sent():

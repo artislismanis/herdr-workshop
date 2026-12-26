@@ -128,7 +128,7 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
             raw(cell["prepare"], path, repo)  # a name no pipeline has fails here
         except PipelineError as bad:
             raise PipelineError(f"{where_of(name)}: {bad}") from bad
-    base = raw(cell.get("pipeline", "ticket"), path, repo)
+    base = raw(cell.get("pipeline", "delivery"), path, repo)
     steps = list(cell["steps"]) if "steps" in cell else [i for i in base["steps"] if not isinstance(i, str) or i not in cell.get("drop", [])]
     for new, after in cell.get("insert", {}).items():
         if new in steps:  # the pipeline has it already, where it wants it
@@ -141,7 +141,7 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
     # A repo's own pipeline may lack one of workshop's steps, and then the cell's settings for it have nothing to change.
     mine = {id: table for id, table in cell.get("step", {}).items() if id in steps or id not in {*blocks(), *OLD_STEPS}}
     merged = {id: tables.get(id, {}) | mine.get(id, {}) for id in tables.keys() | mine.keys() if id not in cell.get("drop", [])}
-    expanded = expand({k: v for k, v in base.items() if k != "step"} | {"steps": steps} | ({"step": merged} if merged else {}), cell.get("pipeline", "ticket"), lend)
+    expanded = expand({k: v for k, v in base.items() if k != "step"} | {"steps": steps} | ({"step": merged} if merged else {}), cell.get("pipeline", "delivery"), lend)
     for step in expanded["steps"]:
         if step["kind"] != "agent":  # a repo's command step named security has no reviewer to hold to a rubric
             step.pop("rubric", None)

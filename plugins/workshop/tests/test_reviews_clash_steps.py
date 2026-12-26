@@ -26,7 +26,7 @@ class StepsOfTheRepoAfterAClashFix(Case):
         run = self.clashing()
         cell = profiles.build("M-medium", profiles.shipped()["M-medium"])
         after = run.index_of("ai-review") + 1
-        run.pipeline["steps"][after:after] = [next(s for s in cell["steps"] if s["id"] == "security"), dict(step), next(s for s in load("ticket")["steps"] if s["id"] == "pr-text")]
+        run.pipeline["steps"][after:after] = [next(s for s in cell["steps"] if s["id"] == "security"), dict(step), next(s for s in load("delivery")["steps"] if s["id"] == "pr-text")]
         run.step += 3
         run.reads = {"ai-review": ["before", "PASS"], "security": ["before", "PASS"]}
         self.engine.store.save(run)

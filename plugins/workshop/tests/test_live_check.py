@@ -60,7 +60,7 @@ class Folder(unittest.TestCase):
         path = livecheck.write_config(root / "c", "scratch", table, {"stack": True})
         found = __import__("tomllib").loads(path.read_text())
         self.assertEqual(list(found["repos"]), ["scratch"])
-        self.assertEqual(found["repos"]["scratch"], {"path": "/x", "commands": {"test": "make"}, "sources": [{"kind": "md", "path": "a"}], "pipeline": "ticket", "max_active": 1, "stack": True})
+        self.assertEqual(found["repos"]["scratch"], {"path": "/x", "commands": {"test": "make"}, "sources": [{"kind": "md", "path": "a"}], "pipeline": "delivery", "max_active": 1, "stack": True})
         self.assertNotIn("secret", path.read_text())
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertTrue(found["live_check"]["inside"])

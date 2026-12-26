@@ -65,7 +65,7 @@ class World(unittest.TestCase):
     def shipped(self, key, number, usd=1.0, days=0):
         self.log("claimed", key, days)
         self.log("spent", key, days, step="build", usd=usd, tokens_in=1, tokens_out=1, minutes=1.0)
-        self.log("finished", key, days, pr=URL.format(number), pipeline="ticket")
+        self.log("finished", key, days, pr=URL.format(number), pipeline="delivery")
         self.log("merged", key, days, by="you", approved=True)
 
     def snapshot(self, *prs):

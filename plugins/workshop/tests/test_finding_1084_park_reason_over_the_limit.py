@@ -21,7 +21,7 @@ class StoppedDuringTheWait(Case):
         run = self.start()
         self.assertEqual(run.stands, "working", run.reason)
         self.source.get = work_item
-        self.engine.save(Run(repo="repo", key="DE-0", repo_path=str(self.root), base="main", pipeline=load("ticket"), landed="closed", stands="finished"))
+        self.engine.save(Run(repo="repo", key="DE-0", repo_path=str(self.root), base="main", pipeline=load("delivery"), landed="closed", stands="finished"))
         run.below = "DE-0"
         self.engine.restack(run)
         self.assertEqual(run.stands, "stop")

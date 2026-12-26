@@ -153,7 +153,7 @@ class Doctor(unittest.TestCase):
     )
     NEW = {
         "lead": {"act": ["work_items"]},
-        "repos": {"a": {"auto_approve": ["work_item"], "pipeline": "ticket", "profiles": {"S-low": {"step": {"tasks": {"publish": "work_item", "then": {"BLOCKED": {"stop": "park"}}}}}}}},
+        "repos": {"a": {"auto_approve": ["work_item"], "pipeline": "delivery", "profiles": {"S-low": {"step": {"tasks": {"publish": "work_item", "then": {"BLOCKED": {"stop": "park"}}}}}}}},
     }
 
     def test_each_old_value_in_the_config_has_its_place_and_new_word_and_no_other_text(self):

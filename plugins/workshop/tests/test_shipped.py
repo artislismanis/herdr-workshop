@@ -30,7 +30,7 @@ def spent(key, usd, days=0, before=0):
 
 
 def delivery(key, number, days=0, usd=1.0, rounds=1):
-    return [event("claimed", key, days, 30), *(spent(key, usd / rounds, days, 20) for _ in range(rounds)), event("finished", key, days, 10, pr=PR.format(number), pipeline="ticket"), event("merged", key, days, by="you", approved=True)]
+    return [event("claimed", key, days, 30), *(spent(key, usd / rounds, days, 20) for _ in range(rounds)), event("finished", key, days, 10, pr=PR.format(number), pipeline="delivery"), event("merged", key, days, by="you", approved=True)]
 
 
 def report(key, usd, kind="swept", **fields):
@@ -302,7 +302,7 @@ def generated(seed):
         add("claimed", key)
         spend(key)
         if kind == "ticket":
-            add("finished", key, pr=PR.format(number), pipeline="ticket")
+            add("finished", key, pr=PR.format(number), pipeline="delivery")
             for _ in range(pick.choice((1, 1, 2)) if ended else 0):
                 spend(key)
                 expected.append(add("merged", key))

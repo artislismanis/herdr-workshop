@@ -44,7 +44,7 @@ def put(store, run, name, text, at):
 
 
 def a_run(store, root, key, repo="r", files=(), **fields):
-    run = Run(repo=repo, key=key, repo_path=str(root), base="main", pipeline={"name": "ticket", "steps": []}, **fields)
+    run = Run(repo=repo, key=key, repo_path=str(root), base="main", pipeline={"name": "delivery", "steps": []}, **fields)
     store.save(run)
     for name, text, at in files:
         put(store, run, name, text, at)

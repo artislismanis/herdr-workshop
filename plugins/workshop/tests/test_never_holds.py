@@ -57,7 +57,7 @@ class Holds(Case):
         self.engine.never_holds_for = lambda run: self.never
 
     def other(self, *files, **fields):
-        run = Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=list(files), files_at=500.0, begun=500.0, **fields)
+        run = Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=list(files), files_at=500.0, begun=500.0, **fields)
         self.engine.store.save(run)
         return run
 
@@ -116,7 +116,7 @@ class Holds(Case):
 
     def test_a_pass_covers_only_what_holds(self):
         self.other("src/a.py")
-        self.engine.store.save(Run("repo", "DE-9", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/b.py"], files_at=500.0, begun=500.0))
+        self.engine.store.save(Run("repo", "DE-9", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/b.py"], files_at=500.0, begun=500.0))
         self.never = ["b.py"]
         run = self.planned("src/a.py src/b.py")
         self.assertEqual(run.waits_on, "DE-0")
@@ -169,7 +169,7 @@ class Holds(Case):
     def test_a_pass_leaves_a_priority_run_that_holds_nothing(self):
         self.source.labels = lambda key: ["priority"] if key == "DE-9" else []
         self.other("src/a.py")
-        self.engine.store.save(Run("repo", "DE-9", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/b.py"], files_at=500.0, begun=500.0))
+        self.engine.store.save(Run("repo", "DE-9", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/b.py"], files_at=500.0, begun=500.0))
         self.never = ["b.py"]
         run = self.engine.accept(self.planned("src/a.py src/b.py"))
         self.assertEqual((run.files_passed, run.waived), (["DE-0"], []))

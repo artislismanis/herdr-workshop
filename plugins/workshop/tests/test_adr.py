@@ -151,7 +151,7 @@ class InTheEngine(unittest.TestCase):
         return engine.advance(run)
 
     def build(self, engine, step, key="7"):
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         pipeline = pipeline | {"steps": [s for s in pipeline["steps"] if s["id"] == step]}
         return engine.start("r", key, self.root, "main", pipeline, FakeSource())
 
@@ -238,7 +238,7 @@ class InTheEngine(unittest.TestCase):
         source = FakeSource()
         source.get = lambda key: WorkItem(key, "Title", body, design_file=design_file)
         engine.source_for = lambda run: source
-        pipeline = load("ticket")
+        pipeline = load("delivery")
         pipeline = pipeline | {"steps": [s for s in pipeline["steps"] if s["id"] == "build"]}
         return engine, engine.start("r", "7", self.root, "main", pipeline, source)
 

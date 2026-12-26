@@ -38,7 +38,7 @@ class Briefs(unittest.TestCase):
         return self.engine.advance(run)
 
     def test_an_agent_waiting_on_its_own_background_work_is_still_working(self):
-        run = self.engine.start("r", "7", self.root, "main", load("ticket"), self.source)
+        run = self.engine.start("r", "7", self.root, "main", load("delivery"), self.source)
         self.tools.statuses[run.agent] = "idle"
         self.tools.pending = {"bsovfcepf"}
         run = self.engine.advance(run)
@@ -48,7 +48,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual(self.engine.advance(run).step, 1)
 
     def test_a_verdict_ends_the_step_whatever_background_task_it_left(self):
-        run = self.engine.start("r", "7", self.root, "main", load("ticket"), self.source)
+        run = self.engine.start("r", "7", self.root, "main", load("delivery"), self.source)
         self.tools.statuses[run.agent] = "idle"
         self.tools.pending = {"bx5jmig5g"}
         (self.engine.store.files(run) / "tasks.md").write_text("Tasks.\n\nVERDICT: READY\n")

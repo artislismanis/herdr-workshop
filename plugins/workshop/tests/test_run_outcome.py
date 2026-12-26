@@ -381,7 +381,7 @@ def log(outcomes):
         return event(kind, key, **fields, **({"outcome": outcome} if outcomes and outcome else {}))
 
     def handed(key):
-        return [event("shadow", key, step="handover", verdict="passes", source="ticket", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="ticket"), event("intervened", key, what="your-review", step="")]
+        return [event("shadow", key, step="handover", verdict="passes", source="ticket", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="delivery"), event("intervened", key, what="your-review", step="")]
 
     def merge(key):
         return event("merged", key, by="me", approved=False, head="h")
@@ -468,7 +468,7 @@ class Readers(unittest.TestCase):
 
     def test_an_event_is_read_by_its_field_and_an_older_line_by_its_shape(self):
         self.assertEqual([ended_as(e) for e in log(True) if "outcome" in e and e["type"] != "finding"], ["swept", "released", "merged", "dropped", "dropped", "merged", "reviewed", "reviewed", "reviewed", "analysed", "analysed", "merged"])
-        self.assertEqual([ended_as(event(kind, **fields)) for kind, fields in (("landed", {"state": "merged"}), ("landed", {"state": "closed"}), ("dropped", {}), ("swept", {}), ("finished", {"pipeline": "analysis"}), ("finished", {"pipeline": "ticket"}), ("merged", {}), ("finding", {"outcome": "dropped"}))], ["merged", "dropped", "dropped", "swept", "analysed", "", "", ""])
+        self.assertEqual([ended_as(event(kind, **fields)) for kind, fields in (("landed", {"state": "merged"}), ("landed", {"state": "closed"}), ("dropped", {}), ("swept", {}), ("finished", {"pipeline": "analysis"}), ("finished", {"pipeline": "delivery"}), ("merged", {}), ("finding", {"outcome": "dropped"}))], ["merged", "dropped", "dropped", "swept", "analysed", "", "", ""])
 
     def waits(self, kind, **fields):
         return figures([event("stop", reason="x"), event(kind, **fields), event("intervened", what="retry", step="")])["waits"][1]
@@ -483,7 +483,7 @@ class Readers(unittest.TestCase):
     def test_each_reader_follows_the_outcome_where_the_older_fields_say_another_end(self):
         self.assertEqual((self.waits("landed", state="merged", outcome="reviewed"), self.waits("swept", outcome="dropped")), (1, 0))
         self.assertEqual((self.shadow("landed", state="merged", outcome="dropped"), self.shadow("landed", state="closed", outcome="merged")), (["false"], []))
-        self.assertEqual((self.reports(pipeline="ticket", outcome="analysed"), self.reports(pipeline="analysis", outcome="reviewed")), ((1, 0), (0, 1)))
+        self.assertEqual((self.reports(pipeline="delivery", outcome="analysed"), self.reports(pipeline="analysis", outcome="reviewed")), ((1, 0), (0, 1)))
 
     def test_no_outcome_is_read_by_the_older_fields_and_an_unknown_word_is_no_known_end(self):
         for more in ({}, {"outcome": None}):

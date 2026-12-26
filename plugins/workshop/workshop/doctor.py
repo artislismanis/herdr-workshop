@@ -890,7 +890,7 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     base = repo.get("base", "main")
     found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{base}"], cwd=path, capture_output=True)
     results.append(Result(f"{name} base branch", found.returncode == 0, f"no origin/{base}"))
-    named = [repo.get("pipeline", "ticket"), repo.get("review_pipeline", "review"), repo.get("reply_pipeline", "reply"), stand_in(repo, "medium", path, name), repo.get("ci_pipeline", "fix-ci"), repo.get("conflict_pipeline", "fix-conflict"), *(f"sweep-{sweep}" for sweep in repo.get("sweeps", {}))]
+    named = [repo.get("pipeline", "delivery"), repo.get("review_pipeline", "review"), repo.get("reply_pipeline", "reply"), stand_in(repo, "medium", path, name), repo.get("ci_pipeline", "fix-ci"), repo.get("conflict_pipeline", "fix-conflict"), *(f"sweep-{sweep}" for sweep in repo.get("sweeps", {}))]
     named += [entry["pipeline"] for entry in repo.get("sources", []) if not bad_sources(name, repo) and "pipeline" in entry]
     results.extend(analysis_connectors(name, repo))
     shown, cells = table_of or profiles(name, repo, path)

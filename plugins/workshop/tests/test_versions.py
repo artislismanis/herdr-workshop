@@ -169,7 +169,7 @@ class Begin(unittest.TestCase):
         engine = mock.Mock()
         engine.store.sized.return_value, engine.store.rated.return_value = "M", "low"
         cell = {"max_usd": 7, "second_ai_review": True}
-        with cli_patch("make_source") as work_items, cli_patch("choose", return_value=("M-low", cell, {"name": "ticket", "steps": []}, False)):
+        with cli_patch("make_source") as work_items, cli_patch("choose", return_value=("M-low", cell, {"name": "delivery", "steps": []}, False)):
             work_items.return_value.body.return_value = ""
             cli.begin(engine, {"repos": {"r": {"path": "/x"}}}, "r", "DE-1", floor="")
         self.assertEqual(engine.start.call_args.kwargs["settings"], cell)

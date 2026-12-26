@@ -18,7 +18,7 @@ STEPS = ("tasks", "build", "ai-review", "security", "pr-text", "copilot", "ci")
 
 def drawn(files):
     done = run("7", "finished")
-    done.pipeline = {"name": "ticket", "work_item_stage": "Plan and Design", "steps": [{"id": step, "kind": "agent"} for step in STEPS]}
+    done.pipeline = {"name": "delivery", "work_item_stage": "Plan and Design", "steps": [{"id": step, "kind": "agent"} for step in STEPS]}
     done.step = len(STEPS)
     events = [{"type": "step", "step": step, "state": "running", "at": datetime.datetime.fromtimestamp(START + n * 100, datetime.timezone.utc).isoformat()} for n, step in enumerate(STEPS)]
     with tempfile.TemporaryDirectory() as folder:

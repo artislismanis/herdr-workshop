@@ -69,7 +69,7 @@ def key(step: str, case: str, model: str, effort: str, runs: int, version: str, 
     if again:
         prompt = render.render_again(step, *place, "since", "now", branch, **packed)
     else:
-        prompt = [rendered(name, "ticket-solo") for name in SOLO] if step == "solo" else rendered(step)
+        prompt = [rendered(name, "delivery-solo") for name in SOLO] if step == "solo" else rendered(step)
     # The prompt as rendered, so contract.md, the commit rules and the pipeline count, and not only the step's own file.
     return digest(root, folder, model, effort, runs, version, tools, {"prompt": prompt, **built})
 

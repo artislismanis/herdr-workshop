@@ -532,7 +532,7 @@ class Docs(unittest.TestCase):
         page = Path(__file__).resolve().parents[1] / "workshop" / "features" / "trial.md"
         blocks = (b.split("```")[0] for b in page.read_text(encoding="utf-8").split("```toml\n")[1:])
         block = next(b for b in blocks if "ai-review-light.md" in b)
-        self.assertEqual(tomllib.loads(block)["steps"], shipped_steps("ticket"))
+        self.assertEqual(tomllib.loads(block)["steps"], shipped_steps("delivery"))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": tmp, "WORKSHOP_REPOS": f"{tmp}/none"}):
             Path(tmp, "ticket.toml").write_text(block, encoding="utf-8")
             for name, (_, pipeline, _) in profiles.table({}).items():

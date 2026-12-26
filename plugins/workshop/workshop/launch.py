@@ -280,7 +280,7 @@ def bad_repo_sources(cfg: dict[str, Any]) -> str:
     return next((wrong for name, repo in cfg.get("repos", {}).items() if (wrong := bad_sources(name, repo))), "")
 
 def work_item_pipeline(name: str, repo: dict[str, Any]) -> dict[str, Any]:
-    return load(repo.get("pipeline", "ticket"), Path(repo["path"]).expanduser(), name)
+    return load(repo.get("pipeline", "delivery"), Path(repo["path"]).expanduser(), name)
 
 class BadFloor(Park):
     """A work item's profile floor can't be used, so the work item is held unclaimed."""

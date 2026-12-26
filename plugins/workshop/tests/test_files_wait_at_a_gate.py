@@ -17,7 +17,7 @@ from workshop.store import Run  # noqa: E402
 
 class PassAtAGate(Case):
     def test_a_pass_gets_a_gated_run_off_its_shared_files_wait(self):
-        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "ticket", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
+        self.engine.store.save(Run("repo", "DE-0", "/x", "main", {"name": "delivery", "steps": []}, files_planned=["src/a.py"], files_at=500.0, begun=500.0))
         pipeline = expand({"steps": ["tasks", "approve", "build"]}, "gated")
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "FILES: src/a.py\nVERDICT: READY\n")

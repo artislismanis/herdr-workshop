@@ -303,7 +303,7 @@ class PromptUp(test_send_to.Sends):
         for status, said in (("blocked", "Take it out, answer the prompt in the pane of its agent, then `workshop retry"), ("idle", "Take it out, then `workshop retry")):
             with self.subTest(status=status):
                 self.setUp()
-                self.at("build", pipeline="ticket-solo", agent="a", pane="p", reason=f"build {COMMITTED_SECRET}.", reason_code="rule")
+                self.at("build", pipeline="delivery-solo", agent="a", pane="p", reason=f"build {COMMITTED_SECRET}.", reason_code="rule")
                 self.tools.statuses["a"] = status
                 code, _, err = self.run_main("send-to", "repo/DE-1", "qa", **TERMINAL)
                 self.assertEqual((code, said in err), (1, True), err)

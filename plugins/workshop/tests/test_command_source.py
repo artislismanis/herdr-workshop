@@ -247,7 +247,7 @@ class Command(unittest.TestCase):
         self.assertEqual(runs, {})
         self.assertRegex(skipped["r/cmd:err-42"], "other people's words.*trusted = true")
         self.assertEqual(self.source().guard("cmd:err-42", "cmd:other"), skipped["r/cmd:err-42"])
-        run = self.engine.start("r", "cmd:err-42", self.root, "main", load("ticket"), self.source(), override=True)
+        run = self.engine.start("r", "cmd:err-42", self.root, "main", load("delivery"), self.source(), override=True)
         self.assertEqual(run.key, "cmd:err-42")
 
     def test_a_command_items_cant_be_edited_or_filed_into(self):

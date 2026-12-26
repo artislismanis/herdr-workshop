@@ -18,7 +18,7 @@ FINDING = "## Findings\n\n### F1 blocking: it breaks\n\napp.py:1\n\n"
 class SendBack(Case):
     def at_gate(self):
         pipeline = load("gated")
-        pipeline["steps"].insert(-1, next(s for s in load("ticket")["steps"] if s["id"] == "pr-text"))
+        pipeline["steps"].insert(-1, next(s for s in load("delivery")["steps"] if s["id"] == "pr-text"))
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         return self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
 

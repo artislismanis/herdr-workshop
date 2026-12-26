@@ -30,7 +30,7 @@ class Written(unittest.TestCase):
         self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: self.source, FakeThrottle(), clock=lambda: 1000.0)
 
     def work_item(self, **at):
-        run = self.engine.start("r", "7", self.root, "main", load("ticket"), self.source)
+        run = self.engine.start("r", "7", self.root, "main", load("delivery"), self.source)
         for name, value in at.items():
             setattr(run, name, value)
         return run
@@ -111,7 +111,7 @@ class Written(unittest.TestCase):
         self.assertIn("Now: `tasks`, working.", read(self.engine, run))
 
     def test_when_the_run_finishes_it_says_so(self):
-        run = self.work_item(step=len(load("ticket")["steps"]), stands="finished", last=["copilot", "PASS"])
+        run = self.work_item(step=len(load("delivery")["steps"]), stands="finished", last=["copilot", "PASS"])
         self.engine.save(run)
         text = read(self.engine, run)
         self.assertIn("Now: finished.", text)
@@ -158,7 +158,7 @@ class WriteFails(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.tools, self.source = FakeTools(self.root), FakeSource()
         self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: self.source, FakeThrottle(), clock=lambda: 1000.0)
-        self.run = self.engine.start("r", "7", self.root, "main", load("ticket"), self.source)
+        self.run = self.engine.start("r", "7", self.root, "main", load("delivery"), self.source)
         self.run.pane = "p1"
         self.file = self.engine.store.files(self.run) / where.WHERE
         self.file.unlink()
@@ -292,7 +292,7 @@ class Routes(unittest.TestCase):
         self.assertIn("stops the run, and a person decides, as all 1 tries are used", where.text(run, self.root))
 
     def test_opening_the_pr_says_where_a_refusal_goes(self):
-        text = where.text(Run(repo="r", key="1", repo_path="/", base="main", pipeline=load("ticket"), step=load("ticket")["steps"].index(next(s for s in load("ticket")["steps"] if s["id"] == "open-pr"))), self.root)
+        text = where.text(Run(repo="r", key="1", repo_path="/", base="main", pipeline=load("delivery"), step=load("delivery")["steps"].index(next(s for s in load("delivery")["steps"] if s["id"] == "open-pr"))), self.root)
         self.assertIn("- the PR opens: goes on to ci", text)
         self.assertIn("- the PR text is refused: goes back to pr-text (0 of 1 used)", text)
         self.assertIn("- a commit check refuses the work: goes back to build (0 of 2 used)", text)
@@ -395,7 +395,7 @@ class Recorded(unittest.TestCase):
         self.tools, self.source = FakeTools(self.root), FakeSource()
         self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: self.source, FakeThrottle(), clock=lambda: 1000.0)
 
-    def start(self, pipeline="ticket"):
+    def start(self, pipeline="delivery"):
         return self.engine.start("r", "7", self.root, "main", load(pipeline), self.source)
 
     def at(self, run, step, **fields):

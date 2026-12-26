@@ -1536,7 +1536,7 @@ class SharedFiles(unittest.TestCase):
     def started(self, key, talk=(), tasks=(), repo="r", **fields):
         if talk:
             workstreams.keep_one(self.store, repo, key, list(talk))
-        run = Run(repo, key, "/x", "main", fields.pop("pipeline", {"name": "ticket", "steps": []}), files_planned=list(tasks), **fields)
+        run = Run(repo, key, "/x", "main", fields.pop("pipeline", {"name": "delivery", "steps": []}), files_planned=list(tasks), **fields)
         self.store.save(run)
         return run
 
@@ -1546,7 +1546,7 @@ class SharedFiles(unittest.TestCase):
 
         def begin(_engine, _cfg, name, key, below=None, floor=""):
             begun.append(key if below is None else f"{key} on {below.key}")
-            run = Run(name, key, "/x", "main", {"name": "ticket", "steps": []}, below=below.key if below else "")
+            run = Run(name, key, "/x", "main", {"name": "delivery", "steps": []}, below=below.key if below else "")
             self.store.save(run)
             return run
 

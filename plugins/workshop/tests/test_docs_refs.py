@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FILES = [
     ROOT / "claude/skills/workshop-config/SKILL.md",
     ROOT / "plugins/workshop/config.example.toml",
-    ROOT / "plugins/workshop/pipelines/ticket.toml",
+    ROOT / "plugins/workshop/pipelines/delivery.toml",
     ROOT / "plugins/workshop/profiles.toml",
 ]
 CITE = re.compile(r"(docs/(?:how-to|reference)/[\w-]+\.md)`?, ([^.\n]+?)(?:[.,:)]| says|$| \|)")
