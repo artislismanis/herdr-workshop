@@ -26,9 +26,9 @@ SPREAD = ("n", "median", "p90", "max")  # a figure's sample size, median, neares
 FIELDS = {
     "schema", "exported", "since", "first_day", "last_day", "workshop_version", "claude_code_version",
     "models[].model", "models[].rounds",
-    "tickets.finished", "tickets.other_runs_finished", "analysis.finished", "analysis.cost_usd", "tickets.unpriced", "tickets.cost_usd", "tickets.rounds", "tickets.minutes",
-    "cells[].cell", "cells[].tickets", "cells[].cost_usd", "cells[].rounds", "cells[].minutes",
-    "repos[].repo", "repos[].tickets", "repos[].cost_usd",
+    "work_items.finished", "work_items.other_runs_finished", "analysis.finished", "analysis.cost_usd", "work_items.unpriced", "work_items.cost_usd", "work_items.rounds", "work_items.minutes",
+    "cells[].cell", "cells[].work_items", "cells[].cost_usd", "cells[].rounds", "cells[].minutes",
+    "repos[].repo", "repos[].work_items", "repos[].cost_usd",
     "send_backs[].by", "send_backs[].count", "your_review_reworks", "send_back_causes[].source", "send_back_causes[].cause", "send_back_causes[].count",
     "finding_causes[].cause", "finding_causes[].count",
     "interventions[].what", "interventions[].count",
@@ -37,7 +37,7 @@ FIELDS = {
     "splits.count", "splits.parts", "splits.spend_usd", "splits.wall_minutes", "splits.files_outside_plan",
     "shadow[].source", "shadow[].judged", "shadow[].matched", "shadow[].false_approvals", "shadow[].missed_savings", "shadow[].restacked", "shadow[].agreement",
     "prepare[].size", "prepare[].style", "prepare[].cost_usd", "prepare[].minutes",
-    "first_pass.tickets", "first_pass.first_pass", "first_pass.first_pass_machine",
+    "first_pass.work_items", "first_pass.first_pass", "first_pass.first_pass_machine",
     *(f"findings.{table}[].{field}" for table, name in (("by_kind", "kind"), ("by_model", "model")) for field in (name, "total", *OUTCOMES, "fixed_share", "noise_share")),
     *(f"scores[].{table}[].{field}" for table, name in (("by_repo", "repo"), ("by_model", "model"), ("by_week", "week")) for field in (name, "scored", "passed", "pass_share", "mean_score")),
     "scores[].scorer",
@@ -218,7 +218,7 @@ def _first_pass(events: list[dict[str, Any]], work_items: set[tuple[str, str]]) 
     """The first two lines of `stats`, over the work items in the window only."""
     mine = [e for e in events if (e["repo"], e["key"]) in work_items]
     head, _, _ = _headline(mine, [e for e in mine if e["type"] == "spent"])
-    return {"tickets": len(work_items), "first_pass": head["first_pass"], "first_pass_machine": head["first_pass_machine"]}
+    return {"work_items": len(work_items), "first_pass": head["first_pass"], "first_pass_machine": head["first_pass_machine"]}
 
 
 def _findings(inside: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -292,7 +292,7 @@ def build(events: list[dict[str, Any]], since: str, today: str, workshop: str | 
     steps = _steps(inside)
     proof = _proof_send_backs(events, since)
     return {
-        "schema": 2,
+        "schema": 3,
         "exported": today,
         "since": since or None,
         "first_day": days[0] if days else None,
@@ -300,10 +300,10 @@ def build(events: list[dict[str, Any]], since: str, today: str, workshop: str | 
         "workshop_version": workshop,
         "claude_code_version": claude,
         "models": _listed(models, MODELS, "model", "rounds"),
-        "tickets": {"finished": len(work_items), "other_runs_finished": other_runs, "unpriced": sum(_totals(by_work_item[f"{repo}/{key}"])["unpriced"] for repo, key in work_items), **figures(sorted(work_items))},
+        "work_items": {"finished": len(work_items), "other_runs_finished": other_runs, "unpriced": sum(_totals(by_work_item[f"{repo}/{key}"])["unpriced"] for repo, key in work_items), **figures(sorted(work_items))},
         "analysis": {"finished": len(analysis), "cost_usd": figures(sorted(analysis))["cost_usd"]},
-        "cells": [{"cell": cell, "tickets": len(runs), **figures(runs)} for cell in sorted({cells.get(run, "none") for run in work_items}) for runs in [sorted(run for run in work_items if cells.get(run, "none") == cell)]],
-        "repos": [{"repo": name, "tickets": len(runs), "cost_usd": figures(runs)["cost_usd"]} for repo, name in numbers.items() for runs in [sorted(run for run in work_items if run[0] == repo)]],
+        "cells": [{"cell": cell, "work_items": len(runs), **figures(runs)} for cell in sorted({cells.get(run, "none") for run in work_items}) for runs in [sorted(run for run in work_items if cells.get(run, "none") == cell)]],
+        "repos": [{"repo": name, "work_items": len(runs), "cost_usd": figures(runs)["cost_usd"]} for repo, name in numbers.items() for runs in [sorted(run for run in work_items if run[0] == repo)]],
         "send_backs": _listed(_senders(inside), STEPS | {"you"}, "by"),
         "your_review_reworks": sum(e["type"] == "rework" for e in inside),
         "send_back_causes": _cause_counts(inside),

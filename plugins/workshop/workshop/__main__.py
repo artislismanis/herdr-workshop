@@ -188,7 +188,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
                 entry |= {step: held, labelled: True}
                 continue
             try:
-                answer = engine.tools.claude(reader.prompt(source.get(prep)), sizing.MODEL, [], tags={"repo": name, "ticket": key, "step": step})
+                answer = engine.tools.claude(reader.prompt(source.get(prep)), sizing.MODEL, [], tags={"repo": name, "work_item": key, "step": step})
                 engine.store.note(name, prep, "spent", step=step, **{k: v for k, v in answer.items() if k != "result"})
                 entry[step], entry[why] = reader.parse(answer["result"])
             except STOPS as failed:  # you can still choose without a suggestion
@@ -203,7 +203,7 @@ def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
-        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sent_back_by), sizing.MODEL, [], tags={"repo": run.repo, "ticket": run.key, "step": "cause"})
+        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sent_back_by), sizing.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": "cause"})
     except STOPS as failed:
         return f"No suggestion: {failed}"
     waited(root, lambda: engine.store.event(run, "spent", step="cause", **{k: v for k, v in answer.items() if k != "result"}), saving=True)

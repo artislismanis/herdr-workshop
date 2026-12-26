@@ -184,13 +184,13 @@ def _intervention_figures(events: list[dict[str, Any]], work: Work) -> tuple[dic
     """How often you stepped in, where, and how long stops waited for you. Also how many of those waits were wholly out of hours."""
     acted = [e for e in events if e["type"] == "intervened"]
     if not acted:
-        return {"count": 0, "per_ticket": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0}, 0
+        return {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0}, 0
     # Nothing was recorded before the first one, so work items that were over by then would only dilute the figure.
     since = events[events.index(acted[0]):]
     work_items = len(_work_items([e for e in since if e["type"] in ("spent", "intervened")]))
     where = Counter(f"{e['what']} at {e['step']}" if e["step"] else e["what"] for e in acted)
     waits = _waits(events, work)
-    found = {"count": len(acted), "per_ticket": len(acted) / work_items, "where": dict(where.most_common()), "median_wait_minutes": median(waited for waited, _ in waits) / 60 if waits else None, "stops_measured": len(waits)}
+    found = {"count": len(acted), "per_work_item": len(acted) / work_items, "where": dict(where.most_common()), "median_wait_minutes": median(waited for waited, _ in waits) / 60 if waits else None, "stops_measured": len(waits)}
     return found, sum(out for _, out in waits)
 
 
@@ -198,7 +198,7 @@ def _interventions(events: list[dict[str, Any]], work: Work) -> list[str]:
     found, out_of_hours = _intervention_figures(events, work)
     if not found["count"]:
         return []
-    lines = [f"Interventions per work item: {found['per_ticket']:.2f} ({found['count']} in all)"]
+    lines = [f"Interventions per work item: {found['per_work_item']:.2f} ({found['count']} in all)"]
     lines += ["Where you stepped in:", *(f"  {n} x {what}" for what, n in list(found["where"].items())[:5])]
     if found["stops_measured"]:
         lines.append(f"Median wait on you: {found['median_wait_minutes']:.0f} min of working time, over {found['stops_measured']} stops, {out_of_hours} of them wholly out of hours")
@@ -429,7 +429,7 @@ def _send_back_figures(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]
         by_work_item[m.repo, m.key].append(m)
         weeks[_week(m.at)].add((m.repo, m.key))
     sent = Counter(_week(_counted_for(merges, e).at) for e in _machine_send_backs(events) if (merges := by_work_item.get((e["repo"], e["key"]))))
-    return {week: {"merged": len(work_items), "send_backs": sent[week], "per_ticket": sent[week] / len(work_items)} for week, work_items in sorted(weeks.items())}
+    return {week: {"merged": len(work_items), "send_backs": sent[week], "per_work_item": sent[week] / len(work_items)} for week, work_items in sorted(weeks.items())}
 
 
 def _week(at: float) -> str:
@@ -438,7 +438,7 @@ def _week(at: float) -> str:
 
 
 def _send_backs(events: list[dict[str, Any]]) -> list[str]:
-    lines = [f"  {week}: {n['per_ticket']:.2f} ({n['send_backs']} over {n['merged']} merged)" for week, n in _send_back_figures(events).items()]
+    lines = [f"  {week}: {n['per_work_item']:.2f} ({n['send_backs']} over {n['merged']} merged)" for week, n in _send_back_figures(events).items()]
     return ["Send-backs per merged work item, by week merged:", *lines] if lines else []
 
 
@@ -523,7 +523,7 @@ def _headline(events: list[dict[str, Any]], spent: list[dict[str, Any]]) -> tupl
         by_run[(e["repo"], e["key"])].append(e)
         by_work_item[f"{e['repo']}/{e['key'].removeprefix('prep-')}"].append(e)  # preparing a work item is part of what it cost
     done = {(e["repo"], e["key"]) for e in events if e["type"] == "finished"} & {(e["repo"], e["key"]) for e in spent if not e.get("scorer")} - analysed(events)  # a grade alone makes no work item one to measure
-    found: dict[str, Any] = {"finished": len(done), "first_pass": 0, "first_pass_machine": 0, "cost_per_ticket": None, "rounds_per_ticket": None}
+    found: dict[str, Any] = {"finished": len(done), "first_pass": 0, "first_pass_machine": 0, "cost_per_work_item": None, "rounds_per_work_item": None}
     work_item_rounds = [e for repo, key in sorted(done) for e in by_work_item[f"{repo}/{key}"]]
     if done:
         # A step that ran twice in a work item means something sent it back. Stopping to ask a question doesn't.
@@ -531,8 +531,8 @@ def _headline(events: list[dict[str, Any]], spent: list[dict[str, Any]]) -> tupl
         by_machine = {(e["repo"], e["key"]) for e in _machine_send_backs(events)}
         found["first_pass_machine"] = len(done - by_machine)
         total, prepare = (sum(e["usd"] or 0 for e in some) / len(done) for some in (work_item_rounds, [e for e in work_item_rounds if e["key"].startswith("prep-")]))
-        found["cost_per_ticket"] = {"total": total, "delivery": total - prepare, "prepare": prepare}
-        found["rounds_per_ticket"] = sum(_count(by_run[run]) for run in done) / len(done)
+        found["cost_per_work_item"] = {"total": total, "delivery": total - prepare, "prepare": prepare}
+        found["rounds_per_work_item"] = sum(_count(by_run[run]) for run in done) / len(done)
     return found, work_item_rounds, len(done)
 
 
@@ -653,13 +653,13 @@ def stats_data(events: list[dict[str, Any]], work: Work = WORK) -> dict[str, Any
     spent = [e for e in events if e["type"] == "spent"]
     head, _, _ = _headline(events, spent)
     interventions, _ = _intervention_figures(events, work)
-    tables = {name: {row: _rounded(rows) for row, rows in sorted(_by(spent, key).items())} for name, key in (("by_step", _step_of), ("by_model", _model_of), ("by_repo", _repo_of), ("by_ticket", _work_item_of))}
+    tables = {name: {row: _rounded(rows) for row, rows in sorted(_by(spent, key).items())} for name, key in (("by_step", _step_of), ("by_model", _model_of), ("by_repo", _repo_of), ("by_work_item", _work_item_of))}
     return {
-        "tickets_finished": head["finished"],
+        "work_items_finished": head["finished"],
         "first_pass": head["first_pass"],
         "first_pass_machine": head["first_pass_machine"],
-        "cost_per_ticket": head["cost_per_ticket"],
-        "rounds_per_ticket": head["rounds_per_ticket"],
+        "cost_per_work_item": head["cost_per_work_item"],
+        "rounds_per_work_item": head["rounds_per_work_item"],
         "analysis": _analysis(events, spent),
         "sent_back": _senders(events),
         "send_back_causes": _causes(events),
@@ -688,12 +688,12 @@ def stats(events: list[dict[str, Any]], work: Work = WORK) -> str:
     head, work_item_rounds, done = _headline(events, spent)
     lines = [f"Work items finished: {head['finished']}"]
     if done:
-        cost = head["cost_per_ticket"]
+        cost = head["cost_per_work_item"]
         lines += [
             f"First pass: {head['first_pass']} of {done}",
             f"First pass by the machine: {head['first_pass_machine']} of {done}",
             f"Average cost per work item (API-equivalent USD): ${cost['total']:.2f} (delivery ${cost['delivery']:.2f}, prepare ${cost['prepare']:.2f})",
-            f"Rounds per work item: {head['rounds_per_ticket']:.2f}",
+            f"Rounds per work item: {head['rounds_per_work_item']:.2f}",
         ]
     if (found := _analysis(events, spent))["finished"]:
         lines.append(f"Analysis runs finished: {found['finished']}, ${found['cost_per_run']:.2f} each")

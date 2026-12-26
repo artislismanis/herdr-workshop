@@ -63,6 +63,16 @@ class Digest(unittest.TestCase):
         self.assertEqual({one["source"] for one in found}, {"send-backs", "spend", "stops", "shadow", "outliers"})
         self.assertEqual([one["id"] for one in found], [1, 2, 3, 4, 5])
 
+    def test_names_the_dear_work_item_and_reads_a_shared_file_with_the_old_names(self):
+        self.log([spent("1", "build", 1.0), spent("2", "design", 1.0), spent("9", "qa", 30.0)])
+        shares = self.engine.store.root / "shares"
+        shares.mkdir()
+        old = {"schema": 2, "tickets": {"finished": 3}, "shadow": [{"source": "ticket", "judged": 9, "agreement": 0.33, "false_approvals": 4, "missed_savings": 2}]}
+        (shares / "stats-share-2026-12-01.json").write_text(json.dumps(old), encoding="utf-8")
+        found = {one["source"]: one["finding"] for one in self.week()["findings"]}
+        self.assertIn("`a/9` cost $30.00", found["outliers"])
+        self.assertIn("33% of 9 verdicts for `ticket`", found["shadow"])
+
     def test_quiet_log_adds_no_finding_and_no_notice(self):
         self.log([spent("1", "build", 1.0), spent("2", "design", 1.0), spent("3", "qa", 1.0)])
         self.assertEqual(self.week()["findings"], [])

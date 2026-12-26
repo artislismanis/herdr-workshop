@@ -87,7 +87,7 @@ class Figures(unittest.TestCase):
                 work_items = {f"a/{m.key}" for m in merges}
                 ends = {f"a/{e['key'].removeprefix('prep-')}": (e["type"], e["at"][:10]) for e in past if e["type"] in ("claimed", "dropped") and not e["key"].startswith(("rev-", "ci-"))}
                 dropped = {name for name, end in ends.items() if end[0] == "dropped" and end[1] >= days[0]} - work_items
-                paid, lost = sum(e["usd"] or 0 for m in merges for e in m.spent), sum(whole["by_ticket"].get(name, {"usd": 0})["usd"] for name in dropped)
+                paid, lost = sum(e["usd"] or 0 for m in merges for e in m.spent), sum(whole["by_work_item"].get(name, {"usd": 0})["usd"] for name in dropped)
                 waited = sum(seconds for seconds, _ in _waits(same, WORK)) / 60
                 causes = {f"{source}: {cause}": n for source, some in data["send_back_causes"].items() for cause, n in some.items()}
                 step = found["cost", 3]["figure"].removeprefix("Dearest step: ")

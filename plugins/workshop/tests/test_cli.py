@@ -1059,7 +1059,7 @@ class JsonOutput(unittest.TestCase):
         engine = mock.Mock()
         engine.store.history.return_value = []
         code, out, _ = self.run_main("stats", "--json", engine=engine)
-        self.assertEqual((code, json.loads(out)["tickets_finished"]), (0, 0))
+        self.assertEqual((code, json.loads(out)["work_items_finished"]), (0, 0))
 
     def test_a_note_keeps_the_word_json(self):
         engine = mock.Mock()

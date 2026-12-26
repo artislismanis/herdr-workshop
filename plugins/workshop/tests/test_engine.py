@@ -808,8 +808,8 @@ class ModelAndEffort(Case):
             run = self.to_verify()
             self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         tags = {name: launch.settings["env"]["OTEL_RESOURCE_ATTRIBUTES"] for name, launch in self.tools.launches.items()}
-        self.assertEqual(tags["ws-fd420d-de-1"], "repo=repo,ticket=DE-1,cell=none,round=0,role=run,step=tasks")
-        self.assertEqual(tags["ws-fd420d-de-1-ai-review-1"], "repo=repo,ticket=DE-1,cell=none,round=0,role=run,step=ai-review")
+        self.assertEqual(tags["ws-fd420d-de-1"], "repo=repo,work_item=DE-1,cell=none,round=0,role=run,step=tasks")
+        self.assertEqual(tags["ws-fd420d-de-1-ai-review-1"], "repo=repo,work_item=DE-1,cell=none,round=0,role=run,step=ai-review")
 
     def test_the_cell_and_the_send_back_count_tag_the_agents_after_a_send_back(self):
         with mock.patch("workshop.tools.claude_settings", return_value={}):
@@ -819,8 +819,8 @@ class ModelAndEffort(Case):
             run = self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: CHANGES_NEEDED\n")
         self.assertEqual(run.rounds, 1)
         tags = [launch.settings["env"]["OTEL_RESOURCE_ATTRIBUTES"] for launch in self.tools.launches.values()]
-        self.assertEqual(tags[0], "repo=repo,ticket=DE-1,cell=S-low,round=0,role=run,step=tasks")
-        self.assertEqual(tags[-1], "repo=repo,ticket=DE-1,cell=S-low,round=1,role=run,step=build")
+        self.assertEqual(tags[0], "repo=repo,work_item=DE-1,cell=S-low,round=0,role=run,step=tasks")
+        self.assertEqual(tags[-1], "repo=repo,work_item=DE-1,cell=S-low,round=1,role=run,step=build")
 
     def test_the_fix_steps_start_on_sonnet_with_no_advisor(self):
         for name in ("fix-ci", "fix-conflict"):

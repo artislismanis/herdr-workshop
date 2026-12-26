@@ -53,11 +53,11 @@
         },
         "enable": true,
         "iconColor": "blue",
-        "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\"",
-        "titleFormat": "Merged {{ticket}}",
+        "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}`",
+        "titleFormat": "Merged {{work_item}}",
         "target": {
           "refId": "A",
-          "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\"",
+          "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}`",
           "queryType": "range"
         }
       },
@@ -109,7 +109,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "min_over_time({service_name=\"workshop\"} | type=\"claimed\" | host=~\"$host\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts [30d]) by (repo, ticket) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "min_over_time({service_name=\"workshop\"} | type=\"claimed\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts [30d]) by (repo, work_item) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -120,7 +120,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | unwrap merged_at [$__range]) by (repo, ticket) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | unwrap merged_at [$__range]) by (repo, work_item) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -132,7 +132,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH t AS (SELECT FLOOR(B.__value__ / 86400) * 86400 AS d, (B.__value__ - A.__value__) / 3600.0 AS hours FROM B JOIN A ON A.repo = B.repo AND A.ticket = B.ticket WHERE B.repo <> '-'), r AS (SELECT d, hours, ROW_NUMBER() OVER (PARTITION BY d ORDER BY hours) AS n, COUNT(*) OVER (PARTITION BY d) AS c FROM t) SELECT d * 1000 AS `time`, AVG(hours) AS `Median hours` FROM r WHERE n IN (FLOOR((c + 1) / 2.0), CEIL((c + 1) / 2.0)) GROUP BY d ORDER BY d"
+          "expression": "WITH t AS (SELECT FLOOR(B.__value__ / 86400) * 86400 AS d, (B.__value__ - A.__value__) / 3600.0 AS hours FROM B JOIN A ON A.repo = B.repo AND A.work_item = B.work_item WHERE B.repo <> '-'), r AS (SELECT d, hours, ROW_NUMBER() OVER (PARTITION BY d ORDER BY hours) AS n, COUNT(*) OVER (PARTITION BY d) AS c FROM t) SELECT d * 1000 AS `time`, AVG(hours) AS `Median hours` FROM r WHERE n IN (FLOOR((c + 1) / 2.0), CEIL((c + 1) / 2.0)) GROUP BY d ORDER BY d"
         }
       ],
       "transformations": [
@@ -185,7 +185,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | unwrap merged_at [$__range]) by (repo, ticket) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | unwrap merged_at [$__range]) by (repo, work_item) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -418,7 +418,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket, type, ts) (count_over_time({service_name=\"workshop\"} | type=~\"held|overridden|parked|waiting|intervened|answered|approved|rejected|retried|resumed|passed|unparked|dropped|claimed|landed\" or run_outcome!=\"\" | type!=\"held\" or held_as=~\"stop|wait\" | host=~\"$host\" | what!=\"talk\" | what!~\"self-review|your-review\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"type\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item, type, ts) (count_over_time({service_name=\"workshop\"} | type=~\"held|overridden|parked|waiting|intervened|answered|approved|rejected|retried|resumed|passed|unparked|dropped|claimed|landed\" or run_outcome!=\"\" | type!=\"held\" or held_as=~\"stop|wait\" | host=~\"$host\" | what!=\"talk\" | what!~\"self-review|your-review\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"type\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -429,7 +429,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket, ts) (count_over_time({service_name=\"workshop\"} | type=\"held\" | held_as!~\"stop|wait\" | host=~\"$host\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` [30d])) or label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item, ts) (count_over_time({service_name=\"workshop\"} | type=\"held\" | held_as!~\"stop|wait\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [30d])) or label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -441,7 +441,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH e AS (SELECT repo, ticket, ts * 1 AS t, CASE WHEN type IN ('held', 'parked', 'waiting') THEN 1 ELSE 0 END AS stop FROM A WHERE repo <> '-'), h AS (SELECT repo, ticket, ts * 1 AS t FROM B WHERE repo <> '-'), latest AS (SELECT MAX(t) AS t FROM (SELECT t FROM e UNION ALL SELECT t FROM h) AS every), s AS (SELECT stop, t, LEAD(t) OVER (PARTITION BY repo, ticket ORDER BY t, stop) AS next_t FROM e), p AS (SELECT t, LEAD(t) OVER (PARTITION BY repo, ticket ORDER BY t) AS next_t, ROW_NUMBER() OVER (PARTITION BY repo, ticket ORDER BY t) AS n FROM h), spans AS (SELECT 'Stopped' AS kind, t, next_t FROM s WHERE stop = 1 UNION ALL SELECT 'Held' AS kind, t, next_t FROM p WHERE n % 2 = 1) SELECT FLOOR(spans.t / 86400) * 86400 * 1000 AS `time`, kind, SUM(COALESCE(next_t, latest.t) - spans.t) / 60.0 AS `Minutes` FROM spans CROSS JOIN latest GROUP BY FLOOR(spans.t / 86400) * 86400 * 1000, kind ORDER BY `time`"
+          "expression": "WITH e AS (SELECT repo, work_item, ts * 1 AS t, CASE WHEN type IN ('held', 'parked', 'waiting') THEN 1 ELSE 0 END AS stop FROM A WHERE repo <> '-'), h AS (SELECT repo, work_item, ts * 1 AS t FROM B WHERE repo <> '-'), latest AS (SELECT MAX(t) AS t FROM (SELECT t FROM e UNION ALL SELECT t FROM h) AS every), s AS (SELECT stop, t, LEAD(t) OVER (PARTITION BY repo, work_item ORDER BY t, stop) AS next_t FROM e), p AS (SELECT t, LEAD(t) OVER (PARTITION BY repo, work_item ORDER BY t) AS next_t, ROW_NUMBER() OVER (PARTITION BY repo, work_item ORDER BY t) AS n FROM h), spans AS (SELECT 'Stopped' AS kind, t, next_t FROM s WHERE stop = 1 UNION ALL SELECT 'Held' AS kind, t, next_t FROM p WHERE n % 2 = 1) SELECT FLOOR(spans.t / 86400) * 86400 * 1000 AS `time`, kind, SUM(COALESCE(next_t, latest.t) - spans.t) / 60.0 AS `Minutes` FROM spans CROSS JOIN latest GROUP BY FLOOR(spans.t / 86400) * 86400 * 1000, kind ORDER BY `time`"
         }
       ],
       "transformations": [
@@ -521,7 +521,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket, step, model, ts) (count_over_time({service_name=\"workshop\"} | type=\"spent\" | host=~\"$host\" | check=\"\" | launch!=\"\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"model\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item, step, model, ts) (count_over_time({service_name=\"workshop\"} | type=\"spent\" | host=~\"$host\" | check=\"\" | launch!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"model\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -532,7 +532,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket, step, verdict, ts) (count_over_time({service_name=\"workshop\"} | type=\"step\" | host=~\"$host\" | state=\"done\" | verdict=~\"PASS|CHANGES_NEEDED|SAFE|NOT_SAFE|NOT_SHOWN\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"verdict\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item, step, verdict, ts) (count_over_time({service_name=\"workshop\"} | type=\"step\" | host=~\"$host\" | state=\"done\" | verdict=~\"PASS|CHANGES_NEEDED|SAFE|NOT_SAFE|NOT_SHOWN\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"verdict\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -544,7 +544,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH r AS (SELECT repo, ticket, step, model, ts * 1 AS t FROM A WHERE repo <> '-' AND step IN (SELECT step FROM B)), sent AS (SELECT DISTINCT repo, ticket, step, t FROM (SELECT r.repo, r.ticket, r.step, MAX(r.t) AS t FROM B JOIN r ON r.repo = B.repo AND r.ticket = B.ticket AND r.step = B.step AND r.t <= B.ts * 1 WHERE B.verdict IN ('CHANGES_NEEDED', 'NOT_SAFE', 'NOT_SHOWN') GROUP BY r.repo, r.ticket, r.step, B.ts) AS matched) SELECT FLOOR(r.t / 86400) * 86400 * 1000 AS `time`, CONCAT(r.step, ' ', r.model) AS series, COUNT(sent.t) * 1.0 / COUNT(*) AS `Share` FROM r LEFT JOIN sent ON sent.repo = r.repo AND sent.ticket = r.ticket AND sent.step = r.step AND sent.t = r.t GROUP BY FLOOR(r.t / 86400) * 86400 * 1000, CONCAT(r.step, ' ', r.model) ORDER BY `time`"
+          "expression": "WITH r AS (SELECT repo, work_item, step, model, ts * 1 AS t FROM A WHERE repo <> '-' AND step IN (SELECT step FROM B)), sent AS (SELECT DISTINCT repo, work_item, step, t FROM (SELECT r.repo, r.work_item, r.step, MAX(r.t) AS t FROM B JOIN r ON r.repo = B.repo AND r.work_item = B.work_item AND r.step = B.step AND r.t <= B.ts * 1 WHERE B.verdict IN ('CHANGES_NEEDED', 'NOT_SAFE', 'NOT_SHOWN') GROUP BY r.repo, r.work_item, r.step, B.ts) AS matched) SELECT FLOOR(r.t / 86400) * 86400 * 1000 AS `time`, CONCAT(r.step, ' ', r.model) AS series, COUNT(sent.t) * 1.0 / COUNT(*) AS `Share` FROM r LEFT JOIN sent ON sent.repo = r.repo AND sent.work_item = r.work_item AND sent.step = r.step AND sent.t = r.t GROUP BY FLOOR(r.t / 86400) * 86400 * 1000, CONCAT(r.step, ' ', r.model) ORDER BY `time`"
         }
       ],
       "transformations": [
@@ -608,7 +608,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | unwrap merged_at [$__range]) by (repo, ticket) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | unwrap merged_at [$__range]) by (repo, work_item) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -619,7 +619,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket) (count_over_time({service_name=\"workshop\"} | type=~\"sent_back|sent_to\" | host=~\"$host\" | verdict!~\"REJECTED|PASSED\" | verdict!=\"\" [30d])) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item) (count_over_time({service_name=\"workshop\"} | type=~\"sent_back|sent_to\" | host=~\"$host\" | verdict!~\"REJECTED|PASSED\" | verdict!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` [30d])) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -631,7 +631,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT FLOOR(A.__value__ / 86400) * 86400 * 1000 AS `time`, SUM(COALESCE(B.__value__, 0)) * 1.0 / COUNT(*) AS `Rounds` FROM A LEFT JOIN B ON B.repo = A.repo AND B.ticket = A.ticket WHERE A.repo <> '-' GROUP BY FLOOR(A.__value__ / 86400) * 86400 ORDER BY `time`"
+          "expression": "SELECT FLOOR(A.__value__ / 86400) * 86400 * 1000 AS `time`, SUM(COALESCE(B.__value__, 0)) * 1.0 / COUNT(*) AS `Rounds` FROM A LEFT JOIN B ON B.repo = A.repo AND B.work_item = A.work_item WHERE A.repo <> '-' GROUP BY FLOOR(A.__value__ / 86400) * 86400 ORDER BY `time`"
         }
       ],
       "transformations": [
@@ -697,7 +697,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | unwrap merged_at [$__range]) by (repo, ticket) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "min_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | merged_at!=\"\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | unwrap merged_at [$__range]) by (repo, work_item) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -708,7 +708,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (repo, ticket) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | ticket!=\"\" | ticket!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | unwrap cost_usd [30d])) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | work_item!=\"\" | work_item!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | unwrap cost_usd [30d])) or label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -720,7 +720,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT FLOOR(A.__value__ / 86400) * 86400 * 1000 AS `time`, SUM(B.__value__) / COUNT(*) AS `Spend` FROM A JOIN B ON B.repo = A.repo AND B.ticket = A.ticket WHERE A.repo <> '-' GROUP BY FLOOR(A.__value__ / 86400) * 86400 ORDER BY `time`"
+          "expression": "SELECT FLOOR(A.__value__ / 86400) * 86400 * 1000 AS `time`, SUM(B.__value__) / COUNT(*) AS `Spend` FROM A JOIN B ON B.repo = A.repo AND B.work_item = A.work_item WHERE A.repo <> '-' GROUP BY FLOOR(A.__value__ / 86400) * 86400 ORDER BY `time`"
         }
       ],
       "transformations": [
@@ -872,7 +872,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10, max_over_time({service_name=\"workshop\"} | type=\"spent\" | host=~\"$host\" | check=\"\" | launch!=\"\" | session_id=~\"([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\" | label_format session_id=`{{ if .session_id }}{{ .session_id }}{{ else }}-{{ end }}`,host=`{{ if .host }}{{ .host }}{{ else }}-{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap minutes [$__range]) by (repo, ticket, step, host, session_id, ts)) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"host\", \"-\", \"\", \"\"), \"session_id\", \"-\", \"\", \"\")",
+          "expr": "topk(10, max_over_time({service_name=\"workshop\"} | type=\"spent\" | host=~\"$host\" | check=\"\" | launch!=\"\" | session_id=~\"([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format session_id=`{{ if .session_id }}{{ .session_id }}{{ else }}-{{ end }}`,host=`{{ if .host }}{{ .host }}{{ else }}-{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap minutes [$__range]) by (repo, work_item, step, host, session_id, ts)) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"host\", \"-\", \"\", \"\"), \"session_id\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -883,7 +883,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10, sum by (repo, ticket, step, host, session_id) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | step!=\"\" | role!~\"principal|lead|operator\" | session_id=~\"([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\" | label_format session_id=`{{ if .session_id }}{{ .session_id }}{{ else }}-{{ end }}`,host=`{{ if .host }}{{ .host }}{{ else }}-{{ end }}` | unwrap cost_usd [$__range]))) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"ticket\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"host\", \"-\", \"\", \"\"), \"session_id\", \"-\", \"\", \"\")",
+          "expr": "topk(10, sum by (repo, work_item, step, host, session_id) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | step!=\"\" | role!~\"principal|lead|operator\" | session_id=~\"([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format session_id=`{{ if .session_id }}{{ .session_id }}{{ else }}-{{ end }}`,host=`{{ if .host }}{{ .host }}{{ else }}-{{ end }}` | unwrap cost_usd [$__range]))) or label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"step\", \"-\", \"\", \"\"), \"host\", \"-\", \"\", \"\"), \"session_id\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -895,7 +895,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT 'Slowest' AS `List`, repo, ticket, step, host, __value__ AS `Minutes`, CAST(NULL AS DECIMAL(20, 4)) AS `Spend`, session_id, CASE WHEN session_id = '-' THEN '' ELSE CONCAT('claude --resume ', session_id) END AS `Resume` FROM A WHERE repo <> '-' UNION ALL SELECT 'Dearest' AS `List`, repo, ticket, step, host, CAST(NULL AS DECIMAL(20, 4)) AS `Minutes`, __value__ AS `Spend`, session_id, CASE WHEN session_id = '-' THEN '' ELSE CONCAT('claude --resume ', session_id) END AS `Resume` FROM B WHERE repo <> '-' ORDER BY `List` DESC, `Minutes` DESC, `Spend` DESC"
+          "expression": "SELECT 'Slowest' AS `List`, repo, work_item, step, host, __value__ AS `Minutes`, CAST(NULL AS DECIMAL(20, 4)) AS `Spend`, session_id, CASE WHEN session_id = '-' THEN '' ELSE CONCAT('claude --resume ', session_id) END AS `Resume` FROM A WHERE repo <> '-' UNION ALL SELECT 'Dearest' AS `List`, repo, work_item, step, host, CAST(NULL AS DECIMAL(20, 4)) AS `Minutes`, __value__ AS `Spend`, session_id, CASE WHEN session_id = '-' THEN '' ELSE CONCAT('claude --resume ', session_id) END AS `Resume` FROM B WHERE repo <> '-' ORDER BY `List` DESC, `Minutes` DESC, `Spend` DESC"
         }
       ],
       "fieldConfig": {
@@ -984,7 +984,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\" | line_format `{{ .ticket }}`",
+          "expr": "{service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | repo=\"herdr-workshop\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | line_format `{{ .work_item }}`",
           "queryType": "range",
           "legendFormat": ""
         }

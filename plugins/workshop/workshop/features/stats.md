@@ -41,13 +41,13 @@ These features add their own lines:
 
 ### Work items and runs
 
-- `tickets_finished`: how many work items finished.
+- `work_items_finished`: how many work items finished.
 - `first_pass`: how many of them had no step run twice.
 - `first_pass_machine`: how many of them no step sent back.
-- `cost_per_ticket`: `total`, `delivery` and `prepare`. It is null with no finished work item.
-- `rounds_per_ticket`: null with no finished work item.
+- `cost_per_work_item`: `total`, `delivery` and `prepare`. It is null with no finished work item.
+- `rounds_per_work_item`: null with no finished work item.
 - `analysis`: `finished` and `cost_per_run`, for runs that ended in a report. No work item figure includes them.
-- `by_step`, `by_model`, `by_repo` and `by_ticket`: name to `rounds`, `tokens_in`, `tokens_out`, `minutes`, `usd` and `unpriced`.
+- `by_step`, `by_model`, `by_repo` and `by_work_item`: name to `rounds`, `tokens_in`, `tokens_out`, `minutes`, `usd` and `unpriced`.
 - `merged_without_approval`: repo to a count.
 - `watch_calls`: repo to `ticks`, `calls`, `per_tick` and `fell_back`.
 
@@ -55,11 +55,11 @@ These features add their own lines:
 
 - `sent_back`: who sent work back, to a count.
 - `send_back_causes`: source (`your-review`, `ai-review` or `copilot`) to cause to count. `unset` counts send-backs with no cause. An `ai-review` send-back gives what its [findings are traced to](odd_cases.md#what-caused-a-finding): `plan`, `build`, `test`, `ticket`, `narrow format` or `unknown`.
-- `send_backs_per_merged`: each week with merges, to `merged`, `send_backs` and `per_ticket`. The name of a week is its Monday, as `YYYY-MM-DD` in UTC.
+- `send_backs_per_merged`: each week with merges, to `merged`, `send_backs` and `per_work_item`. The name of a week is its Monday, as `YYYY-MM-DD` in UTC.
 - `security_rounds`: `before` and `after`, each with `runs`, `rounds` and `per_run`. `after` holds the runs where `security` reads before any work goes back. `rounds` counts the send-backs of `security` alone. `per_run` is null with no runs.
 - `stops`: the reason, such as `login`, to a count. It comes from [the reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) or the text of the stop.
 - `retried_by_rule`: the rule to a count.
-- `interventions`: `count`, `per_ticket`, `where`, `median_wait_minutes` and `stops_measured`.
+- `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes` and `stops_measured`.
 - `board`: what you did on the board, each figure with the count it rests on.
 - `corrections`: repo to `open`, `landed`, `rejected` and `released`.
 
@@ -74,7 +74,7 @@ These features add their own lines:
 - `week_figures`: a list of `question`, `row`, `figure`, `now`, `before` and `state`. Each entry is a row of the Six questions page ([week figures](week_figures.md)).
 - `free_slots`: day to `empty`, in minutes, and `held`, a reason to its minutes ([free slots](slots.md)).
 - `denied`: a list of `kind`, `tool`, `step` and `calls`, most first ([denied calls](denied.md)).
-- `lead_cost_per_merged`: week to `merged`, `usd` and `per_ticket` ([lead cost](lead_cost.md)).
+- `lead_cost_per_merged`: week to `merged`, `usd` and `per_work_item` ([lead cost](lead_cost.md)).
 - `clashes`: `total` and `wrong_list` ([plan check](plan_check.md)).
 - `design_note`: `with_note` and `without_note`, each `rounds` and `sent_back_again` ([design note](design_note.md)).
 - `soft_limit_by_step`: step to a count of [soft limit messages](soft_limit.md).

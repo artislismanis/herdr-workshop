@@ -4,10 +4,10 @@
 
 A week starts on Monday, in UTC. Each turn counts in the week workshop logs it.
 
-`lead_cost_per_merged` in `--json` holds each week with `merged`, `usd` and `per_ticket`:
+`lead_cost_per_merged` in `--json` holds each week with `merged`, `usd` and `per_work_item`:
 
-- `usd` and `per_ticket` are null for a week with merges and no logged spend. The text says `not logged`.
-- `per_ticket` is null for a week with spend and no merge.
+- `usd` and `per_work_item` are null for a week with merges and no logged spend. The text says `not logged`.
+- `per_work_item` is null for a week with spend and no merge.
 
 A turn on a model with no price counts at the dearest rate.
 

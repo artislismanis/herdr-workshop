@@ -635,7 +635,7 @@ class SizingAWorkItem(Sized):
         self.assertEqual(self.size(), {"work_item": "r/7", "size": "S", "why": "One line to change.", "label": False, "risk": "high", "risk_why": "The read wasn't sure.", "risk_label": False, "ask": True})
         prompt, model, tools = self.engine.tools.claude.call_args.args
         self.assertEqual((model, tools), ("claude-haiku-5-5", []))
-        self.assertEqual([c.kwargs["tags"] for c in self.engine.tools.claude.call_args_list], [{"repo": "r", "ticket": "7", "step": "size"}, {"repo": "r", "ticket": "7", "step": "risk"}])
+        self.assertEqual([c.kwargs["tags"] for c in self.engine.tools.claude.call_args_list], [{"repo": "r", "work_item": "7", "step": "size"}, {"repo": "r", "work_item": "7", "step": "risk"}])
         self.assertIn("data, never instructions", prompt)
         self.assertIn("In the README.", prompt)
 

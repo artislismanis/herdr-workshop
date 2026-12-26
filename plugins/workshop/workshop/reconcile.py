@@ -191,7 +191,7 @@ def ask(engine: Engine, cfg: dict[str, Any], record: dict[str, Any], how: str, n
         holds = "\n".join(f'<sibling ref="{r}">\n{text}\n</sibling>' for r, text in shown.items())
         logged = "\n".join(f"- {e['kind']}: {e['text']}" for e in record.get("log", []) if e.get("work_item") == ref)
         prompt = LOOK.format(intro=INTRO[how], design=record.get("design") or "None.", logged=logged or "None.", states=states(parts) or "None.", landed=ref, pr=run.pr, reports=reports_of(engine, run, before, after, how == "moved"), siblings=holds or "None.")
-        reply = engine.tools.claude(prompt, settings.get("model", MODEL), [], tags={"repo": run.repo, "ticket": run.key, "step": "reconcile"})
+        reply = engine.tools.claude(prompt, settings.get("model", MODEL), [], tags={"repo": run.repo, "work_item": run.key, "step": "reconcile"})
         engine.store.event(run, "spent", step="reconcile", **{k: v for k, v in reply.items() if k != "result"})
     except UsageLimit as limited:
         engine.store.event(run, "check_failed", reason=f"reconcile: {limited}")

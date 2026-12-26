@@ -87,12 +87,12 @@ class Aggregates(unittest.TestCase):
 
     def test_work_items_by_cell_with_the_cost_rounds_and_minutes_of_each(self):
         found = self.build(since="2026-12-02")
-        self.assertEqual((found["tickets"]["finished"], found["tickets"]["other_runs_finished"]), (3, 1))
-        self.assertEqual(found["tickets"]["cost_usd"], {"n": 3, "median": 8.0, "p90": 10.0, "max": 10.0})  # work item 2 keeps the spend from before the window
-        self.assertEqual(found["tickets"]["rounds"], spread(2, 1, 2))
-        self.assertEqual(found["tickets"]["minutes"], spread(3.0, 2.0, 1.0))
-        self.assertEqual([(c["cell"], c["tickets"], c["cost_usd"]) for c in found["cells"]], [("M-low", 2, spread(6.0, 8.0)), ("none", 1, spread(10.0))])
-        self.assertEqual([(r["repo"], r["tickets"]) for r in found["repos"]], [("repo-1", 2), ("repo-2", 1)])
+        self.assertEqual((found["work_items"]["finished"], found["work_items"]["other_runs_finished"]), (3, 1))
+        self.assertEqual(found["work_items"]["cost_usd"], {"n": 3, "median": 8.0, "p90": 10.0, "max": 10.0})  # work item 2 keeps the spend from before the window
+        self.assertEqual(found["work_items"]["rounds"], spread(2, 1, 2))
+        self.assertEqual(found["work_items"]["minutes"], spread(3.0, 2.0, 1.0))
+        self.assertEqual([(c["cell"], c["work_items"], c["cost_usd"]) for c in found["cells"]], [("M-low", 2, spread(6.0, 8.0)), ("none", 1, spread(10.0))])
+        self.assertEqual([(r["repo"], r["work_items"]) for r in found["repos"]], [("repo-1", 2), ("repo-2", 1)])
         self.assertEqual(found["models"], [{"model": "claude-sonnet-5-5", "rounds": 6}, {"model": "other", "rounds": 1}])
 
     def test_an_old_step_in_an_old_log_keeps_its_name(self):
@@ -101,11 +101,11 @@ class Aggregates(unittest.TestCase):
         self.assertEqual(sorted(step["step"] for step in found["steps"]), sorted(old))
 
     def test_the_window_starts_on_its_day_and_leaves_out_what_finished_before(self):
-        self.assertEqual(self.build(since="2026-12-01")["tickets"]["finished"], 4)
-        self.assertEqual(self.build(since="2026-12-02")["tickets"]["finished"], 3)
+        self.assertEqual(self.build(since="2026-12-01")["work_items"]["finished"], 4)
+        self.assertEqual(self.build(since="2026-12-02")["work_items"]["finished"], 3)
         found = self.build(since="2026-12-06")
-        self.assertEqual((found["tickets"]["finished"], found["first_day"], found["since"]), (2, "2026-12-06", "2026-12-06"))
-        self.assertEqual(found["tickets"]["cost_usd"], spread(8.0, 10.0))
+        self.assertEqual((found["work_items"]["finished"], found["first_day"], found["since"]), (2, "2026-12-06", "2026-12-06"))
+        self.assertEqual(found["work_items"]["cost_usd"], spread(8.0, 10.0))
 
     def test_stops_sends_back_and_interventions_count_by_their_own_day(self):
         found = self.build(since="2026-12-06")
@@ -134,7 +134,7 @@ class Aggregates(unittest.TestCase):
     def test_the_figures_are_null_not_0_where_the_log_has_none(self):
         found = self.build([])
         self.assertEqual((found["first_day"], found["last_day"], found["models"], found["steps"], found["cells"]), (None, None, [], [], []))
-        self.assertEqual((found["tickets"]["cost_usd"], found["splits"]["spend_usd"], found["acceptance_tests"]["cost_usd"]), (NONE, NONE, NONE))
+        self.assertEqual((found["work_items"]["cost_usd"], found["splits"]["spend_usd"], found["acceptance_tests"]["cost_usd"]), (NONE, NONE, NONE))
         self.assertEqual([(p["size"], p["style"], p["cost_usd"], p["minutes"]) for p in found["prepare"]][:2], [("S", "drafted", NONE, NONE), ("S", "talked", NONE, NONE)])
 
     def test_a_split_costs_its_parts_and_takes_from_the_first_start_to_the_last_finish(self):
@@ -212,9 +212,9 @@ class Aggregates(unittest.TestCase):
 
     def test_first_pass_counts_the_work_items_in_the_window_by_the_rules_of_stats(self):
         log = [spent(5, "1", "build", 1.0), spent(5, "1", "ai-review", 1.0), ev("sent_to", 5, key="1", step="build", sender="ai-review", verdict="FAILED"), spent(5, "1", "build", 1.0), ev("finished", 5, key="1", pr="u")]
-        self.assertEqual(self.build(log)["first_pass"], {"tickets": 1, "first_pass": 0, "first_pass_machine": 0})
+        self.assertEqual(self.build(log)["first_pass"], {"work_items": 1, "first_pass": 0, "first_pass_machine": 0})
         clean = [spent(6, "2", "build", 1.0), ev("finished", 6, key="2", pr="u")]
-        self.assertEqual(self.build(log + clean, since="2026-12-06")["first_pass"], {"tickets": 1, "first_pass": 1, "first_pass_machine": 1})
+        self.assertEqual(self.build(log + clean, since="2026-12-06")["first_pass"], {"work_items": 1, "first_pass": 1, "first_pass_machine": 1})
 
     def test_findings_by_kind_and_model_with_a_name_workshop_doesnt_ship_as_other(self):
         log = [finding(5, "F1", "blocking", "fixed", "claude-sonnet-5-5"),
@@ -350,17 +350,17 @@ class Output(unittest.TestCase):
                 code, out, _, files, where = self.share(log, "--share")
                 self.assertEqual((code, len(files), out.strip()), (0, 1, where[0]))
                 found = json.loads(files[0])
-                self.assertEqual((found["tickets"]["finished"], found["schema"], found["workshop_version"], found["claude_code_version"]), (work_items, 2, "c" * 40, "2.1.5"))
+                self.assertEqual((found["work_items"]["finished"], found["schema"], found["workshop_version"], found["claude_code_version"]), (work_items, 3, "c" * 40, "2.1.5"))
                 self.assertRegex(out.strip(), r"/shares/stats-share-\d{4}-\d{2}-\d{2}\.json$")
 
     def test_since_takes_a_day_before_or_after_the_flag(self):
         for args in (["--share", "--since", "2026-12-06"], ["--since", "2026-12-06", "--share"]):
             _, _, _, files, _ = self.share(LOG, *args)
-            self.assertEqual((json.loads(files[0])["since"], json.loads(files[0])["tickets"]["finished"]), ("2026-12-06", 2))
+            self.assertEqual((json.loads(files[0])["since"], json.loads(files[0])["work_items"]["finished"]), ("2026-12-06", 2))
 
     def test_since_takes_the_equals_form_too(self):
         _, _, _, files, _ = self.share(LOG, "--share", "--since=2026-12-06")
-        self.assertEqual((json.loads(files[0])["since"], json.loads(files[0])["tickets"]["finished"]), ("2026-12-06", 2))
+        self.assertEqual((json.loads(files[0])["since"], json.loads(files[0])["work_items"]["finished"]), ("2026-12-06", 2))
 
     def test_a_since_that_is_wrong_is_refused_and_nothing_is_written(self):
         for args in (["--share", "--since"], ["--share", "--since", "soon"], ["--share", "--since", "20261206"], ["--share", "--since", "2026-13-01"], ["--share", "--since=garbage"], ["--since=2026-12-06"], ["--share", "--since=2026-12-06", "stray"], ["--share", "--since", "2026-12-06", "--sinc"], ["--since", "2026-12-06"], ["--share", "--json"]):
@@ -390,7 +390,7 @@ class Output(unittest.TestCase):
         steps = {s["step"]: s["rounds"] for s in found["steps"]}
         self.assertEqual((steps["other"], steps["score"], steps["tasks"]), (2, 1, 1))
         self.assertEqual(found["models"], [{"model": "claude-sonnet-5-5", "rounds": 2}, {"model": "other", "rounds": 1}])
-        self.assertEqual(found["tickets"]["cost_usd"], spread(2.5))
+        self.assertEqual(found["work_items"]["cost_usd"], spread(2.5))
 
     def test_a_scorers_grade_shows_as_the_score_step_but_is_no_round_of_its_model(self):
         log = [spent(5, "1", "build", 1.0), spent(5, "1", "score", 0.5, check=True, scorer="zq"), spent(5, "1", "ai-review", 0.5, check=True), spent(5, "1", "chat", 0.5, repo="chat"), spent(5, "2", "build", 1.0, model="claude-opus-5-5", check=True), ev("finished", 5, pr="u")]
@@ -407,20 +407,20 @@ class Output(unittest.TestCase):
         keys = ["ci-cache", "pr-template", "reply-all", "sweep-up", "conflict-map", "CI-12", "ci-9", "pr-3", "reply-4", "conflict-5", "sweep-docs-20261205"]
         log = [e for key in keys for e in (spent(5, key, "build", 1.0), ev("finished", 5, key=key, pr="u"))]
         found = build(log, "", "2026-12-20", None, None)
-        self.assertEqual((found["tickets"]["finished"], found["tickets"]["other_runs_finished"]), (6, 5))
+        self.assertEqual((found["work_items"]["finished"], found["work_items"]["other_runs_finished"]), (6, 5))
 
     def test_an_analysis_run_is_counted_apart_from_the_work_items(self):
         log = [spent(5, "1", "build", 2.0), ev("finished", 5, key="1", pr="u", pipeline="ticket"), spent(5, "2", "write-up", 1.0), spent(4, "prep-2", "grill-plan", 0.5), ev("finished", 5, key="2", pr="", pipeline="analysis")]
         found = build(log, "", "2026-12-20", None, None)
-        self.assertEqual((found["tickets"]["finished"], found["tickets"]["other_runs_finished"], found["tickets"]["cost_usd"]), (1, 0, spread(2.0)))
+        self.assertEqual((found["work_items"]["finished"], found["work_items"]["other_runs_finished"], found["work_items"]["cost_usd"]), (1, 0, spread(2.0)))
         self.assertEqual(found["analysis"], {"finished": 1, "cost_usd": spread(1.5)})
 
     def test_a_work_item_with_no_priced_round_is_left_out_of_the_spread_and_counted_as_unpriced(self):
         log = [spent(5, "1", "build", 2.0), ev("finished", 5, key="1", pr="u"), spent(5, "2", "build", None), ev("finished", 5, key="2", pr="u"), spent(5, "3", "build", 1.0), spent(5, "3", "tasks", None), ev("finished", 5, key="3", pr="u")]
         found = build(log, "", "2026-12-20", None, None)
-        self.assertEqual((found["tickets"]["cost_usd"], found["tickets"]["unpriced"]), (spread(2.0, 1.0), 2))
+        self.assertEqual((found["work_items"]["cost_usd"], found["work_items"]["unpriced"]), (spread(2.0, 1.0), 2))
         none = build([e for e in log if e["key"] == "2"], "", "2026-12-20", None, None)
-        self.assertEqual((none["tickets"]["cost_usd"], none["tickets"]["unpriced"], none["repos"][0]["cost_usd"]), (NONE, 1, NONE))
+        self.assertEqual((none["work_items"]["cost_usd"], none["work_items"]["unpriced"], none["repos"][0]["cost_usd"]), (NONE, 1, NONE))
 
     def test_a_split_and_a_preparation_with_no_priced_round_are_left_out_of_their_spreads(self):
         log = [ev("split", 5, key="1", parts=["2"]), spent(5, "1", "build", None), spent(5, "2", "build", None), ev("finished", 5, key="1", pr="u"), ev("finished", 6, key="2", pr="u"),
@@ -432,8 +432,8 @@ class Output(unittest.TestCase):
     def test_repos_are_numbered_from_the_first_appearance_in_the_whole_log_and_pseudo_repos_get_none(self):
         log = [spent(5, "x", "tasks", 1.0, repo="chat"), spent(5, "lead", "lead", 1.0, repo="workshop"), spent(5, "1", "tasks", 1.0, repo="zeta", hour=1), spent(5, "1", "tasks", 1.0, repo="alpha", hour=2), spent(5, "3", "tasks", 1.0, repo="alpha", hour=3)]
         log += [ev("finished", 5, repo=repo, key=key, pr="u") for repo, key in (("alpha", "1"), ("alpha", "3"), ("zeta", "1"))]
-        self.assertEqual([(r["repo"], r["tickets"]) for r in build(log, "", "2026-12-20", None, None)["repos"]], [("repo-1", 1), ("repo-2", 2)])
-        self.assertEqual([(r["repo"], r["tickets"]) for r in build(log, "2026-12-06", "2026-12-20", None, None)["repos"]], [("repo-1", 0), ("repo-2", 0)])
+        self.assertEqual([(r["repo"], r["work_items"]) for r in build(log, "", "2026-12-20", None, None)["repos"]], [("repo-1", 1), ("repo-2", 2)])
+        self.assertEqual([(r["repo"], r["work_items"]) for r in build(log, "2026-12-06", "2026-12-20", None, None)["repos"]], [("repo-1", 0), ("repo-2", 0)])
 
     def test_the_output_keys_are_the_allowlist_and_the_doc_lists_the_same(self):
         log = [*LOG, ev("claimed", 5, key="a", override=False, restart=False), ev("shadow", 5, key="a", step="handover", verdict="passes", source="ticket", head="h"), ev("merged", 6, key="a", head="h"), ev("sized", 3, key="prep-9", size="M", by="you", suggested=""), ev("signed_off", 3, 1, key="prep-9", step="design", section="Design"),

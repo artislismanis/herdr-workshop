@@ -51,7 +51,7 @@ COMMON = {
     "at": Field("when it was logged, in UTC, as `2026-11-29T12:00:00Z`"),
     "type": Field("which event it is", mark=NAME),
     "repo": Field("the repo's name in your config, `chat` for a chat call, or `workshop` for what belongs to no repo", mark=NAME),
-    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, or `asks` for a question from the Principal", mark=ID, sent_as="ticket"),
+    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, or `asks` for a question from the Principal", mark=ID, sent_as="work_item"),
 }
 REASON = Field("why, as text")
 NOTE = Field("what you wrote with it, which may be empty")
@@ -131,9 +131,9 @@ EVENTS = {
         "2026-12-13",
         "A learn sweep's proposal to guard against a recurring mistake was put to you, or you answered it.",
         {"correction": Field("its key, such as `review:blocking:app.py`"), "state": Field("`proposed`, `approved`, `rejected` or `released` (released: its work item was closed before any run took it)", mark=NAME)},
-        {"guard": Field("the kind of guard proposed", mark=NAME), "work_item": Field("the work item filed for it, once approved", mark=ID, sent_as="other_ticket"), "asked": Field("the key named in the question, which can cover several", "2026-12-24")},
+        {"guard": Field("the kind of guard proposed", mark=NAME), "work_item": Field("the work item filed for it, once approved", mark=ID, sent_as="other_work_item"), "asked": Field("the key named in the question, which can cover several", "2026-12-24")},
     ),
-    "created": Event("2026-11-01", "A sweep's proposal you agreed to filed a work item.", {"work_item": replace(WORK_ITEM, sent_as="other_ticket")}, {"title": Field("the work item's title", "2026-12-01")}),
+    "created": Event("2026-11-01", "A sweep's proposal you agreed to filed a work item.", {"work_item": replace(WORK_ITEM, sent_as="other_work_item")}, {"title": Field("the work item's title", "2026-12-01")}),
     "decision_kept": Event("2026-11-22", "You kept an answer as a standing decision for the repo, or a sweep wrote or removed one you agreed."),
     "deployed": Event("2026-11-01", "A merged PR was first seen in an environment.", {"environment": Field("`preprod` or `prod`", mark=NAME)}),
     "discarded": Event("2026-12-01", "A read-only step changed files that were clean before it, so workshop put them back and took its report.", {"step": STEP, "paths": Field("the files put back or removed")}),
@@ -158,7 +158,7 @@ EVENTS = {
         {"pr": Field("the PR's URL, empty for an analysis run", mark=ID)},
         {"head": Field("the commit handed over, empty on a run on a PR", "2026-12-01", mark=ID), "fork": Field("the commit it branched from, empty on a run on a PR", "2026-12-01", mark=ID), "pipeline": Field("the pipeline's name, such as `ticket` or `analysis`", "2026-12-19", mark=NAME), **ENDED},
     ),
-    "follow_up_filed": Event("2026-12-02", "A follow-up work item was filed for work the person left out of the run, for a finding the person picked, or by workshop for an old fault a review found (features/pre_existing.md).", {"work_item": Field("the key of the new work item", mark=ID, sent_as="other_ticket")}),
+    "follow_up_filed": Event("2026-12-02", "A follow-up work item was filed for work the person left out of the run, for a finding the person picked, or by workshop for an old fault a review found (features/pre_existing.md).", {"work_item": Field("the key of the new work item", mark=ID, sent_as="other_work_item")}),
     "followed_up": Event("2026-12-01", "A fix was merged within 14 days of a PR it mentions, or whose GitHub work item it mentions.", {"pr": Field("the PR followed", mark=ID), "fix": Field("the fixing PR's URL", mark=ID)}),
     "green": Event("2026-11-04", "A run fixing a PR's CI saw its checks pass."),
     "guided": Event("2026-10-31", "You told a run what to do. It has one of the two fields.", optional={"comments": Field("how many of your work item comments it acted on", mark=NUMBER), "proposal": Field("the number of the proposal you gave guidance on", "2026-11-01", mark=NUMBER)}),
@@ -187,7 +187,7 @@ EVENTS = {
     "base_red": Event("2026-12-21", "CI failed on the commit of a merge workshop made, so no more PRs merge into that base.", {"pr": Field("the merged PR's URL", mark=ID), "commit": Field("the merge commit", mark=ID), "checks": Field("the names of the failed checks", mark=NAME)}),
     "lead_left": Event("2026-11-22", "The Operator looked at a stopped run and left it for you.", {"suggest": Field("what it suggests, which may be empty")}),
     "lead_retried": Event("2026-11-24", "The Operator retried a stopped step.", {"step": STEP, "why": Field("its reason")}),
-    "left_alone": Event("2026-11-01", "A sweep's proposal named a work item that has a run or isn't open to it, or was a standing decision it couldn't write, so nothing was done.", {"work_item": Field("the work item's key, empty for a standing decision", mark=ID, sent_as="other_ticket"), "why": Field("its reason", "2026-11-29")}),
+    "left_alone": Event("2026-11-01", "A sweep's proposal named a work item that has a run or isn't open to it, or was a standing decision it couldn't write, so nothing was done.", {"work_item": Field("the work item's key, empty for a standing decision", mark=ID, sent_as="other_work_item"), "why": Field("its reason", "2026-11-29")}),
     "live_check": Event(
         "2026-12-20",
         "A merged run in prod had a live check among its release steps, so it started one on a scratch repo.",

@@ -17,6 +17,7 @@ DOC = ROOT / "docs" / "how-to" / "see-delivery-over-time.md"
 QUESTIONS = ["Are we faster?", "Where does the time go?", "Is the quality holding?", "What does it cost?", "What changed?"]
 FILTER = re.compile(r'(\w+)(=~|!=|!~|=)"([^"]*)"')
 STAGE = re.compile(r'\| (\w+(?:=~|!=|!~|=)"[^"]*"(?: or \w+(?:=~|!=|!~|=)"[^"]*")*)')
+JOIN = re.compile(r"\| label_format work_item=`\{\{ if \.(\w+) \}\}\{\{ \.(\w+) \}\}\{\{ else \}\}\{\{ \.(\w+) \}\}\{\{ end \}\}`")
 DAY = 86400
 
 
@@ -33,14 +34,24 @@ def queries():
     return [t["expr"] for p in panels().values() for t in p["targets"] if "expr" in t] + [a["expr"] for a in dashboard()["annotations"]["list"]]
 
 
+def joined(expr, event):
+    """The labels once the query has joined the old and new name of a work item, as `label_format` does in Loki."""
+    if not (found := JOIN.search(expr)):
+        return event
+    test, then, other = found.groups()
+    return event | {"work_item": event.get(then if event.get(test) else other, "")}
+
+
 def passes(expr, event):
     """Whether the query's label filters keep this made-up event. A label it lacks reads as empty, as in Loki."""
-    def keeps(name, op, wanted):
-        found = str(event.get(name, "")).lower() if isinstance(event.get(name), bool) else str(event.get(name, ""))
+    def keeps(labels, name, op, wanted):
+        found = str(labels.get(name, "")).lower() if isinstance(labels.get(name), bool) else str(labels.get(name, ""))
         hit = bool(re.fullmatch(".*" if wanted == "$host" else wanted, found)) if "~" in op else found == wanted
         return hit != op.startswith("!")
 
-    return all(any(keeps(*one) for one in FILTER.findall(stage)) for stage in STAGE.findall(expr))
+    join = JOIN.search(expr)
+    stages = [(found[1], joined(expr, event) if join and found.start() > join.start() else event) for found in STAGE.finditer(expr)]
+    return all(any(keeps(labels, *one) for one in FILTER.findall(stage)) for stage, labels in stages)
 
 
 def frame(expr, events, value=lambda found: len(found)):
@@ -49,7 +60,7 @@ def frame(expr, events, value=lambda found: len(found)):
     series = {}
     for event in events:
         if passes(expr, event):
-            series.setdefault(tuple(event.get(name, "") for name in labels), []).append(event)
+            series.setdefault(tuple(joined(expr, event).get(name, "") for name in labels), []).append(event)
     placeholder = (*("-" for _ in labels), 0)
     return (*labels, "__value__"), [*((*key, value(found)) for key, found in series.items()), placeholder]
 
@@ -64,11 +75,16 @@ def figures(title, *values):
 
 
 def work_items(*rows):
-    return ("repo", "ticket", "__value__"), [*(("r", str(work_item), value) for work_item, value in rows), ("-", "-", 0)]
+    return ("repo", "work_item", "__value__"), [*(("r", str(work_item), value) for work_item, value in rows), ("-", "-", 0)]
 
 
 def event(type, work_item, ts, **more):
-    return {**logged_as(type), "repo": "r", "ticket": str(work_item), "ts": ts, **more}
+    return {**logged_as(type), "repo": "r", "work_item": str(work_item), "ts": ts, **more}
+
+
+def old(labels):
+    """The same record as the store holds it from before the rename, under `ticket`."""
+    return {("ticket" if name == "work_item" else name): value for name, value in labels.items()}
 
 
 def sent(type, work_item, ts, **more):
@@ -231,7 +247,11 @@ class Cost(unittest.TestCase):
     def test_spend_per_merged_work_item_and_none_from_a_run_on_a_pr(self):
         self.assertEqual(figures("Spend per merged work item", work_items((1, 100), (2, 200)), work_items((1, 3.0), (2, 1.0), (9, 50.0))), [{"time": 0, "Spend": 2}])
         spend = panels()["Spend per merged work item"]["targets"][1]["expr"]
-        self.assertFalse(passes(spend, {"event_name": "api_request", "service_name": "claude-code", "ticket": "rev-12"}))
+        for labels, kept in (({"work_item": "rev-12"}, False), ({"work_item": "1"}, True), ({}, False)):
+            request = {"event_name": "api_request", "service_name": "claude-code"} | labels
+            for one in (request, old(request)):
+                with self.subTest(one=one):
+                    self.assertEqual(passes(spend, one), kept)
 
     def test_spend_per_review_counts_a_check_in_the_spend_and_not_in_the_reviews(self):
         by_day = ("d", "step", "__value__")
@@ -245,17 +265,17 @@ class Cost(unittest.TestCase):
 
 class Top(unittest.TestCase):
     def test_each_row_has_a_line_that_resumes_its_own_session(self):
-        columns = ("repo", "ticket", "step", "host", "session_id", "__value__")
+        columns = ("repo", "work_item", "step", "host", "session_id", "__value__")
         placeholder = ("-", "-", "-", "-", "-", 0)
         slow = columns, [("r", "1", "build", "box", "-", 9), ("r", "2", "qa", "box", "abc", 12), placeholder]
         dear = columns, [("r", "3", "ai-review", "nas", "def", 4.5), placeholder]
         rows = figures("Slowest and dearest steps", slow, dear)
         self.assertEqual(
-            [(row["List"], row["ticket"], row["host"], row["Minutes"], row["Spend"], row["session_id"], row["Resume"]) for row in rows],
+            [(row["List"], row["work_item"], row["host"], row["Minutes"], row["Spend"], row["session_id"], row["Resume"]) for row in rows],
             [("Slowest", "2", "box", 12, None, "abc", "claude --resume abc"), ("Slowest", "1", "box", 9, None, "-", ""), ("Dearest", "3", "nas", None, 4.5, "def", "claude --resume def")],
         )
         for target in panels()["Slowest and dearest steps"]["targets"][:2]:
-            self.assertIn("by (repo, ticket, step, host, session_id", target["expr"])
+            self.assertIn("by (repo, work_item, step, host, session_id", target["expr"])
 
     def test_the_dearest_steps_leave_out_the_principal_the_leads_and_the_operator(self):
         expr = panels()["Slowest and dearest steps"]["targets"][1]["expr"]
@@ -279,6 +299,52 @@ class Top(unittest.TestCase):
                 for session in hostile:
                     self.assertFalse(passes(expr, row | {"session_id": session}), session)
                 self.assertLess(expr.index("| session_id=~"), expr.index("| label_format"))
+
+
+def texts(found):
+    """Every string in a dashboard: queries, SQL, titles and table settings."""
+    if isinstance(found, dict):
+        found = list(found.values())
+    if isinstance(found, list):
+        return [text for one in found for text in texts(one)]
+    return [found] if isinstance(found, str) else []
+
+
+class BothLabels(unittest.TestCase):
+    def every(self):
+        return [text for path in (DASHBOARD, SPEND) for text in texts(json.loads(path.read_text(encoding="utf-8")))]
+
+    def test_nothing_reads_the_old_label_alone(self):
+        for text in self.every():
+            rest = JOIN.sub("", text).replace('"work_item", "ticket"', "")
+            self.assertNotRegex(rest, r"\bticket\b")
+
+    def test_each_query_of_work_items_joins_the_labels_before_it_reads_them(self):
+        for text in self.every():
+            for part in text.split(" / "):  # the spend of the leads has no work item, and its merges do
+                if not re.search(r"\bwork_item\b", part):
+                    continue
+                for selector in part.split("{service_name=")[1:]:
+                    with self.subTest(selector=selector[:80]):
+                        join = JOIN.search(selector)
+                        self.assertIsNotNone(join)
+                        self.assertEqual(join.groups(), ("work_item", "work_item", "ticket"))
+                        self.assertNotRegex(selector[: join.start()], r"\bwork_item\b")
+
+    def test_the_mark_of_a_merge_takes_its_title_from_the_joined_label(self):
+        mark = dashboard()["annotations"]["list"][0]
+        self.assertEqual(mark["titleFormat"], "Merged {{work_item}}")
+        for labels in ({"work_item": "7"}, {"ticket": "7"}):
+            self.assertEqual(joined(mark["expr"], labels)["work_item"], "7")
+
+    def test_a_work_item_under_both_labels_is_one(self):
+        claims, merges = [t["expr"] for t in panels()["Hours from start to merge"]["targets"][:2]]
+        claimed, merged = old(event("claimed", 1, 0)), event("merged", 1, 7200, merged_at=7200)
+        self.assertEqual(figures("Hours from start to merge", frame(claims, [claimed], lambda found: 0), frame(merges, [merged], lambda found: 7200)), [{"time": 0, "Median hours": 2}])
+        request = {"event_name": "api_request", "service_name": "claude-code", "repo": "r", "work_item": "1"}
+        spend = panels()["Spend per merged work item"]["targets"][1]["expr"]
+        found = frame(spend, [old(request) | {"usd": 1}, request | {"usd": 2}], lambda some: sum(one["usd"] for one in some))
+        self.assertEqual(found[1], [("r", "1", 3), ("-", "-", 0)])
 
 
 class Page(unittest.TestCase):
