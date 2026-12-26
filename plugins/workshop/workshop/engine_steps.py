@@ -601,6 +601,15 @@ class Steps:
         """Whether the limit cut the agent off with a report begun that no verdict can show is whole: docs/reference/safety.md, Limits."""
         return not step.get("verdict") and self._report(run, step).exists() and self.tools.limited(Path(run.worktree), run.begun)
 
+    def _broken_off(self, run: Run, step: dict[str, Any]) -> tuple[str, str]:
+        """What cut the last turn off with a report begun that no verdict can show is whole, and how its stop ends. Otherwise ("", "")."""
+        if self._half_written(run, step):
+            return "the usage limit", ". Retry it after the reset."
+        if step.get("verdict") or not self._report(run, step).exists():
+            return "", ""
+        said, passing = self.tools.api_error(Path(run.worktree), run.started_at)
+        return (f"{'a passing' if passing else 'an'} API error", f": {said}") if said or passing else ("", "")
+
     def _cut(self, run: Run) -> dict[str, Any]:
         """What the run keeps of its cut-off. A wait saved before workshop kept it has no figure, which counts as 100."""
         if "used" not in run.limit_cut:
@@ -1358,12 +1367,13 @@ class Steps:
             return
         if self._check_premise(run, step):
             return
-        if self._half_written(run, step):  # the limit would refuse any new turn too
+        by, rest = self._broken_off(run, step)
+        if by:  # before any message about its report, as the turn that starts would make a half one count
             changed = step.get("read_only") and self._kept_edits(run, step)  # a retry would take what it left as there before it
             denied = self._attempt_over(run, step)
             if changed:
-                raise Park(f"{step['id']} is read-only but changed files. The usage limit cut it off with its report begun.", "rule", denied=denied)
-            raise Park(f"{step['id']} was cut off by the usage limit with its report begun, so {self._report(run, step).name} can be half done. Retry it after the reset.", "report", denied=denied)
+                raise Park(f"{step['id']} is read-only but changed files. {by[:1].upper()}{by[1:]} cut it off with its report begun.", "rule", denied=denied)
+            raise Park(f"{step['id']} was cut off by {by} with its report begun, so {self._report(run, step).name} can be half done{rest}", "report", denied=denied)
         if pre_existing.begins(self, run, step):
             return
         if told := self._check_blocking(run, step):
