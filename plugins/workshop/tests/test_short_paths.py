@@ -17,7 +17,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN))
 
 from test_lead_never_builds import DOCS, section  # noqa: E402
-from workshop import short_paths, transcripts  # noqa: E402
+from workshop import transcripts  # noqa: E402
 from workshop.tools import lead_brief  # noqa: E402
 
 STOPPED = {
@@ -63,6 +63,8 @@ def given(said: str) -> dict[str, str]:
 
 
 def said(command: str, cwd: object = "/start") -> str:
+    from workshop import short_paths  # here, so the hook tests run against a tree without it
+
     return short_paths.message({"tool_input": {"command": command}, "cwd": cwd})
 
 
@@ -108,7 +110,7 @@ class Hook(unittest.TestCase):
         self.assertNotIn("/w/f", message)
 
     def test_an_error_in_the_check_lets_the_call_through(self):
-        with mock.patch.object(short_paths, "_walk", side_effect=KeyError("fault")):
+        with mock.patch("workshop.short_paths._walk", side_effect=KeyError("fault")):
             self.assertEqual(said("cd /w && rm f"), "")
 
     def test_the_brief_and_the_page_say_so(self):
