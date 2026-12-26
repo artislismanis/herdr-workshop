@@ -270,6 +270,20 @@ class Always(Case):
             self.store.save(self.store.load("r", run.key))
             self.assertEqual(path.read_bytes(), before)
 
+    def test_any_old_ending_and_any_file_of_merges_come_back_with_the_same_bytes(self):
+        rng = random.Random(1312)
+        path = self.root / "landed.json"
+        for _ in range(200):
+            line = {"at": "", "type": "landed", "state": rng.choice(("merged", "closed", "landed")), "text": anything(rng)}
+            read = saved_names.reader(EVENTS)(line)
+            self.assertEqual(read, line | {"type": "ended"})
+            self.assertEqual(json.dumps(saved_names.writer(EVENTS)(read)), json.dumps(line))
+            path.write_text(json.dumps({rng.choice(("u", "landed", "é", "x/1")): rng.choice(("abc", "landed", "")) for _ in range(rng.randrange(5))}, indent=2), encoding="utf-8")
+            before = path.read_bytes()
+            for _ in range(2):
+                self.store.write(MERGED_PRS, self.store.read(MERGED_PRS))
+                self.assertEqual((path.read_bytes(), (self.root / MERGED_PRS).exists()), (before, False))
+
     def test_a_read_and_a_write_give_the_same_bytes(self):
         rng = random.Random(1295)
         with rows(*SAMPLE):
