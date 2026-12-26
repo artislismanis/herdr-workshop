@@ -24,6 +24,7 @@
 
 ## Running commands
 
+- Give the full path in every shell command and file tool call, reads too. Never `cd` and then use a short path. A deny rule reads a short path from the folder you started in. There are two exceptions. One is a tool that must run inside a project folder. The other is a path you write into a file of a repo.
 - Never activate a venv. Use the project's tool: `uv run ...` with `uv.lock`, `poetry run ...` with `poetry.lock`, `npm run` / `npx` with `package.json`.
 - Add dependencies with `uv add` / `poetry add`. A bare `pip install` is refused outside a venv, on purpose.
 - Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.

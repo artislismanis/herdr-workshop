@@ -1,4 +1,4 @@
-"""Each step and the Principal are told to save text with Write and Edit, by the full path: features/denied.md."""
+"""The rules on saving text and full paths, in prompts and workbench.md: features/denied.md."""
 
 import isolation  # noqa: F401
 import re
@@ -15,12 +15,18 @@ from workshop import workstream_lead  # noqa: E402
 from workshop.pipeline import prompt_text  # noqa: E402
 from workshop.tools import lead_brief  # noqa: E402
 
+WORKBENCH = PLUGIN.parents[1] / "claude" / "rules" / "workbench.md"
+FULL_PATHS = (
+    "Give the full path in every shell command and file tool call, reads too. Never `cd` and then use a short path. "
+    "A deny rule reads a short path from the folder you started in. There are two exceptions. "
+    "One is a tool that must run inside a project folder. The other is a path you write into a file of a repo."
+)
 BOTH = (
     "Save any text you write with the Write or Edit tool",
     "from the start",
     "That covers reports, PR text, docs and code.",
     "Bash is for the output of a command, such as a test log. It is also for a change that a tool of the repo makes.",
-    "Give the full path each time. A deny rule reads a short path from the folder you started in.",
+    FULL_PATHS,
 )
 STEP = (
     *BOTH,
@@ -60,6 +66,11 @@ class Told(Case):
     def test_the_lead_brief_has_the_rule_with_and_without_work_items(self):
         for work_items in ("", "[ai]"):
             self.assert_said(lead_brief(work_items), BOTH, f"tickets={work_items!r}")
+            self.assertIn(f"\n- {FULL_PATHS}\n", lead_brief(work_items))
+
+    def test_the_shared_rules_have_full_paths_as_a_bullet_under_running_commands(self):
+        section = WORKBENCH.read_text(encoding="utf-8").split("\n## Running commands\n")[1].split("\n## ")[0]
+        self.assertIn(f"\n- {FULL_PATHS}\n", section)
 
 
 class NoPromptAsksForBash(unittest.TestCase):
