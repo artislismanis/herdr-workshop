@@ -245,6 +245,22 @@ class Saved(Own):
                 self.assertEqual([line["pipeline"] for line in lines if line["type"] == "finished"], [old])
 
 
+class Docs(unittest.TestCase):
+    def test_each_line_with_an_old_name_says_that_it_is_old(self):
+        root = CODE.parents[2]
+        pages = [page for folder in ("docs/how-to", "docs/reference", "docs/explanation", "claude/skills", "plugins/workshop") for page in (root / folder).rglob("*.md")]
+        lines = [(page.relative_to(root), line) for page in [*pages, root / "plugins/workshop/config.example.toml"] for line in page.read_text(encoding="utf-8").splitlines()]
+        found = [(page, line) for page, line in lines if "ticket-solo" in line or "ticket.toml" in line]
+        self.assertTrue(found)
+        self.assertEqual([(str(page), line[:200]) for page, line in found if "old" not in line.split()], [])
+
+    def test_one_line_lists_every_old_name_with_its_new_one(self):
+        text = (CODE.parents[2] / "docs/reference/pipelines.md").read_text(encoding="utf-8")
+        [line] = [line for line in text.splitlines() if "old names" in line and "`prepare-medium`" in line]
+        for old, new in {**DELIVERIES, "prepare": "large", "prepare-medium": "medium"}.items():
+            self.assertIn(f"`{old}` for `{new}`", line)
+
+
 class Swap(unittest.TestCase):
     def test_a_second_swap_changes_nothing_and_other_uses_of_the_word_stay(self):
         tables, faults = rename_words.load([TABLE])
