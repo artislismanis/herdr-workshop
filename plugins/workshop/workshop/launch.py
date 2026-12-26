@@ -549,7 +549,7 @@ def prepare_source(cfg: dict[str, Any], name: str) -> PrepareSource:
 def take_suggestion(engine: Engine, work_item: str) -> tuple[str, str]:
     """The size and risk suggested for a work item, removing what was saved to ask about it."""
     saved = engine.store.read(SIZING)
-    used = [asked for asked, entry in saved.items() if entry["ticket"] == work_item]
+    used = [asked for asked, entry in saved.items() if entry["work_item"] == work_item]
     if not used:
         return "", ""
     found = [saved.pop(asked) for asked in used]

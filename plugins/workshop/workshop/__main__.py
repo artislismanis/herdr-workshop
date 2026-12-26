@@ -178,7 +178,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
     name, key = find_work_item(engine, cfg, asked)
     source, prep = prepare_source(cfg, name), f"prep-{key}"
     new = not source.stages(prep) and not source.in_queue(prep)  # past new, there's nothing to ask
-    entry = {"ticket": f"{name}/{key}", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": new}
+    entry = {"work_item": f"{name}/{key}", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": new}
     if new:
         if being_prepared(engine, name, key):
             raise Park(f"{key} is already being prepared.")

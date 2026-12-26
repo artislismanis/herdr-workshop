@@ -71,9 +71,9 @@ Each rename adds a row to `ROWS` in that file. A row holds the file, the saved n
 - `Row("workstreams/*/record.json", "tickets.*.ticket", "work_item")` is a key deep in a state file. The path has the saved names, and `*` stands for each item.
 - `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one.
 
-`scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script.
+`scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
 
-Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py` and `otel.py` do. `old-faults.json` holds a list, and its row starts with `*`.
+Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py` and `leftovers.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy sits in `~/.herdr/worktrees/test-copies/`, outside the state folder. Its row is `COPY_NOTES`.
 
 ## An old step in a saved run
 
@@ -161,9 +161,14 @@ The step to format 3 takes the names of fields and values from `ROWS`. It takes 
 
 - Each run file, `events.jsonl`, `otel.json` and each `wait-*.json`
 - `ticket.json` in the folder of a run, which becomes `work-item.json`. Each path to it in a report changes too
-- `sizes.json`, `follow-ups.json`, `leftovers.json` and `landed.json`
+- `sizes.json`, `follow-ups.json`, `leftovers.json`, `landed.json`, `rate.json` and `protected-files.json`
 - `old-faults.json` in the folder of a run
 - `record.json` and `reconcile.json` of the workstreams
+
+It leaves two kinds of file that have rows:
+
+- The clicks of a question box, in `agent-settings/goes/`. An undo puts back each file that has gone since, so a used click could count again. A click lapses after 24 hours, so at worst the person clicks again.
+- The note beside each test copy, as it is outside the state folder.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
