@@ -66,10 +66,14 @@ def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
     return found
 
 
-def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], merged: bool = False) -> None:
-    """One turn at the lock, with the trial merges first. Where a merge went in or a wait ended, the next PR in line is picked at once."""
+def try_pairs(engine: Engine, cfg: dict[str, Any]) -> None:
+    """The trial merges, which come before a merge and can take minutes."""
     if tried := hooked(engine, "merge_clash", "consult", partial(merge_clash.consult, engine, cfg, age=0)):
         hooked(engine, "merge_clash", "settle", partial(merge_clash.settle, engine, tried))
+
+
+def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], merged: bool = False) -> None:
+    """One turn at the lock. Where a merge went in or a wait ended, the next PR in line is picked at once."""
     before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
     engine.unanswered.clear()
     settle_sent(engine, cfg)  # first, as a merge that went in unread is no base for the next one yet
@@ -97,6 +101,7 @@ def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
     """A tick holds the lock for long, so it starts a waiting merge itself between two runs."""
     if landing_on(cfg) and (ready := due(engine, cfg)):
         kept = dict(engine.holds), dict(engine.verdicts), dict(engine.next_up)  # the tick writes its own at its end
+        try_pairs(engine, cfg)
         act(engine, cfg, ready)
         engine.holds, engine.verdicts, engine.next_up = kept
 
@@ -139,9 +144,11 @@ def allowed_now(engine: Engine) -> dict[str, Any] | None:
 
 
 def turn(engine: Engine, ready: dict[str, tuple[Any, ...]], merged: bool) -> None:
-    """act() on the config as it is once the lock is taken, as that wait can be long."""
+    """act() on the config as it is right before it, as the wait for the lock and the trial merges can both be long."""
     if cfg := allowed_now(engine):
-        act(engine, cfg, ready, merged)
+        try_pairs(engine, cfg)
+        if cfg := allowed_now(engine):
+            act(engine, cfg, ready, merged)
 
 
 def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:

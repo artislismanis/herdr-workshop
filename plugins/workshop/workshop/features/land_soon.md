@@ -21,7 +21,7 @@ A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the ne
 - The schedule is off
 - The config has a mistake that other commands refuse. The event log says which
 
-It reads the config and the schedule at each look. It reads both again once it has the lock. The wait for the lock can be long.
+It reads the config and the schedule at each look. It reads both again once it has the lock. It does so once more after the look for clashes. The lock and the look for clashes can each take minutes.
 
 It makes no GitHub call during the hourly limit. Only one runs on a machine at a time. After an install it starts again on the new code. A run agent can't start it.
 

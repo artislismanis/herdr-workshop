@@ -543,6 +543,20 @@ class Process(Soon):
                 self.assertEqual(self.merged[:1], [(URL, "u1")])
                 self.assertIn("broken trial", " ".join(e["reason"] for e in self.logged("check_failed")))
 
+    def test_it_starts_no_merge_where_you_turn_merging_off_during_the_trial_merges(self):
+        changes = (("none", lambda: None), ("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("land",))), ("config", self.mistyped))
+        for how, change in changes:
+            with self.subTest(how):
+                self.setUp()
+                self.a_clash_with_the_next()
+                files, tried = self.tools.pair_clashes, []
+                self.tools.clashing_pair = lambda *args: (tried.append(how), change(), files)[-1]
+                with mock.patch.object(merge_clash, "shared", return_value={}):
+                    self.process()
+                self.assertEqual(tried[:1], [how])
+                self.assertEqual((self.merged[:1], self.saved() is None), ([(URL, "u1")], True) if how == "none" else ([], False))
+                self.assertEqual(self.tools.pr["isDraft"], how != "none")
+
     def test_a_tick_that_leaves_a_merge_waiting_starts_the_process(self):
         self.tick()
         with mock.patch.object(land_soon, "on_its_own") as started:
