@@ -2,7 +2,7 @@
 
 Each tick sends the new lines of `events.jsonl` to your telemetry store. Each line goes as an OTel log record, under the service name `workshop`. The file stays the source of truth.
 
-Workshop takes the endpoint, headers, private CA and `host` label from your Claude settings. It reads them in the `env` block. It sends JSON over HTTP, so `grpc` sends nothing. It connects straight to the endpoint and uses no proxy.
+Workshop takes the endpoint, headers, private CA and `host` label from your Claude settings. It reads them in the `env` block. It sends nothing with Claude Code telemetry off there. `OTEL_LOGS_EXPORTER` must also hold `otlp`. It sends JSON over HTTP, so `grpc` sends nothing. It connects straight to the endpoint and uses no proxy.
 
 A send adds at most 5 seconds to a tick. After a failed send, events go one at a time until none wait. A large batch on a slow store then gets through. One event that takes over 5 seconds never goes from a tick.
 

@@ -410,7 +410,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if changed:
             raise Park(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule")
 
-    def _follow(self, run: Run, step: dict[str, Any], rule: dict[str, Any], verdict: str, where: str, also: list[str] | None = None) -> None:
+    def _follow(self, run: Run, step: dict[str, Any], rule: dict[str, Any], verdict: str, where: str, also: list[str] | None = None, owed: list[str] | None = None) -> None:
+        """Takes the route of a verdict. `owed` holds the words of a no at a gate, taken out by the `sent_to` that logs them."""
         if "park" in rule:
             raise Park(f"{rule['park']} {where}", route_code(step, verdict))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
@@ -449,13 +450,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             for name, module in features.having("sent_back").items():
                 self._feature_hook(run, name, "sent_back", partial(module.sent_back, self, run, step, run.pipeline["steps"][target], verdict))
             no = verdict == "REJECTED"  # a person's or the Principal's, and no check's
-            self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict)
+            self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict, note=owed.pop() if owed else None)
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])
             elif step["id"] == "ai-review":
                 self.store.event(run, "send_back_cause", source="ai-review", causes=causes.from_findings(self.store.files(run) / FINDINGS, "ai-review"))
             run.rounds += 1
             run.reworking = [step["id"], rule["goto"], str(run.loops.get(step["id"], 0))]
+        elif owed:  # a no whose route goes on still names its step
+            self._take_back(run, self._by(), rule["goto"], self.answered_by(), step["id"], note=owed.pop())
         # Sent back, the step is told who sent it and where its findings are, unless the rule names its own prompt.
         run.next_prompt, run.sent_back = rule.get("prompt") or ("fix.md" if back else ""), step["id"] if back else ""
 

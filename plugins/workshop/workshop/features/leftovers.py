@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .. import saved_names
 from ..engine import STOPS, Engine
 from ..events import Event, Field
 from ..session_token import ID
@@ -24,7 +25,7 @@ EVERY = 3600
 COMMAND = "test-copy"
 MADE = "Made the test copy"
 USAGE = f"{COMMAND} <repo>/<key> <commit> <your name>"
-NOTE = ("agent", "session", "repo", "ticket")
+NOTE = ("agent", "session", "repo", "work_item")
 MOUNTS = Path("/proc/self/mountinfo")
 
 
@@ -55,7 +56,7 @@ def make(cfg: dict[str, Any], argv: list[str]) -> Path:
         here = main
     copy = folder() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
     copy.parent.mkdir(parents=True, exist_ok=True)
-    write_json(note_of(copy), dict(zip(NOTE, (agent, session, repo, key))))  # first, or a tick can take the copy for a person's
+    write_json(note_of(copy), saved_names.writer(saved_names.COPY_NOTES)(dict(zip(NOTE, (agent, session, repo, key)))))  # first, or a tick can take the copy for a person's
     try:
         shell("git", "worktree", "add", "-q", "--detach", str(copy), commit, cwd=here)
     except STOPS:
@@ -118,12 +119,12 @@ def settle(engine: Engine, found: dict[str, Any]) -> None:
 
 def _read_note(copy: Path) -> dict[str, str]:
     try:
-        note = json.loads(note_of(copy).read_text(encoding="utf-8"))
+        note = saved_names.reader(saved_names.COPY_NOTES)(json.loads(note_of(copy).read_text(encoding="utf-8")))
     except FileNotFoundError:
         raise ToolError("a person made it, as no file beside it names an agent") from None
     except (OSError, ValueError) as bad:
         raise ToolError(f"the file beside it can't be read: {bad}") from bad
-    if not isinstance(note, dict) or not all(isinstance(note.get(name), str) and note[name] for name in NOTE) or not re.fullmatch(ID, note["session"]) or note["ticket"].startswith("-"):
+    if not isinstance(note, dict) or not all(isinstance(note.get(name), str) and note[name] for name in NOTE) or not re.fullmatch(ID, note["session"]) or note["work_item"].startswith("-"):
         raise ToolError("the file beside it doesn't say which agent, session, repo and work item it is for")
     return note
 
@@ -152,7 +153,7 @@ def _check_files(copy: Path) -> None:
 def _clear(engine: Engine, cfg: dict[str, Any], copy: Path, runs: dict[tuple[str, str], Run], closed: Callable[[str, str], bool | None]) -> None:
     """Removes a test copy whose agent and work item are done. Raises with why it stays."""
     note = _read_note(copy)
-    repo, key = note["repo"], note["ticket"]
+    repo, key = note["repo"], note["work_item"]
     if repo not in cfg["repos"] or copy.is_symlink() or not (copy / ".git").is_file() or _git_folder(copy) != _git_folder(main := Path(cfg["repos"][repo]["path"]).expanduser()):
         raise ToolError("it isn't a worktree of the repo that the file beside it names")
     work_item = runs.get((repo, key))

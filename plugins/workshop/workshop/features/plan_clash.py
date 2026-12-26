@@ -9,7 +9,7 @@ from typing import Any
 
 from .. import answers, hidden, lead, learn
 from ..engine_base import HELD_CHECK, RETRY_AFTER, STOPS, delivers, files_of, planned, stack_of
-from ..events import ID, NAME, Event, Field
+from ..events import ID, NAME, Event, Field, said_no
 from ..pipeline import contract_text, workflow_files
 from ..review import section, verdicts
 from ..said import PERSON, said_by
@@ -290,7 +290,7 @@ def decides(event: dict[str, Any]) -> bool:
         return event.get("by") != note.LEAD
     if event["type"] == "plan_clash_settled":
         return event["by"] == "person"
-    return event["type"] not in SETTLE_NOTHING
+    return event["type"] not in SETTLE_NOTHING or said_no(event)
 
 
 def decided(engine: Any, run: Run) -> str:

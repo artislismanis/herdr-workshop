@@ -1,0 +1,16 @@
+[repos.my-tool]
+path = "~/src/my-tool"
+sweep_into = "md"
+sweeps = { deps = "weekly" }
+
+[[repos.my-tool.sources]]
+provider = "github"
+
+[[repos.my-tool.sources]]
+provider = "markdown"
+intents = "~/intents/my-tool"
+prefix = "md"
+pipeline = "gated"
+
+[repos.my-tool.commands]
+qa = "npm test"

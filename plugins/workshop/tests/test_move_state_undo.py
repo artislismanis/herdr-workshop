@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import shutil
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -663,6 +664,80 @@ class Rules(Undo):
             self.assertEqual((found, sorted(again)), (want, sorted(saved)), (seed, stop))
             tried += 1
         self.assertGreater(tried, 20)
+
+    def outside(self):
+        """Each file beside the state folder. A write through a link, or past a `..`, shows here."""
+        return {str(path): path.read_bytes() for path in self.temp.rglob("*") if path.is_file() and not path.is_relative_to(self.root)}
+
+    @mock.patch.object(os, "fsync", mock.Mock())
+    @mock.patch.object(os, "sync", mock.Mock())
+    def test_no_path_in_a_list_ever_leads_an_undo_out_of_the_state_folder(self):
+        rand, elsewhere, done, led_out = random.Random(1304), self.temp / "elsewhere", True, 0
+        elsewhere.mkdir()
+        folders = ("..", "..", ".", "", "runs", "runs", "shop--K-1", "workstreams", "workstreams", "a", "out", "elsewhere")
+        files = ("rate.json", "protected-files.json", "sizes.json", "old-faults.json", "record.json", "shop--K-7.json", "later.md", "wait-x.json", "lock")
+        wrote = 0
+        for _ in range(300):
+            if done:
+                shutil.rmtree(self.root.parent)
+                self.fresh()
+                self.state()
+                self.apply()
+                whole, backup = self.list_of(), self.last()
+                (self.root / "workstreams").mkdir()
+                for name in ("runs/out", "workstreams/out"):
+                    (self.root / name).symlink_to(elsewhere)
+            path = rand.choice(("", "", "", f"{self.temp}/")) + "/".join([*rand.choices(folders, k=rand.randint(0, 4)), rand.choice(files)])
+            if not os.path.normpath(self.root / path).startswith(f"{self.temp}/"):
+                continue
+            copy = backup / path
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if not copy.exists():
+                copy.write_text("{}")
+            entry = {"old": path, "new": path, "old_sha256": move_state.digest(copy.read_bytes()), "new_sha256": "x", "new_size": 1}
+            (backup / move_state.LIST).write_text(json.dumps(whole | {"files": [*whole["files"], entry]}))
+            before = self.outside()
+            code, out = self.main("--undo", str(backup), "--apply")
+            self.assertEqual(self.outside(), before, path)
+            if not (self.root / path).resolve().is_relative_to(self.root.resolve()):
+                self.assertEqual(code, 1, (path, out))
+                led_out += 1
+            done = not code
+            wrote += done
+        self.assertGreater(led_out, 50)
+        self.assertGreater(wrote, 10)
+
+    @mock.patch.object(os, "fsync", mock.Mock())
+    @mock.patch.object(os, "sync", mock.Mock())
+    def test_no_link_at_a_state_file_or_its_folder_ever_leads_a_move_or_its_undo_out_of_the_state_folder(self):
+        content, codes = json.dumps({"ticket": "K-1", "idle": {"tickets": []}, "u": {"ticket": "S", "found": {"tickets": {}}}}), []
+        for seed in range(40):
+            rand, elsewhere, has_link = random.Random(seed), self.temp / f"elsewhere{seed}", False
+            elsewhere.mkdir()
+            self.fresh()
+            self.state()
+            for number, pattern in enumerate(rand.sample(move_state.STATES, 3)):
+                path, target = self.root / pattern.replace("*", f"w{number}"), elsewhere / f"{number}"
+                kind = rand.choice(("file", "file", "file", "spare", "link", "folder"))
+                if kind == "folder" and not path.parent.exists():
+                    target.mkdir()
+                    path.parent.parent.mkdir(exist_ok=True)
+                    path.parent.symlink_to(target)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if kind in ("link", "spare"):
+                    target.write_text(content)
+                    (path if kind == "link" else path.with_name(path.name + move_state.SPARE)).symlink_to(target)
+                if kind != "link":
+                    path.write_text(content)
+                has_link |= path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink()
+            before = self.outside()
+            code, out = self.main("--apply")
+            self.assertEqual((self.outside(), code), (before, int(has_link)), (seed, out))
+            if not code:
+                self.undo()
+                self.assertEqual(self.outside(), before, seed)
+            codes.append(code)
+        self.assertGreater(min(codes.count(0), codes.count(1)), 10)
 
     def test_each_place_always_has_as_many_lines_before_it_as_it_had(self):
         rand = random.Random(1)

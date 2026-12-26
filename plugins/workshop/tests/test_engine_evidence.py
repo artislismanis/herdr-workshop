@@ -183,6 +183,12 @@ class AppEvidence(Case):
                 self.assertIn(f"changed lockfiles: {path}. Workshop put them back.", run.reason)
                 self.assertEqual(self.tools.discarded, [path])
 
+    def test_a_commit_is_named_once_and_ahead_of_a_changed_lockfile(self):
+        run = self.to_evidence()
+        self.tools.heads, self.tools.changed = ["its own commit"], ["?? uv.lock"]
+        run = self.finish(run)
+        self.assertEqual((run.stands, run.reason), ("stop", f"evidence is read-only but changed files. Look in {run.worktree}. evidence changed lockfiles: uv.lock."))
+
     def test_a_lockfile_changed_before_the_step_does_not_count(self):
         self.tools.changed = [" M package-lock.json"]
         run = self.finish(self.to_evidence())

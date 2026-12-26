@@ -512,9 +512,16 @@ def queue(look: Look) -> Iterator[str]:
 
 
 def free_slot(look: Look) -> Iterator[str]:
-    if len(look.going) < look.cap and not look.queued() and os.getloadavg()[0] < 0.75 * (os.cpu_count() or 1):
-        if any(item["column"] != "queued" and not look.engine.store.exists(name, item["key"]) for name, item in look.items()):
-            yield "A slot is free and nothing is queued: compare what the next work item changes with what is running, then start it"
+    at_work = sum(step_of(run)["id"] != "after-merge" for run in look.going)
+    free = look.cap - at_work
+    if free < 1 or os.getloadavg()[0] >= 0.75 * (os.cpu_count() or 1):
+        return
+    if len(look.going) < look.cap and (queued := look.queued()):
+        parked = if_written(look.engine.store.root / "skipped.json")
+        if any(f"{name}/{key}" not in parked for name, key in queued):
+            return
+    if any(item["column"] != "queued" and not look.engine.store.exists(name, item["key"]) for name, item in look.items()):
+        yield f"Agents at work: {at_work}, free slots: {free}, and nothing queued can start by itself: compare what the next work item changes with what is running, then start it"
 
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.

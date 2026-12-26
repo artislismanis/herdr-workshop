@@ -219,11 +219,11 @@ class Interventions:
         """Who sent this command, for an entry that holds its words: said.py."""
         return PRINCIPAL if self.principal else PERSON
 
-    def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED") -> None:
-        """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself, and `to` for a no that only stops the run: features/note.md."""
+    def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED", note: str | None = None) -> None:
+        """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself. `note` is for a no at a gate alone, which is logged even with no step `to` go to: features/note.md."""
         run.sent_back_by = who
-        if to:
-            self.store.event(run, "sent_to", step=to, by=by, who=who, sender=sender, verdict=verdict)
+        if to or note is not None:
+            self.store.event(run, "sent_to", step=to, by=by, who=who, sender=sender, verdict=verdict, **({} if note is None else {"note": note}))
 
     def _said(self, text: str) -> str:
         """The words of a command, with the line that says who sent them where no person did."""
@@ -805,18 +805,22 @@ class Interventions:
             return self._answer(run, note)
         self._post(run, f"Rejected. {self._posted(note)}")
         self._note(run, "feedback.md", self._said(note))
-        self._take_back(run, self._by())  # `_follow` logs the move, where there is one
-        self.store.event(run, "rejected", note=self._spoken(note), by=self._by())
+        self._take_back(run, self._by())  # saves the sender alone, as the `sent_to` waits to learn its step
         self._lose_go(run, "was rejected and is back at work")
         run.ended(step["id"], "REJECTED")
         self._fresh_rounds(run)  # limits stop agents going round in circles, not a person giving feedback
         self._new_guidance(run)
         run.stands, run.reason = "working", ""
+        owed = [self._spoken(note)]  # one `sent_to` takes them, so the no is logged once
         try:
-            if rule := no_rule(run, step):
-                self._follow(run, step, rule, "REJECTED", "See the work item.")
-            else:
-                raise Park(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+            try:
+                if rule := no_rule(run, step):
+                    self._follow(run, step, rule, "REJECTED", "See the work item.", owed=owed)
+                else:
+                    raise Park(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+            finally:  # a no that went to no step, logged ahead of the `held` of its stop
+                if owed:
+                    self._take_back(run, self._by(), by=self.answered_by(), sender=step["id"], note=owed.pop())
         except Park as stop:
             self._park(run, str(stop), code_of(stop), yours=True)
         self.save(run)
@@ -864,7 +868,6 @@ class Interventions:
         elif gate:
             self._intervened(run, "reject", said=note)
             self._post(run, f"Rejected. {self._posted(note)}")
-            self.store.event(run, "rejected", note=self._spoken(note), by=self._by())
             self._lose_go(run, f"was rejected back to {to}")
             run.rounds += 1
             self._fresh_rounds(run)
@@ -922,7 +925,7 @@ class Interventions:
         from .features import ladder  # here, as `workshop update` loads no feature file
 
         ladder.back(run, at, by)
-        self._take_back(run, who, to, self.answered_by() if go else "note", by)
+        self._take_back(run, who, to, self.answered_by() if go else "note", by, note=self._spoken(note) if gate else None)
         if not go:  # features/note.md, "A note cut short can leave the run stopped"
             return run
         self.save(run)

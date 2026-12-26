@@ -1,0 +1,26 @@
+[repos.my-service]
+path = "~/src/my-service"
+source = "jira"
+label = "ai"
+skip_statuses = ["Backlog"]
+
+[repos.my-service.commands]
+qa = "uv run pytest"
+
+[jira]
+base_url = "https://example.atlassian.net"
+email = "you@example.com"
+token = ""
+project = "ABC"
+route = ["Backlog", "Refined", "To Do", "In Progress", "Code Review", "Dev Done", "Ready for Release"]
+estimate = "T-Shirt Size"
+
+[jira.moves]
+designed = "Refined"
+queued = "To Do"
+working = "In Progress"
+blocked = "Pause/Blocked"
+review = "Code Review"
+approved = "Dev Done"
+merged = "Ready for Release"
+dropped = "Won't Do"

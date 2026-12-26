@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import leaks
-from .events import ended_as
+from .events import ended_as, said_no
 from .pipeline import prompt_dirs, prompt_source, workflow_files
 from .reason_codes import kind_of
 from .review import finding_blocks, findings, load_notes, verdicts
@@ -189,8 +189,8 @@ def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Ro
         if event["type"] == "step" and event.get("step") == "qa" and event.get("verdict") == "FAILED":
             if found_at := next(((at, path) for at, path in outputs if at <= stamp(event["at"]) + 1), None):
                 yield Round(f"{found_at[1].name}, qa failed", found_at[0], _read(found_at[1])[-QA_TAIL:], True, found_at[1])
-        elif event["type"] in ("rejected", "overridden"):
-            who, no = said_by(event.get("by"), "you"), event["type"] == "rejected"
+        elif (no := said_no(event)) or event["type"] == "overridden":
+            who = said_by(event.get("who") or event.get("by"), "you")
             step = "" if no else f"the stopped {event['step']} step"
             what = (f"{who} rejected it" if no else f"{who} passed {step}") if who else "it was rejected" if no else f"{step} was passed"
             yield Round(what,stamp(event["at"]), event["note"] or "No note.", True)

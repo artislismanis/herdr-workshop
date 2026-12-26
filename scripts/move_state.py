@@ -34,7 +34,7 @@ PROC = Path("/proc")
 TIMERS = ("workshop-tick.timer", "workshop-sample.timer")
 OLD_FORMAT, MID_FORMAT, NEW_FORMAT = 1, 2, 3
 RUNS = "runs/*.json"
-STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "runs/*/old-faults.json", "workstreams/*/record.json", "workstreams/reconcile.json")
+STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "rate.json", "protected-files.json", "runs/*/old-faults.json", "workstreams/*/record.json", "workstreams/reconcile.json")
 EVENTS, LIST, MOVED, BACKUP, SPARE = "events.jsonl", "list.json", "moved.json", "before-move-", ".move-tmp"
 OTEL, PLACES = "otel.json", ("start", "live", "past")
 WAITS = "wait-*.json"  # each has a count of the events that a wait of a lead has read
@@ -613,15 +613,14 @@ def back_up(root, backup, found):
     os.sync()
 
 
-def finish(root, backup, names):
+def finish(root, backup, names, found):
     """Moves each file on the list that hasn't moved yet. It works from the copies, so a second run ends as one whole run does."""
-    found = json.loads((backup / LIST).read_bytes())
     entries, merged = found["files"], found["merged"]
     for entry in entries:
         if not changes(entry) or entry["old"] == OTEL and not (root / OTEL).exists():  # one deleted since stays gone, as an old copy sends events twice
             continue
         copy, source, target = backup / entry["old"], root / entry["old"], root / entry["new"]
-        now = {path: digest(path.read_bytes()) if path.exists() else "" for path in (source, target)}
+        now = {root / name: "" if (held := plain(root, name)) is None else digest(held) for name in (entry["old"], entry["new"])}
         if now[target] != entry["new_sha256"] or source != target and now[source]:
             if now[source] != entry["old_sha256"] or source != target and now[target] not in ("", entry["new_sha256"]):
                 raise Fault(f"{entry['old']}: changed since the move began. Its old content is {copy}")
@@ -749,11 +748,12 @@ def new_backup(root):
 
 def move(root, names, apply):
     backup = next(iter(unfinished(root)), None) or new_backup(root)
-    begun = (backup / LIST).exists()
+    begun = plain(root, f"{backup.name}/{LIST}") is not None
+    found = read_list(backup) if begun else None
     if not apply:
         say(*(locks() or ["The code is ready, so the lock on --apply is off."]))
-    if found := running(root):
-        say("Stop these before --apply:", *(f"  {one}" for one in found))
+    if runs := running(root):
+        say("Stop these before --apply:", *(f"  {one}" for one in runs))
         if apply:
             return 1
     if begun and not apply:
@@ -762,6 +762,8 @@ def move(root, names, apply):
     if not begun:
         print_config(names.tables)  # ahead of the plan, as a file that stops it hides no edit
         found = plan(root, names)
+        for entry in found["files"]:
+            plain(root, f"{backup.name}/{entry['old']}")
         print_others(root, names, {entry["old"] for entry in found["files"]}, found["from"])
         if not apply:
             say(f"Would change {sum(map(changes, found['files']))} files.")
@@ -771,7 +773,7 @@ def move(root, names, apply):
         except (OSError, Fault) as error:
             raise Fault(*said(error), "No old file has changed.") from error
     try:
-        count = finish(root, backup, names)
+        count = finish(root, backup, names, found)
     except (OSError, Fault) as error:
         raise Fault(*said(error), f"The move isn't whole. Run it again with --apply to finish it. The old files are in {backup}.") from error
     say(f"Moved {count} files. The old ones are in {backup}.")
@@ -861,6 +863,7 @@ class Undo:
         self.copies[name] = data
 
     def save(self, name, data, why, to=""):
+        plain(self.root, f"{self.after.name}/{to or name}")
         path = spot(self.after / (to or name), data)
         self.saves.append((path, data, self.root / name))
         self.said.append(f"{name}: {why} Saved first, in {path}.")

@@ -16,6 +16,7 @@ from unittest import mock
 
 import test_move_state as base
 import test_move_state_undo as undone
+import test_no_at_a_gate as noes
 import test_otel
 from workshop import doctor, pipeline, saved_names
 from workshop.features import otel
@@ -155,6 +156,21 @@ class Moves(Format3):
             self.undo()
         self.assertEqual(self.snap(), before)
 
+    def test_the_timers_file_and_the_pr_lines_move_and_undo_and_clicks_stay(self):
+        click = "agent-settings/goes/ticket-ab.json"
+        self.run_2()
+        self.write("rate.json", {"idle": {"until": 1, "tickets": ["shop/K-1"]}})
+        self.write("protected-files.json", {"u": {"found": {"tickets": {"- u:": "- u: T"}}}})
+        self.write(click, {"kind": "ticket"})
+        before = self.snap()
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            self.apply()
+            self.assertEqual(self.read("rate.json"), {"idle": {"until": 1, "work_items": ["shop/K-1"]}})
+            self.assertEqual(self.read("protected-files.json"), {"u": {"found": {"work_items": {"- u:": "- u: T"}}}})
+            self.assertEqual(self.read(click), {"kind": "ticket"})
+            self.undo()
+        self.assertEqual(self.snap(), before)
+
     def lacks(self, row):
         """Whether the script leaves the name of this row in a file it fits."""
         self.fresh()
@@ -173,9 +189,11 @@ class Moves(Format3):
 
     def test_the_script_applies_each_shipped_row_and_the_check_fails_for_a_file_it_doesnt_move(self):
         self.assertEqual([row for row in SAMPLE if self.lacks(row)], [])
+        left = (saved_names.CLICKS, saved_names.COPY_NOTES)  # left out on purpose: run-files.md says why
+        self.assertEqual({row.file for row in SHIPPED} & set(left), set(left))
         for row in SHIPPED:
             with mock.patch.object(saved_names, "ROWS", (row,)):
-                self.assertFalse(self.lacks(row), row)
+                self.assertEqual(self.lacks(row), row.file in left, row)
         with mock.patch.object(saved_names, "ROWS", (row := Row("top.json", "ticket", "work_item"),)):
             self.assertTrue(self.lacks(row))
 
@@ -201,6 +219,13 @@ class Pairs(Format3):
         for after in (SENT | {"verdict": "FAILED"}, SENT | {"key": "K-2"}, SENT | {"repo": "till"}, event("ready")):
             self.assertEqual(self.moved_log(NO, after), [NO | {"type": "sent_to"}, after])
         self.assertEqual(self.moved_log(NO, event("ready"), SENT), [NO | {"type": "sent_to"}, event("ready"), SENT])
+
+    def test_a_moved_copy_of_old_events_gives_the_same_figures(self):
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            before = noes.figures(noes.read(noes.OLD))
+            moved = self.moved_log(*noes.OLD)
+            self.assertEqual(noes.figures(noes.read(moved)), before)
+        self.assertNotIn("rejected", [one["type"] for one in moved])
 
     def test_the_count_rejected_stays_and_a_place_between_the_lines_goes_ahead_of_the_merged_line(self):
         other = event("ready", key="K-2")

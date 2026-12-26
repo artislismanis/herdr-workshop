@@ -286,7 +286,7 @@ class Moves(State):
         self.assertEqual([one["reason"] for one in found], [old["reason"] for old, _ in cases])
 
     def test_a_line_with_no_old_name_keeps_its_bytes(self):
-        kept = '{"type":"rejected",  "note": "implement caf\u00e9", "n": 1.50}\n\n{"type": "ready"}'
+        kept = '{"type":"overridden",  "note": "implement caf\u00e9", "n": 1.50}\n\n{"type": "ready"}'
         self.write("events.jsonl", [])
         (self.root / "events.jsonl").write_text(kept, encoding="utf-8")
         self.apply()
@@ -723,7 +723,7 @@ class Rules(State):
 
     def test_no_field_of_a_run_and_no_event_is_ever_lost_or_moved(self):
         shape = lambda value: [shape(one) for one in (value.values() if isinstance(value, dict) else value)] if isinstance(value, (dict, list)) else type(value)
-        kinds, marks = {"passed": "overridden", "sent_back": "sent_to", "independent_review": "second_ai_review"}, {"parked": "stop", "waiting": "wait", "held": "limit"}
+        kinds, marks = {"passed": "overridden", "sent_back": "sent_to", "rejected": "sent_to", "independent_review": "second_ai_review"}, {"parked": "stop", "waiting": "wait", "held": "limit"}
         for seed in range(40):
             self.made(seed)
             runs, events, lines = [self.read(f"runs/shop--K-{n}.json") for n in range(3)], self.read("events.jsonl"), (self.root / "events.jsonl").read_text().splitlines()
