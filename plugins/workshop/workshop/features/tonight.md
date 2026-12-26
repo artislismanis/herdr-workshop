@@ -25,7 +25,7 @@ A run that waits at a step now has that step under `Waits on you now`. Its later
 Some steps go from the list once a PR has ended:
 
 - `merge`, `post-review` and `post-replies` go once it has merged or closed. These come after the last step of a run. An ended PR needs none of them, with one exception below.
-- The exception: a run whose PR closed keeps its `merge` where it opens a new PR later. The list gives no link until that PR is open.
+- A run whose PR closed keeps its `merge` where it opens a new PR later. The list gives no link until that PR is open.
 - A review, reply or fix run has gates or a `push`. These go once the PR has merged. On a closed PR the run waits there for you. The list names that step.
 - A live run that built the PR keeps its gates.
 
