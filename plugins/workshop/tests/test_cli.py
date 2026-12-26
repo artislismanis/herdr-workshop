@@ -43,6 +43,7 @@ def merging_engine(**more):
     engine.tools.review_asked.return_value = True
     engine.clock.return_value = 1000.0
     engine.tools.required_checks.return_value = []
+    engine.tools.checks_done.return_value = engine.tools.commit_done.return_value = 0.0
     return engine
 
 
