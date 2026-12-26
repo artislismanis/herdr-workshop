@@ -42,20 +42,22 @@ def passed_over(steps: list[dict[str, Any]], at: int, asked: int) -> bool:
     return any(rule.get("goto") in ids[asked + 1 :] or rule.get("last") in ids[:asked] for rule in rules)
 
 
-def steps_ahead(run: Run, tick_merges: bool, pr_ended: bool = False) -> dict[str, bool]:
-    """Each step still to come that only the person can settle, and whether it only happens in some cases. One it waits at already is a decision, so it's left out."""
-    if pr_ended and run.on_a_pr:
+def steps_ahead(run: Run, tick_merges: bool, pr_ended: str = "") -> dict[str, bool]:
+    """Each step still to come that only the person can settle, and whether it only happens in some cases. One it waits at already is a decision, so it's left out. `pr_ended` is how its PR ended, `merged` or `closed`."""
+    if pr_ended == "merged" and run.on_a_pr:
         return {}
     steps = run.pipeline["steps"][: run.until or None]
     start = run.step + (run.stands in ("stop", "wait") or run.your_turn)
     found = {step["id"]: bool(step.get("proposals")) or passed_over(steps, run.step, at) for at, step in enumerate(steps) if at >= start and (step["kind"] == "gate" or step.get("interactive"))}
-    if run.reviewing and not run.independent:
+    if run.fixing and not at_gate(run):
+        found["push"] = True  # a draft is pushed with no yes
+    elif pr_ended:
+        return found  # the tick ends a finished run on it: tonight.md
+    elif run.reviewing and not run.independent:
         found["post-review"] = False
     elif run.replying:
         found["post-replies"] = False
-    elif run.fixing and not at_gate(run):
-        found["push"] = True  # a draft is pushed with no yes
-    elif delivers(run) and not (tick_merges or pr_ended or run.merged_by or run.deployed) and (run.pr or any(step["kind"] == "draft_pr" for step in steps)):
+    elif delivers(run) and not (tick_merges or run.merged_by or run.deployed) and (run.pr or any(step["kind"] == "draft_pr" for step in steps)):
         found["merge"] = False
     return found
 
@@ -85,9 +87,9 @@ def coming(engine: Engine, cfg: dict[str, Any]) -> list[Ahead]:
     landing = saved_landing(engine.store, cfg)
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
-    ended = asks.ended_prs(engine.store) | {run.pr for run in runs if run.pr and run.merged_by}
+    ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
     live = [run for run in runs if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
-    found = [Ahead(name(run), steps_ahead(run, landing.allows(run) and not run.merge_after, run.pr in ended), run.pr) for run in live]
+    found = [Ahead(name(run), steps_ahead(run, landing.allows(run) and not run.merge_after, ended.get(run.pr, "")), run.pr) for run in live]
     return [one for one in [*found, *queued(engine, cfg)] if one.steps]
 
 

@@ -227,9 +227,10 @@ def held_by(runs: list[Run], after: dict[str, list[str]], work_items: dict[str, 
     return sorted(held)
 
 
-def ended_prs(store: Store) -> set[str]:
-    """The PRs that have merged or closed, by the files alone."""
-    return {p["url"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")} | set(read_state(store, LANDED))
+def ended_prs(store: Store) -> dict[str, str]:
+    """Each PR that is over, and whether it `merged` or `closed`, by the files alone."""
+    seen = {p["url"]: p["state"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")}
+    return seen | dict.fromkeys(read_state(store, LANDED), "merged")
 
 
 def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: list[Run]) -> None:

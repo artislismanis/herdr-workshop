@@ -22,7 +22,11 @@ The list leaves out follow-up work items, as nothing waits for them. It leaves o
 
 A run that waits at a step now has that step under `Waits on you now`. Its later steps are still listed as ahead.
 
-Once a PR merges or closes, the list drops its `merge`. It also drops any review, reply or fix run on that PR. The run that built the PR keeps its other steps.
+Some steps go from the list once a PR has ended:
+
+- `merge`, `post-review` and `post-replies` go once it has merged or closed. These come after the last step of a run. An ended PR needs none of them.
+- A review, reply or fix run has gates or a `push`. These go once the PR has merged. On a closed PR the run waits there for you. The list names that step.
+- A live run that built the PR keeps its gates.
 
 ## Work items in the queue
 

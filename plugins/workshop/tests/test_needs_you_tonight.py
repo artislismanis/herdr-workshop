@@ -136,7 +136,7 @@ class Tonight(unittest.TestCase):
         self.assertIn(PR, self.run_main("needs-you", "--tonight").split())
 
     def test_a_pr_that_has_ended_has_no_step_to_come_on_it(self):
-        """The rule: however the run stands and whichever file says so. A delivery keeps its other steps."""
+        """The rule: however the run stands and whichever file says so. A stop midway goes only with a merge, and a delivery keeps its own."""
         self.save("1", "gated", cell="S-high", pr=PR)
         self.save("2", at="ci", cell="S-high", pr=PR)
         self.save("pr-9", "review", reviewing=True, pr=PR)
@@ -144,6 +144,10 @@ class Tonight(unittest.TestCase):
         self.save("ci-9", "fix-ci", fixing=True, pr=PR)
         self.assertEqual(self.ahead(), {"r/1": ["approve", "merge"], "r/2": ["merge"], "r/pr-9": ["post-review"], "r/reply-9": ["approve", "post-replies"], "r/ci-9": ["push"]})
         self.board(prs=[self.merge(move="done", state="merged")])
+        self.assertEqual(self.ahead(), {"r/1": ["approve"]})
+        self.board(prs=[self.merge(move="done", state="closed")])
+        self.assertEqual(self.ahead(), {"r/1": ["approve"], "r/reply-9": ["approve"], "r/ci-9": ["push"]})
+        self.store.write(LANDED, {PR: "abc1234"})  # the saved look at GitHub lags behind
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
         self.board()
         self.store.write(LANDED, {PR: "abc1234"})
