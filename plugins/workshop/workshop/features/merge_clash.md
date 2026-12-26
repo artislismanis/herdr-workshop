@@ -10,6 +10,8 @@ A PR is tried where all of these hold:
 
 The tick tries the pairs before it starts a merge of its own. A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
 
+One search finds the open PRs of all your repos. Where GitHub refuses it, the tick reads each PR on its own. Where the tick can't reach GitHub, it keeps the results it has.
+
 ## What you see
 
 `workshop needs-you` lists each clash: the two PRs, the files and which to merge first. `--json` has them under `clashes`. A pair shows while both runs are done and both PRs pass the list above. It also goes once workshop knows that one has merged or closed.

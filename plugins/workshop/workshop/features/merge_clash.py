@@ -9,7 +9,7 @@ from ..engine_base import LANDED, LANDING, MERGING, ci_state, stack_of
 from ..etags import _fits
 from ..merging import delivered, delivers
 from ..open_prs import shared
-from ..shell import ToolError
+from ..shell import Offline, ToolError
 from ..store import Run, read_state
 from ..tick import log_change
 from . import asks
@@ -125,10 +125,13 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
     if not repos:
         return None
     found: dict[str, Any] = {"cfg": cfg, "read": [], "green": {}, "pairs": {}, "untested": {}, "said": {}}
+    health, why = {}, ""
     try:
-        health, why = shared(engine.store.root, cfg, engine.clock, SAME_TICK), ""
-    except STOPS as failed:
-        health, why, repos = {}, f"merge clash: reading the open PRs: {failed}", {}
+        health = shared(engine.store.root, cfg, engine.clock, SAME_TICK)
+    except STOPS as failed:  # one repo can fail the whole search, so each PR then gets a read of its own
+        why = f"merge clash: reading the open PRs: {failed}"
+        if isinstance(failed, Offline):
+            repos = {}
     found["said"]["merge_clash read"] = "workshop", "merge_clash", why
     saved = load(engine)
     for name, prs in repos.items():

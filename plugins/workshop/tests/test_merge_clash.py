@@ -14,7 +14,7 @@ from unittest import mock
 
 import test_land
 from fakes import Case
-from workshop import __main__ as cli, tick
+from workshop import __main__ as cli, open_prs, tick
 from workshop.engine_base import LANDING, MERGES, MERGING
 from workshop.features import asks, merge_clash, question_guard
 from workshop.shell import Offline, ToolError
@@ -293,6 +293,16 @@ class Pairs(World):
         self.tick()
         self.assertEqual(len(self.current()[0]), 1)
         self.assertEqual(self.failures(), [f"merge clash: reading {url(3)}: HTTP 500"])
+
+    def test_a_shared_read_that_fails_leaves_each_pr_to_a_read_of_its_own(self):
+        for number in (1, 2, 3):
+            self.pr(number)
+        self.clash(1, 2)
+        self.shared.side_effect = ToolError("one repo can't be searched")
+        self.tick()
+        self.assertEqual((len(self.tried), [one["prs"] for one in self.current()[0]]), (3, [[url(1), url(2)]]))
+        self.tick()
+        self.assertEqual((len(self.tried), self.failures()), (3, ["merge clash: reading the open PRs: one repo can't be searched"]))
 
     def test_an_offline_read_of_the_open_prs_keeps_what_is_saved(self):
         self.pr(1)
@@ -576,6 +586,19 @@ class RealGit(World):
         self.cfg = lambda: {"repos": {"repo": {"path": str(clones.clone)}}}
         before = clones.state()
         self.tick()
+        self.assertEqual(self.current(), ([{"prs": [url(1), url(2)], "files": ["log.md"], "merge_first": url(1)}], []))
+        self.assertEqual(clones.state(), before)
+
+    def test_a_whole_tick_finds_the_clash_where_the_search_for_open_prs_is_refused(self):
+        clones = Clones(self.root)
+        for number, name in {1: "log.md", 2: "log.md", 3: "other.md"}.items():
+            self.pr(number, head=clones.head(number, {name: f"{number}\n"}))
+        real = Tools()
+        self.tools.clashing_pair, self.tools.fetch_pr_head = real.clashing_pair, real.fetch_pr_head
+        self.shared.side_effect = open_prs.shared  # the real one, which the stand-in `gh` refuses
+        before = clones.state()
+        with contextlib.redirect_stdout(io.StringIO()):
+            tick.tick(self.engine, {"max_active": 0, "repos": {"repo": {"path": str(clones.clone), "source": "github"}}})
         self.assertEqual(self.current(), ([{"prs": [url(1), url(2)], "files": ["log.md"], "merge_first": url(1)}], []))
         self.assertEqual(clones.state(), before)
 
