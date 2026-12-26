@@ -8,6 +8,7 @@ license: MIT
 # Explanation
 
 * [A code map for the agents](explanation/code-map.md) - Research on whether agents should be handed a generated code map, from recorded runs and a paid trial.
+* [Controls: what workshop can do on its own](explanation/controls.md) - One table of what workshop can and can't do without you, with the default, the setting and the log for each.
 * [Memory across runs and repos](explanation/memory.md) - Research on what a run should remember across runs and repos, from recorded runs and a small trial.
 * [Design: building a large work item's parts in parallel](explanation/parallel-parts.md) - The aim is throughput: build a large work item's independent, file-disjoint parts at once, each in its own worktree, and still land them as small PRs in dependency order.
 * [A reading list and a code search tool: a trial](explanation/reading-list.md) - A paid trial of two ways to cut what agents read on a work item, replayed on three finished work items.

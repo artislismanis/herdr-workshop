@@ -5,7 +5,7 @@ description: "How work is meant to move through workshop, from an idea to produc
 tags: ["workflow", "board", "gates"]
 status: draft
 ---
-How work is meant to move through workshop, from an idea to production and back to the next idea, and what you do at each point. There are three phases: dream it up on the Backlog, build it on Delivery and Review, and operate it on Operate, where deploys and sweeps turn up the next work items. The [workshop README](../../plugins/workshop/README.md) is the reference for commands and settings.
+How work is meant to move through workshop, from an idea to production and back to the next idea, and what you do at each point. There are three phases: dream it up on the Backlog, build it on Delivery and Review, and operate it on Operate, where deploys and sweeps turn up the next work items. The [workshop README](../../plugins/workshop/README.md) is the reference for commands and settings. [Controls](../explanation/controls.md) lists what workshop can do without you.
 
 The board is where you work. Open it with `prefix+shift+b`. When the installed workshop is behind `main`, its bottom line says so, and `u` runs `workshop update`. You don't need to keep it open: herdr's sidebar shows each run's state beside its workspace, and anything waiting on you for an hour gets a reminder, then one each working morning. A run that has [waited on you for 30 minutes](board.md) sends its own notice. That includes a talk and a draft in your-review, at any hour. Agents do the work, and you make the decisions. Nothing goes out in your name without your go.
 
