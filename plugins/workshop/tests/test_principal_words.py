@@ -51,6 +51,10 @@ class Sent(Noted):
     def send(self, *argv, by="principal"):
         if by == "comment":
             return self.comment(*argv)
+        code, _, err = self.tried(*argv, by=by)
+        self.assertEqual(code, 0, err)
+
+    def tried(self, *argv, by="principal", after=None):
         lead = str(self.engine.store.root / "lead")
         self.sessions = {"principal": [("lead", lead)], "unread": [("", "")], "other": [("mine", "/somewhere")]}.get(by, [])
         env = {"WORKSHOP_VIA": "board"} if by == "board" else {}
@@ -58,8 +62,10 @@ class Sent(Noted):
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", mock.Mock(isatty=lambda: True)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             if by == "terminal":
                 del os.environ["CLAUDECODE"]
-            code = cli.dispatch(list(argv))
-        self.assertEqual(code, 0, err.getvalue())
+            code = cli.dispatch(list(argv), after)
+            for record in after or []:
+                record(code)
+        return code, out.getvalue(), err.getvalue()
 
     def text(self, name):
         path = self.kept() / name

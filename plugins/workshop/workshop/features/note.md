@@ -77,3 +77,4 @@ This is for `--stop`, and for a changed done line at or past `acceptance-tests`.
 - A run that has finished, or one with no build step. `--stop` still works on a running check or review.
 - A note that names a hidden test, as the builder must not see it.
 - A call from the agent of a run or the lead of a workstream.
+- Any note from the Principal at a stop for [files a read-only step changed](../../../../docs/reference/operator.md#changes-left-by-a-read-only-step). Only the person clears that stop.
