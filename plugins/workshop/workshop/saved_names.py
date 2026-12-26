@@ -31,6 +31,7 @@ ROWS: tuple[Row, ...] = (
     Row(RECORD, "tickets.*.ticket", "work_item"),
     Row(RECORD, "log.*.ticket", "work_item"),
     Row(RUNS, "self_reviewed", "your_reviewed"),
+    Row(EVENTS, "type=rejected", "sent_to", read_only=True),
     Row(RUN_COPY, "ticket", "work_item"),
     Row("sizes.json", "*.ticket", "work_item"),
     Row("rate.json", "idle.tickets", "work_items"),

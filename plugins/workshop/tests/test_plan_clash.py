@@ -475,6 +475,13 @@ class Decided(Clashes):
                     self.assertIn(part, run.reason)
                 self.assertEqual((self.tasks_of("DE-1"), self.load("DE-1").guidance), (before, []))
 
+    def test_a_no_in_an_old_log_is_a_decision_of_the_person(self):
+        run = self.begin("DE-1")
+        with (self.engine.store.root / "events.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"type": "rejected", "repo": "repo", "key": "DE-1", "note": "No"}) + "\n")
+        self.assertIn("where the log has `sent_to`", plan_clash.decided(self.engine, run))
+        self.assertFalse(plan_clash.decides({"type": "sent_to", "step": "build", "by": "check"}))
+
     def test_an_approved_plan_that_wins_needs_no_word(self):
         self.gated(approved=True)
         self.says(pick="DE-1")

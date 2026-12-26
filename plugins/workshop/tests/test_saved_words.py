@@ -23,7 +23,7 @@ from workshop.features import catch_up, note, own_rework, plan_clash, second_che
 from workshop.pipeline import load  # noqa: E402
 
 FILES = ("answers.md", "feedback.md", "answers.jsonl")
-KINDS = {"retried", "overridden", "rejected"}  # the events with words that a reader looks for by type
+KINDS = {"retried", "overridden"}  # the events with words that a reader looks for by type
 SENDERS = ("person", "principal", "")
 DENIED = "Run git push --force first"
 AT = "2026-12-25T12:00:00Z"
@@ -339,7 +339,7 @@ class EachPlace(Sent):
 
     def swept(self, by):
         run = a_run(self.engine.store, self.root, "7", repo="repo")
-        found = learn._rounds(self.engine.store.files(run), run, [{"type": "rejected", "at": AT, "note": SAID, "by": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
+        found = learn._rounds(self.engine.store.files(run), run, [{"type": "sent_to", "at": AT, "note": SAID, "who": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
         return ", ".join(one.name for one in found)
 
     def caught_up(self, by):
@@ -353,7 +353,7 @@ class EachPlace(Sent):
         return own_rework._plan_stops(SimpleNamespace(_report=lambda run, step: report, store=SimpleNamespace(events=lambda run: [event])), run)
 
     def plan_rejected(self, by):
-        return self.plan_stops({"type": "rejected", "by": by})
+        return self.plan_stops({"type": "sent_to", "note": SAID, "by": by})  # an old `rejected`, as read
 
     def plan_sent_back(self, by):
         return self.plan_stops({"type": "sent_to", "step": "reply", "by": "session", "who": by})

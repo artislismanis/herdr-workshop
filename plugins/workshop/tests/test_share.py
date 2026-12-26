@@ -70,7 +70,7 @@ LOG = [
     spent(8, "lead", "lead", 1.0, repo="workshop"),
     ev("sent_to", 5, key="1", step="build", sender="qa", verdict="FAILED"),
     ev("sent_to", 6, key="2", step="build", sender="mine", verdict="FAILED"),
-    ev("rejected", 6, key="2", note="n"),
+    ev("sent_to", 6, key="2", note="n"),  # an old `rejected`, as read
     ev("rework", 6, key="2"),
     ev("intervened", 5, what="approve", step="tasks"),
     ev("intervened", 6, what="approve", step="tasks"),

@@ -35,8 +35,13 @@ def logged_as(kind: str) -> dict[str, str]:
 
 
 def came_back(event: dict[str, Any]) -> dict[str, Any] | None:
-    """The send-back in this line, with the sender in `by`, or nothing."""
-    return event | {"by": event["sender"]} if event["type"] == "sent_to" and event["verdict"] != "PASSED" else None
+    """The send-back in this line, with the sender in `by`, or nothing. A no that went to no step is none."""
+    return event | {"by": event["sender"]} if event["type"] == "sent_to" and event.get("step") and event["verdict"] != "PASSED" else None
+
+
+def said_no(event: dict[str, Any]) -> bool:
+    """Whether this line is a no at a gate. No other `sent_to` has a `note`."""
+    return event["type"] == "sent_to" and "note" in event
 
 
 STOPS = ("stop", "wait")
@@ -261,7 +266,6 @@ EVENTS = {
     ),
     "queued": Event("2026-11-01", "A talk about a work item settled its place in the queue, or took it out.", {"place": Field("`out`, or the place agreed as text, counted from 1")}),
     "ready": Event("2026-10-31", "You marked a draft PR ready for review."),
-    "rejected": Event("2026-10-31", "You or the Principal said no at a gate.", {"note": NOTE}, BY),
     "released": Event("2026-12-13", "The run that got a work item quarantined was dropped by you or finished, so the quarantine was lifted.", {"reason": REASON}),
     "replied": Event("2026-11-01", "Your replies went out to a PR's comments.", {"replies": Field("how many have gone out", mark=NUMBER)}, ENDED),
     "report_failed": Event("2026-10-31", "A comment couldn't be posted on the work item or PR.", {"reason": REASON}),
@@ -295,7 +299,7 @@ EVENTS = {
         {"until": Field("when it tries again, 0 for at once, or for CI pending when the longer watch ends, in seconds since 1970. Not on a rerun of checks", mark=NUMBER)},
     ),
     "send_back_cause": Event("2026-12-20", "Why work came back: the causes you chose for a your-review send-back, or the ones read from the findings of a reviewer or Copilot that sent it back.", {"source": Field("`your-review`, `ai-review` or `copilot`", mark=NAME), "causes": Field("a list from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`. On `ai-review`, from `plan`, `build`, `test`, `ticket`, `narrow format` and `unknown`, or on older lines the first list", mark=NAME)}),
-    "sent_to": Event("2026-12-24", "A run was sent to another step: back by a check, or either way by a person.", {"step": Field("the step it went to", mark=ID), "by": Field("`check` for a step's verdict, `note` for `workshop note`, else how a person sent it: `terminal`, `board`, `session` or `comment`. `unknown` on a moved line that doesn't say", mark=NAME), "sender": Field("the step or gate it left, `your-review`, or `note` for a note no builder had read", mark=NAME), "verdict": Field("what that step said, `REJECTED` where a person or a note sent it back, or `PASSED` where a person sent it on", mark=NAME)}, {"who": Field("on a send-back, who sent it: `person` or `principal`, else empty", "2026-12-25", mark=NAME)}),
+    "sent_to": Event("2026-12-24", "A run was sent to another step, back by a check or either way by a person. Or you or the Principal said no at a gate.", {"step": Field("the step it went to, empty for a no at a gate with no step after it", mark=ID), "by": Field("`check` for a step's verdict, `note` for `workshop note`, else how a person sent it: `terminal`, `board`, `session` or `comment`. `unknown` on a moved line that doesn't say", mark=NAME), "sender": Field("the step or gate it left, `your-review`, or `note` for a note no builder had read", mark=NAME), "verdict": Field("what that step said, `REJECTED` where a person or a note sent it back, or `PASSED` where a person sent it on", mark=NAME)}, {"who": Field("on a send-back, who sent it: `person` or `principal`, else empty", "2026-12-25", mark=NAME), "note": Field("on a no at a gate alone, what you wrote with it, which may be empty", "2026-12-26")}),
     "scored": Event(
         "2026-12-14",
         "A scorer graded a sampled delivery. Nothing acts on it.",

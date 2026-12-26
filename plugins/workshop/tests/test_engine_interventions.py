@@ -14,6 +14,7 @@ from workshop.features import status  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment, WorkItem  # noqa: E402
+from workshop.stats import stats_data  # noqa: E402
 from workshop.store import Run  # noqa: E402
 from workshop.tick import check_work_items  # noqa: E402
 from fakes import Case, acted, to_draft  # noqa: E402
@@ -272,7 +273,34 @@ class Interventions(Case):
     def test_logged_before_the_run_moves_on_to_its_next_stop(self):
         self.engine.reject(self.gate(), "No")
         seen = [e["type"] for e in self.engine.store.history()]
-        self.assertLess(seen.index("intervened"), seen.index("rejected"))
+        self.assertLess(seen.index("intervened"), seen.index("sent_to"))
+
+    def nos(self):
+        """Each `sent_to` and `rejected` line, and the `held` ones after them."""
+        return [(e["type"], e.get("step"), e.get("note")) for e in self.engine.store.history() if e["type"] in ("sent_to", "rejected") or e.get("held_as") == "stop"]
+
+    def test_a_no_with_no_step_after_it_is_one_sent_to_before_its_stop(self):
+        for words in ("No", ""):
+            with self.subTest(words=words):
+                self.setUp()
+                run = self.gate()
+                run.current.pop("then")
+                self.assertEqual(self.engine.reject(run, words).stands, "stop")
+                self.assertEqual(self.nos(), [("sent_to", "", words), ("held", None, None)])
+                self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"you": 1})
+
+    def test_a_no_that_meets_the_limit_of_rounds_is_logged_once(self):
+        run = self.gate()
+        run.current["then"]["REJECTED"]["max"] = 0  # a no renews the rounds, so no shipped limit is met
+        run = self.engine.reject(run, "No")
+        self.assertEqual((run.stands, run.reason_code), ("stop", "rounds"))
+        self.assertEqual(self.nos(), [("sent_to", "", "No"), ("held", None, None)])
+
+    def test_a_no_whose_route_goes_on_names_its_step(self):
+        run = self.gate()
+        run.current["then"]["REJECTED"] = {"goto": "build", "max": 1}
+        self.assertEqual(self.engine.reject(run, "No").current["id"], "build")
+        self.assertEqual(self.nos(), [("sent_to", "build", "No")])
 
     def test_a_refused_action_is_none(self):
         run = self.start()

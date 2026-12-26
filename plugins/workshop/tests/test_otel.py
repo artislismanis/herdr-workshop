@@ -158,7 +158,7 @@ class Fields(Telemetry):
             "finding": ({"step": "ai-review", "id": "F1", "kind": "note", "outcome": "fixed", "round": 1, "model": "m", "reason": "secret"}, {"step", "id", "kind", "outcome", "step_round", "model"}),
             "follow_up_filed": ({"work_item": "8"}, {"other_ticket"}),
             "stop": ({"reason": "secret", "yours": False}, {"held_as", "yours"}),
-            "rejected": ({"note": "secret"}, set()),
+            "sent_to": ({"step": "build", "by": "board", "who": "person", "sender": "approve", "verdict": "REJECTED", "note": "secret"}, {"step", "by", "who", "sender", "verdict"}),
             "created": ({"work_item": "8", "title": "secret"}, {"other_ticket"}),
             "committed": ({"rules": ["secret"], "held": ["secret"], "secrets": ["secret"], "checks": ["secret"]}, set()),
             "worktree": ({"path": "secret"}, set()),

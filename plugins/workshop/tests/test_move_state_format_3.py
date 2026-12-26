@@ -16,6 +16,7 @@ from unittest import mock
 
 import test_move_state as base
 import test_move_state_undo as undone
+import test_no_at_a_gate as noes
 import test_otel
 from workshop import doctor, pipeline, saved_names
 from workshop.features import otel
@@ -218,6 +219,13 @@ class Pairs(Format3):
         for after in (SENT | {"verdict": "FAILED"}, SENT | {"key": "K-2"}, SENT | {"repo": "till"}, event("ready")):
             self.assertEqual(self.moved_log(NO, after), [NO | {"type": "sent_to"}, after])
         self.assertEqual(self.moved_log(NO, event("ready"), SENT), [NO | {"type": "sent_to"}, event("ready"), SENT])
+
+    def test_a_moved_copy_of_old_events_gives_the_same_figures(self):
+        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+            before = noes.figures(noes.read(noes.OLD))
+            moved = self.moved_log(*noes.OLD)
+            self.assertEqual(noes.figures(noes.read(moved)), before)
+        self.assertNotIn("rejected", [one["type"] for one in moved])
 
     def test_the_count_rejected_stays_and_a_place_between_the_lines_goes_ahead_of_the_merged_line(self):
         other = event("ready", key="K-2")
