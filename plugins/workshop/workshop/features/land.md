@@ -48,6 +48,8 @@ The checks of a PR can fail after the tick updates it. The tick then looks at th
 - They failed: the merge waits, and `workshop status` says why. Once the base is green, the tick updates the PR again. That update doesn't count towards [the limit of three](../../../../docs/how-to/deploy.md#deploy).
 - They are running, missing or cancelled: the merge waits for a green base too. The next update counts.
 
+Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
+
 ### A head a reply run pushed
 
 A reply run can push a head that no full review has read. At low risk, a fresh agent reads the whole PR at that head. It works as the [second AI review](../../../../docs/reference/workflow.md#the-path-of-a-work-item) does.

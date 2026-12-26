@@ -81,6 +81,26 @@ def queue(engine: Engine, cfg: dict[str, Any], work_item: str) -> str:
     return f"Queued {', '.join(f'{name}/{one}' for one in taken)}."
 
 
+def queue_start(engine: Engine, cfg: dict[str, Any], name: str, key: str, full: str, over_cap: bool) -> str:
+    """Queues the one work item a start named, as `full` says no slot is free. The start has made its own checks by now."""
+    source, prep, ref = prepare_source(cfg, name), f"prep-{key}", f"{name}/{key}"
+    after = " It starts by itself when a slot is free, under the rules of the queue."
+    if over_cap:
+        after += " The queue doesn't keep --over-cap, so the check on who edited the work item last applies."
+    if key in source.queued():
+        gate_pick.close_queue(engine, ref)
+        return f"{ref} is already queued and wasn't started. {full}{after}"
+    if source.closed(prep):
+        raise ToolError(f"{key} is closed, so it was neither started nor queued. {full}")
+    engine.put_in_queue(source, [key], [] if source.in_queue(prep) else [key])
+    if key not in source.queued():
+        if not source.in_queue(prep):  # a folder or a script has no label to add
+            raise ToolError(f"{key} was neither started nor queued, as its source doesn't list it as ready. {full}")
+        after += " Its tracker doesn't list it as ready yet. If that lasts, check who it is assigned to and its status."
+    gate_pick.close_queue(engine, ref)
+    return f"{ref} is queued and wasn't started. {full}{after}"
+
+
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
     locked(lambda: print(queue(engine, cfg, argv[1])))
 

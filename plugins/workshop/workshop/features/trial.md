@@ -31,7 +31,7 @@ step.ai-review = { model = "opus", trial = { model = "sonnet", share = 30 } }
 - A failed start of a trial model or effort gets one more try in a new agent. Any error earns that second try, save a silent herdr. If that fails too, the run takes the `main` arm for that step.
 - A herdr that gives no answer is no error of the model, and no failed start. The run keeps its arm and the next tick tries again.
 - Claude Code can start and then refuse the model. Where that leaves no report, the run stops. The next retry takes the `main` arm.
-- You replace a profile cell whole, so copy the cell to set a trial there. A trial in your own `ticket` pipeline reaches every cell that starts from it.
+- You replace a profile cell whole, so copy the cell to set a trial there. A trial in your own `delivery` pipeline reaches every cell that starts from it.
 
 ### Trial an effort
 
@@ -84,7 +84,7 @@ Other faults are a `note` too, unless they are `needs you` or `pre-existing`. Th
 
 For the PR text, workshop reads the notes of its own `security` step. It also reads those of a step with `prompt = "ai-review.md"` that lists `NEEDS_YOU` in its `verdict`. Any other review keeps its notes in its report.
 
-To turn it on for half the runs, save this as `~/.config/workshop/pipelines/ticket.toml`:
+To turn it on for half the runs, save this as `~/.config/workshop/pipelines/delivery.toml`:
 
 ```toml
 work_item_stage = "Plan and Design"

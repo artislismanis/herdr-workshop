@@ -64,8 +64,8 @@ def runs_of(engine: Engine) -> list[Run]:
     return found
 
 
-def merges(events: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, str]]:
-    """Each merged PR once, at the first event of its merge, however many runs and the tick logged it."""
+def merges(events: list[dict[str, Any]], runs: list[Run], by_github: bool = False) -> list[dict[str, str]]:
+    """Each merged PR once, at the first event of its merge, however many runs and the tick logged it. With `by_github`, `at` holds the time from GitHub where the log has it."""
     prs = {name(run): run.pr for run in runs}
     known: dict[str, str] = {}  # by run, the PR the log itself gave, which outlasts its run file
     found: dict[str, dict[str, str]] = {}
@@ -79,6 +79,8 @@ def merges(events: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, str]
         one = found.setdefault(pr or ref, {"ref": ref, "at": event["at"], "pr": pr})
         if kind in ("merged", "landed_by_tick"):  # the delivery's, where a helper run's end was logged first
             one["ref"] = ref
+        if by_github and kind == "merged" and event.get("merged_at"):
+            one["at"] = utc(event["merged_at"])
     return list(found.values())
 
 

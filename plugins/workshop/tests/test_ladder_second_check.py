@@ -34,7 +34,7 @@ class SentBackBySecondCheck(test_second_check.Checks):
     def judged(self, head, report):
         """The delivery finishes at `head`, its second check reports, and the tick acts on it."""
         run = self.run_()
-        self.engine.store.event(run, "finished", pr=run.pr, pipeline="ticket")
+        self.engine.store.event(run, "finished", pr=run.pr, pipeline="delivery")
         run.stands, run.pushed, self.tools.heads = "finished", head, [head]
         run.step, run.phase = len(run.pipeline["steps"]) - 1, ""
         self.github(head)

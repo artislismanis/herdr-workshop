@@ -1,0 +1,57 @@
+## A trial merge of open PRs
+
+Two PRs can pass their checks and still conflict, which is called a clash here. Each tick looks for one with `git merge-tree` on each pair. It changes no branch, index or worktree.
+
+A PR is tried where all of these hold:
+
+- A run of workshop delivers it, and that run is at work or done.
+- It is open, and its checks have passed. A draft counts.
+- It has no conflict with its base.
+
+The tick tries the pairs before it starts a merge of its own. A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
+
+The tick takes the PRs from [one search of your repos](github_limit.md#one-read-of-the-open-prs-serves-focus-and-the-tick). The search can fail or leave a PR out. The tick then reads each missing PR on its own.
+
+If that fails too, the tick uses the last green head it saved. A PR with none waits for the next tick. The other pairs still get their try.
+
+## What you see
+
+`workshop needs-you` lists each clash: the two PRs, the files and which to merge first. `--json` has them under `clashes`. A pair shows while both runs are done and both PRs pass the list above. It also goes once workshop knows that one has merged or closed.
+
+A pair never counts in two cases:
+
+- Both are layers of one stack.
+- The two merge into different branches. A whole stack counts as merging into the base of its bottom PR.
+
+A PR can change its base or stack with no new commit. For each pair that conflicts, every tick reads both bases and stacks again. If a read fails, the tick uses what it read last.
+
+## Which PR to merge first
+
+The rules go in order. The first one that favours a PR decides.
+
+1. Its merge is under way.
+2. It is free to merge. No lower layer and no `merge-after` order holds it.
+3. It holds up more [work items](asks.md#the-list-of-open-decisions).
+4. It has the lower number.
+
+The tick works this out, so a merge you start counts from the next tick. It picks what to merge by [its own rules](land.md#landing-from-the-tick). That can be the second PR of a pair.
+
+## A clash holds no merge
+
+The list also adds the clash to `why_now` of each entry for either PR, such as a merge or a draft. A run that lists one of them to merge gets it too.
+
+The Principal reads the clashes before it asks you for a merge. It then asks for the PR to merge first and leaves out the other.
+
+The tick [holds a merge](land.md#landing-from-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
+
+Workshop keeps the clash off the cards of a run. So your click in a question box for a gate still counts. Each decision also keeps its number.
+
+## After a merge by the tick
+
+Your own merges send no notice. Where the tick merges one of the two, `landed_by_tick` lists the other under `needs_fix`. You get one notice with its number.
+
+A tick that reads a new head drops the old results. The list in `needs_fix` then leaves that PR out until a new trial finds a clash. Failed checks at the same head don't take a PR out.
+
+## Untested pairs
+
+Where `git` can't read a head, `needs-you` lists the pair as untested. It does the same where GitHub won't list the stacks. `--json` has these under `untested`, with the reason. The next tick tries them again. The event log gets each failure once, as `check_failed`.

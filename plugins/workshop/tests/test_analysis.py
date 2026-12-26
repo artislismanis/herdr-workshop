@@ -47,7 +47,7 @@ class Label(unittest.TestCase):
         with cli_patch("make_source") as work_items, cli_patch("prepare_source") as prepared:
             work_items.return_value.guard.return_value = ""
             prepared.return_value.analysis.return_value = True
-            cli.begin(engine, {"repos": {"r": {"path": "/x", "pipeline": "ticket", "stack": True, "analysis_mcp": ["https://api.slite.com/mcp"], "analysis_deny": {"https://api.slite.com/mcp": ["mcp__slite__create-note"], "other": ["mcp__other__x"]}, "analysis_deny_commands": ["Bash(gh pr merge:*)"]}}, "review": {"copilot": True}}, "r", "7")
+            cli.begin(engine, {"repos": {"r": {"path": "/x", "pipeline": "delivery", "stack": True, "analysis_mcp": ["https://api.slite.com/mcp"], "analysis_deny": {"https://api.slite.com/mcp": ["mcp__slite__create-note"], "other": ["mcp__other__x"]}, "analysis_deny_commands": ["Bash(gh pr merge:*)"]}}, "review": {"copilot": True}}, "r", "7")
         steps = {s["id"]: s for s in engine.start.call_args.args[4]["steps"]}
         self.assertEqual(list(steps)[:3], ["tasks", "investigate", "write-up"])
         self.assertEqual(steps["investigate"]["mcp"], ["https://api.slite.com/mcp"])
