@@ -1544,7 +1544,7 @@ class Steps:
         if rule is None:
             run.heed_note = False
             self._check_passed(run, step["id"])
-            if step.get("publish") == "ticket":
+            if step.get("publish") == "work_item":
                 self._post(run, report.read_text(encoding="utf-8"))
         if run.paired(step):
             self._route_reviews(run)

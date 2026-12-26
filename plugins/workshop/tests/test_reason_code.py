@@ -169,7 +169,7 @@ class Codes(Case):
         run = self.start()
         for step, verdict, code in (("tasks", "BLOCKED", "question"), ("tasks", "NEEDS_YOU", "question"), ("qa", "FAILED", "failed"), ("live", "COULD_NOT_RUN", "failed"), ("fix-conflict", "BLOCKED", "conflict"), ("restack", "FAILED", "conflict"), ("mine", "REJECTED", "gate"), ("mine", "ODD", "question")):
             with self.subTest(step=step, verdict=verdict), self.assertRaises(Park) as stop:
-                self.engine._follow(run, {"id": step}, {"park": "It stopped."}, verdict, "See r.md.")
+                self.engine._follow(run, {"id": step}, {"stop": "It stopped."}, verdict, "See r.md.")
             self.assertEqual((stop.exception.reason_code, route_code({"id": step}, verdict), str(stop.exception)), (code, code, "It stopped. See r.md."))
 
     def test_a_blocked_step_stops_with_a_code(self):

@@ -17,7 +17,7 @@ class ClashStaleFiles(keeping.Case):
         self.tools.clashes, self.tools.tips, self.tools.absent = (), {"main": "two"}, frozenset({"two"})
         run = self.later(run)
         step = next(s for s in run.pipeline["steps"] if s["id"] == "fix-conflict")
-        self.assertNotIn("a.py", step["then"]["NEEDS_YOU"]["park"])
+        self.assertNotIn("a.py", step["then"]["NEEDS_YOU"]["stop"])
 
 
 if __name__ == "__main__":

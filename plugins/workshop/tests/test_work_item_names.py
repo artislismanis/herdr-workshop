@@ -38,7 +38,7 @@ OTHER_MEANINGS = {"BRIEF", "BRIEF_ROWS", "BRIEF_LINE", "briefing", "_brief_lead"
 # A function and its name for a card or for the text of a chat.
 OTHER_ARGUMENTS = {("ask_again", "brief"), ("merge_listed", "brief"), ("open_workstream_lead", "brief"), ("_lead_tab", "brief")}
 # Saved names, config values, tags on spend and the pipeline, which stay until each has a move of its own.
-SAVED = {(name, "ticket") for name in ("engine.py", "engine_premise.py", "engine_reviews.py", "engine_steps.py", "lead.py", "scoring.py", "tick.py", "hidden_check.py", "reconcile.py")}
+SAVED = {(name, "ticket") for name in ("engine.py", "engine_premise.py", "engine_steps.py", "lead.py", "scoring.py", "tick.py", "hidden_check.py", "reconcile.py")}
 RECORDS = [CODE / f"{name}.py" for name in ("workstreams", "reconcile", "workstream_lead", "features/lead_wait")]
 ROUNDS = 200
 

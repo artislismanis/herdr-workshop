@@ -34,7 +34,7 @@ A [second check](../../plugins/workshop/workshop/features/second_check.md) write
 
 On a high-risk work item, `panel.json` lists what the [reviewer panel](../../plugins/workshop/workshop/features/panel.md) found, merged into one list. `reviewers` and `reviewer_models` in the cell set the panel up. Nothing acts on it. The panel costs about $2.25 a work item, and the budget leaves that out.
 
-A step can set `output`, the file it writes, and `publish`: `pr` makes it the PR description and `ticket` posts it as a work item comment.
+A step can set `output`, the file it writes, and `publish`: `pr` makes it the PR description and `work_item` posts it as a work item comment.
 
 An analysis run can hold `page/`, with an `index.html` and its files. It is the [page the Principal publishes](../../plugins/workshop/workshop/features/published.md) as an artifact, for a publisher with `lead = true`. A restart sets it aside as `page-<n>/`. `places.md` holds the places you confirmed. `links.json` holds the link each one has. For an artifact, the run waits until `workshop published` adds its link.
 
@@ -71,9 +71,11 @@ Each rename adds a row to `ROWS` in that file. A row holds the file, the saved n
 - `Row("workstreams/*/record.json", "tickets.*.ticket", "work_item")` is a key deep in a state file. The path has the saved names, and `*` stands for each item.
 - `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one. An old event type can read as one that workshop still writes. It takes a read-only row alone, as `rejected` does for `sent_to`.
 
+The files keep `ticket` in `publish`, `source`, `cause` and `causes`. A rule in them keeps the key `park`. The code reads `ticket` as `work_item`, but as `work item` in a cause. It reads `park` as `stop`.
+
 `scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
 
-Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py` and `leftovers.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy is in `~/.herdr/worktrees/test-copies/`. Its row takes the pattern `COPY_NOTES`.
+Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py`, `leftovers.py` and `findings.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy is in `~/.herdr/worktrees/test-copies/`. Its row takes the pattern `COPY_NOTES`.
 
 ## An old step in a saved run
 
@@ -97,7 +99,9 @@ A machine with files in format 1 must keep its old code until #1315 has merged. 
 
 An older workshop refuses the moved files, so the code with the new names has to be there first. `otel.json` says how far into `events.jsonl` the sends to your telemetry store have got. The move changes the size of lines in that log. It corrects `otel.json` to match, so each event goes out once.
 
-The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back.
+The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule. The script lists each one as a change by hand.
+
+An older workshop refuses the new words, such as `work_items`, so step 8 would fail. Run `workshop update` on each machine before #1315 merges.
 
 Do this once on each machine, in the checkout that `workshop` is installed from:
 
@@ -163,7 +167,7 @@ The step to format 3 takes the names of fields and values from `ROWS`. It takes 
 - Each run file, `events.jsonl`, `otel.json` and each `wait-*.json`
 - `ticket.json` in the folder of a run, which becomes `work-item.json`. Each path to it in a report changes too
 - `sizes.json`, `follow-ups.json`, `leftovers.json`, `landed.json`, `rate.json` and `protected-files.json`
-- `old-faults.json` in the folder of a run
+- `old-faults.json` and `findings.json` in the folder of a run
 - `record.json` and `reconcile.json` of the workstreams
 
 It leaves two kinds of file that have rows:

@@ -81,7 +81,7 @@ override = { percentile = 3, confidence = 9 }
 
 ### Auto-approve eligibility
 
-`auto_approve = ["ticket", "deps"]` in a repo's table switches on automatic approval for those sources: `ticket`, or a sweep's name. It's off by default, `workshop doctor` fails on any other value, and it's read only from your own `config.toml`, so a repo can't switch itself on. `workshop stats` then says whether each source is eligible and why not. It takes all of:
+`auto_approve = ["work_item", "deps"]` in a repo's table switches on automatic approval for those sources: `work_item`, or a sweep's name. `ticket` is an [old word](../how-to/change-a-pipeline.md#old-words) for it. It's off by default, `workshop doctor` fails on any other value, and it's read only from your own `config.toml`, so a repo can't switch itself on. `workshop stats` then says whether each source is eligible and why not. It takes all of:
 
 - 20 judged shadow handovers, or 60 days in shadow with at least 10 judged
 - false approvals in no more than 5% of them, counted as `stats` counts them

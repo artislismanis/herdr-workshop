@@ -53,9 +53,9 @@ def sample(node: ast.expr, known: dict[str, str]) -> str | None:
 
 
 def parks() -> list[str]:
-    """The `park` text of each rule in the steps file."""
+    """The `stop` text of each rule in the steps file."""
     steps = tomllib.loads((PLUGIN / "steps.toml").read_text(encoding="utf-8"))["step"]
-    return [rule["park"] for step in steps.values() for rule in step.get("then", {}).values() if "park" in rule]
+    return [rule["stop"] for step in steps.values() for rule in step.get("then", {}).values() if "stop" in rule]
 
 
 def reasons() -> list[tuple[str, str]]:
@@ -77,7 +77,7 @@ def reasons() -> list[tuple[str, str]]:
             where, shown = f"{path.name}:{call.lineno}", ast.get_source_segment(source, arg)
             if shown in PASSED_ON:
                 continue
-            if "rule['park']" in shown:
+            if "rule['stop']" in shown:
                 found += [(where, f"{park} 1") for park in parks()]
                 continue
             given = [one for key, ones in DYNAMIC.items() if shown.startswith(key) for one in ones]

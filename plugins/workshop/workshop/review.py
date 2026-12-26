@@ -129,6 +129,7 @@ def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | None:
             found[-1][1]["small"] = "yes"
         elif found and number not in code and (traced := TRACED.match(lines[number])):
             said = traced[1].strip(" *_`.").lower()
+            said = "work item" if said == "ticket" else said  # an agent prompted before an update can still write it
             # A word off the list, or a second cause, leaves it unknown, and the reviewer's own word goes no further.
             found[-1][1]["cause"] = said if said in FINDING_CAUSES and found[-1][1].get("cause", said) == said else UNKNOWN
     return found, end
