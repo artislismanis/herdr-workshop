@@ -142,6 +142,8 @@ The first part of a label picks nothing, so `Use it` doesn't pick `Use it. Quick
 
 Workshop first looks for your text letter for letter. If no option has it, capitals and the end mark don't matter. Words that fit two options pick neither, unless both send the same thing.
 
+There is one exception, at the gate of a plan. The option the plan is built on can have the same words as the gate's own yes, such as `Start building`. Type those exact words and workshop picks the option the plan is built on. Either one says yes.
+
 | Where you type | Words that name no option | Words that fit two |
 | --- | --- | --- |
 | `approve` | Refused | Refused |
