@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict, fields
+from dataclasses import fields
 from pathlib import Path
 from unittest import mock
 
@@ -217,7 +217,7 @@ class Generated(unittest.TestCase):
         on_disk = as_saved({f.name: f for f in plain_fields})
         path = self.store.path("r", "1")
         for _ in range(ROUNDS):
-            saved = {"format": FORMAT} | as_saved(asdict(run()) | {f.name: self.value(f.type) for f in plain_fields})
+            saved = {"format": FORMAT} | as_saved(run().saved() | {f.name: self.value(f.type) for f in plain_fields})
             write_json(path, saved)
             self.store.save(self.store.load("r", "1"))
             again = json.loads(path.read_text(encoding="utf-8"))

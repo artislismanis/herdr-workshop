@@ -236,7 +236,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(30, "monthly"), 1)
 
     def test_a_sweep_waits_for_a_free_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", landed="", repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", landed="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
         self.assertEqual(self.due(max_active=1), 0)
 
     def test_limits_hold_a_sweep_back(self):
@@ -244,7 +244,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(), 0)
 
     def test_an_unanswered_sweep_isnt_joined_by_another(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="wait", preparing=False, sweeping="docs", landed="", repo="r")]
+        self.engine.store.all.return_value = [mock.Mock(stands="wait", preparing=False, sweeping="docs", landed="", over=False, repo="r")]
         self.assertEqual(self.due(30), 0)
 
     def test_a_manual_sweep_never_starts_by_itself(self):

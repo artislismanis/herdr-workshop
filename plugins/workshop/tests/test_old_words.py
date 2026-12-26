@@ -9,7 +9,6 @@ import shutil
 import tempfile
 import tomllib
 import unittest
-from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -231,7 +230,7 @@ class Saved(unittest.TestCase):
     def test_a_saved_copy_of_each_old_file_is_written_back_byte_for_byte(self):
         old_pipeline = {"name": "x", "steps": [{"id": "tasks", "kind": "agent", "prompt": "tasks.md", "publish": "ticket", "then": {"BLOCKED": {"park": "No."}}}]}
         path = self.store.path("r", "1")
-        run = json.dumps({"format": FORMAT} | asdict(Run("r", "1", "/r", "main", old_pipeline)) | {"folder": str(path.with_suffix(""))}, indent=2).replace('"your_reviewed":', '"self_reviewed":')
+        run = json.dumps({"format": FORMAT} | Run("r", "1", "/r", "main", old_pipeline).saved() | {"folder": str(path.with_suffix(""))}, indent=2).replace('"your_reviewed":', '"self_reviewed":').replace('"left_as":', '"landed_as":')
         path.write_text(run, encoding="utf-8")
         self.store.save(self.store.load("r", "1"))
         self.assertEqual(path.read_text(encoding="utf-8"), run)

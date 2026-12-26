@@ -993,7 +993,7 @@ class Prepare(unittest.TestCase):
         run = self.medium("### How\n\nLike so.\n\nQUEUE: 1\nVERDICT: READY\n")
         self.assertTrue(self.work_item.text.startswith("## Design\n\n### How"))
         self.assertEqual(self.work_item.tags, ["designed", "ai"])
-        self.assertEqual((forwarded, run.stands, run.landed_as), (["designed"], "finished", "queued"))
+        self.assertEqual((forwarded, run.stands, run.left_as), (["designed"], "finished", "queued"))
         self.assertIn(str(self.engine.store.files(run) / "interview-work-item.md"), self.tools.prompts[0][1])
 
     def test_a_medium_talk_held_back_stays_designed(self):
@@ -1051,7 +1051,7 @@ class Prepare(unittest.TestCase):
             self.work_item.add_part = lambda original, blocker, title, body: calls.append(("add_part", blocker, title, body)) or "8"
             self.source.set_estimate = lambda key, value: calls.append(("estimate", key, value))
             run = self.agree(self.engine.start("r", "prep-7", self.root, "main", load(pipeline), self.source, preparing=True, until=1), step, report)
-            seen.append((self.written(), calls, run.stands, run.landed_as))
+            seen.append((self.written(), calls, run.stands, run.left_as))
         self.assertEqual(seen[0], seen[1])
         self.assertTrue(seen[1][0][0].startswith("## Design\n\n### How"))
         self.assertEqual(seen[1][0][1], ["designed"])
@@ -1099,7 +1099,7 @@ class Prepare(unittest.TestCase):
                 run = self.agree(self.staged("TOPIC: settled | All | Is it known?\nVERDICT: READY\n"), "join", report)
             else:
                 run = self.agree(self.engine.start("r", "prep-7", self.root, "main", load("medium"), self.source, preparing=True, until=1), "interview-work-item", report)
-            seen.append((self.written(), calls, run.stands, run.landed_as))
+            seen.append((self.written(), calls, run.stands, run.left_as))
         self.assertEqual(seen[0], seen[1])
         self.assertEqual({call[0] for call in seen[1][1]}, {"forward", "hand_on", "add_part", "estimate"})
 

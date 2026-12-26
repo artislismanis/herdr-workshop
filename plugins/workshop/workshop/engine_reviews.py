@@ -90,7 +90,7 @@ class Reviews:
         """The report of a second AI review or a second check, or why it gives no verdict: features/second_check.md. A verdict comes from no other read."""
         report = self._report(run, run.pipeline["steps"][-1])
         text = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
-        if run.judged_at or run.landed:  # the verdict is taken, and its checkout can be gone
+        if run.judged_at or run.over:  # the verdict is taken, and its checkout can be gone
             moved = run.judged_at and (not report.exists() or report.lstat().st_ctime_ns != run.judged_at)
             why = "it changed after the verdict was taken." if moved else ""
         else:
@@ -431,7 +431,7 @@ class Reviews:
 
     def _hold_reply_approvals(self, run: Run) -> None:
         """Under the delivery's key where there is one, as the layers above sit on it."""
-        owner = next((r.key for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and not r.on_a_pr and not r.landed), run.key)
+        owner = next((r.key for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and not r.on_a_pr and not r.over), run.key)
         self._hold_approvals(run.repo, owner, run.pr)
 
     def send_replies(self, run: Run) -> Run:

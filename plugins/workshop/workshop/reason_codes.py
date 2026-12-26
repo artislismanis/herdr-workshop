@@ -56,10 +56,11 @@ CONFLICT_CALLS = ("A conflict needs your call", "The branch couldn't move onto t
 COMMITTED_SECRET = "committed what looks like a secret"
 MOVED = "someone else has pushed"  # the PR has a head workshop didn't put there, so only a person goes on
 PUSHED_OVER = "Someone else pushed to"  # the same for a branch, found before a push
+READ_ONLY = "is read-only but changed files"  # a step that was to change nothing left a change: docs/reference/operator.md
 UNMERGED = "it has commits that aren't merged"  # also on a branch that kept them once its worktree went: features/leftovers.md
 SHADOWS = "which git reads in place of the branch on origin"
 # Stops only a person can clear, and loops that ran out of rounds: a retry would hand those a fresh set.
-PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", "preflight process died", CHANGED, "is read-only but changed files", SHADOWS)
+PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", "preflight process died", CHANGED, READ_ONLY, SHADOWS)
 # By the name of a rule in rules.py, the code of the stop it clears and the words that stop starts with.
 RETRIES = {
     "agent gone": ("broken", r"Agent \S+ has gone, so "),
@@ -164,6 +165,11 @@ def pushed_over(run: Any) -> bool:
 
 def leaked(run: Any) -> bool:
     return stopped_as(run, "rule") and COMMITTED_SECRET in run.reason
+
+
+def read_only_changed(run: Any) -> bool:
+    """Whether a read-only step changed files. By how the stop starts, as the rest can quote an agent or a tool, and a list of lockfiles can come first."""
+    return stopped_as(run, "rule") and bool(re.match(rf"(\S+) (changed lockfiles: (?s:.*)\. \1 )?{READ_ONLY}", run.reason))
 
 
 def kind_of(reason: str, code: object = "", cap: object = None) -> str:

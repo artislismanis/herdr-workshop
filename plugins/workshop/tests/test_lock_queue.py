@@ -267,7 +267,7 @@ class Several(unittest.TestCase):
                 mock.patch.object(cli, "config", return_value={"repos": {}}), mock.patch.object(cli.Path, "exists", return_value=True), \
                 mock.patch.object(cli, "begin", side_effect=lambda e, c, repo, key, o, r: begun.append((repo, key, o, r))), \
                 mock.patch.object(cli, "merge", side_effect=lambda e, c, url, sha: merged.append((url, sha)) or "ok"), \
-                mock.patch.object(cli, "Tools"), mock.patch.object(cli, "Store"), mock.patch.object(cli, "Throttle"):
+                mock.patch.object(cli, "Tools"), mock.patch.object(cli, "Store"), mock.patch.object(cli, "Throttle"), mock.patch.dict("os.environ", {"WORKSHOP_VIA": "board"}):
             self.assertEqual(cli.main(["start", "r", "12", "13", "--over-cap"]), 0)
             self.assertEqual(cli.main(["merge", "https://x/pull/1", "abc1234", "https://x/pull/2"]), 0)
         self.assertEqual(begun, [("r", "12", True, False), ("r", "13", True, False)])

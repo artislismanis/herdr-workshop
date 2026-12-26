@@ -6,7 +6,7 @@ import random
 import re
 import tempfile
 import unittest
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -57,7 +57,7 @@ class Saved(unittest.TestCase):
         self.saved_run = self.store.path("r", "1")
 
     def old_run(self, entries):
-        return {"format": FORMAT} | as_saved(asdict(replace(self.run_, plan_clash={"asked": True, "settled": {"ticket": {"pick": "ticket"}}, "open": entries})))
+        return {"format": FORMAT} | as_saved(replace(self.run_, plan_clash={"asked": True, "settled": {"ticket": {"pick": "ticket"}}, "open": entries}).saved())
 
     def files(self, entries):
         """Each file: its path, what the old version put in it, how to read its entries and how to write what was read."""

@@ -80,7 +80,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.comment = False  # the answer being acted on came as a work item comment
         self.acts: frozenset[str] = frozenset()  # `[lead] act`, set from the config by the command line and the tick
 
-    def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None) -> Run:
+    def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None) -> Run:
+        """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
         if self.store.exists(repo, key) and not restart:
             raise Park(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):
@@ -106,6 +107,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         kinds = {s["id"]: s["kind"] for s in pipeline["steps"]}
         if (commands or {}).get("touched") and not pr and "qa" in kinds and "ci" not in list(kinds.values())[list(kinds).index("qa") :]:
             raise Park(f"{repo} sets `touched`, so qa leaves the full suite to CI, and pipeline {pipeline['name']} has no `ci` step after `qa` to wait for it. Add one, or take `touched` out.")
+        room()
         # Read now, as origin's base moving on while the fix is checked mustn't stop it.
         base_tip = self.tools.tip(repo_path, base) if resolving else ""
         old = self.store.load(repo, key) if restart and self.store.exists(repo, key) else None
@@ -346,8 +348,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """`word` is what the sidebar says of the run, once what's settled or put aside is known. A save knows only the run's own word."""
         word = word or run.label
         if run.pane:
-            spent = 0 if run.landed else total(self.store.events(run))
-            self.tools.mark(run.pane, "" if run.landed else f"{word} ${spent:.2f}" if spent else word)
+            spent = 0 if run.over else total(self.store.events(run))
+            self.tools.mark(run.pane, "" if run.over else f"{word} ${spent:.2f}" if spent else word)
         # An idle agent looks like it wants input, but workshop never reads what's typed there.
         title = "answer on the board: a on Now" if run.stands in ("wait", "stop") and not run.your_turn else "your-review: talk here" if self.reviewable(run) else ""
         for pane in (run.pane, run.step_pane):
@@ -355,7 +357,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self.tools.title(pane, title)
 
     def delivered(self, run: Run) -> bool:
-        return run.stands == "finished" and bool(run.pr) and not run.landed and not run.on_a_pr
+        return run.stands == "finished" and bool(run.pr) and not run.over and not run.on_a_pr
 
     def holdable(self, run: Run) -> bool:
         """Stopped, or finished with its PR open and not merged."""
@@ -370,7 +372,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         return mark(run, self.store.events(run))
 
     def review_ready(self, run: Run) -> bool:
-        return self.reviewable(run) or (run.on_a_pr and run.stands == "finished" and not run.landed)
+        return self.reviewable(run) or (run.on_a_pr and run.stands == "finished" and not run.over)
 
     def _last_report(self, run: Run) -> Path:
         return self._report(run, [s for s in run.pipeline["steps"] if s["kind"] == "agent"][-1])
@@ -595,15 +597,16 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._landed(run)
             return
         if run.preparing:
-            left_as = run.landed_as or next((s["label"] for s in reversed(run.pipeline["steps"][: run.step]) if "label" in s), "prepared")
+            placed = run.left_as  # by the queue talk, if it moved the work item
+            left_as = placed or next((s["label"] for s in reversed(run.pipeline["steps"][: run.step]) if "label" in s), "prepared")
             self.store.event(run, "prepared", **run.conclude(left_as))
             self.save(run)
-            said = {"queued": "It's in the queue.", "designed": "It's designed, and out of the queue. Q on its card on the Backlog queues it."}.get(run.landed_as, "It's on the work item. p on the Backlog with its number starts the next stage.")
-            self.tools.notify(f"Workshop: {run.key} {run.landed}", run.unqueued or said)
+            said = {"queued": "It's in the queue.", "designed": "It's designed, and out of the queue. Q on its card on the Backlog queues it."}.get(placed, "It's on the work item. p on the Backlog with its number starts the next stage.")
+            self.tools.notify(f"Workshop: {run.key} {left_as}", run.unqueued or said)
             self._tidy(run)
             return
         if run.fixing:
-            run.stands, run.landed = "finished", "green"  # its PR is still open, so it has no outcome yet
+            run.stands, run.left_as = "finished", "green"  # its PR is still open, so it has no outcome yet
             self.store.event(run, "green")
             self.save(run)
             left = self._count_unpushed(run)

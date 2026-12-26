@@ -77,11 +77,12 @@ class Found:
     choice: str = ""
     your_key: str = ""
     names: list[str] = field(default_factory=list)  # the PRs whose row on the board has its number
+    background: list[str] = field(default_factory=list)  # at a gate, what its reports and options come to. Kept out of `why_now`, as a name in it holds no merge
     to_do: str = ""  # the key or command for one that `decide` can't answer
     clash: list[str] = field(default_factory=list)  # apart from why_now, which `open_decision` searches
 
     def entry(self) -> dict[str, Any]:
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": [*self.why_now, *self.clash], "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
+        return {"number": self.number, "kind": self.kind, "ref": self.ref, "ask": self.ask, "why_now": [*self.why_now, *self.clash], "background": self.background, "options": [{"number": n, "text": text} for n, text, _, _ in self.options], "recommendation": {"option": self.picked, "why": self.why}, "holds_up": self.holds_up, "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -205,7 +206,7 @@ def behind(runs: list[Run], repo: str, first: str) -> list[str]:
     while queue:
         key = queue.pop(0)
         for run in runs:
-            if run.repo == repo and run.key not in seen and not run.landed and key in (run.below, run.waits_on if run.on_hold else ""):
+            if run.repo == repo and run.key not in seen and not run.over and key in (run.below, run.waits_on if run.on_hold else ""):
                 seen.add(run.key)
                 queue.append(run.key)
     return sorted(f"{repo}/{key}" for key in seen - {first})
@@ -240,7 +241,7 @@ def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: li
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
     work_items = {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
     ended = ended_prs(engine.store)
-    gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.landed in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
+    gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
     repos = set(cfg.get("repos", {})) | {run.repo for run in runs}
     after = workstreams.after(engine.store)
     for one in found:
@@ -362,7 +363,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
 
 
 def reasons(card: Ask) -> list[str]:
-    return [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ")]
+    return [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ") and line not in card.background]
 
 
 def choices_of(card: Ask) -> list[tuple[int, str, str, str]]:
@@ -381,6 +382,7 @@ def why_of(card: Ask) -> str:
 
 def fill(one: Found, asked: list[Ask]) -> None:
     one.cards = asked
+    one.background = list(dict.fromkeys(line for card in asked for line in card.background))
     if len(asked) == 1:
         card = asked[0]
         one.ask, one.why_now, one.options = card.question, reasons(card), choices_of(card)

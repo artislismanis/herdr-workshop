@@ -177,7 +177,7 @@ class Look:
     def prs(self) -> dict[str, str]:
         """Your open PRs and those of unlanded runs, by URL, each with its repo's name in the config."""
         items = self.polled_prs()
-        found = {run.pr: run.repo for run in self.runs if run.pr and delivers(run) and not (run.landed or run.merged_by)}
+        found = {run.pr: run.repo for run in self.runs if run.pr and delivers(run) and not (run.over or run.merged_by)}
         names = {slug: name for name, slug in self.slugs.items()}
         for item in items:
             if item.get("mine") and item.get("move") != "done" and (name := names.get(owner_repo(item["url"]))):  # [prs] search can reach past your config
@@ -237,7 +237,7 @@ def top_of(look: Look) -> tuple[str, Run | None, Run | None, int | None]:
     own = next((run for k in (key, f"prep-{key}") for run in look.runs if (run.repo, run.key) == (name, k)), None)
     if not own:
         return item, None, None, None
-    helpers = [r for r in look.runs if r.repo == name and r is not own and not r.landed and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
+    helpers = [r for r in look.runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
 
     def moved(run: Run) -> float:
         return max((stamp(e["at"]) for e in look.events if e["type"] in MOVES and (e["repo"], e["key"]) == (run.repo, run.key)), default=0.0)
@@ -277,10 +277,10 @@ def top(look: Look) -> Iterator[str]:
         if any(r.stands in BUSY for r in look.runs) or look.queued():
             yield "No top item is set: `workshop focus --top <repo>/<key>`"
         return
-    if own and (own.landed == "merged" or own.merged_by):
+    if own and (own.how == "merged" or own.merged_by):
         yield f"Top item {item} has landed. Set the next: `workshop focus --top <repo>/<key>`"
         return
-    if own and not own.landed:
+    if own and not own.over:
         if waits_on_person(run, own):
             return
         if run.stands == "working":
@@ -319,7 +319,7 @@ def stopped(look: Look) -> Iterator[str | ToolError]:
     asked = held_up(look.engine.store)
     for run in look.runs:
         key = ref(run)
-        if run.stands != "stop" or run.landed or run.on_data or run.hold_reason or key in asked or key in settled or snoozed(look, run, run.pr, aside):
+        if run.stands != "stop" or run.over or run.on_data or run.hold_reason or key in asked or key in settled or snoozed(look, run, run.pr, aside):
             continue
         since = max((stamp(e["at"]) for e in look.of(run, "stop")), default=run.begun)
         if minutes := look.past(since, "stopped"):
@@ -360,7 +360,7 @@ def clash(look: Look) -> Iterator[str | ToolError]:
     aside = yield from put_aside(look, SNOOZED)
     for url, _, health in look.open_prs():
         runs = look.on(url)
-        writing = any(not run.landed and (run.replying and not run.replied or run.stands in BUSY and (run.fixing or delivers(run))) for run in runs)
+        writing = any(not run.over and (run.replying and not run.replied or run.stands in BUSY and (run.fixing or delivers(run))) for run in runs)
         if health["mergeable"] != "CONFLICTING" or writing or any(run.stands == "stop" for run in runs):
             continue
         if not any(snoozed(look, run, url, aside) for run in [*runs, None]):
@@ -387,7 +387,7 @@ def send_backs(look: Look) -> Iterator[str]:
 
 def growing(look: Look) -> Iterator[str | ToolError]:
     for run in look.runs:
-        if run.landed or look.has_merged(run) or not (sent := look.backs(run)):
+        if run.over or look.has_merged(run) or not (sent := look.backs(run)):
             continue
         by, at = sent[-1]["by"], sent[-1]["at"]
         if sent[-1].get("verdict") == "REJECTED":  # a steer sent it back: focus.md
@@ -447,7 +447,7 @@ def unreviewed(look: Look) -> Iterator[str | ToolError]:
     judged = if_written(look.engine.store.root / VERDICTS, lambda found: dict(found["prs"].items()))
     for url, verdict in judged.items():
         runs = look.on(url)
-        landed = not any(delivers(run) and not (run.landed or run.merged_by) for run in runs)
+        landed = not any(delivers(run) and not (run.over or run.merged_by) for run in runs)
         if verdict["kind"] != "leave" or verdict["why"] not in UNREVIEWED or landed:
             continue
         if not any(snoozed(look, run, url, aside) for run in [*runs, None]):

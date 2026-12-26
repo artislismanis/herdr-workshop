@@ -32,6 +32,7 @@ ENDINGS = {  # by `landed`, the outcome and what it says in plain words
     "swept": ("swept", "The sweep ended."),
     "done": ("analysed", "Its report is on the work item."),
 }
+SAID = {"merged": "merged", "released": "merged", "dropped": "dropped", "reviewed": "reviewed", "swept": "swept"}  # by outcome, the `landed` it gives with no `left_as`
 
 
 @dataclass
@@ -106,7 +107,7 @@ class Run:
     blocked_at: float = 0.0  # set while a comment on the work item can unblock it
     stopped_at: float = 0.0  # when it last stopped for the person
     left_out: list[dict[str, str]] = field(default_factory=list)  # each shared path that held nothing: the other run, and why
-    landed: str = ""  # what became of the PR
+    landed: InitVar[str] = ""  # what became of the PR, worked out from `outcome` and `left_as`, as the property of this name has it
     outcome: str = ""  # how the run ended, or empty until it has. Set by `conclude`, or `fill_outcome` for an older file: docs/reference/run-files.md
     outcome_text: str = ""  # the same in plain words
     moved: str = ""  # where the work item last moved to
@@ -115,7 +116,7 @@ class Run:
     replying: bool = False  # comments on your own PR: replies wait for your go, and so do fixes unless it's a draft
     replied: bool = False  # those went out
     posted: str = ""  # the commit whose review went out
-    landed_as: str = ""  # where the queue talk left its work item, if it moved it
+    left_as: str = ""  # where it left its PR or work item, where `outcome` doesn't say: docs/reference/run-files.md
     unqueued: str = ""  # the notice where its `QUEUE:` line was refused
     until: int = 0  # the step to stop before, for a run that does one stage of its pipeline
     sent: int = 0  # how many replies have, should a send stop halfway
@@ -266,29 +267,34 @@ class Run:
     hidden_rewriting: list[str] = field(default_factory=list)  # those the writer has yet to hand back
     hidden_owed: bool = False  # the proof that sent them back had other faults too, which still go to the builder
 
-    def __post_init__(self, stands: str) -> None:
+    def __post_init__(self, stands: str, landed: str) -> None:
         if stands:
             self._stand(stands)
-        self.fill_outcome()
+        if landed:  # over a saved `left_as`, as an older workshop writes `landed` alone
+            self.landed = landed
+        self.fill_outcome(landed)
         self.settle_code()
 
-    def fill_outcome(self) -> None:
+    def fill_outcome(self, landed: str = "") -> None:
         """An ended run with no outcome gets it from the older fields, as it loads and as it's saved."""
-        ending = self._ending()
-        if ending[0] and not self.outcome:
-            self.outcome, self.outcome_text = ending
+        if not self.outcome:
+            ending = self._ending(landed or self.landed)
+            if ending[0]:
+                self.outcome, self.outcome_text = ending
+        if self.outcome and self.left_as:
+            self.landed = self.left_as  # drops a `left_as` that the outcome says on its own
 
-    def _ending(self) -> tuple[str, str]:
-        """The outcome and its text, worked out from the older fields. Both are empty for a run that hasn't ended."""
-        if self.landed == "dropped":
+    def _ending(self, landed: str) -> tuple[str, str]:
+        """The outcome and its text, worked out from `landed` and the older fields. Both are empty for a run that hasn't ended."""
+        if landed == "dropped":
             return "dropped", self.reason or "No reason was given."
         if self.stands == "finished" and (self.replied or self.posted and self.posted == self.reviewed):  # it stays so once the PR lands
             return "reviewed", "Its replies went out." if self.replied else "Its review went out."
-        if self.preparing and self.landed:
-            return "analysed", f"The talk ended, with its work item {self.landed}."
-        if self.landed == "merged" and self.deployed == "prod":
+        if self.preparing and landed:
+            return "analysed", f"The talk ended, with its work item {landed}."
+        if landed == "merged" and self.deployed == "prod":
             return "released", "Its PR merged and reached prod."
-        return ENDINGS.get(self.landed, ("", "")) if self.landed != "done" or self.analysing else ("", "")
+        return ENDINGS.get(landed, ("", "")) if landed != "done" or self.analysing else ("", "")
 
     def conclude(self, landed: str = "", text: str = "") -> dict[str, str]:
         """The one way a run ends. Without `landed`, it ends only if what went out ended it. The first outcome stands. Returns what the event that ends the run carries."""
@@ -296,10 +302,11 @@ class Run:
             self.stands, self.landed = "finished", landed
         if self.outcome:
             return {}
-        self.outcome, said = self._ending()
+        self.outcome, said = self._ending(self.landed)
         if landed and not self.outcome:
             raise ValueError(f"{landed} ends no run like {self.repo}/{self.key}")
         self.outcome_text = self.outcome and (text or said)
+        self.fill_outcome()
         return {"outcome": self.outcome} if self.outcome else {}
 
     def settle_code(self) -> None:
@@ -345,7 +352,34 @@ class Run:
 
     def reopen(self) -> None:
         """An ended run is set going again."""
-        self.landed, self.outcome, self.outcome_text = "", "", ""
+        self.left_as, self.outcome, self.outcome_text = "", "", ""
+
+    @property
+    def how(self) -> str:
+        """The word for how it ended or where it was left, with `released` read as `merged`. `over` says whether it counts yet."""
+        return self.left_as or SAID.get(self.outcome, "")
+
+    @property
+    def over(self) -> bool:
+        """Nothing is left to follow, as with a green fix. A sent review or reply waits for its PR, and an open talk for its end."""
+        if not self.left_as and self.outcome == "reviewed" and self.on_a_pr and not self.independent:
+            return False
+        if self.preparing and not self.outcome and self.stands != "finished":
+            return False
+        return bool(self.how)
+
+    def _landed(self) -> str:
+        return self.how if self.over else ""
+
+    def _land(self, word: str) -> None:
+        self.left_as = ""
+        if word != self.landed:  # the outcome doesn't say it on its own
+            self.left_as = word
+
+    def saved(self) -> dict[str, Any]:
+        """What its file holds: each field, and `landed` where the file has it."""
+        found = asdict(self) | {"landed": self.landed}
+        return {name: found[name] for name in self.__dataclass_fields__ if name in found}
 
     @property
     def current(self) -> dict[str, Any] | None:
@@ -507,6 +541,7 @@ class Run:
 
 
 Run.stands = property(Run._stands, Run._stand)  # here, or the dataclass takes the property for the default
+Run.landed = property(Run._landed, Run._land)
 
 RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr", "landed", "branch", "worktree", "begun", "hold_reason", "unread_note", "outcome", "outcome_text", "your_turn")
 
@@ -561,7 +596,7 @@ def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
     saved, known = json.loads(text), {f.name for f in fields(Run)}
     check_format(saved, path)
-    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known})
+    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known | {"landed"}})
 
 
 def utc(at: float | None = None) -> str:
@@ -679,7 +714,7 @@ class Store:
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
-        write_json(path, saved_names.writer(saved_names.RUNS)({"format": FORMAT} | asdict(run)))
+        write_json(path, saved_names.writer(saved_names.RUNS)({"format": FORMAT} | run.saved()))
         if (run.landed or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
             self.write(LABELS, known)
 

@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from .. import hidden
+from .. import hidden, stops
 from ..engine import Engine
 from ..engine_base import REVIEW_CALL, STOPS
 from ..events import ID, NAME, NUMBER, Event, Field
@@ -214,6 +214,8 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     """Leaves a note. `by` is `LEAD` for a pick of the Principal and `CHAT` for its own command, so no text gives either as the word of a person."""
     key, text, stop, same, changed = _parsed(argv[1:])
     run = engine.store.find(key)
+    if engine.principal:
+        stops.only_the_persons(run)
     name, step = f"{run.repo}/{run.key}", run.current
     by = by or (CHAT if engine.principal else "")
     if stop and run.independent and not changed:  # a second check is one too

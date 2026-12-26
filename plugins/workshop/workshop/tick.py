@@ -47,7 +47,7 @@ def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
                 raise KeyError(f"{name}'s {sweep} sweep runs weekly, monthly or manual, not {every}")
             if every == MANUAL:
                 continue
-            waiting = any(r.repo == name and r.sweeping == sweep and not r.landed for r in engine.store.all())
+            waiting = any(r.repo == name and r.sweeping == sweep and not r.over for r in engine.store.all())
             if waiting or engine.clock() - seen.get(f"{name}/{sweep}", {}).get("last", 0) < SWEEP_EVERY[every] or no_room(engine, cfg):
                 continue
             print(f"{name}: starting the {sweep} sweep")
@@ -139,7 +139,7 @@ def resume_answers(engine: Engine) -> None:
 def warm_work_items(engine: Engine) -> None:
     """The GitHub reads check_work_items makes, done before the lock so a tick holds it briefly. One that differs by then is read again live."""
     for run in engine.store.all():
-        if run.fixing and run.landed == "green" and run.pr:
+        if run.fixing and run.left_as == "green" and run.pr:
             try:
                 engine.tools.warm("pr_state", run.pr)
             except STOPS:
@@ -151,7 +151,7 @@ def warm_work_items(engine: Engine) -> None:
             except STOPS:
                 pass  # end_if_merged reads it live and reports what failed
             continue
-        if run.stands != "finished" or not run.pr or run.landed or not engine.prod_due(run):
+        if run.stands != "finished" or not run.pr or run.over or not engine.prod_due(run):
             continue
         try:
             pr = engine.tools.warm("pr_state", run.pr)
@@ -167,16 +167,16 @@ def check_work_items(engine: Engine) -> None:
         run = engine.store.load(found.repo, found.key)  # landing a delivery ends its fix runs, which an older copy would undo
         if run.found_late:
             continue
-        if run.reviewing and not run.check_of and not run.claimed and not run.landed:
+        if run.reviewing and not run.check_of and not run.claimed and not run.over:
             run = engine.watch(run)
-        if run.independent and not run.check_of and not run.landed and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()):
+        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()):
             engine.drop(run, "the delivery run it reviews has restarted", person=False)  # nothing is left to read its work item from
             continue
         if run.blocked_at and run.takes_word:  # a saved run can be done and still carry it
             engine.advance(engine.unblock(run))
-        elif run.stands == "finished" and run.pr and not run.landed:
+        elif run.stands == "finished" and run.pr and not run.over:
             engine.land(run)
-        elif run.fixing and run.landed == "green" and run.pr:
+        elif run.fixing and run.left_as == "green" and run.pr:
             engine.follow_green(run)
 
 def compare_due(engine: Engine, entry: dict[str, Any]) -> bool:
@@ -189,7 +189,7 @@ def check_approvals(engine: Engine) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
-        if run is None or run.landed or run.merged_by:
+        if run is None or run.over or run.merged_by:
             del entries[url]
             changed = True
             continue
@@ -249,7 +249,7 @@ def warm_watched(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
     runs = {(r.repo, r.key): r for r in engine.store.all()}
     due = [
         url for url, entry in engine.store.read(APPROVALS).items()
-        if (run := runs.get((entry["repo"], entry["key"]))) and not run.landed and not run.merged_by and compare_due(engine, entry)
+        if (run := runs.get((entry["repo"], entry["key"]))) and not run.over and not run.merged_by and compare_due(engine, entry)
     ]
     checked = second_check.watched(engine, cfg)
     return engine.tools.read_watched([*(r.pr for r in watched_runs(engine, cfg)), *due, *checked], due, checked)
@@ -295,12 +295,12 @@ def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
-        over = "removed" if run is None else run.landed or ("merged" if run.merged_by else "")
+        over = "removed" if run is None else run.how if run.over else "merged" if run.merged_by else ""
         why = over or ("" if cfg.get("repos", {}).get(entry["repo"], {}).get("watch") else "turned off")
         if why and not entry["ended"]:
             engine.store.note(entry["repo"], entry["key"], "watch_stopped", reason=why)
             entry["ended"], changed = why, True
-        if run is None or run.landed:
+        if run is None or run.over:
             del entries[url]
             changed = True
     if changed:
@@ -407,7 +407,7 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         # A checkout that isn't at the PR's head, say after someone else's push, would get a fix it can't push.
         unfinished=bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch) or engine.tools.head(work) != head),
         full=len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
-        replying=any(r.owes_replies and r.pr == run.pr and not r.landed for r in engine.store.all()),
+        replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
     )
 
@@ -525,7 +525,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     history = engine.store.history() if landing else []
     for run in engine.store.all():
         first = run.wants_review and not run.reviewed_by  # the one its cell asks for. Any other is for a head a reply run pushed
-        again = run.repo in landing and run.pr and not (run.landed or run.merged_by) and reply_pushes(history, run.repo, run.pr)[-1:] not in ([], [run.review_head])
+        again = run.repo in landing and run.pr and not (run.over or run.merged_by) and reply_pushes(history, run.repo, run.pr)[-1:] not in ([], [run.review_head])
         if not ((first or again) and engine.reviewable(run)) or run.hold_reason or engine.writer_on(run) or second_check.covers(engine, cfg, run):
             continue
         if run.pr.rstrip("/") in engine.store.read(MERGING):
@@ -550,7 +550,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
             engine.tools.notify(f"Workshop: the second AI review of {run.key} didn't start", f"{failed} {run.pr}")
     merged_prs = {pr["url"] for pr in engine.store.read(SNAPSHOT).get("prs", {}).get("items", []) if pr["state"] == "merged"}
     for run in engine.store.all():
-        if not (run.independent and not run.check_of and run.landed == "reviewed" and not run.offered and not run.handed):
+        if not (run.independent and not run.check_of and run.how == "reviewed" and not run.offered and not run.handed):
             continue
         text, why = engine.reviewer_report(run)
         blocking, found = blocking_ids(text), "\n\n".join(finding_blocks(text).values())  # the notes too

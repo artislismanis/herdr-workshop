@@ -31,6 +31,7 @@ ROWS: tuple[Row, ...] = (
     Row(RECORD, "tickets.*.ticket", "work_item"),
     Row(RECORD, "log.*.ticket", "work_item"),
     Row(RUNS, "self_reviewed", "your_reviewed"),
+    Row(RUNS, "landed_as", "left_as"),
     Row(RUNS, "pipeline.steps.*.publish=ticket", "work_item"),
     Row(RUNS, "pipeline.steps.*.then.*.park", "stop"),
     Row(FINDINGS, "*.cause=ticket", "work item"),

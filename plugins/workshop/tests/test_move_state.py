@@ -674,7 +674,7 @@ sys.path.insert(0, sys.argv[1])
 from workshop import store
 from workshop.store import Run, Store, run_from
 store.FORMAT = 3  # as #1315 sets it
-known = {field.name for field in fields(Run)} | {"format"}
+known = {field.name for field in fields(Run)} | {"format", "landed"}
 for path in sorted(Path(sys.argv[2], "runs").glob("*.json")):
     saved, run = json.loads(path.read_text()), run_from(path.read_text(), path)
     print(json.dumps([sorted(set(saved) - known), run.state == saved["state"], saved["state"], run.stands, saved["reason_code"], run.your_turn, run.current["id"], run.work_item_changed]))
