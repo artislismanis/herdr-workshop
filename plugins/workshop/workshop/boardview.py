@@ -234,6 +234,11 @@ def name(run: Run) -> str:
     return f"{run.repo}/{run.key}"
 
 
+def title_in(path: Path, key: str) -> str:
+    """The title a `work-item.md` opens with."""
+    return path.read_text(encoding="utf-8").partition("\n")[0].removeprefix("# ").removeprefix(f"{key}: ")
+
+
 def number_of(url: str) -> str:
     return url.rsplit("/", 1)[-1]
 

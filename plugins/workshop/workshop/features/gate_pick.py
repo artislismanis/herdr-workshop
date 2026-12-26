@@ -170,13 +170,16 @@ def queue_rows(engine: Engine, state: dict[str, Any], runs: list[Run], old: bool
     return found
 
 
+def unlisted(backlog: dict[str, Any], key: str, since: float) -> bool:
+    """Whether a whole read of the backlog since `since` lacks the work item. A claimed one is left out too."""
+    items = backlog.get("items", [])
+    return backlog.get("polled_at", 0) > since and all(item["key"] != key for item in items) and len(items) < FULL and not backlog.get("error")
+
+
 def _moved(backlog: dict[str, Any], key: str, since: float) -> bool:
     """Whether a read of the backlog since the question opened has the work item queued, or proves it's no longer open."""
-    if backlog.get("polled_at", 0) <= since:
-        return False
-    items = backlog.get("items", [])
-    column = next((item["column"] for item in items if item["key"] == key), None)
-    return column == "queued" or column is None and len(items) < FULL and not backlog.get("error")
+    queued = any(item["key"] == key and item["column"] == "queued" for item in backlog.get("items", []))
+    return unlisted(backlog, key, since) or queued and backlog.get("polled_at", 0) > since
 
 
 def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:

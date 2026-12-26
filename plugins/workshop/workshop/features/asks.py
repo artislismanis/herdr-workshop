@@ -233,12 +233,21 @@ def ended_prs(store: Store) -> dict[str, str]:
     return seen | dict.fromkeys(read_state(store, LANDED), "merged")
 
 
+def work_items_of(runs: list[Run]) -> dict[str, str]:
+    """The work item each run is about, by the run's name. A run from a PR is about the work item of its delivery."""
+    delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
+    return {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
+
+
+def over_by_runs(runs: list[Run], work_items: dict[str, str], ended: dict[str, str]) -> set[str]:
+    """The work items that a run shows as merged or closed."""
+    return {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
+
+
 def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: list[Run]) -> None:
     """Turns where each decision's count starts into the work items it holds up."""
-    delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
-    work_items = {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
-    ended = ended_prs(engine.store)
-    gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
+    work_items = work_items_of(runs)
+    gone = over_by_runs(runs, work_items, ended_prs(engine.store))
     repos = set(cfg.get("repos", {})) | {run.repo for run in runs}
     after = workstreams.after(engine.store)
     for one in found:
@@ -391,12 +400,17 @@ def fill(one: Found, asked: list[Ask]) -> None:
         one.why_now += [card.question, *reasons(card), *(f"{n}. {text}" for n, text, _, _ in choices_of(card))]
 
 
-def text_of(one: Found) -> str:
+def advice_of(one: Found, at: float) -> list[str]:
+    """What a decision holds up, what to pick and how old it is, at the time `at`."""
     picked = next((text for n, text, _, _ in one.options if n == one.picked), "")
     advice = f"{one.picked}. {picked}. {one.why}" if one.picked else one.why or "none"
+    chose = [f"You chose {one.choice}. Press {one.your_key}."] if one.your_key else []
+    return [f"Holds up: {one.holds_up}", f"Recommendation: {advice}", f"Age: {ago(at - stamp(one.since))}", *chose]
+
+
+def text_of(one: Found) -> str:
     facts = one.why_now if one.kind == "queue" else []
-    lines = [f"  {one.number}. {one.ask}", *(f"     {fact}" for fact in facts), f"     Holds up: {one.holds_up}", f"     Recommendation: {advice}", f"     Age: {ago(time.time() - stamp(one.since))}"]
-    return "\n".join(lines + ([f"     You chose {one.choice}. Press {one.your_key}."] if one.your_key else []))
+    return "\n".join([f"  {one.number}. {one.ask}", *(f"     {line}" for line in (*facts, *advice_of(one, time.time())))])
 
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:

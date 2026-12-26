@@ -1,0 +1,43 @@
+# The now and next page
+
+`workshop page` writes one Markdown file and prints its full path. The file is `page.md` in the state folder, `~/.local/state/workshop/`. The Principal reads it before it says that nothing waits on you.
+
+## The five parts
+
+| Part | Name in `page add` | What it holds |
+|---|---|---|
+| Needs you | `needs-you` | Each [open decision](asks.md) but the drafts of follow-ups, with what to do and where |
+| Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Live runs come first. The queue follows |
+| Done today | `done` | Each merge and each finished analysis since midnight, local time |
+| Now | `now` | The runs at work, each with its step |
+| Next | `next` | The first ten work items of the queue, in start order. Then a count of the rest |
+
+Each work item has its number and title. The title comes from the run or from the saved backlog. Where neither has one, the page says `title not known`. Titles and added lines go on the page as one line each, with tokens hidden.
+
+## When it is written
+
+Each [tick](../../../../docs/reference/commands.md#starting-work) that gets to its end writes the file, changed or not. The time on it says when it was written. Facts from the backlog and PRs can be older. A tick that fails leaves the last page. Run `workshop page` to write it at once.
+
+## Add a line
+
+```bash
+workshop page add needs-you "upload the export to the shop"
+workshop page drop 3
+```
+
+`page add` puts a line under the part you name, with a number beside it. `page drop` takes that line off. Both write the page again. The same text added twice to a part is one line.
+
+A line that starts with `<repo>/<key>` is on that work item. It goes once the item merges or closes, with no command. With no run, an item counts as closed once it leaves the saved backlog. The backlog must have listed it since you added the line. `page add` refuses a line on an item that has ended. To keep a line after a merge, start it with other words.
+
+The Principal runs `workshop page` and its `add` and `drop` with no go from you. Run agents are refused all three.
+
+The lines are in `page.json` in the state folder. Where that file can't be read, the page says so and leaves them off. `page add` and `page drop` then refuse and leave the file as it is.
+
+## What it can't see
+
+The page comes from saved files alone and calls no GitHub or Jira:
+
+- A step by hand that no file holds, such as an upload. Add it as a line.
+- A merge made on GitHub, until workshop next reads the PRs.
+- What [`needs-you --tonight` can't see](tonight.md#what-it-cant-see).
+- A work item closed on its tracker while it has a run. It stays on the page until workshop sees that its run or PR has ended.

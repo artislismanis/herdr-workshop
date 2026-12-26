@@ -711,6 +711,8 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     except Exception:
         last()  # an error mustn't block a fix to workshop: features/install.md
         raise
+    for name, module in features.having("tick_done").items():  # only a tick that got this far, and before an install
+        hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
     last()
 
 def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None, looked: list[Look] | None = None, batch: Batch | None = None) -> None:
@@ -751,6 +753,11 @@ def why_unstarted(pipeline: str, failed: Exception) -> str:
     named = said.startswith((f"{pipeline}:", f"{pipeline}.", "profiles.", "profiles ")) or f"{pipeline}.toml" in said or said.endswith(f" {pipeline}")
     return f"{pipeline} pipeline: {said}" if faulty and not named else said
 
+def priority_split(saved: dict[str, Any], name: str, keys: list[str]) -> tuple[list[str], list[str]]:
+    """A repo's keys labelled `priority` in the saved backlog, and the rest."""
+    ahead = {item["key"] for item in saved.get(name, {}).get("items", []) if item.get("priority")}
+    return [key for key in keys if key in ahead], [key for key in keys if key not in ahead]
+
 def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tuple[list[tuple[str, Any, list[str]]], Exception | None]:
     """The ready work items of each repo in the order of its queue, with those labelled `priority` in any repo ahead of the rest. The label is as the last poll saw it, so it costs no call. Also what stopped a repo being read, to raise once the others have started."""
     saved = engine.store.read(SNAPSHOT).get("repos", {})
@@ -764,9 +771,9 @@ def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tup
             continue
         # A repo with several sources notes each that failed, and starts from the rest.
         skipped |= {f"{name}/{prefix}": why for prefix, why in failures(source).items()}
-        ahead = {item["key"] for item in saved.get(name, {}).get("items", []) if item.get("priority")}
-        first.append((name, source, [key for key in keys if key in ahead]))
-        rest.append((name, source, [key for key in keys if key not in ahead]))
+        ahead, behind = priority_split(saved, name, keys)
+        first.append((name, source, ahead))
+        rest.append((name, source, behind))
     return first + rest, broken
 
 def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
