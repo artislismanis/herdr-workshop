@@ -101,6 +101,7 @@ To steer runs:
 - A run can wait while the automatic Operator weighs a clash with another plan. It settles low and medium risk on the next tick. Leave that run alone. A risky one comes to the person as a question, with both rules and the advice.
 - Before any start or `prepare`, check for a size and a risk label. Starts of agents outside workshop count too. Add any that is missing. An AI rating is fine.
 - Start more work while load is under about three quarters of the cores. Hold back once load passes the core count.
+- With `max_active` runs going, `workshop start` puts the work item in the queue. It starts by itself when a slot is free, so don't send it again.
 - As a PR opens, check for a clash with `main`. On a clash, run `workshop fix-conflict <url>` once that run has finished.
 - Send a stopped review back with `workshop send-to <repo>/<key> build "<note>"`. A plain `retry` reruns the review. Ask the person first where the run is high-risk and at the cap of `ai-review`.
 - An agent can end its turn and leave a shell running. After 10 minutes, that build is stuck. Read its pane and act.

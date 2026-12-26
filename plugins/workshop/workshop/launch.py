@@ -330,8 +330,8 @@ def pipeline_for(cfg: dict[str, Any], name: str, key: str, size: str, risk: str,
         pipeline["steps"] = [step for step in pipeline["steps"] if step["kind"] != "copilot"]
     return cell, settings, pipeline, decided
 
-def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bool = False, restart: bool = False, below: Run | None = None, floor: str | None = None) -> Run:
-    """A floor already read is passed in, or it's read here."""
+def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bool = False, restart: bool = False, below: Run | None = None, floor: str | None = None, room: Callable[[], None] = lambda: None) -> Run:
+    """A floor already read is passed in, or it's read here. `room` is as in `Engine.start`."""
     repo = for_key(cfg["repos"][name], key)
     source = make_source(name, repo, cfg.get("jira", {}))
     path = Path(repo["path"]).expanduser()
@@ -352,7 +352,7 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
         below = stack_on(engine, repo, name, reason, key)
     base = below.branch if below else repo.get("base", "main")
     try:
-        run = engine.start(name, key, path, base, pipeline, source, override, restart, repo.get("commands"), environments=repo.get("environments"), below=below.key if below else "", budget=budget, cell=cell, settings=settings, ladder=settings.get("ladder"))
+        run = engine.start(name, key, path, base, pipeline, source, override, restart, repo.get("commands"), environments=repo.get("environments"), below=below.key if below else "", budget=budget, cell=cell, settings=settings, ladder=settings.get("ladder"), room=room)
     except Park as held:
         if not (cell and isinstance(held.__cause__, PipelineError)):
             raise
@@ -692,6 +692,15 @@ def set_room(engine: Engine, cfg: dict[str, Any]) -> None:
         return second_check.waits_for(engine, cfg, run)
 
     engine.check_waits = check_waits
+
+class Full(Exception):
+    """A start found every slot taken. It says which runs hold them."""
+
+def slots_taken(engine: Engine, cfg: dict[str, Any], but: str) -> str:
+    """Which runs hold the slots, once `max_active` of them are going, or nothing. `but` is the run a restart replaces, which frees its own slot."""
+    held = [ref for run in running(engine) if (ref := f"{run.repo}/{run.key}") != but]
+    limit = cfg.get("max_active", 2)
+    return f"max_active is {limit}, and these runs hold the slots: {', '.join(held) or 'none'}." if len(held) >= limit else ""
 
 def no_room(engine: Engine, cfg: dict[str, Any]) -> bool:
     active = running(engine)

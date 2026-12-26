@@ -230,7 +230,7 @@ class StillWorks(ReadOnlyStop):
     def test_the_principal_resumes_and_restarts_at_other_stops(self):
         self.build(self.to_build(PLAIN))
         self.park()
-        with cli_patch("begin", side_effect=lambda *_: self.load()) as begin:
+        with cli_patch("begin", side_effect=lambda *_, **__: self.load()) as begin:
             self.send(*COMMANDS["start --restart"])
         begin.assert_called_once()
         self.send(*COMMANDS["resume"])
