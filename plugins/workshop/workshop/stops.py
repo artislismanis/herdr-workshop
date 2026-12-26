@@ -9,7 +9,7 @@ from typing import Any
 
 from .card import spell
 from .engine_base import DATA_GATES, DATA_WAIT, PLACES_ANSWER, at_gate, fix_step, on_change, usual
-from .reason_codes import own_code
+from .reason_codes import own_code, read_only_changed
 from .store import Run
 
 Choices = tuple[list[tuple[str, str, str]], str, str]
@@ -235,6 +235,13 @@ def check(engine: Any, run: Run, command: str, mark: str = "", said: str = "") -
         raise Refused(f"{run.repo}/{run.key} is stopped at {at[0].lower()}{at[1:]}, which takes no `{command}`. Nothing was done. {f'Run {fit}' if fit else f'{use} {ways(engine, run, mark, but)}'}.")
     if command in ("answer", "retry"):
         reach(engine, run, retry=command == "retry")
+
+
+def only_the_persons(run: Run) -> None:
+    """Refuses the Principal at a stop that only the person clears: docs/reference/operator.md, Changes left by a read-only step."""
+    if run.stands == "stop" and read_only_changed(run):
+        name = f"{run.repo}/{run.key}"
+        raise Refused(f"{name} stopped because a read-only step changed files. That stop is for the person, and this came from the Principal. Nothing was done. Ask them to look at the changed files. Then they run `workshop retry {name}` in their own terminal, or retry on the board.")
 
 
 def reach(engine: Any, run: Run, retry: bool = False) -> None:

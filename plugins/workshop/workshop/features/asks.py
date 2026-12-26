@@ -203,7 +203,7 @@ def behind(runs: list[Run], repo: str, first: str) -> list[str]:
     while queue:
         key = queue.pop(0)
         for run in runs:
-            if run.repo == repo and run.key not in seen and not run.landed and key in (run.below, run.waits_on if run.on_hold else ""):
+            if run.repo == repo and run.key not in seen and not run.over and key in (run.below, run.waits_on if run.on_hold else ""):
                 seen.add(run.key)
                 queue.append(run.key)
     return sorted(f"{repo}/{key}" for key in seen - {first})
@@ -238,7 +238,7 @@ def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: li
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
     work_items = {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
     ended = ended_prs(engine.store)
-    gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.landed in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
+    gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
     repos = set(cfg.get("repos", {})) | {run.repo for run in runs}
     after = workstreams.after(engine.store)
     for one in found:

@@ -114,6 +114,7 @@ from .without_me import by_person, label_guard, off_list, start_check
 # Commands here that print JSON on --json. Only these, and a feature command with `json=True`, take the flag out of argv: retry, pass and drop join the rest into a note, which the flag mustn't lose a word from.
 JSON_COMMANDS = {"needs-you", "explain", "list", "follow-ups"}
 WORDED_COMMANDS = {"approve", "note", "override", "answer", "retry", "rethink", "send-to"}
+SETS_GOING = {"resume", "start"}  # these hold no words, yet clear a stop all the same
 SIZE_FLAGS = {"--small": "S", "--medium": "M", "--large": "L"}
 RISK_FLAGS = {f"--{level}-risk": level for level in RISKS}
 # Each command and how many arguments it needs.
@@ -530,7 +531,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     engine.person = by_person(command, via, os.environ)
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
-    engine.principal = command in WORDED_COMMANDS and not engine.person and not decided and acting.sent_by_principal(root)
+    by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and acting.sent_by_principal(root)
+    engine.principal = by_principal and not decided and command in WORDED_COMMANDS
 
     def again(*args: str, still: Callable[[], None] = still) -> int:
         if via:
@@ -544,9 +546,21 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
 
         return question_guard.settle(engine, cfg, run, sent, words, act)
 
+    def yours(run: Run) -> Run:
+        """The run, where its stop isn't the person's alone to clear."""
+        if by_principal:
+            stops.only_the_persons(run)
+        return run
+
+    def begun(key: str) -> None:
+        engine.store.all()
+        if engine.store.exists(argv[1], key):
+            yours(engine.store.load(argv[1], key))
+        print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))
+
     def fitting(sent: str, said: str = "") -> Run:
         """The run as it stands once the command holds the lock, where its stop takes this command."""
-        run = engine.store.find(argv[1])
+        run = yours(engine.store.find(argv[1]))
         allowed(run, lambda: stops.check(engine, run, sent, said=said))
         return run
 
@@ -575,7 +589,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "advance":
                 locked(root, lambda: advance_all(engine), ADVANCE_WAIT, "advance")  # an agent's event comes once, so a busy tick mustn't drop it
             case "start":
-                return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], lambda key: (engine.store.all(), print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))))
+                return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], begun)
             case "needs-you" if "--tonight" in argv:
                 from .features import tonight  # here, as `workshop update` loads no feature file
 
@@ -586,7 +600,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 run = engine.store.find(argv[1])
                 print(json.dumps(engine.facts(run), indent=2) if as_json else engine.explain(run))
             case "resume":
-                waited(root, lambda: print(engine.explain(engine.resume(engine.store.find(argv[1]), person=True))))
+                waited(root, lambda: print(engine.explain(engine.resume(yours(engine.store.find(argv[1])), person=True))))
             case "pr":
                 mode = "claimed" if "--claimed" in argv else "silent" if "--silent" in argv else ""
                 waited(root, lambda: print(engine.explain(begin_review(engine, cfg, argv[1], mode))))
@@ -689,7 +703,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "retry":
                 waited(root, lambda: print(engine.explain(engine.retry(fitting("retry"), " ".join(argv[2:]), accept_hooks=engine.person, where="on the board" if via == "board" else "by retry"))))
             case "rethink":
-                waited(root, lambda: print(engine.explain(engine.rethink(engine.store.find(argv[1]), " ".join(argv[2:])))))
+                waited(root, lambda: print(engine.explain(engine.rethink(yours(engine.store.find(argv[1])), " ".join(argv[2:])))))
             case "override":
                 waited(root, lambda: print(engine.explain(engine.accept(fitting("override"), " ".join(argv[2:])))))
             case "drop":
