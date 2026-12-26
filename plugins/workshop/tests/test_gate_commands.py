@@ -31,6 +31,7 @@ LOOK_ALIKES = (  # the option the plan is built on, then one that sends it back
     ("Database: postgres.", "Database: mysql. Cost: one more server."),
     ("Use it. Quick: a day.", "Use it: slow. Cost: a week."),
     ("Use it. Quick.", "Use it, but slowly."),
+    ("Start building", "Database"),  # the words of the gate's own yes
 )
 
 
@@ -48,8 +49,9 @@ def key(text):
 
 
 def fits(rows, said):
-    """What the options send whose full label this is, worked out with no code of workshop. Each row has every text that names it whole, then what it sends."""
-    return {sends for names, sends in rows if said in names} or {sends for names, sends in rows if key(said) in map(key, names)}
+    """What the options send whose full label this is, worked out with no code of workshop. Each row has every text that names it whole, then what it sends. Of several yeses, the one with exactly these words counts alone."""
+    found = {sends for names, sends in rows if said in names} or {sends for names, sends in rows if key(said) in map(key, names)}
+    return {("approve", said)} if ("approve", said) in found and all(command == "approve" for command, _ in found) else found
 
 
 def old_answer(engine, run, text):
@@ -264,14 +266,16 @@ class GateCommands(test_send_to.Sends):
             self.plan([texts], [on], [dice.randint(1, len(texts))])
             [box] = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
             for (whole, label, _), (number, _, *sends) in zip(question_guard.labelled(box), box.options):
+                yes = ("approve", texts[on - 1])
+                same = number == len(texts) + 1 and yes[1] == "Start building"  # the gate's own yes, worded as the option the plan is built on
                 for click in [name + mark for name in {label: 1, whole: 1} for mark in ("", " (Recommended)", " (recommended)")]:  # the hook takes either name
                     with self.subTest(texts=texts, on=on, click=click):
                         got = self.tried(lambda: question_guard.picked(box, click)[1:])
                         seen["sent" if got else "asked again"] += 1
                         if click in (label, whole):
-                            self.assertIn(got, (None, tuple(sends)))
+                            self.assertIn(got, (None, yes if same else tuple(sends)))
                         if got and got[0] == "approve":
-                            self.assertEqual((got, number in (on, len(texts) + 1)), (tuple(sends), True))
+                            self.assertEqual((got, number in (on, len(texts) + 1)), (yes if same else tuple(sends), True))
         self.assertGreater(seen["sent"], 10 * seen["asked again"], seen)
         self.assertGreater(seen["asked again"], 0)
 

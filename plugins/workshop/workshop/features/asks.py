@@ -490,12 +490,15 @@ def own(label: str, words: str) -> str:
 
 
 def fitting(rows: Iterable[tuple[Any, ...]], said: str) -> list[tuple[Any, ...]]:
-    """The rows of a label, a command and words whose whole label or own words were typed: letter for letter, or where none was, in any case and with any end mark. The text of a row that sends nothing counts as its words."""
+    """The rows of a label, a command and words whose whole label or own words were typed: letter for letter, or where none was, in any case and with any end mark. The text of a row that sends nothing counts as its words. Where every fit is a yes, the one with exactly the typed words as its own goes first."""
     typed, read = said.split(), plain(said)
     rows = [row if any(row[1:3]) else (row[0], "", row[0], *row[3:]) for row in rows]
     exact = [row for row in rows if typed in (row[0].split(), row[0].removesuffix(RECOMMENDED * (row[0] != row[2])).split(), row[2].split())]
     loose = [row for row in rows if read in (plain(row[0]), own(row[0], row[2])) or said.casefold().split() == row[2].casefold().split()]
-    return (exact or loose) if read else []
+    found = (exact or loose) if read else []
+    if {row[1] for row in found} == {"approve"}:
+        found = [row for row in found if row[2].split() == typed] or found
+    return found
 
 
 def matched(rows: Iterable[tuple[Any, ...]], said: str) -> tuple[Any, ...] | None:

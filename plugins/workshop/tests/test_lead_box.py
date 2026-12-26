@@ -420,6 +420,16 @@ class Gates(Box):
                         self.assertIn(f"`{shlex.join(['workshop', 'approve', 'r/1', first])}`", self.click(box, box[1][0][0]))
                         self.assertEqual(self.settle("approve", "1", first)[0], [("approve", first)])
 
+    def test_an_option_worded_as_the_yes_of_the_gate_saves_a_line_that_settles_it(self):
+        self.gate()
+        self.report(TWO.replace("Use the old one. Quick, but mixed.", "Accept it").replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
+        for label in ("Accept it (starts the build)", "Accept it"):
+            with self.subTest(label):
+                box = self.told("r/1", "Go")
+                self.assertIn(label, [offered for offered, _ in box[1]])
+                self.assertIn("`workshop approve r/1 'Accept it'`", self.click(box, label))
+                self.assertEqual(self.settle("approve", "1", "Accept it")[0], [("approve", "Accept it")])
+
     def test_the_typed_words_of_a_no_keep_a_mark_that_the_agent_gave_it(self):
         for yes in ("Fix it", "Fix it: the quick way.", "Fix it. Quick."):
             for no in ("Fix it (Recommended)", "Fix it (recommended)", "fix it (RECOMMENDED)"):
