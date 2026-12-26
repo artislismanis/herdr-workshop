@@ -30,7 +30,7 @@ Workshop marks the text of six commands run from the tab of the Principal. They 
 
 ## Workshop saves who sent the words
 
-Workshop saves the sender next to the words, as `by`. The value is `person` or `principal`. It is in `answers.jsonl` and the events `answered`, `retried`, `overridden`, `rejected` and `budget`. Where one of these has no `by`, workshop names no person. It says `was sent back`, for example.
+Workshop saves the sender next to the words, as `by`. The value is `person` or `principal`. It is in `answers.jsonl` and the events `answered`, `retried`, `overridden` and `budget`. A `sent_to` event keeps it in `who`, and says in `by` how it was sent. An old `rejected` keeps it in `by`. Where an event has no sender, workshop names no person. It says `was sent back`, for example.
 
 - The function `_take_back` alone sets `sent_back_by` on the run and `who` on `sent_to`. A check or workshop itself leaves the sender empty. That way no old sender stays.
 - The files `answers.md` and `feedback.md` have no such field, and nor do comments. There [the line of the Principal](#text-the-principal-sends-on-its-own) marks its words.
@@ -49,7 +49,7 @@ Workshop treats this as a stop you made. It starts no agent and retries nothing.
 
 ## `--stop` ends a check or a review
 
-`--stop` also ends a running [second check](second_check.md) or second AI review. No verdict is recorded and nothing goes on the work item or PR. No agent gets your text, as a checker takes no word from a person.
+`--stop` also ends a running [second check](second_check.md) or second AI review. No verdict is recorded and nothing goes on the work item or PR. No agent gets your text. Of your words, a check gets only [your answers to the run it checks](second_check.md#the-answers-a-check-reads).
 
 `workshop retry` starts it again and `workshop drop` ends it. A dropped check starts none on that commit, but a new commit gets one. A dropped review gets no new one. A merge that waited for a check or review still waits for you.
 

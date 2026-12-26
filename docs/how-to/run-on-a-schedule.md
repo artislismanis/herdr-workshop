@@ -22,6 +22,17 @@ A tick by itself costs no tokens. Where `needs_labels` is on, it may start [an A
 
 It only runs while the distro is up.
 
+## An error in one run leaves the others going
+
+Most errors stop the run they come up in, and the run waits for you. If one gets past that, the tick goes on to the next run. It starts new work items as usual.
+
+The run with the error stays as workshop last saved it, and each tick tries it again. A working run stays `working` on the board.
+
+Read the error in either place:
+
+- The [event log](../reference/events.md) has it as `check_failed`, under the repo and key of the run. Workshop logs it once while it lasts
+- `journalctl --user -u workshop-tick.service` has it for each tick
+
 ## Keep checkouts level
 
 After a tick finishes its work, it brings the main checkout of each repo in the config level with GitHub, so new worktrees start from the current default branch. It fetches a repo once an hour, and at the next tick after a PR of it merges. The default branch is the one `origin/HEAD` names, or `base` where there is none.

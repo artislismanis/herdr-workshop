@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import VERDICTS  # noqa: E402
 from workshop.without_me import DUE, NO_VERDICT, RUNNING, UNREVIEWED  # noqa: E402
 from workshop.features import focus  # noqa: E402
+from workshop.launch import running  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
 from workshop.tools import agent_settings, lead_brief  # noqa: E402
@@ -36,8 +38,8 @@ from workshop.tools import agent_settings, lead_brief  # noqa: E402
 PLUGIN = Path(__file__).resolve().parents[1]
 NOW = 1_800_000_000.0
 PR = "https://github.com/o/r/pull/7"
-STEPS = [{"id": "tasks", "kind": "agent", "read_only": True}, {"id": "approve", "kind": "gate"}, {"id": "build", "kind": "agent"}, {"id": "ci", "kind": "ci"}, {"id": "talk", "kind": "agent", "interactive": True}, {"id": "security", "kind": "agent", "prompt": "security.md", "verdict": ["PASS", "CHANGES_NEEDED"]}]
-TASKS, GATE, BUILD, CI, TALK = range(5)
+STEPS = [{"id": "tasks", "kind": "agent", "read_only": True}, {"id": "approve", "kind": "gate"}, {"id": "build", "kind": "agent"}, {"id": "ci", "kind": "ci"}, {"id": "talk", "kind": "agent", "interactive": True}, {"id": "security", "kind": "agent", "prompt": "security.md", "verdict": ["PASS", "CHANGES_NEEDED"]}, {"id": "after-merge", "kind": "agent"}]
+TASKS, GATE, BUILD, CI, TALK, SECURITY, AFTER_MERGE = range(7)
 
 
 def ago(minutes):
@@ -193,6 +195,12 @@ def review_running(w):
     w.run_("rev-7", pr=PR, independent=True)
 
 
+def parked(w):
+    """The only queued work item is one the tick couldn't start."""
+    w.poll(("9", "new"), ("8", "queued"))
+    w.store.write("skipped.json", {"r/8": "blocked by #3."})
+
+
 def judged(w, why=NO_VERDICT, kind="leave", **fields):
     """A delivery whose PR the last tick judged."""
     w.pr_run(**fields)
@@ -287,8 +295,18 @@ CASES = {
     "unlabelled": ([lambda w: labels(w, "has no size label.")], [lambda w: labels(w, ""), lambda w: (labels(w, "x"), w.cfg["repos"]["r"].update(needs_labels=False))]),
     "queue": ([lambda w: (w.run_(), w.poll(("8", "queued"), ("9", "queued")))], [lambda w: (w.run_(), w.poll(("9", "queued"))), lambda w: (w.run_("9"), w.run_("8"), w.poll(("9", "queued")))]),
     "free_slot": (
-        [lambda w: w.poll(("9", "new"))],
-        [lambda w: w.poll(("9", "new"), ("8", "queued")), lambda w: w.poll(), lambda w: (w.poll(("9", "new")), setattr(w, "load", 6.0)), lambda w: (w.poll(("9", "new")), w.run_("1"), w.run_("2"))],
+        [lambda w: w.poll(("9", "new")), parked, lambda w: (parked(w), w.run_("1")), lambda w: (w.poll(("9", "new"), ("8", "queued")), w.run_("1", AFTER_MERGE), w.run_("2", AFTER_MERGE))],
+        [
+            lambda w: (parked(w), w.poll(("9", "new"), ("8", "queued"), ("7", "queued"))),
+            lambda w: (parked(w), w.poll(("8", "queued"))),
+            lambda w: (parked(w), setattr(w, "load", 6.0)),
+            lambda w: (parked(w), w.run_("1"), w.run_("2")),
+            lambda w: (w.poll(("9", "new"), ("8", "queued")), w.run_("1", AFTER_MERGE)),
+            lambda w: w.poll(("9", "new"), ("8", "queued")),
+            lambda w: w.poll(),
+            lambda w: (w.poll(("9", "new")), setattr(w, "load", 6.0)),
+            lambda w: (w.poll(("9", "new")), w.run_("1"), w.run_("2")),
+        ],
     ),
 }
 
@@ -311,6 +329,48 @@ class Checks(World):
         self.run_("3", stands="stop", begun=ago(60))
         self.assertIn('workshop override r/1 "<note>"', self.said("held"))
         self.assertIn("workshop retry r/3", self.said("stopped"))
+
+
+class FreeSlot(World):
+    def counts(self):
+        """The agents at work and the free slots the line gives, or nothing where it doesn't print."""
+        found = re.match(r"Agents at work: (-?\d+), free slots: (-?\d+),", self.said("free_slot"))
+        return tuple(map(int, found.groups())) if found else ()
+
+    def test_a_parked_item_in_the_queue_does_not_hide_the_free_slots(self):
+        self.cfg["max_active"] = 6
+        parked(self)
+        self.run_("1")
+        self.assertEqual(self.counts(), (1, 5))
+        self.assertNotIn("nothing is queued", self.said("free_slot"))
+
+    def test_a_run_at_after_merge_is_no_agent_at_work_even_where_it_fills_the_cap(self):
+        self.poll(("9", "new"), ("8", "queued"))
+        self.run_("1")
+        self.run_("2", AFTER_MERGE)
+        self.assertEqual(len(running(self.engine)), 2)
+        self.assertEqual(self.counts(), (1, 1))
+
+    def test_a_run_held_for_a_file_is_no_agent_at_work(self):
+        self.poll(("9", "new"))
+        self.held()
+        self.assertEqual(self.counts(), (0, 2))
+
+    def test_agents_at_work_and_free_slots_always_add_up_to_max_active(self):
+        rng, printed = random.Random(1346), 0
+        for case in range(80):
+            self.doCleanups()
+            self.setUp()
+            parked(self)
+            cap = self.cfg["max_active"] = rng.randint(1, 6)
+            kinds = [rng.choice(("work", "after", "held", "stop")) for _ in range(rng.randint(0, 8))]
+            for n, kind in enumerate(kinds, 10):
+                {"work": self.run_, "after": partial(self.run_, step=AFTER_MERGE), "held": self.held, "stop": partial(self.run_, stands="stop")}[kind](key=str(n))
+            at_work = kinds.count("work")
+            with self.subTest(case=case, cap=cap, kinds=kinds):
+                self.assertEqual(self.counts(), (at_work, cap - at_work) if at_work < cap else ())
+            printed += at_work < cap
+        self.assertTrue(0 < printed < 80)
 
 
 HELPERS = {"reply-7": {"replying": True, "pr": PR}, "conflict-7": {"fixing": True, "resolving": True, "pr": PR}, "ci-7": {"fixing": True, "pr": PR}, "rev-7": {"reviewing": True, "pr": PR}, "check-1": {"reviewing": True, "check_of": "1"}}
@@ -654,6 +714,7 @@ class Command(World):
             "old_plugins": plugins,
             "unlabelled": lambda w: (labels(w, ""), mock.patch.object(focus, "prepare_source", fail))[1],
             "quiet": lambda w: (quiet(w, 20), mock.patch.object(focus.transcripts, "entries", fail))[1],
+            "free_slot": lambda w: (w.poll(("9", "new"), ("8", "queued")), (w.store.root / "skipped.json").write_text("{", encoding="utf-8"), None)[-1],
             "queue": lambda w: w.store.write(SNAPSHOT, {"repos": {"r": {"error": "no answer", "items": []}}, "prs": {"error": "", "items": []}}),
         }
         for check, broken in cases.items():

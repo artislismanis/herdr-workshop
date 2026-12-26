@@ -490,6 +490,12 @@ def limited(work: Path, since: float) -> bool:
     return limit_notice(found) == REACHED or found.get("apiError") == USAGE_LIMIT
 
 
+def replied(work: Path, since: float) -> bool:
+    """Whether the last thing since then was a reply of the agent's own: no refusal, no API error and no limit notice."""
+    _, found, _ = last_said(work, since)
+    return found.get("type") == "assistant" and found.get("apiError") != USAGE_LIMIT and not found.get("isApiErrorMessage")
+
+
 def cut_off(work: Path, since: float) -> float:
     """When the 5h or weekly limit resets, if the last thing since then was Claude Code saying it's used up, otherwise 0."""
     at, found, reply = last_said(work, since)
@@ -501,6 +507,16 @@ def cut_off(work: Path, since: float) -> float:
     said = NOTICE_TIME.search(found["content"])
     reset = clock_time(None, None, *said.group("hour", "minute", "half"), None, at) if said else None
     return reset if reset is not None and within(reset, at, LENGTHS["5h"]) else 0
+
+
+def cut_window(work: Path, since: float) -> str:
+    """Which window that cut-off is of, by its name in the refusal. A notice with no refusal is the 5h window's."""
+    _, found, reply = last_said(work, since)
+    noticed = limit_notice(found) == REACHED
+    named = reply if noticed else found
+    if refusal(named):
+        return named["apiErrorParams"]["rate_limit_info"]["rateLimitType"]
+    return "five_hour" if noticed else ""
 
 
 def refusal(found: dict[str, Any]) -> float:

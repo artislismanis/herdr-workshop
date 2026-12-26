@@ -106,7 +106,7 @@ def work_item(folder: Path, comments: Callable[[], list[Comment]]) -> str:
     with no `description` field is cut at the first comment the source still has."""
     text = (folder / "work-item.md").read_text(encoding="utf-8")
     try:
-        read = json.loads((folder / work_item_copy.FILE).read_text(encoding="utf-8"))["ticket"]
+        read = work_item_copy.loaded(folder)["work_item"]
         title = f"# {read['key']}: {read['title']}\n\n"
         written = f"{title}{read['body']}\n".replace("\r\n", "\n")
         alone = f"{title}{described(read)}".replace("\r\n", "\n") if read.get("description") is not None else None

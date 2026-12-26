@@ -21,7 +21,9 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Review a PR](../../docs/how-to/review-a-pr.md) | Reviewing a PR · Answering comments on your PR · Fixing CI on your PR · Keeping a PR green |
 | [Send work back](../../docs/how-to/send-work-back.md) | Sending work back · Concluding a stopped run · A work item that keeps failing |
 | [Write a qa command](../../docs/how-to/write-a-qa-command.md) | Writing a qa command |
+| [Troubleshooting](../../docs/how-to/troubleshooting.md) | Stops · `workshop doctor` checks |
 | [Change a pipeline](../../docs/how-to/change-a-pipeline.md) | Your own pipelines and step files · Changing a pipeline · Changing how a step works |
+| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
 | [Deploy](../../docs/how-to/deploy.md) | Deploy |
 | [Run an experiment](../../docs/how-to/run-an-experiment.md) | Write it down first · Test agent output offline · Test in the field · Stop when more stops helping · Record the result |
 | [Run on a schedule](../../docs/how-to/run-on-a-schedule.md) | Running it on a schedule · Maintain |
@@ -39,6 +41,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
+| [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The wait of a lead](workshop/features/lead_wait.md) | `workshop wait` · What wakes a lead · A fresh chat |
 | [Rework that starts with no yes](workshop/features/own_rework.md) | Stops that need your yes · The rounds · Your pick on the card |
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |

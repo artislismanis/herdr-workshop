@@ -1,6 +1,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ from workshop.features import status  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment, WorkItem  # noqa: E402
+from workshop.stats import stats_data  # noqa: E402
 from workshop.store import Run  # noqa: E402
 from workshop.tick import check_work_items  # noqa: E402
 from fakes import Case, acted, to_draft  # noqa: E402
@@ -271,7 +273,34 @@ class Interventions(Case):
     def test_logged_before_the_run_moves_on_to_its_next_stop(self):
         self.engine.reject(self.gate(), "No")
         seen = [e["type"] for e in self.engine.store.history()]
-        self.assertLess(seen.index("intervened"), seen.index("rejected"))
+        self.assertLess(seen.index("intervened"), seen.index("sent_to"))
+
+    def nos(self):
+        """Each `sent_to` and `rejected` line, and the `held` ones after them."""
+        return [(e["type"], e.get("step"), e.get("note")) for e in self.engine.store.history() if e["type"] in ("sent_to", "rejected") or e.get("held_as") == "stop"]
+
+    def test_a_no_with_no_step_after_it_is_one_sent_to_before_its_stop(self):
+        for words in ("No", ""):
+            with self.subTest(words=words):
+                self.setUp()
+                run = self.gate()
+                run.current.pop("then")
+                self.assertEqual(self.engine.reject(run, words).stands, "stop")
+                self.assertEqual(self.nos(), [("sent_to", "", words), ("held", None, None)])
+                self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"you": 1})
+
+    def test_a_no_that_meets_the_limit_of_rounds_is_logged_once(self):
+        run = self.gate()
+        run.current["then"]["REJECTED"]["max"] = 0  # a no renews the rounds, so no shipped limit is met
+        run = self.engine.reject(run, "No")
+        self.assertEqual((run.stands, run.reason_code), ("stop", "rounds"))
+        self.assertEqual(self.nos(), [("sent_to", "", "No"), ("held", None, None)])
+
+    def test_a_no_whose_route_goes_on_names_its_step(self):
+        run = self.gate()
+        run.current["then"]["REJECTED"] = {"goto": "build", "max": 1}
+        self.assertEqual(self.engine.reject(run, "No").current["id"], "build")
+        self.assertEqual(self.nos(), [("sent_to", "build", "No")])
 
     def test_a_refused_action_is_none(self):
         run = self.start()
@@ -339,6 +368,15 @@ class Interventions(Case):
         self.assertEqual(acted(self.engine), [("your-review", "")])
         self.engine.your_review(run)
         self.assertEqual(acted(self.engine), [("your-review", "")] * 2)
+
+    def test_your_look_at_a_run_saved_before_the_rename_isnt_counted_again(self):
+        run = self.delivered()
+        path = self.engine.store.path(run.repo, run.key)
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIs(saved["self_reviewed"], False)
+        path.write_text(json.dumps(saved | {"self_reviewed": True}), encoding="utf-8")
+        self.engine.your_review(self.engine.store.load(run.repo, run.key))
+        self.assertEqual(acted(self.engine), [])
 
     def test_a_rework_or_a_send_back_from_your_review_counts_one_round(self):
         for act in (lambda run: self.engine.rework(run), lambda run: self.engine.reject(run, "No", to="build")):

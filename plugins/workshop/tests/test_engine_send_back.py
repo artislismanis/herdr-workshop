@@ -45,6 +45,10 @@ class SendBack(Case):
     def events(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
 
+    def sends(self):
+        self.assertEqual(self.events("rejected"), [])
+        return [tuple(e.get(field) for field in ("step", "sender", "verdict", "by", "who", "note")) for e in self.events("sent_to")]
+
     def test_from_the_approve_gate_to_tasks_sets_later_reports_aside(self):
         run = self.at_gate()
         self.seed()
@@ -54,7 +58,7 @@ class SendBack(Case):
         self.assert_set_aside()
         self.assertIn("A person rejected your task list", (self.kept() / "prompt-tasks-2.md").read_text())
         self.assertEqual([(e["id"], e["outcome"], e["reason"]) for e in self.events("finding")], [("F1", "open", "sent back to tasks")])
-        self.assertEqual([(e["step"], e["sender"], e["verdict"]) for e in self.events("sent_to")], [("tasks", "approve", "REJECTED")])
+        self.assertEqual(self.sends(), [("tasks", "approve", "REJECTED", "session", "person", "The plan is wrong")])
         self.assertEqual(acted(self.engine)[-1], ("reject", "approve"))
         self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"you": 1})
 
@@ -73,6 +77,7 @@ class SendBack(Case):
         self.seed()
         run = self.engine.reject(run, "Not yet")
         self.assertEqual(run.current["id"], "tasks")
+        self.assertEqual(self.sends(), [("tasks", "approve", "REJECTED", "session", "person", "Not yet")])
         self.assertEqual([name for name in LATER if not (self.kept() / name).exists()], [])
         self.assertEqual(list(self.kept().glob("stale-*")), [])
 

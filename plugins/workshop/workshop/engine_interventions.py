@@ -192,10 +192,22 @@ class Interventions:
         """A ci step that stopped while watching its checks, after any push, or before a fix's push because someone else had pushed."""
         return run.stands == "stop" and run.current is not None and run.current["kind"] == "ci" and (run.phase == "pushed" or run.fixing and moved(run))
 
-    def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "") -> None:
-        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the lead's proposals."""
+    def _settles(self, run: Run) -> str:
+        """The question a person's words settle here, or nothing where none was asked. Read it before the stop changes, as that changes its kind."""
+        from .features import gate_pick  # here, as `workshop update` loads no feature file
+
+        if run.queued_at and run.stands == "working":  # the answer in the queue cleared the reason
+            return run.queued_question
+        return gate_pick.question_of(self, run) if gate_pick.asks_person(run) else ""
+
+    def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "", picks: list[tuple[str, str]] | None = None, settles: str | None = None) -> None:
+        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the lead's proposals and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
         if said is not None:
-            answers.record(self.store, run, act or what, said, who or self._by())
+            from .features import gate_pick  # here, as `workshop update` loads no feature file
+
+            settles = self._settles(run) if settles is None else settles
+            for question, words in picks or [(gate_pick.ask_of(self, run, said), said)]:
+                answers.record(self.store, run, act or what, words, who or self._by(), question or settles, bool(settles))
         self.store.event(run, "intervened", what=what, step=step if step is not None else run.current["id"] if run.current else "")
 
     def _fresh_rounds(self, run: Run) -> None:
@@ -208,11 +220,11 @@ class Interventions:
         """Who sent this command, for an entry that holds its words: said.py."""
         return PRINCIPAL if self.principal else PERSON
 
-    def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED") -> None:
-        """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself, and `to` for a no that only stops the run: features/note.md."""
+    def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED", note: str | None = None) -> None:
+        """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself. `note` is for a no at a gate alone, which is logged even with no step `to` go to: features/note.md."""
         run.sent_back_by = who
-        if to:
-            self.store.event(run, "sent_to", step=to, by=by, who=who, sender=sender, verdict=verdict)
+        if to or note is not None:
+            self.store.event(run, "sent_to", step=to, by=by, who=who, sender=sender, verdict=verdict, **({} if note is None else {"note": note}))
 
     def _said(self, text: str) -> str:
         """The words of a command, with the line that says who sent them where no person did."""
@@ -295,18 +307,23 @@ class Interventions:
         if run.check_of:
             return self._check_again(run, "retry" if person else "")
         agreed = not note and not run.queued_at and run.phase == "finished" and not run.over_budget and run.current is not None and self._talk_agreed(run, run.current)  # only the write to the work item failed
+        settles = self._settles(run)
         if run.queued_at:  # the answer is in answers.md, and the step starts again below
             run.queued_at, run.queued_prompt, run.stands = 0.0, "", "stop"
         if to:
-            return self._send_back(run, note, to, stopped=True, accept_hooks=accept_hooks)
+            return self._send_back(run, note, to, stopped=True, accept_hooks=accept_hooks, settles=settles)
         if person and self._watching_stopped(run) and moved(run):  # running it again would only stop here again
             return self._watch_on(run, note)
         self._lose_go(run, "was retried")
         question = self._is_question(run)  # asked before _rearm, which makes a budget stop look like one
+        at = run.current
+        menu = at is not None and at["kind"] == "agent" and run.phase == "prompted" and self._at_limit_menu(run, run.step_agent or run.agent)
+        if menu:  # before anything closes that session, so the new one hears why
+            run.limit_cut["replace"] = at["id"]
         noted = bool(note) and not replied and question  # the note is your answer, which stays off the work item: answer() says only where you gave it
         self._rearm(run)
         if person:
-            self._intervened(run, "retry", said=note or "retry")
+            self._intervened(run, "retry", said=note or "retry", settles=settles)
             if run.fixing:  # you've looked, so its issue gets its pushes back
                 self._forget_pushes(run)
         if accept_hooks and run.hooks_pending:
@@ -339,12 +356,16 @@ class Interventions:
             self.store.event(run, "wait", reason=run.reason, reason_code=gate_code(step))  # a new wait on you, which stats times. No _wait, as you're here
             self.save(run)
             return run
-        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(run, step) and not (step.get("fresh") and self.prompt_up(run)):  # a new agent takes the note, as one at a prompt can't
-            return self.answer(run, note, who, person=False, replied=replied or not question, where=where, guided=False)  # done above, for a person's
+        if run.phase == "unsent":  # its prompt can have arrived, so it could commit after the look
+            self._let_go_of_step(run)
+        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
+            return self.answer(run, note, who, person=False, replied=replied or not question, where=where, guided=False, settles=settles)  # done above, for a person's
         if agreed:
             return self.resume(run)
         self._keep_guidance(run, note)
         self._let_go(run)
+        if not person and self._stops_unseen(run):
+            return run
         run.stands, run.phase = "stop", ""
         return self.resume(run)
 
@@ -573,9 +594,14 @@ class Interventions:
             self._intervened(run, "resume")
         # A live agent may already have finished its step, so check it before prompting again.
         try:
-            alive = run.phase == "prompted" and self.tools.agent_status(run.step_agent or run.agent) != "gone"
+            status = self.tools.agent_status(run.step_agent or run.agent) if run.phase == "prompted" else "gone"
         except Unanswered:  # no answer isn't a death: the step goes on from where it was, and advance asks again
-            alive = True
+            status = ""
+        alive, step = status != "gone", run.current
+        if person and status in ("blocked", "") and step and step.get("read_only") and not self._asks(run) and self._on_limit(run):  # another wait would put your files back: docs/reference/operator.md, "Changes left by a read-only step"
+            run.limit_cut["replace"], alive = step["id"], False
+        if not (person or alive) and self._stops_unseen(run):
+            return run
         blocked = bool(run.blocked_at)
         run.stands, run.reason, run.phase, run.blocked_at = "working", "", run.phase if alive or run.phase == "finished" else "", 0.0
         run.cut_step = ""  # you stepped in, so a later cut-off gets its wait again
@@ -583,7 +609,7 @@ class Interventions:
         if blocked:  # stopping moved the work item to blocked, so it goes back as the work does
             self._move(run, "working")
         if alive and run.current and "answered" in run.current:  # an answer that waited for the prompt in its pane
-            return self._send_answer(run)
+            return self._send_answer(run, person=person)
         self.save(run)
         return self.advance(run)
 
@@ -604,7 +630,7 @@ class Interventions:
         step = self._at_gate(run)
         if run.analysing and places.strip().lower().startswith(PLACES_ANSWER):
             places = places.strip()[len(PLACES_ANSWER):]
-        answer = gate_pick.settled(self, run, places)
+        picks = gate_pick.settled(self, run, places)
         run.on_data = False
         if step["kind"] == "ci":
             self._log_answer(run, "approved")
@@ -648,13 +674,13 @@ class Interventions:
             self.store.event(run, "placed", places=chosen, changed=bool(places.strip()))
         if "section" in step:
             self._sign_off(run, step)
-        self._intervened(run, "approve", said=None if step.get("proposals") else "approve")
+        self._intervened(run, "approve", said=None if step.get("proposals") else "approve", picks=picks)
         if step.get("proposals"):
             if (found := self._proposals(run)[run.sent])["action"] == "decision":
                 run.agreed.append(_agreed_as(found))
             return self._decided(run, "do")
         self._post(run, "Approved.")
-        said = self.store.files(run) / "answers.md"
+        said, answer = self.store.files(run) / "answers.md", "\n\n".join(f"Q: {ask}\n\nA: {words}" for ask, words in picks)
         if answer and not (said.exists() and said.read_text(encoding="utf-8").endswith(f"{answer}\n\n")):
             self._note(run, "answers.md", answer)  # before the run moves on, so a kill between them loses nothing: features/gate_pick.md
         run.stands, run.reason = "working", ""
@@ -782,26 +808,31 @@ class Interventions:
             return self._answer(run, note)
         self._post(run, f"Rejected. {self._posted(note)}")
         self._note(run, "feedback.md", self._said(note))
-        self._take_back(run, self._by())  # `_follow` logs the move, where there is one
-        self.store.event(run, "rejected", note=self._spoken(note), by=self._by())
+        self._take_back(run, self._by())  # saves the sender alone, as the `sent_to` waits to learn its step
         self._lose_go(run, "was rejected and is back at work")
         run.ended(step["id"], "REJECTED")
         self._fresh_rounds(run)  # limits stop agents going round in circles, not a person giving feedback
         self._new_guidance(run)
         run.stands, run.reason = "working", ""
+        owed = [self._spoken(note)]  # one `sent_to` takes them, so the no is logged once
         try:
-            if rule := no_rule(run, step):
-                self._follow(run, step, rule, "REJECTED", "See the work item.")
-            else:
-                raise Park(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+            try:
+                if rule := no_rule(run, step):
+                    self._follow(run, step, rule, "REJECTED", "See the work item.", owed=owed)
+                else:
+                    raise Park(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+            finally:  # a no that went to no step, logged ahead of the `held` of its stop
+                if owed:
+                    self._take_back(run, self._by(), by=self.answered_by(), sender=step["id"], note=owed.pop())
         except Park as stop:
             self._park(run, str(stop), code_of(stop), yours=True)
         self.save(run)
         return self.advance(run)
 
-    def _send_back(self, run: Run, note: str, to: str, stopped: bool = False, accept_hooks: bool = False, prompt: str = "", what: str = "retry", go: bool = True, who: str = "") -> Run:
-        """A rejection to a step you chose, at a gate or in your-review, or a retry of a stopped run to an earlier step. What the steps after it wrote is set aside, so nothing takes it as current. `who` sent it, where that isn't whoever sent the command."""
+    def _send_back(self, run: Run, note: str, to: str, stopped: bool = False, accept_hooks: bool = False, prompt: str = "", what: str = "retry", go: bool = True, who: str = "", settles: str | None = None) -> Run:
+        """A rejection to a step you chose, at a gate or in your-review, or a retry of a stopped run to an earlier step. What the steps after it wrote is set aside, so nothing takes it as current. `who` sent it, where that isn't whoever sent the command. `settles` is as for `_intervened`."""
         who = who or self._by()
+        settles = self._settles(run) if settles is None else settles
         gate = None if stopped or self.delivered(run) else self._at_gate(run)
         if gate and gate.get("proposals"):
             raise KeyError(f"{run.key}: a no to a proposal is your answer to it, so it takes no step. Say it with `workshop send-to {run.repo}/{run.key} {stops.NOTE}`")
@@ -827,7 +858,7 @@ class Interventions:
             if fixing:
                 self._keep_guidance(run, note)
             self._let_go(run)
-            self._intervened(run, what, said=note or what, who=who)
+            self._intervened(run, what, said=note or what, who=who, settles=settles)
             if accept_hooks and run.hooks_pending:
                 self._accept_hooks(run)
             self._post(run, f"Sent back to {to}. {self._posted(note)}".strip())
@@ -840,7 +871,6 @@ class Interventions:
         elif gate:
             self._intervened(run, "reject", said=note)
             self._post(run, f"Rejected. {self._posted(note)}")
-            self.store.event(run, "rejected", note=self._spoken(note), by=self._by())
             self._lose_go(run, f"was rejected back to {to}")
             run.rounds += 1
             self._fresh_rounds(run)
@@ -898,7 +928,7 @@ class Interventions:
         from .features import ladder  # here, as `workshop update` loads no feature file
 
         ladder.back(run, at, by)
-        self._take_back(run, who, to, self.answered_by() if go else "note", by)
+        self._take_back(run, who, to, self.answered_by() if go else "note", by, note=self._spoken(note) if gate else None)
         if not go:  # features/note.md, "A note cut short can leave the run stopped"
             return run
         self.save(run)
@@ -933,8 +963,8 @@ class Interventions:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""
         return run.stands == "wait" and not run.over_budget and run.current is not None and run.current["kind"] == "agent"
 
-    def answer(self, run: Run, text: str, who: str = "A person", person: bool = True, replied: bool = False, where: str = "with workshop answer", guided: bool = True) -> Run:
-        """`replied` says the work item already has the reply, so the question needs no note under it. The note says `where` it was answered, never what was said, as anyone may read the work item."""
+    def answer(self, run: Run, text: str, who: str = "A person", person: bool = True, replied: bool = False, where: str = "with workshop answer", guided: bool = True, settles: str | None = None) -> Run:
+        """`replied` says the work item already has the reply, so the question needs no note under it. The note says `where` it was answered, never what was said, as anyone may read the work item. `settles` is as for `_intervened`."""
         step = run.current
         if run.independent and run.offered and run.stands == "wait":
             return self.close_offer(run, text)
@@ -942,6 +972,9 @@ class Interventions:
             raise KeyError(f"{run.key} isn't waiting for an answer")
         if run.check_of:
             return self._check_again(run, "answer" if person else "")
+        if not (person or who == "A person") and not self._open_to_a_note(run, step) and self._stops_unseen(run):
+            return run
+        settles = self._settles(run) if settles is None else settles
         if run.stands == "stop":
             self._lose_go(run, "was answered and is back at work")
         run.passed.pop(step["id"], None)  # or a step that starts again could pass unread
@@ -949,7 +982,7 @@ class Interventions:
             self._post(run, f"No longer needed: answered {where}.")
         self._rearm(run)
         if person:
-            self._intervened(run, "answer", said=text if who == "A person" else None)  # not workshop's words on your go
+            self._intervened(run, "answer", said=text if who == "A person" else None, settles=settles)  # not workshop's words on your go
         asked = self._for_builder(run, run.reason)
         by = self._by() if who == "A person" else ""  # any other `who` is workshop's own words
         if by and run.plan_clash.get("asked") and run.plan_clash.get("by") != PERSON:  # one answer of the person holds, whichever came last
@@ -969,10 +1002,10 @@ class Interventions:
         self.store.event(run, "answered", by=by)
         prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.files(run)}/answers.md`. Carry on with the same step."
         if self.full() and not self._open_to_a_note(run, step):  # the run takes no slot until a tick finds one: the answer is in answers.md and the agent hears it then
-            run.queued_at, run.queued_prompt = self.clock(), prompt
+            run.queued_at, run.queued_prompt, run.queued_question = self.clock(), prompt, settles
             self.save(run)
             return run
-        return self._send_answer(run, prompt)
+        return self._send_answer(run, prompt, person or who == "A person")
 
     def _open_to_a_note(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether the agent `_send_answer` would reach is alive now. A step that starts again in a new agent has none."""
@@ -996,30 +1029,35 @@ class Interventions:
             return run
         return self._send_answer(run, prompt)
 
-    def _send_answer(self, run: Run, prompt: str = "") -> Run:
-        """The step itself keeps your answer until its agent has it, as another step can run first."""
+    def _send_answer(self, run: Run, prompt: str = "", person: bool = True) -> Run:
+        """The step itself keeps your answer until its agent has it, as another step can run first. Without `person`, a read-only step that has to start again is looked at first."""
         step = run.current
         step["answered"] = "\n\n".join(filter(None, [step.get("answered"), prompt]))
         agent = run.step_agent or run.agent
-        if run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
+        menu = run.phase == "prompted" and self._at_limit_menu(run, agent)
+        if menu:
+            run.limit_cut["replace"] = step["id"]
+        elif run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
             self._park(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
             self.save(run)
             return run
         self._move(run, "working")
         try:
-            if run.phase != "prompted" or self.tools.agent_status(agent) == "gone":
+            try:
+                again = menu or run.phase != "prompted" or self.tools.agent_status(agent) == "gone"
+                if not again:
+                    # The answer goes in the message: auto mode trusts what it's told, not what a file says.
+                    if run.talk_pane:  # the talk wrote its token over the agent's own settings
+                        self.tools.close_pane(run.talk_pane)
+                        run.talk_pane = ""
+                        self._keep(run, step, bool(step.get("read_only")), own=agent == run.agent)
+                    self._new_turn(run, agent, step["answered"])
+                    step.pop("answered")
+                    run.started_at = self.clock()
+            except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers
+                again = True
+            if again and (person or not self._stops_unseen(run)):
                 run.phase = ""  # the step starts again, with the answer in its prompt
-            else:
-                # The answer goes in the message: auto mode trusts what it's told, not what a file says.
-                if run.talk_pane:  # the talk wrote its token over the agent's own settings
-                    self.tools.close_pane(run.talk_pane)
-                    run.talk_pane = ""
-                    self._keep(run, step, bool(step.get("read_only")), own=agent == run.agent)
-                self._new_turn(run, agent, step["answered"])
-                step.pop("answered")
-                run.started_at = self.clock()
-        except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers, with the answer in its prompt
-            run.phase = ""
         except STOPS as stop:
             self._park(run, self._prompt_failed(run, step, stop), code_of(stop))
         self.save(run)

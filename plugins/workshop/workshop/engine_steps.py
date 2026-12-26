@@ -14,10 +14,11 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Park, RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Park, RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
+from .reason_codes import code_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
@@ -394,7 +395,7 @@ class Steps:
         from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
 
         if run.phase.startswith("proof-"):
-            if pre_existing.ran(self, run, step):
+            if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
             return
         if run.phase in ("finished", "signed"):  # the agent is done and you said yes: only the write to the work item is left
@@ -439,7 +440,7 @@ class Steps:
         if status == "working":
             if run.resumes_at:  # you typed in its pane, and the wait doesn't count against the step's time limit
                 self._end_wait(run)
-                run.started_at = self.clock()
+                self._wait_off_deadline(run)
             if now - run.started_at - self.tools.in_line(work, run.started_at, now) > limit:
                 raise Park(f"{step['id']} ran past its time limit. Look at agent {agent}.", "broken")
             if said == "working":  # one waiting on its own background work holds still by design
@@ -450,6 +451,8 @@ class Steps:
             return
         run.stalled = False
         if status == "blocked":
+            if self._on_limit(run) and self._waits_for_limit(run, step, agent, at_menu=True):  # the limit menu, which waits as an idle agent does
+                return
             # herdr reads blocked off the screen, so a pane that still moves isn't at a prompt.
             if self._moved(run):
                 run.seen_since = self.clock()
@@ -467,7 +470,7 @@ class Steps:
 
     def _in_background(self, run: Run, step: dict[str, Any], status: str) -> bool:
         """Whether it ended its turn to wait for its own background work, and wakes when that's done."""
-        return status not in ("working", "blocked", "gone") and not self._reported(run, step) and not self._diagnosed(run, step) and bool(self.tools.background(Path(run.worktree), run.started_at))
+        return status not in ("working", "blocked", "gone") and not self._reported(run, step) and not self._diagnosed(run, step) and bool(self.tools.background(Path(run.worktree), run.started_at)) and not self._half_written(run, step)
 
     def _wrap_up(self, run: Run, step: dict[str, Any], agent: str, said: str, seen: float) -> None:
         """Tells a step's agent to finish, once, at its soft limit. It never stops the run."""
@@ -528,7 +531,7 @@ class Steps:
         kept = _kept_verdict(step)
         if not kept or not step.get("read_only") or step.get("interactive"):
             return False
-        if run.on_a_pr or run.preparing or run.sweeping or run.merged_by or run.next_prompt:
+        if run.on_a_pr or run.preparing or run.sweeping or run.merged_by or run.next_prompt or run.limit_cut.get("replace"):
             return False
         work = Path(run.worktree)
         run.seen = tree = self.tools.snapshot(work) + (self._report_hash(run) if run.analysing else "")  # an analysis run's work is its report, not the checkout
@@ -548,33 +551,88 @@ class Steps:
         marks = [f"{path.relative_to(files)}={hashlib.sha256(path.read_bytes()).hexdigest()}" for path in page]
         return "".join(f":{mark}" for mark in [hashlib.sha256(report.read_bytes()).hexdigest(), *marks]) if report.exists() else ""
 
-    def _waits_for_limit(self, run: Run, step: dict[str, Any], agent: str) -> bool:
-        """A step a usage limit cut off waits for the reset, then its agent is told to carry on, once. It keeps what it has read, and any findings it was sent back with."""
-        report = self._report(run, step)
-        if self._asks(run) or self._diagnosed(run, step) or (report.exists() and (not step.get("verdict") or self._agreed(run, step))):
+    def _waits_for_limit(self, run: Run, step: dict[str, Any], agent: str, at_menu: bool = False) -> bool:
+        """A step a usage limit cut off waits for the reset, then its agent is told to carry on, once. It keeps what it has read, and any findings it was sent back with. An agent at the limit menu is still in its turn, so what it has written ends no wait."""
+        begun = not step.get("verdict") and self._report(run, step).exists()
+        own_turn = begun and run.resumes_at and self.tools.replied(Path(run.worktree), run.started_at)  # you typed in its pane, and it finished between two looks
+        written = self._diagnosed(run, step) or own_turn or step.get("verdict") and self._agreed(run, step)
+        if self._asks(run) or written and not at_menu:
             self._end_wait(run)
             return False
         if run.resumes_at:
-            if self.clock() < run.resumes_at:
+            if self.clock() < run.resumes_at and not self.throttle.fallen(self._cut(run)):
                 return True
             if held := self.throttle.hold_steps():
                 run.hold_back(held, "usage")
                 return True
+            status = self.tools.agent_status(agent)  # asked again, as you may have picked an option in the menu
+            menu = status == "blocked" and self._on_limit(run)
+            if menu and self._stops_unseen(run, put_back=True):
+                return True
             self._end_wait(run)
-            self._new_turn(run, agent, CUT_OFF)
-            if run.deadline_from:
-                run.deadline_from += self.clock() - run.started_at  # set when the cut-off began
-            run.started_at = self.clock()
+            if menu:  # the menu takes no prompt, so the step starts again in a new session
+                run.limit_cut["replace"], run.phase = step["id"], ""
+            elif status != "working":
+                self._new_turn(run, agent, CUT_OFF)
+            self._wait_off_deadline(run)
             return True
-        if run.cut_step == step["id"] or not (resets := self.tools.cut_off(Path(run.worktree), run.started_at)):
+        work, again = Path(run.worktree), run.cut_step == step["id"]
+        silent = self._half_written(run, step) and not self.tools.limited(work, run.started_at)  # a look found it at work, yet it has said nothing since the cut-off
+        resets = self.tools.cut_off(work, run.begun if silent else run.started_at)
+        if not resets or again and not (silent and self.clock() < resets + RETRY_AFTER):
             return False
+        if begun and step.get("read_only") and self._kept_edits(run, step):
+            if not at_menu:  # `_agent_done` stops the run for it
+                return False
+            self._log_spent(run, step)
+            raise Park(f"{step['id']} is read-only but changed files. The usage limit cut it off with its report begun.", "rule", denied=self._attempt_over(run, step))
         self._log_spent(run, step)
+        window = self.tools.cut_window(Path(run.worktree), run.started_at)
+        run.limit_cut = {"since": run.started_at, "window": window, "used": self.throttle.used_now(window), "at": self.clock()}
         run.cut_step, run.resumes_at = step["id"], resets + RETRY_AFTER
         run.started_at = self.clock()  # the cost so far is logged, so it isn't counted again
         resumes = datetime.fromtimestamp(run.resumes_at)
         day = "" if resumes.date() == datetime.fromtimestamp(self.clock()).date() else "%a "  # a weekly reset can be days off
         run.hold_back(f"The usage limit cut {step['id']} off, so it goes on after the reset, from {resumes.strftime(day + '%H:%M')}.", "usage")
         self.store.event(run, "limit", reason=run.held, reason_code=run.reason_code)
+        return True
+
+    def _half_written(self, run: Run, step: dict[str, Any]) -> bool:
+        """Whether the limit cut the agent off with a report begun that no verdict can show is whole: docs/reference/safety.md, Limits."""
+        return not step.get("verdict") and self._report(run, step).exists() and self.tools.limited(Path(run.worktree), run.begun)
+
+    def _cut(self, run: Run) -> dict[str, Any]:
+        """What the run keeps of its cut-off. A wait saved before workshop kept it has no figure, which counts as 100."""
+        if "used" not in run.limit_cut:
+            run.limit_cut |= {"since": 0.0, "window": self.tools.cut_window(Path(run.worktree), 0.0), "used": 100, "at": run.started_at}
+        return run.limit_cut
+
+    def _on_limit(self, run: Run) -> bool:
+        """Whether the step's transcript ends on the usage limit."""
+        since = self._cut(run)["since"] if run.resumes_at else run.limit_cut.get("since", run.started_at)
+        return self.tools.limited(Path(run.worktree), since)
+
+    def _at_limit_menu(self, run: Run, agent: str) -> bool:
+        """Whether its pane holds the limit menu, which takes no key and no prompt: docs/reference/safety.md."""
+        try:
+            return self._on_limit(run) and self.tools.agent_status(agent) == "blocked"
+        except Unanswered:  # no answer isn't a prompt
+            return False
+
+    def _close_menu(self, run: Run, step: dict[str, Any]) -> bool:
+        """Closes the session of a step left at the limit menu. False where it's at work again, so it's left to it."""
+        agent = run.step_agent if step.get("fresh") else run.agent
+        if agent and self.tools.agent_status(agent) == "working":
+            run.limit_cut.pop("replace", None)
+            run.phase = "prompted"
+            return False
+        if step.get("fresh"):
+            self._let_go_of_step(run)
+        elif self._pane_kept(run):
+            self._retire_agent(run, always=True)
+        run.agent_seen = ""  # so a prompt the new session shows gets its own prompt_minutes
+        if run.limit_cut.get("replace") == step["id"] and run.prompted_with:
+            self._as_before(run, step)
         return True
 
     def _end_wait(self, run: Run) -> None:
@@ -584,6 +642,12 @@ class Steps:
         run.resumes_at = 0.0
         run.hold_back("")
         self.store.event(run, "limit", reason="", reason_code="")
+
+    def _wait_off_deadline(self, run: Run) -> None:
+        """Takes the time since the cut-off, which set `started_at`, off the step's deadline and its time limit."""
+        if run.deadline_from:
+            run.deadline_from += self.clock() - run.started_at
+        run.started_at = run.line_seen = self.clock()
 
     def _talk(self, run: Run, step: dict[str, Any], agent: str, status: str) -> None:
         """A conversation has no time limit, and an agent going quiet just means it's your turn. Only a report with its verdict ends it."""
@@ -887,12 +951,15 @@ class Steps:
         from .features import diff_rules, ladder, note as guidance  # here, as `workshop update` loads no feature file
 
         work = Path(run.worktree)
+        closed = run.limit_cut.get("replace") == step["id"] or not step.get("fresh") and self._at_limit_menu(run, run.agent)
+        if closed and not self._close_menu(run, step):
+            return
         # Before anything is moved or deleted, so a start held for a busy pane leaves the step as it was.
         gone, status = False, ""
         if step.get("fresh"):
             self._guard_pane(run, run.step_pane)  # its pane is closed next
         else:
-            status = self.tools.agent_status(run.agent)
+            status = "gone" if closed else self.tools.agent_status(run.agent)
             gone = status == "gone"
             if gone:
                 self._guard_pane(run, run.pane)
@@ -1058,7 +1125,15 @@ class Steps:
         first, _, rest = text.partition("\n")
         skill = first if SKILL_LINE.fullmatch(first) else ""
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
-        self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+        try:
+            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+        except STOPS:
+            if step.get("read_only") and not step.get("interactive"):  # it can have arrived: docs/reference/operator.md, "Changes left by a read-only step"
+                run.phase, run.started_at = "unsent", self.clock()
+            raise
+        run.limit_cut.pop("replace", None)
+        if run.limit_cut.pop("wake", None):  # a restart that waited on the limit
+            self._wait_off_deadline(run)
         step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
         guidance.got(run, step, text)
         ladder.prompted(self, run, step)
@@ -1120,15 +1195,15 @@ class Steps:
     def _agent_finished(self, run: Run, step: dict[str, Any], counted: bool = False) -> None:
         signed, denied = run.phase == "signed", False
         if not signed and run.phase != "finished":
-            denied = self._agent_done(run, step, counted)
+            denied = self._told_of_edits(run, step, lambda: self._agent_done(run, step, counted))
             if run.phase:  # it asked something, or was sent back for its brief
                 return
         report = self._report(run, step)
+        if step.get("read_only") and self._kept_edits(run, step):  # ahead of any other stop
+            raise Park(f"{step['id']} is read-only but changed files.", "rule")
         wrong, _, why = self._left_problems(run, step)
         if wrong:  # after it was told once
             raise Park(why, "report")
-        if step.get("read_only") and self._kept_edits(run, step):
-            raise Park(f"{step['id']} is read-only but changed files.", "rule")
         if not step.get("read_only") or run.unvetted == step["id"]:
             self._check_secrets(run, step)
         if self._check_rules(run, step):
@@ -1156,7 +1231,7 @@ class Steps:
         if self._over_budget(run, step, verdict):
             return
         if verdict in TALKS:  # the talk signs off in the draft's place, so nothing reaches the work item yet
-            parts = step.get("parts", list(PARTS)) if verdict == "TALK" else ["requirements"]  # a saved draft-plan step has no parts, and drafts both
+            parts = step.get("parts", list(PARTS)) if verdict == "TALK" else ["requirements"]  # a step of your own may have no parts
             run.pipeline["steps"].insert(run.step + 1, interview(parts))
             run.until = run.step + 2
         elif step["id"] == OUTLINE:  # nothing reaches the work item until the join
@@ -1196,29 +1271,70 @@ class Steps:
             return
         kept = self._kept_edits(run, step)  # puts back what it may, so a resume starts clean
         said = []
-        if locks:
-            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if kept:
             said.append(f"{step['id']} is read-only but changed files. Look in {run.worktree}.")
+        if locks:
+            said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if running:
             said.append(f"{step['id']} left processes running. Stop them, then retry: {'; '.join(running)}")
         raise Park(" ".join(said), "rule")
 
+    def _told_of_edits(self, run: Run, step: dict[str, Any], act: Callable[[], bool | None]) -> bool | None:
+        """Does part of a turn's end. A stop there says first where a read-only step left changes, as a person's retry takes those as they are."""
+        try:
+            return act()
+        except (Park, *STOPS) as stop:
+            if str(stop).startswith(f"{step['id']} is read-only but changed files.") or not step.get("read_only") or not self._kept_edits(run, step):
+                raise
+            raise Park(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False)) from stop
+
     def _kept_edits(self, run: Run, step: dict[str, Any]) -> bool:
-        """Whether a read-only step left changes behind. Files it changed that were clean before it go back as HEAD has them, so its report still counts."""
+        """Whether a read-only step left changes behind, or the look for them failed. Files it changed that were clean before it go back as HEAD has them, so its report still counts."""
         work = Path(run.worktree)
-        if run.read_head and self.tools.head(work) != run.read_head:
+        try:
+            if run.read_head and self.tools.head(work) != run.read_head:
+                return True
+            if run.proof_laid:  # with the base's files still there, only a commit can be told apart
+                return False
+            now = self.tools.changes(work)
+            if now == run.baseline:
+                return False
+            before = {line[3:] for line in run.baseline}
+            stray = [line[3:] for line in now if line not in run.baseline]
+            if not self._owned(run) or set(run.baseline) - set(now) or before & set(stray):  # a PR's checkout, or a change already there, may be yours
+                return True
+            self.tools.discard(work, stray)
+            self.store.event(run, "discarded", step=step["id"], paths=stray)
+            return self.tools.changes(work) != run.baseline
+        except (ToolError, OSError) as failed:
+            self.store.event(run, "check_failed", reason=f"looking at what {step['id']} changed: {failed}")
             return True
-        now = self.tools.changes(work)
-        if now == run.baseline:
+
+    def _changed_unseen(self, run: Run, step: dict[str, Any] | None) -> bool:
+        """Whether a read-only step changed something in a turn that nothing has looked at yet. It puts nothing back, as a person can have been in the worktree since: docs/reference/operator.md, "Changes left by a read-only step"."""
+        if run.phase not in ("prompted", "unsent") or not step or not step.get("read_only"):
             return False
-        before = {line[3:] for line in run.baseline}
-        stray = [line[3:] for line in now if line not in run.baseline]
-        if not self._owned(run) or set(run.baseline) - set(now) or before & set(stray):  # a PR's checkout, or a change already there, may be yours
-            return True
-        self.tools.discard(work, stray)
-        self.store.event(run, "discarded", step=step["id"], paths=stray)
-        return self.tools.changes(work) != run.baseline
+        work, repo = Path(run.worktree), Path(run.repo_path)
+        if work.is_dir():
+            return self.tools.head(work) != run.read_head or self.tools.changes(work) != run.baseline
+        return bool(run.branch) and self.tools.has_branch(repo, run.branch) and self.tools.head(repo, f"refs/heads/{run.branch}") != run.read_head
+
+    def _stops_unseen(self, run: Run, put_back: bool = False, why: str = "") -> bool:
+        """Stops a run whose read-only step is about to lose such a turn, with no person to say so, where it changed something. Clean files go back first with `put_back`, for a run that never stood still."""
+        step = run.current
+        if not self._changed_unseen(run, step):
+            return False
+        try:
+            if put_back:
+                self._guard_hooks(run)  # first, or a changed hook would go back with nobody told
+                if not self._kept_edits(run, step):
+                    return False
+            self._park(run, f"{step['id']} is read-only but changed files.{why and ' ' + why}", "rule")
+            run.phase = ""
+        except Park as stop:  # nothing has looked yet, so `run.phase` stays for the next start to
+            self._park(run, str(stop), code_of(stop))
+        self.save(run)
+        return True
 
     def _agent_done(self, run: Run, step: dict[str, Any], counted: bool = False) -> bool | None:
         """Whether a call was denied in the round, once it has ended. Where `run.phase` is still set, it goes on."""
@@ -1251,6 +1367,12 @@ class Steps:
             return
         if self._check_premise(run, step):
             return
+        if self._half_written(run, step):  # the limit would refuse any new turn too
+            changed = step.get("read_only") and self._kept_edits(run, step)  # a retry would take what it left as there before it
+            denied = self._attempt_over(run, step)
+            if changed:
+                raise Park(f"{step['id']} is read-only but changed files. The usage limit cut it off with its report begun.", "rule", denied=denied)
+            raise Park(f"{step['id']} was cut off by the usage limit with its report begun, so {self._report(run, step).name} can be half done. Retry it after the reset.", "report", denied=denied)
         if pre_existing.begins(self, run, step):
             return
         if told := self._check_blocking(run, step):
@@ -1287,20 +1409,28 @@ class Steps:
             return
         if plan_clash.stops(self, run, step):  # called here and not as a hook, as a hook that fails would let the run go on to its build
             return
-        # Done with this attempt: if it stops below, a resume runs the step afresh.
+        return self._attempt_over(run, step)
+
+    def _attempt_over(self, run: Run, step: dict[str, Any]) -> bool:
+        """Lets the step's agent go, and says whether it was denied a call. If the step stops after this, a resume runs it afresh."""
         run.phase = ""
         if step["id"] != "restack":  # it goes in front of the step that still has to hear this
             run.edit_told = ""
         denied = bool(run.denied_step.pop(step["id"], None))
         if step["id"] == app_evidence.STEP:
-            self._check_left(run, step)
+            try:
+                self._check_left(run, step)
+            except STOPS as failed:
+                if self._kept_edits(run, step):  # `_agent_finished` won't get to its look
+                    raise Park(f"{step['id']} is read-only but changed files.", "rule", denied=denied) from failed
+                raise
         if not run.reviewing or run.independent:  # a reviewer stays beside hunk to answer for its review, until that's posted
             try:
                 self._let_go_of_step(run)
-            except Unanswered:
-                raise
             except STOPS as failed:
-                if self._report(run, step).exists():
+                if step.get("read_only") and self._kept_edits(run, step):  # `_agent_finished` won't get to its look
+                    raise Park(f"{step['id']} is read-only but changed files.", "rule", denied=denied) from failed
+                if isinstance(failed, Unanswered) or self._report(run, step).exists():
                     raise
                 self.store.event(run, "check_failed", reason=f"closing the agent of {step['id']}: {failed}")  # the missing report is the stop, and its rule closes the agent again
         return denied
@@ -1369,7 +1499,7 @@ class Steps:
         return {"peak_context": max(peaks)} if peaks else {}
 
     def _step_done(self, run: Run, step: dict[str, Any], report: Path, verdict: str) -> None:
-        run.cut_step, run.deadline_from = "", 0.0
+        run.cut_step, run.deadline_from, run.limit_cut = "", 0.0, {}
         if step["id"] == "live-check":
             self._live_done(run, step)  # the runs inside decide the verdict, not the agent
             return
@@ -1574,9 +1704,8 @@ class Steps:
         report = self._report(run, step)
         if not _sorts_findings(step) or not report.exists():
             return ""
-        notes, checked_name = _review_files(step)
-        saved = self.store.files(run) / checked_name
-        dropped = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else []
+        notes = _review_files(step)[0]
+        saved, dropped = _review_record(self.store.files(run), step)
         before = report.read_text(encoding="utf-8", errors="replace")
         text = drop_findings(before, [d for d in dropped if "reason" in d])  # again, as the reviewer may have written over it
         told = any(d.get("repeat") for d in dropped)  # about repeats, which is once a round
@@ -1722,8 +1851,7 @@ class Steps:
             tree = tree or self.tools.snapshot(Path(run.worktree))  # kept in the ledger, and handed to git later
         if report.exists():
             text = report.read_text(encoding="utf-8", errors="replace")
-            saved = self.store.files(run) / _review_files(step)[1]
-            dropped = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else []
+            dropped = _review_record(self.store.files(run), step)[1]
             events = self.store.events(run)
             since = max((i for i, e in enumerate(events) if e["type"] == "step" and e["step"] == step["id"] and e["state"] == "running"), default=0)
             model = next((e.get("model", "") for e in reversed(events[since:]) if e["type"] == "spent" and e["step"] == step["id"] and not e.get("check")), "")
@@ -1853,8 +1981,9 @@ class Steps:
                 self._keep_lead(run)
         finally:  # a failed start has written its settings too, and a fix can still be at work here
             self._lock_protected(run, False)
-        told = len(list(self.store.files(run).glob("prompt-self-review-*.md")))
-        sent = self.store.files(run) / f"prompt-self-review-{told + 1}.md"
+        files = self.store.files(run)
+        told = len([*files.glob("prompt-your-review-*.md"), *files.glob("prompt-self-review-*.md")])  # a run can hold both
+        sent = files / f"prompt-your-review-{told + 1}.md"
         text = prompt_text("your-review.md", Path(run.repo_path), run.repo).replace("{run}", str(self.store.files(run))).replace("{pr}", run.pr).replace("{key}", f"{run.repo}/{run.key}")
         if not gone and run.reworked:
             text = f"{self._reworked(run)}\n\n{text}"

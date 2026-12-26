@@ -22,7 +22,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 import escaped  # noqa: E402
 from board_fakes import event, run as made  # noqa: E402
 from test_trial import reviewed  # noqa: E402
-from workshop import doctor, followups, reconcile, saved_names, store as store_module  # noqa: E402
+from workshop import doctor, events, followups, reconcile, saved_names, store as store_module  # noqa: E402
 from workshop.features import audit, catch_up, focus, otel  # noqa: E402
 from workshop.merging import LANDED  # noqa: E402
 from workshop.saved_names import EVENTS, RUNS, Row  # noqa: E402
@@ -66,7 +66,8 @@ def faults(table):
         elif one.code == other.code and not (one.read_only or other.read_only):
             found.append(f"{one.saved} and {other.saved} are both written for {one.code}")
     for place, _, row in places:
-        if row.read_only and not any((place, row.file, row.code) == (p, r.file, r.code) and not r.read_only for p, _, r in places):
+        as_itself = (place, row.file) == ("type=", EVENTS) and row.code in events.table()  # an event is saved under its own type
+        if row.read_only and not as_itself and not any((place, row.file, row.code) == (p, r.file, r.code) and not r.read_only for p, _, r in places):
             found.append(f"no old name is written for {row.code}")
     return found
 
@@ -92,6 +93,16 @@ class Shipped(Case):
     def test_the_shipped_rows_lose_no_name(self):
         self.assertEqual(faults(saved_names.ROWS), [])
         self.assertEqual(faults(SAMPLE + MERGED), [])
+
+    def test_an_old_no_is_read_as_sent_to_and_a_new_one_is_saved_as_one(self):
+        self.lines({"type": "rejected", "repo": "r", "key": "1", "note": "No"})
+        before = self.log.read_bytes()
+        self.assertEqual([line["type"] for line in self.store.history()], ["sent_to"])
+        self.assertEqual(self.log.read_bytes(), before)
+        with self.assertRaisesRegex(events.Refused, "'rejected' isn't an event"):
+            self.store.event(made(), "rejected", note="No")
+        self.store.event(made(), "sent_to", step="", by="board", who="person", sender="approve", verdict="REJECTED", note="No")
+        self.assertEqual(json.loads(self.log.read_bytes()[len(before):])["type"], "sent_to")
 
     def test_a_script_reads_the_table_without_the_package(self):
         self.assertEqual(runpy.run_path(saved_names.__file__)["EVENTS"], EVENTS)  # a relative import would fail here
@@ -169,6 +180,19 @@ class Always(Case):
                 self.assertEqual(read_jsonl(self.log), old)
                 self.assertEqual(Log(self.log).read(), [line for line in old if line is not None])
                 self.assertIs(saved_names.reader(EVENTS)(state), state)
+
+    def test_your_reviewed_comes_back_as_saved_under_its_old_name(self):
+        rng = random.Random(1301)
+        for _ in range(200):
+            run = a_run(rng)
+            run.your_reviewed = rng.choice((True, False))
+            self.store.save(run)
+            path = self.store.path("r", run.key)
+            saved, before = json.loads(path.read_text(encoding="utf-8")), path.read_bytes()
+            self.assertEqual((saved["self_reviewed"], "your_reviewed" in saved), (run.your_reviewed, False))
+            self.assertIs(self.store.load("r", run.key).your_reviewed, run.your_reviewed)
+            self.store.save(self.store.load("r", run.key))
+            self.assertEqual(path.read_bytes(), before)
 
     def test_a_read_and_a_write_give_the_same_bytes(self):
         rng = random.Random(1295)

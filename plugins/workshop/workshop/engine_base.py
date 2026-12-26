@@ -4,13 +4,14 @@ import json
 import math
 import re
 import secrets
+import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterator
-from itertools import product
+from itertools import product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import app_evidence, learn, workstreams
+from . import app_evidence, learn, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .proof import WEAKENING, criteria
 from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked  # noqa: F401  # imported from here elsewhere
@@ -415,6 +416,36 @@ def _at_cap(run: Any) -> bool:
 def _review_files(step: dict[str, Any]) -> tuple[str, str]:
     """A reviewer's line notes, and the findings the check dropped. Not `checked-*` for security's, which would count as a copy of the other's."""
     return ("security-notes.json", "security-checked.json") if _is_security(step) else ("notes.json", CHECKED)
+
+
+def _review_record(folder: Path, step: dict[str, Any]) -> tuple[Path, list[dict[str, Any]]]:
+    """Where workshop keeps what its checks did with a review's findings, and what it holds. One that isn't as workshop wrote it raises, with its path."""
+    path = folder / _review_files(step)[1]
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    except (ValueError, RecursionError) as broken:
+        raise ValueError(f"{path} can't be read as JSON: {broken}. A retry starts a new one.") from broken
+    if not isinstance(saved, list) or not all(map(_is_check, saved)):
+        raise ValueError(f"{path} isn't in the shape workshop wrote. A retry starts a new one.")
+    return path, saved
+
+
+def _is_check(entry: Any) -> bool:
+    """Whether an entry of that record has what its readers use. One from an older version can lack the rest."""
+    if not _has_text(entry, ("id", "summary"), ("lines", "note", "failed", "reason", "lacks", "cause", "text")) or "lines" in entry and not _has_text(entry, ("said",)):
+        return False
+    files = entry.get("files", [])
+    if "test" not in entry:
+        return isinstance(files, list) and all(isinstance(name, str) for name in files)
+    if not _has_text(entry, ("test", "problem")) or not isinstance(files, dict) or "head" in entry and "base" not in entry:
+        return False
+    copied = all(isinstance(copy, str) or copy is None and entry["problem"] for copy in files.values())
+    judged = entry.get("judged", ["", ""])
+    return copied and all(_has_text(entry[side], ("result", "cannot", "report")) for side in ("base", "head") if side in entry) and isinstance(judged, list) and [type(one) for one in judged] == [str, str]
+
+
+def _has_text(held: Any, needed: tuple[str, ...], optional: tuple[str, ...] = ()) -> bool:
+    return isinstance(held, dict) and all(isinstance(held.get(name), str) for name in needed) and all(isinstance(held.get(name, ""), str) for name in optional)
 
 
 def _same_json(found: str | None, wrote: str) -> bool:
@@ -861,16 +892,67 @@ def spoken(text: str) -> str:
     return f"{SAID[0]}{MARKS.sub('', text)}{SAID[1]}" if text else ""
 
 
+QUOTED = r"""'[^']*'|"(?:\\.|[^"\\`$]|\$(?![({\[]))*\""""  # with nothing in it that a shell runs
+ARGUMENT = re.compile(rf"""(?:[^'"\\`$<>()]|\$\w|\\.|{QUOTED})*+""", re.DOTALL)
+SEARCH = re.compile(r"(?:(?:sudo|\w+=[^ ]*) )*+(?:[ef]?grep|rg|git grep) ")
+# The commands of the shell itself, which are in no folder of `PATH`.
+BUILTINS = frozenset("alias bg bind builtin caller cd command compgen complete declare dirs disown enable eval exec exit export fc fg getopts hash help history jobs let local logout mapfile popd pushd read readarray readonly set shift shopt source suspend trap type typeset ulimit umask unalias unset wait".split())
+
+MOST_PHRASES = 500  # to look up on the `PATH`, as thousands take seconds. With more, all stays hidden
+MOST_COPIES = 10  # of a command, as `spacing` gives its text again for each level of brackets. With more, all stays hidden
+
+
+def _searched_texts(command: str) -> tuple[list[str], list[str]]:
+    """The quoted texts that the searches in a command take, and each part of it as a shell reads it. Nothing where a shell can read it in another way."""
+    if not re.search(r"grep|\brg\b", command) or re.search("[\ue000-\ue07f]", command):  # those characters are the stand-ins of `spacing`
+        return [], []
+    texts: list[str] = []
+    parts: list[str] = []
+    last, size = "", 0
+    try:
+        for part in spacing._parts(command, closed=True):
+            size += len(part)
+            if size > MOST_COPIES * len(command):
+                return [], []
+            before, last = last, part.translate(spacing.SHOW)
+            if before.endswith(last) and before[: -len(last)].endswith((")", "]]")):  # `spacing` gives a part again from such a bracket on
+                continue
+            parts.append(last)
+            line = spacing.fold(part).strip(" \n;&|")
+            words = (word.translate(spacing.SHOW) for word in line[found.end():].split(" ")) if (found := SEARCH.match(line)) else ()
+            for word in takewhile(ARGUMENT.fullmatch, words):  # a redirect ends them, as it takes the word after it
+                texts += [one for one in re.findall(rf"\\.|{QUOTED}", word, re.DOTALL) if one[0] != "\\"]
+    except ValueError:  # it can't be read for sure, so all of it stays hidden
+        return [], []
+    return texts, parts
+
+
+def _spared(commands: list[str]) -> set[str]:
+    """The plain words that stand in the quoted texts of searches, and nowhere else in any of these commands: features/denied.md, "What leaves the machine"."""
+    from .tools import _parts
+
+    read = [_searched_texts(command) for command in commands]
+    texts, parts = ([one for some in read for one in some[at]] for at in (0, 1))
+    phrases = {one for text in texts for one in _parts(text)[1:-1] if len(one.split()) > 1 and all(word.isalpha() and word[1:] == word[1:].lower() for word in one.split())}
+    if len(phrases) > MOST_PHRASES:
+        return set()
+    # Without quotes, escapes and spaces, as `quiet\ harbour` is the same words to a shell.
+    held = [re.sub(r"""['"\\\s]""", "", "|".join(some)) for some in (commands, parts, texts)]  # words in brackets are in two parts
+    return {one for one in phrases if len({some.count("".join(one.split())) for some in held}) == 1 and (first := one.split()[0]) not in BUILTINS and not shutil.which(first)}
+
+
 def scrubbed(text: str, commands: dict[str, str]) -> str:
     """Text on its way out, less each denied command, its lines and parts, and each value the token scanner flags in it. What `spoken` marked loses tokens alone, as all text does with no denied call."""
     from .features.hide_tokens import HIDDEN, hide  # here, as `workshop update` loads no feature file
     from .tools import _parts
 
     spans: set[str] = set()
-    for command in (MARKS.sub("", one) for one in commands.values()):  # stripped as the text is, so the two still match
+    stripped = [MARKS.sub("", one) for one in commands.values()]  # as the text is, so the two still match
+    spared = _spared(stripped)
+    for command in stripped:
         spans.add(command)
         for line in unbodied(command).split("\n"):
-            spans.update(span for span in [line, *_parts(line)] if len(span.split()) > 1)  # a lone word, such as `build` in a quoted pattern, would cut it from every event
+            spans.update(span for span in [line, *_parts(line)] if len(span.split()) > 1 and span.strip() not in spared)  # a lone word, such as `build` in a quoted pattern, would cut it from every event
         kept = hide(command).split(HIDDEN)  # what lies between these in the command is what the scanner took out
         at = len(kept[0])
         for piece in [*filter(None, kept[1:-1]), *kept[1:][-1:]]:  # an empty piece stands for the end only when it is last

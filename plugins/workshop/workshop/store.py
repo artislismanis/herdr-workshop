@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import re
 import sys
 import tempfile
 from dataclasses import InitVar, asdict, dataclass, field, fields
@@ -12,7 +13,7 @@ from typing import Any, Callable, Iterator
 
 from . import saved_names
 from .events import STOPS, check, logged_as
-from .pipeline import moves_branch, read_together
+from .pipeline import move_old_steps, moves_branch, read_together
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
 from .review import read_agent_file
 from .shell import ToolError
@@ -42,7 +43,7 @@ class Run:
     pipeline: dict[str, Any]  # copied in, so editing the file can't change a run in flight
     commands: dict[str, Any] = field(default_factory=dict)  # the repo's, by step id, and preflight and touched
     step: int = 0
-    phase: str = ""  # "" before a step starts, "prompted" while an agent or command works on it
+    phase: str = ""  # "" before a step starts, "prompted" while an agent or command works on it, "unsent" where a read-only step's prompt failed to go
     state: str = "working"  # working, held or finished
     stands: InitVar[str] = ""  # `state` and `held_as` in one word, as the property of this name has them
     held_as: str = ""  # what stopped it: `wait` for a person, as planned, or `stop`
@@ -139,6 +140,7 @@ class Run:
     wake_at: float = 0.0  # a step that said LATER runs again from then
     queued_at: float = 0.0  # when you answered with every slot full: the run takes no slot until a tick resumes it
     queued_prompt: str = ""  # what its agent is told when it resumes
+    queued_question: str = ""  # what that answer settles, as new words sent before then settle it too
     stalled: bool = False  # a working agent with no new commit for stall_minutes
     stall_head: str = ""  # the commit the stall clock last saw
     stall_since: float = 0.0  # when that commit was first seen
@@ -163,7 +165,7 @@ class Run:
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
     held_theirs: bool = False  # a check before a force push saw a commit made elsewhere on its branch. Each run on that branch goes by it. Never cleared, as git's log forgets: docs/reference/safety.md
     start: str = ""  # the commit its checkout held when it began, which a go on its PR must have seen
-    self_reviewed: bool = False  # your look at this handover is counted
+    your_reviewed: bool = False  # your look at this handover is counted
     handed_at: float = 0.0  # when a draft came to you: your talk with its agent runs outside any step, so it's costed when the draft leaves you
     reworked: bool = False  # a rework round is building, and the your-review agent hasn't heard how it ended
     decided: dict[str, str] = field(default_factory=dict)  # your answer to each proposal: do, skip or guide
@@ -196,6 +198,7 @@ class Run:
     budget_told: bool = False  # you've had this allowance's 80% notice
     budget_spent_told: bool = False  # you've had this allowance's 100% notice, where the budget only warns
     resumes_at: float = 0.0  # set while a step the usage limit cut off waits for the reset
+    limit_cut: dict[str, Any] = field(default_factory=dict)  # that cut-off: its window and figure, to tell an early reset by. `wake` and `replace` mark a restart it owes
     signed: str = ""  # the sign-off last commented on the work item, so it isn't commented twice
     github_until: float = 0.0  # set while a step waits for GitHub's hourly limit: features/github_limit.md
     unlinked: str = ""  # a part of a split whose issue exists and whose links aren't made yet
@@ -525,11 +528,40 @@ def check_format(saved: Any, path: Path) -> None:
         raise UnknownFormat(f"{path} has run format {found!r}, which this workshop doesn't know. Run `workshop update`.")
 
 
+BY_STEP = ("arms", "model_refused", "off_trial", "rungs", "denied_step", "reads", "seen_by", "passed", "loops", "send_backs", "premises", "diagnosis", "ruled", "note", "noted", "limit_cut")  # a run's fields keyed by step id, or holding one under SENT_BY
+OF_STEPS = ("sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
+SENT_BY = ("step", "by", "sender", "replace")
+
+
+def _moved_steps(saved: dict[str, Any]) -> dict[str, Any]:
+    """A saved run with each old step name moved, in its pipeline and in every field that holds one."""
+    if not (names := move_old_steps(saved.get("pipeline", {}).get("steps", []))):
+        return saved
+
+    def whole(value: Any) -> Any:
+        if isinstance(value, list):
+            return [whole(item) for item in value]
+        return names.get(value, value) if isinstance(value, str) else value
+
+    def key(found: str) -> str:  # a key can be more than the id, such as `<step>#`
+        head = re.match(r"[\w-]*", found)[0]
+        return names.get(head, head) + found[len(head) :]
+
+    def by_step(value: Any) -> Any:
+        if isinstance(value, list):
+            return [by_step(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        return {key(name): " ".join(map(whole, item.split(" "))) if name in SENT_BY and isinstance(item, str) else by_step(item) for name, item in value.items()}
+
+    return saved | {name: whole(saved[name]) for name in OF_STEPS if name in saved} | {name: by_step(saved[name]) for name in BY_STEP if name in saved}
+
+
 def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
     saved, known = json.loads(text), {f.name for f in fields(Run)}
     check_format(saved, path)
-    return Run(**{name: value for name, value in saved_names.reader(saved_names.RUNS)(saved).items() if name in known})
+    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known})
 
 
 def utc(at: float | None = None) -> str:

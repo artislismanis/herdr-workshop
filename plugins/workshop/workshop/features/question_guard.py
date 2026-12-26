@@ -47,7 +47,8 @@ def unmarked(label: object) -> str:
 
 def file_of(kind: str, ref: str) -> str:
     """One file for each work item or gate, so a new click takes the place of the last."""
-    return f"{GOES}/{kind}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
+    named = "ticket" if kind == "work_item" else kind  # the name on disk, which a click saved before still has
+    return f"{GOES}/{named}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
 
 
 def noted(call: object) -> str:
@@ -149,7 +150,7 @@ def boxed(cfg: dict[str, Any], runs: list[Run], question: dict[str, Any]) -> tup
     """The kind and name of the work item or gate a question is about, or two blanks for any other question. A gate is the first run the text names."""
     for option in options_of(question):
         if found := QUEUE_IT.fullmatch(unmarked(option.get("label"))):
-            return "ticket", found[1]
+            return "work_item", found[1]
     named = (ref.rstrip(".:") for ref in asks.NAMED.findall(str(question.get("question", ""))))
     first = next((ref for ref in named if ref.partition("/")[0] in cfg["repos"]), "")
     at_one = any(asks.name(run) == first and at_gate(run) for run in runs)
@@ -183,7 +184,7 @@ def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: li
     options = [(f"Queue {ref}",) * 2 + ("",), (NOT_NOW, NOT_NOW, "")]
     if len(questions) > 1 or lacks(questions[0], lines, options):
         return should_say(lines, options, "Then a line that starts `Changes:`, on what the work item changes."), []
-    return "", [facts | {"kind": "ticket", "ref": ref, "question": questions[0]["question"]}]
+    return "", [facts | {"kind": "work_item", "ref": ref, "question": questions[0]["question"]}]
 
 
 def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
@@ -228,7 +229,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     wrong, notes = [], []
     for kind, ref in dict.fromkeys(one for one in about if one[0]):
         try:
-            bad, noting = (check_work_item if kind == "ticket" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
+            bad, noting = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
         except STOPS as failed:
             bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", []
         wrong += [bad] if bad else []
@@ -362,7 +363,7 @@ def saved(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
 def work_item_click(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> dict[str, Any]:
     """The click that queues this work item, where its title and rating are still what the box said."""
     ref = f"{name}/{key}"
-    click = saved(engine, "ticket", ref)
+    click = saved(engine, "work_item", ref)
     return click if click and work_item_facts(engine, cfg, ref).items() <= click.items() else {}
 
 

@@ -123,6 +123,13 @@ class AppEvidence(Case):
         self.assertEqual(run.stands, "stop")
         self.assertIn("read-only but changed files", run.reason)
 
+    def test_a_commit_is_named_ahead_of_a_report_that_cannot_be_used(self):
+        run = self.finish(self.to_evidence(), captures=())  # told once that its capture is missing
+        self.assertEqual(run.stands, "working", run.reason)
+        self.tools.heads = ["its own commit"]
+        run = self.finish(run, captures=())
+        self.assertEqual((run.stands, run.reason), ("stop", "evidence is read-only but changed files."))
+
     def test_a_plan_with_no_done_lines_checks_the_builders_rows(self):
         self.to_evidence(tasks="Plan.\n\nVERDICT: READY\n", report=built())
         self.assertIn("1. Keeps the lines\n2. Says so", self.tools.prompts[-1][1])
@@ -175,6 +182,12 @@ class AppEvidence(Case):
                 self.assertEqual((run.stands, run.current["id"]), ("stop", "evidence"))
                 self.assertIn(f"changed lockfiles: {path}. Workshop put them back.", run.reason)
                 self.assertEqual(self.tools.discarded, [path])
+
+    def test_a_commit_is_named_once_and_ahead_of_a_changed_lockfile(self):
+        run = self.to_evidence()
+        self.tools.heads, self.tools.changed = ["its own commit"], ["?? uv.lock"]
+        run = self.finish(run)
+        self.assertEqual((run.stands, run.reason), ("stop", f"evidence is read-only but changed files. Look in {run.worktree}. evidence changed lockfiles: uv.lock."))
 
     def test_a_lockfile_changed_before_the_step_does_not_count(self):
         self.tools.changed = [" M package-lock.json"]

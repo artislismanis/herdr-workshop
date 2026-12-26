@@ -23,7 +23,8 @@ def back(key, by, verdict):
 
 
 def rejected(key):
-    return {"type": "rejected", "repo": "a", "key": key, "note": "No"}
+    """An old `rejected`, as it is read."""
+    return {"type": "sent_to", "repo": "a", "key": key, "note": "No"}
 
 
 # 1 is clean and prepared first, 2 to 5 the machine sent back, 6 you rejected twice, and you reworked 7.
@@ -71,6 +72,15 @@ class SecurityRounds(unittest.TestCase):
         self.assertEqual(stats_data(log)["security_rounds"], {"before": {"runs": 1, "rounds": 1, "per_run": 1.0}, "after": {"runs": 2, "rounds": 1, "per_run": 0.5}})
         self.assertIn("  after: 0.50 (1 over 2 runs)", stats(log))
         self.assertEqual(stats_data([])["security_rounds"]["after"], {"runs": 0, "rounds": 0, "per_run": None})
+
+
+class Noes(unittest.TestCase):
+    def test_each_counts_once_and_no_retry_to_an_earlier_step_does(self):
+        no = back("1", "approve", "REJECTED") | {"step": "", "note": ""}  # with no words and no step
+        retry = back("2", "ci", "REJECTED")
+        yours = (back("3", "your-review", "REJECTED"), {"type": "rework", "repo": "a", "key": "3"})
+        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["sent_back"], {"you": 3})
+        self.assertEqual(stats_data([retry])["sent_back"], {})
 
 
 class Corrections(unittest.TestCase):
@@ -283,6 +293,62 @@ def sized(key, size):
 
 def tasks(key, verdict):
     return {"type": "step", "repo": "a", "key": key, "step": "tasks", "state": "done", "verdict": verdict}
+
+
+class OldSteps(unittest.TestCase):
+    """Old logs hold the four old step names. The text is what workshop printed for these events while it shipped those steps."""
+
+    TEXT = """Work items finished: 1
+First pass: 1 of 1
+First pass by the machine: 1 of 1
+Average cost per work item (API-equivalent USD): $8.00 (delivery $1.00, prepare $7.00)
+Rounds per work item: 1.00
+Sent back, by sender:
+  you: 1 (0.25 per work item)
+Sent back, by cause:
+  your-review: unset 1
+Interventions per work item: 1.00 (4 in all)
+Where you stepped in:
+  1 x answer at requirements
+  1 x answer at design
+  1 x answer at grill-plan
+  1 x answer at draft-plan
+By step:
+  build: 1 rounds, 100 tokens in, 10 out, 1.0 min, $1.00
+  design: 1 rounds, 100 tokens in, 10 out, 1.0 min, $3.00
+  draft-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $2.50
+  grill-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.50
+  requirements: 1 rounds, 100 tokens in, 10 out, 1.0 min, $4.00
+By model:
+  not recorded: 7 rounds, 700 tokens in, 70 out, 7.0 min, $15.00
+By repo:
+  a: 7 rounds, 700 tokens in, 70 out, 7.0 min, $15.00
+By work item:
+  a/1: 3 rounds, 300 tokens in, 30 out, 3.0 min, $8.00
+  a/2: 1 rounds, 100 tokens in, 10 out, 1.0 min, $1.00
+  a/3: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.00
+  a/4: 1 rounds, 100 tokens in, 10 out, 1.0 min, $2.00
+Prepare cost by size:
+  M, drafted then talked: 3 work items, $2.33 each, 1 with tasks BLOCKED
+  L: 1 work items, $7.00 each, 0 with tasks BLOCKED
+Cost split by step, finished work items:
+  build: 1.00 rounds per work item × 110 tokens per round × $9090.91 per million tokens
+  design: 1.00 rounds per work item × 110 tokens per round × $27272.73 per million tokens
+  requirements: 1.00 rounds per work item × 110 tokens per round × $36363.64 per million tokens"""
+
+    def test_old_events_read_as_they_did(self):
+        steps = ("requirements", "design", "grill-plan", "draft-plan")
+        log = [
+            sized("1", "L"), spent("prep-1", "requirements", 4.0), spent("prep-1", "design", 3.0),
+            sized("2", "M"), spent("prep-2", "draft-plan", 1.0),
+            sized("3", "M"), spent("prep-3", "draft-plan", 1.5), spent("prep-3", "grill-plan", 2.5),
+            sized("4", "M"), spent("prep-4", "grill-plan", 2.0),
+            *({"type": "step", "repo": "a", "key": f"prep-{n}", "step": step, "state": "done", "verdict": "READY"} for n, step in enumerate(steps, 1)),
+            *({"type": "intervened", "repo": "a", "key": f"prep-{n}", "step": step, "what": "answer"} for n, step in enumerate(steps, 1)),
+            {"type": "step", "repo": "a", "key": "4", "step": "tasks", "state": "done", "verdict": "BLOCKED"},
+            spent("1", "build", 1.0), {"type": "rework", "repo": "a", "key": "1"}, done("1"),
+        ]
+        self.assertEqual(stats([{"at": f"2026-12-01T10:{n:02d}:00Z"} | e for n, e in enumerate(log)]), self.TEXT)
 
 
 class PrepareBySize(unittest.TestCase):
@@ -515,14 +581,14 @@ class Outcomes(unittest.TestCase):
 class SendBacksPerMerged(unittest.TestCase):
     LOG = [
         # Week of 9 November: 1 is clean, and 2 was sent back three times, once on an attempt before this one.
-        on("claimed", "2", 11, 9, 1), on("sent_to", "2", 11, 9, 2, sender="qa", verdict="FAILED"),
+        on("claimed", "2", 11, 9, 1), on("sent_to", "2", 11, 9, 2, step="build", sender="qa", verdict="FAILED"),
         *delivery("1", 11, 10),
-        on("claimed", "2", 11, 10, 1), on("sent_to", "2", 11, 10, 2, sender="ai-review", verdict="CHANGES_NEEDED"), on("sent_to", "2", 11, 10, 3, sender="ci", verdict="FAILED"),
-        on("sent_to", "2", 11, 10, 4, sender="approve", verdict="REJECTED"), on("rework", "2", 11, 10, 5),
+        on("claimed", "2", 11, 10, 1), on("sent_to", "2", 11, 10, 2, step="build", sender="ai-review", verdict="CHANGES_NEEDED"), on("sent_to", "2", 11, 10, 3, step="build", sender="ci", verdict="FAILED"),
+        on("sent_to", "2", 11, 10, 4, step="build", sender="approve", verdict="REJECTED"), on("rework", "2", 11, 10, 5),
         *delivery("2", 11, 11),
         # Week of 16 November. 4 never merged.
-        on("claimed", "3", 11, 16, 1), on("sent_to", "3", 11, 16, 2, sender="proof", verdict="FAILED"), *delivery("3", 11, 17),
-        on("claimed", "4", 11, 16, 1), on("sent_to", "4", 11, 16, 2, sender="qa", verdict="FAILED"),
+        on("claimed", "3", 11, 16, 1), on("sent_to", "3", 11, 16, 2, step="build", sender="proof", verdict="FAILED"), *delivery("3", 11, 17),
+        on("claimed", "4", 11, 16, 1), on("sent_to", "4", 11, 16, 2, step="build", sender="qa", verdict="FAILED"),
     ]
     WEEKS = {"2026-11-09": {"merged": 2, "send_backs": 3, "per_ticket": 1.5}, "2026-11-16": {"merged": 1, "send_backs": 1, "per_ticket": 1.0}}
 
@@ -536,8 +602,8 @@ class SendBacksPerMerged(unittest.TestCase):
 
     def test_a_work_item_that_merged_twice_splits_its_send_backs_by_when(self):
         events = [
-            on("sent_to", "1", 11, 9, 1, sender="qa", verdict="FAILED"), *delivery("1", 11, 10, pr="7"),
-            on("sent_to", "1", 11, 16, 1, sender="qa", verdict="FAILED"), *delivery("1", 11, 17, pr="8"),
+            on("sent_to", "1", 11, 9, 1, step="build", sender="qa", verdict="FAILED"), *delivery("1", 11, 10, pr="7"),
+            on("sent_to", "1", 11, 16, 1, step="build", sender="qa", verdict="FAILED"), *delivery("1", 11, 17, pr="8"),
         ]
         self.assertEqual([n["send_backs"] for n in stats_data(events)["send_backs_per_merged"].values()], [1, 1])
 

@@ -56,6 +56,7 @@ def fits(rows, said):
 
 def old_answer(engine, run, text):
     """A copy of what `workshop answer` did at a gate that names no step."""
+    engine.person = True  # as the command line sets it from a terminal
     said = text.strip().lower()
     if run.current["kind"] == "gate" and said == DATA_WAIT.lower():
         return engine.wait_on_data(run)

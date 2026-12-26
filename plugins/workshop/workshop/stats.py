@@ -11,7 +11,7 @@ from . import features
 from .boardview import WORK, Work, working
 from .engine_base import OUTLINE
 from .engine_planning import DEPTHS, TOPIC_STEP
-from .events import came_back, ended_as
+from .events import came_back, ended_as, said_no
 from .findings import OUTCOMES
 from .learn import ledger
 from .outcomes import Merged, merged_prs
@@ -40,7 +40,7 @@ def _table(title: str, rows: dict[str, list[dict[str, Any]]]) -> list[str]:
     return lines
 
 
-TALKED = {"requirements", "design", "grill-plan", *(id for id, (step, _) in PREPARES.items() if step == INTERVIEW)}  # the talks a draft can turn into, or a later prepare runs. The first three are in old logs
+TALKED = {"requirements", "design", "grill-plan", *(id for id, (step, _) in PREPARES.items() if step == INTERVIEW)}  # the talks a draft can turn into, or a later prepare runs. The first three are in old logs, as is `draft-plan`
 DRAFTED = {"draft-plan", *(id for id, (step, _) in PREPARES.items() if step == WRITE)}
 PR_RUN = re.compile(r"(?:ci|conflict|reply)-(\d+)")  # a run on the PR, keyed by its number
 
@@ -512,7 +512,7 @@ def _analysis(events: list[dict[str, Any]], spent: list[dict[str, Any]]) -> dict
 
 
 def _machine_send_backs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The send-backs a step made. A rejected gate logs one too, so the verdict says whether it was you, whichever step it names."""
+    """The send-backs a step made. A no at a gate is a `sent_to` too, so the verdict says whether it was you, whichever step it names."""
     return [e for e in filter(None, map(came_back, events)) if e.get("verdict") != "REJECTED"]
 
 
@@ -558,7 +558,7 @@ def _security(events: list[dict[str, Any]]) -> list[str]:
 def _senders(events: list[dict[str, Any]]) -> dict[str, int]:
     """Who sent work back, most first."""
     senders = Counter(e["by"] for e in _machine_send_backs(events))
-    senders["you"] += sum(e["type"] in ("rejected", "rework") for e in events)  # rework is your review's feedback
+    senders["you"] += sum(said_no(e) or e["type"] == "rework" for e in events)  # rework is your review's feedback
     return dict((+senders).most_common())
 
 

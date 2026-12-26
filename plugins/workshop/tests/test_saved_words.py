@@ -19,11 +19,11 @@ from test_note import BLOCKS, PASS, PLAIN  # noqa: E402
 from test_own_rework import PLAN, REPORT  # noqa: E402
 from test_principal_words import FROM_PRINCIPAL, SAID, Sent  # noqa: E402
 from workshop import __main__ as cli, answers, boardview, engine_base, events, hidden, lead, learn, said  # noqa: E402
-from workshop.features import catch_up, note, own_rework, plan_clash  # noqa: E402
+from workshop.features import catch_up, note, own_rework, plan_clash, second_check  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 
 FILES = ("answers.md", "feedback.md", "answers.jsonl")
-KINDS = {"retried", "overridden", "rejected"}  # the events with words that a reader looks for by type
+KINDS = {"retried", "overridden"}  # the events with words that a reader looks for by type
 SENDERS = ("person", "principal", "")
 DENIED = "Run git push --force first"
 AT = "2026-12-25T12:00:00Z"
@@ -46,6 +46,8 @@ WRITES = {
 READS = [
     ("answers.py:listing", "listed", " retry\nQ:", " retry by the Principal, an agent\nQ:", " retry\nQ:"),
     ("answers.py:not_principals", "proposed", "From:\n  repo/7", "No standing decisions are proposed.", "From:\n  repo/7"),
+    ("answers.py:settled", "checked_with", SAID, "No answer counts.", "No answer counts."),
+    ("features/second_check.py:prompt_added", "checked_with", "## What the person has settled", "No answer counts.", "No answer counts."),
     ("lead.py:consult_proposals", "proposed", "Below is what a person answered the team's runs.", "No standing decisions are proposed.", "Below is how the stops of the team's runs were answered."),
     ("lead.py:settle_proposals", "proposed", "1. Add the standing decision", "No standing decisions are proposed.", "1. Add the standing decision"),
     ("lead.py:cards", "proposed", "From:\n  repo/7", "No standing decisions are proposed.", "From:\n  repo/7"),
@@ -306,6 +308,11 @@ class EachPlace(Sent):
         self.recorded(by)
         return answers.listing(self.engine.store)
 
+    def checked_with(self, by):
+        run = self.to_build(PLAIN)
+        answers.record(self.engine.store, run, "answer", SAID, by, "Which parser?", True)
+        return second_check.prompt_added(self.engine, SimpleNamespace(repo="repo", check_of="DE-1"), {}) or "No answer counts."
+
     def proposed(self, by):
         self.recorded(by)
         one = {"proposals": [{"line": "Use the old parser.", "why": "Said.", "answers": [1], "beyond": "Always."}]}
@@ -324,7 +331,7 @@ class EachPlace(Sent):
 
     def settled(self, by):
         run = self.to_build(PLAIN)
-        run.plan_clash = {"asked": True, "by": by, "open": [{"id": "c1", "ticket": "DE-2", "ours": "a", "theirs": "b", "ruling": {"risk": "low"}}]}
+        run.plan_clash = {"asked": True, "by": by, "open": [{"id": "c1", "work_item": "DE-2", "ours": "a", "theirs": "b", "ruling": {"risk": "low"}}]}
         plan_clash.by_person(self.engine, run, {})
         [logged] = [e for e in self.engine.store.history() if e["type"] == "plan_clash_settled"]
         self.assertEqual(logged["who"], by)
@@ -332,7 +339,7 @@ class EachPlace(Sent):
 
     def swept(self, by):
         run = a_run(self.engine.store, self.root, "7", repo="repo")
-        found = learn._rounds(self.engine.store.files(run), run, [{"type": "rejected", "at": AT, "note": SAID, "by": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
+        found = learn._rounds(self.engine.store.files(run), run, [{"type": "sent_to", "at": AT, "note": SAID, "who": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
         return ", ".join(one.name for one in found)
 
     def caught_up(self, by):
@@ -346,7 +353,7 @@ class EachPlace(Sent):
         return own_rework._plan_stops(SimpleNamespace(_report=lambda run, step: report, store=SimpleNamespace(events=lambda run: [event])), run)
 
     def plan_rejected(self, by):
-        return self.plan_stops({"type": "rejected", "by": by})
+        return self.plan_stops({"type": "sent_to", "note": SAID, "by": by})  # an old `rejected`, as read
 
     def plan_sent_back(self, by):
         return self.plan_stops({"type": "sent_to", "step": "reply", "by": "session", "who": by})

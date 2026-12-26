@@ -369,7 +369,9 @@ class GitHubSource:
         # The claimed label is what stops the next tick picking it up again.
         claimed = f"{self.label}-claimed"
         run("gh", "label", "create", claimed, "--force", cwd=self.repo)
-        run("gh", "issue", "edit", key, "--add-label", claimed, "--remove-label", self.label, cwd=self.repo)
+        # gh refuses to take off a label the repo doesn't have, and a work item started by hand may never have had it.
+        removals = [arg for name in self.labels(key) if name.lower() == self.label.lower() for arg in ("--remove-label", name)]
+        run("gh", "issue", "edit", key, "--add-label", claimed, *removals, cwd=self.repo)
 
     def report(self, key: str, text: str) -> None:
         run("gh", "issue", "comment", key, "--body", text, cwd=self.repo)
@@ -1474,7 +1476,13 @@ class PrepareSource:
 
     def dequeue(self, key: str) -> None:
         if label := getattr(owner(self.work_item, self._key(key))[0], "label", ""):
-            self.work_item.untag(self._key(key), label)
+            for name in self.work_item.labels(self._key(key)):
+                if name.lower() == label.lower():
+                    try:
+                        self.work_item.untag(self._key(key), name)
+                    except ToolError as refused:
+                        if f"'{name}' not found" not in str(refused):
+                            raise
 
     def ready(self) -> list[str]:
         return []

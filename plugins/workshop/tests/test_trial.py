@@ -288,6 +288,9 @@ class Figures(unittest.TestCase):
         for ended in ([step("done", "trial", verdict="PASS")], [step("done", "trial")], [*capped[:1], ev("sent_to", step="build", sender="ai-review", verdict="CHANGES_NEEDED")]):
             with self.subTest(ended=ended):
                 self.assertEqual([row["stops"] for row in trial.rows([ev("claimed"), step("running", "trial"), *ended, later])], [0])
+        for no in ({"note": "No"}, {"note": "No", "step": "", "sender": "approve", "verdict": "REJECTED"}):
+            with self.subTest(no=no):  # it went to no step, so the run is where it was
+                self.assertEqual([row["stops"] for row in trial.rows([ev("claimed"), step("running", "trial"), ev("sent_to", **no), later])], [1])
 
     def test_a_round_that_did_its_job_passes_and_a_pr_review_is_not_graded(self):
         for verdict, counts in (("DONE", (1, 1, 1.0)), ("APPROVE", (0, 0, None))):

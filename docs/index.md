@@ -14,16 +14,20 @@ license: MIT
 * [Peak context against findings, qa failures and rounds](explanation/peak-context.md) - The data does not support handing over to a fresh agent past a set share, so file no follow-up work item yet.
 * [Keeping big tool output out of context: a trial](explanation/tool-output.md) - Over 17 runs an arm, `build` cost about 5% less a run with the hook, under the 10% bar set before the runs.
 * [Design: keeping a split design or stack aligned as its pieces land](explanation/workstreams.md) - A workstream is one design and the PR-sized work items or stack layers that build it.
+* [Why workshop, and not a hosted agent](explanation/why-workshop.md) - How workshop differs from hosted coding agents, what it lacks and when a hosted one suits you better.
 
 # How-to guides
 
 * [Change a pipeline](how-to/change-a-pipeline.md) - Add your own pipelines and step files, change a pipeline, and change how a step works.
 * [Connect chat](how-to/connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
+* [Copy a config for your setup](how-to/config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](how-to/deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.
 * [Review a PR](how-to/review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](how-to/run-an-experiment.md) - Say what a change to workshop should improve, then test it.
 * [Run on a schedule](how-to/run-on-a-schedule.md) - Run workshop on a timer, and what its maintenance sweeps do.
 * [Send work back](how-to/send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
+* [Set up Windows for herdr](how-to/windows-and-wsl.md) - Open links and show toasts on Windows, keep the distro running, and fix the active tab in Windows Terminal.
+* [Troubleshooting](how-to/troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.
 * [Write a qa command](how-to/write-a-qa-command.md) - Write the command a repo's qa step runs.
 
 # Reference
@@ -35,6 +39,7 @@ license: MIT
 * [Feature pages](../plugins/workshop/workshop/features/) - One page beside each feature's file.
 * [Field stats](reference/field-stats.md) - `workshop stats --share` writes the file this page explains, so numbers from a work instance can come here, where the trials cite them.
 * [Glossary and ADRs](reference/glossary-and-adrs.md) - A repo can keep what its design talks settle in two reviewed files: `docs/GLOSSARY.md` for terms, and short architecture decision records (ADRs) in `docs/adr/`.
+* [Install](reference/install.md) - The tools workshop needs, help with a failed step, and the flags, files and keys of `./install.sh`.
 * [The Operator](reference/operator.md) - The Operator, what it keeps and proposes, reconcile on merge, follow-up work items, and talking to it.
 * [Pipelines](reference/pipelines.md) - The pipelines, their steps and what each step hands on.
 * [Run files](reference/run-files.md) - The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree.

@@ -48,7 +48,7 @@ TO_DO = {  # by the word of a PR's row: the kind, what is asked, and the key or 
     "review": ("review", "Review #{number}, {title}?", "Press a on it on the board, or run `workshop pr {url}`."),
     "draft": ("ready", "Take #{number}, {title}, out of draft?", "Run `gh pr ready {url}`."),
 }
-DRAFT = {"number": int} | dict.fromkeys(("state", "repo", "key", "title", "problem", "fix"), str)
+FOLLOW_UP = {"number": int} | dict.fromkeys(("state", "repo", "key", "title", "problem", "fix"), str)
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
@@ -227,11 +227,17 @@ def held_by(runs: list[Run], after: dict[str, list[str]], work_items: dict[str, 
     return sorted(held)
 
 
+def ended_prs(store: Store) -> dict[str, str]:
+    """Each PR that is over, and whether it `merged` or `closed`, by the files alone."""
+    seen = {p["url"]: p["state"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")}
+    return seen | dict.fromkeys(read_state(store, LANDED), "merged")
+
+
 def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: list[Run]) -> None:
     """Turns where each decision's count starts into the work items it holds up."""
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
     work_items = {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
-    ended = {p["url"] for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")} | set(read_state(engine.store, LANDED))
+    ended = ended_prs(engine.store)
     gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.landed in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
     repos = set(cfg.get("repos", {})) | {run.repo for run in runs}
     after = workstreams.after(engine.store)
@@ -314,10 +320,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: tuple[St
         advised = bool(head) and not (barred or url in left or url in dropped)
         options = [(1, "Merge it", "merge", head)] if head else []
         found.append(Found(ident, "merge", ask, ref=url, why_now=[why], options=options, picked=1 if advised else None, why=why if advised else "", holds_up=said_holding(waiting, "PR"), since=pr.get("since") or pr.get("updated", ""), order=(snoozed, rank("merge")), holds=starts, repo=repo, key="merge", url=url, head=head, names=[url]))
-    drafts = followups.drafts_of(read_state(engine.store, followups.STATE))
-    for draft in (d for d in (drafts if isinstance(drafts, list) else []) if sound(d, DRAFT) and d["state"] == "waiting"):
-        ref = f"{draft['repo']}/{draft['key']}"
-        found.append(Found(f"follow|{draft['number']}", "draft", f"{FOLLOW_ASK}{draft['title']}?", ref=ref, why_now=[draft["problem"], f"Fix: {draft['fix']}"], options=[(1, "File it", "file", str(draft["number"])), (2, "Skip it", "skip", str(draft["number"]))], holds_up="Only this draft waits.", order=(False, rank("check")), repo=draft["repo"], key=draft["key"]))
+    follow_ups = followups.follow_ups_of(read_state(engine.store, followups.STATE))
+    for one in (d for d in (follow_ups if isinstance(follow_ups, list) else []) if sound(d, FOLLOW_UP) and d["state"] == "waiting"):
+        ref = f"{one['repo']}/{one['key']}"
+        found.append(Found(f"follow|{one['number']}", "draft", f"{FOLLOW_ASK}{one['title']}?", ref=ref, why_now=[one["problem"], f"Fix: {one['fix']}"], options=[(1, "File it", "file", str(one["number"])), (2, "Skip it", "skip", str(one["number"]))], holds_up="Only this follow-up work item waits.", order=(False, rank("check")), repo=one["repo"], key=one["key"]))
     return found
 
 

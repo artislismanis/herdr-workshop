@@ -41,7 +41,19 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 | `old_plugins` | A plugin from a repo in your config has a newer version | `claude plugin update` |
 | `unlabelled` | A queued work item lacks a size or risk label | Add them |
 | `queue` | Queued work items would take the runs past `max_active` | Check you want them all |
-| `free_slot` | A slot is free, the load is low and nothing is queued | Start the next work item |
+| `free_slot` | Fewer [agents are at work](#agents-at-work-and-free-slots) than `max_active` and the load is low. Nothing queued can start by itself, and an open work item outside the queue has no run | Start the next work item |
+
+### Agents at work and free slots
+
+`free_slot` gives the number of agents at work and the number of free slots. The two add up to `max_active`.
+
+These runs don't count as agents at work:
+
+- a run at `after-merge`, though a tick still counts it against `max_active` before it starts a work item
+- a run held for a file or waiting for a set time
+- a run that is stopped, waits on you or prepares a work item
+
+A queued work item can't start by itself while the tick counts `max_active` runs or more. Below that, it can't start where `skipped.json` has a reason for it, such as `blocked by #3.`. One queued item with no reason stops the line. A tick writes those reasons only when it has room for a run, so one can be old.
 
 ### When the top item waits on you
 

@@ -40,13 +40,25 @@ A test that runs out of time on the branch counts as a failure there. The report
 
 ## What stops a run of the test
 
-A commit by the reviewer keeps the test from starting. In a checkout workshop did not make, an edit to a file already there does too. A file that appears during the review does not. In such a checkout, that file still stops the review at its end.
+A commit by the reviewer keeps the test from starting. In a checkout workshop did not make, an edit to a file already there does too. A file that appears during the review does not. In such a checkout, that file still stops the review at its end. In a checkout workshop made, it removes such a file first. It starts no test where that fails. If the run stops during the test, the reason also says whether the reviewer changed files. It can't say so while files of the base are still in place.
 
 Workshop removes and logs a file the test wrote, unless git ignores it. In a checkout workshop did not make, that file stops the run. A commit by the test stops it too.
 
 If workshop can't put the files of the branch back, the run stops. When you retry, workshop tries again. It leaves new files alone, as one can be yours. Before you retry, remove any file the test wrote.
 
 A note while a test runs stops the test. The review then starts again with your note.
+
+## A damaged `checked.json` stops the run
+
+Workshop checks the findings of a review and keeps the results in the folder of the run. The file is `checked.json`, or `security-checked.json` for `security`. Each holds the tests of `pre-existing` findings too.
+
+The run stops where workshop can't read the file, or where it isn't in the form workshop writes. It stops too if a test ends and the file lacks it. The reason gives the path of the file.
+
+If the reviewer made a commit, or an edit workshop can't put back, the reason starts with that. Undo it before you retry, or the next review takes it as part of the branch.
+
+Retry the run to start the review with a new file. Workshop keeps the damaged one beside it, as in `checked-1.json`.
+
+You can also pass or drop the run. Workshop then logs `check_failed`, and doesn't record how the findings of that review ended.
 
 ## The work item for an old fault
 
@@ -58,10 +70,10 @@ These make the finding `blocking`, and `check_failed` says why:
 
 - The repo is public, and the finding or its test holds a secret, a home folder path or an email address
 - Workshop can't file with the tracker or read its open work items
-- The draft of the work item can't be used
+- The text the model wrote for the work item can't be used
 - The run is on a PR, and workshop can't trace it to a single delivery run
 
-Workshop tries once a round. The PR text lists each work item under `## Old faults`. The handover gives it beside the finding. After the merge, that finding gets no draft.
+Workshop tries once a round. The PR text lists each work item under `## Old faults`. The handover gives it beside the finding. After the merge, that finding gets no follow-up work item.
 
 In a public repo, the PR text leaves out the title of a linked work item. The tracker can be private. A GitHub issue keeps its title.
 
@@ -98,9 +110,9 @@ A line with no file belongs to the last file given with a line. If the same sent
 
 | Lines | What happens |
 |---|---|
-| all unchanged since that commit, `old` | The finding keeps its label. After the merge it gets [a draft work item](../../../../docs/reference/operator.md#follow-up-work-items) |
+| all unchanged since that commit, `old` | The finding keeps its label. After the merge it gets [a follow-up work item](../../../../docs/reference/operator.md#follow-up-work-items) |
 | one or more changed since, `touched` | The finding becomes `blocking`. Its text names the first changed line of each place |
-| not checked, `unchecked` | The finding keeps its label, and gets a draft as an `old` one does. The handover says workshop could not check it |
+| not checked, `unchecked` | The finding keeps its label, and gets a follow-up work item as an `old` finding does. The handover says workshop could not check it |
 
 One changed line is enough to block, even where workshop can't check another. Lines in a new file are `touched`. Moved lines can be too. Renaming a whole file leaves its lines `old`.
 

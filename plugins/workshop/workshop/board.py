@@ -1057,7 +1057,7 @@ class Board:
         if self.failed or not entry:  # the failure says why, and an older entry mustn't answer for it
             return
         if not entry["ask"]:
-            self.send("prepare", entry["ticket"])
+            self.send("prepare", entry["work_item"])
             return
         first = entry["size"] or "M"
         sizes = [first, *(size for size in SIZE_CHOICES if size != first)]
@@ -1066,7 +1066,7 @@ class Board:
             context = (f"It's labelled {first}." if entry["label"] else f"Suggested {first}: {entry['why']}",)
         options = tuple((SIZE_CHOICES[size][0], CHOOSE_SIZE, SIZE_CHOICES[size][1]) for size in sizes)
         self.rating = entry
-        self.begin_note(Ask(entry["ticket"], "What size is it?", context, options, "", CHOOSE_SIZE))
+        self.begin_note(Ask(entry["work_item"], "What size is it?", context, options, "", CHOOSE_SIZE))
         self.hold_enter()
 
     def ask_risk(self, size_flag: str) -> None:
@@ -1077,7 +1077,7 @@ class Board:
         if entry.get("risk"):
             context = (f"It's labelled {first} risk." if entry["risk_label"] else f"Suggested {first}: {entry['risk_why']}",)
         options = tuple((RISK_CHOICES[level][0], "prepare", RISK_CHOICES[level][1]) for level in levels)
-        self.begin_note(Ask(entry["ticket"], "What's the risk?", context, options, "", "prepare", flags=(size_flag,)))
+        self.begin_note(Ask(entry["work_item"], "What's the risk?", context, options, "", "prepare", flags=(size_flag,)))
 
     def ask_to_prepare(self, ref: tuple[str, str] | None) -> None:
         """The selected card is the likely answer, but an idea or another work item can still be typed."""

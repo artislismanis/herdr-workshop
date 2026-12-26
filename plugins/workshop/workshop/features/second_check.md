@@ -1,6 +1,6 @@
 ## The second check
 
-Workshop can start the second check of a risky PR itself. A fresh agent reads the work item and the diff at one commit. Turn it on for each repo, with the risks you want:
+Workshop can start the second check of a risky PR itself. A fresh agent reads the work item and the diff at one commit. It also gets [your answers to the run](#the-answers-a-check-reads). Turn it on for each repo, with the risks you want:
 
 ```toml
 [repos.my-app]
@@ -16,6 +16,32 @@ No check starts while the run is fixing a conflict with its base. That lasts unt
 A `restack` step holds the check until the step ends. A separate `fix-conflict` run does not hold the check of a finished run. While a conflict holds a check, `workshop explain` says so. A check already running when workshop finds the conflict goes on.
 
 It works in a checkout of its own, which goes when it ends. Where `read_only_token_file` is set, it gets that token.
+
+### The answers a check reads
+
+The prompt holds each question you answered for the run that built the change, with your answer. Your answer beats a line of the work item. The checker files a finding against your answer as a `note`, which quotes you. A fault that no answer speaks of keeps its kind.
+
+These count as an answer:
+
+- Your pick or your words at the gate of a plan.
+- Your words where an agent or a review asks you, or the work item is unclear. A comment on the work item counts there too.
+- Your words where a conflict needs your call.
+- Your words where an agent can't move the branch onto the PR below it.
+
+A bare `approve`, `retry` or `override` does not count. At any other failed step, your words don't count. Nor do they at a step with no rounds or budget left. They don't count where CI needs you to act.
+
+### Where workshop finds your answers
+
+Workshop reads them from `answers.jsonl` in its state folder. An entry counts where `by` is `person` and `asked` is true. `asked` says the stop asked you something. Text of the Principal, the Operator, workshop or an agent never counts.
+
+Where a step stops for your call, the question is what its report asks. That is the text under `## Decision`, or else under `## Needs you`. With neither, it is the reason of the stop.
+
+Two stops are two questions, even with the same words. Where your answers settle one point in two ways, the later one counts. That holds for new words with `retry` or `send-to` while your first answer waits for a free slot.
+
+- Answers from before a restart still count.
+- Where a question names a hidden test, workshop puts a fixed line in its place.
+- With no such answer, the prompt has no extra text.
+- Where workshop can't read the file, the check starts with no answers and logs `check_failed`.
 
 ### Deny rules of a checker
 
@@ -63,7 +89,7 @@ The record also holds each finding workshop turned into a note. Workshop adds th
 
 - A PR that isn't open yet gets them as it opens.
 - When workshop writes the PR text again, it adds them again. A note you take out stays out until then.
-- A finding the checker filed as a `note` stays in its report alone.
+- A finding the checker filed as a `note` stays in its report alone. One that goes against your answer is such a note.
 - Where the edit fails, the verdict still counts. The next tick tries again.
 
 A broken `second-checks.json` stops every new check. One that holds `[]` or `null` is broken too. Where the check is on, no PR merges without a person. Workshop tells you once and leaves the file for you to fix.
@@ -137,7 +163,7 @@ A planted report can also pass where setting it aside does not help:
 
 ### Not safe
 
-The run goes back to `build` with the faults that block, and without the notes. These send-backs have their own count, with the same limit as those of the reviews. A [rework built with no yes](own_rework.md) uses up one of that count too. Past the limit, the run stops for you. The send-back waits while the builder, a fix or a reply works. A busy your-review agent holds it only where that agent also builds. Else that agent edits no file in the repo. It also waits while the run is [on hold](hold.md). A PR that left draft or merged gets no send-back. Workshop tells you the faults instead.
+The run goes back to `build` with the faults that block, and without the notes. These send-backs have their own count, with the same limit as those of the reviews. A [rework built with no yes](own_rework.md) uses up one of that count too. Past the limit, the run stops for you. The send-back waits while the builder, a fix or a reply works. A busy your-review agent holds it only where that agent also builds. Else that agent edits no file in the repo. It also waits while the run is [on hold](hold.md). A PR that left draft or merged gets no send-back. Workshop tells you the faults instead. The send-back can cut off a read-only step. Where that step left [a change that stops a run](../../../../docs/reference/operator.md#changes-left-by-a-read-only-step), the send-back waits until you set the run going.
 
 The builder can leave the code as it is. No new check then starts, and the PR waits for you. A check you drop leaves its PR waiting too.
 
