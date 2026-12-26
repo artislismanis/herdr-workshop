@@ -124,17 +124,26 @@ def takes_places(run: Run) -> bool:
     return run.analysing and at_gate(run) and not run.current.get("rules")
 
 
-def option(engine: Any, run: Run, text: str) -> tuple[str, str] | None:
-    """The command and the words of the option that was typed at a gate, as `matched` reads it. `Waiting on data` and `places:` count as one. Of several cards it reads each no, as a yes to one card approves nothing: docs/reference/commands.md."""
-    from .features.asks import choices_of, matched  # here, as `workshop update` loads no feature file
+def rows_at(engine: Any, run: Run, typed: str) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]], bool]:
+    """What typed words are matched to at a gate: its own options, those and every row of its cards, and whether it has several cards. `Waiting on data` and `places:` count as options."""
     from .stopcards import cards  # it imports this file
 
-    typed, found = text.strip(), cards(engine, run)
-    rows = [*engine.choices(run)[0], *(row[1:] for card in found for row in choices_of(card) if len(found) == 1 or row[2] != "approve" and row[3])]
-    rows += [(DATA_WAIT, "approve", DATA_WAIT)] * (run.current["id"] in DATA_GATES)  # no option once the run waits on data
-    rows += [(typed, "approve", typed)] * (takes_places(run) and typed.lower().startswith(PLACES_ANSWER))
-    hit = matched(rows, typed)
-    return hit and hit[1:]
+    found, own = cards(engine, run), [*engine.choices(run)[0]]
+    own += [(DATA_WAIT, "approve", DATA_WAIT)] * (run.current["id"] in DATA_GATES)  # no option once the run waits on data
+    own += [(typed, "approve", typed)] * (takes_places(run) and typed.lower().startswith(PLACES_ANSWER))
+    return own, [*own, *(row for card in found for row in card.options)], len(found) > 1
+
+
+def option(engine: Any, run: Run, text: str) -> tuple[str, str] | None:
+    """The command and the words of the option that was typed at a gate, as `matched` reads it. A yes to one of several cards approves nothing, so it counts as none: docs/reference/commands.md, How typed words pick an option."""
+    from .features.asks import matched  # here, as `workshop update` loads no feature file
+    from .stopcards import DROP_IT  # it imports this file
+
+    own, rows, several = rows_at(engine, run, text.strip())
+    hit = matched(rows, text)
+    if hit is None or hit[1] == DROP_IT or several and hit not in own and (hit[1] == "approve" or not hit[2]):
+        return None
+    return hit[1:]
 
 
 def meant(engine: Any, run: Run, text: str) -> tuple[str, str]:
@@ -146,12 +155,15 @@ def agreed(engine: Any, run: Run, text: str) -> str:
     """The words `workshop approve` acts on, with none for a plain yes. Refuses words that aren't a yes, before anything changed."""
     if not at_gate(run) or not text.strip():
         return ""
-    from .features import gate_pick  # here, as `workshop update` loads no feature file
+    from .features import asks, gate_pick  # here, as `workshop update` loads no feature file
 
     if found := option(engine, run, text):
         if found[0] == "approve":
             return found[1]
         raise Refused(f"`{text}` isn't a yes at {run.repo}/{run.key}, so nothing was approved. Run `{line(run, *found)}`.")
+    rows = rows_at(engine, run, text.strip())[1]
+    if asks.fitting(rows, text) and not asks.matched(rows, text):
+        raise Refused(f"`{text}` fits more than one option of {run.repo}/{run.key}, so nothing was approved. Type the whole option, or use {ways(engine, run)}.")
     if takes_places(run) or gate_pick.counts(run, run.current):  # bare places, or picks from several cards, which `Engine.approve` checks
         return text
     labels = " or ".join(f"`{label}`" for label, command, _ in engine.choices(run)[0] if command == "approve")

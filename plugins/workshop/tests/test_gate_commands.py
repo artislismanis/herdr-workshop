@@ -11,7 +11,8 @@ from dataclasses import asdict
 import test_send_to
 from workshop import stops
 from workshop.engine_base import DATA_WAIT, PLACES, SWEEPS
-from workshop.features import asks, question_guard
+from workshop.features import asks, gate_pick, question_guard
+from workshop.shell import ToolError
 from workshop.stopcards import cards
 from test_retry_hooks_person import BOARD, TERMINAL
 
@@ -22,6 +23,15 @@ AFTER = {"kind": "gate", "stage": "Deploy", "go": "They're done", "change": "Say
 YES = {"proposal": "Fine", "release": "They're done", "after-merge-by-hand": "They're done", "analysis": "Post it", "own": "Start building", "plan": "Start building", "push": "Push it"}
 OPEN = ("proposal", "release", "after-merge-by-hand", "own")
 WORDS = ("n", "N", " n ", "Split it", "It's \"wrong\"", "no", "Fix `a.py`\nthen $HOME", "Rīga", "yes", "3")
+STEMS = ("Fix it", "fix it", "Start building", "Database", "Don't fix it")
+TAILS = ("", ".", "?", ". Quick, but mixed.", ". Slow.", ": the quick way.", ": the slow way", " (Recommended)", " (recommended)")
+
+
+def ways_to_type(text):
+    """Each looser way to type an option, made up here and not read from the code: the whole of it or its short form, in any case, with any end mark and with or without the mark of a recommendation."""
+    whole = re.sub(r" \(recommended\)", "", text, flags=re.I)
+    parts = {part.rstrip(".?") for part in (whole, whole.split(". ")[0], whole.split(": ")[0])}
+    return {f"{cased}{end}{mark}" for part in parts for cased in (part, part.upper(), part.lower()) for end in ("", ".", "?") for mark in ("", " (recommended)", " (Recommended)")}
 
 
 def old_answer(engine, run, text):
@@ -180,26 +190,49 @@ class GateCommands(test_send_to.Sends):
                 self.sends("send-to", "tasks", no)
                 self.assertEqual((self.run_now().stands, self.run_now().current["id"]), ("working", "tasks"))
 
-    def test_words_that_fit_a_yes_and_a_no_are_the_no(self):
-        self.gate("plan")
-        card = test_send_to.CARD.format("the total", "Built on: 1\n").replace("Keep the total, look again.", "Fix the total now?")
-        (self.kept() / "tasks.md").write_text(f"## Decision\n\n{card}\nVERDICT: READY\n", encoding="utf-8")
-        self.assertIn('Run `workshop send-to repo/DE-1 tasks "Fix the total now?"`', self.refused("approve", "fix the total now"))
-        self.sends("approve", "Fix the total now.")
+    def test_words_that_fit_a_yes_and_a_no_are_neither(self):
+        for no, said in (("Fix the total now?", "fix the total now"), ("Fix the total now.", "Fix the total now."), ("Start building?", "START BUILDING")):
+            with self.subTest(no=no, said=said):
+                self.gate("plan")
+                card = test_send_to.CARD.format("the total", "Built on: 1\n").replace("Keep the total, look again.", no)
+                (self.kept() / "tasks.md").write_text(f"## Decision\n\n{card}\nVERDICT: READY\n", encoding="utf-8")
+                self.assertIn(f"`{said}` fits more than one option of repo/DE-1, so nothing was approved.", self.refused("approve", said))
+                self.sends("send-to", "tasks", said)
+                self.assertIn(said, (self.kept() / "feedback.md").read_text(encoding="utf-8"))
 
-    def test_each_way_to_answer_reads_the_same_words_as_the_same_option(self):
-        for no in ("Start building.", "start  building?", "Fix the total now?", "fix the total now"):
-            for said in (no, "Start building", "START BUILDING", "Fix the total now.", "FIX THE TOTAL NOW"):
-                with self.subTest(no=no, said=said):
-                    run = self.gate("plan")
-                    card = test_send_to.CARD.format("the total", "Built on: 1\n").replace("Keep the total, look again.", no)
-                    (self.kept() / "tasks.md").write_text(f"## Decision\n\n{card}\nVERDICT: READY\n", encoding="utf-8")
-                    [box] = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
-                    yes = stops.meant(self.engine, run, said)[0] == "approve"
-                    self.assertEqual(question_guard.picked(box, said)[1] == "approve", yes)
-                    self.assertIn(asks.option(box, asks.spelled(box, said))[2], ("approve",) if yes else ("send-to tasks",))
-                    self.assertFalse(yes and said == no)
-                    self.sends("approve", said, code=0 if yes else 1)
+    def test_no_typed_words_give_a_yes_where_they_fit_a_no_as_well(self):
+        """On made-up sets of options that look alike. Each way to answer picks the one option the words fit, or none."""
+        dice, seen = random.Random(1303), {"yes": 0, "no": 0, "two": 0}
+        run = self.gate("plan")
+        for _ in range(100):
+            several = dice.random() < 0.25
+            texts = [[dice.choice(STEMS) + dice.choice(TAILS) for _ in range(dice.randint(2, 3))] for _ in range(1 + several)]
+            built = [dice.randint(1, len(options)) for options in texts]
+            made = [f"Ask: Question {n}?\nWhy now: It waits.\n" + "".join(f"Option {i}: {text}\n" for i, text in enumerate(options, 1)) + f"Built on: {on}\nRecommendation: {dice.randint(1, len(options))}, it is best.\n" for n, (options, on) in enumerate(zip(texts, built))]
+            (self.kept() / "tasks.md").write_text("## Decision\n\n" + "\n".join(made) + "\nVERDICT: READY\n", encoding="utf-8")
+            rows = [("Start building", "approve", "")] + [(text, "approve" if i == on else "send-to tasks", text) for options, on in zip(texts, built) for i, text in enumerate(options, 1)]
+            boxes = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
+            self.assertEqual(len(boxes), len(texts))
+            for said in dice.sample(sorted({way for text, _, _ in rows for way in {text, *ways_to_type(text)}}), 12):
+                fits = {row[1:] for row in rows if row[0] == said} or {row[1:] for row in rows if said.lower() in ways_to_type(row[0].lower())}
+                [one] = fits if len(fits) == 1 else [None]
+                with self.subTest(texts=texts, built=built, said=said):
+                    seen["two" if one is None else "yes" if one[0] == "approve" else "no"] += 1
+                    if several and one and one[0] == "approve" and one[1]:
+                        one = None  # a yes to one card of two
+                    self.assertEqual(stops.option(self.engine, run, said), one)
+                    self.assertEqual(self.tried(lambda: gate_pick.settled(self.engine, run, stops.agreed(self.engine, run, said))) is not None, bool(one) and one[0] == "approve")
+                    if not several:
+                        self.assertEqual(self.tried(lambda: question_guard.picked(boxes[0], said)[1:]), one)
+                        self.assertEqual(self.tried(lambda: asks.option(boxes[0], asks.spelled(boxes[0], said))[2:]), one)
+        self.assertGreater(min(seen.values()), 50, seen)
+
+    def tried(self, act):
+        """What it gives, or None where it refuses."""
+        try:
+            return act()
+        except (KeyError, ToolError):
+            return None
 
     def test_a_no_on_one_of_several_cards_is_never_the_yes_it_looks_like(self):
         self.gate("plan")

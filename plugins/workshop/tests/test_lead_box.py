@@ -420,6 +420,17 @@ class Gates(Box):
                         self.assertIn(f"`{shlex.join(['workshop', 'approve', 'r/1', first])}`", self.click(box, box[1][0][0]))
                         self.assertEqual(self.settle("approve", "1", first)[0], [("approve", first)])
 
+    def test_the_typed_words_of_a_no_keep_a_mark_that_the_agent_gave_it(self):
+        for yes in ("Fix it", "Fix it: the quick way.", "Fix it. Quick."):
+            for no in ("Fix it (Recommended)", "Fix it (recommended)", "fix it (RECOMMENDED)"):
+                with self.subTest(yes=yes, no=no):
+                    self.gate()
+                    self.report(TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
+                    box = self.told("r/1", "Go")
+                    self.assertIn(f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(box, no))
+                    self.assertIn("Nothing was saved for r/1: it names more than one option", self.click(box, "FIX IT"))
+                    self.assertIn(f"`{shlex.join(['workshop', 'approve', 'r/1', yes])}`", self.click(box, yes))
+
     def test_clicks_on_several_questions_start_the_build_only_where_each_is_the_built_on_one(self):
         built = TWO.replace("Recommendation", "Built on: 2\nRecommendation")
         self.gate()

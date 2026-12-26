@@ -134,8 +134,8 @@ def labelled(one: asks.Found) -> list[tuple[str, str, str]]:
         does = flat(text.removeprefix(words)) if text != words and bare(text) == words else ""
         label, gain = (whole.removesuffix(does).strip().split(". " if does or text == words else ": ", 1) + [""])[:2]
         found.append((whole, label.rstrip("."), f"{gain} {does}".strip()))
-    names = [{asks.plain(unmarked(name)) for name in row[:2]} for row in found]  # as `picked` matches a click
-    return [row if sum(asks.plain(unmarked(row[1])) in both for both in names) == 1 else (row[0], row[0], "") for row in found]
+    names = [asks.forms(whole) | {asks.plain(label)} for whole, label, _ in found]  # as `picked` matches a click
+    return [row if sum(asks.plain(row[1]) in ways for ways in names) == 1 else (row[0], row[0], "") for row in found]
 
 
 # Before the box opens
@@ -268,10 +268,10 @@ def answer_to(response: dict[str, Any], question: str) -> str:
 def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
     """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words don't say which option they mean."""
     rows = [(name, command, words, label) for (whole, label, _), (_, _, command, words) in zip(labelled(card), card.options) for name in (label, whole)]
-    if hit := asks.matched(rows, unmarked(said)):
+    if hit := asks.matched(rows, said):
         return hit[3], hit[1], hit[2]
     names = {asks.plain(name) for name in (NOT_NOW, *(row[0] for row in rows))}
-    if all(asks.plain(unmarked(part)) in names for part in said.split(", ")):
+    if asks.fitting(rows, said) or all(asks.plain(part) in names for part in said.split(", ")):
         raise ToolError("it names more than one option")
     if all(word.isdecimal() or word in asks.YES_WORDS for word in re.findall(r"\w+", said.casefold())):
         raise ToolError("a number or a yes doesn't say which option of the box it means, so ask the person to pick one")

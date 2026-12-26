@@ -477,24 +477,26 @@ def option(one: Found, choice: str) -> tuple[int, str, str, str] | None:
 
 def plain(words: str) -> str:
     """As a label is matched: any case and spacing, with no end mark and no `(recommended)`."""
-    return " ".join(words.split()).replace("\u2019", "'").replace(" (recommended)", "").rstrip(".!? ").casefold()
+    return " ".join(words.casefold().replace("\u2019", "'").replace("(recommended)", "").split()).rstrip(".!? ")
 
 
 def forms(label: str) -> set[str]:
     """The ways to type a card's label: with or without its gain and cost, and without the marks."""
-    return {plain(part) for part in (label, bare(label), label.rsplit(": ", 1)[0])}
+    return {plain(part) for part in (label, bare(label), label.rsplit(": ", 1)[0], label.split(". ", 1)[0])}
+
+
+def fitting(rows: Iterable[tuple[Any, ...]], said: str) -> list[tuple[Any, ...]]:
+    """The rows of a label, a command and words that typed words fit: letter for letter, or where none does, in any looser way."""
+    typed, read, rows = said.split(), plain(said), list(rows)
+    exact = [row for row in rows if typed in (row[0].split(), (row[2] or bare(row[0])).split())]
+    loose = [row for row in rows if read in forms(row[0]) or said.casefold().split() == row[2].casefold().split()]
+    return (exact or loose) if read else []
 
 
 def matched(rows: Iterable[tuple[Any, ...]], said: str) -> tuple[Any, ...] | None:
-    """The row of a label, a command and words that was typed, or None. Letter for letter comes first, then the closest way to read a label. Of two that fit as closely, a no wins: docs/reference/commands.md, Answering a stop."""
-    typed, read, rows = said.strip(), plain(said), list(rows)
-    ways = (
-        lambda label, words: typed in (label, bare(label), words.strip()),
-        lambda label, words: read in (plain(label), plain(bare(label))) or typed.casefold() == words.strip().casefold(),
-        lambda label, words: read in forms(label),
-    )
-    hits = ([row for row in rows if way(row[0], row[2])] for way in ways) if read else ()
-    return min(next(filter(None, hits), []), key=lambda row: row[1] == "approve", default=None)
+    """The row that was typed, or None where the words fit none, or fit two that differ in what they send: docs/reference/commands.md, How typed words pick an option."""
+    found = fitting(rows, said)
+    return found[0] if len({row[1:3] for row in found}) == 1 else None
 
 
 def no_yes(one: Found) -> ToolError:
@@ -519,7 +521,7 @@ def spelled(one: Found, choice: str) -> str:
         return str(number)
     typed = [word for word in re.findall(r"\w+", choice.casefold()) if not word.isdecimal()]
     first = next((word for word in typed if word != "i"), "")
-    agrees = hit or plain(choice) in YES_PHRASES or first in CLEAR_YES or all(word in YES_WORDS for word in typed)
+    agrees = fitting(rows, choice) or plain(choice) in YES_PHRASES or first in CLEAR_YES or all(word in YES_WORDS for word in typed)
     if one.run and one.run.edit_digest and (agrees or first == APPLY):
         raise no_yes(one)
     if one.cards and one.run and at_gate(one.run) and agrees:
