@@ -388,6 +388,14 @@ class Conflict(ToolError):
     reason_code = "conflict"
 
 
+class NoCommit(ToolError):
+    """The clone lacks these commits."""
+
+    def __init__(self, message: str, commits: list[str]) -> None:
+        super().__init__(message)
+        self.commits = commits
+
+
 class Lost(NamedTuple):
     """A commit whose change a push would remove, theirs or one that can hold work of theirs, and the command that puts it back."""
 
@@ -2715,8 +2723,14 @@ class Tools:
 
     def clashing_pair(self, repo: Path, ours: str, theirs: str) -> list[str]:
         """The files a merge of two commits would leave in conflict. Raises where git can't tell, and moves no ref, index or checkout."""
+        lacks = {}
         for commit in (ours, theirs):  # merge-tree exits 1 for a missing commit, as for a conflict
-            run("git", "cat-file", "-e", f"{commit}^{{commit}}", cwd=repo, timeout=pack.SECONDS)
+            try:
+                run("git", "cat-file", "-e", f"{commit}^{{commit}}", cwd=repo, timeout=pack.SECONDS)
+            except ToolError as failed:
+                lacks[commit] = str(failed)
+        if lacks:
+            raise NoCommit("; ".join(lacks.values()), list(lacks))
         try:
             done = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs], cwd=repo, capture_output=True, timeout=pack.SECONDS, env=os.environ | NO_LOGIN)
         except subprocess.TimeoutExpired:

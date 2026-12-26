@@ -18,7 +18,7 @@ from workshop import __main__ as cli, open_prs, tick
 from workshop.engine_base import LANDING, MERGES, MERGING
 from workshop.features import asks, merge_clash, question_guard
 from workshop.shell import Offline, ToolError
-from workshop.tools import Tools
+from workshop.tools import NoCommit, Tools
 
 ODD = ("plain.md", "with space.md", 'a "quoted" one.md', "it's.md", "two\nlines.md", "tab\there.md", "a é.txt", "日本.md", "Ελληνικά.md", "-dash.md")
 PASSED, FAILED, RUNNING = ([{"name": "ci", "state": state, "link": ""}] for state in ("SUCCESS", "FAILURE", "IN_PROGRESS"))
@@ -95,8 +95,9 @@ class Git(unittest.TestCase):
         self.fetch(2)
         for other in (MISSING, alone, "not a commit"):
             for pair in ((a, other), (other, a)):
-                with self.subTest(pair=pair), self.assertRaises(ToolError):
+                with self.subTest(pair=pair), self.assertRaises(ToolError) as raised:
                     self.tools.clashing_pair(self.git.clone, *pair)
+                self.assertEqual(getattr(raised.exception, "commits", []), [] if other == alone else [other])
 
     def test_a_fetch_and_a_trial_merge_change_no_ref_index_or_worktree(self):
         git(self.git.clone, "config", "--add", "remote.origin.fetch", "+refs/pull/*/head:refs/remotes/origin/pr/*")
@@ -256,12 +257,12 @@ class Pairs(World):
     def test_a_head_git_lacks_is_fetched_once_then_the_pair_is_untested_and_tried_again(self):
         for number in (1, 2, 3):
             self.pr(number)
-        self.clashes[frozenset(("h1", "h2"))] = ToolError("git cat-file failed: h2")
-        self.clashes[frozenset(("h2", "h3"))] = ToolError("git cat-file failed: h2")
+        self.clashes[frozenset(("h1", "h2"))] = NoCommit("git cat-file failed: h2", ["h2"])
+        self.clashes[frozenset(("h2", "h3"))] = NoCommit("git cat-file failed: h2", ["h2"])
         fetched = []
         self.tools.fetch_pr_head = lambda repo, pr: fetched.append(pr)
         self.tick()
-        self.assertEqual(sorted(fetched), [url(1), url(2), url(3)])
+        self.assertEqual(fetched, [url(2)])
         clashes, untested = self.current()
         self.assertEqual((clashes, [one["prs"] for one in untested]), ([], [[url(1), url(2)], [url(2), url(3)]]))
         self.assertIn("git cat-file failed: h2", untested[0]["why"])
@@ -313,6 +314,28 @@ class Pairs(World):
         self.tick()
         self.tick()
         self.assertEqual((len(self.current()[0]), len(self.failures())), (1, 1))
+
+    def test_any_failure_costs_only_the_pairs_that_need_the_read(self):
+        good = {name: getattr(self.tools, name) for name in ("health", "pr_state", "open_stack", "clashing_pair")}
+
+        def failing(name, failed, lost):
+            return lambda *args, **how: (_ for _ in ()).throw(failed) if lost & set(args) else good[name](*args, **how)
+
+        for failed in (ToolError("HTTP 500"), Offline("offline"), FileNotFoundError("gh"), KeyError("state"), TypeError("no checks"), RuntimeError("odd")):
+            for name in ("shared", *good):
+                with self.subTest(failed=failed, name=name):
+                    (self.engine.store.root / merge_clash.STATE).unlink(missing_ok=True)
+                    for number in (1, 2, 3):
+                        self.pr(number)
+                    for a, b in ((1, 2), (1, 3), (2, 3)):
+                        self.clash(a, b)
+                    self.shared.side_effect = failed if name == "shared" else None
+                    for one, answer in good.items():
+                        setattr(self.tools, one, failing(one, failed, {url(3), "h3"}) if one == name else answer)
+                    self.tick()
+                    clashes, untested = self.current()
+                    self.assertEqual([one["prs"] for one in clashes], [[url(1), url(2)], [url(1), url(3)], [url(2), url(3)]] if name == "shared" else [[url(1), url(2)]])
+                    self.assertEqual(len(untested), 0 if name in ("shared", "health") else 2)
 
     def test_a_head_that_moves_or_a_pr_that_merges_during_the_trial_drops_the_result(self):
         for change in ({"head": "later"}, {"state": "MERGED"}):

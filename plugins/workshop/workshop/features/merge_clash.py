@@ -9,9 +9,10 @@ from ..engine_base import LANDED, LANDING, MERGING, ci_state, stack_of
 from ..etags import _fits
 from ..merging import delivered, delivers
 from ..open_prs import shared
-from ..shell import Offline, ToolError
+from ..shell import ToolError
 from ..store import Run, read_state
 from ..tick import log_change
+from ..tools import NoCommit
 from . import asks
 
 STATE = "merge-clashes.json"
@@ -51,12 +52,12 @@ def green(engine: Engine, url: str, health: dict[str, dict[str, Any]]) -> str:
 
 
 def trial(engine: Engine, path: Path, pair: dict[str, str], fetched: dict[str, str]) -> list[str]:
-    """The files in conflict. Where git can't tell, each PR not fetched yet this tick is fetched once, and git is asked again."""
+    """The files in conflict. Each PR whose head git lacks is fetched once a tick, and git is asked again."""
     try:
         return engine.tools.clashing_pair(path, *pair.values())
-    except STOPS:
-        for url in pair:
-            if url in fetched:
+    except NoCommit as lacks:
+        for url, head in pair.items():
+            if head not in lacks.commits or url in fetched:
                 continue
             try:
                 engine.tools.fetch_pr_head(path, url)
@@ -90,7 +91,7 @@ def try_pairs(engine: Engine, cfg: dict[str, Any], prs: dict[str, Run], health: 
         why = ""
         try:
             head = green(engine, url, health)
-        except STOPS as failed:  # the head saved last stands, so a known pair stays listed
+        except Exception as failed:  # the head saved last stands, so a known pair stays listed
             head, why = saved["green"].get(url, ""), f"merge clash: reading {url}: {failed}"
         found["read"].append(url)
         found["said"][f"merge_clash {url}"] = name, run.key, why
@@ -109,7 +110,7 @@ def try_pairs(engine: Engine, cfg: dict[str, Any], prs: dict[str, Run], health: 
             files = trial(engine, path, pair, fetched)
             if (place := placed(engine, pair, seen) if files else ("", [])) is not None:
                 found["pairs"][key] = {"heads": pair, "files": files, "first": a, "apart": place[0], "below": place[1]}
-        except STOPS as failed:
+        except Exception as failed:
             why = " ".join(str(failed).split())
             found["untested"][key] = {"heads": pair, "why": why}
         found["said"][f"merge_clash {key}"] = name, prs[a].key, why and f"merge clash: {a} and {b} are untested: {why}"
@@ -128,17 +129,15 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
     health, why = {}, ""
     try:
         health = shared(engine.store.root, cfg, engine.clock, SAME_TICK)
-    except STOPS as failed:  # one repo can fail the whole search, so each PR then gets a read of its own
+    except Exception as failed:  # the search only saves calls, so each PR then gets a read of its own: merge_clash.md
         why = f"merge clash: reading the open PRs: {failed}"
-        if isinstance(failed, Offline):
-            repos = {}
     found["said"]["merge_clash read"] = "workshop", "merge_clash", why
     saved = load(engine)
     for name, prs in repos.items():
         why = ""
         try:
             try_pairs(engine, cfg, prs, health, saved, found)
-        except STOPS as failed:  # the other repos are still tested
+        except Exception as failed:  # the other repos are still tested
             why = f"merge clash: {failed}"
         found["said"][f"merge_clash repo {name}"] = name, "merge_clash", why
     return found
