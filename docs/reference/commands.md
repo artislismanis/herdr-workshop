@@ -112,7 +112,7 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 `approve`, `send-to`, `answer`, `retry`, `override` and `merge-listed` check the stop again under the lock. So does `decide`. If the run has moved, they send nothing and say so. [An answer lands on one stop](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) says what counts as moved and what the board checks.
 
-`workshop approve`: Says yes at a gate. At the gate of an [analysis report](pipelines.md#analysis-work-items), places replace where it goes, split by `;`. At the gate of a plan, you can add the words of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md#your-pick-goes-to-the-next-agents). The label of an option that says yes, such as `Start building`, works as a bare `approve`. At a `release` gate you can also give `Waiting on data`. The same goes for checks left after the merge. The run then moves to With people until you approve it. Any other words approve nothing. `send-to`, `decide`, the board and the question box [read your words the same way](#how-typed-words-pick-an-option).
+`workshop approve`: Says yes at a gate. At the gate of an [analysis report](pipelines.md#analysis-work-items), places replace where it goes, split by `;`. At the gate of a plan, you can add the words of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md#your-pick-goes-to-the-next-agents). The label of an option that says yes, such as `Start building`, works as a bare `approve`. At a `release` gate you can also give `Waiting on data`. The same goes for checks left after the merge. The run then moves to With people until you approve it. Any other words approve nothing. [How typed words pick an option](#how-typed-words-pick-an-option) is the same for each way to answer.
 
 `workshop send-to <key> <step> "<note>"`: [Moves a run to a step you choose](../how-to/send-work-back.md#sending-work-back). It sends work back from a gate, a stop or your review. It also [sends a stopped run on](../how-to/send-work-back.md#sending-a-stopped-run-on) to a later step. A refused step changes nothing, and the message says why.
 
@@ -136,13 +136,16 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 ### How typed words pick an option
 
-At a gate, your words pick an option where they fit that one alone. Workshop first looks for the full text of an option, letter for letter. If it finds none, it takes any case and leaves out the end mark and `(recommended)`. It then takes the short form too, which stops at the first full stop or the last colon.
+At a gate, your words pick an option where they fit that one alone. You can leave out the marks a card adds, such as `(recommended)`. Workshop first looks for the full text of an option, letter for letter.
 
-Words that fit two options pick neither, unless both send the same thing. With `Database: postgres` and `Database: mysql`, the word `Database` picks nothing. Type more of the option, or all of it.
+If no option has that text, capitals and the end mark don't matter. The part before the first full stop is then enough. So is the part before the last colon.
+
+Words that fit two options pick neither, unless both send the same thing. With `Database: postgres` and `Database: mysql`, the word `Database` picks nothing. Type the full text of the one you want.
 
 - `approve` and `decide` refuse such words, and nothing changes.
-- The question box saves no click.
+- The question box saves nothing, so the Principal asks again.
 - `send-to` and the board send your words as you typed them, as a change.
+- Where a gate asks several questions, a yes to one of them approves nothing. The board sends what you type there as it is.
 
 ### A prompt in the pane
 
