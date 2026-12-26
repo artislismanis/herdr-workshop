@@ -8,11 +8,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .. import where
 from ..boardview import name, title_in
 from ..engine import Engine
-from ..launch import running
+from ..engine_base import DATA_GATES
 from ..shell import ToolError
-from ..stopcards import APPLY_EDIT
+from ..stopcards import APPLY_EDIT, step_file
 from ..store import SNAPSHOT, Run, read_state, stamp, write_whole
 from . import Command, asks, catch_up, gate_pick, tonight
 from .hide_tokens import hide
@@ -63,6 +64,7 @@ def work_item_of(cfg: dict[str, Any], text: str) -> str:
 def standing(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, Any]]:
     """The lines that stay, as one on a work item goes once that merges or closes. Notes on each whether the backlog has listed it."""
     over = asks.over_by_runs(runs, asks.work_items_of(runs), asks.ended_prs(engine.store))
+    over |= {f"{run.repo}/{run.work_item}" for run in runs if run.outcome == "analysed" and not run.preparing}
     claimed = {f"{run.repo}/{run.work_item}" for run in runs if not (run.preparing and run.stands == "finished")}
     backlog = read_state(engine.store, SNAPSHOT).get("repos", {})
     kept = []
@@ -118,16 +120,23 @@ def entry(heading: str, *facts: str) -> list[str]:
     return [f"- {heading}", *(f"  - {plain(fact)}" for fact in facts if fact)]
 
 
-def needs_you(engine: Engine, cfg: dict[str, Any], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
+def by_hand(engine: Engine, one: asks.Found) -> str:
+    """The file with the steps to do before a yes at a gate after the merge, or nothing."""
+    after_merge = one.kind == "gate" and one.run and one.run.current and one.run.current["id"] in DATA_GATES
+    path = step_file(engine, one.run) if after_merge else None
+    return f"Follow the steps in {path} first. " if path else ""
+
+
+def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
     found = []
-    for one in tonight.waiting(engine, cfg):
+    for one in decisions:
         names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
         about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
         found += entry(
             f"**{one.number}.** {plain(one.ask)}",
             f"For: {', '.join(names)}" if names else "",
             *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
-            f"Do: {way(one)}",
+            f"Do: {by_hand(engine, one)}{way(one)}",
             *(f"Why now: {why}" for why in one.why_now if one.kind == "queue"),
             *asks.advice_of(one, at),
         )
@@ -148,11 +157,13 @@ def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:
     return first + rest
 
 
-def coming(engine: Engine, cfg: dict[str, Any], work_items: dict[str, str], label: Callable[[str], str], queue: list[str], cant: Callable[[str, object], None]) -> list[str]:
-    """The high-risk work items with a go or a merge ahead: those with a run, then the queue in the order it starts."""
+def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], queue: list[str], cant: Callable[[str, object], None]) -> list[str]:
+    """The high-risk work items with a go or a merge ahead: those with a run, then the queue in the order it starts. A merge that is asked for now is a decision, so it's left out."""
     place = {ref: at for at, ref in enumerate(queue)}
+    asked = {url for one in decisions if one.kind in ("merge", "gate", "stop") for url in one.names}
+    high = [one for one in tonight.coming(engine, cfg, cant, built=True) if one.risk == "high" and not (one.pr in asked and [*one.steps] == ["merge"])]
     found = []
-    for one in sorted((one for one in tonight.coming(engine, cfg, cant) if one.risk == "high"), key=lambda one: place.get(one.ref, -1)):
+    for one in sorted(high, key=lambda one: place.get(one.ref, -1)):
         work_item = work_items.get(one.ref, one.ref)
         found += entry(
             plain(label(work_item)),
@@ -171,13 +182,17 @@ def done(engine: Engine, runs: list[Run], work_items: dict[str, str], label: Cal
     return [line for when, ref, what in sorted(found, key=lambda one: stamp(one[0])) if stamp(when) >= midnight for line in entry(plain(label(work_items.get(ref, ref))), what)]
 
 
-def at_work(engine: Engine, work_items: dict[str, str], label: Callable[[str], str]) -> list[str]:
+def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[str]:
+    """Each run under way, a prepare and one that waits for a time or a free slot too."""
     found = []
-    for run in running(engine):
+    for run in runs:
+        if run.stands != "working" or run.your_turn:
+            continue
         ref = name(run)
         work_item = work_items.get(ref, ref)
         step = run.current["id"] if run.current else "its end"
-        found += entry(plain(label(work_item)), f"At {step}" + (f", in the run {ref}" if ref != work_item else ""), f"Held: {run.held}" if run.held else "")
+        waits = f", {where.state(run)}" if run.wake_at or run.queued_at else ""
+        found += entry(plain(label(work_item)), f"At {step}{waits}" + (f", in the run {ref}" if ref != work_item else ""), f"Held: {run.held}" if run.held else "")
     return found
 
 
@@ -194,16 +209,16 @@ def next_up(engine: Engine, label: Callable[[str], str], queue: list[str], canno
 def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run], unread: str) -> str:
     at = engine.clock()
     work_items, label = asks.work_items_of(runs), titles(engine, runs)
-    queue, cannot = start_order(engine, cfg), {}
+    queue, cannot, decisions = start_order(engine, cfg), {}, tonight.waiting(engine, cfg)
 
     def cant(ref: str, why: object) -> None:
         cannot[ref] = str(why)
 
     parts = {
-        "needs-you": needs_you(engine, cfg, work_items, label, at),
-        "coming": coming(engine, cfg, work_items, label, queue, cant),
+        "needs-you": needs_you(engine, decisions, work_items, label, at),
+        "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
         "done": done(engine, runs, work_items, label, at),
-        "now": at_work(engine, work_items, label),
+        "now": at_work(runs, work_items, label),
         "next": next_up(engine, label, queue, cannot),
     }
     text = ["# Now and next", "", f"Written {datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}."]

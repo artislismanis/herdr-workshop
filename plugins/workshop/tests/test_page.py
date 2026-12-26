@@ -24,7 +24,7 @@ from test_own_folders import refused  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop import followups  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import MERGES, WORK_ITEM_CLOSED  # noqa: E402
+from workshop.engine_base import AFTER_MERGE_STEP, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
 from workshop.features import asks, page  # noqa: E402
 from workshop.store import SNAPSHOT  # noqa: E402
 from workshop.tools import agent_settings  # noqa: E402
@@ -217,6 +217,60 @@ class Page(unittest.TestCase):
         self.run_main("page")
         self.assertIn("r/6: ", self.part("Coming to you"))
 
+    def test_a_merge_that_is_asked_for_given_or_left_to_the_tick_is_not_coming(self):
+        out = self.merge(move="others", state="needs review")
+        cases = {
+            "out for review": ("S-high", out, {}, True),
+            "a draft you have yet to review": ("S-high", None, {}, True),
+            "asked for now": ("S-high", self.merge(), {}, False),
+            "your go is given": ("S-high", out, {PR: {"run": "", "since": 0}}, False),
+            "merged": ("S-high", self.merge(move="done", state="merged"), {}, False),
+            "closed": ("S-high", self.merge(move="done", state="closed"), {}, False),
+            "medium risk": ("S-medium", out, {}, False),
+        }
+        for case, (cell, pr, merging, there) in cases.items():
+            with self.subTest(case):
+                self.reset()
+                run = self.save("1", stands="finished", cell=cell, pr=PR, opened=pr is not None)
+                run.step = len(run.pipeline["steps"])
+                self.store.save(run)
+                self.board(prs=[pr] if pr else [])
+                self.store.write(MERGING, merging)
+                self.run_main("page")
+                found = self.part("Coming to you")
+                self.assertEqual("r/1: " in found, there, found)
+                self.assertEqual(json.loads(self.run_main("needs-you", "--tonight", "--json"))["ahead"], [])
+
+    def test_a_high_risk_merge_the_tick_makes_is_not_coming(self):
+        self.config.write_text(tonight_tests.CONFIG.replace("S-low", "S-high"), encoding="utf-8")
+        self.save("1", stands="finished", cell="S-high", pr=PR, opened=True)
+        self.save("2", stands="finished", cell="S-high", pr=OTHER, opened=True, merge_after="the export has run")
+        self.board(prs=[self.merge(move="others", state="needs review"), self.merge(url=OTHER, number=12, move="others", state="needs review")])
+        self.run_main("page")
+        self.assertEqual(re.findall(r"(?m)^- (r/\d+)", self.part("Coming to you")), ["r/2"])
+
+    def test_a_check_by_hand_after_the_merge_names_its_report(self):
+        run = self.save("1", at="ci", pr=PR, merged_by="someone")
+        run.pipeline["steps"] += [AFTER_MERGE_STEP, {"id": "after-merge-by-hand", "stage": "Deploy", "kind": "gate", "report": "after-merge", "go": "They hold", "change": "Say what failed"}]
+        run.step, run.stands, run.reason = len(run.pipeline["steps"]) - 1, "wait", "Only you can do the checks left after the merge."
+        self.store.save(run)
+        report = self.store.files(run) / "after-merge.md"
+        report.write_text("Open the shop.\n", encoding="utf-8")
+        self.run_main("page")
+        self.assertIn(f"  - Do: Follow the steps in {report} first. Press a on r/1 on the board", self.part("Needs you"))
+
+    def test_now_says_what_a_run_that_waits_is_waiting_for(self):
+        self.save("1", at="ci", wake_at=time.time() + 600)
+        self.save("2", at="build", queued_at=time.time())
+        self.save("prep-3", "medium", preparing=True)
+        self.save("prep-4", "medium", preparing=True, your_turn=True)
+        self.run_main("page")
+        found = self.part("Now")
+        self.assertIn("  - At ci, waiting to run again later", found)
+        self.assertIn("  - At build, waiting for a free slot", found)
+        self.assertRegex(found, r"- r/3: .*\n  - At \S+, in the run r/prep-3")
+        self.assertNotIn("r/4", found)  # it waits on the person, so it's under Needs you
+
     def test_next_has_ten_of_the_queue_in_order_and_a_count_of_the_rest(self):
         self.board(*({"key": str(n), "title": f"T{n}", "size": "S", "risk": "low", **({"priority": True} if n == 12 else {})} for n in range(1, 14)))
         self.store.write("queue.json", {"r": ["3", "1"]})
@@ -393,6 +447,7 @@ class Page(unittest.TestCase):
         def slow(*args):
             text = render(*args)
             if not rendering.is_set():
+                adding.start()
                 rendering.set()
                 adding.join(0.2)  # it has to wait for this write
             return text
@@ -406,7 +461,6 @@ class Page(unittest.TestCase):
             ticking = threading.Thread(target=page.tick_done, args=(engine, cfg))
             ticking.start()
             self.assertTrue(rendering.wait(10))
-            adding.start()
             ticking.join(10)
             adding.join(10)
         self.assertIn("added meanwhile", self.text())

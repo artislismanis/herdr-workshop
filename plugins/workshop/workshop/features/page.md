@@ -7,12 +7,20 @@
 | Part | Name in `page add` | What it holds |
 |---|---|---|
 | Needs you | `needs-you` | Each [open decision](asks.md) but the drafts of follow-ups, with what to do and where |
-| Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Live runs come first. The queue follows |
+| Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Those with a run come first. The queue follows |
 | Done today | `done` | Each merge and each finished analysis since midnight, local time |
-| Now | `now` | The runs at work, each with its step |
+| Now | `now` | The runs under way, each with its step |
 | Next | `next` | The first ten work items of the queue, in start order. Then a count of the rest |
 
 Each work item has its number and title. The title comes from the run or from the saved backlog. Where neither has one, the page says `title not known`. Titles and added lines go on the page as one line each, with tokens hidden.
+
+## What goes under which part
+
+- A `release` or `after-merge-by-hand` gate has steps to do by hand. "Needs you" gives the path of their file.
+- An open PR can outlast its run, as a draft or out for review. Its merge is under "Coming to you". Once workshop asks you for the merge, it moves to "Needs you".
+- The page leaves out a merge that has your go. It leaves out one that the tick makes too.
+- "Now" has prepare runs too. It also has runs that wait for a set time or a free slot.
+- A run that waits on you is under "Needs you".
 
 ## When it is written
 

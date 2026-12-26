@@ -106,12 +106,13 @@ def highest_risk(engine: Engine, run: Run, profiled: str) -> str:
     return max((risk for risk in (*second_check.ratings(engine, run), profiled) if risk in RISKS), key=RISKS.index, default="")
 
 
-def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain) -> list[Ahead]:
+def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain, built: bool = False) -> list[Ahead]:
+    """The steps ahead of each live run and queued work item. With `built`, also the merge of a PR whose run has ended, until it has your go."""
     landing = saved_landing(engine.store, cfg)
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
-    live = [run for run in runs if run.stands != "finished" and not run.landed and (run.repo, run.key) not in settled]
+    live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not landing.entry(run.pr)) and not run.landed and (run.repo, run.key) not in settled]
     found = []
     with engine.store.log_kept():  # each run and queued item asks the log
         profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
