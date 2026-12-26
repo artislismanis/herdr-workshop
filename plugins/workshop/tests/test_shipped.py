@@ -346,4 +346,4 @@ class Rules(Case):
         shipped.delivered(log)
         self.assertEqual((stats(log), stats_data(log)), before)
         self.assertIn("  2026-12: 1 PRs merged, $2.00 each", before[0])
-        self.assertEqual([before[1]["by_ticket"][name]["usd"] for name in ("r/1", "r/rev-11", "r/check-1")], [2.0, 4.0, 8.0])
+        self.assertEqual([before[1]["by_work_item"][name]["usd"] for name in ("r/1", "r/rev-11", "r/check-1")], [2.0, 4.0, 8.0])

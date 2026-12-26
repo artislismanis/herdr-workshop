@@ -6,7 +6,7 @@ import random
 import re
 import tempfile
 import unittest
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -57,7 +57,7 @@ class Saved(unittest.TestCase):
         self.saved_run = self.store.path("r", "1")
 
     def old_run(self, entries):
-        return {"format": FORMAT} | as_saved(asdict(replace(self.run_, plan_clash={"asked": True, "settled": {"ticket": {"pick": "ticket"}}, "open": entries})))
+        return {"format": FORMAT} | as_saved(replace(self.run_, plan_clash={"asked": True, "settled": {"ticket": {"pick": "ticket"}}, "open": entries}).saved())
 
     def files(self, entries):
         """Each file: its path, what the old version put in it, how to read its entries and how to write what was read."""
@@ -174,11 +174,11 @@ class Words(unittest.TestCase):
             text = text.replace(one, "")
         return [line for line in text.splitlines() if re.search(word, line, re.IGNORECASE)]
 
-    def test_only_the_label_on_a_model_call_says_ticket(self):
+    def test_nothing_says_ticket_and_each_model_call_is_labelled_with_its_work_item(self):
         for name, count in (("features/plan_clash.py", 1), ("followups.py", 2)):
             with self.subTest(file=name):
-                self.assertEqual(self.left(CODE / name, "ticket", '"ticket": run.key'), [])
-                self.assertEqual((CODE / name).read_text(encoding="utf-8").count('"ticket": run.key'), count)
+                self.assertEqual(self.left(CODE / name, "ticket"), [])
+                self.assertEqual((CODE / name).read_text(encoding="utf-8").count('"work_item": run.key'), count)
         self.assertEqual(self.left(CODE / "prompts" / "weigh-clash.md", "ticket"), [])
 
     def test_no_follow_up_work_item_is_called_a_draft(self):

@@ -327,22 +327,22 @@ class Planning:
         if found[-1] == "out":
             for key in [run.key, *parts]:
                 source.dequeue(key)
-            run.landed_as = "designed"
+            run.left_as = "designed"
         else:
             taken, new = self.takes(source, run.repo, work_item)
             if work_item not in taken:
-                run.unqueued, run.landed_as = "It's designed, and wasn't queued, as it is closed or in delivery.", "designed"
+                run.unqueued, run.left_as = "It's designed, and wasn't queued, as it is closed or in delivery.", "designed"
                 return
             if new and (why := self.off_list_for(run, new)):
                 if work_item in new:
-                    run.unqueued, run.landed_as = f"It's designed, and wasn't queued: {why}. {self.queue_by(source, run.repo, work_item, [work_item], 'its')} queues it.", "designed"
+                    run.unqueued, run.left_as = f"It's designed, and wasn't queued: {why}. {self.queue_by(source, run.repo, work_item, [work_item], 'its')} queues it.", "designed"
                     return
                 run.unqueued = f"It's in the queue, but {', '.join(new)} {'was' if len(new) == 1 else 'were'} not: {why}. {self.queue_by(source, run.repo, work_item, new, 'a')} queues it."
                 taken, new = [one for one in taken if one not in new], []
             self.put_in_queue(source, taken, new)
             place = max(int(found[-1]) - 1, 0)
             others[place:place] = taken
-            run.landed_as = "queued"
+            run.left_as = "queued"
         self.store.write(QUEUE, {**self.store.read(QUEUE), run.repo: others})
         self.store.event(run, "queued", place=found[-1])
 
@@ -578,7 +578,7 @@ class Planning:
     def _clear_branch(self, old: Run, base: str, below: str) -> None:
         """A run that ended can leave its branch with no worktree: features/leftovers.md. One with no commits of its own goes, so the start makes it afresh on the base."""
         repo = Path(old.repo_path)
-        if old.landed != "dropped" or old.worktree or old.on_a_pr or not old.branch or not self.tools.has_branch(repo, old.branch):
+        if old.how != "dropped" or old.worktree or old.on_a_pr or not old.branch or not self.tools.has_branch(repo, old.branch):
             return
         self.tools.look_alikes(repo, old.base)  # a tag counts 0 commits here
         at = self.tools.head(repo, f"refs/heads/{old.branch}")

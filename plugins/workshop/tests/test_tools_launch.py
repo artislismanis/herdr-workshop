@@ -60,8 +60,8 @@ class Profile(unittest.TestCase):
     def test_a_tagged_agent_tells_telemetry_its_repo_work_item_and_step(self):
         with mock.patch("workshop.tools.claude_settings", return_value={}), mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("OTEL_RESOURCE_ATTRIBUTES", None)
-            settings = launch_profile(blocks()["build"], WORK, skills=False, tags={"repo": "my repo", "ticket": "DE-1", "cell": "S-low", "round": "2", "role": "run", "step": "build"}).settings
-        self.assertEqual(settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=my%20repo,ticket=DE-1,cell=S-low,round=2,role=run,step=build")
+            settings = launch_profile(blocks()["build"], WORK, skills=False, tags={"repo": "my repo", "work_item": "DE-1", "cell": "S-low", "round": "2", "role": "run", "step": "build"}).settings
+        self.assertEqual(settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=my%20repo,work_item=DE-1,cell=S-low,round=2,role=run,step=build")
 
     def test_your_own_telemetry_tags_stay_ahead_of_ours(self):
         with mock.patch("workshop.tools.claude_settings", return_value={"env": {"OTEL_RESOURCE_ATTRIBUTES": "host=dev"}}):
@@ -73,9 +73,9 @@ class Profile(unittest.TestCase):
 
     def test_a_handed_over_worktree_counts_your_session_as_your_review(self):
         with mock.patch("workshop.tools.claude_settings", return_value={}):
-            launch = launch_profile(blocks()["tasks"], WORK, skills=False, tags={"repo": "r", "ticket": "DE-1", "step": "tasks"})
-        self.assertEqual(launch.handed_over().settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=r,ticket=DE-1,step=your-review")
-        self.assertEqual(launch.settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=r,ticket=DE-1,step=tasks")
+            launch = launch_profile(blocks()["tasks"], WORK, skills=False, tags={"repo": "r", "work_item": "DE-1", "step": "tasks"})
+        self.assertEqual(launch.handed_over().settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=r,work_item=DE-1,step=your-review")
+        self.assertEqual(launch.settings["env"]["OTEL_RESOURCE_ATTRIBUTES"], "repo=r,work_item=DE-1,step=tasks")
 
     def test_prompt_suggestions_are_off_at_launch_and_in_a_handed_over_worktree(self):
         with mock.patch("workshop.tools.claude_settings", return_value={}):

@@ -25,11 +25,11 @@ class Keeping:
 
     def restack(self, run: Run) -> Run:
         """A layer of a stack follows the PR below it: onto its new commits, and onto its base once it merges. Never while an agent or a proof works in the checkout, another run is live on its PR, such as a fix, a restack step onto the same branch has yet to end, or a step has yet to end clean."""
-        if not run.below or not run.worktree or run.landed or run.phase == "prompted" or run.phase.startswith("proof-") or run.proof_laid or run.your_turn or run.over_budget or run.unvetted or self.other_run(run) or not self.store.exists(run.repo, run.below):
+        if not run.below or not run.worktree or run.over or run.phase == "prompted" or run.phase.startswith("proof-") or run.proof_laid or run.your_turn or run.over_budget or run.unvetted or self.other_run(run) or not self.store.exists(run.repo, run.below):
             return run
         below = self.store.load(run.repo, run.below)
-        if below.landed in ("closed", "dropped"):
-            gone = f"The PR for {run.below} below it is {below.landed}, so this branch has nothing to sit on. Drop it, or move it onto the base by hand."
+        if below.how in ("closed", "dropped"):
+            gone = f"The PR for {run.below} below it is {below.how}, so this branch has nothing to sit on. Drop it, or move it onto the base by hand."
             if run.stands == "wait":
                 self._tell_once(run, gone)
             elif run.stands != "stop":
@@ -112,16 +112,16 @@ class Keeping:
 
     def other_run(self, run: Run) -> bool:
         """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
-        return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.landed and r.stands != "finished" and not r.offered for r in self.store.all())
+        return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
     def writer_on(self, run: Run) -> bool:
         """Whether a fix or a reply holds the checkout of this run's PR. Finished replies with something to send hold it until you do, as the send commits."""
-        return any(r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.landed and (r.owes_replies or r.fixing and r.stands != "finished") for r in self.store.all())
+        return any(r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished") for r in self.store.all())
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
         for review in self.store.all():
-            if not review.independent or review.check_of or (review.repo, review.pr) != (repo, pr) or review.landed or review.offered or review.stands not in ("working", "wait"):
+            if not review.independent or review.check_of or (review.repo, review.pr) != (repo, pr) or review.over or review.offered or review.stands not in ("working", "wait"):
                 continue
             step = review.current
             self._let_go(review, keep=False)
@@ -154,7 +154,7 @@ class Keeping:
 
     def _hold_approvals(self, repo: str, key: str, pr: str) -> None:
         """Notes who approves a PR that's about to be pushed, and each one stacked above it, as GitHub may dismiss those once its base moves. A later tick compares."""
-        above = [r for r in self.store.all() if r.repo == repo and r.below and r.pr and not r.landed]
+        above = [r for r in self.store.all() if r.repo == repo and r.below and r.pr and not r.over]
         layers = [(key, pr)]
         for below, _ in layers:  # grows as it goes, up the stack
             layers += [(r.key, r.pr) for r in above if r.below == below]

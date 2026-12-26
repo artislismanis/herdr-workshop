@@ -119,15 +119,15 @@ class Who(unittest.TestCase):
 
     def test_a_one_shot_call_carries_its_tags_in_its_settings_after_yours_and_none_without(self):
         own = own_home()
-        tags = {"repo": "r", "ticket": "T-1", "step": "pr text"}
-        for yours, given, wanted in (({}, tags, "repo=r,ticket=T-1,step=pr%20text"), ({"env": {"OTEL_RESOURCE_ATTRIBUTES": "host=dev"}}, tags, "host=dev,repo=r,ticket=T-1,step=pr%20text"), ({}, None, None)):
+        tags = {"repo": "r", "work_item": "T-1", "step": "pr text"}
+        for yours, given, wanted in (({}, tags, "repo=r,work_item=T-1,step=pr%20text"), ({"env": {"OTEL_RESOURCE_ATTRIBUTES": "host=dev"}}, tags, "host=dev,repo=r,work_item=T-1,step=pr%20text"), ({}, None, None)):
             with reading() as (called, found), mock.patch("workshop.tools.claude_settings", return_value=yours), mock.patch.dict(os.environ, own, clear=True):
                 Tools("", "").claude("hi", "haiku", [], tags=given)
             self.assertEqual(found[-1].get("env", {}).get("OTEL_RESOURCE_ATTRIBUTES"), wanted)
             self.assertNotIn("OTEL_RESOURCE_ATTRIBUTES", called.call_args.kwargs["env"] or {})
         with reading() as (called, found), mock.patch("workshop.tools.claude_settings", return_value={}), mock.patch.dict(os.environ, own | {"OTEL_RESOURCE_ATTRIBUTES": "mine=1"}, clear=True):
             Tools(BUILD, READ).claude("hi", "haiku", [], writes=True, tags=tags)
-        self.assertEqual(found[-1]["env"]["OTEL_RESOURCE_ATTRIBUTES"], "mine=1,repo=r,ticket=T-1,step=pr%20text")
+        self.assertEqual(found[-1]["env"]["OTEL_RESOURCE_ATTRIBUTES"], "mine=1,repo=r,work_item=T-1,step=pr%20text")
         self.assertEqual(found[-1]["env"]["GH_TOKEN"], SENT["GH_TOKEN"])
 
     def test_the_copy_of_changed_settings_holds_no_token(self):

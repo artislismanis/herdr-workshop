@@ -346,8 +346,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """`word` is what the sidebar says of the run, once what's settled or put aside is known. A save knows only the run's own word."""
         word = word or run.label
         if run.pane:
-            spent = 0 if run.landed else total(self.store.events(run))
-            self.tools.mark(run.pane, "" if run.landed else f"{word} ${spent:.2f}" if spent else word)
+            spent = 0 if run.over else total(self.store.events(run))
+            self.tools.mark(run.pane, "" if run.over else f"{word} ${spent:.2f}" if spent else word)
         # An idle agent looks like it wants input, but workshop never reads what's typed there.
         title = "answer on the board: a on Now" if run.stands in ("wait", "stop") and not run.your_turn else "your-review: talk here" if self.reviewable(run) else ""
         for pane in (run.pane, run.step_pane):
@@ -355,7 +355,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self.tools.title(pane, title)
 
     def delivered(self, run: Run) -> bool:
-        return run.stands == "finished" and bool(run.pr) and not run.landed and not run.on_a_pr
+        return run.stands == "finished" and bool(run.pr) and not run.over and not run.on_a_pr
 
     def holdable(self, run: Run) -> bool:
         """Stopped, or finished with its PR open and not merged."""
@@ -370,7 +370,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         return mark(run, self.store.events(run))
 
     def review_ready(self, run: Run) -> bool:
-        return self.reviewable(run) or (run.on_a_pr and run.stands == "finished" and not run.landed)
+        return self.reviewable(run) or (run.on_a_pr and run.stands == "finished" and not run.over)
 
     def _last_report(self, run: Run) -> Path:
         return self._report(run, [s for s in run.pipeline["steps"] if s["kind"] == "agent"][-1])
@@ -595,15 +595,16 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._landed(run)
             return
         if run.preparing:
-            left_as = run.landed_as or next((s["label"] for s in reversed(run.pipeline["steps"][: run.step]) if "label" in s), "prepared")
+            placed = run.left_as  # by the queue talk, if it moved the work item
+            left_as = placed or next((s["label"] for s in reversed(run.pipeline["steps"][: run.step]) if "label" in s), "prepared")
             self.store.event(run, "prepared", **run.conclude(left_as))
             self.save(run)
-            said = {"queued": "It's in the queue.", "designed": "It's designed, and out of the queue. Q on its card on the Backlog queues it."}.get(run.landed_as, "It's on the work item. p on the Backlog with its number starts the next stage.")
-            self.tools.notify(f"Workshop: {run.key} {run.landed}", run.unqueued or said)
+            said = {"queued": "It's in the queue.", "designed": "It's designed, and out of the queue. Q on its card on the Backlog queues it."}.get(placed, "It's on the work item. p on the Backlog with its number starts the next stage.")
+            self.tools.notify(f"Workshop: {run.key} {left_as}", run.unqueued or said)
             self._tidy(run)
             return
         if run.fixing:
-            run.stands, run.landed = "finished", "green"  # its PR is still open, so it has no outcome yet
+            run.stands, run.left_as = "finished", "green"  # its PR is still open, so it has no outcome yet
             self.store.event(run, "green")
             self.save(run)
             left = self._count_unpushed(run)
@@ -728,7 +729,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if "lead" in publisher:
                 continue
             try:
-                link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "ticket": run.key, "step": "publish"})
+                link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "work_item": run.key, "step": "publish"})
             except STOPS as failed:
                 raise Park(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken") from failed
             add_link(files, place, link)

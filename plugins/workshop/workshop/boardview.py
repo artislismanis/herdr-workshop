@@ -249,7 +249,7 @@ def checks_hold(pr: dict[str, Any]) -> str:
 
 
 def completed(run: Run) -> bool:
-    return run.stands == "finished" and run.landed != "dropped"
+    return run.stands == "finished" and run.how != "dropped"
 
 
 def step_id(run: Run) -> str:
@@ -282,7 +282,7 @@ def stage_state(run: Run, indexes: list[int]) -> tuple[str, str, str]:
         return "○", "dim", "not started"
     here = not completed(run) and run.step in indexes
     reworked = any(run.loops.get(steps[index]["id"]) for index in indexes)
-    if here and run.landed == "dropped":
+    if here and run.how == "dropped":
         return "◐", "red", "dropped"
     if here and run.stands == "stop":
         return "◐", "red", "held"
@@ -319,7 +319,7 @@ def block(style: str) -> str:
 
 
 def run_style(run: Run) -> str:
-    return block("dim" if run.landed else COLOURS[run.stands])
+    return block("dim" if run.over else COLOURS[run.stands])
 
 
 def limit_style(window: str, used: float, left: float) -> str:
@@ -472,9 +472,9 @@ def lead_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line
 
 def doing(run: Run) -> str:
     """A run's word: what you do next while it waits on you, working while an agent has it, waiting while people do, and how it ended."""
-    if run.landed in ("merged", "closed", "dropped"):
-        return "done" if run.deployed == "prod" else run.landed
-    if run.landed or (run.stands == "finished" and not run.with_you and run.on_a_pr):
+    if run.how in ("merged", "closed", "dropped"):
+        return "done" if run.deployed == "prod" else run.how
+    if run.over or (run.stands == "finished" and not run.with_you and run.on_a_pr):
         return "done"
     if run.analysing and run.stands == "wait" and run.current and run.current["kind"] == "gate":
         return "review"  # a report to read, which waits its turn with the PRs to review
@@ -623,7 +623,7 @@ def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:
 def run_for(runs: list[Run], ref: tuple[str, str] | None) -> Run | None:
     """The run behind a row, whose question it has and which its keys act on. On a PR, what's working on it now comes before the delivery that made it."""
     found = [r for r in runs if ref in ((r.repo, r.key), ("#pr", r.pr))]
-    return next((r for r in found if r.on_a_pr and not r.landed), found[0] if found else None)
+    return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
 
 
 def pr_rows(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool]) -> list[dict[str, Any]]:
@@ -829,7 +829,7 @@ class Standing:
                 self.lapsed.add(key)
             else:
                 self.settled[ref] = self.hold.settled[key]
-        elif run.landed:
+        elif run.over:
             if ref in self.last:
                 self.settled[ref] = stamp(self.last[ref])
             else:
@@ -839,7 +839,7 @@ class Standing:
 
     def stopped_anew(self, run: Run, settled: float) -> bool:
         """Stopped since it settled. Stops are logged to the whole second, so one in the same second counts."""
-        if run.stands not in ("stop", "wait") or run.landed or self.stale(run):
+        if run.stands not in ("stop", "wait") or run.over or self.stale(run):
             return False
         return self.stops.get((run.repo, run.key), float("-inf")) >= int(settled)
 
@@ -894,7 +894,7 @@ class Standing:
         else:
             shown = focus or owner
             named = heading(focus) if focus else DONE
-            word = doing(focus) if focus else doing(owner) if owner.landed else "merged" if merged else "done"
+            word = doing(focus) if focus else doing(owner) if owner.over else "merged" if merged else "done"
             since = self.last.get((shown.repo, shown.key), "") if shown else ""
             order, change = since, change_of(shown) if shown else ""
         at = max((self.settled[(r.repo, r.key)] for r in group if (r.repo, r.key) in self.settled), default=float("-inf"))
@@ -1138,11 +1138,11 @@ def pull_item(pr: dict[str, Any], run: Run | None) -> Item:
 
 def run_item(run: Run, title: str, stamp: str, checks: str = "", kind: str = "", word: str = "") -> Item:
     """`word` is what a settled run says, as what it waited on has gone."""
-    colour = "dim" if run.landed or word else "yellow" if run.with_you or run.your_turn else COLOURS[run.stands]
+    colour = "dim" if run.over or word else "yellow" if run.with_you or run.your_turn else COLOURS[run.stands]
     dot = Span("●", CI_DOTS.get(checks, "dim")) if run.pr else Span(" ")
     if run.left_alone:
         title += f", left {len(run.left_alone)} alone"
-    return Item((rank(word or doing(run), run), stamp), OWNER[True], (word or doing(run), colour), name(run), title, "you" if run.with_you or doing(run) == "waiting" and run.pr else "" if run.stands == "finished" else step_id(run), stamp, dot, kind or home(run), run=run, waiting=heading(run) == "Needs you" and not run.landed and not word, tone="yellow" if run.left_alone else "")
+    return Item((rank(word or doing(run), run), stamp), OWNER[True], (word or doing(run), colour), name(run), title, "you" if run.with_you or doing(run) == "waiting" and run.pr else "" if run.stands == "finished" else step_id(run), stamp, dot, kind or home(run), run=run, waiting=heading(run) == "Needs you" and not run.over and not word, tone="yellow" if run.left_alone else "")
 
 
 def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) -> Item:
@@ -1182,7 +1182,7 @@ def plain_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) 
         item.title, item.kind = prefix + item.title, row.tab
         return item
     run = row.run
-    item = run_item(run, prefix + title(row.owner if folded(row) and row.owner else run), row.since, ci(run.pr), row.tab, row.word if row.group == DONE and not run.landed else "")
+    item = run_item(run, prefix + title(row.owner if folded(row) and row.owner else run), row.since, ci(run.pr), row.tab, row.word if row.group == DONE and not run.over else "")
     item.name = row_name(work_item or run)
     return item
 
@@ -1471,7 +1471,7 @@ def timeline(run: Run, events: list[dict[str, Any]], reports: tuple[str, ...], w
         finished = [e for e in seen if e["type"] == "step" and e.get("state") == "done"]
         rounds = len([e for e in seen if e["type"] == "step" and e.get("state") == "running"])
         current = index == run.step and not completed(run)
-        mark, style = ("◐", "red" if run.landed == "dropped" else COLOURS[run.stands]) if current else ("●", "green") if index < run.step or done_all(run) or (finished and not run.until) else ("○", "dim")
+        mark, style = ("◐", "red" if run.how == "dropped" else COLOURS[run.stands]) if current else ("●", "green") if index < run.step or done_all(run) or (finished and not run.until) else ("○", "dim")
         verdict = finished[-1].get("verdict", "") if finished else ""
         # Solid: workshop saw the result itself. Hollow: the agent's word. Gates are yours, so unmarked.
         source = "" if verdict in ("", "SKIPPED") else "◆" if step["kind"] in ("command", "proof", "ci") else "◇" if step["kind"] == "agent" else ""

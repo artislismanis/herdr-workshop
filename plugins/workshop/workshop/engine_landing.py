@@ -50,7 +50,7 @@ class Landing:
                 # A draft is still your-review, so the work item stays in progress until the PR opens.
                 self._move(run, "merged" if pr["state"] == "MERGED" else "working" if pr["isDraft"] else "approved" if pr["reviewDecision"] == "APPROVED" else "review")
             self.save(run)
-            if run.landed:
+            if run.over:
                 self._tidy(run, pr["headRefOid"])
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=str(failed))
@@ -71,7 +71,7 @@ class Landing:
     def _end_fixes(self, url: str, how: str) -> None:
         """The PR is over, so nothing is left for a fix to do: whatever one is in the middle of stops."""
         for run in self.store.all():
-            if not run.fixing or run.pr != url or run.landed:
+            if not run.fixing or run.pr != url or run.over:
                 continue
             self._end_with_pr(run, how)
 
@@ -278,7 +278,7 @@ class Landing:
         if not (where / livecheck.OVER).exists() and self.live_spent(run) >= check["budget"]:
             (where / livecheck.OVER).write_text("", encoding="utf-8")
             for one in inside.all():
-                if not one.landed and (one.stands == "working" or self._live_stopped(one)):  # one waiting at its draft PR has delivered
+                if not one.over and (one.stands == "working" or self._live_stopped(one)):  # one waiting at its draft PR has delivered
                     self._live_workshop(run, where, "drop", one.key)
         elif not (where / livecheck.OVER).exists() and not self.throttle.hold_steps():
             self._live_workshop(run, where, "tick")
@@ -296,7 +296,7 @@ class Landing:
     @staticmethod
     def _live_stopped(one: Run) -> bool:
         """A run inside that ended without delivering, or stopped to ask a person. One waiting at its draft PR has delivered."""
-        return one.stands == "stop" or one.landed in ("dropped", "closed") or one.stands == "wait" and not one.pr
+        return one.stands == "stop" or one.how in ("dropped", "closed") or one.stands == "wait" and not one.pr
 
     def _live_done(self, run: Run, step: dict[str, Any]) -> None:
         """Ends the check: workshop reads the runs inside and decides the verdict, writes `live-check.md`, says it on the work item, and ends the run or keeps its `release` gate."""
@@ -345,7 +345,7 @@ class Landing:
 
     def tidy(self, run: Run) -> str:
         """Tries again to take away the checkout and workspace of a run that's over, and says why if they stay."""
-        over = run.landed or run.merged_by
+        over = run.over or run.merged_by
         dropped = self._dropped(run)
         refused = (
             f"is {run.label}, not done" if run.stands != "finished"
@@ -457,7 +457,7 @@ class Landing:
     def tidy_closed(self, run: Run) -> None:
         """The work item is closed, so a stopped run ends, its worktree goes and its branch stays: features/leftovers.md. One stopped after its merge is left alone, as the merge closes the work item and work such as release steps is still to do."""
         stopped = run.stands in ("stop", "wait") and not run.merged_by
-        if not stopped and not (run.stands == "finished" and (run.landed or run.merged_by)):
+        if not stopped and not (run.stands == "finished" and (run.over or run.merged_by)):
             return
         if not run.worktree or not Path(run.worktree).is_dir() or self._shares_checkout(run):
             return
@@ -492,8 +492,8 @@ class Landing:
         self._forget_checkout(run, beside)
 
     def _dropped(self, run: Run) -> bool:
-        """Whether you dropped it since it last started. One dropped after its merge never says so in `landed`."""
-        return run.landed == "dropped" or next((e["type"] for e in reversed(self.store.events(run)) if e["type"] in ("dropped", "claimed")), "") == "dropped"
+        """Whether you dropped it since it last started. One dropped after its merge never says so in `how`."""
+        return run.how == "dropped" or next((e["type"] for e in reversed(self.store.events(run)) if e["type"] in ("dropped", "claimed")), "") == "dropped"
 
     def _count_unpushed(self, run: Run) -> str:
         """What a reply or conflict run ends with that is only on this machine, as a line for you, or nothing."""
@@ -533,17 +533,17 @@ class Landing:
         if run.stands in ("stop", "wait"):  # such as one whose work item closed. A line from before this stop is old
             last = next((e for e in reversed(self.store.events(run)) if e.get("held_as", e["type"]) in ("kept_worktree", "stop", "wait")), {})
             return last["reason"] if last.get("type") == "kept_worktree" else ""
-        if run.stands != "finished" or not (run.landed or run.merged_by):
+        if run.stands != "finished" or not (run.over or run.merged_by):
             return ""
         said = next((e["reason"] for e in reversed(self.store.events(run)) if e["type"] == "kept_worktree"), "")
-        return said or ("dropped before workshop recorded why" if run.landed == "dropped" else "")
+        return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
     def _tidy(self, run: Run, landed_head: str = "", dropped: bool = False) -> str:
         """A finished run's checkout goes, unless it holds work: wt refuses uncommitted changes, and a head the PR's head doesn't contain has commits nobody pushed. A dropped run's is checked first, and its branch goes too. Says why it stayed, or nothing."""
         if not run.worktree:
             return ""
         self._sweep_scratchpads(run)  # first, as the transcripts that name them are found by the checkout
-        over = dropped or run.merged_by or run.landed in ("merged", "closed")
+        over = dropped or run.merged_by or run.how in ("merged", "closed")
         try:
             if run.check_of:  # a throwaway checkout of a commit the clone has, with nothing in it to keep
                 if Path(run.worktree).is_dir():

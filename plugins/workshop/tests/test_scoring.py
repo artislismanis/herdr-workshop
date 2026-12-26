@@ -95,7 +95,7 @@ class Scoring(Case):
         self.score()
         (call,) = self.tools.asked
         self.assertEqual((call["model"], call["tools"], call["max_usd"], call["add_dirs"]), ("claude-haiku-5-5", ["Read", "Grep", "Glob"], 0.5, [self.kept()]))
-        self.assertEqual(call["tags"], {"repo": "repo", "ticket": "DE-1", "step": "score"})
+        self.assertEqual(call["tags"], {"repo": "repo", "work_item": "DE-1", "step": "score"})
         for given in ("# DE-1: Do the thing", "I built the thing.", "diff f1 h1", "Changed behaviour has a test", "- poor"):
             self.assertIn(given, call["prompt"])
         (event,) = self.logged("scored")
@@ -121,7 +121,7 @@ class Scoring(Case):
         with mock.patch("workshop.store.now", return_value="2099-01-01T00:00:00Z"):
             self.score()
         after = stats_data(self.engine.store.history())
-        for key in ("tickets_finished", "first_pass", "first_pass_machine", "rounds_per_ticket"):
+        for key in ("work_items_finished", "first_pass", "first_pass_machine", "rounds_per_work_item"):
             self.assertEqual(after[key], before[key])
         self.assertEqual((moved_at(self.engine.store.history()), total(self.engine.store.events(run))), (age, budget))
         self.assertEqual(after["by_step"]["score"]["usd"], 0.05)
@@ -139,7 +139,7 @@ class Scoring(Case):
     def test_a_grade_alone_makes_no_work_item_one_to_measure(self):
         self.engine.store.note("repo", "DE-9", "finished", pr="p", head="h", fork="f")
         self.engine.store.note("repo", "DE-9", "spent", step="score", check=True, scorer="quality", **spent("claude-haiku-5-5"))
-        self.assertEqual(stats_data(self.engine.store.history())["tickets_finished"], 0)
+        self.assertEqual(stats_data(self.engine.store.history())["work_items_finished"], 0)
 
     def test_an_error_records_no_score_leaves_the_run_and_isnt_tried_again(self):
         cases = (("the call fails", ToolError("claude failed: boom"), "boom", 0.5), ("an unknown label", "excellent", "isn't one of the labels", 0.5), ("the cap is reached", "good", "cost cap", 0.05))

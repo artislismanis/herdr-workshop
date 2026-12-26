@@ -480,7 +480,7 @@ def weigh(engine: Any, run: Run, settings: dict[str, Any]) -> dict[str, Any] | N
     clashes = [{"work_item":one["work_item"], "its PR": "none" if (other := live.get(one["work_item"])) is None or not other.pr else "merged" if merged(other) else "open", f"rule of {run.key}": one["ours"], f"rule of {one['work_item']}": one["theirs"], "risk": one["risk"], "why": one["why"], "advice": f"{one['advice']} {one['advised']}"} for one in state["open"]]
     fills = {"key": run.key, "clashes": json.dumps(clashes, indent=1, ensure_ascii=False), "decisions": learn.standing(workflow_files(Path(run.repo_path), run.repo)) or "None yet.", "items": "\n\n".join(work_item_text(engine, one) for one in work_items)}
     try:
-        reply = engine.tools.claude(filled("weigh-clash.md", run.repo, fills), settings.get("model", lead.MODEL), ["Read"], tags={"repo": run.repo, "ticket": run.key, "role": "operator", "step": "operator"})
+        reply = engine.tools.claude(filled("weigh-clash.md", run.repo, fills), settings.get("model", lead.MODEL), ["Read"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})
         return found | {"said": {one_line(one["work_item"]).lstrip("#"): one for one in lead.loads(reply["result"])["clashes"]}}
     except UsageLimit as limited:

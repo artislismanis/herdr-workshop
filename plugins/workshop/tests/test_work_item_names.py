@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict, fields
+from dataclasses import fields
 from pathlib import Path
 from unittest import mock
 
@@ -37,8 +37,8 @@ OLD = re.compile("brief|ticket", re.IGNORECASE)
 OTHER_MEANINGS = {"BRIEF", "BRIEF_ROWS", "BRIEF_LINE", "briefing", "_brief_lead", "lead_brief"}
 # A function and its name for a card or for the text of a chat.
 OTHER_ARGUMENTS = {("ask_again", "brief"), ("merge_listed", "brief"), ("open_workstream_lead", "brief"), ("_lead_tab", "brief")}
-# Saved names, config values, tags on spend and the pipeline, which stay until each has a move of its own.
-SAVED = {(name, "ticket") for name in ("engine.py", "engine_premise.py", "engine_steps.py", "lead.py", "scoring.py", "tick.py", "hidden_check.py", "reconcile.py")}
+# The name of the pipeline, which stays until it has a move of its own.
+SAVED = {("tick.py", "ticket")}
 RECORDS = [CODE / f"{name}.py" for name in ("workstreams", "reconcile", "workstream_lead", "features/lead_wait")]
 ROUNDS = 200
 
@@ -217,7 +217,7 @@ class Generated(unittest.TestCase):
         on_disk = as_saved({f.name: f for f in plain_fields})
         path = self.store.path("r", "1")
         for _ in range(ROUNDS):
-            saved = {"format": FORMAT} | as_saved(asdict(run()) | {f.name: self.value(f.type) for f in plain_fields})
+            saved = {"format": FORMAT} | as_saved(run().saved() | {f.name: self.value(f.type) for f in plain_fields})
             write_json(path, saved)
             self.store.save(self.store.load("r", "1"))
             again = json.loads(path.read_text(encoding="utf-8"))

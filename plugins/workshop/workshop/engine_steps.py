@@ -59,7 +59,7 @@ def _can_refuse(run: Run, step: dict[str, Any]) -> bool:
 
 def _tags(run: Run, step: dict[str, Any]) -> dict[str, str]:
     """Step last: a handed-over worktree's local settings swap it for your-review."""
-    return {"repo": run.repo, "ticket": run.key, "cell": run.cell or run.tag_cell or "none", "round": str(run.rounds), "role": "run", "step": step.get("id", "")}
+    return {"repo": run.repo, "work_item": run.key, "cell": run.cell or run.tag_cell or "none", "round": str(run.rounds), "role": "run", "step": step.get("id", "")}
 
 
 class Steps:
@@ -1613,7 +1613,7 @@ class Steps:
     def _file_hold(self, run: Run) -> tuple[str, str]:
         """The run this one waits for and why, or two blanks."""
         due, starting = awaits_files(run), run.underway != run.step
-        if not (planned(run) and delivers(run) and not (run.landed or run.merged_by) and (due or starting)):
+        if not (planned(run) and delivers(run) and not (run.over or run.merged_by) and (due or starting)):
             return "", ""
         until = self.overlap_waits_for(run)
         others = holding(self.store, run.repo, until, self.tools)
