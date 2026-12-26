@@ -40,6 +40,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
+| [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The wait of a lead](workshop/features/lead_wait.md) | `workshop wait` · What wakes a lead · A fresh chat |
 | [Rework that starts with no yes](workshop/features/own_rework.md) | Stops that need your yes · The rounds · Your pick on the card |
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |

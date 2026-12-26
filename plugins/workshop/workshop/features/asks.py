@@ -227,11 +227,17 @@ def held_by(runs: list[Run], after: dict[str, list[str]], work_items: dict[str, 
     return sorted(held)
 
 
+def ended_prs(store: Store) -> dict[str, str]:
+    """Each PR that is over, and whether it `merged` or `closed`, by the files alone."""
+    seen = {p["url"]: p["state"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")}
+    return seen | dict.fromkeys(read_state(store, LANDED), "merged")
+
+
 def count_held(engine: Engine, cfg: dict[str, Any], found: list[Found], runs: list[Run]) -> None:
     """Turns where each decision's count starts into the work items it holds up."""
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
     work_items = {name(run): delivered.get(run.pr if run.on_a_pr else "", f"{run.repo}/{run.work_item}") for run in runs}
-    ended = {p["url"] for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")} | set(read_state(engine.store, LANDED))
+    ended = ended_prs(engine.store)
     gone = {work_items[name(run)] for run in runs if not run.preparing and (run.pr in ended or not run.on_a_pr and (run.landed in ("merged", "closed") or run.merged_by or run.reason == WORK_ITEM_CLOSED))}
     repos = set(cfg.get("repos", {})) | {run.repo for run in runs}
     after = workstreams.after(engine.store)
