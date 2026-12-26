@@ -9,7 +9,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from . import acting
+from . import acting, short_paths
 from .engine import STOPS, Engine, Park, ci_state
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
@@ -275,5 +275,5 @@ def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
         return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
     final = proven(str(event.get("session_id", "")))
     if not adds_label(command, labels_in(cfg), final):
-        return ""
+        return short_paths.message(event)
     return REFUSED if final else f"{REFUSED} Write any other `gh issue` or `gh pr` command with no variable outside its title and body."

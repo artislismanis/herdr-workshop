@@ -1,0 +1,194 @@
+"""Stops a call with a short path after a `cd`: docs/reference/operator.md, "Talk to the Principal"."""
+
+import os
+import posixpath
+import re
+import shlex
+from collections.abc import Iterator, Mapping
+from typing import Any
+
+# Simple substitutions only. Any other stops the check.
+_SUB = r"""\$\((?!\()(?:[^()'"`\\#<]|<(?!<)|'[^']*'|"[^"`$\\]*")*\)"""
+TOKEN = re.compile(rf"""(?P<join>\\\n) | (?P<comment>(?<![^\s;&|()<>])\#[^\n]*) | (?P<odd>[<>]\( | \(\()
+    | (?P<redirect>(?:(?<![^\s;&|()<>])\d+)?(?:&>>?|<<<|<<-?|<>|<&|>&|>>|>\||<|>)) | (?P<sep>&&|\|\||\|&|;;|[;|&\n]) | (?P<bracket>[()]) | (?P<blank>[ \t]+)
+    | (?P<part>'[^']*' | "(?:\\.|{_SUB}|\$(?!\()|[^"\\`$])*" | \$'(?:\\.|[^'\\])*' | {_SUB} | \$\{{[^{{}}'"`$()\s]*\}} | \$(?![({{'])
+        | \\. | [^\s'"\\$`;&|()<>]+)""", re.VERBOSE | re.DOTALL)
+PIECE = re.compile(r"""'([^']*)' | "((?:\\.|[^"\\])*)" | \\(.) | \$\{(\w+)\} | \$(\w+) | ([^'"\\$*?\[{]+)""", re.VERBOSE | re.DOTALL)
+INSIDE = re.compile(r'\\([$`"\\]) | \$\{(\w+)\} | \$(\w+) | (\$[({])', re.VERBOSE)  # what counts inside double quotes
+SUBSTITUTION = re.compile(rf"'[^']*' | \\. | ({_SUB})", re.VERBOSE | re.DOTALL)
+# A call with one of these goes on to the deny rules, as this file doesn't follow what it does.
+UNKNOWN = {"if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "coproc", "time", "!", "[[", "command", "builtin", "exec", "eval", "source", ".", "pushd", "popd", "trap"}
+AFTER = ("&&", "||", "|", "|&")  # what follows one of these may not run, or runs in a shell of its own
+MESSAGE = "Not run yet, and this is no denial. A deny rule reads a short path after `cd` from the folder this chat started in.Send the same call again with each short path below in full."
+
+
+def _tokens(command: str) -> Iterator[tuple[str, str]]:
+    at, word, delimiter, heredocs = 0, "", "", []
+    while at < len(command):
+        if not (found := TOKEN.match(command, at)) or found.lastgroup == "odd":
+            raise ValueError("it can't be read")
+        kind, said, at = found.lastgroup, found[0], found.end()
+        if kind == "join":
+            continue
+        if kind == "part":
+            word += said
+            continue
+        if word:
+            if delimiter:
+                heredocs.append((delimiter, re.sub(r"""['"\\]""", "", word)))
+                delimiter = ""
+            yield "word", word
+            word = ""
+        if kind == "redirect" and said.lstrip("0123456789") in ("<<", "<<-"):
+            delimiter = said.lstrip("0123456789")
+        if said == "\n":
+            for opener, end in heredocs:
+                tabs = r"\t*" if opener == "<<-" else ""
+                if not (last := re.compile(rf"^{tabs}{re.escape(end)}$", re.MULTILINE).search(command, at)):
+                    raise ValueError("a heredoc never ends")
+                at = last.end()
+            heredocs = []
+        if kind in ("redirect", "sep", "bracket"):
+            yield kind, said
+    if word:
+        yield "word", word
+
+
+def _read(raw: str, variables: Mapping[str, str]) -> str | None:
+    """The text the shell makes of this word, or None where it can't be told."""
+    at, text = 0, ""
+    if re.match(r"~(/|$)", raw):
+        at, text = 1, os.path.expanduser("~")
+    while at < len(raw):
+        if not (piece := PIECE.match(raw, at)):
+            return None
+        at = piece.end()
+        single, double, escaped, braced, named, plain = piece.groups()
+        if name := braced or named:
+            value = variables.get(name)
+            if value is None or re.search(r"[\s*?\[]", value):  # with no quotes, the shell splits it
+                return None
+            text += value
+        elif double is not None:
+            if any(found[4] or (name := found[2] or found[3]) and name not in variables for found in INSIDE.finditer(double)):
+                return None
+            text += INSIDE.sub(lambda found: found[1] or variables[found[2] or found[3]], double)
+        else:
+            text += next(one for one in (single, escaped, plain) if one is not None)
+    return text
+
+
+def _paths(program: str, args: list[str]) -> list[str]:
+    """The words of `sed`, `cp`, `mv` or `rm` that name a file."""
+    if program == "sed" and any(raw.startswith("$") for raw in args):  # such a word can hold options
+        return []
+    operands, files, takes, options, script = [], [], "", True, program != "sed"
+    for raw in args:
+        value = _read(raw, {})
+        text = raw if value is None else value
+        if takes:
+            files += [raw] if takes == "f" else []
+            takes = ""
+        elif options and text == "--":
+            options = False
+        elif options and text.startswith("-") and text != "-":
+            if program == "sed":
+                if found := re.fullmatch(r"-[nErsuz]*([efl])|--(e|f|l)(?:xpression|ile|ine-length)", text):
+                    takes = found[1] or found[2]
+                script = script or bool(re.match(r"-[nErsuz]*[ef]|--(expression|file)", text))
+            elif program != "rm" and re.fullmatch(r"-[a-zA-Z]*S|--suffix", text):
+                takes = "S"
+        elif text not in ("-", ""):
+            operands.append(raw)
+    return files + operands[0 if script else 1:]
+
+
+def _quoted(path: str) -> str:
+    """As `shlex.quote`, but a letter of any alphabet needs no quotes."""
+    return path if re.fullmatch(r"[\w@%+=:,./-]+", path) else shlex.quote(path)
+
+
+def _full(folder: str, raw: str) -> str:
+    """The word as a full path, fit to paste. A `..` stays, as it goes up from where a link points."""
+    if (value := _read(raw, {})) is None:
+        return f"{_quoted(folder).rstrip('/')}/{raw}"  # its variable or * must still work
+    return _quoted(f"{folder.rstrip('/')}/{re.sub(r'^([.]/+)+', '', value)}")
+
+
+def _walk(command: str, call: str, folder: str | None, moved: bool, variables: dict[str, str], found: list[tuple[str, str]]) -> None:
+    """Adds to `found` each short path after a `cd`, beside its full path. `call` is the whole text the hook got."""
+    words: list[str] = []
+    targets: list[tuple[str, str]] = []
+    outer: list[tuple[str | None, bool, dict[str, str], bool, bool]] = []
+    redirect, before, braces, cd_in_chain, unsure = "", "", 0, False, False
+    for kind, said in [*_tokens(command), ("sep", "\n")]:
+        if kind == "redirect":
+            redirect = said.lstrip("0123456789")
+        elif kind == "word":
+            if redirect:
+                targets.append((redirect, said))
+                redirect = ""
+            elif not words and said in ("{", "}"):
+                braces += 1 if said == "{" else -1
+            else:
+                words.append(said)
+        elif redirect or said == "(" and words:
+            raise ValueError("a redirect with no target, a function or a list")
+        elif said == "(":
+            outer.append((folder, moved, dict(variables), cd_in_chain, unsure))
+            before, cd_in_chain, unsure = "", False, False
+        elif said != "\n" or words or targets or before not in AFTER:
+            start = next((at for at, word in enumerate(words) if not re.match(r"\w+(\[\w*\])?\+?=", word)), len(words))
+            program = (_read(words[start], {}) or words[start]) if start < len(words) else ""
+            args = words[start + 1:]
+            for raw in [*words, *(target for _, target in targets)]:
+                for inside in SUBSTITUTION.finditer(raw):
+                    if inside[1]:
+                        _walk(inside[1][2:-1], call, folder, moved, dict(variables), found)
+            if moved and folder:
+                named = [raw for opener, raw in targets if opener not in ("<<", "<<-", "<<<") and not (opener in (">&", "<&") and re.fullmatch(r"\d+-?|-", raw))]
+                named += _paths(program, args) if program in ("sed", "cp", "mv", "rm") else []
+                found += [(raw, _full(folder, raw)) for raw in named if _read(raw, {}) != "" and not re.match(r"""["']?/|"?\$|[~{]""", raw)]
+            if program == "cd":
+                if braces or before in ("||", "|", "|&"):
+                    raise ValueError("a `cd` that may not run")
+                unsure = unsure or before == "&&"
+                operands = [arg for arg in args if arg not in ("-L", "--")]
+                to = _read(operands[0], variables) if len(operands) == 1 and not operands[0].startswith("-") else None
+                if to is not None and not to.startswith("/"):
+                    to = posixpath.join(folder, to) if folder and to else None
+                folder, moved, cd_in_chain = posixpath.normpath(to) if to else None, True, True
+            elif program in UNKNOWN:
+                raise ValueError("a loop, a branch or another way to change folder")
+            elif (not words[start:] or program == "export") and before not in AFTER and said not in ("|", "|&", "&"):
+                for word in words if program != "export" else args:
+                    name, _, raw = word.partition("=")
+                    value = _read(raw, {})
+                    sets = rf"(?<![\w$]){re.escape(name)}(?=\+?=|\[)|(?:\b(?:read|unset|mapfile|readarray|getopts)|(?<!\S)-v)\b[^\n;&|]*?(?<![\w$]){re.escape(name)}(?!\w)"
+                    if value and value.startswith("/") and len(re.findall(sets, call)) == 1:
+                        variables[name] = value
+            if said in ("|", "|&") and program == "cd" or said == "&" and cd_in_chain:
+                raise ValueError("a `cd` that runs apart")
+            if said == ")":
+                if not outer:
+                    raise ValueError("a bracket with no start")
+                folder, moved, variables, cd_in_chain, unsure = outer.pop()
+                before = ""
+            elif said in AFTER:
+                before = said
+            else:  # the end of a chain, where a `cd` after && may not have run
+                folder, before, cd_in_chain, unsure = None if unsure else folder, "", False, False
+            words, targets = [], []
+    if outer:
+        raise ValueError("a bracket never closes")
+
+
+def message(event: Mapping[str, Any]) -> str:
+    """What to say instead of running this Bash call, or nothing. It starts no program. At any doubt it says nothing."""
+    try:
+        command, cwd = event["tool_input"]["command"], event.get("cwd")
+        found: list[tuple[str, str]] = []
+        _walk(command, command, cwd if isinstance(cwd, str) and cwd.startswith("/") else None, False, {}, found)
+        return "\n".join([MESSAGE, *(f"  {raw} -> {full}" for raw, full in dict.fromkeys(found))]) if found else ""
+    except Exception:  # a fault here must not stop every call of the Principal
+        return ""

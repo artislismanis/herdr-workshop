@@ -175,6 +175,10 @@ The Principal keeps [a wait](../../plugins/workshop/workshop/features/lead_wait.
 
 While a run is live, a hook refuses the Principal [a question dialog](../../plugins/workshop/workshop/features/question_guard.md). An open dialog would stop the Principal until you answer. The Principal puts the decision on the list of `workshop needs-you` instead. One box still opens: the one for a work item to queue or a gate to settle. Ask for either in the chat, and [your click](../../plugins/workshop/workshop/features/without_me.md#queueing-on-your-click-in-the-principal-chat) in that box is the go. Set `[lead] block_questions = false` to let other boxes open too. A change to it works at once. A tab keeps the hooks it opened with, so reopen it after an update.
 
+A deny rule reads a short path from the folder the Principal started in. So a hook stops a Bash call with a short path after a `cd`. It gives the full path to send.
+
+The hook checks `sed`, `cp`, `mv`, `rm` and redirects, in the chat and its `Agent` helpers. A call it can't read goes on to the deny rules.
+
 The Principal never builds from its chat. A code or doc change in a repo goes to a work item and a workshop run. Where no work item fits, it opens a worktree with `wt-open` and starts an agent there. It watches and unblocks that agent. Reading, checks and surveys stay with it, and it proposes a work item for what slows delivery.
 
 Its rules are in `lead-chat.md` in the plugin. Workshop writes them to `~/.local/state/workshop/lead/CLAUDE.md` each time the tab opens. It runs on Opus, in your own permission mode, with the same deny list, but for `gh issue create`, `new` and `edit`, which it may use. It has no connectors unless `[lead] mcp` names them, by URL or by name as a step's `mcp` does. `[lead] allow` lifts deny rules for it: each phrase, such as `gh pr merge` or `git restore`, lifts every rule that holds it. Reopen the tab after a change. It gets all of their tools, writes included, and they stay after a resume. It reads workshop's state and config folders, `~/.herdr/worktrees` and `~/.local/state/lead-handover`.
