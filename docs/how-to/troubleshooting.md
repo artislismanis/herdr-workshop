@@ -122,7 +122,7 @@ A commit or a move of the branch failed. `git commit failed:` means a hook of th
 
 A guard on the diff, the files or the commands stopped the run. See [safety](../reference/safety.md#safety).
 
-- `committed what looks like a secret`: run the `git reset --soft <commit>` in the reason, with the commit it names. Commit again without the secret, and only then run `workshop retry <key>`. If the agent pushed the secret, change the secret too. A rewrite doesn't take it back.
+- `committed what looks like a secret`: rewrite the commits in the worktree. The `git reset --soft` command in the reason is one way. Commit again without the secret, and only then run `workshop retry <key>`. A retry or `workshop override <key>` before that keeps the secret. If the agent pushed the secret, change the secret too. A rewrite doesn't take it back.
 - `went against the diff rules`: undo it, or take it with `workshop override <key>`.
 - `adds or changes hooks`: restore the file, or accept the hooks with your own `workshop retry <key>`.
 - `changed tracked files`, `is read-only but changed files` or `changed lockfiles`: restore them, then `workshop retry <key>`.
