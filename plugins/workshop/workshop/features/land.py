@@ -21,10 +21,10 @@ EVENTS = {
 }
 
 
-def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = True, merged: bool = False) -> bool:
+def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = True) -> bool:
     """Whether this PR, or this whole stack with its top last, takes the repo's turn: a merge of it started, failed or still waits for checks.
 
-    With ahead, it can get its branch ready while the checks on the base still run. With merged, a merge was made in this repo just now, so this one only waits: GitHub can be late to show the new tip of the base.
+    With ahead, it can get its branch ready while the checks on the base still run.
     """
     url, landing = layers[-1], engine.store.read(LANDING)
     entry = landing.get(url)
@@ -83,8 +83,6 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
         why = f"its last merge failed at this commit: {notices[told]['why']}" if told else "the tick already tried this commit, so it is left to the Principal"
         return left(told or url, why)
     kind, why = hold_stack(engine, cfg, heads, ahead=ahead)
-    if merged and not kind:
-        kind, why = "ahead" if len(layers) == 1 else "wait", "another merge in this repo just went in"
     if kind:
         judge(engine, layers, "wait" if kind == "ahead" else kind, why)
         hold_green(engine, {layer: at.checks for layer, at in seen.items()}, why)
@@ -178,7 +176,7 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                 layers = engine.tools.open_stack(run.pr) or [run.pr]
                 runs = [r for r in runs if r.pr not in layers]  # a stack is looked at once
                 ahead = not any(repo_of(cfg, url)[0] == name for url in engine.next_up)  # none goes past the one first in line
-                if land(engine, cfg, layers, ahead, merged):
+                if land(engine, cfg, layers, ahead):
                     if layers[-1] not in engine.store.read(LANDED):
                         break
                     merged = True  # it went in at once, so the next in line can get its branch ready

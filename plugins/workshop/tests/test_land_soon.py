@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import contextlib
 import io
 import random
+import tomllib
 import unittest
 from datetime import UTC, datetime
 from functools import partial
@@ -15,6 +16,7 @@ from workshop import tick
 from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, LANDING_HELD, MERGING
 from workshop.features import land, land_soon
 from workshop.merging import LANDING_LOCK, finish_merges, sole
+from workshop.shell import ToolError
 
 EXTRA = {"name": "eval", "state": "IN_PROGRESS", "link": ""}
 
@@ -131,7 +133,7 @@ class Soon(test_land.Lands):
         self.update_lands()
         earlier = {"slug": "o/r", "branch": "main", "commit": "m1", "red": ["ci"], "red_at": self.now, "at": self.now, "done": True, "repo": "repo", "files": []}
         self.engine.store.write(BASES, {"https://github.com/o/r/pull/1": earlier})
-        self.tip, self.tools.behind = RED, lambda url, base, head: 1
+        self.tip, self.tools.behind = RED, lambda url, base, head: int(head != "tip")  # main has that merge, and the PR hasn't
         self.assertEqual(self.finish(), [])
         self.assertIn("CI on main is red after", self.engine.holds[URL])
         self.assertEqual((self.tools.notes, self.tools.pr["isDraft"], self.saved()["rounds"]), ([], True, 1))
@@ -216,8 +218,9 @@ class Soon(test_land.Lands):
 class Process(Soon):
     """`workshop land-soon`, with the clock moved by its own waits."""
 
-    def process(self, at=None, schedule="on, every 5min", commit=None, act=("land", "merge")):
+    def process(self, at=None, schedule="on, every 5min", commit=None, act=("land", "merge"), locked=lambda work: work()):
         at, waits = dict(at or {}), []
+        self.shown, self.acts = schedule, act
 
         def wait(seconds):
             waits.append(seconds)
@@ -227,8 +230,8 @@ class Process(Soon):
             self.assertLess(len(waits), 400, "it never ended")
 
         self.engine.wait = wait
-        with mock.patch.object(land_soon, "config", lambda: self.cfg(act=act)), mock.patch.object(land_soon.schedule, "show", return_value=schedule), mock.patch.object(land_soon, "on_its_own") as self.restarted, mock.patch.object(land_soon, "code_commit", return_value=commit or land_soon.STARTED), contextlib.redirect_stdout(io.StringIO()):
-            land_soon.land_soon(self.engine, self.cfg(), ["land-soon"], lambda work: work())
+        with mock.patch.object(land_soon, "config", lambda: self.cfg(act=self.acts)), mock.patch.object(land_soon.schedule, "show", lambda: self.shown), mock.patch.object(land_soon, "on_its_own") as self.restarted, mock.patch.object(land_soon, "code_commit", return_value=commit or land_soon.STARTED), contextlib.redirect_stdout(io.StringIO()):
+            land_soon.land_soon(self.engine, self.cfg(), ["land-soon"], locked)
         return self.merged
 
     def waiting_for_the_base(self):
@@ -289,6 +292,52 @@ class Process(Soon):
                 self.tip, self.now = GREEN, self.now + CI_SETTLE
                 self.assertEqual(self.process(**how), [])
                 self.assertIsNotNone(self.saved())
+
+    def mistyped(self):
+        cfg = self.cfg()
+        cfg["repos"]["repo"]["second_check"] = ["Medium"]  # the word is `medium`
+        self.cfg = lambda act=("land", "merge"): cfg
+
+    def test_it_starts_no_merge_where_you_turn_merging_off_while_it_waits_for_the_lock(self):
+        for how, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("land",))), ("config", self.mistyped)):
+            with self.subTest(how):
+                self.setUp()
+                self.waiting_for_the_base()
+                self.tip, self.now = GREEN, self.now + CI_SETTLE
+                self.assertEqual(self.process(locked=lambda work: (change(), work())), [])
+                self.assertEqual((self.saved() is not None, self.tools.pr["isDraft"]), (True, True))
+
+    def test_it_starts_no_merge_on_a_config_that_other_commands_refuse_and_logs_why(self):
+        wrong = {"lead": {"act": ["land", "merge"], "name": ""}}
+        for bad, why in ((lambda: setattr(self, "cfg", lambda act=None: tomllib.loads("a = ") if act else Process.cfg(self)), "Invalid value"), (self.mistyped, "second_check"), (lambda: setattr(self, "cfg", lambda act=(): {**Process.cfg(self), **wrong}), "lead.name")):
+            with self.subTest(why):
+                self.setUp()
+                self.waiting_for_the_base()
+                self.tip, self.now = GREEN, self.now + CI_SETTLE
+                bad()
+                self.assertEqual(self.process(), [])
+                self.assertIn(why, self.logged("check_failed")[-1]["reason"])
+                del self.cfg
+
+    def test_an_error_at_the_lock_that_is_no_install_ends_it(self):
+        self.waiting_for_the_base()
+        self.tip = GREEN
+        with self.assertRaisesRegex(ToolError, "stayed busy"):
+            self.process(locked=mock.Mock(side_effect=ToolError("Workshop stayed busy")))
+        self.restarted.assert_not_called()
+
+    def test_the_next_pr_merges_once_github_gives_the_tip_with_the_last_merge(self):
+        self.behind, self.tip, shown = 0, GREEN, ["old"]
+        last = {"slug": "o/r", "branch": "main", "commit": "m1", "red": [], "at": self.now, "done": False, "repo": "repo", "files": []}
+        self.engine.store.write(BASES, {"https://github.com/o/r/pull/1": last})
+        self.tools.commit_sha = lambda repo, ref: shown[0]
+        self.tools.behind = lambda url, base, head: int(head == "old")
+        self.assertEqual(self.tick(), [])
+        self.assertEqual(self.status(), ["unlanded repo/DE-1 the checks on main haven't all passed"])
+        late, marked = self.now + 100, []
+        self.tools.mark_ready = lambda work, url: (marked.append(self.now), self.tools.pr.update(isDraft=False))
+        self.assertEqual(self.process({late: lambda: shown.__setitem__(0, "m1")}), [(URL, "a1")])
+        self.assertTrue(late <= marked[0] <= late + 60, marked[0] - late)
 
     def test_on_old_code_it_starts_a_process_on_the_new_and_ends(self):
         self.waiting_for_the_base()

@@ -1,15 +1,17 @@
 """Starts a waiting merge of the tick once its last check has passed, with no wait for the next pass: land_soon.md."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from functools import partial
+from tomllib import TOMLDecodeError
 from typing import Any
 
-from .. import basewatch, schedule
+from .. import basewatch, features, schedule
 from ..engine import STOPS, Engine
-from ..engine_base import BASES, CI_SETTLE, MERGING, ci_state
+from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
-from ..launch import STARTED, acts_of, code_commit, config, repo_of
+from ..launch import MOVED, STARTED, acts_of, bad_config, code_commit, config, repo_of
 from ..merging import finish_saved, landing_on, sole
+from ..shell import ToolError
 from ..tick import log_change
 from ..tools import owner_repo
 from . import Command
@@ -41,8 +43,9 @@ def passed(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any])
         found.append((head, checks))
     usual = cfg["repos"][repo_of(cfg, url)[0]].get("base", "main")
     base, slug = basewatch.base_of(engine, url, entry["branch"], usual), owner_repo(url)
-    tip = engine.tools.commit_checks(slug, engine.tools.commit_sha(slug, base))
-    return (found, tip) if ci_state(tip) == "passed" else None
+    sha = engine.tools.commit_sha(slug, base)
+    tip = engine.tools.commit_checks(slug, sha)
+    return (found, sha, tip) if ci_state(tip) == "passed" else None
 
 
 def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
@@ -69,9 +72,21 @@ def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], 
     for url, read in ready.items():
         if finish_saved(engine, cfg, url):
             engine.soon[url] = read
+    keep_reasons(engine, ready.keys())
     if (merged or first or set(waiting(engine)) != before) and not pick_next(engine, cfg):
         for url in ready:
             engine.soon.pop(url, None)  # the process that was busy may not have seen it, so look again
+
+
+def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:
+    """Carries over why each other saved merge waits, as the pick writes the reasons afresh and only a tick looks at all of them."""
+    held, judged = engine.store.read(LANDING_HELD), engine.store.read(VERDICTS).get("prs", {})
+    for url, entry in engine.store.read(MERGING).items():
+        for layer in entry.get("stack", [url]) if url not in looked_at else []:
+            if layer in held:
+                engine.holds.setdefault(layer, held[layer])
+            if layer in judged:
+                engine.verdicts.setdefault(layer, judged[layer])
 
 
 def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
@@ -105,6 +120,26 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:
         start(engine)
 
 
+def allowed_now(engine: Engine) -> dict[str, Any] | None:
+    """The config as it is now, or None where the tick is to merge nothing. One that other commands refuse merges nothing either."""
+    try:
+        cfg = config()
+        bad = bad_config(cfg) or features.bad_settings(cfg)
+    except (ToolError, TOMLDecodeError) as broken:
+        bad = str(broken)
+    if bad:
+        engine.store.note("workshop", "land_soon", "check_failed", reason=f"no merge starts between ticks until the config is mended: {bad}")
+        return None
+    engine.acts = acts_of(cfg)
+    return cfg if landing_on(cfg) and schedule.show() != "off" else None
+
+
+def turn(engine: Engine, ready: dict[str, tuple[Any, ...]], merged: bool) -> None:
+    """act() on the config as it is once the lock is taken, as that wait can be long."""
+    if cfg := allowed_now(engine):
+        act(engine, cfg, ready, merged)
+
+
 def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
     engine.person = False  # it starts only what the tick saved, whoever runs this
     with sole(engine, ONLY) as mine:
@@ -112,9 +147,7 @@ def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
             return
         since = engine.clock() - EVERY
         while code_commit() == STARTED:
-            cfg = config()  # afresh, as `[lead] act` can change while this waits
-            engine.acts = acts_of(cfg)
-            if not landing_on(cfg) or schedule.show() == "off":
+            if not (cfg := allowed_now(engine)):
                 return
             merged = merged_since(engine, since)
             if not (merged or waiting(engine)):
@@ -122,7 +155,12 @@ def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
             if (ready := due(engine, cfg)) or merged:
                 since = engine.clock()
                 engine.holds, engine.verdicts = {}, {}
-                locked(partial(act, engine, cfg, ready, merged))
+                try:
+                    locked(partial(turn, engine, ready, merged))
+                except ToolError as failed:
+                    if str(failed) != MOVED:
+                        raise
+                    break  # an install landed during the wait for the lock
             engine.wait(EVERY)
     start(engine)  # the code changed, and only a process on the new code gets the lock
 

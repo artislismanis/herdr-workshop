@@ -24,6 +24,8 @@ A review stays good where the tick's waiting merge brings in the base cleanly. A
 
 One PR merges at a time in each repo. None merges until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `landed_by_tick`.
 
+After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
+
 After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, [`land-soon`](land_soon.md) picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
 
 ### The next PR catches up early

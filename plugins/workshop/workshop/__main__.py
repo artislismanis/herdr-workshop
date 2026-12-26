@@ -27,7 +27,7 @@ from .engine_base import BASES, DATA_WAIT, DROPPED
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
-from .checkouts import bad_setting, sync_checkouts  # noqa: F401  # patched here by tests
+from .checkouts import sync_checkouts  # noqa: F401  # patched here by tests
 from .launch import (
     FOLLOW_UP_FIELDS,
     MOVED,
@@ -40,14 +40,10 @@ from .launch import (
     adrs_for,
     agent_token,
     auto_approve_for,
-    bad_budget,
-    bad_budget_stop,
     bad_commands,
+    bad_config,
     bad_lead,
     bad_liveness,
-    bad_prose_skill,
-    bad_queue,
-    bad_repo_sources,
     bad_watch,
     begin,
     begin_fix_ci,
@@ -102,7 +98,7 @@ from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
 from .store import SIZING, Run, Store, UnknownFormat, read_state, run_fields
 from .system import Meter, agents_open
-from .throttle import Throttle, hours_of, usage_path
+from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_lead, check_approvals, check_chat, check_outcomes, check_work_items, consult_lead, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
 from .tools import Tools, temp_folder
 from .usage import sample
@@ -415,37 +411,13 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     except tomllib.TOMLDecodeError as bad:
         print(f"workshop: {config_path()} isn't valid TOML: {bad}", file=sys.stderr)
         return 1
+    if bad := bad_config(cfg):
+        print(f"workshop: {bad}", file=sys.stderr)
+        return 1
     prefix = str(cfg.get("comment_prefix", PREFIX)).strip()
-    if not prefix:
-        # Without one, workshop's comments would read as yours and nothing could tell them apart.
-        print(f"workshop: comment_prefix in {config_path()} can't be empty", file=sys.stderr)
-        return 1
-    if not isinstance(cfg.get("herdr_socket", ""), str):
-        print(f"workshop: herdr_socket in {config_path()} must be a path", file=sys.stderr)
-        return 1
     shell.SOCKET = cfg.get("herdr_socket", "")
-    if bad_budget(cfg):
-        print(f"workshop: max_usd in {config_path()} must be a number, 0 or more", file=sys.stderr)
-        return 1
-    if bad_budget_stop(cfg):
-        print(f"workshop: budget_stop in {config_path()} must be true or false", file=sys.stderr)
-        return 1
-    if bad_prose_skill(cfg):
-        print(f"workshop: prose_skill in {config_path()} must be a skill name, like say-less:prose", file=sys.stderr)
-        return 1
     PROSE_SKILLS.update({name: value.strip() for name, value in prose_skills(cfg).items()})
-    if bad_setting(cfg):
-        print(f"workshop: update_checkouts in {config_path()} must be true or false", file=sys.stderr)
-        return 1
-    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_lead(cfg) or bad_repo_sources(cfg):
-        print(f"workshop: {config_path()}: {bad}", file=sys.stderr)
-        return 1
-    try:
-        hours_of(cfg.get("throttle", {}))
-        token, read, lead_held = agent_token(cfg), read_only_token(cfg), lead_token(cfg)
-    except ValueError as bad:
-        print(f"workshop: {config_path()}: {bad}", file=sys.stderr)
-        return 1
+    token, read, lead_held = agent_token(cfg), read_only_token(cfg), lead_token(cfg)
     try:
         bad = features.bad_settings(cfg) if scans else ""
     except ToolError as broken:

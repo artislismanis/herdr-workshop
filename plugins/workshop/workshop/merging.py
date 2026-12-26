@@ -618,10 +618,11 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "wait", f"a merge into {gap['branch']} isn't in it yet"
     usual = cfg["repos"][name].get("base", "main")
     base, slug = basewatch.base_of(engine, url, pr["baseRefName"], usual), owner_repo(url)
-    tip = engine.tools.commit_checks(slug, engine.tools.commit_sha(slug, base))
+    sha = engine.tools.commit_sha(slug, base)
+    tip = engine.tools.commit_checks(slug, sha)
     required = set(engine.tools.required_checks(url, base))
     unstarted = not pr["isDraft"] and required - {c["name"] for c in checks}  # some start only on leaving draft
-    if ci_state(tip) != "passed" or required - {c["name"] for c in tip}:
+    if ci_state(tip) != "passed" or required - {c["name"] for c in tip} or basewatch.unseen(engine, url, base, sha):
         first = ahead and not stack and ci_state(tip) != "failed" and not unstarted
         if first and not basewatch.refusal(engine, url, pr, head, usual, checks) and not last_rules(engine, cfg, url, cells, stack, layers)[0]:
             return "ahead", f"the checks on {base} haven't all passed"
@@ -732,6 +733,8 @@ def moved_on(engine: Engine, repo: str, url: str, head: str, own: dict[str, Any]
         return f"{url} was merged meanwhile."
     if state != "OPEN":
         raise ToolError(f"{url} was closed while it waited, so it isn't merged.")
+    if own and url not in engine.store.read(MERGING):  # a cancel or a go of yours ended it
+        return Updating(f"{url} isn't merged, as its waiting merge ended meanwhile.")
     if (now := engine.tools.checks(url)[0]) != head:
         raise head_moved(engine, repo, url, head, now)
     return ""

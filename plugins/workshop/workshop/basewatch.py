@@ -121,6 +121,16 @@ def unread_before(engine: Engine, url: str, branch: str, at: float) -> bool:
     return any((e["slug"], e["branch"]) == (owner_repo(url), branch) and not e["commit"] and e["at"] <= at and engine.clock() - e["at"] < LAG for e in engine.store.read(BASES).values())
 
 
+def unseen(engine: Engine, url: str, branch: str, tip: str) -> bool:
+    """Whether this tip of the branch is from before the last merge workshop made into it, as GitHub can be late to show the new one."""
+    recent = {merged: e for merged, e in engine.store.read(BASES).items() if (e["slug"], e["branch"]) == (owner_repo(url), branch) and engine.clock() - e["at"] < LAG}
+    if not recent:
+        return False
+    last = max(recent, key=lambda merged: recent[merged]["at"])
+    commit = recent[last]["commit"] or merge_commit(engine, last)
+    return commit != tip and not holds(engine, url, commit, tip)
+
+
 def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str, checks: list[dict[str, str]] | None) -> str:
     """Why a red base stops this merge, or nothing. checks are those of head, or None while they run, as holding the red commit is then enough to wait."""
     slug = "/".join(url.split("/")[-4:-2])
