@@ -31,7 +31,7 @@ Draft PRs alone do not set it apart, as hosted agents open them too. PRs from wo
 
 - Agents [do not run in the dev container of a repo](https://github.com/artislismanis/herdr-workshop/issues/702).
 - You [cannot yet install it without the rest of the workbench](https://github.com/artislismanis/herdr-workshop/issues/621).
-- You can give agents a push-only token. It has [no live check yet](https://github.com/artislismanis/herdr-workshop/issues/326).
+- You can give agents a token that [can do less than your login](../reference/safety.md#a-token-that-cant-act-as-you). It can still delete branches, tags and releases. It can merge where branch protection lets it. Over SSH, agents push with your key. A [trial of the token in a full run](https://github.com/artislismanis/herdr-workshop/issues/326) is still to do.
 
 ## How it compares
 
