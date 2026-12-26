@@ -235,15 +235,16 @@ def keep(engine: Engine, run: Run, text: str) -> str:
 
 def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> None:
     """The runs the board lists under Needs you, Merging by itself, On hold and Snoozed, as you asked for the full list: stopped ones, and ones waiting for you to finish them, such as a review for prefix+shift+u. A settled run is left out. Then each go on a merge that ended without you asking."""
-    from .features import asks  # here, as `workshop update` loads no feature file
+    from .features import asks, merge_clash  # here, as `workshop update` loads no feature file
 
     standing = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS))
     runs = [run for row in standing.rows if row.group in LISTED for run in row.people if heading(run) == "Needs you"]
     dropped, red = read_state(engine.store, DROPPED), red_merges(read_state(engine.store, BASES))
+    clashes, untested = merge_clash.current(engine)
     if as_json:
         listed = [run_fields(run) | {"next": engine.next_action(run), "choices": engine.choices_data(run)} for run in runs]
         decisions = [one.entry() for one in asks.listing(engine, cfg)]
-        print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()]}, indent=2))
+        print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
     for run in runs:
         why = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else run.reason
@@ -252,6 +253,10 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(f"{'dropped':9} {url} {notice['why']}")
     for url, entry in red.items():
         print(f"{'red':9} {url} {red_advice(entry)}")
+    for clash in clashes:
+        print(f"{'clash':9} {merge_clash.said(clash)}")
+    for pair in untested:
+        print(f"{'untested':9} {merge_clash.said_untested(pair)}")
     if found := asks.listing(engine, cfg):
         print("\n".join(["Decisions:", *map(asks.text_of, found)]))
 

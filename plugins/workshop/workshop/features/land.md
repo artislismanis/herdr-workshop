@@ -24,6 +24,8 @@ A review stays good where the tick's waiting merge brings in the base cleanly. A
 
 One PR merges at a time in each repo. The next waits until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `landed_by_tick`.
 
+Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
+
 ### A head a reply run pushed
 
 A reply run can push a head that no full review has read. At low risk, a fresh agent reads the whole PR at that head. It works as the [second AI review](../../../../docs/reference/workflow.md#the-path-of-a-work-item) does.

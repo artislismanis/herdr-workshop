@@ -55,6 +55,7 @@ LINE_WATCH = 'while kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]; do [ -s "$5" ] &&
 USAGE_TIMEOUT = 30
 CHAT_TIMEOUT = 120
 COMPARE_TIMEOUT = 60
+NO_LOGIN = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # How git's log of HEAD words a commit it wrote here, unlike one it only moved to.
 WRITTEN = re.compile(r"(?:commit|revert|am)\b|cherry-pick: (?!fast-forward$)|(?:merge|pull)\b.*: Merge made by|(?:rebase|pull)[^(]*\((?:pick|continue|reword|edit|squash|fixup|skip)\)")
 AUTHORED = re.compile(r"commit(?: \((?:initial|merge)\))?:|revert:|(?:merge|pull)\b.*: Merge made by")  # and with an author of its own, as a replay or an amend keeps the old one
@@ -2711,6 +2712,23 @@ class Tools:
         if done.returncode not in (0, 1):
             raise ToolError(f"git merge-tree failed: {done.stderr.strip()}")
         return done.stdout.splitlines()[1:]
+
+    def clashing_pair(self, repo: Path, ours: str, theirs: str) -> list[str]:
+        """The files a merge of two commits would leave in conflict. Raises where git can't tell, and moves no ref, index or checkout."""
+        for commit in (ours, theirs):  # merge-tree exits 1 for a missing commit, as for a conflict
+            run("git", "cat-file", "-e", f"{commit}^{{commit}}", cwd=repo, timeout=pack.SECONDS)
+        try:
+            done = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs], cwd=repo, capture_output=True, timeout=pack.SECONDS, env=os.environ | NO_LOGIN)
+        except subprocess.TimeoutExpired:
+            raise ToolError(f"git merge-tree ran past {pack.SECONDS} seconds") from None
+        if done.returncode not in (0, 1) or not done.stdout:
+            raise ToolError(f"git merge-tree failed: {done.stderr.decode(errors='replace').strip()}")
+        return [name for name in done.stdout.decode(errors="replace").split("\0")[1:] if name]
+
+    def fetch_pr_head(self, repo: Path, url: str) -> None:
+        """Fetches the commits of a PR and writes no ref, not even FETCH_HEAD. It asks for no login."""
+        number = url.rstrip("/").rsplit("/", 1)[-1]
+        run("git", "fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", f"refs/pull/{number}/head", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
 
     def merge_in(self, work: Path, commit: str) -> None:
         """Merges a commit that's been fetched into HEAD. One that fails leaves the checkout as it was."""

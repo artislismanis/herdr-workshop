@@ -15,6 +15,8 @@ The list holds these:
 
 A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `Why now` says so.
 
+Where a PR [clashes with another open one](merge_clash.md), `why_now` says so on each entry that would merge it.
+
 The ones that hold up the most work items come first. A snoozed one comes last, and so does one that [merges by itself](land.md#where-the-board-lists-it) or is on [hold](hold.md). A tie goes by the type of row, then age. `--json` lists the work items under `holds`, each as `<repo>/<key>`.
 
 A decision holds up these:

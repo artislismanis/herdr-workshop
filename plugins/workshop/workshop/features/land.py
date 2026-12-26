@@ -13,7 +13,7 @@ from ..tools import HeadMoved, Shadowed
 from ..store import Run
 from ..without_me import allowed, pr_cell
 
-EVENTS = {"landed_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)})}
+EVENTS = {"landed_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)})}
 
 
 def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
