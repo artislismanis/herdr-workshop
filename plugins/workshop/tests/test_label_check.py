@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from workshop.__main__ import main  # noqa: E402
+from workshop.features import first_use  # noqa: E402
 from workshop.launch import config  # noqa: E402
 from workshop.tools import PRINCIPAL_HOOK, with_session_hook  # noqa: E402
 from workshop.without_me import adds_label, label_guard  # noqa: E402
@@ -111,6 +112,19 @@ class Principal(unittest.TestCase):
         self.assertIn("no variable", self.guard(command))
         subprocess.run(["bash", "-c", f"gh() {{ :; }}\n. {self.lines}"], env=self.environ, check=True, timeout=60)  # something else is `gh` there
         self.assertIn("no variable", self.guard(command))
+
+    def test_a_summary_that_cannot_clear_what_was_shown_still_sets_up_the_check(self):
+        command = "gh issue edit $n --add-label size-s"
+        self.shell("true")
+        self.assertEqual(self.guard(command), "")
+        self.lines.write_text("", encoding="utf-8")
+        event = {"session_id": "s1", "source": "compact"}
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(event))), mock.patch.object(first_use, "forget", side_effect=OSError("in use")), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(main(["label-check"]), 0)
+        self.assertIn("in use", said.getvalue())
+        self.assertIn("no variable", self.guard(command))
+        self.shell("true")
+        self.assertEqual(self.guard(command), "")
 
     def test_the_check_on_the_text_gives_up_only_what_the_stand_in_sees(self):
         for command, final in (
