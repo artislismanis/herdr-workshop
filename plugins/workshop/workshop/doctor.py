@@ -28,7 +28,7 @@ from .backlog import github_repo
 from .transcripts import NOTICE
 from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
-from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
+from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .schedule import TIMER
@@ -184,6 +184,12 @@ def machine() -> Iterator[Result]:
     """The checks on tools and parts of the install, which need no config."""
     yield from _tools()
     yield from _scanners()
+
+
+def no_config() -> Result:
+    path = config_path()
+    folder, example, copy = (shlex.quote(str(at)) for at in (path.parent, updates.CHECKOUT / "plugins/workshop/config.example.toml", path))
+    return Result("config", False, f"no config at {path}. Copy the example, then add your repos: mkdir -p {folder} && install -m 600 {example} {copy}")
 
 
 def _skip(name: str, host: str) -> Result:

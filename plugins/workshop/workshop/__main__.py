@@ -5,7 +5,6 @@ import fcntl
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import termios
@@ -23,7 +22,7 @@ from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
 from .chat import CHAT, Chat
-from .doctor import doctor, machine, Result
+from .doctor import doctor, machine, no_config, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
@@ -326,12 +325,6 @@ def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
     return 0 if all(r.ok for r in results) else 1
 
 
-def no_config() -> str:
-    path = config_path()
-    folder, example, copy = (shlex.quote(str(at)) for at in (path.parent, updates.CHECKOUT / "plugins/workshop/config.example.toml", path))
-    return f"no config at {path}. Copy the example, then add your repos: mkdir -p {folder} && install -m 600 {example} {copy}"
-
-
 def run_update(engine: Engine, root: Path) -> None:
     """Holds the lock from the first check to the end, and never waits for it: a tick that has it may start an agent."""
     if not locked(root, lambda: print(updates.update(engine.store, engine.tools))):
@@ -444,10 +437,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return post_review(here())  # no runs here, so it's a plain PR review
     if not config_path().exists():
         if command == "doctor":
-            for result in (*machine(), Result("config", False, no_config())):
+            for result in (*machine(), no_config()):
                 say_result(result)
             return 1
-        print(f"workshop: {no_config()}", file=sys.stderr)
+        print(f"workshop: {no_config().detail}", file=sys.stderr)
         return 1
     try:
         cfg = config()

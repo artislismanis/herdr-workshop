@@ -183,11 +183,15 @@ Each failed check prints `FAIL`, its name and why. A `warning:` passes, so it ha
 
 ### `tool`
 
-A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). For `tool workshop`, the link at `~/.local/bin/workshop` is missing or broken. Run the install command on that line. Then run `workshop doctor --no-launch`.
+A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). Then run `workshop doctor --no-launch`.
+
+### `tool workshop`
+
+The link at `~/.local/bin/workshop` is missing or broken. The guard hooks of the agents run it. The line has two ways to install again. In a clone, run `./install.sh`. For the plugin alone, run the `herdr` command. Then run `workshop doctor --no-launch`.
 
 ### `config`
 
-There is no config file yet. Run the command on the line, which copies the example, and add your repos. Then run `workshop doctor --no-launch`.
+You have no config file yet. The command on the line copies the example. Run it and add your repos. Then run `workshop doctor --no-launch`.
 
 ### `herdr server`, `gh login`, `name resolution`
 
