@@ -3,6 +3,7 @@ __doc__ = """Usage: workshop tick | advance | start <repo> <key>... [--over-cap]
 
 import fcntl
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, line, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -327,7 +328,23 @@ def run_update(engine: Engine, root: Path) -> None:
         raise ToolError(MOVED if code_commit() != STARTED else "Not updating: a tick or another command holds the lock. Try again in a moment.")
 
 
-ADVANCE_WAIT = 180  # seconds, longer than a tick takes, the Operator's look included
+def advance_once(root: Path, work: Callable[[], None]) -> None:
+    """One `advance` waits at a time, with no limit, as it stands for each event behind it: docs/reference/commands.md."""
+    if not (mark := line.claim(root)):
+        return
+
+    def walk() -> None:
+        mark.close()  # before the first run is read, so an event from here on gets an `advance` of its own
+        work()
+
+    if not locked(root, walk, math.inf, "advance"):  # the code changed, and old code must not write what newer code reads
+        again = str(Path(__file__).resolve().parents[1] / "bin" / "workshop")
+        try:
+            os.execv(again, [again, "advance"])
+        except OSError as failed:
+            raise ToolError(f"Workshop was updated while this `advance` waited, and it can't start again: {failed}. The next tick picks the runs up.") from failed
+
+
 NAMES_A_RUN = {"start", "resume", "pr", "rerequest", "merge", "merge-listed", "merge-after", "reply", "fix-ci", "fix-conflict", "claim", "review", "ci", "approve", "send-to", "cause", "answer", "keep", "retry", "rethink", "override", "drop", "tidy", "sweep"}  # their first word is a work item or a PR, never text a person wrote
 
 
@@ -570,7 +587,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "tick":
                 timed_tick(engine, cfg, root)
             case "advance":
-                locked(root, lambda: advance_all(engine), ADVANCE_WAIT, "advance")  # an agent's event comes once, so a busy tick mustn't drop it
+                advance_once(root, lambda: advance_all(engine))
             case "start":
                 return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], begun)
             case "needs-you" if "--tonight" in argv:
