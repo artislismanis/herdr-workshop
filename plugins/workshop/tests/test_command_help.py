@@ -122,13 +122,21 @@ class Help(unittest.TestCase):
     def test_a_text_names_each_act_that_reaches_outside_the_machine(self):
         for name, *acts in (
             ("start", "work item gets a comment"), ("retry", "comment on the work item"), ("rethink", "comment on the work item"), ("override", "comment on the work item"), ("drop", "comment on the work item"), ("send-to", "comment on the work item"),
-            ("answer", "comment on the work item"), ("approve", "pushes the fix to the PR", "posts the report on the work item", "push fixes and post replies"), ("note", "gets a comment and is marked blocked", "with a comment on the work item"), ("published", "posts its whole report", "marks the work item done"),
+            ("answer", "comment on the work item"), ("approve", "At some gates it also pushes, posts, changes work items or edits standing decisions", "sends the report to the places it names", "pushes the fix to the PR", "posts the report on the work item", "make, close or comment on work items", "push fixes and post replies"), ("note", "gets a comment and is marked blocked", "with a comment on the work item"), ("published", "posts its whole report", "marks the work item done"),
             ("merge", "every open PR below it merges too", "pushes to the PR"), ("merge-listed", "every open PR below them", "approves none"), ("land-soon", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"), ("merge-wait", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"),
             ("hold", "still lands", "force-push"), ("decide", "makes a new work item", "fit no option can be sent"), ("queue", "goes to the person", "no label"),
         ):
             for act in acts:
                 with self.subTest(name, act=act):
                     self.assertIn(act, self.said(name))
+
+    def test_a_text_claims_no_more_than_the_code_holds_to(self):
+        for name, claim in (
+            ("ask", "A finished run isn't held"), ("merge-listed", "can first merge the base into that commit"), ("merge-cancel", "starts no merge of that PR"), ("merge-after", "`workshop merge` of a PR above merges this one too"),
+            ("talk", "or the tick still can"), ("decisions", "Later runs that read the file"), ("lead", "or opens one where there is none"), ("page", "takes off lines whose work item has ended"), ("override", "Most often the step after it"),
+        ):
+            with self.subTest(name):
+                self.assertIn(claim, self.said(name))
 
     def test_an_undo_that_stops_a_run_works_once_the_plan_has_done_lines(self):
         for name in ACTS:
