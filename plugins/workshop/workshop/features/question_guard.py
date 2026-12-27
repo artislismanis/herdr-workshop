@@ -35,7 +35,6 @@ NOT_NOW, LATER = "Not now", "asks again later"
 CHANGES = "Changes:"
 MARK = re.compile(r"\s*\(recommended\)\s*$", re.I)
 QUEUE_IT = re.compile(r"Queue (\S+/\S+)")
-NO_MERGE = "Merging the listed PRs is left out, as a click here merges nothing."
 CLICK = dict.fromkeys(("kind", "ref", "title", "rated", "stop", "card", "command", "words", "said"), str)
 
 
@@ -191,13 +190,13 @@ def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, s
     return bool(question.get("multiSelect")) or said != [flat(line) for line in lines] or given != {label: flat(beside) for label, beside in options}
 
 
-def should_say(lines: list[str], options: list[tuple[str, str]], more: str = "") -> str:
+def should_say(lines: list[str], options: list[tuple[str, str]]) -> str:
     listed = "\n".join(f"- `{label}`" + (f", described as: {beside}" if beside else "") for label, beside in options)
-    return "\n".join(["", *lines, "Its options:", listed, *([] if NOT_NOW in dict(options) else [f"- `{NOT_NOW}`, where there is room for it"]), *([more] if more else [])])
+    return "\n".join(["", *lines, "Its options:", listed, *([] if NOT_NOW in dict(options) else [f"- `{NOT_NOW}`, where there is room for it"])])
 
 
-def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """What the box should say where it doesn't, or nothing, and what to note of each question."""
+def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
+    """What the box should say where it doesn't, or nothing, what to note of each question, and the words left for a line on what the work item changes."""
     name, _, key = ref.partition("/")
     facts = work_item_facts(engine, cfg, ref)
     why = [facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
@@ -207,27 +206,27 @@ def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: li
     options = [(f"Queue {ref}", asks.SAYS["Queue it"]), (NOT_NOW, LATER)]
     room = short.LIMIT - sum(len(line.split()) for line in lines[1:])
     if len(questions) > 1 or lacks(questions[0], lines, options, room):
-        return should_say(lines, options, f"You can add one line that starts `{CHANGES}`, on what the work item changes, of {room} words at most." if room > 1 else ""), []
-    return "", [facts | {"kind": "work_item", "ref": ref, "question": questions[0]["question"]}]
+        return should_say(lines, options), [], room
+    return "", [facts | {"kind": "work_item", "ref": ref, "question": questions[0]["question"]}], room
 
 
-def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
     run = engine.store.find(ref)
     one = listed_row(engine, cfg, run)
     facts = gate_facts(engine, cfg, run, one)
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
-        return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", []
+        return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
     merges = any(command == "merge-listed" for card in one.cards for _, command, _ in card.options)
     texts = []
     for card, part in zip(cards, one.shorts):
         shown = offered(card, part)
         typed = [f"Type it to pick it: {label}{': ' * bool(beside)}{beside}" for label, beside in shown[4:]]  # a question takes four options
         advice = part.advice() if part.picked not in [number for number, *_ in card.options[:4]] else part.after
-        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([NO_MERGE] if merges else []), *typed], shown[:4]))
+        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed], shown[:4]))
     if len(questions) != len(cards) or any(lacks(question, *text) for question, text in zip(questions, texts)):
-        return "\n".join(should_say(*text) for text in texts), []
-    return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions]
+        return "\n".join(should_say(*text) for text in texts), [], 0
+    return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
 
 def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[int, str]:
@@ -251,16 +250,18 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
         return 0, ""
     if "answers" in call:
         return 0, "Refused: only the person answers this box. Open it again with no `answers`."
-    wrong, notes = [], []
+    wrong, notes, rooms = [], [], []
     for kind, ref in dict.fromkeys(one for one in about if one[0]):
         try:
-            bad, noting = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
+            bad, noting, room = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
         except STOPS as failed:
-            bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", []
+            bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", [], 0
         wrong += [bad] if bad else []
+        rooms += [room] if bad and room > 1 else []
         notes += noting
     if wrong:
-        return 0, "Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again." + "\n".join(wrong)
+        more = f" You can add one line that starts `{CHANGES}`, on what a work item changes, of {min(rooms)} words at most." if rooms else ""  # up here, as a box holds all that comes below
+        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again.{more}" + "\n".join(wrong)
     if not (file := noted(event.get("tool_use_id"))):
         print("workshop question-guard: the call has no id to tie a click to, so no click is saved", file=sys.stderr)
         return 1, ""

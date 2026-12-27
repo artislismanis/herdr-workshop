@@ -8,13 +8,16 @@ from .card import RECOMMENDED
 from .gate_background import shown, tidy
 from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, SEND_BACK, TALK, Ask, advised, heads_in, numbered
 
-LIMIT = 60  # words before the options, with no count of the release steps
-HOLDS, NOTE = 15, 25  # the most words of what waits on a decision, and of a line that says a step can't be read
+LIMIT = 60  # words from the question to the options, with no count of the release steps
+ABOUT = 3  # the number, the name and the reference, which the board and the list have there too
+UNPICKED = 20  # the most words of a recommendation that names no option, which a box has before its options
+HOLDS, NOTE = 15, 19  # the most words of what waits on a decision, and of a line that says a step can't be read
 FEWEST = 4  # a background line with less room than this is left out whole
 WAIT = " wait on this."
 PLACE = re.compile(r"(\d+ of \d+): ")
 STEP = "Release step "
 LABELLED = re.compile(r"[A-Z][a-z]+(?: [a-z]+){0,3}: ")
+NO_MERGE = "Merging the listed PRs is left out, as a click here merges nothing."  # a box says it before its options
 QUEUE_WHY = "No build starts until you queue it."
 BOARD_ONLY = (TALK, SEND_BACK, DROP_IT, APPLY_EDIT)  # what the card on the board opens, and `decide` can't send
 
@@ -31,12 +34,13 @@ class Short(NamedTuple):
     reason: str = ""  # blank where `why` has it already
     after: tuple[str, ...] = ()
     whole: tuple[str, ...] = ()  # each line in full, where the short text cut or left out one
+    room: int = LIMIT  # the words left for the text itself
 
     def below(self) -> list[str]:
         """The lines between the question and the options. The labels go where they would take the text past the limit."""
         why = " ".join(filter(None, (*self.why, self.holds)))
         counted = (self.ask, why, *self.background, *_notes(self.steps))
-        named = _words(counted) + 4 <= LIMIT
+        named = _words(counted) + 4 <= self.room
         lines = [f"Why it matters: {why}" if named else why] if why else []
         lines += [f"Background: {line}" if named and not n and not LABELLED.match(line) else line for n, line in enumerate(self.background)]
         return [*lines, *self.steps]
@@ -88,10 +92,13 @@ def _same(line: str) -> str:
     return LABELLED.sub("", line, count=1).casefold().strip(" .?!…")
 
 
-def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = ()) -> Short:
-    """The short text within `LIMIT` words. The background goes first, from its last line, then the reasons are cut and the question last."""
+def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0) -> Short:
+    """The short text within `LIMIT` words, less the `beside` words of other lines there. The background goes first, from its last line, then the reasons are cut and the question last."""
     ask = ask or "This decision has no question."
-    steps = tuple(line if line.startswith(STEP) else clip(line, NOTE) for line in steps)
+    total = LIMIT - ABOUT - len(place.split()) - beside
+    steps = [*steps]
+    notes = _within([clip(line, NOTE) for line in _notes(steps)], total - 2 * FEWEST, 1)
+    steps = (*notes, *(line for line in steps if line.startswith(STEP)))
     picked, reason, after = picked if reason else None, clip(reason, LIMIT), tuple(filter(None, after))
     told = {_same(line) for line in (ask, *after)}
 
@@ -104,7 +111,7 @@ def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", 
     reason = "" if _same(reason) in told else reason
     told.add(_same(reason))
     rest = new(background)
-    room = LIMIT - _words(_notes(steps))
+    room = total - _words(notes)
     asks = clip(ask, room)
     room -= _words([asks])
     waiting = clip(holds, min(HOLDS, room))
@@ -112,7 +119,7 @@ def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", 
     kept = _within(rest, room - _words([waiting, *reasons]), FEWEST)
     cut = [asks, waiting, *reasons, *kept] != [ask, holds, *whys, *rest]
     whole = (ask, *whys, *filter(None, [holds]), *rest) if cut else ()
-    return Short(asks, place, tuple(reasons), waiting, tuple(kept), steps, tuple(options), picked, reason, after, whole)
+    return Short(asks, place, tuple(reasons), waiting, tuple(kept), steps, tuple(options), picked, reason, after, whole, total)
 
 
 def _within(lines: list[str], room: int, fewest: int) -> list[str]:
@@ -133,6 +140,7 @@ def waits(holds_up: str) -> str:
 def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds: str = "") -> list[Short]:
     """The short text of each question of a stop. What they share goes with the first."""
     found = []
+    merges = any(command == "merge-listed" for card in cards for _, command, _ in card.options)
     for n, card in enumerate(cards):
         first = n == 0
         numbers = numbered(card)
@@ -143,6 +151,7 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
         pick, reason = numbers[0] if card.recommended and numbers else None, parts["Recommendation"]
         if not reason and parts["Bottom line"]:
             reason = [advised([card.options[0]] if card.recommended else [], parts["Bottom line"][0])[1]]
+        said_first = [] if pick else [f"Recommendation: {clip(line, UNPICKED)}" for line in reason[:1]]
         whys = [*parts["Why"], *parts["Why now"]]
         overview = [] if proposals or not first else [f"Overview: {line}" for line in parts["Overview"]]
         change = [line for line in card.background if not line.startswith(STEP.strip())] if first else []
@@ -156,8 +165,9 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
                 [line for line in card.background if line.startswith(STEP.strip())] if first else [],
                 [(number, line) for number, line, (_, command, _) in zip(numbers, cleaned([*said]), card.options) if command not in BOARD_ONLY],
                 pick,
-                reason[0] if reason else "",
+                clip(reason[0], LIMIT if pick else UNPICKED) if reason else "",
                 parts["After"],
+                _words([*said_first, *parts["After"], *[NO_MERGE] * merges]),
             )
         )
     return found

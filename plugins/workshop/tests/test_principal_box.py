@@ -145,7 +145,9 @@ class Queued(Box):
         said = "Changes: " + "word " * (60 - len(lines.partition("\n")[2].split()) - 1)
         self.assertEqual(self.ask((f"{lines}\n{said}", options)), "")
         for wrong in (f"{said} more", f"{said}\nChanges: it.", "It is safe."):
-            self.assertIn("You can add one line that starts `Changes:`", self.ask((f"{lines}\n{wrong}", options)), wrong)
+            opening, *shown = self.ask((f"{lines}\n{wrong}", options)).splitlines()
+            self.assertIn(f"You can add one line that starts `Changes:`, on what a work item changes, of {len(said.split())} words at most.", opening, wrong)
+            self.assertEqual(shown, [*lines.splitlines(), "Its options:", "- `Queue r/7`, described as: starts once there is room, spends a run", "- `Not now`, described as: asks again later"], wrong)
         self.source.why = "opened by someone else."
         self.assertIn("It can't start yet: opened by someone else.", self.work_item()[0])
         hit = mock.Mock(path="a.py", left_out="", run=mock.Mock(key="3"))

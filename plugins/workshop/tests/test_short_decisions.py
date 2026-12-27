@@ -21,6 +21,7 @@ from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, question_guard  # noqa: E402
 from workshop.merging import open_decision  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
+from workshop.stopcards import ANSWERS  # noqa: E402
 
 CFG = {"repos": {"r": {"path": "/"}}}
 SWEEP = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
@@ -96,6 +97,41 @@ class Kinds(test_gate_background.Background):
 
 
 class SameText(Kinds):
+    def asked_several(self):
+        """Two questions, each at the limits of a card, with a PR to merge."""
+        why = "".join(f"Why now: {' '.join([word] * 14)}.\n" for word in ("one", "two", "three"))
+        card = test_principal_box.TWO.replace("Why now: Two could hold it.\n", why).replace("Which table?", f"Which table {'of ' * 12}it?")
+        self.gate(PLAN, reason=f"plan asks: {card}{card.replace('table', 'name')}", work_item_md=f"# 1: T\n\n{LONG}.\n", merges_md=f"{test_asks.PR}\n")
+
+    def no_pick(self):
+        """A bottom line that names no option, so a box has it before the options."""
+        self.proposal(background=f"{LONG}. {LONG}. {LONG}.", bottom_line=f"{LONG}.")
+
+    def test_all_that_stands_from_the_question_to_the_options_holds_the_limit(self):
+        """In the box, in the list and on the board, with the number, the reference, the place and every other line."""
+        for name, one in self.each(*self.KINDS, "no_pick", "asked_several"):
+            shown = [self.run_main("needs-you")[1].partition("Decisions:\n")[2].splitlines()]
+            if one.run:
+                board = Board(self.engine(), CFG, lambda: self.now)
+                board.reload()
+                [row] = [row for row in board.standing().rows if row.group == "Needs you"]
+                shown.append([line.text for line in board.detail(row.ref, 9000)])
+            if one.kind == "gate":
+                shown.append(question_guard.check_gate(self.engine(), CFG, "r/1", [])[0].splitlines())
+            for rows in shown:
+                for part in one.shorts:
+                    start = next(n for n, row in enumerate(rows) if row.endswith(part.ask))
+                    end = next(n for n, row in enumerate(rows) if n > start and re.match(r"[› ]*\d+\. |Its options:", row))
+                    before = [row for row in rows[start:end] if not row.strip().startswith("Release step ")]
+                    self.assertLessEqual(len(" ".join(before).split()), 60, before)
+            if name == "no_pick":
+                self.assertRegex("\n".join(shown[-1]), r"\nRecommendation: The reviewer of the change .*\nIts options:")
+            if name == "asked_several":
+                self.assertEqual([part.ask.endswith("it?") for part in one.shorts], [True, True])
+                self.assertIn(short.NO_MERGE, shown[-1])
+                [part, _] = short.of_cards([card._replace(context=(*card.context, f"{ANSWERS}{'of ' * 14}it?")) for card in one.cards], False)
+                self.assertLessEqual(len(" ".join([one.label(part.place), part.ask, *part.below(), *part.after, short.NO_MERGE]).split()), 60)
+
     def test_the_box_the_board_and_the_list_say_the_same_word_for_word(self):
         for _, one in self.each("release", "proposal", "plan", "questions", "failed"):
             wanted = []
@@ -237,7 +273,7 @@ class AnyText(unittest.TestCase):
             with self.subTest(n):
                 said = [one.ask, *one.below()]
                 self.assertTrue(one.ask)
-                self.assertLessEqual(sum(len(row.split()) for row in said if not row.startswith("Release step ")), 60)
+                self.assertLessEqual(sum(len(row.split()) for row in said if not row.startswith("Release step ")), 54)  # 60 with the number, the name, the reference and `1 of 2`
                 self.assertEqual([row for row in said if row.startswith("Release step ")], steps)
                 self.assertEqual(one, short.fitted(ask, "1 of 2", **given))
                 self.assertEqual(one.picked is None, not one.advice() and not given["reason"])

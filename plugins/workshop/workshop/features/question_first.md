@@ -27,7 +27,7 @@ It comes in this order:
 4. The options. Each is one line that says what it does and what it costs.
 5. The recommendation, where there is a reason for one.
 
-All that comes before the options has 60 words at most. The place, the reference and the release steps don't count. Where the text is too long, the last background line goes first. Then the reasons are cut, and the question last. A cut ends at a whole word with `…`. No release step is ever cut.
+All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't. Where the text is too long, the last background line goes first. Then the reasons are cut, and the question last. A cut ends at a whole word with `…`. No release step is ever cut.
 
 The labels `Why it matters:` and `Background:` are left off where they would take the text past 60 words.
 
