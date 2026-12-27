@@ -55,7 +55,8 @@
             ],
             "worktree": {
               "docs/GLOSSARY.md": "- **Widget**: a thing on the list.",
-              "docs/adr/0001-one-widget-file.md": "# Keep the widget list in one file\nPaths: src/widgets.py\nContext: two copies drifted.\nDecision: one file holds the list.\nAlternatives: a database, which is more to run.\nConsequences: edits to it can collide.\n"
+              "docs/explanation/adr/0001-one-widget-file.md": "---\ntype: Decision\ntitle: \"Keep the widget list in one file\"\ndescription: \"one file holds the list.\"\nstatus: stable\nx-workshop-paths: [\"src/widgets.py\"]\n---\n\nContext: two copies drifted.\n\nDecision: one file holds the list.\n\nAlternatives: a database, which is more to run.\n\nConsequences: edits to it can collide.\n",
+              "docs/explanation/adr/index.md": "* [Keep the widget list in one file](0001-one-widget-file.md) - one file holds the list."
             }
           }
         }
@@ -69,7 +70,7 @@
       "agent": {
         "tasks": [
           {
-            "tasks.md": "Sort the list, within docs/adr/0001-one-widget-file.md.\n\nVERDICT: READY\n"
+            "tasks.md": "Sort the list, within docs/explanation/adr/0001-one-widget-file.md.\n\nVERDICT: READY\n"
           }
         ]
       }
@@ -81,11 +82,11 @@
             "stands": "finished",
             "prompted": [
               "glossary.md",
-              "`docs/adr/0001-one-widget-file.md`: Keep the widget list in one file. Paths: src/widgets.py"
+              "`docs/explanation/adr/0001-one-widget-file.md`: Keep the widget list in one file. Paths: src/widgets.py"
             ],
             "files": {
               "glossary.md": "- **Widget**: a thing on the list.",
-              "tasks.md": "docs/adr/0001-one-widget-file.md"
+              "tasks.md": "docs/explanation/adr/0001-one-widget-file.md"
             }
           }
         }
@@ -114,7 +115,8 @@
             "stands": "finished",
             "unprompted": [
               "glossary",
-              "docs/adr/"
+              "docs/adr/",
+              "docs/explanation/adr/"
             ]
           }
         }

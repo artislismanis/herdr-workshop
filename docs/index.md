@@ -39,7 +39,7 @@ license: MIT
 * [Events](reference/events.md) - Where to read what each event in events.jsonl means and holds.
 * [Feature pages](../plugins/workshop/workshop/features/) - One page beside each feature's file.
 * [Field stats](reference/field-stats.md) - `workshop stats --share` writes the file this page explains, so numbers from a work instance can come here, where the trials cite them.
-* [Glossary and ADRs](reference/glossary-and-adrs.md) - A repo can keep what its design talks settle in two reviewed files: `docs/GLOSSARY.md` for terms, and short architecture decision records (ADRs) in `docs/adr/`.
+* [Glossary and ADRs](reference/glossary-and-adrs.md) - A repo can keep what its design talks settle in two reviewed files: `docs/GLOSSARY.md` for terms, and short architecture decision records (ADRs) in `docs/explanation/adr/`.
 * [Install](reference/install.md) - The tools workshop needs, help with a failed step, and the flags, files and keys of `./install.sh`.
 * [The Operator](reference/operator.md) - The Operator, what it keeps and proposes, reconcile on merge, follow-up work items, and talking to it.
 * [Pipelines](reference/pipelines.md) - The pipelines, their steps and what each step hands on.
