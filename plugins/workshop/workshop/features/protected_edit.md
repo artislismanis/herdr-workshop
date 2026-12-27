@@ -101,6 +101,7 @@ Workshop also checks the fit again before it applies the diff. A diff that fails
 If workshop stops partway through the write, the run still waits. The card says the edit may be half in place. Run the command and say yes again to finish it. No tick does that for you.
 
 - The second yes works from the bytes you saw. The terminal prints the diff of those bytes, even if `protected-edit.md` has gone. Each file must hold its old or its new bytes.
+- The run folder keeps the agent's file as it was at your first yes. If `protected-edit.md` holds another diff at the second yes, workshop moves it to `refused-edit.md`.
 - A note, `retry`, `override` or a drop writes nothing. The log says which files may hold part of the change. Unless you drop the run, the agent hears it too.
 - Workshop refuses a restart at this point. Finish the edit, send a note or drop the run first.
 - Workshop writes each file as `.<name>.workshop` first, then swaps it in. It removes any such copy that a stop left. The log has the name of any copy it can't remove.
@@ -128,7 +129,7 @@ Workshop asks git for the names of the files twice. The second time, it reverses
 
 ### The format of the diff
 
-The agent writes `protected-edit.md` in the run folder and ends its turn. The prompt of each step that changes files says how.
+The agent writes `protected-edit.md` in the run folder and ends its turn. The prompt of each step that changes files says how. An agent sends one ask at a time: `ask.md` or `protected-edit.md`.
 
 Each file has a line with its path and the reason. One unified diff follows:
 
@@ -157,5 +158,7 @@ Workshop checks it with git and asks no model. A bad diff changes nothing and go
 The `rounds` of the [profile cell](../../../../docs/reference/pipelines.md#pipelines) sets how often a step can try again. The default is 2.
 
 The next bad diff stops the run with the last reason. Your note or a retry there gives it fresh tries.
+
+If workshop can't send the reason to the agent, the run stops too. Send a note or retry. The agent then gets the reason with it.
 
 The run folder [keeps the diffs](../../../../docs/reference/run-files.md#run-files).

@@ -17,7 +17,7 @@ from ..engine import Engine
 from ..engine_base import REFUSED_EDIT, STOPS, Park
 from ..events import ID, Event, Field
 from ..review import with_own_lines
-from ..store import Run, read_state, stamp
+from ..store import Run, read_state, stamp, write_whole
 from . import Command, pre_existing
 
 YES = "A person said yes, and workshop"
@@ -201,7 +201,9 @@ def asked(engine: Engine, run: Run, step: dict[str, Any]) -> None:
         if used > run.edit_rounds:
             run.edit_told = told
             raise Park(f"{step['id']} sent {used} bad diffs for protected files. The last one: {bad}", "rounds") from bad
+        step["answered"] = told  # kept until its agent has it, as an answer is
         engine._new_turn(run, run.step_agent or run.agent, told)
+        step.pop("answered")
         return
     _show(engine, run, step, _record(engine, run, edit), edit.lines)
 
@@ -309,18 +311,32 @@ def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
         _clear(run, NOT_APPLIED.format(path=_set_aside(engine, run)))
         return f"Nothing was applied: {failed}. {run.edit_told}"
     hooks = [hashlib.sha256(edit_hooks(files).encode()).hexdigest()] if record["accepts"] else []
-    if not _logged(engine, run):
+    if not (logged := _logged(engine, run)):
         if hooks:
             engine.store.event(run, "hooks_accepted", hooks=hooks)
         engine.store.event(run, "protected_edit_applied", step=step["id"], files=list(record["reasons"]), digest=record["diff"], reasons=list(record["reasons"].values()), pr=run.pr)
-    engine._keep_earlier(engine._edit_file(run))
+    _keep_applied(engine, run, logged)
     run.hooks_accepted += hooks
     _clear(run, APPLIED)
     return APPLIED
 
 
+def _keep_applied(engine: Engine, run: Run, again: bool) -> None:
+    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there."""
+    path, digest = engine._edit_file(run), run.edit_shown["diff"]
+    if path.exists() and digest_of(path.read_bytes()) != digest:
+        _set_aside(engine, run)
+    copies = engine._numbered(path)
+    if again and copies and digest_of(copies[max(copies)].read_bytes()) == digest:
+        path.unlink(missing_ok=True)
+        return
+    if not path.exists() and digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
+        write_whole(path, run.edit_text)
+    engine._keep_earlier(path)
+
+
 def _clear(run: Run, told: str) -> None:
-    run.edit_shown, run.edit_digest, run.edit_write, run.edit_told = {}, "", False, told
+    run.edit_shown, run.edit_digest, run.edit_write, run.edit_text, run.edit_told = {}, "", False, "", told
 
 
 def _logged(engine: Engine, run: Run) -> bool:
@@ -362,7 +378,8 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
         return STUCK.format(why="its record of that diff has changed")
     if not run.edit_write:
         try:
-            edit = check(Path(run.worktree), engine._edit_file(run).read_bytes())
+            raw = engine._edit_file(run).read_bytes()
+            edit = check(Path(run.worktree), raw)
             if (record := _record(engine, run, edit)) != run.edit_shown or edit_digest(record) != digest:
                 if engine._ask_file(run).exists():
                     raise Bad(TWO_ASKS)
@@ -375,7 +392,7 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
             engine.answer(run, f"Nothing was applied: {bad} {run.edit_told}", who=YES, guided=False, where="with workshop apply-edit")
             return f"Nothing was applied, and the agent was told why: {bad}"
         engine._log_answer(run, "protected_edit_applied")
-        run.edit_write = True
+        run.edit_write, run.edit_text = True, raw.decode()
         engine.save(run)  # before any file changes, so the card can say so after a stop partway
     try:
         told = _settle(engine, run, step)

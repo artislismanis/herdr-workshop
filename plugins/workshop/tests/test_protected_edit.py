@@ -9,6 +9,7 @@ import itertools
 import json
 import os
 import pty
+import random
 import signal
 import struct
 import subprocess
@@ -334,6 +335,51 @@ class Stop(Edits):
         (self.kept() / "ask.md").write_text("Which?")
         self.assertIn("also left `ask.md`", (self.ask(), self.told())[1])
 
+    def unsent(self):
+        """A bad diff whose reason never reached the agent, so the run stopped."""
+        sent = len(self.tools.prompts)
+        self.tools.prompt_fails = "herdr agent failed"
+        run = self.ask("no")
+        self.assertEqual((run.stands, len(self.tools.prompts)), ("stop", sent))
+        return run
+
+    def test_a_reason_that_was_not_sent_goes_with_what_the_agent_gets_next(self):
+        ways = {"retry": lambda run: self.engine.retry(run), "note": lambda run: self.engine.retry(run, "Try again"), "answer": lambda run: self.engine.answer(run, "Try again")}
+        for (name, go), fails in itertools.product(ways.items(), (0, 1, 2)):
+            with self.subTest(name, fails=fails):
+                self.setUp()
+                run = self.unsent()
+                for _ in range(fails):
+                    run = go(run)
+                    self.assertEqual(run.stands, "stop")
+                self.tools.prompt_fails = ""
+                self.assertEqual(go(run).stands, "working")
+                self.assertEqual(self.told().count("Why: It holds no diff."), 1)
+                self.assertEqual("Try again" in self.told(), name != "retry")
+
+    def test_a_reason_that_was_heard_is_in_no_later_prompt(self):
+        for applied in (True, False):
+            with self.subTest(applied=applied):
+                self.setUp()
+                run = self.unsent()
+                self.tools.prompt_fails = ""
+                run = self.engine.retry(run)
+                sent = len(self.tools.prompts)
+                if applied:
+                    self.ask()
+                    self.assertEqual(self.yes()[0], 0)
+                    run = self.now_run()
+                run = self.finish_agent(run, run.agent, "build")
+                self.assertEqual(run.current["id"], "polish")
+                later = [text for _, text in self.tools.prompts[sent:]]
+                self.assertEqual((len(later), [text for text in later if "It holds no diff" in text]), (1 + applied, []))
+
+    def test_a_step_passed_by_hand_takes_an_unsent_reason_with_it(self):
+        run = self.unsent()
+        self.tools.prompt_fails = ""
+        self.assertEqual(self.engine.accept(run).current["id"], "polish")
+        self.assertNotIn("It holds no diff", self.told())
+
     def test_a_step_that_changes_nothing_may_not_ask(self):
         run = self.now_run()
         run.current["read_only"] = True
@@ -565,6 +611,57 @@ class CutOff(Edits):
         self.assertEqual(self.command(self.digest)[0], 0)
         self.applied_whole()
 
+    def copies(self):
+        return [path.read_bytes() for path in sorted(self.kept().glob("protected-edit*"))]
+
+    def test_a_second_yes_keeps_the_text_the_first_was_for(self):
+        for name in ("changed", "gone", "the same"):
+            with self.subTest(name):
+                self.setUp()
+                file, aside = self.kept() / "protected-edit.md", self.kept() / "refused-edit.md"
+                agreed = file.read_bytes()
+                if name == "changed":
+                    file.write_text(GOOD)
+                elif name == "gone":
+                    file.unlink()
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual((self.copies(), (self.kept() / "protected-edit-1.md").read_bytes()), ([agreed], agreed))
+                self.assertEqual(hashlib.sha256(agreed).hexdigest(), self.events("protected_edit_applied")[0]["digest"])
+                self.assertEqual(aside.read_text() if aside.exists() else "", GOOD if name == "changed" else "")
+                run = self.now_run()
+                self.assertEqual(self.finish_agent(run, run.agent, "build").current["id"], "polish")
+
+    def older(self):
+        """The run as code from before `edit_text` saved it, with a record of that shape."""
+        path = self.engine.store.path("repo", "DE-1")
+        saved = json.loads(path.read_text())
+        saved.pop("edit_text", None)
+        self.assertEqual(sorted(saved["edit_shown"]), ["accepts", "diff", "files", "reasons"])
+        path.write_text(json.dumps(saved))
+
+    def test_a_run_that_older_code_stopped_takes_its_first_yes_at_once(self):
+        self.setUp()
+        run = self.now_run()
+        run.edit_write = False
+        self.engine.save(run)
+        self.older()
+        self.assertEqual(self.command(self.digest)[0], 0)
+        self.applied_whole()
+
+    def test_a_run_that_older_code_cut_off_never_keeps_a_changed_file(self):
+        for changed in (True, False):
+            with self.subTest(changed=changed):
+                self.setUp()
+                self.older()
+                file = self.kept() / "protected-edit.md"
+                agreed = file.read_bytes()
+                if changed:
+                    file.write_text(GOOD)
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual(self.copies(), [] if changed else [agreed])
+
     def test_a_second_yes_writes_nothing_where_a_file_holds_neither_text(self):
         self.put(SETTINGS, "mine\n")
         for _ in range(2):
@@ -649,6 +746,35 @@ class CutOff(Edits):
         outside.rename(self.work / ".claude")
         self.assertEqual(self.command(self.digest)[0], 0)
         self.applied_whole()
+
+
+class Always(Edits):
+    """Each rule on inputs made from a fixed seed."""
+
+    def test_the_kept_copy_has_the_logged_hash_and_a_yes_finished_twice_leaves_one(self):
+        rng = random.Random(1101)
+        for n in range(40):
+            words = "".join(rng.choices("a \t`é漢😀\u202e\\\"", k=rng.randrange(1, 30)))
+            text = f"- `{SETTINGS}`: x{words}\r\n{words}\n\n" + diff(SETTINGS, "{}", f"x{words}")
+            cut, meddled = rng.choice(("no", "before the write", "after the log", "before the copy")), rng.choice(("same", "changed", "gone"))
+            with self.subTest(n=n, cut=cut, meddled=meddled, text=text):
+                self.setUp()
+                file = self.kept() / "protected-edit.md"
+                digest = self.ask(text).edit_digest
+                self.assertTrue(digest)
+                stops = {"before the write": (protected_edit, "_write"), "before the copy": (self.engine, "_keep_earlier"), "after the log": (protected_edit, "_clear")}
+                if cut != "no":
+                    with mock.patch.object(*stops[cut], side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                        self.command(digest)
+                    if meddled == "changed":
+                        file.write_text(GOOD)
+                    elif meddled == "gone":
+                        file.unlink(missing_ok=True)
+                self.assertEqual(self.command(digest)[0], 0)
+                [event] = self.events("protected_edit_applied")
+                [kept] = self.kept().glob("protected-edit*")
+                self.assertEqual((kept.name, kept.read_bytes(), hashlib.sha256(kept.read_bytes()).hexdigest()), ("protected-edit-1.md", text.encode(), event["digest"]))
+                self.assertEqual(self.text(), f"x{words}\n")
 
 
 class Killed(Edits):
@@ -968,7 +1094,9 @@ class Told(unittest.TestCase):
             run = Run("r", "1", "/", "main", {"steps": []}, **fields)
             for step, told in (({"id": "x"}, True), ({"id": "x", "read_only": True}, False), ({"id": "x", "interactive": True}, False)):
                 with self.subTest(**fields, **step):
-                    self.assertEqual(PROTECTED in step_prompt(run, step, "Do it.", {}), told)
+                    text = step_prompt(run, step, "Do it.", {"{run}": "/run"})
+                    self.assertEqual(PROTECTED.replace("{run}", "/run") in text, told)
+                    self.assertEqual("Send one ask at a time: `/run/ask.md` or `/run/protected-edit.md`, never both in one turn." in text, told)
 
 
 if __name__ == "__main__":

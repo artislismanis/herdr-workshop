@@ -149,7 +149,7 @@ REFUSED_EDIT = "refused-edit.md"  # the last one that wasn't applied
 EDIT_FILE = "protected-edit.md"  # an agent's diff to a protected file: see features/protected_edit.md
 PROTECTED = (
     "\n\nA protected file is any `.mcp.json` or any file in a `.claude` folder, however deep. Never change one yourself: a person reads your diff, and workshop applies it. "
-    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Give each file its own line, as - `path`: why it needs the change. "
+    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Send one ask at a time: `{run}/ask.md` or `{run}/protected-edit.md`, never both in one turn. Give each file its own line, as - `path`: why it needs the change. "
     "Below those lines put one unified diff that `git apply` takes, with paths from the root of the repo. Put no other file in it, and no link or binary content. "
     "`.claude/settings.local.json` belongs to workshop and can't change. You then hear whether the diff was applied. Commit it once it is, and do this step's other work as usual."
 )
