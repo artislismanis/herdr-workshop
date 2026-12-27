@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+Added [config keys](reference/config.md), a page with each key of `config.toml` and its default. A test keeps it complete.
+
 Added two diagrams. One is of [how the tools fit together](reference/workflow.md#how-the-tools-fit-together). The other is in the root README, and follows a ticket from pick to merge.
 
 ## 2026-12-26
