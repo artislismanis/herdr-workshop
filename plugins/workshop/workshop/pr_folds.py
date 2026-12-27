@@ -52,7 +52,7 @@ def _foldable(part: list[str]) -> bool:
 
 
 def _rows(part: list[str]) -> list[dict[str, str]]:
-    return criteria("\n".join(part), marked(part)[0][2].lower()) or []
+    return criteria("\n".join(part), marked(part)[0][2].lower(), others=False) or []
 
 
 def title(part: list[str]) -> str:

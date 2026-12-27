@@ -58,6 +58,29 @@ class Folding(unittest.TestCase):
         self.assertEqual([line for line in on_top(text).splitlines() if line.startswith("- ")], ["- Failed: Line 0", "- Failed: Line 1", "- Failed: Line 2", "- 2 more that did not pass are in the table below"])
         self.assertIn("| Line 4 | fail |", text)
 
+    def test_another_table_beside_the_criteria_is_not_read_as_criteria(self):
+        rows = table(("It adds up", "pass"))
+        for name, other in (
+            ("timings", "| Case | Before | After |\n|---|---|---|\n| small | 2 s | 1 s |\n| large | 9 s | 3 s |\n"),
+            ("a word of a status", "| Test | Base | Change |\n|:--|---|--:|\n| `test_lock` | fail | pass |\n"),
+            ("a status column", "| Run | Status |\n|---|---|\n| first | unverified |\n"),
+        ):
+            for place, tables in (("below", f"{rows}\n{other}"), ("above", f"{other}\n{rows}"), ("right below", f"{rows}{other}"), ("under a small heading", f"{rows}\n### More\n\n{other}")):
+                with self.subTest(name, place=place):
+                    body = described(f"## Testing\n\n{tables}")
+                    text = fold(body)
+                    self.assertEqual(on_top(text).strip(), SUMMARY.strip())
+                    self.assertEqual(titles(text)[0], "Tests and acceptance criteria: 1 pass")
+                    self.assertIn(other, text)
+                    self.assertEqual(Checked().problem(body), "")
+
+    def test_a_criterion_in_a_second_table_or_below_a_gap_still_counts(self):
+        for more in ("| # | Criterion | Status |\n|---|---|---|\n| 2 | It is safe | fail |\n", "| It is safe | fail | `t.py` |\n", "| Case | Before |\n|---|---|\n| small | 2 s |\n\n| It is safe | fail | `t.py` |\n"):
+            with self.subTest(more):
+                text = fold(described(f"## Testing\n\n{table(('It adds up', 'pass'))}\n{more}"))
+                self.assertIn("\n- Failed: It is safe\n", on_top(text))
+                self.assertEqual(titles(text)[0], "Tests and acceptance criteria: 1 pass, 1 failed")
+
     def test_the_steps_to_do_by_hand_stay_in_the_open(self):
         text = fold(described("## Release steps\n\n- run it\n", "## After merge\n\n`look`\n", "## Known gaps\n\n- one\n"))
         self.assertIn("## Release steps\n\n- run it\n\n## After merge\n\n`look`\n", on_top(text))

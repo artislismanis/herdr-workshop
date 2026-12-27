@@ -43,23 +43,24 @@ JS_LIKE = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 DOC_LINE = re.compile(r"\*(\s|/|$)")  # not `*p = 1`, which is code
 
 
-def table(text: str, heading: str, columns: list[str]) -> list[tuple[str, list[str]]] | None:
+def table(text: str, heading: str, columns: list[str], others: bool = True) -> list[tuple[str, list[str]]] | None:
     """The rows under this heading: each line as written, and its cells by `columns`, then any past its header. None where no header is `columns` exactly.
 
-    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell.
+    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell. With `others` off, a table whose header lacks a `HEADER` column is left out whole.
     """
     lines = [line.strip() for line in section(text, heading, blanks=True)]
     cells = [[cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if line.startswith("|") else [] for line in lines]
     rows: list[tuple[str, list[str]]] = []
-    header, found, left_out = columns, False, False
+    header, found, left_out, other = columns, False, False, False
     for line, row, below in zip(lines, cells, [*cells[1:], []]):
         names = [cell.strip("*`: ").lower() for cell in row]
         known = HEADER <= set(names)
         if not row or known or _rule(below):
             left_out = "finding" in names and _rule(below)
+            other = not known and _rule(below)
         if known:
             header, found = names, found or names == columns
-        if not row or _rule(row) or ((known or left_out) and not any(map(NOT_PASSED.fullmatch, row))):
+        if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(NOT_PASSED.fullmatch, row))):
             continue
         named = dict(zip(reversed(header), reversed([*row, *[""] * len(header)][: len(header)])))
         rows.append((line, [*(named.get(name, "") for name in columns), *row[len(header):]]))
@@ -71,9 +72,9 @@ def _rule(row: list[str]) -> bool:
     return bool(row) and all(re.fullmatch(r":?-+:?", cell) for cell in row)
 
 
-def criteria(text: str, heading: str = "acceptance criteria") -> list[dict[str, str]] | None:
-    """The rows under `## Acceptance criteria`, or the heading given: each one's criterion, status, evidence and the line as written. None where there's no table."""
-    found_rows = table(text, heading, ["criterion", "status", "evidence"])
+def criteria(text: str, heading: str = "acceptance criteria", others: bool = True) -> list[dict[str, str]] | None:
+    """The rows under `## Acceptance criteria`, or the heading given: each one's criterion, status, evidence and the line as written. None where there's no table. `others` is as in `table`."""
+    found_rows = table(text, heading, ["criterion", "status", "evidence"], others)
     if found_rows is None:
         return None
     rows = []
