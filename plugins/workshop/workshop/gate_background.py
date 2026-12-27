@@ -1,7 +1,7 @@
 """What a person needs to settle a gate, from the files of its run alone: features/question_guard.md."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .boardview import BLANK, clean
@@ -135,14 +135,14 @@ def step_body(group: list[str]) -> str:
     return said if shows and said.strip(" -*+.").lower() not in NO_STEPS else ""
 
 
-def stepped(groups: list[list[str]]) -> list[list[str]]:
-    """The groups that are steps, with each heading that has one below it."""
+def stepped(groups: list[list[str]], counts: Callable[[list[str]], object] = step_body) -> list[list[str]]:
+    """The groups that count, steps unless told otherwise, with each heading that has one below it."""
     kept: set[int] = set()
     above: list[tuple[int, int]] = []
     for number, group in enumerate(groups):
         if mark := HEADING.match(group[0]):
             above = [one for one in above if one[0] < len(mark[1])] + [(len(mark[1]), number)]
-        if step_body(group):
+        if counts(group):
             kept.update([number, *(heading for _, heading in above)])
     return [groups[number] for number in sorted(kept)]
 
@@ -172,7 +172,14 @@ def release_steps(run: Run, folder: Path) -> list[str]:
     mine = [said for said in map(step_text, steps) if said]
     headed = [{group[0].strip() for group in groups if HEADING.match(group[0])} for groups in (left, steps)]
     told, dropped = set(mine), headed[0] - headed[1]  # a heading left out here can still have a step in the list
-    more = [said for group in stepped(grouped(theirs, known)) if (group[0].strip() in dropped or not {line.strip() for line in group} <= known) and (said := step_text(group)) and said not in told]
+
+    def new(group: list[str]) -> str:
+        """What the group adds to the list, if anything."""
+        repeat = group[0].strip() not in dropped and {line.strip() for line in group} <= known
+        return "" if repeat or (said := step_text(group)) in told else said
+
+    # a heading needs a new step under it, not only a step: features/question_guard.md
+    more = [said for group in stepped(grouped(theirs, known), lambda group: step_body(group) and new(group)) if (said := new(group))]
     if unknown:
         note = unknown
     elif mine:
