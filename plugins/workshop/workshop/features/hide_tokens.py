@@ -12,6 +12,7 @@ from ..leaks import ASSIGNED, HIDE_HOOK as HOOK, SHAPES, is_value
 HIDDEN = "<hidden secret>"
 FAILED_CALL = "a failed call printed what looks like a token, and a hook can't change that output"
 MANAGED = Path("/etc/claude-code/managed-settings.json")
+SPELLINGS = (HOOK, "workshop hide-tokens")  # an agent can hold the bare name: hide_tokens.md, "A failed hook shows on the run"
 SEEN = "hide-tokens.json"  # how far each transcript was read
 WHY = {"failed call": FAILED_CALL, "broke": "the hook that hides tokens broke", "stopped": "a hook after a tool call was stopped before it ended"}
 
@@ -102,7 +103,7 @@ def doctor(cfg: dict[str, Any]) -> list[Any]:
             groups = fields(fields(json.loads(path.read_text(encoding="utf-8"))).get("hooks")).get("PostToolUse")
         except (OSError, ValueError):
             continue
-        if isinstance(groups, list) and any(hook and _commands(hook) != [HOOK] for group in groups for hook in fields(group).get("hooks") or []):
+        if isinstance(groups, list) and any(hook and _commands(hook) not in [[ours] for ours in SPELLINGS] for group in groups for hook in fields(group).get("hooks") or []):
             others.append(str(path))
     if not others:
         return []
@@ -117,7 +118,7 @@ def _unhidden(line: bytes) -> str:
         kind = note["type"]
     except (ValueError, KeyError, TypeError):
         return ""
-    if kind == "hook_non_blocking_error" and note.get("command") == HOOK:
+    if kind == "hook_non_blocking_error" and note.get("command") in SPELLINGS:
         return "failed call" if FAILED_CALL in str(note.get("stderr")) else "broke"
     return "stopped" if kind == "hook_cancelled" and note.get("hookEvent") == "PostToolUse" else ""
 

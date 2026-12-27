@@ -153,7 +153,8 @@ class Doctor(unittest.TestCase):
             self.assertTrue(all(one.ok for one in found))
             return "".join(one.note for one in found)
 
-        for quiet in ({}, [], {"hooks": 3}, {"hooks": {"PostToolUse": 3, "Stop": [mine]}}, {"hooks": agent_settings()["hooks"]}):
+        bare = {"hooks": [{"type": "command", "command": "workshop hide-tokens"}]}
+        for quiet in ({}, [], {"hooks": 3}, {"hooks": {"PostToolUse": 3, "Stop": [mine]}}, {"hooks": agent_settings()["hooks"]}, {"hooks": {"PostToolUse": [bare]}}):
             self.assertEqual(look(quiet, quiet), "")
         note = look({"hooks": {"PostToolUse": [mine]}}, {"hooks": {"PostToolUse": [{"hooks": [{"type": "http", "url": "x"}]}]}})
         for said in ("warning: ", str(home / "settings.json"), str(checkout / ".claude" / "settings.json"), "updatedToolOutput"):
@@ -201,6 +202,11 @@ class SaysSo(unittest.TestCase):
             out.write('cancelled", "hookEvent": "PostToolUse"}}\n')
         look()
         self.assertEqual(len(engine.store.history()), 4)
+        with log.open("a") as out:
+            out.writelines(json.dumps({"attachment": note | {"command": "workshop hide-tokens"}}) + "\n" for note in notes[1:3])
+        look()
+        self.assertEqual([e["why"] for e in engine.store.history()[4:]], ["broke", "failed call"])
+        self.assertEqual(engine.tools.notify.call_count, 3)
 
 
 class Settings(unittest.TestCase):
@@ -212,7 +218,7 @@ class Settings(unittest.TestCase):
         flag, *_ = started(Tools(), work, False, before=json.dumps({"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "mine"}]}]}}))
         local = json.loads((work / ".claude" / "settings.local.json").read_text())
         for settings in (agent_settings(), json.loads(flag.read_text()), local):
-            self.assertEqual(self.held(settings), ["workshop hide-tokens"] * 2)
+            self.assertEqual(self.held(settings), ["~/.local/bin/workshop hide-tokens"] * 2)
             self.assertNotIn("matcher", settings["hooks"]["PostToolUse"][-1])
         self.assertEqual(local["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "mine")
 
@@ -220,4 +226,4 @@ class Settings(unittest.TestCase):
         for tool in ("Read", "mcp__jira__get"):
             with reading() as (_, found):
                 Tools().claude("hi", "haiku", [tool])
-            self.assertEqual(self.held(found[-1]), ["workshop hide-tokens"] * 2)
+            self.assertEqual(self.held(found[-1]), ["~/.local/bin/workshop hide-tokens"] * 2)

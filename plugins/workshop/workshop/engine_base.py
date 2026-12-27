@@ -6,8 +6,8 @@ import re
 import secrets
 import shutil
 from bisect import bisect_right
-from collections.abc import Callable, Iterator
-from itertools import product, takewhile
+from collections.abc import Callable, Iterable, Iterator
+from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -63,6 +63,12 @@ MERGING = "merging.json"  # by PR URL: a merge that waits for checks, on a branc
 DROPPED = "dropped-merges.json"  # by PR URL: a go that ended without you asking, why, and whether its run was told. Kept until the PR merges or closes, or you go again. Where closing it ended the go, kept an hour
 BASES = "base-merges.json"  # by PR URL: each merge workshop made, while its CI on the base is unfinished or red, and for a while after
 MERGE_ROUNDS = 3  # updates of one branch for one go, before a base that keeps moving is yours to deal with
+
+
+def next_number(taken: Iterable[int]) -> int:
+    """The number for the next copy of a file: past the highest, and never one that is taken. A number too long for a file name doesn't count."""
+    there = set(taken)
+    return next(n for n in count(1 + max((n for n in there if n < 10**9), default=0)) if n not in there)
 
 
 def listed_prs(folder: Path) -> list[str]:
@@ -150,7 +156,7 @@ REFUSED_EDIT = "refused-edit.md"  # the last one that wasn't applied
 EDIT_FILE = "protected-edit.md"  # an agent's diff to a protected file: see features/protected_edit.md
 PROTECTED = (
     "\n\nA protected file is any `.mcp.json` or any file in a `.claude` folder, however deep. Never change one yourself: a person reads your diff, and workshop applies it. "
-    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Give each file its own line, as - `path`: why it needs the change. "
+    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Send one ask at a time: `{run}/ask.md` or `{run}/protected-edit.md`, never both in one turn. Give each file its own line, as - `path`: why it needs the change. "
     "Below those lines put one unified diff that `git apply` takes, with paths from the root of the repo. Put no other file in it, and no link or binary content. "
     "`.claude/settings.local.json` belongs to workshop and can't change. You then hear whether the diff was applied. Commit it once it is, and do this step's other work as usual."
 )

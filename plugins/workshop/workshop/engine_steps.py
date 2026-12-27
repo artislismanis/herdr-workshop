@@ -19,7 +19,7 @@ from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks,
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
 from .reason_codes import code_of
-from .review import addressed, as_notes, drop_findings, finding_blocks, findings, review_report, verdicts, with_needs_you, with_verdict
+from .review import addressed, as_notes, drop_findings, finding_blocks, findings, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
 from .store import Run
@@ -1367,7 +1367,7 @@ class Steps:
 
     def _agent_done(self, run: Run, step: dict[str, Any], counted: bool = False) -> bool | None:
         """Whether a call was denied in the round, once it has ended. Where `run.phase` is still set, it goes on."""
-        from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
+        from .features import note as guidance, plan_clash, pre_existing, protected_edit  # here, as `workshop update` loads no feature file
 
         if not (counted or plan_clash.released(run)):  # its last turn is logged already
             self._log_spent(run, step)
@@ -1375,9 +1375,8 @@ class Steps:
         if _can_refuse(run, step) and not self._report(run, step).exists() and (said := self.tools.model_refused(Path(run.worktree), run.started_at)):
             run.model_refused[step["id"]] = said  # read when the step next starts
         # The agent going quiet only triggers the check. The report decides.
-        if self._edit_file(run).exists():
-            from .features import protected_edit  # here, as workshop update loads no feature file
-
+        protected_edit.put_by(self, run)
+        if protected_edit.sent(self, run):
             protected_edit.asked(self, run, step)
             return
         ask = self._ask_file(run)
@@ -1818,8 +1817,13 @@ class Steps:
         asked = f"{step['id']}%"
         if run.loops.get(asked):
             return []
+        rounds = self._numbered(report).values()
+        if (shut := [path.name for path in rounds if not opens(path)]) and any(f["kind"] == "blocking" for f in found):
+            run.loops[asked] = 1
+            self.store.event(run, "check_failed", reason=f"finding check: {', '.join(shut)} can't be opened, so every finding stays")
+            return []
         # One raised before was checked then, or is a person's call, so it isn't second-guessed. A `pre-existing` one never was.
-        earlier = {(f["id"], f["summary"]) for path in self._numbered(report).values() for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
+        earlier = {(f["id"], f["summary"]) for path in rounds if opens(path) for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
         new = [f for f in found if f["kind"] == "blocking" and (f["id"], f["summary"]) not in earlier]
         if not new:
             return []
@@ -1940,7 +1944,7 @@ class Steps:
         text = report.read_text(encoding="utf-8", errors="replace")
         still = [f for f in review_report(text)["findings"] or [] if f["kind"] == "blocking"]
         numbered = self._numbered(report)
-        earlier = [review_report(numbered[n].read_text(encoding="utf-8", errors="replace"))["findings"] for n in sorted(numbered, reverse=True)]
+        earlier = [review_report(numbered[n].read_text(encoding="utf-8", errors="replace"))["findings"] for n in sorted(numbered, reverse=True) if opens(numbered[n])]
         listed, any_tried = [], False
         for finding in still:
             tries = [finding["tried"]] if finding["tried"] else []

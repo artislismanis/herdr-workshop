@@ -45,6 +45,18 @@ The record also holds how far the wait has read and when it last looked. The nex
 
 A failed read gives a line that starts `Can't tell`, under the same rule. The wait reads the config again at each look. After an install of workshop it starts again on the new code, which wakes nobody.
 
+### A PR that only the person can merge
+
+Some PRs only the person can merge. The wait prints the `ready` line of such a PR once for each head commit. A restart or a fresh chat doesn't bring the line back.
+
+A new head commit gets a new line when it is checked and green. `workshop focus` prints the line at each call.
+
+The wait runs the checks of `workshop merge` as the Principal. Where they refuse the merge, it runs them again as the person. If the person gets through, only the person can merge the PR. These checks merge nothing and write nothing. The rules for the Principal are in [without_me.md](without_me.md#the-rules-for-a-merge-without-you).
+
+Any other `ready` line comes back after 30 minutes. The wait skips the check for a draft lower in the stack, as the tick marks that draft ready.
+
+Sometimes a read fails, so workshop can't tell who may merge. The wait then doesn't repeat a line it has printed under this rule.
+
 ### A fresh chat past 300,000 tokens
 
 Past that size, the wait adds a line on it to what it prints. The size is the input of the last turn. The Principal or Lead then writes a handover file and starts a fresh chat from it.

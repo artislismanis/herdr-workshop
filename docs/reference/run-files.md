@@ -15,6 +15,8 @@ Workshop renames it and its line notes `stale-<n>.<name>` when the review runs a
 
 A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
+An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
+
 `ticket.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
 These replace the copy with the live work item:
@@ -46,7 +48,7 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 `late-findings.json` holds what a reply agent says became of [each finding of a second AI review](../../plugins/workshop/workshop/features/late_findings.md). Each entry has the `id` of a finding, and a `commit` or a `reason`.
 
-`protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. An applied one stays as `protected-edit-<n>.md`, and the last one not applied is `refused-edit.md`.
+`protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. The last one not applied is `refused-edit.md`. An applied one stays as `protected-edit-<n>.md`. That copy has the text you said yes to, even if a stop made you say it twice. The SHA-256 of the copy is the `digest` in the `protected_edit_applied` event. A folder can't replace a file, nor a file a folder. In that case workshop renames the old `refused-edit.md` to `stale-<n>.refused-edit.md`.
 
 ## The decision log
 

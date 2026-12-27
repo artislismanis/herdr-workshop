@@ -21,7 +21,7 @@ from .edit_rights import NONE, counted, rights
 from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
 from .pipeline import shipped
 from .prs import FAILING
-from .review import section
+from .review import section, stat_of
 from .said import in_files
 from .settle import Hold, asleep
 from .events import came_back
@@ -1451,7 +1451,7 @@ def home_step(path: str, run: Run, events: list[dict[str, Any]]) -> int | None:
 def running_at(folder: Path, name: str, run: Run, events: list[dict[str, Any]], early: bool) -> int:
     """The step running when any round of a file was last written, or the next to start for one written `early`. The current step where that's unknown."""
     try:
-        written = max((path.stat().st_mtime for path in folder.glob("*") if latest_name(path.name) == name), default=None)
+        written = max((stat_of(path).st_mtime for path in folder.glob("*") if latest_name(path.name) == name), default=None)
     except OSError:
         written = None
     steps = run.pipeline["steps"]

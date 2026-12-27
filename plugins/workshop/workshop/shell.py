@@ -27,6 +27,7 @@ REFUSED_PAUSE = 5  # seconds. A refusal for the limit can be a one-off, so it ge
 GH_TRIES = 3  # a few seconds in all, as a tick holds the lock while it waits
 GITHUB_HOST = "api.github.com"
 RESOLV = Path("/etc/resolv.conf")
+COMMAND = "~/.local/bin/workshop"  # for the hooks of an agent, whose PATH can lack that folder: docs/reference/safety.md, "What an agent is kept from"
 
 
 class ToolError(RuntimeError):
@@ -239,5 +240,5 @@ def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env
     return done.stdout
 
 
-def run_json(*argv: str, cwd: Path | str | None = None, timeout: float | None = None) -> Any:
-    return json.loads(run(*argv, cwd=cwd, timeout=timeout))
+def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = None) -> Any:
+    return json.loads(run(*argv, cwd=cwd, env=env, timeout=timeout))
