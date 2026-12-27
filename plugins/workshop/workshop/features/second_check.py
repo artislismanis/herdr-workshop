@@ -13,6 +13,7 @@ from ..engine_steps import SECURITY_NOTE, left_out
 from ..launch import begin_check, no_room
 from ..pipeline import RISKS, PipelineError
 from ..reason_codes import code_of
+from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
 from ..store import Run, read_state
 from ..without_me import landing, risk_now
@@ -223,13 +224,15 @@ def list_notes(engine: Engine, run: Run) -> None:
     if not run.pr or notes == record.get("listed", ""):
         return
     had, wanted = _gap_lines(record.get("listed", "")), _gap_lines(notes)
+
+    def listing(text: str) -> str:  # one a person took out stays out, and the count of security notes goes once it grows
+        return fold_new(text, with_gaps(text, [line for line in wanted if line not in had], set(had) - set(wanted)))
+
     try:
-        before = body = engine.tools.pr_state(run.pr, fresh=True).get("body") or ""  # as it is now, as others edit it too
-        for stale in set(had) - set(wanted):  # the count of security notes, once it grows
-            body = re.sub(rf"^{re.escape(stale)}\r?\n?", "", body, flags=re.MULTILINE)
-        body = with_gaps(body, [line for line in wanted if line not in had])  # one a person took out stays out
-        if body != before:
+        before = engine.tools.pr_state(run.pr, fresh=True).get("body") or ""  # as it is now, as others edit it too
+        if (body := listing(before)) != before:
             engine.tools.edit_pr_body(Path(run.worktree or run.repo_path), run.pr, body)
+            keep_edit(engine, run.pr, listing)
         done = {"listed": notes, "list_failed": ""}
     except STOPS as failed:
         done = {"list_failed": str(failed)}

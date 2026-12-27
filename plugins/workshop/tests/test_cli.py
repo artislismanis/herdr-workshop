@@ -670,23 +670,24 @@ class FromTheBoard(unittest.TestCase):
 class StackedMerge(unittest.TestCase):
     URL = "https://github.com/o/r/pull/9"
     ALLOWED = {"squashMergeAllowed": True, "mergeCommitAllowed": False, "rebaseMergeAllowed": False}
+    UNSUMMED = {"body": "Text.\n\n## Testing\n\nRan.\n", "commits": []}  # a PR from before descriptions had a summary
 
     def merge(self, *answers, admin=False, head="abc1234"):
         refused = ToolError("gh pr failed: This pull request is part of a stack and must be merged using the asynchronous merge REST API.")
         answers = [*answers, {"headRefOid": head, "statusCheckRollup": []}]  # what a failed merge reads
-        with mock.patch("workshop.tools.run", side_effect=refused), mock.patch("workshop.tools.run_json", side_effect=[self.ALLOWED, *answers]) as asked, mock.patch("workshop.tools.time.sleep"):
+        with mock.patch("workshop.tools.run", side_effect=refused), mock.patch("workshop.tools.run_json", side_effect=[self.ALLOWED, self.UNSUMMED, *answers]) as asked, mock.patch("workshop.tools.time.sleep"):
             from workshop.tools import Tools
             Tools.__new__(Tools).merge(self.URL, admin, "abc1234")
         return asked
 
     def test_a_stacked_pr_merges_through_the_async_api_and_waits_for_it(self):
         asked = self.merge({"status": "pending", "details": {"uuid": "u1"}}, {"status": "merged", "details": {}}, admin=True)
-        self.assertEqual(asked.call_args_list[1].args, ("gh", "api", "-X", "PUT", "repos/o/r/pulls/9/merge-async", "-f", "merge_method=squash", "-F", "bypass_rules=false", "-f", "sha=abc1234"))
-        self.assertEqual(asked.call_args_list[2].args, ("gh", "api", "repos/o/r/pulls/9/merge-async/u1"))
+        self.assertEqual(asked.call_args_list[2].args, ("gh", "api", "-X", "PUT", "repos/o/r/pulls/9/merge-async", "-f", "merge_method=squash", "-F", "bypass_rules=false", "-f", "sha=abc1234"))
+        self.assertEqual(asked.call_args_list[3].args, ("gh", "api", "repos/o/r/pulls/9/merge-async/u1"))
 
     def test_an_admin_bypasses_rules_only_once_the_plain_merge_fails(self):
         asked = self.merge({"status": "failed", "details": {"message": "blocked"}}, {"status": "merged", "details": {}}, admin=True)
-        self.assertIn("bypass_rules=true", asked.call_args_list[2].args)
+        self.assertIn("bypass_rules=true", asked.call_args_list[3].args)
 
     def test_a_failed_async_merge_says_why(self):
         with self.assertRaisesRegex(ToolError, "not mergeable"):
@@ -866,7 +867,7 @@ class BoundMerge(unittest.TestCase):
 
     def merge(self, head):
         """gh refuses the merge, and the head then reads as given."""
-        reads = [StackedMerge.ALLOWED, head if isinstance(head, Exception) else {"headRefOid": head, "statusCheckRollup": []}]
+        reads = [StackedMerge.ALLOWED, StackedMerge.UNSUMMED, head if isinstance(head, Exception) else {"headRefOid": head, "statusCheckRollup": []}]
         with mock.patch("workshop.tools.run", side_effect=ToolError("gh pr failed: refused")) as ran, mock.patch("workshop.tools.run_json", side_effect=reads):
             from workshop.tools import Tools
             try:

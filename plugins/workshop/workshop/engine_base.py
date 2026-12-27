@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 
 from . import app_evidence, learn, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
+from .pr_folds import AFTER_MERGE, faults  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
 from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked  # noqa: F401  # imported from here elsewhere
 from .review import section
@@ -128,7 +129,6 @@ PUSHES = 3  # pushes for one issue before it's yours, as three failures the same
 SWEEP_EVERY = {"weekly": 7 * 86400, "monthly": 30 * 86400}
 MANUAL = "manual"  # a sweep only you start, from Operate
 SKILL_LINE = re.compile(r"/[\w:.-]+( .*)?")  # a prompt that opens with this starts a skill
-AFTER_MERGE = re.compile(r"^#+\s*after (the )?merge\s*$|^\s*[-*] \[ \] after (the )?merge", re.IGNORECASE | re.MULTILINE)
 AFTER_BRANCH = "-after-merge"
 FIX_PR = "fix-pr.json"  # the draft the after-merge agent asks workshop to open for its fix: branch, title and body
 REPLAN = "\n\nThis run is planning again, and the work item may have changed. Read `{run}/work-item.md` as it is now and plan afresh. Don't reuse an earlier plan, such as a `tasks-*.md` or `stale-*` file in `{run}`."  # after a restart or a rethink
@@ -490,6 +490,7 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
     problems += [f"The description is missing this line of `## Known gaps`: {line}" for line in gaps or [] if line.strip() not in listed]
     if not re.search(r"^##\s+How to revert\s*$", body, re.MULTILINE | re.IGNORECASE):
         problems.append("The description has no `## How to revert` section.")
+    problems += faults(body, any(line.strip(" -*+.").lower() not in NO_STEPS for line in section(body, "release steps")))
     return title, body, "\n".join(problems)
 
 

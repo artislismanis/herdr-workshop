@@ -11,7 +11,7 @@ from workshop.events import logged_as
 from workshop import stats, workstreams  # noqa: E402
 from workshop.engine_base import outside_plan  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
-from fakes import Case, to_draft  # noqa: E402
+from fakes import SUMMARY, Case, to_draft  # noqa: E402
 from test_engine_steps import TEMPLATE  # noqa: E402
 
 
@@ -170,7 +170,7 @@ class Editing(Case):
         edit, self.tools.edit_pr = self.tools.edit_pr, lambda *a: (_ for _ in ()).throw(ToolError("gh pr edit failed: HTTP 502"))
         run = self.to_verify()
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
-        (self.kept() / "pr.md").write_text("DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.", encoding="utf-8")
+        (self.kept() / "pr.md").write_text(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.", encoding="utf-8")
         run = self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
         self.assertEqual((run.stands, self.counts()), ("stop", []))
         self.tools.edit_pr = edit

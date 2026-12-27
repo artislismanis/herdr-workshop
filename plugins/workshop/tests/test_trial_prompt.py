@@ -15,7 +15,7 @@ from workshop.doctor import models  # noqa: E402
 from workshop.engine_base import RETHINK, RETHINK_OPEN, Park, pr_text  # noqa: E402
 from workshop.pipeline import PipelineError, contract_text, expand, load, prompt_text, prompts_of, validate  # noqa: E402
 from workshop.tools import ToolError  # noqa: E402
-from fakes import Case  # noqa: E402
+from fakes import SUMMARY, Case  # noqa: E402
 from test_blocking_lines import rule  # noqa: E402
 
 PAIR = {"prompt": "ai-review-light.md", "again": "ai-re-review-light.md"}
@@ -517,7 +517,7 @@ class PrText(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "pr.md")
-            path.write_text("DE-1 x\n\n## Known gaps\n\n- one\n\n## How to revert\n\nRevert.\n", encoding="utf-8")
+            path.write_text(f"DE-1 x\n\n{SUMMARY}\n## Known gaps\n\n- one\n\n## How to revert\n\nRevert.\n", encoding="utf-8")
             self.assertEqual(pr_text(path, "DE-1", [], gaps=["- one"])[2], "")
             self.assertIn("- two", pr_text(path, "DE-1", [], gaps=["- one", "- two"])[2])
 

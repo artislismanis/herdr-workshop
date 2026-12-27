@@ -50,7 +50,7 @@ Read the diff too, even where the list is empty.
 
 ### The PR text names each file a yes changed
 
-The `## Protected files` section has a line for each file, with the reason the agent gave. A reviewer of the PR never saw the stop. A script can change such a file again after your yes. Read the line as a pointer and not as an approval of the file.
+The `## Protected files` section has a line for each file, with the reason the agent gave. The section is in a fold, with the number of files in the title. A reviewer of the PR never saw the stop. A script can change such a file again after your yes. Read the line as a pointer and not as an approval of the file.
 
 - Where the text lacks a line, workshop adds it. Where the words differ, workshop puts its own back. It takes the line out once the branch leaves that file as it was.
 - Two diffs to one file give one line with both reasons.

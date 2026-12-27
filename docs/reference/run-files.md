@@ -44,6 +44,8 @@ On a high-risk work item, `panel.json` lists what the [reviewer panel](../../plu
 
 A step can set `output`, the file it writes, and `publish`: `pr` makes it the PR description and `work_item` posts it as a work item comment.
 
+`pr-sent.json` holds the PR description as workshop last sent it, with the link of the PR. A later round needs it to [keep your edits](pipelines.md#your-edits-to-a-pr-description). Workshop also saves there what it adds to the open PR. The board does not list this file.
+
 An analysis run can hold `page/`, with an `index.html` and its files. It is the [page the Principal publishes](../../plugins/workshop/workshop/features/published.md) as an artifact, for a publisher with `lead = true`. A restart sets it aside as `page-<n>/`. `places.md` holds the places you confirmed. `links.json` holds the link each one has. For an artifact, the run waits until `workshop published` adds its link.
 
 `late-findings.json` holds what a reply agent says became of [each finding of a second AI review](../../plugins/workshop/workshop/features/late_findings.md). Each entry has the `id` of a finding, and a `commit` or a `reason`.

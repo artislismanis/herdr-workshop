@@ -71,9 +71,9 @@ def _rule(row: list[str]) -> bool:
     return bool(row) and all(re.fullmatch(r":?-+:?", cell) for cell in row)
 
 
-def criteria(text: str) -> list[dict[str, str]] | None:
-    """The rows under `## Acceptance criteria`: each one's criterion, status, evidence and the line as written. None where there's no table."""
-    found_rows = table(text, "acceptance criteria", ["criterion", "status", "evidence"])
+def criteria(text: str, heading: str = "acceptance criteria") -> list[dict[str, str]] | None:
+    """The rows under `## Acceptance criteria`, or the heading given: each one's criterion, status, evidence and the line as written. None where there's no table."""
+    found_rows = table(text, heading, ["criterion", "status", "evidence"])
     if found_rows is None:
         return None
     rows = []
