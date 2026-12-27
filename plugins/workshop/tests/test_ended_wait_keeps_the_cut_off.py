@@ -6,11 +6,11 @@ import os
 import time
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop import transcripts
 
 
-class EndedWaitKeepsTheCutOff(test_lead_act_done.Limited):
+class EndedWaitKeepsTheCutOff(test_operator_act_done.Limited):
     def writes(self, *lines):
         """Adds lines to the agent's transcript now, with the file's time on the test's clock."""
         path = self.folder / "s.jsonl"

@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import answers, lead, merging, profiles, rules, tick, transcripts, workstreams  # noqa: E402
+from workshop import answers, operator, merging, profiles, rules, tick, transcripts, workstreams  # noqa: E402
 from workshop.tools import Lost, Uncompared  # noqa: E402
 from workshop.__main__ import check_approvals, main  # noqa: E402
 from workshop.boardview import Standing  # noqa: E402
@@ -361,7 +361,7 @@ class FixingCi(OnAPr):
         self.assertEqual(run.stands, "finished")
         self.assertIn(("override", "ci"), acted(self.engine))
 
-    def test_the_lead_agent_cant_clear_it(self):
+    def test_the_operator_cant_clear_it(self):
         run = self.stopped()
         with self.assertRaises(KeyError):
             self.engine.answer(run, "Carry on", who="The Operator", person=False)
@@ -446,7 +446,7 @@ class ThreePushes(OnAPr):
         report = (self.engine.store.files(run) / "ci.md").read_text()
         for number, said in enumerate(("Fixed the typo", "Pinned the version", "Raised the timeout"), 1):
             self.assertIn(f"- Try {number}, commit one. Stayed red: test.\n  - {said}", report)
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_red_on_workshops_update_counts_against_the_push_under_it(self):
         run = self.start()
@@ -716,7 +716,7 @@ class FixingConflicts(OnAPr):
         self.assertEqual((run.stands, self.tools.pushes, self.tools.commits), ("stop", 0, []))
         self.assertIn("A conflict needs your call", run.reason)
         self.assertIn("main has `retry(3)`, this branch `retry(5)`", (self.engine.store.files(run) / "fix-conflict.md").read_text())
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_the_next_conflict_gets_nothing_that_was_said_or_found_about_the_last(self):
         run = self.agent_says(self.start(), "NEEDS_YOU", self.SIDES)
@@ -749,7 +749,7 @@ class FixingConflicts(OnAPr):
                 self.assertEqual((run.stands, self.tools.commits, self.tools.pushes), ("stop", [], 0))
                 self.assertIn("origin/main isn't merged into this branch", run.reason)
                 self.assertIn("git merge refs/remotes/origin/main ", run.reason)
-                self.assertEqual(lead.stopped(run), "")
+                self.assertEqual(operator.stopped(run), "")
         self.tools.ancestor = True  # merged by hand
         self.assertEqual(self.engine.retry(run).current["id"], "ci")
         self.assertEqual(self.tools.pushes, 1)
@@ -776,7 +776,7 @@ class FixingConflicts(OnAPr):
         self.assertIn("The conflict fix is ready", run.reason)
 
     def fixed_alone(self, acts, config=False):
-        """A resolved conflict on an open PR, with `[lead] act` set to acts. With config, the fix changes `tox.ini`."""
+        """A resolved conflict on an open PR, with `[operator] act` set to acts. With config, the fix changes `tox.ini`."""
         self.engine.acts = frozenset(acts)
         self.tools.pr = {"isDraft": False}
         run = self.start()
@@ -951,7 +951,7 @@ class MovedBeforeThePush(OnAPr):
         run = self.agent_says(run, "FIXED")
         self.assertEqual((run.stands, *self.sent()), ("stop", [], 0, []))
         self.assertIn("Merge conflict in a.py", run.reason)
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
         with self.assertRaises(KeyError):
             self.engine.accept(run)
 
@@ -980,7 +980,7 @@ class MovedBeforeThePush(OnAPr):
     def test_only_you_can_clear_that_stop(self):
         run = self.foreign()
         self.assertEqual([command for _, command, _ in self.engine.choices(run)[0]], ["retry", "override"])
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
         with self.assertRaises(KeyError):
             self.engine.answer(run, "Carry on", who="The Operator", person=False)
 
@@ -1459,7 +1459,7 @@ class WorkItemCi(Case):
         run = self.resolved(self.later(self.clashing()), "NEEDS_YOU")
         self.assertEqual(run.stands, "stop")
         self.assertIn("A conflict needs your call: app.py, gone.py.", run.reason)
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_a_clean_merge_needs_no_agent(self):
         self.tools.clashes = ()
@@ -1684,7 +1684,7 @@ class RetryRules(Case):
     def stops_with(self, run, words):
         self.assertEqual(run.stands, "stop")
         self.assertIn(words, run.reason)
-        self.assertEqual((self.tools.notes[-1], self.source.moves[-1], lead.stopped(run)), ("Workshop: DE-1 needs you", "blocked", run.reason))
+        self.assertEqual((self.tools.notes[-1], self.source.moves[-1], operator.stopped(run)), ("Workshop: DE-1 needs you", "blocked", run.reason))
 
     def later(self, run, seconds):
         self.now += seconds
@@ -1732,7 +1732,7 @@ class RetryRules(Case):
         self.gone(self.start())
         self.assertEqual([e["step"] for e in self.engine.store.history() if e["type"] == "spent"], ["tasks"])
 
-    def test_neither_your_retry_nor_the_lead_agents_gives_a_rule_another_go(self):
+    def test_neither_your_retry_nor_the_operators_gives_a_rule_another_go(self):
         for person in (True, False):
             with self.subTest(person=person):
                 self.setUp()
@@ -2131,9 +2131,9 @@ class BlockedAtTrust(RetryRules):
         run = self.engine.retry(run)
         self.assertEqual((self.tools.closed, run.stands, run.pane), (["p1"], "working", "p2"))
 
-    def test_the_lead_agent_leaves_it_to_the_person(self):
+    def test_the_operator_leaves_it_to_the_person(self):
         run = self.blocked()
-        self.assertEqual(lead.stopped(run), "")
+        self.assertEqual(operator.stopped(run), "")
 
     def test_a_retry_closes_the_blocked_pane_before_the_new_agent_starts(self):
         run = self.blocked()
@@ -2675,7 +2675,7 @@ class Stacked(Case):
             run = self.finish_agent(run, run.step_agent or run.agent, run.current["id"], verdicts.get(run.current["id"], "done"))
         self.assertEqual((run.stands, run.reason, run.current and run.current["id"]), ("finished", "", None))
         self.assertEqual(self.tools.prompts[-1][0], "ws-fd420d-de-1")
-        self.assertIn("Rework round 1 has landed: build done", self.tools.prompts[-1][1])
+        self.assertIn("Rework round 1 has ended: build done", self.tools.prompts[-1][1])
         self.assertFalse(self.engine.store.load("repo", "DE-1").reworked)
 
     def test_a_rework_that_ends_in_a_restack_is_handed_over_again(self):

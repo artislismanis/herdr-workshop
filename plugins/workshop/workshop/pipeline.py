@@ -3,17 +3,19 @@
 import os
 import re
 import tomllib
+from collections.abc import Mapping
 from importlib import resources
 from pathlib import Path
 from typing import Any, Callable
 
 from .review import section
+from .saved_names import OLD_TABLE
 
 ID = r"[\w-]+"  # a session id that is safe in a file name
 OUTER_STATE = "WORKSHOP_OUTER_STATE_ROOT"  # for an agent in a live check, the state folder of the workshop outside it
 KINDS = ("agent", "gate", "command", "proof", "draft_pr", "ci", "copilot")
 PUBLISH = ("pr", "work_item")
-OLD_WORDS = {"publish": {"ticket": "work_item"}, "act": {"tickets": "work_items"}, "auto_approve": {"ticket": "work_item"}}
+OLD_WORDS = {"publish": {"ticket": "work_item"}, "act": {"tickets": "work_items", "land": "merge-finished"}, "auto_approve": {"ticket": "work_item"}}
 OLD_RULE_KEYS = {"park": "stop"}
 EFFORTS = ("low", "medium", "high", "xhigh")  # no max: the setting a resume relies on refuses it
 SUBAGENT_MODEL = "sonnet"  # what an agent's own sub-agents run on, for a step that sets none
@@ -39,7 +41,7 @@ ACTING = {
     "cause": " * *",
     "focus": " *--top*",  # `--top` sets the top item, wherever it stands. The rest reads
     "lead": " *--fresh*",  # it closes the chat the Principal has open. The bare form goes to the tab
-    "wait": "*",  # one that a run agent ran would keep from a lead what it was told: features/lead_wait.md
+    "wait": "*",  # one that a run agent ran would keep from the Principal or a Lead what it was told: features/principal_wait.md
 }
 STEP_KEYS = {"id", "stage", "queues", "parts", "kind", "prompt", "again", "read_only", "fresh", "verdict", "then", "model", "effort", "advisor", "minutes", "soft_minutes", "output", "publish", "report", "interactive", "section", "label", "proposes", "learns", "proposals", "ask", "go", "change", "mcp", "workshop_commands", "tools", "skills", "subagent_model", "rubric", "own", "trial", "no_writes", "panel"}
 GATE_KEYS = {"id", "stage", "kind", "report", "section", "label", "proposals", "ask", "go", "change", "then"}
@@ -319,6 +321,12 @@ def move_old_steps(steps: list[dict[str, Any]]) -> dict[str, str]:
         if "then" in step:  # copied, as a rule can be the table's own
             step["then"] = {verdict: rule | {key: moved(rule[key]) for key in ("goto", "last") if key in rule} if isinstance(rule, dict) else rule for verdict, rule in step["then"].items()}
     return names
+
+
+def role_settings(cfg: Mapping[str, Any], table: str) -> dict[str, Any]:
+    """The settings under `[operator]` or `[principal]`. A key that is only under the old `[lead]` still counts."""
+    old = cfg.get("lead", {})
+    return {key: old[key] for key in OLD_TABLE[table] if key in old} | cfg.get(table, {})
 
 
 def new_word(setting: str, value: Any) -> Any:

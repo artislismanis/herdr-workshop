@@ -24,13 +24,13 @@ def answer(*argv, **kwargs):
 
 
 class BriefAlone(Case):
-    def test_it_does_not_also_read_the_lead_tabs_brief(self):
+    def test_it_does_not_also_read_the_principals_brief(self):
         """Claude Code reads the CLAUDE.md of the folder it starts in and of every folder above it, unless claudeMdExcludes names one."""
         homes = []
         with tempfile.TemporaryDirectory() as home, mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=answer) as asked, mock.patch("workshop.tools.run"), mock.patch("workshop.tools.Path.home", return_value=Path(home)):
             self.engine.tools = Tools()
             self.engine.throttle.hold_new = lambda active: ""
-            self.engine.tools.open_lead(self.engine.store.root / "lead")  # the person has used the Principal
+            self.engine.tools.open_principal(self.engine.store.root / "lead")  # the person has used the Principal
             workstreams.split(self.engine.store, "repo", [("DE-1", ""), ("DE-2", "DE-1")], "The design.")
             workstream_lead.switch(self.engine, CFG, "repo/DE-1", True, None)
             workstream_lead.open_session(self.engine, CFG, "repo/DE-1")

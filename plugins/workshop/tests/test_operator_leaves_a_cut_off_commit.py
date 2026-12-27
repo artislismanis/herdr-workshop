@@ -4,11 +4,11 @@ import isolation  # noqa: F401
 import json
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from fakes import to_draft
 
 
-class OperatorLeavesACutOffCommit(test_lead_act_done.Limited):
+class OperatorLeavesACutOffCommit(test_operator_act_done.Limited):
     def test_the_commit_still_holds_the_run_after_the_operator_has_looked(self):
         pipeline = to_draft()
         next(step for step in pipeline["steps"] if step["id"] == "build")["read_only"] = True

@@ -16,7 +16,7 @@ class MergedThenError(test_land.Lands):
 
         self.tools.merge = merge
         self.tick()
-        self.assertEqual((self.tools.notes, self.engine.store.read(DROPPED), [e["pr"] for e in self.kinds("landed_by_tick")]), ([], {}, [test_land.URL]))
+        self.assertEqual((self.tools.notes, self.engine.store.read(DROPPED), [e["pr"] for e in self.kinds("merged_by_tick")]), ([], {}, [test_land.URL]))
 
 
 for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:

@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, lead, outcomes, reconcile, workstream_lead
+from . import features, followups, operator, outcomes, reconcile, workstream_lead
 from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
@@ -20,7 +20,7 @@ from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread
 from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing
 from .open_prs import TICK_AGE, shared
-from .pipeline import PipelineError
+from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
@@ -124,6 +124,7 @@ def _advance_one(engine: Engine, found: Run) -> None:
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
+    run = engine.wait_again(run)
     if run.stands == "working":
         engine.live_tick(run)  # a live check's own step: the runs inside move, and the check can end here
     if run.stands == "working":
@@ -289,7 +290,7 @@ def count_watch(engine: Engine, watched: list[Run], calls: Counter[str], failed:
     engine.store.write(WATCH_CALLS, state)
 
 def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
-    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that landed."""
+    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that merged."""
     runs = {(r.repo, r.key): r for r in engine.store.all()}
     entries = engine.store.read(WATCH)
     changed = False
@@ -622,16 +623,16 @@ def log_change(engine: Engine, at: str, why: str, repo: str, key: str) -> None:
             engine.store.note(repo, key, "check_failed", reason=why)
         engine.store.write(HOOKS, seen | {at: why})
 
-def consult_lead(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
+def consult_operator(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
     """The Operator's looks, which change no run, so they run outside the lock."""
     found: list[tuple[str, str, str, dict[str, Any]]] = []
-    settings = cfg.get("lead", {})
+    settings = role_settings(cfg, "operator")
     for run in engine.store.all():
-        if seen := lead.consult(engine, run, settings):
+        if seen := operator.consult(engine, run, settings):
             found.append((run.repo, run.key, "question", seen))
-        elif stop := lead.consult_stopped(engine, run, settings):
+        elif stop := operator.consult_stopped(engine, run, settings):
             found.append((run.repo, run.key, "stop", stop))
-    if proposed := lead.consult_proposals(engine, settings):
+    if proposed := operator.consult_proposals(engine, settings):
         found.append(("", "", "decisions", proposed))
     for name, module in features.having("consult").items():
         if seen := hooked(engine, name, "consult", partial(module.consult, engine, cfg)):
@@ -640,11 +641,11 @@ def consult_lead(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, st
     found += [("", "", "follow-ups", drafted) for drafted in followups.consult(engine, cfg)]
     return found
 
-def ask_lead(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None) -> None:
+def ask_operator(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None) -> None:
     """Applies what the Operator found, only where the run still asks the same thing: you may have answered meanwhile."""
-    for repo, key, kind, found in consult_lead(engine, cfg) if consulted is None else consulted:
+    for repo, key, kind, found in consult_operator(engine, cfg) if consulted is None else consulted:
         if kind == "decisions":
-            lead.settle_proposals(engine, found)
+            operator.settle_proposals(engine, found)
             continue
         if kind == "feature":
             if module := features.having("settle").get(key):
@@ -657,12 +658,12 @@ def ask_lead(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str
             followups.settle(engine, found)
             continue
         run = engine.store.load(repo, key)
-        if lead.set_aside(engine, run):  # asked or held since the look
+        if operator.set_aside(engine, run):  # asked or held since the look
             continue
-        if kind == "question" and lead.question(run) == found["question"]:
-            lead.settle(engine, run, found)
-        elif kind == "stop" and lead.still(engine, run, found["seen"]):
-            lead.settle_stopped(engine, run, found)
+        if kind == "question" and operator.question(run) == found["question"]:
+            operator.settle(engine, run, found)
+        elif kind == "stop" and operator.still(engine, run, found["seen"]):
+            operator.settle_stopped(engine, run, found)
 
 def name_check(engine: Engine, cfg: dict[str, Any]) -> bool:
     """Whether a host doesn't resolve, so a tick would only fail at each read. Logged when the reason changes, so once an outage."""
@@ -691,7 +692,7 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
         looked_before = engine.store.read(outcomes.STATE).get("looked", 0)
         looked = look_outcomes(engine, cfg)
-        consulted = consult_lead(engine, cfg)
+        consulted = consult_operator(engine, cfg)
         check_chat(engine, cfg, root)
         started, waited = time.monotonic(), []
 
@@ -724,8 +725,8 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, st
     advance_all(engine)
     resume_answers(engine)
     for run in engine.store.all():
-        lead.resume(engine, run)
-    ask_lead(engine, cfg, consulted)
+        operator.resume(engine, run)
+    ask_operator(engine, cfg, consulted)
     check_work_items(engine)
     before = Counter(engine.tools.reads)
     check_approvals(engine)

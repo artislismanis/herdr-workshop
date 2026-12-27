@@ -53,11 +53,10 @@ def sections(text: str, heading: str, *, blanks: bool = False) -> list[list[str]
     for number, line in enumerate(lines):
         mark = None if number in code else HEADING.match(line)
         level = len(mark[1]) if mark else 0
-        if level and not depth and (mark[2] or "").lower() == heading:
-            depth = level
-            found.append([])
-        elif level and depth and level <= depth:
-            depth = 0
+        if level and (not depth or level <= depth):
+            depth = level if (mark[2] or "").lower() == heading else 0
+            if depth:
+                found.append([])
         elif depth and (blanks or line.strip()) and not line.startswith("VERDICT:"):
             found[-1].append(line)
     return found

@@ -1,5 +1,13 @@
 # Log
 
+## 2026-12-27
+
+Rewrote [See delivery over time](how-to/see-delivery-over-time.md) for a dashboard of five questions, with a picture of it. The spend on that dashboard comes from the events of workshop. [See what to fix next](how-to/see-what-to-fix-next.md#spend-left-out-of-the-figures) names the one dashboard whose totals differ.
+
+Added [prepare a work item](how-to/prepare-a-work-item.md). Added [split and stack work](how-to/split-and-stack.md) too.
+
+Added two diagrams. One is of [how the tools fit together](reference/workflow.md#how-the-tools-fit-together). The other is in the root README, and follows a ticket from pick to merge.
+
 ## 2026-12-26
 
 Added [Controls](explanation/controls.md): one table of what workshop can and can't do on its own. Fixed a claim in [Safety](reference/safety.md#a-token-that-cant-act-as-you). The Principal and each Lead can still reach your own `gh` login.

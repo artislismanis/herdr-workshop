@@ -19,7 +19,7 @@ command = ["bin/workshop", "open-board"]
 
 [[actions]]
 id = "lead"
-title = "Workshop: talk to the lead"
+title = "Workshop: talk to the Principal"
 contexts = ["global"]
 command = ["bin/workshop", "lead"]
 

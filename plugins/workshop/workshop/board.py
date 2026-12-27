@@ -21,7 +21,7 @@ from .boardlog import OWN, Record
 from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
-from .lead import asked_of, left, question, suggestion
+from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import joined, spell
 from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
@@ -79,7 +79,7 @@ MERGE = ord("M")
 PREPARE = ord("p")
 QUEUE_KEY = ord("Q")
 FIND = ord("/")
-LEAD = ord("L")
+PRINCIPAL = ord("L")
 UPDATE_KEY = ord("u")
 SNOOZE = ord("z")
 SHOW = ord("s")  # the list under Done lately, or under Snoozed on Now
@@ -128,6 +128,7 @@ SIZE_CHOICES = {"S": ("S  No talk unless the risk is high", "--small"), "M": ("M
 RISK_CHOICES = {level: (level, f"--{level}-risk") for level in RISKS}
 ANSWER = ord("a")
 DROP = ord("d")
+LOOK = ord("n")  # a look at once, on a run that waits for data
 
 
 class Board:
@@ -158,7 +159,7 @@ class Board:
         self.message, self.said, self.refreshing, self.seen, self.reopen = "", 0.0, False, None, False
         self.pending: list[tuple[str, ...]] = []  # commands in the order you gave them, the running one first
         self.sending = threading.Lock()
-        self.grab: tuple[int, int] | None = None  # where a press landed, until its release
+        self.grab: tuple[int, int] | None = None  # where a press was, until its release
         self.reach: tuple[int, int] | None = None  # how far the drag has got
         self.painted: dict[int, list[tuple[int, str]]] = {}  # what's on each row, since a drag selects what's drawn
         self.edge, self.right, self.rows = 0, 0, 0
@@ -399,7 +400,7 @@ class Board:
         if run is None:
             return []
         events = list(self.log.by_run.get(ref, ()))
-        return drill(run, events, self.title(run), "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
+        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)
@@ -604,12 +605,14 @@ class Board:
             return True
         lines = self.lines(width)
         self.message, self.failed = "", False
-        if key == ANSWER and (row := self.lead_row(self.open or self.selected(lines))):
-            self.begin_note(self.lead_ask(row))
+        if key == ANSWER and (row := self.principal_row(self.open or self.selected(lines))):
+            self.begin_note(self.principal_ask(row))
             return True
         if (run := self.target(lines)) and key in self.run_actions(run):
             if key == ANSWER:
                 self.begin_series(run)
+            elif key == LOOK:
+                self.send("retry", named(run), stop=self.stop_of(run))
             else:
                 self.begin_note(self.drop_ask(run))
             return True
@@ -695,7 +698,7 @@ class Board:
             self.record.tab(TABS[self.tab])
         elif key == ord("r"):
             self.refresh()
-        elif key == LEAD:
+        elif key == PRINCIPAL:
             self.send("lead")
         elif key == UPDATE_KEY and self.behind():
             self.send("update")
@@ -877,14 +880,16 @@ class Board:
         """The same two keys wherever a run stops. The box says what an answer does there."""
         if run is not None and run.your_turn:
             return {DROP: "d drop"}
+        if run is not None and run.waits_for_data:
+            return {LOOK: "n look now", DROP: "d drop"}
         if run is None or run.stands not in ("stop", "wait"):
             return {}
         return {ANSWER: "a answer", DROP: "d drop"}
 
-    def lead_row(self, ref: tuple[str, str] | None) -> Row | None:
+    def principal_row(self, ref: tuple[str, str] | None) -> Row | None:
         return self.standing().row_of(ref) if ref and ref[0] == "#ask" else None
 
-    def lead_ask(self, row: Row) -> Ask:
+    def principal_ask(self, row: Row) -> Ask:
         """A question from the Principal as a stop's card, the recommended option first. `decide` takes the number of a row, or your words."""
         one = row.asked
         options = sorted(one.options, key=lambda option: option[0] != one.picked)
@@ -1261,7 +1266,7 @@ class Board:
             self.begin_series(run)
         else:
             self.series = False
-            self.begin_note(self.lead_ask(row))
+            self.begin_note(self.principal_ask(row))
 
     def follow_link(self, asking: Ask, kind: str) -> None:
         """Opens what lies behind a card, which stays. It counts for the card's run, whichever row is selected."""
@@ -1454,7 +1459,7 @@ class Board:
         ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")])]
         age = ", ".join(ages) or "not updated yet"
         failed = [name for name, found in sources.items() if found.get("error")]
-        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working"])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
+        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)
@@ -1477,7 +1482,7 @@ class Board:
         lines = self.lines(width)
         moves = [("esc back", ESCAPE)] if self.open else [("tab switch", TAB_KEY), *[("enter run now" if (self.selected(lines) or ("",))[0] == "#sweep" else "enter open", 10)] * bool(self.choices(lines))]
         run = self.target(lines)
-        stopped = moves[:1] * bool(self.open) + [(label, key) for key, label in self.run_actions(run).items()] + [("a answer", ANSWER)] * bool(self.lead_row(self.open or self.selected(lines)))
+        stopped = moves[:1] * bool(self.open) + [(label, key) for key, label in self.run_actions(run).items()] + [("a answer", ANSWER)] * bool(self.principal_row(self.open or self.selected(lines)))
         offers = [("a ai review", AI_REVIEW), (f"A ai review, {self.other_mode()}", AI_REVIEW_OTHER)] if self.unreviewed(lines) else []
         offers = [("a ai reply", AI_REVIEW)] if self.answerable(lines) else offers
         offers = [("a re-review", AI_REVIEW)] if self.askable(lines) else offers
@@ -1491,7 +1496,7 @@ class Board:
         offers += [("s hide list" if self.shown else "s list", SHOW)] * (self.tab not in (BACKLOG, SHIPPED, USAGE) and not self.open)
         offers += [("u update", UPDATE_KEY)] * self.behind()
         offers += [(f"esc clear /{self.filter}", ESCAPE)] if self.filter and not self.open else [("/ filter", FIND)] * (self.tab != USAGE and not self.open)
-        common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L lead", LEAD), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
+        common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L lead", PRINCIPAL), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
         return Line(busy + [part for label, key in (stopped or moves) + offers + common for part in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))])
 
     def note(self, width: int, height: int | None = None) -> list[Line]:

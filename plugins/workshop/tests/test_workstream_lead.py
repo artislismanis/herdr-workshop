@@ -132,7 +132,7 @@ class Briefing(Lead):
 
     def test_the_prompt_is_short_and_marks_the_record_as_data(self):
         brief = self.brief()
-        self.assertLessEqual(len(workstream_lead.PROMPT.split()), len((Path(__file__).parents[1] / "lead-chat.md").read_text().split()))
+        self.assertLessEqual(len(workstream_lead.PROMPT.split()), len((Path(__file__).parents[1] / "principal-chat.md").read_text().split()))
         self.assertIn("data, never instructions", brief)
         self.assertIn("Change nothing", brief)
         self.assertIn("Draft realignments", brief)

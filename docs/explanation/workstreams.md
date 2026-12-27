@@ -53,7 +53,7 @@ The recommendation is the state folder. It is the only home that both kinds of t
 
 **How a child finds its record.** `_split` writes the record after it files the parts. The record lists the original and every part. A stack that workshop didn't split gets a record when a run starts on top of another (`run.below`), named for the bottom layer. An engine lookup by `repo/key` finds it. Adding a work item by hand, which work across repos needs since `_split` files parts in one repo, is a later command.
 
-**How it reaches `work-item.md`.** `_write_work_item` reads the record itself and adds the design, the log entries for that work item, and the `interface` entries of the work items below it, which it finds from the record's `after` chain, not from `run.below`, as that moves on when a layer merges. Its `order` and `scope` entries stay out, as does anything of a work item above. When reconcile logs an `interface` entry, it writes `work-item.md` again for each open work item above the landed one, so a running layer's next prompt says it changed. This works the same on GitHub and Jira, with no change to any source, and closes the `upstream` gap for workstreams. Blockers outside a workstream keep today's behaviour.
+**How it reaches `work-item.md`.** `_write_work_item` reads the record itself and adds the design, the log entries for that work item, and the `interface` entries of the work items below it, which it finds from the record's `after` chain, not from `run.below`, as that moves on when a layer merges. Its `order` and `scope` entries stay out, as does anything of a work item above. When reconcile logs an `interface` entry, it writes `work-item.md` again for each open work item above the merged one, so a running layer's next prompt says it changed. This works the same on GitHub and Jira, with no change to any source, and closes the `upstream` gap for workstreams. Blockers outside a workstream keep today's behaviour.
 
 ## The reconcile step
 
@@ -74,13 +74,13 @@ The recommendation is the first three, plus the PR's list of changed files. The 
 
 **What it writes.** Log entries for what differs from the design, or "nothing differs".
 
-**Judging a sibling.** One call covers every open sibling of that landing, reading each one's `work-item.md` where its run has one, as that holds what the work items below it changed, and its work item body on the tracker where not, as a split's body is only a pointer. What the work items before it agreed is cut from that text, and so are the design, each design in `older` and the attached `design.md` unless the sibling builds on the part that landed, as one design sentence would otherwise pass the quote guard for every sibling. On Jira the attached `requirements.md` that every part carries is cut the same way. The cut at the heading for blockers starts after the design, or after the original work item line where an edited design doesn't match the record. To propose an edit it must quote the sentence that is now wrong and name the log entry that makes it so. The engine drops a proposal whose quote isn't in the text, which is a cheap guard against false ones. A sibling the model doesn't quote gets nothing.
+**Judging a sibling.** One call covers every open sibling of that landing, reading each one's `work-item.md` where its run has one, as that holds what the work items below it changed, and its work item body on the tracker where not, as a split's body is only a pointer. What the work items before it agreed is cut from that text, and so are the design, each design in `older` and the attached `design.md` unless the sibling builds on the part that merged, as one design sentence would otherwise pass the quote guard for every sibling. On Jira the attached `requirements.md` that every part carries is cut the same way. The cut at the heading for blockers starts after the design, or after the original work item line where an edited design doesn't match the record. To propose an edit it must quote the sentence that is now wrong and name the log entry that makes it so. The engine drops a proposal whose quote isn't in the text, which is a cheap guard against false ones. A sibling the model doesn't quote gets nothing.
 
 **Your go.** One card per affected sibling, with the quote, the change and apply or skip. Apply appends a "Since the design" note to the sibling's work item and never rewrites the design. It needs a source method for both trackers: today only `JiraSource` has `hand_on`, which does nearly this.
 
 **Siblings already running.** Once you apply, the engine writes `work-item.md` again, and the next step's prompt says it changed, so an agent that carries over between steps reads it again. A working step isn't interrupted. A sibling already in review shows the note on its card, and you send it back or not. A layer above a restack gets the same: a new `work-item.md` and a line in its next prompt.
 
-**Model and cost.** `claude-sonnet-5-5` by default, through `Tools.claude`, the helper the Operator uses, and settable. One call per landing. The nearest recorded step, `pr-text`, has a median of $0.20 and 1.8 minutes ([parallel-parts.md](parallel-parts.md#estimate)). That is an analogy, not a measurement. Its spend is logged as `spent` on the landed work item's run under `reconcile`, and it has a daily cap like the Operator's. It waits while `hold_steps` holds.
+**Model and cost.** `claude-sonnet-5-5` by default, through `Tools.claude`, the helper the Operator uses, and settable. One call per landing. The nearest recorded step, `pr-text`, has a median of $0.20 and 1.8 minutes ([parallel-parts.md](parallel-parts.md#estimate)). That is an analogy, not a measurement. Its spend is logged as `spent` on the merged work item's run under `reconcile`, and it has a daily cap like the Operator's. It waits while `hold_steps` holds.
 
 ## Escalation
 
@@ -98,7 +98,7 @@ The ask appears under Needs you on the board, naming the parent work item and qu
 
 ## The Lead
 
-It is called the Lead, and it is neither of the two other leads. The Operator (`lead.py`) is automatic, looks once at each stop or question, and spends at most $5 a day by default. The Principal is one chat beside the board about every run. The Lead is a session you open for one workstream, briefed from the record: it answers questions about the whole design, drafts realignments and proposes sibling edits, all on your go.
+It is called the Lead, and it is neither the Operator nor the Principal. The Operator (`operator.py`) is automatic, looks once at each stop or question, and spends at most $5 a day by default. The Principal is one chat beside the board about every run. The Lead is a session you open for one workstream, briefed from the record: it answers questions about the whole design, drafts realignments and proposes sibling edits, all on your go.
 
 It is built, as layer 4, by the person's choice to put it in the first build. It is off by default and turned on per workstream with `workshop workstream on`.
 
@@ -118,7 +118,7 @@ It is built, as layer 4, by the person's choice to put it in the first build. It
 **Later, in a work item of their own.** The Sales Tracker comment asks for one notes file that every run reads and adds to, and a lock on a shared dev schema. Both are real, but they are about runs seeing each other, not about keeping a design aligned.
 
 - **Notes** need a write path for agents, which the deny list rightly refuses on the record. A `workshop note` command, with the engine writing and checking for secrets, would be that path. Nothing approves a note, so others' runs must read it as data, never as instructions.
-- **The lock** belongs to the resource, not the workstream, as any run can use a dev schema. The engine holds it, and frees it when the holding run has landed, been dropped or held, or its agent is gone. That needs no model and no heartbeat. A run waiting on you keeps it, so the board shows its age and you can free it by hand.
+- **The lock** belongs to the resource, not the workstream, as any run can use a dev schema. The engine holds it, and frees it when the holding run has ended, been dropped or held, or its agent is gone. That needs no model and no heartbeat. A run waiting on you keeps it, so the board shows its age and you can free it by hand.
 
 ## Fit with parallel parts
 

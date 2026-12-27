@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.boardview import doing, full_pile, heading  # noqa: E402
-from workshop.engine import PROD_CHECK, Engine, Park  # noqa: E402
+from workshop.engine import PROD_CHECK, Engine  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import WorkItem  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
@@ -166,7 +166,7 @@ class Deploy(unittest.TestCase):
         self.engine._prompt_agent(run, run.current)
         self.assertFalse((files / "fix-pr.json").exists())
 
-    def test_later_waits_then_runs_the_step_again_and_gives_up_after_three(self):
+    def test_later_waits_then_runs_the_step_again(self):
         self.merged("dev", "## After merge\n\n- x")
         run = self.engine.land(self.delivered())
         step = run.current
@@ -174,10 +174,6 @@ class Deploy(unittest.TestCase):
         self.assertEqual((run.wake_at, run.current["id"]), (1000.0 + 6 * 3600, "after-merge"))
         self.assertIs(self.engine.advance(run), run)
         self.assertEqual(run.phase, "")
-        for _ in range(2):
-            self.engine._follow(run, step, step["then"]["LATER"], "LATER", "")
-        with self.assertRaises(Park):
-            self.engine._follow(run, step, step["then"]["LATER"], "LATER", "")
 
     def test_a_check_that_waits_gives_up_its_checkout_and_gets_a_new_one_to_try_again(self):
         self.merged("dev", "## After merge\n\n- x")
@@ -242,8 +238,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual((run.stands, run.wake_at), ("finished", 0.0))
         run = self.engine.land(self.delivered())
         self.engine._follow(run, run.current, run.current["then"]["LATER"], "LATER", "")
-        with self.assertRaises(KeyError):
-            self.engine.retry(run)
+        self.assertEqual(self.engine.retry(run).phase, "prompted")
+        self.engine._follow(run, run.current, run.current["then"]["LATER"], "LATER", "")
         moves = list(self.source.moves)
         run = self.engine.drop(run)
         self.assertEqual((run.stands, run.how, run.worktree, self.source.moves), ("finished", "", "", moves))

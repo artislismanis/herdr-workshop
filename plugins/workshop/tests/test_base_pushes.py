@@ -1,6 +1,7 @@
 """No agent and no Principal pushes straight to a base branch. docs/reference/safety.md"""
 
 import isolation  # noqa: F401
+import conftest
 import json
 import shlex
 import subprocess
@@ -54,7 +55,7 @@ class BasePushes(unittest.TestCase):
             argv = shlex.split(called.call_args.args[-1])
             self.check(json.loads(Path(argv[argv.index("--settings") + 1]).read_text())["permissions"]["deny"])
 
-    def test_the_lead_tab_is_refused_every_base_and_allow_lifts_it(self):
+    def test_the_principal_is_refused_every_base_and_allow_lifts_it(self):
         made = {"result": {"root_pane": {"pane_id": "p1"}}}
         for allow, held in (([], True), (["push *:trunk"], False)):
             with tempfile.TemporaryDirectory() as home, mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value=made), mock.patch.object(tools, "BASES", ["main", "trunk"]):
@@ -83,6 +84,11 @@ class Bases(unittest.TestCase):
 
                 cli.main(["list"])
             self.assertEqual(sorted(tools.BASES), ["main", "trunk"])
+
+    def test_no_base_is_left_for_the_next_test(self):
+        with mock.patch.object(tools, "BASES", ["main"]):
+            conftest.pytest_runtest_teardown(None)
+            self.assertEqual(tools.BASES, [])
 
 
 if __name__ == "__main__":

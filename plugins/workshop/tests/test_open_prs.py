@@ -284,7 +284,7 @@ class Focus(GitHub, test_focus.World):
     def test_a_refused_query_is_said_once_and_no_pr_is_called_ready(self):
         save(self.store.root, NOW - FOCUS_AGE - 1, a=node(test_focus.PR), b=node(self.OTHER))
         self.answer(lambda *_, **__: (_ for _ in ()).throw(ToolError("502")))
-        self.assertEqual([line["text"] for line in self.lines()], ["Can't tell which PRs clash, which passes came early, which PRs are ready to land: 502"])
+        self.assertEqual([line["text"] for line in self.lines()], ["Can't tell which PRs clash, which passes came early, which PRs are ready to merge: 502"])
         self.assertEqual((self.asked.call_count, self.live.call_count), (1, 0))
 
     def test_a_pr_the_answer_lacks_is_read_live_and_the_other_is_not(self):
@@ -363,7 +363,7 @@ class Watch(GitHub, test_tick.Watching):
         self.assertEqual(self.failures(), ["reading the open PRs: 502"] * 2)
 
     def test_a_whole_tick_makes_the_read_before_the_lock_and_a_failed_one_only_once(self):
-        steps = ("read_limits", "warm_work_items", "consult_lead", "check_chat", "poll", "advance_all", "ask_lead", "check_work_items", "restack_all", "start_reviews", "start_ready", "start_sweeps", "sync_checkouts", "score")
+        steps = ("read_limits", "warm_work_items", "consult_operator", "check_chat", "poll", "advance_all", "ask_operator", "check_work_items", "restack_all", "start_reviews", "start_ready", "start_sweeps", "sync_checkouts", "score")
         for answer, failed in ((page(node(self.URL, head="one"), node(self.OTHER, head="one")), 0), (ToolError("502"), 2)):
             with self.subTest(failed=failed), mock.patch.multiple("workshop.tick", name_check=mock.Mock(return_value=False), look_outcomes=mock.Mock(return_value=[]), **dict.fromkeys(steps, mock.DEFAULT)), contextlib.redirect_stdout(io.StringIO()):
                 self.now += TICK_AGE + 1

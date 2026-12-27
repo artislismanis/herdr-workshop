@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from workshop import launch, lead, learn, profiles, transcripts  # noqa: E402
+from workshop import launch, operator, learn, profiles, transcripts  # noqa: E402
 from workshop.card import parse  # noqa: E402
 from workshop.engine_base import MERGE_HEADS, MERGES  # noqa: E402
 from workshop.engine_reviews import blocking_ids  # noqa: E402
@@ -443,9 +443,9 @@ class Review(Case):
         self.assertFalse(run.offered)
         self.assertEqual(blocking_ids(self.engine.reviewer_report(run)[0]), ["F1"])
 
-    def test_the_lead_agent_never_answers_the_offer(self):
+    def test_the_operator_never_answers_the_offer(self):
         run = self.review(CLEAN)
-        self.assertEqual(lead.question(run), "")
+        self.assertEqual(operator.question(run), "")
 
     def test_a_merge_offer_does_not_hold_back_the_watch(self):
         delivery = self.draft()

@@ -579,7 +579,7 @@ class Decisions(World):
 
     def test_the_principal_is_told_to_read_the_clashes_before_a_merge(self):
         root = Path(__file__).resolve().parents[3]
-        brief = (root / "plugins/workshop/lead-chat.md").read_text(encoding="utf-8")
+        brief = (root / "plugins/workshop/principal-chat.md").read_text(encoding="utf-8")
         decisions = brief.split("\n## Decisions\n")[1].split("\n## ")[0]
         (told,) = [line for line in decisions.splitlines() if "`clashes`" in line]
         for words in ("Before you ask for a merge", "needs-you --json", "`merge_first`", "`untested`"):
@@ -624,7 +624,7 @@ class Landing(test_land.Lands):
         self.assertEqual(len(self.merged), 1)
         merged = self.merged[0][0]
         (left,) = {test_land.URL, test_land.TOP} - {merged}
-        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.kinds("landed_by_tick")], [(merged, [left])])
+        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.kinds("merged_by_tick")], [(merged, [left])])
         ((title, body),) = self.notices()
         self.assertIn(f"#{left.rsplit('/', 1)[1]}", title)
         self.assertIn(left, body)
@@ -634,7 +634,7 @@ class Landing(test_land.Lands):
         self.tools.pair_clashes = []
         self.whole_tick()
         self.assertEqual((len(self.merged), self.notices()), (1, []))
-        self.assertEqual(self.kinds("landed_by_tick")[0]["needs_fix"], [])
+        self.assertEqual(self.kinds("merged_by_tick")[0]["needs_fix"], [])
 
     def test_a_merge_recorded_later_says_it_too(self):
         merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
@@ -642,7 +642,7 @@ class Landing(test_land.Lands):
         self.tools.pr["state"] = "MERGED"
         with contextlib.redirect_stdout(io.StringIO()):
             test_land.finish_merges(self.engine, self.cfg())
-        self.assertEqual([e["needs_fix"] for e in self.kinds("landed_by_tick")], [[test_land.TOP]])
+        self.assertEqual([e["needs_fix"] for e in self.kinds("merged_by_tick")], [[test_land.TOP]])
         self.assertEqual(len(self.notices()), 1)
 
     def test_a_clash_on_the_row_of_a_stopped_run_holds_no_merge(self):

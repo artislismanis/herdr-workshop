@@ -5,9 +5,9 @@ import unittest
 from unittest import mock
 
 import test_engine_evidence
-import test_lead_act_done
+import test_operator_act_done
 import test_pre_existing_tests as base
-from workshop import lead
+from workshop import operator
 from workshop.shell import ToolError
 
 PASSED = "## Findings\n\n## Needs you\n\n## Handover\n\nVERDICT: PASS\n"
@@ -17,7 +17,7 @@ OPERATOR = {"person": False, "who": "The Operator"}
 class RealGit(base.Old):
     def goes_on(self):
         """The Operator retries where it may, and the new agent ends cleanly."""
-        if lead.stopped(self.run_):
+        if operator.stopped(self.run_):
             self.run_ = self.engine.retry(self.run_, "", **OPERATOR)
             if self.run_.phase == "prompted":
                 self.review()
@@ -49,12 +49,12 @@ class Evidence(test_engine_evidence.Case):
         self.tools.heads = ["its own commit"]
         with mock.patch.object(self.tools, "left_running", side_effect=ToolError("ps failed")):
             run = self.finish(run)
-        if lead.stopped(run):
+        if operator.stopped(run):
             run = self.finish(self.engine.retry(run, "", **OPERATOR))
         self.assertEqual((run.current and run.current["id"], run.stands), ("evidence", "stop"), run.reason)
 
 
-class Herdr(test_lead_act_done.Case):
+class Herdr(test_operator_act_done.Case):
     def ends(self, run):
         if run.phase == "prompted" and run.stands == "working":
             run = self.finish_agent(run, run.step_agent, "ai-review", PASSED)
@@ -72,7 +72,7 @@ class Herdr(test_lead_act_done.Case):
         with mock.patch.object(self.tools, "prompt", side_effect=fails):
             run = self.finish_agent(run, run.step_agent, "build", "Done.\n")
         self.tools.heads[0] = "c0mm1t"
-        if lead.stopped(run):
+        if operator.stopped(run):
             run = self.engine.retry(run, "", **OPERATOR)
         self.ends(run)
 

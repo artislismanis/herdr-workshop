@@ -6,7 +6,7 @@ These features add their own lines:
 
 - [Minutes a slot stood free](slots.md)
 - [Clashes the file hold missed](plan_check.md)
-- [Lead cost per merged work item](lead_cost.md), by week
+- [Lead cost per merged work item](principal_cost.md), by week
 - [Denied calls](denied.md)
 - [Soft limit messages](soft_limit.md), by step
 - [Test minutes](test_minutes.md), by step
@@ -61,7 +61,7 @@ These features add their own lines:
 - `retried_by_rule`: the rule to a count.
 - `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes` and `stops_measured`.
 - `board`: what you did on the board, each figure with the count it rests on.
-- `corrections`: repo to `open`, `landed`, `rejected` and `released`.
+- `corrections`: repo to `open`, `merged`, `rejected` and `released`.
 
 ### Reviews and scores
 
@@ -74,7 +74,7 @@ These features add their own lines:
 - `week_figures`: a list of `question`, `row`, `figure`, `now`, `before` and `state`. Each entry is a row of the Six questions page ([week figures](week_figures.md)).
 - `free_slots`: day to `empty`, in minutes, and `held`, a reason to its minutes ([free slots](slots.md)).
 - `denied`: a list of `kind`, `tool`, `step` and `calls`, most first ([denied calls](denied.md)).
-- `lead_cost_per_merged`: week to `merged`, `usd` and `per_work_item` ([lead cost](lead_cost.md)).
+- `lead_cost_per_merged`: week to `merged`, `usd` and `per_work_item` ([lead cost](principal_cost.md)).
 - `clashes`: `total` and `wrong_list` ([plan check](plan_check.md)).
 - `design_note`: `with_note` and `without_note`, each `rounds` and `sent_back_again` ([design note](design_note.md)).
 - `soft_limit_by_step`: step to a count of [soft limit messages](soft_limit.md).

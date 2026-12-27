@@ -598,16 +598,18 @@ class Steps:
         return True
 
     def _half_written(self, run: Run, step: dict[str, Any]) -> bool:
-        """Whether the limit cut the agent off with a report begun that no verdict can show is whole: docs/reference/safety.md, Limits."""
-        return not step.get("verdict") and self._report(run, step).exists() and self.tools.limited(Path(run.worktree), run.begun)
+        """Whether the limit cut the agent off with a report begun that no verdict says is whole: docs/reference/safety.md, Limits."""
+        return self._report(run, step).exists() and not (step.get("verdict") and self._agreed(run, step)) and self.tools.limited(Path(run.worktree), run.begun)
 
     def _broken_off(self, run: Run, step: dict[str, Any]) -> tuple[str, str]:
-        """What cut the last turn off with a report begun that no verdict can show is whole, and how its stop ends. Otherwise ("", "")."""
+        """What cut the last turn off with a report begun, and how its stop ends. Otherwise ("", ""). A verdict vouches for the report at the usage limit, but not after any other API error."""
         if self._half_written(run, step):
             return "the usage limit", ". Retry it after the reset."
-        if step.get("verdict") or not self._report(run, step).exists():
+        if not self._report(run, step).exists():
             return "", ""
         said, passing = self.tools.api_error(Path(run.worktree), run.started_at)
+        if not passing and self.tools.limited(Path(run.worktree), run.started_at):
+            return "", ""
         return (f"{'a passing' if passing else 'an'} API error", f": {said}") if said or passing else ("", "")
 
     def _cut(self, run: Run) -> dict[str, Any]:
@@ -659,7 +661,7 @@ class Steps:
         run.started_at = run.line_seen = self.clock()
 
     def _talk(self, run: Run, step: dict[str, Any], agent: str, status: str) -> None:
-        """A conversation has no time limit, and an agent going quiet just means it's your turn. Only a report with its verdict ends it."""
+        """A conversation has no time limit, and an agent going quiet just means it's your turn. Only a report with its verdict ends it, and not while its last turn was cut off."""
         began, run.your_turn = run.turn_at if run.your_turn else 0.0, False
         if status == "gone" and step.get("queues") and "section" not in step and not self._agreed(run, step):
             # Walking away from only "queue it?" means not now, and nothing was lost. A design talk has its design to lose.
@@ -671,7 +673,7 @@ class Steps:
         if status == "working":
             self._quiet(run, agent)
             return
-        if self._agreed(run, step):
+        if self._agreed(run, step) and (status == "gone" or not self._broken_off(run, step)[0]):  # a stop would close the agent, and the talk with it
             self._agent_finished(run, step)
             return
         run.your_turn, run.turn_at = True, began or self.clock()
@@ -688,7 +690,7 @@ class Steps:
 
     def _agreed(self, run: Run, step: dict[str, Any]) -> bool:
         report = self._report(run, step)
-        return report.exists() and bool(set(verdicts(report.read_text(encoding="utf-8"))) & set(step["verdict"]))
+        return report.exists() and bool(set(verdicts(report.read_text(encoding="utf-8", errors="replace"))) & set(step["verdict"]))
 
     def _held(self, run: Run) -> bool:
         held = self.throttle.hold_steps()
@@ -704,11 +706,25 @@ class Steps:
         earlier = len(list(report.parent.glob(f"{report.stem}-*{report.suffix}")))
         return report.rename(report.with_stem(f"{report.stem}-{earlier + 1}"))
 
+    def _set_unfinished_aside(self, run: Run, step: dict[str, Any], cut: bool) -> Path | None:
+        """Makes a review's report and line notes stale where it was `cut` off or has no verdict, and returns where the report went."""
+        if not (run.independent or step.get("again") or _sorts_findings(step)):
+            return None
+        report = self._report(run, step)
+        if not cut and not (report.exists() and step.get("verdict") and not self._agreed(run, step)):
+            return None
+        folder = self.store.files(run)  # with a number it would pass for the last review: docs/reference/run-files.md
+        return self._to_stale(folder, [report, folder / _review_files(step)[0]]).get(report)
+
     def _new_turn(self, run: Run, agent: str, text: str, send: Callable[[str, str], None] | None = None) -> None:
         """Sends the agent of a step under way a message. A reviewer's report is set aside first, so one planted since its last turn never counts."""
         if run.independent:
-            report = self._report(run, run.pipeline["steps"][-1])
-            if kept := self._keep_earlier(report):
+            step = run.pipeline["steps"][-1]
+            report = self._report(run, step)
+            cut = run.cut_report == step["id"]
+            if cut:
+                run.cut_report = ""
+            if kept := self._set_unfinished_aside(run, step, cut) or self._keep_earlier(report):
                 text = f"{text}\n\nWorkshop set your report aside as `{kept}`. Write `{report}` again in full, whatever is asked above."
         (send or self.tools.prompt)(agent, text)
 
@@ -985,6 +1001,9 @@ class Steps:
             if captures.exists():
                 shutil.rmtree(captures)  # so the handover only lists this round's
             captures.mkdir(parents=True)
+        self._set_unfinished_aside(run, step, run.cut_report == step["id"])
+        if run.cut_report == step["id"]:
+            run.cut_report = ""
         last = self._keep_earlier(self._report(run, step))
         run.folder_ino = self.store.files(run).lstat().st_ino  # nowhere else, or a kept report could pass: features/second_check.md
         if step.get("learns") and not run.revised:  # after your guidance, the list its proposals were checked against stays
@@ -1378,6 +1397,7 @@ class Steps:
             return
         by, rest = self._broken_off(run, step)
         if by:  # before any message about its report, as the turn that starts would make a half one count
+            run.cut_report = step["id"]
             changed = step.get("read_only") and self._kept_edits(run, step)  # a retry would take what it left as there before it
             denied = self._attempt_over(run, step)
             if changed:
@@ -1963,7 +1983,7 @@ class Steps:
         self.save(run)
 
     def _reworked(self, run: Run) -> str:
-        """The agent still holds the talk from before the rework, so it hears what landed and what to read again."""
+        """The agent still holds the talk from before the rework, so it hears what has ended and what to read again."""
         events = self.store.events(run)
         since = max((i for i, e in enumerate(events) if e["type"] == "rework"), default=0)
         verdicts = {e["step"]: e.get("verdict", "") for e in events[since:] if e["type"] == "step" and e["state"] == "done"}
@@ -1971,7 +1991,7 @@ class Steps:
         done = ", ".join(f"{s['id']} {verdicts[s['id']] or 'done'}" for s in steps)
         again = [f"`{path}`" for s in steps if (path := self._report(run, s)).exists()] + [run.pr]
         return (
-            f"Rework round {run.loops['rework#']} has landed: {done}. What you said before it may be out of date. "
+            f"Rework round {run.loops['rework#']} has ended: {done}. What you said before it may be out of date. "
             f"Read these again: {', '.join(again)}. Then tell the person whether anything is left before they mark the PR ready."
         )
 

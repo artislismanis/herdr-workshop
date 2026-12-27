@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import lead, remind, transcripts  # noqa: E402
+from workshop import operator, remind, transcripts  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from fakes import Case  # noqa: E402
 from test_denied import COMMAND, PLAIN, bash, write  # noqa: E402
@@ -44,11 +44,11 @@ class Waits(Case):
         self.assertEqual(run.stands, "wait")
         self.assertNotIn(PLAIN, (sweep.engine.store.root / "events.jsonl").read_text(encoding="utf-8") + remind.asked(run))
 
-    def test_the_event_for_what_the_lead_agent_says(self):
+    def test_the_event_for_what_the_operator_says(self):
         run = self.denied()
         run.stands, run.reason = "stop", "tasks failed: a test hung"
         self.tools.replies = [json.dumps({"retry": False, "why": f"It needs {COMMAND}"})]
-        lead.look_stopped(self.engine, run, {})
+        operator.look_stopped(self.engine, run, {})
         self.assertNotIn(PLAIN, self.log())
 
 

@@ -20,6 +20,37 @@ Writing the code was never the whole job. Someone has to plan it, test it, doubt
 4. **You get a draft pull request,** with the review notes beside the diff.
 5. **You merge it, or say what to change.**
 
+```mermaid
+flowchart TD
+    pick(["You pick a ticket"]):::you
+    subgraph work["Workshop"]
+        tasks["tasks: an agent plans it"]
+        approve(["approve: you say yes to the plan"]):::you
+        build["build: a fresh agent builds it"]
+        qa["qa: your tests run"]
+        review["ai-review: another agent reviews it"]
+        pr["open-pr: a draft pull request"]
+    end
+    merge(["You merge it, or say what to change"]):::you
+    stuck(["Workshop is stuck: you answer"]):::you
+
+    pick --> tasks
+    tasks -->|most tickets| build
+    tasks -->|bigger, high-risk ones| approve
+    approve --> build
+    build --> qa
+    qa -->|pass| review
+    qa -->|fail| build
+    review -->|pass| pr
+    review -->|a fault| build
+    pr --> merge
+    merge -->|a change| build
+    work <-.->|at any step| stuck
+    classDef you stroke-width:4px
+```
+
+You pick tickets, approve plans for big risky ones, answer when workshop is stuck and merge or request changes.
+
 Tickets move side by side, and one board says which of them need you.
 
 ## What makes it different
@@ -36,6 +67,15 @@ Plenty of tools help you run more agents. Workshop helps you **finish more work*
 ## Get your first pull request
 
 You need Linux or WSL, a Claude plan, a GitHub login and [a few tools](docs/reference/install.md). Pick a small ticket you've been putting off.
+
+**Want a guide?** The `set-up-workshop` skill leads you to your first ticket. It asks one question at a time. Open herdr, then run this in a pane:
+
+```bash
+git clone https://github.com/artislismanis/herdr-workshop.git && cd herdr-workshop
+claude "Read claude/skills/set-up-workshop/SKILL.md and follow it"
+```
+
+Or do it by hand.
 
 **1. Install it.** Open herdr, then run this in a pane.
 

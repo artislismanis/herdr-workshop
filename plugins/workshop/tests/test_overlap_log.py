@@ -11,7 +11,7 @@ from workshop import stats
 from workshop.engine import Engine
 from workshop.features import overlap_log, plan_clash
 from workshop.store import Run, Store
-from workshop.tick import ask_lead
+from workshop.tick import ask_operator
 from workshop.tools import Tools
 
 CODE = "def one():\n    return 1\n\n\ndef two():\n    return 2\n"
@@ -87,7 +87,7 @@ class Look(Builds):
     def test_a_tick_looks(self):
         self.build("DE-1", {"a.py": ONE})
         self.build("DE-2", {"a.py": ONE})
-        ask_lead(self.engine, {"repos": {}})
+        ask_operator(self.engine, {"repos": {}})
         self.assertEqual(self.parts(), [["a.py#one"]])
 
     def test_a_look_leaves_the_worktree_index_and_branch(self):

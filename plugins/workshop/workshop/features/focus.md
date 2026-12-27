@@ -1,6 +1,6 @@
 ## What workshop focus says
 
-`workshop focus` prints only what needs action, worst first, and `Nothing neglected` otherwise. [The wait of a lead](lead_wait.md) runs the same checks every 5 minutes. The command reads runs, logs, the last poll and GitHub. It changes no run and nothing on GitHub.
+`workshop focus` prints only what needs action, worst first, and `Nothing neglected` otherwise. [The wait of the Principal and the Leads](principal_wait.md) runs the same checks every 5 minutes. The command reads runs, logs, the last poll and GitHub. It changes no run and nothing on GitHub.
 
 `workshop focus --top <repo>/<key>` sets the top item. The top item is the work item that matters most. A run agent or a Lead can't set it. `--json` prints `top` (`item`, `step` and `minutes`) and `lines` (`check`, `text` and `unread`).
 
@@ -20,7 +20,7 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 
 | Check | It prints when | What to do |
 | --- | --- | --- |
-| `top` | The top item has landed or has no live run. A run at work on it has not moved for longer than `top_item`. An [open PR built outside a run](#a-pull-request-built-outside-a-run) stops `has no live run`. It stays quiet while [the item waits on you](#when-the-top-item-waits-on-you). With none set, a run is going or waiting, or a work item is queued | Unblock it, start it or set the next |
+| `top` | The top item has merged or has no live run. A run at work on it has not moved for longer than `top_item`. An [open PR built outside a run](#a-pull-request-built-outside-a-run) stops `has no live run`. It stays quiet while [the item waits on you](#when-the-top-item-waits-on-you). With none set, a run is going or waiting, or a work item is queued | Unblock it, start it or set the next |
 | `red_base` | A base branch has a failed check. A failed update job of Dependabot [doesn't count](../../../../docs/how-to/deploy.md) | Fix it before any merge |
 | `stopped` | A run has been stopped for longer than `stopped`, and isn't snoozed, settled or waiting on data. A run [on hold or named by an open question](hold.md) is left out | `workshop retry` with a note |
 | `quiet` | An agent and its helpers have logged nothing for longer than `quiet`. Its run isn't waiting for a usage limit | Read its pane |
@@ -37,7 +37,7 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 | `early` | A pull request has a pass while another review or fix of it runs | Wait |
 | `ready` | The pull request has no clash, and a second AI review or a second check passed its head commit. Checks have been green for longer than `ready` | `workshop merge` at that commit |
 | `unreviewed` | The last tick left a PR to you because no AI review counts at its head. A snoozed PR is left out | Read it, then `workshop merge` |
-| `not_installed` | Merged commits of workshop aren't installed. The line gives the reason where [the install from the tick](install.md#a-fault-on-the-machine) failed, or a fault on the machine holds it while `[lead] act` has `install` | `workshop update` |
+| `not_installed` | Merged commits of workshop aren't installed. The line gives the reason where [the install from the tick](install.md#a-fault-on-the-machine) failed, or a fault on the machine holds it while `[operator] act` has `install` | `workshop update` |
 | `old_plugins` | A plugin from a repo in your config has a newer version | `claude plugin update` |
 | `unlabelled` | A queued work item lacks a size or risk label | Add them |
 | `queue` | Queued work items would take the runs past `max_active` | Check you want them all |

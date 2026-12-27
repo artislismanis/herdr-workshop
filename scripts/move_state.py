@@ -34,10 +34,11 @@ PROC = Path("/proc")
 TIMERS = ("workshop-tick.timer", "workshop-sample.timer")
 OLD_FORMAT, MID_FORMAT, NEW_FORMAT = 1, 2, 3
 RUNS = "runs/*.json"
-STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "rate.json", "protected-files.json", "runs/*/old-faults.json", "runs/*/findings.json", "workstreams/*/record.json", "workstreams/reconcile.json")
+STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "rate.json", "protected-files.json", "lead-proposals.json", "lead-cost.json", "runs/*/old-faults.json", "runs/*/findings.json", "workstreams/*/record.json", "workstreams/reconcile.json")
 EVENTS, LIST, MOVED, BACKUP, SPARE = "events.jsonl", "list.json", "moved.json", "before-move-", ".move-tmp"
 OTEL, PLACES = "otel.json", ("start", "live", "past")
-WAITS = "wait-*.json"  # each has a count of the events that a wait of a lead has read
+WAITS = "wait-*.json"  # each has a count of the events that a wait has read
+FOLDERS = ("lead",)  # each moves whole, by one rename: docs/reference/run-files.md, How a file gets its row
 UNDO, UNDONE, AFTER, NEW_LINES = "undo.json", "undone.json", "after-move-", "new-events.jsonl"
 UNWRITTEN = "Nothing is written."
 
@@ -49,7 +50,7 @@ IN_PIPELINE = ("id", "name", "steps", "skips", "goto", "last", "report", "prompt
 SENT_BY = ("step", "by", "sender")
 IN_EVENT = ("target", "source", "pipeline")
 WITH_STEP = ("step", "by", "sender", "what")  # only in an event with a `step`, as `by` can name a person
-AGENT_PATH = re.compile(r"/workshop/(runs|agent-settings|lead)/([^/]+)")
+AGENT_PATH = re.compile(r"/workshop/(runs|agent-settings|lead|principal)/([^/]+)")
 
 
 class Fault(Exception):
@@ -158,8 +159,10 @@ class Names:
 
     def __init__(self, root, tables):
         self.tables, self.steps, self.saved = tables, tables["steps"], shipped()
-        self.others = tables["format_3_files"]
-        self.states = {row.file: row.code for row in self.saved["ROWS"] if not row.saved}  # each state file with a new name
+        named = {row.file: row.code for row in self.saved["ROWS"] if not row.saved}
+        self.others = tables["format_3_files"] | {PurePath(old).name: new for old, new in named.items() if "/" in old}
+        self.folders = {old: new for old, new in named.items() if old in FOLDERS}
+        self.states = {old: new for old, new in named.items() if "/" not in old and old not in FOLDERS}  # each state file with a new name
         stems = self.stems = self.steps | tables["files"]
         shape = rf"((?:stale-\d+\.)?(?:prompt-|premise-|held-)?)({either(stems)})((?:-(?:\d+|\*))?\.md)"
         self.file = re.compile(shape)
@@ -452,6 +455,11 @@ def changes(entry):
     return entry["old"] != entry["new"] or entry["old_sha256"] != entry["new_sha256"]
 
 
+def moving(found):
+    """How many files and folders a move changes. A folder counts as one."""
+    return sum(map(changes, found["files"])) + len(found["folders"])
+
+
 def formats(root, names):
     """The format of each run file it can read, and that of the log and of any file with no run."""
     found = {}
@@ -511,12 +519,23 @@ def plan(root, names):
         if reads(old) is None:
             say(f"Left as it is: {path.name}: it has no count of the events read")
             continue
-        entries.append(listed(path.name, path.name, old, new := recounted(old, log[0], merged)))
+        to = names.states.get(path.name, path.name)
+        entries.append(listed(path.name, to, old, new := recounted(old, log[0], merged)))
         differences(path.name, old, new)
+        if to != path.name:
+            say(f"{path.name} -> {to}")
+            faults += [f"{path.name} -> {to}: {to} is already there"] * os.path.lexists(root / to)
+    folders = {old: new for old, new in names.folders.items() if os.path.lexists(root / old) or os.path.lexists(root / new)}
+    for old, new in folders.items():
+        say(f"{old}/ -> {new}/")
+        if os.path.lexists(root / new):
+            faults.append(f"{old}/ -> {new}/: {new} is already there")
+        elif (root / old).is_symlink() or not (root / old).is_dir():
+            faults.append(f"{old}: can't be moved: it's no plain folder")
     faults += [f"{to}: two files take this name" for to, count in Counter(entry["new"] for entry in entries).items() if count > 1]
     if faults:
         raise Fault(*faults, UNWRITTEN)
-    return {"format": NEW_FORMAT, "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "files": entries}
+    return {"format": NEW_FORMAT, "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "folders": folders, "files": entries}
 
 
 def running(root):
@@ -566,8 +585,8 @@ def part_of(words, cwd, root, trees):
     if "claude" in programs:
         inside = lambda folder: bool(cwd) and PurePath(cwd).is_relative_to(folder)
         at = next((found for word in words if (found := AGENT_PATH.search(word))), None)
-        if inside(root / "lead") or at and at[1] == "lead" or {"Lead", "Principal"} & {after for flag, after in zip(words, words[1:]) if flag == "--name"}:
-            return "the Lead"
+        if any(map(inside, (root / "lead", root / "principal"))) or at and at[1] in ("lead", "principal") or {"Lead", "Principal"} & {after for flag, after in zip(words, words[1:]) if flag == "--name"}:
+            return "the Principal or a Lead"
         return f"an agent, {at[2] if at else cwd}" if at or inside(root) or any(map(inside, trees)) else ""
     if re.match(r"python|bash$|sh$|workshop$", programs[0]):
         for at, word in enumerate(words):
@@ -616,6 +635,14 @@ def back_up(root, backup, found):
     os.sync()
 
 
+def turn_folder(root, old, new):
+    """Renames a folder where that isn't done yet, so a second run after a cut-off can call it again."""
+    if os.path.lexists(root / old) and os.path.lexists(root / new):
+        raise Fault(f"{old}/ -> {new}/: both are there")
+    if os.path.lexists(root / old):
+        (root / old).rename(root / new)
+
+
 def finish(root, backup, names, found):
     """Moves each file on the list that hasn't moved yet. It works from the copies, so a second run ends as one whole run does."""
     entries, merged = found["files"], found["merged"]
@@ -632,7 +659,7 @@ def finish(root, backup, names, found):
                 log = (backup / EVENTS).read_bytes()
                 new = shifted(data, log, names.moved(EVENTS, log, found["from"], merged), forward(len(line_ends(log)) - 1, merged))
             elif same(entry["old"], WAITS):
-                new = recounted(data, (backup / EVENTS).read_bytes(), merged)
+                new = recounted(data, plain(backup, EVENTS) or b"", merged)
             else:
                 new = names.moved(entry["old"], data, entry["format"], merged)
             if digest(data) != entry["old_sha256"] or digest(new) != entry["new_sha256"]:
@@ -640,10 +667,12 @@ def finish(root, backup, names, found):
             put(target, new, copy)
             if source != target:
                 source.unlink()
+    for old, new in found["folders"].items():
+        turn_folder(root, old, new)
     os.sync()
     put(root / MOVED, json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "backup": backup.name, "format": NEW_FORMAT}, indent=2).encode())
     os.sync()
-    return sum(map(changes, entries))
+    return moving(found)
 
 
 def config_folders():
@@ -653,8 +682,9 @@ def config_folders():
     return dict.fromkeys(given + [Path(os.environ.get(f"WORKSHOP_{kind.upper()}", home / kind)).expanduser() for kind in ("repos", "pipelines", "prompts")])
 
 
-def print_config(tables):
+def print_config(names):
     """Each old name in the config, for the person to change. It prints only names from the tables, as any other word can be a token."""
+    tables = names.tables
     news = tables["config"] | tables["fields"] | tables["steps"]
     old = re.compile(rf"""(["'])({either(news)})(?:\.md)?\1|(?<![\w-])({either(news)})(?=\s*[\].=])""")
     by_key = [(*pair.split("=", 1), new) for pair, new in tables["config_values"].items()]
@@ -669,6 +699,10 @@ def print_config(tables):
         for one in setting.finditer(text := "\n".join(lines)):
             found += [(text.count("\n", 0, one.start(2) + value.start()) + 1, f"`{was}` under `{key}` becomes `{new}`")
                       for key, was, new in by_key if key == one[1] for value in re.finditer(rf"""(["']){re.escape(was)}\1""", one[2])]
+        with contextlib.suppress(tomllib.TOMLDecodeError):  # each command of workshop stops on such a file and names it
+            both = tomllib.loads("\n".join(lines)).get("lead")
+            for table, key in ((table, key) for table, keys in names.saved["OLD_TABLE"].items() for key in keys if isinstance(both, dict) and key in both):
+                say(f"Change by hand: {path}: `lead.{key}` becomes `{table}.{key}`")
         for number, edit in dict.fromkeys(sorted(found, key=lambda one: one[0])):
             say(f"Change by hand: {path}:{number}: {edit}")
 
@@ -763,13 +797,13 @@ def move(root, names, apply):
         say(f"A move was cut off. Run it again with --apply to finish it. The old files are in {backup}.")
         return 0
     if not begun:
-        print_config(names.tables)  # ahead of the plan, as a file that stops it hides no edit
+        print_config(names)  # ahead of the plan, as a file that stops it hides no edit
         found = plan(root, names)
         for entry in found["files"]:
             plain(root, f"{backup.name}/{entry['old']}")
         print_others(root, names, {entry["old"] for entry in found["files"]}, found["from"])
         if not apply:
-            say(f"Would change {sum(map(changes, found['files']))} files.")
+            say(f"Would change {moving(found)} files.")
             return 0
         try:
             back_up(root, backup, found)
@@ -808,14 +842,14 @@ def is_ours(name):
 def read_list(backup):
     """The list of a move. That of the first move has no format, no pairs, no new names of other files and no copy of an older `moved.json`."""
     at = backup / LIST
-    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "moved_sha256": ""}
-    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, moved_sha256=str, **{"format": int, "from": int})
+    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "folders": {}, "moved_sha256": ""}
+    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, folders=dict, moved_sha256=str, **{"format": int, "from": int})
     if not all(isinstance(pair, list) and len(pair) == 3 and all(type(line) is int for line in pair) and 0 <= pair[0] < pair[1] and pair[2] in pair[:2] for pair in found["merged"]):
         raise Fault(f"{at}: `merged` holds a wrong type", UNWRITTEN)
     for entry in found["files"]:
         typed(f"{at}: an entry of `files`", entry, old=str, new=str, old_sha256=str, new_sha256=str, new_size=int)
         old, new = entry["old"], entry["new"]
-        renames = old in STATES and new in found["states"]
+        renames = (old in STATES or same(old, WAITS)) and new in found["states"]
         if not (renames or is_ours(old) and is_ours(new) and PurePath(old).parent == PurePath(new).parent and (old == new or old.startswith("runs/"))):
             raise Fault(f"{at}: {old} -> {new} is no path that a move writes", UNWRITTEN)
     if not all(isinstance(name, str) for name in found["kept"]):
@@ -823,6 +857,8 @@ def read_list(backup):
     for part in ("others", "states"):
         if not all(isinstance(name, str) and re.fullmatch(r"[\w-]+\.json", name) for name in found[part]):
             raise Fault(f"{at}: `{part}` holds what is no name of a file", UNWRITTEN)
+    if not all(old in FOLDERS and isinstance(new, str) and re.fullmatch(r"[\w-]+", new) for old, new in found["folders"].items()):
+        raise Fault(f"{at}: `folders` holds what no move writes", UNWRITTEN)
     if twice := [name for name, count in Counter(name for entry in found["files"] for name in {entry["old"], entry["new"]}).items() if count > 1]:
         raise Fault(f"{at}: {twice[0]} is there twice", UNWRITTEN)
     if found["events_size"] != next((entry["new_size"] for entry in found["files"] if entry["old"] == EVENTS), 0):
@@ -852,7 +888,7 @@ class Undo:
         runs = [name for name in self.entries if same(name, RUNS)]
         others = [name for name in self.entries if name not in (*runs, EVENTS, OTEL) and not same(name, WAITS)]
         files = lambda names: [functools.partial(self.file, name) for name in names]
-        for parts in ([functools.partial(self.copy, name) for name in self.entries], [self.events, self.places, self.counts, *files(others), self.since, *files(runs)]):
+        for parts in ([functools.partial(self.copy, name) for name in self.entries], [self.events, self.places, self.counts, *files(others), self.since, self.folders, *files(runs)]):
             for part in parts:
                 try:
                     part()
@@ -899,6 +935,16 @@ class Undo:
         self.step(old, at_old, copy, self.backup / old)
         if old != new:
             self.step(new, at_new, None)
+
+    def folders(self):
+        """Each goes back whole, with what came into it since."""
+        for old, new in self.listed["folders"].items():
+            if os.path.lexists(self.root / old) and os.path.lexists(self.root / new):
+                raise Fault(f"{new}/ -> {old}/: both are there")
+            if (self.root / new).is_symlink():
+                raise Fault(f"{new}/ -> {old}/: {new} is a link")
+            if (self.root / new).exists():
+                self.back(f"{old}/", f"{new}/")
 
     def is_back(self, now):
         """Whether a cut-off undo has put the log back. The longer of the two that fit tells, as one can start with the other."""
@@ -968,21 +1014,30 @@ class Undo:
         if self.log is None:  # the log can't be read, which is named already
             return
         for path in matching(self.root, [WAITS]):
-            now, entry = plain(self.root, name := path.name), self.entries.get(name)
+            now = plain(self.root, name := path.name)
+            entry = self.entries.get(name) or next((one for one in self.entries.values() if one["new"] == name), None)
+            old, new = (entry["old"], entry["new"]) if entry else (name, name)
+            if name != new and os.path.lexists(self.root / new) or not entry and name in self.listed["states"]:  # the one goes with its new name, and `since` has the other
+                continue
             unused = entry and (digest(now) == entry["new_sha256"] or not self.whole and digest(now) == entry["old_sha256"])
             marked = self.mark["waits"].get(name) if self.is_back(self.log[0]) else None
             if marked and digest(now) == marked[0]:
                 then = marked[1].encode("utf-8", "surrogateescape")
             elif unused:
-                then = self.copies[name]
+                then = self.copies[old]
             else:
                 then = now if self.log[0] == self.log[1] else recounted(now, self.log[1], self.listed["merged"] if self.turn else [], True)
-            if then != now:
+            if then != now or old != name:
                 self.waits[name] = digest(now), then.decode("utf-8", "surrogateescape")
-                self.back(name)
+                self.back(old, name)
                 if not unused:
                     self.save(name, now, "made or changed since the move, so it stays, with its count of events corrected.")
-                self.step(name, now, then, (self.backup if unused else self.root) / name)
+                there = now if old == name else plain(self.root, old)
+                if old != name and there not in (None, then):
+                    self.save(old, there, "made since the move, under an old name.")
+                self.step(old, there, then, self.backup / old if unused else self.root / name)
+                if old != name:
+                    self.step(name, now, None)
 
     def since(self):
         """What came after the move. The old workshop refuses a run in another format, so that one goes. It would misread any other state file with new names."""
@@ -1018,6 +1073,8 @@ class Undo:
         for path, data, like in self.saves:
             put(path, data, like)
         os.sync()
+        for old, new in self.listed["folders"].items():
+            turn_folder(self.root, new, old)
         for name, seen, data, like in self.steps:
             if plain(self.root, name) != seen:
                 raise Fault(f"{name}: changed while the script ran")

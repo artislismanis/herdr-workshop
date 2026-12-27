@@ -297,7 +297,7 @@ class GateCommands(test_send_to.Sends):
     def asked(self, options):
         """A question of the Principal, which recommends its second option."""
         card = {"ask": "Which?", "why_now": ["It waits."], "options": [*enumerate(options, 1)], "picked": 2, "why": "", "holds_up": "Nothing."}
-        return asks.lead_row("lead|1|x", {"card": card, "since": ""})
+        return asks.principal_row("lead|1|x", {"card": card, "since": ""})
 
     def decided(self, one, said):
         """What `decide` sends: the command and words of an option, or the words as typed. An option of the Principal has its text alone."""

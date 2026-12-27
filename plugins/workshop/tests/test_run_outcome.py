@@ -428,7 +428,7 @@ def at(when, kind, key, **fields):
 
 
 def merge_figures(events):
-    """Each figure on the count or time of merges: in `workshop stats`, the week figures and the cost of the leads."""
+    """Each figure on the count or time of merges: in `workshop stats`, the week figures and the cost of the Principal and the Leads."""
     data = stats_data(events)
     finish = [(one["now"], one["before"]) for one in week_figures.rows(events, MONDAY, WORK) if one["question"] == "finish"]
     return {"prs": [(m.key, m.at) for m in merged_prs(events)], "months": _outcomes(events), "finish": finish} | {name: data[name] for name in ("send_backs_per_merged", "merged_without_approval", "lead_cost_per_merged")}
@@ -445,11 +445,11 @@ class Readers(unittest.TestCase):
         "analysis": {"finished": 1, "cost_per_run": 1.0},
         "send_backs_per_merged": {"2026-10-26": {"merged": 3, "send_backs": 0, "per_work_item": 0.0}},
         "merged_without_approval": {"r": 3},
-        "corrections": {"r": {"open": {}, "landed": 1, "rejected": 0, "released": 2}},
+        "corrections": {"r": {"open": {}, "merged": 1,"rejected": 0, "released": 2}},
         "waits": (7, 6),
         "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (ticket)", "Shadow verdict on handovers, by source:", "  ticket: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
         "shipped": [("1", "merged", 1.0), ("2", "merged", 1.0), ("5", "merged", 1.0), ("9", "finished", 1.0), ("learn", "swept", 1.0)],
-        "ledger": {"b": "landed", "c": "released", "d": "released"},
+        "ledger": {"b": "merged","c": "released", "d": "released"},
     }
 
     def test_the_figures_are_as_they_were_with_and_without_the_field(self):
@@ -517,8 +517,8 @@ class Readers(unittest.TestCase):
 
     def test_a_merge_not_yet_in_prod_counts_at_the_time_it_merged(self):
         merged = MONDAY - 7 * DAY - 3600  # late on a Sunday, and first seen on the Monday
-        lead = at(merged, "spent", "lead", step="principal", model="m", usd=6.0, tokens_in=1, tokens_out=1, turns=1, minutes=1.0) | {"repo": "workshop"}
-        found = merge_figures([at(merged - 7200, "claimed", "1"), lead, at(merged + 7200, "merged", "1", by="me", approved=True, merged_at=merged), at(merged + 7300, "deployed", "1", environment="preprod")])
+        spent = at(merged, "spent", "lead", step="principal", model="m", usd=6.0, tokens_in=1, tokens_out=1, turns=1, minutes=1.0) | {"repo": "workshop"}
+        found = merge_figures([at(merged - 7200, "claimed", "1"), spent, at(merged + 7200, "merged", "1", by="me", approved=True, merged_at=merged), at(merged + 7300, "deployed", "1", environment="preprod")])
         self.assertEqual((found["prs"], found["finish"]), ([("1", merged)], [(round(1 / 7, 4), 0), (2, None)]))
         self.assertEqual(found["send_backs_per_merged"], {"2026-12-07": {"merged": 1, "send_backs": 0, "per_work_item": 0}})
         self.assertEqual(found["lead_cost_per_merged"], {"2026-12-07": {"merged": 1, "usd": 6.0, "per_work_item": 6.0}})

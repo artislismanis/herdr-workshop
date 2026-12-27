@@ -37,7 +37,7 @@ class MergedThenOffline(test_land.Lands):
                 for _ in range(2):
                     finish_merges(self.engine, self.cfg())
                     self.tick()
-                self.assertEqual((self.tools.notes, [e["pr"] for e in self.kinds("landed_by_tick")]), ([], [test_land.URL]))
+                self.assertEqual((self.tools.notes, [e["pr"] for e in self.kinds("merged_by_tick")]), ([], [test_land.URL]))
 
 
 for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:

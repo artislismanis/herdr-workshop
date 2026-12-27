@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import findings as findings_ledger, lead, profiles  # noqa: E402
+from workshop import findings as findings_ledger, operator, profiles  # noqa: E402
 from workshop.__main__ import finish_reply  # noqa: E402
 from workshop.boardview import home_step  # noqa: E402
 from workshop.finishing import awaits_go  # noqa: E402
@@ -207,6 +207,18 @@ class Reviews(unittest.TestCase):
         self.assertEqual(run.reviewed, "two")
         self.assertTrue((self.engine.store.files(run) / "ai-review-1.md").exists())
         self.assertTrue((self.engine.store.files(run) / "notes-1.json").exists())
+
+    def test_a_retry_of_a_cut_off_second_round_leaves_the_first_as_the_last_review(self):
+        self.to_review(self.start(), "Round 1.\n\nVERDICT: COMMENT\n")
+        self.tools.api_failed = ("API Error: 401 login", False)
+        run = self.to_review(self.again(), "Half.\n\nVERDICT: APPROVE\n")
+        self.assertEqual((run.stands, run.reason_code), ("stop", "report"), run.reason)
+        self.tools.api_failed = ("", False)
+        self.engine.advance(self.engine.retry(run))
+        files = self.engine.store.files(run)
+        self.assertIn("the last review's report is the highest numbered", self.tools.prompts[-1][1])
+        self.assertEqual([path.read_text() for path in files.glob("ai-review-*.md")], ["Round 1.\n\nVERDICT: COMMENT\n"])
+        self.assertEqual((files / "stale-1.ai-review.md").read_text(), "Half.\n\nVERDICT: APPROVE\n")
 
     def test_a_force_push_means_a_full_review(self):
         self.to_review(self.start())
@@ -613,7 +625,7 @@ class ReviewKinds(unittest.TestCase):
         self.capped(self.BLOCKING, self.BLOCKING, self.BLOCKING)
         self.assertEqual(self.engine.choices(self.run), ([("Rethink the approach", "rethink", ""), ("Run it again", "retry", "")], "Say what to change first", "retry"))
         self.assertIn("ai-review still says CHANGES_NEEDED after 2 rounds.", self.run.reason)
-        self.assertEqual(lead.stopped(self.run), "")
+        self.assertEqual(operator.stopped(self.run), "")
 
     def sent(self, step):
         """The newest prompt the step was sent."""
@@ -644,10 +656,10 @@ class ReviewKinds(unittest.TestCase):
             self.engine.rethink(self.run)
         self.assertEqual((self.run.current["id"], self.run.stands), ("ai-review", "stop"))
 
-    def test_your_call_stops_with_its_recommendation_first_and_the_lead_leaves_it(self):
+    def test_your_call_stops_with_its_recommendation_first_and_the_operator_leaves_it(self):
         self.needs_you()
         self.assertEqual(self.engine.choices(self.run), ([("Go with its recommendation", "retry", "Agreed, go with your recommendation"), ("Pass it as it is", "override", "")], "Say what to do instead", "retry"))
-        self.assertEqual(lead.stopped(self.run), "")
+        self.assertEqual(operator.stopped(self.run), "")
 
     def test_your_answer_reruns_the_review_which_can_then_send_it_back(self):
         for note in ("Agreed, go with your recommendation", "Split the class instead"):
@@ -955,7 +967,7 @@ class RoundCap(unittest.TestCase):
                 self.assertEqual((self.run.stands, self.run.current["id"]), ("stop", step))
                 self.assertIn(f"{step} still says CHANGES_NEEDED after 2 rounds.", self.run.reason)
                 self.assertEqual(self.engine.choices(self.run), ([("Rethink the approach", "rethink", ""), ("Run it again", "retry", "")], "Say what to change first", "retry"))
-                self.assertEqual(lead.stopped(self.run), "")
+                self.assertEqual(operator.stopped(self.run), "")
 
     def test_a_rethink_from_the_security_stop_goes_to_build_with_its_findings(self):
         self.stop("security")
@@ -1807,7 +1819,7 @@ class SelfReview(Case):
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-2", "ai-review", "VERDICT: PASS\n")
         told = self.tools.prompts[-1]
         self.assertEqual(told[0], "ws-fd420d-de-1")
-        self.assertIn("Rework round 1 has landed: build done, qa SKIPPED, ai-review PASS, open-pr done.", told[1])
+        self.assertIn("Rework round 1 has ended: build done, qa SKIPPED, ai-review PASS, open-pr done. What you said before it", told[1])
         self.assertIn(f"`{self.kept() / 'build.md'}`", told[1])
         self.assertIn(run.pr, told[1])
 

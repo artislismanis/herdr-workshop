@@ -13,13 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, to_draft  # noqa: E402
 
-from workshop import lead, reconcile, workstreams  # noqa: E402
+from workshop import operator, reconcile, workstreams  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.engine import RETRY_AFTER  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import WorkItem, noted  # noqa: E402
 from workshop.store import Run  # noqa: E402
-from workshop.tick import consult_lead  # noqa: E402
+from workshop.tick import consult_operator  # noqa: E402
 from workshop.tools import UsageLimit  # noqa: E402
 
 PR = "https://github.com/acme/repo/pull/1"
@@ -72,7 +72,7 @@ class Reconcile(Case):
 
     def look(self, *replies):
         self.tools.replies.extend(json.dumps(r) if isinstance(r, dict) else r for r in replies)
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         for _, _, kind, found in done:
             if kind == "reconcile":
                 reconcile.settle(self.engine, found)
@@ -141,7 +141,7 @@ class Reconcile(Case):
     def test_a_merge_refused_by_the_usage_limit_is_looked_at_after_the_reset(self):
         self.merge()
         self.tools.replies.append(UsageLimit("limit", 5000.0))
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         reconcile.settle(self.engine, done[0][3])
         self.assertEqual(self.look(), [])  # still waiting for the reset
         self.now = 5000.0 + RETRY_AFTER + 1
@@ -192,14 +192,14 @@ class Reconcile(Case):
         self.store.note("repo", "DE-1", "spent", step="reconcile", usd=6.0, turns=1, model="m", tokens_in=1, tokens_out=1, minutes=0.1)
         self.look(DEVIATION)
         self.assertEqual(self.tools.asked, [])
-        self.assertEqual(reconcile.consult(self.engine, CFG | {"reconcile": {"daily_usd": 10}})[0]["landed"], "repo/DE-1")  # the cap is a setting
+        self.assertEqual(reconcile.consult(self.engine, CFG | {"reconcile": {"daily_usd": 10}})[0]["layer"], "repo/DE-1")  # the cap is a setting
 
     def test_its_spend_is_logged_on_the_landed_run(self):
         self.merge()
         self.look(DEVIATION)
         spent = [e for e in self.store.history() if e["type"] == "spent"]
         self.assertEqual([(e["key"], e["step"], e["usd"]) for e in spent], [("DE-1", "reconcile", 0.05)])
-        self.assertEqual(lead.spent_today(self.engine), 0.0)
+        self.assertEqual(operator.spent_today(self.engine), 0.0)
 
     def test_a_merge_with_every_sibling_already_merged_makes_no_call_and_is_looked_at_once(self):
         self.run_of("DE-2", merged_by="someone")
@@ -209,6 +209,24 @@ class Reconcile(Case):
         self.look(DEVIATION)
         self.assertEqual((self.tools.asked, self.cards(), self.log(), [e for e in self.store.history() if e["type"] == "spent"]), ([], [], [], []))
         self.assertIn("repo/DE-1", reconcile.read_state(self.engine)["looked"])
+
+    def test_the_prompt_says_merge_and_never_land(self):
+        self.merge()
+        self.look(DEVIATION)
+        prompt = self.tools.asked[0]["prompt"]
+        self.assertIn("A merged part's work is done", prompt)
+        self.assertNotRegex(prompt, r"(?i)\bland")
+
+    def test_a_card_an_older_workshop_saved_is_listed_and_still_applies(self):
+        self.merge()
+        self.look(DEVIATION)  # for the entry in the record
+        path = self.store.root / reconcile.STATE
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["cards"][0]["landed"], "repo/DE-1")  # saved as before
+        card = {"id": 1, "workstream": "repo--DE-1", "sibling": "repo/DE-2", "landed": "repo/DE-1", "how": "merged", "pr": PR, "entry": 0, "quote": OLD, "change": "Call `Table.read`.", "state": "pending"}
+        path.write_text(json.dumps({"since": "2000-01-01T00:00:00Z", "looked": ["repo/DE-1"], "cards": [card]}), encoding="utf-8")
+        self.assertIn(f"1. repo/DE-2, after repo/DE-1 merged ({PR})", reconcile.cards(self.engine))
+        reconcile.decide(self.engine, CFG, "apply", "1")
+        self.assertEqual([(key, origin) for key, origin, _ in self.tracker.notes], [("DE-2", "repo/DE-1")])
 
     def test_the_prompt_says_which_sibling_merged_and_still_shows_the_open_one(self):
         self.run_of("DE-2", merged_by="someone")
@@ -491,7 +509,7 @@ class Restack(Reconcile):
         self.assertEqual(self.tools.asked, [])
         self.throttle.held = ""
         self.tools.replies.append(UsageLimit("limit", 5000.0))
-        done = consult_lead(self.engine, CFG)
+        done = consult_operator(self.engine, CFG)
         reconcile.settle(self.engine, done[-1][3])
         self.assertEqual(self.look(), [])
         self.now = 5000.0 + RETRY_AFTER + 1

@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import unittest
 
 import test_pre_existing_tests as base
-from workshop import lead
+from workshop import operator
 
 
 class NotPutBack(base.Old):
@@ -17,7 +17,7 @@ class NotPutBack(base.Old):
         self.operator_goes_on(name)
 
     def operator_goes_on(self, name):
-        if lead.stopped(self.run_):  # the Operator may look at this stop, and retry it
+        if operator.stopped(self.run_):  # the Operator may look at this stop, and retry it
             self.run_ = self.engine.retry(self.run_, "", person=False, who="The Operator")
             self.review()
         went_on = self.run_.stands == "working" and (self.work / name).exists()

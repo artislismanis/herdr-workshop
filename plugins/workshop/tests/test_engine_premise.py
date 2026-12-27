@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import lead  # noqa: E402
+from workshop import operator  # noqa: E402
 from workshop.engine_premise import _premise_of  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -14,7 +14,7 @@ from fakes import Case, OnAPr, to_draft  # noqa: E402
 
 DIAGNOSE = "Don't try a third fix yet"
 FIX_CI = "CI is failing on"
-LEAD = "The Operator, from the standing decisions,"
+OPERATOR = "The Operator, from the standing decisions,"
 
 
 class RedThreeTimes(OnAPr):
@@ -132,7 +132,7 @@ class RedThreeTimes(OnAPr):
         self.assertIn("1. a stale cache\n2. a flaky cache\n", report)
         self.assertIn(why, report)
         self.assertNotIn("holds", self.sent())
-        self.assertEqual((lead.stopped(run), [e["supported"] for e in self.events(run, "premise_checked")]), ("", [False]))
+        self.assertEqual((operator.stopped(run), [e["supported"] for e in self.events(run, "premise_checked")]), ("", [False]))
         return run
 
     def test_an_unsupported_premise_stops_for_you_with_the_output(self):
@@ -206,10 +206,10 @@ class RedThreeTimes(OnAPr):
         run = self.engine.advance(run)
         return self.engine.answer(run, "The build one", who=who, person=who == "A person")
 
-    def test_your_answer_starts_the_loop_again_and_the_lead_agents_doesnt(self):
+    def test_your_answer_starts_the_loop_again_and_the_operators_doesnt(self):
         self.assertEqual(self.asked().premises, {})
         self.setUp()
-        self.assertEqual(len(self.asked(LEAD).premises["fix-ci"]), 1)
+        self.assertEqual(len(self.asked(OPERATOR).premises["fix-ci"]), 1)
 
     def test_your_answer_to_a_diagnostics_question_sends_the_fix_prompt(self):
         run = self.gated()
@@ -293,7 +293,7 @@ class Loops(Case):
                 self.assertIn("checks failed", self.sent())
                 self.assertEqual((run.premises, run.diagnosis), ({}, {}))
 
-    def test_the_lead_agents_retry_keeps_the_history(self):
+    def test_the_operators_retry_keeps_the_history(self):
         self.tools.replies = ["SAME | the cache"]
         self.qa(self.engine.retry(self.capped(), "The Operator: flaky", person=False))
         self.assertIn(DIAGNOSE, self.sent())

@@ -25,8 +25,8 @@ from workshop.sources import Item  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
 
 PR = "https://github.com/o/r/pull/9"
-CONFIG = """[lead]
-act = ["land", "merge"]
+CONFIG = """[operator]
+act = ["merge-finished", "merge"]
 [repos.r]
 path = "/"
 source = "github"
@@ -127,7 +127,7 @@ class Tonight(unittest.TestCase):
         self.save("3", merge_after="the export has run")
         self.save("4", cell="S-medium", merged_by="someone")
         self.assertEqual(self.ahead(), {"r/2": ["merge"], "r/3": ["merge"]})
-        self.config.write_text(CONFIG.replace('"land", ', ""), encoding="utf-8")
+        self.config.write_text(CONFIG.replace('"merge-finished", ', ""), encoding="utf-8")
         self.assertEqual(self.ahead(), {"r/1": ["merge"], "r/2": ["merge"], "r/3": ["merge"]})
 
     def test_a_merge_ahead_has_the_link_of_a_pr_that_is_open(self):
@@ -231,7 +231,7 @@ class Tonight(unittest.TestCase):
             self.assertEqual([item["key"] for item in found if item.get("analysis")], marked)
 
     def test_the_principal_is_told_to_bring_it_each_evening(self):
-        told = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+        told = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         self.assertIn("`workshop needs-you --tonight`", told.partition("## Each evening")[2].partition("\n## ")[0])
 
     def test_any_list_is_the_same_the_second_time_and_changes_no_run(self):

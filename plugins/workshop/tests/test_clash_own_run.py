@@ -40,7 +40,7 @@ class OwnRunCase(Case):
     def setUp(self):
         super().setUp()
         self.source = PrSource()
-        self.cfg = {"lead": {"act": ["fix", "merge"]}, "repos": {"repo": {"path": str(self.root), "merge": "admin", "without_me": {"merge": ["S-low"], "admin": ["S-low"]}}}}
+        self.cfg = {"operator": {"act": ["fix", "merge"]}, "repos": {"repo": {"path": str(self.root), "merge": "admin", "without_me": {"merge": ["S-low"], "admin": ["S-low"]}}}}
         work_item = mock.Mock(**{"labels.return_value": ["size-s", "risk-low"]})
         for patch in (
             mock.patch("workshop.launch.github_repo", return_value="o/r"),

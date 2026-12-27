@@ -401,21 +401,27 @@ class Page(unittest.TestCase):
                 self.board(prs=[pr])
                 self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
                 if logged:
-                    self.store.note("r", "merge", "landed_by_tick", pr=PR)
+                    self.store.note("r", "merge", "merged_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
 
+    def test_done_today_has_one_line_for_a_merge_an_older_workshop_logged(self):
+        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "landed_by_tick", "repo": "r", "key": "merge", "pr": PR}
+        with (self.store.root / "events.jsonl").open("a", encoding="utf-8") as out:
+            out.write(f"{json.dumps(line)}\n" * 2)
+        self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
+
     def test_done_today_names_a_pr_with_no_saved_title_by_its_number(self):
-        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.store.note("r", "merge", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
 
     def test_done_today_names_a_pr_merged_under_a_review_run_by_its_number(self):
         self.save("pr-9", stands="finished", pr=PR, reviewing=True)
-        self.store.note("r", "pr-9", "landed_by_tick", pr=PR)
+        self.store.note("r", "pr-9", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
 
     def test_done_today_takes_the_title_and_repo_of_a_saved_pr_with_no_merge_time(self):
         self.board(prs=[self.merge(repo="shop", state="open")])
-        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.store.note("r", "merge", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR shop#9: A change\n  - Merged: {PR}")
 
     def test_done_today_has_the_work_item_of_a_merge_no_tick_has_logged_yet(self):
@@ -544,7 +550,7 @@ class Page(unittest.TestCase):
 
     def timed_tick(self, at, poll):
         engine = self.engine(at)
-        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_lead", "check_chat", "advance_all", "ask_lead", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts", "score")
+        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_operator", "check_chat", "advance_all", "ask_operator", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts", "score")
         with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("poll", side_effect=poll), cli_patch("name_check", return_value=False), contextlib.redirect_stdout(io.StringIO()):
             cli.timed_tick(engine, self.cfg(), self.store.root)
 
@@ -561,13 +567,13 @@ class Page(unittest.TestCase):
 
     def test_a_run_agent_is_refused_the_page_commands_and_the_principal_is_not(self):
         run = agent_settings(Path("/w"), base="main")["permissions"]["deny"]
-        lead = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
+        principal = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         for command in ("workshop page", "workshop page add now x", "workshop page drop 1"):
             self.assertTrue(refused(run, "Bash", command), command)
-            self.assertEqual(refused(lead, "Bash", command), [], command)
+            self.assertEqual(refused(principal, "Bash", command), [], command)
 
     def test_the_principal_is_told_to_read_the_page_before_it_says_nothing_waits(self):
-        text = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         told = next(line for line in text.splitlines() if "`workshop page`" in line)
         for part in ("Before you say nothing waits on the person", "run `workshop page` and read the file", "workshop page add", "no page of your own", "needs no go"):
             self.assertIn(part, told)

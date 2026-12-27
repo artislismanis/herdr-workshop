@@ -23,11 +23,13 @@ license: MIT
 * [Connect chat](how-to/connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
 * [Copy a config for your setup](how-to/config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](how-to/deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.
+* [Prepare a work item](how-to/prepare-a-work-item.md) - Agree what to build before a run starts.
 * [Review a PR](how-to/review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](how-to/run-an-experiment.md) - Say what a change to workshop should improve, then test it.
 * [Run on a schedule](how-to/run-on-a-schedule.md) - Run workshop on a timer, and what its maintenance sweeps do.
 * [Send work back](how-to/send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
 * [Set up Windows for herdr](how-to/windows-and-wsl.md) - Open links and show toasts on Windows, keep the distro running, and fix the active tab in Windows Terminal.
+* [Split and stack work](how-to/split-and-stack.md) - Give each PR a work item, or stack PRs.
 * [Troubleshooting](how-to/troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.
 * [Write a qa command](how-to/write-a-qa-command.md) - Write the command a repo's qa step runs.
 
@@ -39,13 +41,13 @@ license: MIT
 * [Events](reference/events.md) - Where to read what each event in events.jsonl means and holds.
 * [Feature pages](../plugins/workshop/workshop/features/) - One page beside each feature's file.
 * [Field stats](reference/field-stats.md) - `workshop stats --share` writes the file this page explains, so numbers from a work instance can come here, where the trials cite them.
-* [Glossary and ADRs](reference/glossary-and-adrs.md) - A repo can keep what its design talks settle in two reviewed files: `docs/GLOSSARY.md` for terms, and short architecture decision records (ADRs) in `docs/adr/`.
+* [Glossary and ADRs](reference/glossary-and-adrs.md) - A repo can keep what its design talks settle in two reviewed files: `docs/GLOSSARY.md` for terms, and short architecture decision records (ADRs) in `docs/explanation/adr/`.
 * [Install](reference/install.md) - The tools workshop needs, help with a failed step, and the flags, files and keys of `./install.sh`.
 * [The Operator](reference/operator.md) - The Operator, what it keeps and proposes, reconcile on merge, follow-up work items, and talking to it.
 * [Pipelines](reference/pipelines.md) - The pipelines, their steps and what each step hands on.
 * [Run files](reference/run-files.md) - The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree.
 * [Safety](reference/safety.md) - What workshop checks, what an agent is kept from, the token that can't act as you, and the limits.
-* [Skill evals](reference/skill-evals.md) - `.github/workflows/skill-evals.yml` runs the cases of `claude/skills/use-workshop` and `claude/skills/workshop-config`, three times each.
+* [Skill evals](reference/skill-evals.md) - `.github/workflows/skill-evals.yml` runs the cases of each skill in `claude/skills/`, three times each.
 * [Terms](reference/terms.md) - The terms workshop uses, and what each means.
 * [Work items](reference/work-items.md) - Where work items come from, the backlog, drafts and PRs.
 * [Workflow](reference/workflow.md) - How work is meant to move through workshop, from an idea to production and back to the next idea, and what you do at each point.

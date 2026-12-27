@@ -32,7 +32,7 @@ class GhClusters(unittest.TestCase):
             with mock.patch("workshop.tools.run_json", side_effect=[SPACES, MADE]):
                 Tools().open_workstream_lead(stream, "Brief.", [], [], "Lead x")
             with mock.patch("workshop.tools.run_json", side_effect=[SPACES, TABS, MADE]):
-                Tools().open_lead(tab)
+                Tools().open_principal(tab)
         names = ("settings.local.json", "settings.flag.json")
         files = {f"{home.name}/{name}": json.loads((home / ".claude" / name).read_text()) for home in (stream, tab) for name in names}
         self.all = {key: found["permissions"]["deny"] for key, found in files.items()} | {"run agent": agent_settings()["permissions"]["deny"]}

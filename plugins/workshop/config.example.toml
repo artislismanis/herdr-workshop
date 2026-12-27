@@ -261,17 +261,21 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # judgement are retried by rule first, at no cost: docs/reference/operator.md, The Operator.
 # It also proposes standing decisions from your answers (workshop decisions), from the same daily_usd.
 # Looks at stopped steps have their own, stops_usd. A step gets one retry for each reason it stops for.
-# [lead]
+# [operator]
 # enabled = true
 # model = "claude-opus-5-5"
 # daily_usd = 5.0             # no more looks today once its spend reaches this, bar looks at stops
 # stops_usd = 5.0             # the same, for looks at stops alone
+# act = ["fix", "merge", "resume", "work_items"]   # chores done without you, each logged: push a conflict fix, merge on your go once a fix is green, rerun a step after a usage reset. "work_items" lets the Principal close and comment, with your AI tag, and logs nothing. Add "merge-finished", with "merge", to let the tick merge finished, green drafts that without_me allows. Without both, the tick starts no merge of its own. Add "install" to let the tick install a new main of workshop once its checks pass. It logs only a failed install. "fix" also retries a run at the ai-review round cap, twice a run at most. Default none
+
+# ── Principal ──────────────────────────────────────────────────────────────────────────────────
+# The chat beside the board, which `workshop lead` opens: docs/reference/operator.md, Talk to the Principal.
+# [principal]
 # name = "Principal"               # the name of the session in the Principal, which your other Claude sessions message it by
 # mcp = ["https://api.slite.com/mcp"]   # connectors for the Principal you talk to, as `claude mcp list` shows them. Not for the Operator
 # allow = ["gh pr merge", "git restore"]   # deny rules the Principal may skip, by phrase
 # block_questions = true      # no question dialog in the Principal while a run is live. An open one stops the tab. false allows it
 # remote_control = false      # true starts the Principal with Remote Control on, so you can reach it from a phone
-# act = ["fix", "merge", "resume", "work_items"]   # chores the lead does alone, each logged: push a conflict fix, merge on your go once a fix is green, rerun a step after a usage reset. "work_items" lets the Principal close and comment, with your AI tag, and logs nothing. Add "land", with "merge", to let the tick merge finished, green drafts that without_me allows. Without both, the tick starts no merge of its own. Add "install" to let the tick install a new main of workshop once its checks pass. It logs only a failed install. "fix" also retries a run at the ai-review round cap, twice a run at most. Default none
 
 # ── Live checks ──────────────────────────────────────────────────────────────────────────────────
 # A release step of the form: - Live check: `<recipe>` on `<repo>`, $<budget>, with `stack = true`
@@ -324,7 +328,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # with GitHub's admin override, for repos you merge alone
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what
 #                             # workshop merges with no go from you, and which of those skip the review by someone else. Default: nothing.
-#                             # merge needs merge in [lead] act too
+#                             # merge needs merge in [operator] act too
 # second_check = ["medium", "high"]
 #                             # default: off. Takes medium and high. A fresh agent checks each PR a build run opens
 #                             # at these risks, and the tick lands it only on safe. workshop/features/second_check.md

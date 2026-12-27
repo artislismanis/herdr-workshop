@@ -25,7 +25,7 @@ class MainMoves(Clone):
             guard(checkout, link)
 
         with mock.patch.object(updates, "CHECKOUT", self.clone), mock.patch.object(updates, "LINK", self.link), mock.patch.object(updates, "guard_clone", another_fetch_lands), contextlib.redirect_stdout(io.StringIO()):
-            install.tick_last(engine, {"lead": {"act": ["install"]}}, self.store.root)
+            install.tick_last(engine, {"operator": {"act": ["install"]}}, self.store.root)
         tried = self.lines()[0].split()[1]
         self.assertEqual(self.store.read(install.STATE)["failed"][:7], tried)
 
