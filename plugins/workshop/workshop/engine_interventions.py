@@ -144,9 +144,10 @@ class Interventions:
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
-        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run))  # a step waiting to try again, or on shared files, which a person can call off
+        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data)  # a step waiting to try again, or on shared files, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
-        if run.stands not in ("stop", "wait") and not timed and not queued and not (word == "drop" and run.your_turn):
+        looks = word == "retry" and run.waits_for_data  # it looks at once
+        if run.stands not in ("stop", "wait") and not (timed or looks or queued) and not (word == "drop" and run.your_turn):
             if run.how == "dropped" and run.reason == WORK_ITEM_CLOSED and not (run.on_a_pr or run.preparing):  # those start by other commands
                 raise KeyError(f"{run.key} ended as its work item was closed. Open the work item again, then run `workshop start {run.repo} {run.key} --restart`")
             raise stops.Refused(f"{run.key} isn't stopped")
@@ -306,6 +307,9 @@ class Interventions:
         self._check(run, "retry")
         if run.check_of:
             return self._check_again(run, "retry" if person else "")
+        waiting = run.waits_for_data
+        if waiting and to:
+            raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
         agreed = not note and not run.queued_at and run.phase == "finished" and not run.over_budget and run.current is not None and self._talk_agreed(run, run.current)  # only the write to the work item failed
         settles = self._settles(run)
         if run.queued_at:  # the answer is in answers.md, and the step starts again below
@@ -332,6 +336,11 @@ class Interventions:
         if not noted:
             self._post(run, f"Retrying {run.current['id'] if run.current else 'the run'}. {self._said(theirs) if posted is None else posted}".strip())
         self.store.event(run, "retried", note=theirs, by=self._by() if person else "")
+        if waiting:  # a look at once keeps its tries, so a run on daily looks stays on them
+            self._keep_guidance(run, note)
+            run.wake_at = 0.0
+            self.save(run)
+            return self.advance(run)
         self._fresh_rounds(run)
         if note and person:
             self._new_guidance(run)
@@ -1185,6 +1194,10 @@ class Interventions:
 
     def next_action(self, run: Run) -> str:
         """What a person does now, for a run that's waiting on one."""
+        if run.waits_for_data:
+            from .boardview import data_line  # it imports the engine, which loads this file
+
+            return f"It {data_line(run, self.clock())}. `workshop retry {run.repo}/{run.key}` looks at once, and `workshop drop {run.repo}/{run.key}` closes it"
         if run.your_turn:  # an interactive step is still running, so there's nothing to answer
             return f"It's waiting for you in herdr workspace {run.key}"
         if run.deployed == "preprod":
@@ -1211,7 +1224,7 @@ class Interventions:
         return run_fields(run) | {
             "files": {"folder": str(files), "work_item": str(files / "work-item.md"), "reports": {s["id"]: str(path) for s in steps if s["kind"] in ("agent", "command", "proof") and (path := self._report(run, s)).exists()}},
             "why": run.reason if stopped else "",
-            "next": self.next_action(run) if stopped else "",
+            "next": self.next_action(run) if stopped or run.waits_for_data else "",
             "report": str(self._report(run, steps[run.index_of(run.current["report"])])) if at_gate else "",
             "choices": self.choices_data(run),
             "left_alone": list(run.left_alone),
@@ -1258,6 +1271,8 @@ class Interventions:
             lines.append(f"Your turn: it's waiting for you in herdr workspace {run.key}.")
         elif run.on_hold:
             lines.append(f"Held: {run.reason}")
+        elif run.waits_for_data:
+            lines.append(f"Waiting for data. {facts['next']}")
         elif run.held:
             lines.append(f"Held: {run.held} The next tick after it clears carries on.")
         elif run.phase == "prompted":
