@@ -382,7 +382,7 @@ class FailedPush(Late):
         run = self.other("reply-9", replying=True)
         with mock.patch.object(self.tools, "push", side_effect=ToolError("refused")), self.assertRaises(ToolError):
             self.engine._push_own(run, self.root)
-        self.assertEqual(run.pushed_commits, [])
+        self.assertEqual((run.pushed_commits, self.now_().pushed_commits), ([], []))
 
 
 class Prompts(unittest.TestCase):

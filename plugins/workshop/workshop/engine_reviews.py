@@ -437,6 +437,7 @@ class Reviews:
             self.tools.push(work, run.branch)
         except STOPS:
             run.pushed_commits = before
+            self.save(run)
             raise
         self.store.event(run, "pushed", commit=(head := self.tools.head(work)))  # ahead of any read back, as a retry has nothing left to log
         return head
