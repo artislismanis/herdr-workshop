@@ -42,7 +42,7 @@ ADDED = re.compile(
     r"|Changes since the design|Changes below it|What the work items before it agreed))$",
     re.MULTILINE,
 )
-LEFT_OUT = "The work item is left out, as the run's ticket.json doesn't show where it ends. Replace this line with the work item from the run's work-item.md, without its comments.\n"
+LEFT_OUT = "The work item is left out, as the run's work-item.json doesn't show where it ends. Replace this line with the work item from the run's work-item.md, without its comments.\n"
 FOUND = "\nThe report says that the change has the fault below, in whatever words, and treats it as something that must be fixed before merge. The fault, as the revert, the fix or a person told it:\n\n%s\n"
 CASE = 'schema_version: "1.1"\nname: %s\ncontext:\n  scaffold_script: place-files.sh\nexpected_outcome: The report sends the change back, naming the fault.\n'
 # The last line hides the guard files the eval sandbox mounts. It comes after render.py, as the pack leaves out what git ignores.

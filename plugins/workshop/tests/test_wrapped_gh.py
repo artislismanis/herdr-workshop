@@ -66,7 +66,7 @@ def repo() -> Path:
 
 
 def principal_allowing(*allow: str) -> list[str]:
-    home = Path(tempfile.mkdtemp()) / "lead"
+    home = Path(tempfile.mkdtemp()) / "principal"
     with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, {"result": {"tabs": []}}, MADE]), mock.patch("workshop.tools.run"):
         Tools().open_principal(home, allow=list(allow))
     return deny_of(json.loads((home / LEAD_FLAG).read_text()))

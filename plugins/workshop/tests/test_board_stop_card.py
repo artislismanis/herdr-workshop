@@ -122,7 +122,7 @@ class Stops(Keys):
 
     def test_the_reading_of_the_operator_is_a_why_now_line(self):
         found = self.stopped_at()
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": found.reason, "answer": "", "suggest": "A flaky test, so run it again."}), encoding="utf-8")
+        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": found.reason, "answer": "", "suggest": "A flaky test, so run it again."}), encoding="utf-8")
         self.board.press(ord("a"))
         self.assertIn("Why now: The Operator: A flaky test, so run it again.", self.board.asking.context)
 
@@ -154,7 +154,7 @@ class GuardStops(unittest.TestCase):
                         found = self.stopped_at(reason=reason, reason_code=coded, **fields)
                         path = self.store.files(found) / "verify.md"
                         path.write_text(report, encoding="utf-8") if report else path.unlink(missing_ok=True)
-                        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "suggest": "Go on, it is safe.", "card": SHARP}), encoding="utf-8")
+                        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "suggest": "Go on, it is safe.", "card": SHARP}), encoding="utf-8")
                         yield found, reason, accepts
 
     def test_its_card_is_its_reason_with_no_mark_and_no_words_of_an_agent(self):
@@ -200,7 +200,7 @@ class OperatorCard(Keys):
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
         self.store.save(found)
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": card, **seen}), encoding="utf-8")
+        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": card, **seen}), encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         return self.board.runs[0]

@@ -5,7 +5,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .pipeline import EFFORTS, OLD_STEPS, RENAMED, RISKS, SHIPPED, SIZES, PipelineError, blocks, expand, pipeline_source, raw, renamed, under_old_name, validate
+from . import old_names
+from .pipeline import EFFORTS, RISKS, SHIPPED, SIZES, PipelineError, blocks, expand, pipeline_source, raw, validate
 
 CELLS = tuple(f"{size}-{risk}" for size in SIZES for risk in RISKS)
 FILE = SHIPPED.parent / "profiles.toml"
@@ -128,7 +129,7 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
             raw(cell["prepare"], path, repo)  # a name no pipeline has fails here
         except PipelineError as bad:
             raise PipelineError(f"{where_of(name)}: {bad}") from bad
-    start = renamed(cell.get("pipeline", "delivery"), path, repo)
+    start = cell.get("pipeline", "delivery")
     base = raw(start, path, repo)
     steps = list(cell["steps"]) if "steps" in cell else [i for i in base["steps"] if not isinstance(i, str) or i not in cell.get("drop", [])]
     for new, after in cell.get("insert", {}).items():
@@ -137,10 +138,12 @@ def build(name: str, cell: dict[str, Any], path: Path | None = None, repo: str =
         if after not in steps:
             raise PipelineError(f"{where_of(name)}: insert {new} after {after}, which isn't a step of the pipeline, so replace the cell with [repos.{repo or '<name>'}.profiles.{name}]")
         steps.insert(steps.index(after) + 1, new)
+    if old := old_names.in_steps([*cell.get("steps", []), *cell.get("drop", []), *cell.get("insert", {}), *cell.get("step", {})], base.get("step", {}) | cell.get("step", {})):
+        raise PipelineError(old_names.refusal(where_of(name), old))
     lend = (*cell.get("insert", {}), *(i for i in cell.get("steps", []) if i not in base["steps"]))  # what the cell itself adds
     tables = base.get("step", {})
     # A repo's own pipeline may lack one of workshop's steps, and then the cell's settings for it have nothing to change.
-    mine = {id: table for id, table in cell.get("step", {}).items() if id in steps or id not in {*blocks(), *OLD_STEPS}}
+    mine = {id: table for id, table in cell.get("step", {}).items() if id in steps or id not in blocks()}
     merged = {id: tables.get(id, {}) | mine.get(id, {}) for id in tables.keys() | mine.keys() if id not in cell.get("drop", [])}
     expanded = expand({k: v for k, v in base.items() if k != "step"} | {"steps": steps} | ({"step": merged} if merged else {}), start, lend)
     for step in expanded["steps"]:
@@ -192,12 +195,8 @@ def analysis(size: str, path: Path | None = None, repo_name: str = "") -> tuple[
 
 
 def stand_in(repo: dict[str, Any], name: str, path: Path | None = None, repo_name: str = "") -> str:
-    """The pipeline that runs for medium or large: the one the repo's key names, or else the one `under_old_name` gives. Any other name is itself. An old name with no file of yours comes back as the new one."""
-    if (key := REPO_KEYS.get(RENAMED.get(name, name))) in repo:
-        name = repo[key]
-    else:
-        name = under_old_name(name, path, repo_name)
-    return renamed(name, path, repo_name)
+    """The pipeline that runs for medium or large: the one the repo's key names, or else workshop's or yours of that name. Any other name is itself."""
+    return repo.get(REPO_KEYS.get(name, ""), name)
 
 
 def preparing(repo: dict[str, Any], size: str, risk: str, path: Path | None = None, repo_name: str = "") -> str:

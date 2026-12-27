@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from ..boardview import APPLY, digest_of, edit_card, edit_digest, edit_hooks, visible
 from ..engine import Engine
-from ..engine_base import REFUSED_EDIT, STOPS, Park, next_number
+from ..engine_base import REFUSED_EDIT, STOPS, Stop, next_number
 from ..events import ID, Event, Field
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_own_lines
@@ -201,7 +201,7 @@ def asked(engine: Engine, run: Run, step: dict[str, Any]) -> None:
         used = run.loops[f"{step['id']}="] = run.loops.get(f"{step['id']}=", 0) + 1
         if used > run.edit_rounds:
             run.edit_told = told
-            raise Park(f"{step['id']} sent {used} bad diffs for protected files. The last one: {bad}", "rounds") from bad
+            raise Stop(f"{step['id']} sent {used} bad diffs for protected files. The last one: {bad}", "rounds") from bad
         step["answered"] = told  # kept until its agent has it, as an answer is
         engine._new_turn(run, run.step_agent or run.agent, told)
         step.pop("answered")
@@ -302,20 +302,20 @@ def _write(work: Path, files: dict[str, list[list[Any]]], side: int) -> None:
 
 
 def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    """Writes the files of a yes, and returns what the agent is told. Safe to run again from any point. Raises Park where they can be neither written nor put back."""
+    """Writes the files of a yes, and returns what the agent is told. Safe to run again from any point. Raises Stop where they can be neither written nor put back."""
     record, work = run.edit_shown, Path(run.worktree)
     if edit_digest(record) != run.edit_digest:
-        raise Park(STUCK.format(why="its record of that diff has changed"), "broken")
+        raise Stop(STUCK.format(why="its record of that diff has changed"), "broken")
     files = record["files"]
     if odd := [path for path, sides in files.items() if not any(_holds(work, path, side) for side in sides)]:
-        raise Park(STUCK.format(why=f"{_named(odd)} holds neither the old text nor the new"), "broken")
+        raise Stop(STUCK.format(why=f"{_named(odd)} holds neither the old text nor the new"), "broken")
     try:
         _write(work, files, 1)
     except (Bad, OSError) as failed:
         try:
             _write(work, files, 0)
         except (Bad, OSError) as stuck:
-            raise Park(STUCK.format(why=stuck), "broken") from stuck
+            raise Stop(STUCK.format(why=stuck), "broken") from stuck
         _clear(run, NOT_APPLIED.format(path=_set_aside(engine, run)))
         return f"Nothing was applied: {failed}. {run.edit_told}"
     hooks = [hashlib.sha256(edit_hooks(files).encode()).hexdigest()] if record["accepts"] else []
@@ -471,7 +471,7 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
         engine.save(run)  # before any file changes, so the card can say so after a stop partway
     try:
         told = _settle(engine, run, step)
-    except Park as stuck:
+    except Stop as stuck:
         if not run.reason.startswith(str(stuck)):
             run.reason = "\n".join([str(stuck), *run.reason.splitlines()[1:]])
             run.stopped_by(stuck.reason_code)

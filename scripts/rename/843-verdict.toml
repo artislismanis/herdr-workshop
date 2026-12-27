@@ -1,0 +1,9 @@
+# The event with the verdict of a second AI review or a second check. Run this table by itself.
+[names]
+"independent_verdict" = "second_ai_verdict"
+
+[strings]
+"independent_verdict" = "second_ai_verdict"
+
+[words]
+"independent_verdict" = "second_ai_verdict"

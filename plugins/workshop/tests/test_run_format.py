@@ -104,7 +104,7 @@ class Files(Case):
 
     def test_a_newer_file_frees_no_run_folder(self):
         for key in ("1", "2"):
-            self.rewrite(key, landed="merged", pr=URL)
+            self.rewrite(key, end_word="merged", pr=URL)
         self.rewrite("2", format=FORMAT + 1)
         self.assertEqual(tools._checks_over(self.store.root), {"r--1"})
 

@@ -70,7 +70,7 @@ class Prompts(Case):
         for sender, prompt in (("qa", "fix-qa.md"), ("proof", "fix-proof.md"), ("ai-review", "fix.md"), ("security", "fix.md")):
             with self.subTest(sender=sender):
                 run = self.at("build", restart=True)
-                run.next_prompt, run.sent_back = prompt, sender
+                run.next_prompt, run.sender = prompt, sender
                 text = self.sent(self.engine.advance(run), "build")
                 self.assertIn(OWN_TESTS, text)
                 self.assertIn("`python3 -m pytest -n 4 {files}`", text)

@@ -12,4 +12,4 @@ set workshop up for my other repo too, repos/web-portal
 Facts the user knows:
 - web-portal work items are GitHub issues, label "ai".
 - They trust the repo, and have accepted folder trust in it.
-- Nothing else should change, and they want no ticket started.
+- Nothing else should change, and they want no work item started.

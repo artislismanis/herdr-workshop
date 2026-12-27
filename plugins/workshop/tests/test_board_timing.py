@@ -125,7 +125,11 @@ class Looping(Case):
         case, waiting = self, list(keys)
 
         class Timed(Screen):
+            delay = 1000
+
             def getch(self):
+                if not self.delay:
+                    return curses.ERR  # each key comes while it's awaited, so none is there already
                 if seen:
                     seen()
                 key, passes = waiting.pop(0)
@@ -134,7 +138,7 @@ class Looping(Case):
                 return key
 
             def timeout(self, delay):
-                pass
+                self.delay = delay
 
             def refresh(self):
                 case.timer += 0.005

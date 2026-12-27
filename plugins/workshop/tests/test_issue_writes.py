@@ -63,7 +63,7 @@ class PrincipalTab(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
                 Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())

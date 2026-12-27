@@ -217,7 +217,7 @@ You use workshop in herdr to run Claude Code in worktrunk worktrees and review i
 Agents work inside the team's repos, so they meet the repo's own guidance too: its `AGENTS.md` or `CLAUDE.md`, skills, plugins and hooks. The split is fixed, and you choose the exceptions:
 
 - **The repo decides its conventions:** code style, tests, its commands, domain rules.
-- **Workshop decides how work moves:** steps, branches, stacks, reviews, PRs, what gets posted, replies to threads, work item moves. A repo flow that would do these on its own, such as a ticket-to-PR plugin, is declined, so one work item never runs through two pipelines.
+- **Workshop decides how work moves:** steps, branches, stacks, reviews, PRs, what gets posted, replies to threads, work item moves. A repo flow that would do these on its own, such as an issue-to-PR plugin, is declined, so one work item never runs through two pipelines.
 - **Where workshop has no rule,** such as prose style or commit messages, the repo's guidance applies.
 - **Your exceptions** go in a `workflow.md` for all repos, and one for a repo that differs: keep a repo's stack tool, use your own review or prose skill. Workshop runs and your own sessions both follow it, and `workshop doctor` names the files in use.
 

@@ -91,7 +91,7 @@ def _opened(run: Run, step: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _sent_back(run: Run) -> str:
+def _who_sent(run: Run) -> str:
     senders = [s for s in run.pipeline["steps"] if s["id"] == run.reworking[0]]
     if not senders:
         return ""
@@ -136,7 +136,7 @@ def text(run: Run, folder: Path) -> str:
             facts = run.data_facts()
             when = "The merge to prod comes before the next look." if run.waits_for_prod else f"The next look is due from {utc(run.wake_at)}."
             lines.append(f"It waits for {facts['waiting_for']}{', ' + facts['progress'] if facts['progress'] else ''}. {when}")
-        if run.reworking and (note := _sent_back(run)):
+        if run.reworking and (note := _who_sent(run)):
             lines.append(note)
     started = bool(run.phase) or run.stands in ("wait", "stop") or bool(run.wake_at)  # a step under way, stopped partway or waiting has begun
     kept = run.kept()

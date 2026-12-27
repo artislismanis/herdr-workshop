@@ -264,7 +264,7 @@ class Rules(Case):
     def test_a_pass_of_another_stop_tells_of_a_hit_once(self):
         run = self.building(rule())
         self.tools.touched_files = [SQL]
-        run = self.engine.accept(self.park_gone(run))
+        run = self.engine.accept(self.stop_gone(run))
         self.assertEqual(run.stands, "stop")
         self.assertIn(SQL, run.reason)
         self.assert_goes_on(self.engine.accept(run))

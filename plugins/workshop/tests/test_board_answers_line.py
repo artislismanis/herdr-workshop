@@ -34,7 +34,7 @@ class AnswersLine(unittest.TestCase):
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
         self.store.save(found)
         shorter = CARD.replace(ASK, "Add " + "x" * 2000 + "?")
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": shorter}), encoding="utf-8")
+        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": shorter}), encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.board.press(ord("a"))

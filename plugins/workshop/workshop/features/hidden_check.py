@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import hidden
-from ..engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, STOPS, Park
+from ..engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, STOPS, Stop
 from ..events import NAME, NUMBER, Event, Field
 from ..pipeline import contract_text
 from ..review import section
@@ -144,7 +144,7 @@ def _claims(report: str) -> dict[int, str]:
 
 def prompt_added(engine: Any, run: Run, step: dict[str, Any]) -> str:
     """Each hidden test's failure, in the prompt of the build that `proof` sent back. From its report, so a send-back after a rewrite has them too."""
-    sender = next((one for one in run.pipeline["steps"] if one["id"] == run.sent_back and one["kind"] == "proof"), None)
+    sender = next((one for one in run.pipeline["steps"] if one["id"] == run.sender and one["kind"] == "proof"), None)
     if not sender or step["id"] == "restack" or not (report := engine._report(run, sender)).exists():
         return ""
     lines = [line for line in report.read_text(encoding="utf-8").split("\n## ")[0].splitlines() if FAILED.match(line)]
@@ -191,7 +191,7 @@ def rewrite(engine: Any, run: Run, step: dict[str, Any], wrong: dict[int, tuple[
     (folder / REASONS).write_text(f"# Tests to write again\n\n{said}\n", encoding="utf-8")
     if twice := [engine._done_line(run, number) for number in wrong if texts[number] in run.hidden_rewrites]:
         name = f"{run.repo}/{run.key}"
-        raise Park(
+        raise Stop(
             f"The check says a hidden test is wrong again, after workshop had it written again: {'; '.join(twice)}. Workshop writes none twice. "
             f"Why is in `{folder / REASONS}`. `workshop send-to {name} {hidden.STEP}` has the tests written again. {engine._failed_so_far(run)}",
             "failed",
@@ -199,7 +199,7 @@ def rewrite(engine: Any, run: Run, step: dict[str, Any], wrong: dict[int, tuple[
     run.hidden_rewrites += texts.values()
     run.hidden_rewriting, run.hidden_owed = list(texts.values()), owed
     run.hidden_red = [red for red in run.hidden_red if red["line"] not in run.hidden_rewriting]  # a pass may still take the rest
-    run.step, run.phase, run.next_prompt, run.sent_back = run.index_of(hidden.STEP), "", "", ""
+    run.step, run.phase, run.next_prompt, run.sender = run.index_of(hidden.STEP), "", "", ""
 
 
 def pending(folder: Path) -> bool:

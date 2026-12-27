@@ -191,7 +191,7 @@ class MergedPr(test_review_merged_pr.MergedPr):
                         target.write_text(REPORT)
                         os.utime(target, (1_000_000_000, 1_000_000_000))
                         path.symlink_to(target)
-                    self.engine._park(run, "stopped", "broken")
+                    self.engine._stop_run(run, "stopped", "broken")
                     self.engine.throttle.held = "the usage limit is close"
                     delivery = self.delivery()
                     delivery.reviewed_by = ""
