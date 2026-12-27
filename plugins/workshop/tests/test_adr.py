@@ -21,6 +21,22 @@ Decision: one file.
 Alternatives: a database, which is more to run.
 Consequences: edits can collide.
 """
+PAGE = """---
+type: Decision
+title: "Keep widgets in one file"
+description: "one file."
+status: stable
+x-workshop-paths: ["src/widgets.py", "docs/", "*.toml"]
+---
+
+Context: two places drifted.
+
+Decision: one file.
+
+Alternatives: a database, which is more to run.
+
+Consequences: edits can collide.
+"""
 
 
 def report(glossary=TERM, name="one-widget-file", body=ADR):
@@ -76,9 +92,11 @@ class Writing(unittest.TestCase):
         return adr.agreed(report(**change), "")
 
     def test_the_first_entry_and_adr_create_the_files(self):
-        self.assertEqual(adr.write(self.work, self.record()), ([adr.GLOSSARY, "docs/adr/0001-one-widget-file.md"], []))
-        self.assertEqual((self.work / adr.GLOSSARY).read_text(), f"# Glossary\n\n{TERM}\n")
-        self.assertEqual((self.work / "docs/adr/0001-one-widget-file.md").read_text(), ADR)
+        self.assertEqual(adr.write(self.work, self.record()), ([adr.GLOSSARY, "docs/explanation/adr/0001-one-widget-file.md", adr.INDEX], []))
+        self.assertEqual((self.work / adr.GLOSSARY).read_text(), f"{adr.GLOSSARY_TOP}\n{TERM}\n")
+        self.assertIn("type: Glossary\n", adr.GLOSSARY_TOP)
+        self.assertEqual((self.work / "docs/explanation/adr/0001-one-widget-file.md").read_text(), PAGE)
+        self.assertEqual((self.work / adr.INDEX).read_text(), "# Decision records\n\n* [Keep widgets in one file](0001-one-widget-file.md) - one file.\n")
 
     def test_an_adr_takes_the_next_number_and_writing_again_adds_nothing(self):
         (self.work / "docs/adr").mkdir(parents=True)
@@ -86,7 +104,8 @@ class Writing(unittest.TestCase):
         record = self.record()
         adr.write(self.work, record)
         self.assertEqual(adr.write(self.work, record), ([adr.GLOSSARY], []))
-        self.assertEqual(sorted(p.name for p in (self.work / "docs/adr").iterdir()), ["0007-earlier.md", "0008-one-widget-file.md"])
+        self.assertEqual([p.name for p in (self.work / "docs/adr").iterdir()], ["0007-earlier.md"])
+        self.assertEqual(sorted(p.name for p in (self.work / adr.ADRS).iterdir()), ["0008-one-widget-file.md", "index.md"])
         self.assertEqual((self.work / adr.GLOSSARY).read_text().count("Widget"), 1)
 
     def test_a_changed_term_replaces_the_one_the_talk_saw(self):
@@ -104,14 +123,14 @@ class Writing(unittest.TestCase):
 
     def test_nothing_is_written_through_a_link(self):
         outside = Path(tempfile.mkdtemp())
-        for link in ("docs", "docs/adr", "docs/GLOSSARY.md"):
+        for link in ("docs", "docs/explanation", "docs/explanation/adr", "docs/explanation/adr/index.md", "docs/GLOSSARY.md"):
             with self.subTest(link):
                 self.setUp()
-                (self.work / link).parent.mkdir(exist_ok=True)
+                (self.work / link).parent.mkdir(parents=True, exist_ok=True)
                 (self.work / link).symlink_to(outside / "target")
                 with self.assertRaisesRegex(ValueError, "is a link"):
                     adr.write(self.work, self.record())
-                self.assertEqual(list(outside.iterdir()), [])
+                self.assertEqual((list(outside.iterdir()), [p for p in self.work.rglob("*") if p.is_file()]), ([], []))
 
     def test_a_tampered_record_writes_nothing_outside_the_folder(self):
         record = self.record()
@@ -202,17 +221,17 @@ class InTheEngine(unittest.TestCase):
         engine = self.engine()
         engine.store.write(adr.AGREED, {"r/7": adr.agreed(report(), "")})
         run = self.build(engine, "build")
-        self.assertEqual((self.root / "wt" / "docs/adr/0001-one-widget-file.md").read_text(), ADR)
+        self.assertEqual((self.root / "wt" / "docs/explanation/adr/0001-one-widget-file.md").read_text(), PAGE)
         self.assertIn(TERM, (self.root / "wt" / adr.GLOSSARY).read_text())
         self.assertEqual(self.tools.commits, ["Record the glossary terms and ADRs agreed for 7"])
-        self.assertIn("`docs/adr/0001-one-widget-file.md`", self.tools.prompts[-1][1])
-        self.assertIn("`docs/adr/0001-one-widget-file.md`", engine.store.load("r", run.key).adr_note)
+        self.assertIn("`docs/explanation/adr/0001-one-widget-file.md`", self.tools.prompts[-1][1])
+        self.assertIn("`docs/explanation/adr/0001-one-widget-file.md`", engine.store.load("r", run.key).adr_note)
 
     def test_it_writes_once_so_a_later_round_keeps_what_review_changed(self):
         engine = self.engine()
         engine.store.write(adr.AGREED, {"r/7": adr.agreed(report(), "")})
         run = self.build(engine, "build")
-        changed = self.root / "wt" / "docs/adr/0001-one-widget-file.md"
+        changed = self.root / "wt" / "docs/explanation/adr/0001-one-widget-file.md"
         changed.write_text("# Reworded\n")
         run.phase = ""
         engine.advance(run)
@@ -313,6 +332,24 @@ class InTheEngine(unittest.TestCase):
         self.assertIn("contradicts one of these ADRs is a `blocking` finding", touching)
         self.assertNotIn("docs/adr/0001-a.md", other)
         self.assertIn("glossary.md", other)
+
+    def test_a_deprecated_adr_in_either_folder_reaches_neither_step(self):
+        for folder in adr.FOLDERS:
+            for step in ("tasks", "ai-review"):
+                for status, listed in (("deprecated", False), ("draft", True)):
+                    with self.subTest(folder=folder, step=step, status=status):
+                        engine = self.engine()
+                        self.tools.files_at = {("origin/main", f"{folder}/0001-a.md"): PAGE.replace("stable", status), ("origin/main", adr.GLOSSARY): TERM}
+                        self.tools.touched_files = ["src/widgets.py"]
+                        self.build(engine, step)
+                        self.assertEqual("0001-a.md" in self.tools.prompts[-1][1], listed)
+
+    def test_the_builder_and_the_talk_are_told_the_folder_and_shape(self):
+        for told in (adr.UNSAVED, adr.builder_note([], []), adr.TALK):
+            self.assertIn("`docs/explanation/adr/", told)
+            self.assertIn("frontmatter", told)
+        self.assertIn("`docs/adr/`", adr.TALK)
+        self.assertIn("`status: deprecated`", adr.TALK)
 
     def test_a_repo_with_neither_file_yet_adds_nothing_to_tasks(self):
         engine = self.engine()
