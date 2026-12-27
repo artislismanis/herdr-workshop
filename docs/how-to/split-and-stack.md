@@ -40,7 +40,7 @@ If each earlier one is `alone`, it waits for PR 1. Above, PR 2 waits for PR 1 an
 
 Your yes keeps PR 1 on this work item. It files a work item for each of the rest. When you queue the first, the rest go with it.
 
-A talk queues a part where [your queue setting](prepare-a-work-item.md#how-to-do-it) allows its size and risk. Where PR 1 fails that test, it queues no part.
+A talk queues a new split whole or not at all. [Your queue setting](prepare-a-work-item.md#how-to-do-it) must allow the size and risk of each part.
 
 ## Fix a refused split
 
