@@ -264,6 +264,7 @@ class Interventions:
         self._leave_edit(old)
         for step in run.pipeline["steps"]:
             report = self._report(run, step)
+            self._set_unfinished_aside(run, step, old.cut_report == step["id"])
             self._keep_earlier(report)
             for suffix in (".exit", ".preflight"):
                 report.with_suffix(suffix).unlink(missing_ok=True)
@@ -964,12 +965,10 @@ class Interventions:
                 names += [folder / name for name in _review_files(step)]
         self._to_stale(folder, [path for name in dict.fromkeys(names) for path in [*self._numbered(name).values(), name]])
 
-    def _to_stale(self, folder: Path, paths: list[Path]) -> None:
+    def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
         """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
         nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
-        for path in paths:
-            if path.exists():
-                path.rename(path.with_name(f"stale-{nth}.{path.name}"))
+        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if path.exists()}
 
     def _is_question(self, run: Run) -> bool:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""
