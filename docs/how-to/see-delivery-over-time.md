@@ -84,10 +84,12 @@ Each chart over time has two sorts of mark. **The marks on the charts** is a sho
 
 **Hours of all runs by day** puts its events into one SQL query. By default, Grafana takes at most 100,000 cells for each query. A cell is one column of one row, and 7 busy days pass that.
 
-`telemetry/compose.yaml` raises the limit with `GF_EXPRESSIONS_SQL_EXPRESSION_CELL_LIMIT`, set to 500,000. Where Grafana runs from another compose file, add the same line.
+`telemetry/compose.yaml` raises the limit with `GF_EXPRESSIONS_SQL_EXPRESSION_CELL_LIMIT`, set to 1,000,000. Where Grafana runs from another compose file, add the same line.
 
-After either change, run `docker compose up -d` on the telemetry machine. Copy the changed file there first. A restart keeps the old settings.
+Over a long range, a query can also need more series than `max_query_series` allows. Loki then refuses it.
 
-Over a long range, a query can also need more series than `max_query_series` allows. Loki then refuses it. **Hours of all runs by day** hits that limit first.
+**Hours of all runs by day** hits that limit first. The `loki` config in `telemetry/compose.yaml` sets it to 20,000.
 
-To raise it, edit `telemetry/loki-config.yaml` and copy it to the telemetry machine. Run `docker compose restart lgtm` there.
+Keep the `topk` in **Spend by size and risk** above `max_query_series`. A lower `topk` drops work items from that table, with no error. Set it in `telemetry/claude-code-dashboard.json`, then import that file again.
+
+After you change a limit in `compose.yaml`, [replace it and recreate the containers](track-claude-code-spend.md#change-the-set-up).

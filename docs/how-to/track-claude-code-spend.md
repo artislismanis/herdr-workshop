@@ -20,9 +20,10 @@ Two containers in one Compose project, `telemetry/compose.yaml`:
 2. In that folder, create `data` and `lgtm`, then copy `.env.example` to `.env` and fill it in:
    - `PUID` and `PGID`: the user the collector runs as, from `id -u` and `id -g`. It must own `data`.
    - `GRAFANA_PASSWORD`: for Grafana's `admin` user. Grafana reads it on the first start only. Portainer and Compose read a `$` in a value as the start of a variable, so write `$$` or pick a password with none. To change it later, run this inside the `lgtm` container: `cd /otel-lgtm/grafana && GF_PATHS_DATA=/data/grafana/data ./bin/grafana cli --homepath /otel-lgtm/grafana admin reset-admin-password '<password>'`
-3. `docker compose up -d`. A host with a container GUI, such as a NAS's container manager, can create a project from the same folder instead.
-4. Check: `http://<host>:3000` shows Grafana's login, and `docker compose logs collector` says "Everything is ready".
-5. In Grafana, **Dashboards** → **New** → **Import**, and upload `claude-code-dashboard.json`.
+3. Check that `docker compose version` gives Docker Compose 2.23.1 or later. An older version can't read the `configs` text in `compose.yaml`.
+4. `docker compose up -d`. A host with a container GUI, such as a NAS's container manager, can create a project from the same folder instead.
+5. Check: `http://<host>:3000` shows Grafana's login, and `docker compose logs collector` says "Everything is ready".
+6. In Grafana, **Dashboards** → **New** → **Import**, and upload `claude-code-dashboard.json`.
 
 Keep ports 3000, 4317 and 4318 on your own network: no port forward, and a firewall rule that lets in only your LAN.
 
@@ -68,7 +69,7 @@ A run from a PR is a review, a reply, a CI fix or a conflict fix. Its work item 
 - `role`: `run` for an agent of a run. It is `principal` for the Principal, `lead` for each Lead and `operator` for the Operator.
 - `step`: the step the agent runs. Once a draft reaches you, your own session in its worktree is tagged `step=your-review`.
 
-The `host` variable at the top of the dashboard is multi-select, and All is the default. Pick one or more machines and every panel shows only those. All counts requests with no `host` too, and a picked machine does not. The list fills from `host` as an index label in Loki, set in `telemetry/loki-config.yaml`. A host sends nothing under that label until new data arrives after a redeploy, so an old request has none.
+The `host` variable at the top of the dashboard is multi-select, and All is the default. Pick one or more machines and every panel shows only those. All counts requests with no `host` too, and a picked machine does not. The list fills from `host` as an index label in Loki, set in `telemetry/compose.yaml`. A host sends nothing under that label until new data arrives after a redeploy, so an old request has none.
 
 A gap is a request that lacks a tag. Where a panel splits by that tag, it names the gap:
 
@@ -148,14 +149,14 @@ The `Middle work item` column is the median spend. One dear work item can sway a
 - A work item that began before the range counts in part. Pick a long range.
 - A work item that changed size or risk counts once in both rows.
 - **Spend outside a size and risk** has the cost of one-shot calls too. Add its total to that of **Spend by size and risk** to get **Spend**.
-- Loki gives an error past 9,000 work items. To fix it, raise `max_query_series` in `telemetry/loki-config.yaml`. Keep the `topk` in **Spend by size and risk** higher than the new value.
+- Loki gives an error past 20,000 work items. To fix it, raise `max_query_series` in `telemetry/compose.yaml`, then [recreate the containers](#change-the-set-up). Keep the `topk` in **Spend by size and risk** higher than the new value.
 - **Lead spend per merged work item** needs [the events of workshop](#workshops-events), and is blank where no work item merged. Each event has the `host` of the machine that runs workshop. Pick All or that machine.
 
 ## Workshop's events
 
 Each tick also sends workshop's events to the same place, under the service name `workshop`. [What is sent and what stays](../../plugins/workshop/workshop/features/otel.md) has the detail. To chart them by day, [import the delivery dashboard](see-delivery-over-time.md). To send the events from before telemetry was on, do these in order:
 
-1. Copy `telemetry/loki-config.yaml` to the telemetry machine, and run `docker compose restart lgtm` there. Loki drops old records without this, and still answers that it took them.
+1. [Replace the compose file and recreate the containers](#change-the-set-up). Loki drops old records without this, and still answers that it took them.
 2. On each machine with a workshop, run `workshop send-past` once.
 
 ## Behind HTTPS with a private CA
@@ -171,7 +172,7 @@ Put the collector behind a reverse proxy that serves HTTPS on a certificate from
 
 ## Ask for a token
 
-This is optional. Without it, any machine that reaches the ports can send data. In `collector.yaml`, add the extension, name it under both ports and list it under `service`. Both ports need it, or the one left out stays open:
+This is optional. Without it, any machine that reaches the ports can send data. Edit the `collector` config in `compose.yaml` on the telemetry machine. Add the extension, name it under both ports and list it under `service`. Both ports need it, or the one left out stays open:
 
 ```yaml
 extensions:
@@ -193,6 +194,8 @@ receivers:
 service:
   extensions: [bearertokenauth]
 ```
+
+In `compose.yaml`, write `$$` for each `$` in the token. On each machine, keep the single `$`.
 
 Keep the rest of the file as it is, and run `docker compose up -d --force-recreate collector`. Then add this to the `env` block on each machine, with the same token:
 
@@ -244,6 +247,17 @@ curl -s --cacert /path/to/root-ca.pem -H @$HOME/.config/grafana/auth -G \
 `--cacert` is for Grafana behind HTTPS on a private CA. Grafana on port 3000 serves plain HTTP, so there use `http://<host>:3000` and drop `--cacert`. The data source uids are `prometheus` and `loki`. To list them, run `curl -s -H @$HOME/.config/grafana/auth http://<host>:3000/api/datasources`.
 
 The `Viewer` role reads everything in both data sources. That includes prompts, where `OTEL_LOG_USER_PROMPTS` is on. It also includes the email and organisation id on each event and data point. Treat the token like the data files.
+
+## Change the set-up
+
+The settings of Loki, Grafana and the collector are in `telemetry/compose.yaml`. The dashboards are separate files, so import a changed one again.
+
+1. Keep a copy of the old `compose.yaml` on the telemetry machine.
+2. Replace `compose.yaml` there with the new file.
+3. Add your own edits again, such as [a token](#ask-for-a-token). Without it, any machine can send data.
+4. Run `docker compose up -d --force-recreate` there. A restart keeps the old settings.
+
+Your data stays in `data/` and `lgtm/` through this.
 
 ## Upkeep
 

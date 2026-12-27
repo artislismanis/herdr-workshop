@@ -471,7 +471,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10000, sum by (repo, work_item, cell) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | cell=~\".+-.+\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | work_item!=\"\" | work_item!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | unwrap cost_usd [$__range])))",
+          "expr": "topk(25000, sum by (repo, work_item, cell) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | cell=~\".+-.+\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | work_item!=\"\" | work_item!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | unwrap cost_usd [$__range])))",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
