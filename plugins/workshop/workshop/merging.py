@@ -27,7 +27,7 @@ from .pipeline import RISKS, SIZES
 from .shell import Offline, ToolError, passes
 from .store import Run, Store, read_state
 from .tools import owner_repo, sets_checks
-from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, landing, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
+from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 
@@ -120,9 +120,8 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
         from .features import second_check
 
         checked = (pending.get("fixed") or pending["approved"]) if pending else ""
-        for layer in landing(engine, url) if second_check.listed(cfg, name) else []:
-            if why := second_check.bars(engine, cfg, name, layer, engine.tools.health(layer)["head"], checked if layer == url else ""):
-                return why
+        if why := second_check.refusal(engine, cfg, name, url, engine.tools.health(url)["head"], checked, mark=False):
+            return why
     seen, pr = engine.tools.health(url), engine.tools.pr_state(url)
     head, checks, branch, usual = seen["head"], seen["checks"], pr["baseRefName"], table.get("base", "main")
     engine.tools.look_alikes(*read_by_name(engine, cfg, url, pr))

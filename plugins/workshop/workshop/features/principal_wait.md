@@ -51,9 +51,9 @@ Some PRs only the person can merge. The wait prints the `ready` line of such a P
 
 A new head commit gets a new line when it is checked and green. `workshop focus` prints the line at each call.
 
-The wait makes the checks of `workshop merge` twice, once as the Principal and once as the person. It merges nothing and writes nothing. The PR is left to the person where the Principal is refused and the person is not. The rules for the Principal are in [without_me.md](without_me.md#the-rules-for-a-merge-without-you).
+The wait runs the checks of `workshop merge` as the Principal. Where they refuse the merge, it runs them again as the person. If the person gets through, only the person can merge the PR. These checks merge nothing and write nothing. The rules for the Principal are in [without_me.md](without_me.md#the-rules-for-a-merge-without-you).
 
-Any other `ready` line comes back after 30 minutes. An open thread on the PR stops the person too, for one. A draft below the PR in its stack stops nobody, as the tick marks it ready.
+Any other `ready` line comes back after 30 minutes. The wait skips the check for a draft lower in the stack, as the tick marks that draft ready.
 
 Sometimes a read fails, so workshop can't tell who may merge. The wait then doesn't repeat a line it has printed under this rule.
 

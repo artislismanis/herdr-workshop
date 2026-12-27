@@ -99,24 +99,24 @@ def holds(engine: Engine, run: Run, head: str) -> str:
     return ""
 
 
-def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str, carried: str = "") -> str:
-    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried`, which head only adds the base to."""
+def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str, carried: str = "", mark: bool = True) -> str:
+    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried`, which head only adds the base to. mark is as in _unrecorded()."""
     if not listed(cfg, name):
         return ""
     if why := _broken(engine):
         return f"{url} waits for you: {why}. {YOURS}."
     for layer in landing(engine, url):  # GitHub merges the PRs below this one along with it
         mine = pr_key(layer) == pr_key(url)
-        if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or _unrecorded(engine, cfg, name, layer):
+        if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or _unrecorded(engine, cfg, name, layer, mark):
             return f"{layer} waits for you: {why}. {YOURS}."
     return ""
 
 
-def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, carried: str = "") -> str:
-    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below. carried is as in refusal()."""
+def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str) -> str:
+    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below."""
     if not listed(cfg, name):
         return ""
-    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head, carried)
+    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head)
 
 
 def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "") -> str:
@@ -133,8 +133,8 @@ def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Cal
     return "its second check is of another commit" if record.get("head") not in (at, carried or at) else ""
 
 
-def _unrecorded(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
-    """Why a PR with no record waits for its first check, where only its branch or a label says so. A run found that way is marked as due one, so the tick starts it."""
+def _unrecorded(engine: Engine, cfg: dict[str, Any], name: str, url: str, mark: bool) -> str:
+    """Why a PR with no record waits for its first check, where only its branch or a label says so. With mark, a run found that way is marked as due one, so the tick starts it."""
     if pr_key(url) in second_verdicts(engine.store):
         return ""
     runs = [run for run in engine.store.all() if _builds(run) or run.analysing]  # the same work item can have built the PR before: second_check.md
@@ -146,8 +146,9 @@ def _unrecorded(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str
         if covers(engine, cfg, run):
             return NONE_YET
         if risk_now(engine, cfg, name, run) in listed(cfg, name):
-            run.check_due = True
-            engine.save(run)
+            if mark:
+                run.check_due = True
+                engine.save(run)
             return NONE_YET
     return ""
 

@@ -396,6 +396,12 @@ class Ready(Wait):
         self.store.write("second-checks.json", {pr_key(PR): record | {"verdict": "safe"}})
         self.assertEqual(self.hear(40), [45, 75])
 
+    def test_a_second_check_that_only_a_label_calls_for_is_told_once_and_marks_nothing(self):
+        self.allow("S-medium", second_check=["medium"])
+        self.rated = ["S", "medium"]
+        self.assertEqual(self.hear(65), [0])
+        self.assertFalse(self.store.load("r", "1").check_due)
+
     def test_a_safe_second_check_still_counts_once_a_saved_merge_brought_the_base_in(self):
         self.allow("S-medium", second_check=["medium"])
         self.rated = ["S", "medium"]
