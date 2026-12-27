@@ -375,6 +375,7 @@ class Figures(unittest.TestCase):
 for base, made in ((test_land_soon.Process, Ends), (test_second_check.Checks, AfterACheck), (test_second_ai_review.Review, AfterAReview)):
     for name in [name for name in dir(base) if name.startswith("test_")]:
         setattr(made, name, vars(made).get(name))  # its tests run in its own file
+del base, made  # pytest would collect both again
 
 
 if __name__ == "__main__":
