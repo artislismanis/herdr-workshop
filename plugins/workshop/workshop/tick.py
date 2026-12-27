@@ -406,9 +406,25 @@ def look_again(engine: Engine, before: float, looked: list[Look]) -> None:
     if looked and state.get("looked") == looked[0].at:  # not where another has looked since
         engine.store.write(outcomes.STATE, state | {"looked": before})
 
+def only_updates(engine: Engine, run: Run, at: str, head: str) -> bool:
+    """Whether the PR has nothing on top of the commit at but clean merges of its base, whoever made them. A failed read counts as no, and the watch goes on."""
+    try:
+        while head != at:
+            parents = engine.tools.parents(run.pr, head)
+            if len(parents) != 2 or not engine.tools.took_base(Path(run.worktree), run.pr, *parents, head, run.base):
+                return False
+            head = parents[0]
+    except STOPS as failed:
+        engine.store.event(run, "check_failed", reason=f"comparing the checkout with {run.pr}: {failed}")
+        return False
+    return True
+
 def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str, Any]) -> Facts:
     head, work, active = health["head"], Path(run.worktree), running(engine)
     red = {c["name"] for c in health["checks"] if c["state"] in (*FAILED_CHECKS, "SKIPPED")}  # as at `ci`
+    changed = bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch))
+    lags = bool(run.worktree) and not changed and (at := engine.tools.head(work)) != head
+    behind = lags and only_updates(engine, run, at, head)
     return Facts(
         on=True,
         days=cfg["repos"][run.repo].get("watch_days", WATCH_DAYS),
@@ -418,7 +434,8 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         working=engine.tools.agent_status(run.agent) in ("working", "blocked"),
         rework=(engine.store.files(run) / "rework.md").exists(),
         # A checkout that isn't at the PR's head, say after someone else's push, would get a fix it can't push.
-        unfinished=bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch) or engine.tools.head(work) != head),
+        unfinished=changed or lags and not behind,
+        behind=behind,
         full=len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
         replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
@@ -517,6 +534,8 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
             what, begin_it = ("reply", begin_reply) if action == "reply" else (f"{action} fix", begin_fix_conflict if action == "conflict" else begin_fix_ci)
             print(f"{run.repo}: starting the {what} on {run.pr}")
             try:
+                if facts.behind:
+                    engine.tools.follow_pr(Path(run.worktree), run.branch, run.base, health["head"])
                 begin_it(engine, cfg, run.pr)
             except (Stop, PipelineError, *STOPS) as failed:
                 if limited_by(failed):

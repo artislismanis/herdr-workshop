@@ -12,6 +12,7 @@ import test_second_ai_review
 import test_second_check
 from test_land import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
+from workshop.basewatch import LAG
 from workshop.engine_base import DROPPED, MERGING, WATCH
 from workshop.features import land, land_soon
 from workshop.launch import MOVED
@@ -424,6 +425,48 @@ class Watched(Ends):
         self.assertEqual((self.finish(), list(self.engine.store.read(MERGING)), self.engine.store.read(DROPPED)), ([], [URL], {}))
         self.engine.keep_watched(URL, self.engine.watched(URL) | {"seen": [1]})
         self.assertEqual(self.finish(), [(URL, "a1")])
+
+    def updated(self, person=None):
+        """The PR has an update by workshop and waits for its checks. Another green PR is behind it in line."""
+        second = self.two()
+        second.stands = "finished"
+        self.engine.save(second)
+        self.watch()
+        self.behind = 1
+        self.tick() if person is None else self.merge_by(person)
+        self.update_lands()
+        self.tools.checks = lambda url: ("u1" if url == URL else "a1", GREEN)
+
+    def goes_aside(self, why):
+        self.assertEqual(self.finish(), [])
+        if why:
+            self.assertEqual(self.engine.holds[URL], why)
+        self.assertEqual(self.tick(), [(TOP, "a1")])
+        self.assertEqual(list(self.engine.store.read(MERGING)), [URL])
+        self.tip = GREEN
+
+    def merges_after_it(self):
+        self.assertEqual(self.finish(), [(TOP, "a1")])  # main doesn't have the merge of the other one yet
+        self.assertEqual(self.finish(after=LAG), [(TOP, "a1"), (URL, "u1")])
+
+    def test_an_updated_pr_whose_reply_waits_for_you_lets_the_next_one_go_and_merges_after_it(self):
+        self.updated()
+        reply = self.other("reply-9", replying=True, worktree="")
+        self.goes_aside("reply-9 isn't finished with it")
+        reply.replied = True
+        self.engine.save(reply)
+        self.merges_after_it()
+
+    def test_an_updated_pr_whose_comment_the_watch_cant_reach_lets_the_next_one_go(self):
+        for person in (None, False):
+            with self.subTest("the tick" if person is None else "the Principal"):
+                self.setUp()
+                self.updated(person)
+                self.say()
+                self.engine.keep_watched(TOP, self.engine.watched(TOP) | {"seen": [1]})  # the comment is on the first PR alone
+                self.goes_aside("the watch has yet to look at a comment on it" if person is None else "")
+                self.engine.keep_watched(URL, self.engine.watched(URL) | {"seen": [1]})
+                self.merges_after_it()
 
 
 class AfterACheck(test_second_check.Checks):

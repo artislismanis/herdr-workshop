@@ -25,6 +25,10 @@ A review stays good where the tick's waiting merge brings in the base cleanly. A
 
 One PR merges at a time in each repo. None merges until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`.
 
+A hold is the one exception. A waiting merge gives up its turn while a hold stops it, such as an open question from the Principal. The next PR can then merge first.
+
+Once the hold clears, the tick tries the merge again. On a branch workshop has updated, it keeps the saved merge for that. A new merge would need a new review.
+
 After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
 
 As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `land-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
@@ -44,7 +48,11 @@ These hold nothing here, as the watch answers none of them:
 - The text of an approval
 - A comment made before the watch began
 
-[Some things keep the watch from starting a reply](../../../../docs/how-to/review-a-pr.md#keeping-a-pr-green), such as a checkout that differs from the PR. The PR waits that long too.
+[Some things keep the watch from starting a reply](../../../../docs/how-to/review-a-pr.md#keeping-a-pr-green), such as an edit in the checkout that isn't committed. The PR waits that long too.
+
+A clean merge of the base on GitHub doesn't stop a reply. The watch brings it into the checkout, then starts the reply. That reply ends the waiting merge.
+
+A reply that pushes nothing then leaves the PR to the Principal. That is because no review has read the updated commit.
 
 Your own go never waits for the watch. Workshop refuses a `workshop merge` by the Principal until the watch has looked. One that already waits for checks goes on waiting.
 

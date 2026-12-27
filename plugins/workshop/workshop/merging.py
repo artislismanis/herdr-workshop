@@ -315,6 +315,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if not tick and alone(engine, pending) and cfg["repos"][repo].get("watch"):  # one by the Principal, which hold() never sees
         for layer in second_check.landing(engine, url):
             if why := unheard_on(engine, cfg, layer):
+                if pending:
+                    wait_for(engine, url, pending | {"aside": True})
                 return held_back(url, ("held" if pending else "refuse", why))  # a tick looks at a saved merge again
     if tick:
         engine.store.note(repo, key_of(engine, url), "merge_ready", pr=url, head=head, draft=pr["isDraft"], passed=passed_at(engine, url, heads, pr["baseRefName"], usual))
@@ -1447,6 +1449,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             drop(engine, url)
             look_again(engine, seen)
             return
+        if (kind == "held") != pending.get("aside", False):  # kept, as a new try would need a new review: features/land.md
+            wait_for(engine, url, pending := pending | {"aside": kind == "held"})
     if listed and engine.store.find(listed).over:  # dropped or over, so its go is too
         drop(engine, url)
     elif state == "CLOSED" and not tick:

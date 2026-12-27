@@ -184,7 +184,9 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
     for name in cfg["repos"]:
         if not allowed(cfg, name, "merge"):
             continue
-        waiting = {layer for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name for layer in entry.get("stack", [url])}
+        merges = {url: entry for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name}
+        waiting = {layer for url, entry in merges.items() for layer in entry.get("stack", [url])}
+        taken = any(not entry.get("aside") for entry in merges.values())
         runs = [r for r in saved if r.repo == name and r.pr and delivered(saved, name, r.pr) == r]
         rated = found.get("cells", {})
         for run in runs:  # held ones too, as a hold stops the merge rule before it reads labels
@@ -201,8 +203,10 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                     engine.holds.setdefault(run.pr, left[run.pr]["held"])
         runs.sort(key=lambda r: r.pr not in tried)  # one already set out on goes first
         merged, passed_over = False, []
-        while runs and not waiting:
+        while runs and not taken:
             run = runs.pop(0)
+            if run.pr in waiting:
+                continue
             if merged and before.get(run.pr, {}).get("kind") in ("leave", "refuse"):
                 passed_over.append(run)  # left to a person, so not in line
                 continue
