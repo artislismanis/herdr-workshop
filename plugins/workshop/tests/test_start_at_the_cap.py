@@ -340,7 +340,7 @@ class NoLabels(Start):
 
 class Brief(unittest.TestCase):
     def test_the_brief_of_the_principal_says_so_in_one_line(self):
-        text = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         self.assertEqual(len([line for line in text.splitlines() if "`workshop start`" in line and "queue" in line and "`max_active`" in line]), 1)
 
 

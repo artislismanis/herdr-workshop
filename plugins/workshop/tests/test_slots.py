@@ -33,7 +33,7 @@ class Slots(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.store = Store(Path(tmp.name))
-        self.engine = mock.Mock(store=self.store, holds={}, verdicts={}, clock=time.time, tools=FakeTools(self.store.root))
+        self.engine = mock.Mock(store=self.store, holds={}, verdicts={}, next_up={}, clock=time.time, tools=FakeTools(self.store.root))
         self.engine.in_order.side_effect = lambda _repo, keys: sorted(keys)
         self.engine.throttle.hold_new.return_value = ""
         self.cfg = {"repos": {"a": {}, "b": {}}, "max_active": 1}
@@ -126,7 +126,7 @@ class Slots(unittest.TestCase):
             self.assertTrue(no_room(self.engine, self.cfg))
             self.assertEqual(self.start(), [])
             out = io.StringIO()
-            with cli_patch("state_root", return_value=self.store.root), mock.patch.object(cli.lead, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), contextlib.redirect_stdout(out):
+            with cli_patch("state_root", return_value=self.store.root), mock.patch.object(cli.operator, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), contextlib.redirect_stdout(out):
                 show_status(self.engine, self.cfg)
         self.assertEqual(out.getvalue().count("held     new work items: The load on this machine is 14.5, above max_load of 14."), 1)
 
@@ -147,7 +147,7 @@ class Slots(unittest.TestCase):
         self.assertEqual(slots.look(self.engine, self.cfg), ("full", ""))
 
     def test_a_tick_records_the_slots(self):
-        names = ("advance_all", "ask_lead", "check_work_items", "check_approvals", "finish_merges", "watch_prs", "check_outcomes", "start_reviews", "check_chat", "start_ready", "start_sweeps", "note_herdr")
+        names = ("advance_all", "ask_operator", "check_work_items", "check_approvals", "finish_merges", "watch_prs", "check_outcomes", "start_reviews", "check_chat", "start_ready", "start_sweeps", "note_herdr")
         with contextlib.ExitStack() as stack:
             for name in names:
                 stack.enter_context(cli_patch(name))

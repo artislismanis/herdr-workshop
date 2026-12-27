@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import hidden, lead  # noqa: E402
+from workshop import hidden, operator  # noqa: E402
 from workshop.engine_base import CHECK_ROOM, CHECK_TIMEOUT  # noqa: E402
 from workshop.features import hidden_check  # noqa: E402
 from workshop.features.note import note  # noqa: E402
@@ -65,6 +65,7 @@ class TwiceRed(Checked):
     def test_one_failure_gets_no_check_and_goes_to_the_builder(self):
         run = self.red(self.to_proof(), 1, 0)
         self.assertEqual((run.current["id"], self.calls(), run.hidden_failed_before), ("build", [], ["A locked account is refused."]))
+        self.assertEqual((self.answers(), run.hidden_rewrites), ([], []))
 
     def test_the_check_is_given_the_done_line_the_test_and_its_output_in_one_call(self):
         self.twice("1 | code | no lock\n2 | code | no lock", first=(1, 1))
@@ -115,12 +116,12 @@ class TwiceRed(Checked):
         run = self.red(run, 1, 0)
         self.assertEqual((run.current["id"], run.stands, self.answers()), ("build", "working", [(1, "test setup"), (1, "code")]))
 
-    def test_a_second_wrong_test_stops_the_run_for_the_lead_and_pass_passes_the_line(self):
+    def test_a_second_wrong_test_stops_the_run_for_the_principal_and_pass_passes_the_line(self):
         run = self.write_again(self.twice("1 | test | too much"))
         self.tools.replies = ["1 | test | still too much"]
         run = self.red(run, 1, 0)
         self.assertEqual((run.stands, run.current["id"], run.reason_code), ("stop", "proof", "failed"))
-        self.assertIn("Done line 1, 'A locked account is refused.'", lead.stopped(run))
+        self.assertIn("Done line 1, 'A locked account is refused.'", operator.stopped(run))
         self.assertNotIn("still too much", run.reason)
         self.assertEqual(run.hidden_rewrites, ["A locked account is refused."])
         run = self.engine.accept(run)
@@ -200,7 +201,7 @@ class TwiceRed(Checked):
             self.setUp()
             run = self.twice(reply)
             self.assertEqual((run.current["id"], self.answers()), ("build", [(1, "none")]), reply)
-            self.assertIn(f"- {PLAIN}\n", self.file("proof.md"))
+            self.assertIn(f"- {PLAIN} {hidden_check.NO_REASON}\n", self.file("proof.md"))
             self.assertNotIn("secret prompt", json.dumps(self.engine.store.history()))
 
     def test_the_round_cap_still_ends_a_run_with_no_clear_answer(self):
@@ -320,7 +321,7 @@ class NothingOfATestReachesTheBuilder(Checked):
         for secret in (CODE.strip(), LOG, "tests/test_lock.py::test_locks", "test_lock.py"):
             self.setUp()
             run = self.twice(f"1 | code | it says {secret}")
-            self.assertIn(f"- {PLAIN}\n", self.file("proof.md"), secret)
+            self.assertIn(f"- {PLAIN} {hidden_check.NO_REASON}\n", self.file("proof.md"), secret)
             texts = [self.file("proof.md"), *(path.read_text(encoding="utf-8") for path in self.kept().glob("prompt-*.md")), json.dumps(self.engine.store.history()), repr(self.source.__dict__)]
             for text in texts:
                 self.assertNotIn(secret, text)

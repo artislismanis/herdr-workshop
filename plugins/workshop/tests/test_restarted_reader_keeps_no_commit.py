@@ -3,10 +3,10 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 
-class RestartedReaderKeepsNoCommit(test_lead_act_done.Case):
+class RestartedReaderKeepsNoCommit(test_operator_act_done.Case):
     def test_a_commit_before_the_agent_went_still_stops_the_run(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build", "Done.\n")

@@ -7,11 +7,11 @@ import unittest
 from unittest import mock
 
 import test_engine_reviews
-import test_lead
+import test_operator
 import test_note
 from fakes import Case, stacked_on_a_conflict
 from test_stop_figures import WAITS, filled, held
-from workshop import lead, learn, rules, tick
+from workshop import operator, learn, rules, tick
 from workshop.engine_base import _at_cap, _sorts_findings
 from workshop.features import hold
 from workshop.reason_codes import BY_CODE, CODES, ON_HOLD, RETRIES, UNKNOWN
@@ -71,13 +71,13 @@ class Reviewed(unittest.TestCase):
                     old = next((name for name, words in (OLD_RULES | NEW_RULES).items() if re.match(words, run.reason)), None)
                     self.assertEqual(rule and rule.name, None if code == UNKNOWN else old)
                     ruled.add(rule and rule.name)
-                    self.assertEqual(lead.stopped(run), "" if any(word in run.reason for word in OLD_PERSON + NEW_PERSON) else run.reason)
-                    self.assertEqual(lead.at_cap(run), step == "ai-review" and run.reason.startswith("ai-review still says CHANGES_NEEDED after "))
+                    self.assertEqual(operator.stopped(run), "" if any(word in run.reason for word in OLD_PERSON + NEW_PERSON) else run.reason)
+                    self.assertEqual(operator.at_cap(run), step == "ai-review" and run.reason.startswith("ai-review still says CHANGES_NEEDED after "))
                     self.assertEqual((_at_cap(run), self.first(run)), (old_cap(run), old_choices(run)))
         self.assertEqual(ruled, {None, *OLD_RULES, *NEW_RULES})
         for text, code in WAITS:
             run = self.at("build", text, code, "wait")
-            self.assertEqual(lead.question(run), "" if "The settings refused the agent" in text else text)
+            self.assertEqual(operator.question(run), "" if "The settings refused the agent" in text else text)
 
     def test_a_rule_needs_its_code_and_its_text(self):
         texts = {name: next(text for text, _ in [*held(), *RAW] if re.match(words, text)) for name, words in (OLD_RULES | NEW_RULES).items()}
@@ -88,31 +88,31 @@ class Reviewed(unittest.TestCase):
                     self.assertEqual(rule and rule.name, name if code == RETRIES[name][0] else None)
                     self.assertIsNone(rules.match("Said another way.", code))
 
-    def test_no_text_or_step_lets_the_lead_agent_retry_a_cap_or_a_gate(self):
+    def test_no_text_or_step_lets_the_operator_retry_a_cap_or_a_gate(self):
         pick, texts = random.Random(1226), [text for text, _ in [*held(), *RAW]] + ["Said another way.", "", "é\n"]
         for turn in range(500):
             code, on_hold = pick.choice(["rounds", "gate"]), pick.random() < 0.3
             run = self.at(pick.choice(["build", "ai-review", "security", "ci"]), filled(pick.choice(texts), pick), ON_HOLD if on_hold else code, kept=code if on_hold else "")
             with self.subTest(turn=turn, code=code, said=run.reason):
-                self.assertEqual(lead.stopped(run), "")
+                self.assertEqual(operator.stopped(run), "")
 
     def test_new_wording_goes_by_the_code(self):
         said = "Said another way."
         for code in CODES:
             with self.subTest(code):
-                self.assertEqual(lead.stopped(self.at("build", said, code)), "" if code in ("rounds", "gate") else said)
-                self.assertEqual(lead.question(self.at("build", said, code, "wait")), "" if code == "denied" else said)
+                self.assertEqual(operator.stopped(self.at("build", said, code)), "" if code in ("rounds", "gate") else said)
+                self.assertEqual(operator.question(self.at("build", said, code, "wait")), "" if code == "denied" else said)
                 self.assertEqual([self.first(self.at(step, said, code)) for step in ("build", "ai-review", "security")], [AGAIN[0], *[(RETHINK if code == "rounds" else AGAIN)[0]] * 2])
-                self.assertEqual(lead.at_cap(self.at("ai-review", said, code)), code == "rounds")
+                self.assertEqual(operator.at_cap(self.at("ai-review", said, code)), code == "rounds")
         quoted = "qa failed. It still says CHANGES_NEEDED after 2 rounds."
-        self.assertEqual((_at_cap(self.at("ai-review", quoted, "failed")), lead.stopped(self.at("build", quoted, "failed"))), (False, ""))
+        self.assertEqual((_at_cap(self.at("ai-review", quoted, "failed")), operator.stopped(self.at("build", quoted, "failed"))), (False, ""))
 
     def test_a_stop_with_no_code_of_its_own_offers_what_its_text_gives(self):
         cap, moved, call = "security still says CHANGES_NEEDED after 2 rounds. See r.", "The PR's head is a, so someone else has pushed. Look.", "The AI review needs your call. See r."
         for code, kept in ((UNKNOWN, ""), (ON_HOLD, ""), (ON_HOLD, UNKNOWN)):
             with self.subTest(code=code, kept=kept):
                 self.assertEqual([self.first(self.at(step, text, code, kept=kept)) for step, text in (("security", cap), ("ci", moved), ("ai-review", call), ("ai-review", cap))], [RETHINK[0], "Go on from the PR's head", "Go with its recommendation", AGAIN[0]])
-                self.assertEqual([lead.at_cap(self.at("ai-review", text, code, kept=kept)) for text in (cap.replace("security", "ai-review"), cap, call)], [True, False, False])
+                self.assertEqual([operator.at_cap(self.at("ai-review", text, code, kept=kept)) for text in (cap.replace("security", "ai-review"), cap, call)], [True, False, False])
                 self.assertIsNone(rules.match("Agent a has gone, so x.", code))
         self.assertEqual([self.first(self.at(step, text, "broken")) for step, text in (("security", cap), ("ci", moved), ("ai-review", call))], [AGAIN[0]] * 3)
 
@@ -141,11 +141,11 @@ class Reviewed(unittest.TestCase):
             self.tools.statuses[self.run.step_agent] = "idle"
             self.run = self.engine.advance(self.run)
         self.assertEqual((self.run.stands, self.run.current["id"], self.run.reason_code), ("stop", "ai-review", "rounds"))
-        self.assertEqual((lead.capped(self.engine, self.run), lead.stopped(self.run), self.engine.choices(self.run)[0]), ("", "", [AGAIN]))
+        self.assertEqual((operator.capped(self.engine, self.run), operator.stopped(self.run), self.engine.choices(self.run)[0]), ("", "", [AGAIN]))
 
 
 class OneRetry(Case):
-    claude = test_lead.Lead.claude
+    claude = test_operator.Operator.claude
 
     def test_new_wording_with_the_same_code_wins_no_second_retry(self):
         for code in BY_CODE.keys() - {"rounds", "gate"}:
@@ -156,9 +156,9 @@ class OneRetry(Case):
                 for reason, stops, looks in (("It broke.", code, 1), ("Said another way.", code, 1), ("Said another way.", "broken", 2)):
                     self.engine._park(run, reason, stops)
                     self.engine.save(run)
-                    run = lead.look_stopped(self.engine, run, {})
+                    run = operator.look_stopped(self.engine, run, {})
                     self.assertEqual((run.stands, len(self.calls)), ("stop" if reason != "It broke." and stops == code else "working", looks))
-                self.assertEqual(lead.seen_of(self.engine.store.files(run))["retried"], [f"tasks:{learn._kind('', code)}", "tasks:other"])
+                self.assertEqual(operator.seen_of(self.engine.store.files(run))["retried"], [f"tasks:{learn._kind('', code)}", "tasks:other"])
 
 
 class Noted(test_note.Noted):

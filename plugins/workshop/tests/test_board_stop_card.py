@@ -120,7 +120,7 @@ class Stops(Keys):
         self.assertEqual(self.labels()[:3], ["Go on from the PR's head", "Pass it as it is", "Drop it"])
         self.assertIn(f"Recommendation: none, as a guard made this stop. Going on {ACCEPTS_PUSH}.", self.board.asking.context)
 
-    def test_the_reading_of_the_lead_agent_is_a_why_now_line(self):
+    def test_the_reading_of_the_operator_is_a_why_now_line(self):
         found = self.stopped_at()
         (self.store.files(found) / "lead.json").write_text(json.dumps({"question": found.reason, "answer": "", "suggest": "A flaky test, so run it again."}), encoding="utf-8")
         self.board.press(ord("a"))
@@ -194,8 +194,8 @@ class GuardStops(unittest.TestCase):
                 self.assertEqual((card.question, card.recommended), ("Store widgets in the existing table?", True))
 
 
-class LeadCard(Keys):
-    def with_lead(self, card=SHARP, agent=GOOD, **seen):
+class OperatorCard(Keys):
+    def with_operator(self, card=SHARP, agent=GOOD, **seen):
         reason = "Dev asks: " + agent
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
@@ -205,8 +205,8 @@ class LeadCard(Keys):
         self.board.reload()
         return self.board.runs[0]
 
-    def test_the_board_shows_the_lead_card_and_a_pick_sends_the_agent_words(self):
-        found = self.with_lead()
+    def test_the_board_shows_the_operator_card_and_a_pick_sends_the_agent_words(self):
+        found = self.with_operator()
         self.board.press(ord("a"))
         self.assertEqual(self.board.asking.question, "Which table holds widgets?")
         self.assertIn("Why now: Two tables could hold them.", self.board.asking.context)
@@ -218,7 +218,7 @@ class LeadCard(Keys):
 
     def test_a_huge_picked_option_gives_way_before_the_ask(self):
         ask = "Which of the two tables should hold every widget that we export from now?"
-        self.with_lead(SHARP.replace("Which table holds widgets?", ask), agent=GOOD.replace("Add a new table. Cleaner, but it needs a migration first.", "x" * 2000))
+        self.with_operator(SHARP.replace("Which table holds widgets?", ask), agent=GOOD.replace("Add a new table. Cleaner, but it needs a migration first.", "x" * 2000))
         self.board.press(ord("a"))
         self.board.press(__import__("curses").KEY_DOWN)
         text = " ".join(part.text.strip() for line in self.board.note(56, 17) for part in line.spans)
@@ -226,8 +226,8 @@ class LeadCard(Keys):
         self.assertIn("Your answer goes to: Store widgets in the existing table?", text)
         self.assertIn("› 2. xxxx", text)
 
-    def test_option_rows_hold_the_agent_words_and_no_lead_text(self):
-        self.with_lead(SHARP.replace("Use the existing table.", "Keep both tables [sends: Keep both tables]"))
+    def test_option_rows_hold_the_agent_words_and_no_operator_text(self):
+        self.with_operator(SHARP.replace("Use the existing table.", "Keep both tables [sends: Keep both tables]"))
         self.board.press(ord("a"))
         labels, _, sent = zip(*self.board.asking.options[:2])
         self.assertEqual(labels, (f"{sent[0]} (recommended)", sent[1]))
@@ -241,7 +241,7 @@ class LeadCard(Keys):
         self.assertNotIn("nothing else reads it", below)
 
     def test_a_long_word_in_option_2_leaves_option_1_on_screen(self):
-        self.with_lead(agent=GOOD.replace("Add a new table.", "x" * 2000))
+        self.with_operator(agent=GOOD.replace("Add a new table.", "x" * 2000))
         self.board.press(ord("a"))
         self.drawn(57)
         screen = [" ".join(text for _, text in parts).rstrip() for parts in self.board.painted.values()]
@@ -249,22 +249,22 @@ class LeadCard(Keys):
         self.assertTrue(any(row.endswith("…") for row in screen))
 
     def test_the_picked_option_is_shown_in_full(self):
-        self.with_lead(agent=GOOD.replace("Add a new table.", "x" * 300))
+        self.with_operator(agent=GOOD.replace("Add a new table.", "x" * 300))
         self.board.press(ord("a"))
         self.board.press(__import__("curses").KEY_DOWN)
         rows = "".join(line.text.strip() for line in self.board.note(56))
         self.assertIn("x" * 300, rows.replace("›", "").replace(" ", ""))
 
-    def test_a_broken_lead_card_falls_back_to_the_agent_card(self):
+    def test_a_broken_operator_card_falls_back_to_the_agent_card(self):
         for card in ("not a card", SHARP.replace("Option 2", "Option 3"), SHARP.replace("1, nothing", "2, nothing"), SHARP + "Ask: A second?\nWhy now: x.\nOption 1: y.\nRecommendation: 1\n"):
-            self.with_lead(card)
+            self.with_operator(card)
             self.board.press(ord("a"))
             self.assertEqual(self.board.asking.question, "Store widgets in the existing table?", card)
             self.board.press(27)
 
-    def test_an_answer_keeps_the_agent_question_in_lead_json(self):
-        from workshop.lead import seen_of, unsettled
-        found = self.with_lead()
+    def test_an_answer_keeps_the_agent_question_in_operator_json(self):
+        from workshop.operator import seen_of, unsettled
+        found = self.with_operator()
         self.assertEqual(unsettled(self.board.engine, found), found.reason)
         self.assertEqual(seen_of(self.store.files(found))["question"], found.reason)
 

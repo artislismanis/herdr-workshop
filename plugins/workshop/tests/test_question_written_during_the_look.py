@@ -4,12 +4,12 @@ import isolation  # noqa: F401
 import json
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 ASK = "Ask: May I drop the table?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n"
 
 
-class QuestionWrittenDuringTheLook(test_lead_act_done.Limited):
+class QuestionWrittenDuringTheLook(test_operator_act_done.Limited):
     def test_a_retry_from_that_look_does_not_answer_it(self):
         for name in ("ask.md", "protected-edit.md"):
             with self.subTest(name=name):

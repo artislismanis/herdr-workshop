@@ -144,7 +144,7 @@ class Caught(unittest.TestCase):
         self.log("lead_retried", "4", when=at(4), step="plan", why="It never ran.")
         self.log("rule_retried", "5", when=at(5), step="plan", rule="agent gone", reason="Agent r-5 has gone.", until=0.0)
         found = self.caught()
-        self.assertEqual([(one["ref"], one["by"], one["why"]) for one in found["retried"]], [("r/1", "Operator", "The agent died."), ("r/2", "rule", "The usage limit has reset, so the step runs again."), ("r/3", "person or lead", "try again"), ("r/4", "Operator", "It never ran."), ("r/5", "rule", "Agent r-5 has gone.")])
+        self.assertEqual([(one["ref"], one["by"], one["why"]) for one in found["retried"]], [("r/1", "Operator", "The agent died."), ("r/2", "rule", "The usage limit has reset, so the step runs again."), ("r/3", "person or Principal", "try again"), ("r/4", "Operator", "It never ran."), ("r/5", "rule", "Agent r-5 has gone.")])
         self.assertEqual(found["answered"], [])
 
     def test_each_answer_comes_once_with_how_it_was_given(self):
@@ -230,7 +230,7 @@ class Caught(unittest.TestCase):
         """What the Operator kept of its look at a run."""
         (self.store.files(self.store.load("r", key)) / "lead.json").write_text(json.dumps({"answer": "", "rule": ""} | seen), encoding="utf-8")
 
-    def test_stuck_suggests_only_what_the_lead_agent_said_of_this_stop(self):
+    def test_stuck_suggests_only_what_the_operator_said_of_this_stop(self):
         self.save("1", stands="wait", reason="Which colour?")
         self.looked("1", question="Which colour?", suggest="Blue.")  # a question keeps no count of stops
         self.save("2")
@@ -266,11 +266,11 @@ class Caught(unittest.TestCase):
 
     def acts(self, rand):
         """Random acts in the shapes the log has, some after a stop of their run, and what each should show."""
-        lead = [("lead_retried", {"step": "plan", "why": "why"}), ("lead_acted", {"act": "fix"}), ("retried", {"note": "The Operator: why"}), ("answered", {})]
+        operators = [("lead_retried", {"step": "plan", "why": "why"}), ("lead_acted", {"act": "fix"}), ("retried", {"note": "The Operator: why"}), ("answered", {})]
         shapes = {
             "retried": [
-                lead,
-                lead[:1],
+                operators,
+                operators[:1],
                 [("lead_acted", {"act": "resume"}), ("retried", {"note": "reset"}), ("answered", {})],
                 [("intervened", {"what": "retry"}), ("retried", {"note": "again"}), ("answered", {})],
                 [("rule_retried", {"step": "plan", "rule": "agent gone", "reason": "gone"})],

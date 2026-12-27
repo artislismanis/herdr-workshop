@@ -8,7 +8,7 @@
 * [Review a PR](review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](run-an-experiment.md) - Say what a change to workshop should improve, then test it.
 * [Run on a schedule](run-on-a-schedule.md) - Run workshop on a timer, and what its maintenance sweeps do.
-* [See delivery over time](see-delivery-over-time.md) - Import the Delivery over time dashboard in Grafana, to see speed, waits, review quality and spend by day.
+* [See delivery over time](see-delivery-over-time.md) - Import the Delivery over time dashboard in Grafana, to see speed, waits, spend by step, review results and what changed.
 * [See what to fix next](see-what-to-fix-next.md) - Import the Six questions dashboard in Grafana, to see what got worse this week and what to do about it.
 * [Send work back](send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
 * [Troubleshooting](troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.

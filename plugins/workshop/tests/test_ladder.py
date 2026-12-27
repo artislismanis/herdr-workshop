@@ -7,7 +7,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from workshop import launch, lead, profiles  # noqa: E402
+from workshop import launch, operator, profiles  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import PROMPT_MINUTES  # noqa: E402
 from workshop.features import ladder, note  # noqa: E402
@@ -139,11 +139,11 @@ class Ladder(Case):
         run = self.engine.advance(run)
         self.assertEqual((run.resumes_at, self.on(run), self.ups(run)), (0.0, ("sonnet", "medium"), []))
 
-    def test_the_leads_resume_after_a_usage_limit_is_no_new_attempt(self):
+    def test_the_operators_resume_after_a_usage_limit_is_no_new_attempt(self):
         self.engine.acts, self.tools.resets = frozenset({"resume"}), self.now + 3600
         run = self.park_gone(self.begin())
         self.now = self.tools.resets + 3600
-        run = lead.resume(self.engine, run)
+        run = operator.resume(self.engine, run)
         self.assertEqual((run.stands, self.on(run), self.ups(run)), ("working", ("sonnet", "medium"), []))
 
     def test_a_start_that_failed_takes_one_rung_once_it_works(self):

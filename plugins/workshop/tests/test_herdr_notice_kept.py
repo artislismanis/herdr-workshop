@@ -28,7 +28,7 @@ class NoticeKept(unittest.TestCase):
             with self.assertRaises(Unanswered):
                 tool.agent_status("a")  # as watch_facts asks
 
-        steps = {name: mock.DEFAULT for name in ("ask_lead", "check_work_items", "check_approvals", "finish_merges", "forget_updates", "restack_all", "check_outcomes", "check_chat", "start_ready", "start_sweeps")}
+        steps = {name: mock.DEFAULT for name in ("ask_operator", "check_work_items", "check_approvals", "finish_merges", "forget_updates", "restack_all", "check_outcomes", "check_chat", "start_ready", "start_sweeps")}
         with mock.patch.multiple(tick, **steps), mock.patch.object(tick, "watch_prs", watch), mock.patch.object(tools, "herdr_run", side_effect=subprocess.TimeoutExpired("herdr", 10)), mock.patch.object(tools.time, "sleep"):
             tick.tick(mock.Mock(store=store, tools=tool), {"repos": {}})
         self.assertIn("ran past", store.read(HERDR).get("reason", ""))
@@ -50,7 +50,7 @@ class NoticeKept(unittest.TestCase):
     def test_a_whole_tick_that_asks_herdr_nothing_clears_the_notice(self):
         store = Store(Path(tempfile.mkdtemp()))
         store.write(HERDR, {"reason": "herdr agent get ran past 10 seconds"})
-        steps = {name: mock.DEFAULT for name in ("ask_lead", "check_work_items", "check_approvals", "finish_merges", "forget_updates", "restack_all", "watch_prs", "check_outcomes", "check_chat", "start_ready", "start_sweeps")}
+        steps = {name: mock.DEFAULT for name in ("ask_operator", "check_work_items", "check_approvals", "finish_merges", "forget_updates", "restack_all", "watch_prs", "check_outcomes", "check_chat", "start_ready", "start_sweeps")}
         with mock.patch.multiple(tick, **steps):
             tick.tick(mock.Mock(store=store, tools=Tools()), {"repos": {}})
         self.assertEqual(store.read(HERDR).get("reason"), "")

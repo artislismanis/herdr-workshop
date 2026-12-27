@@ -15,9 +15,9 @@ from unittest import mock
 
 from workshop.__main__ import main  # noqa: E402
 from workshop.launch import config  # noqa: E402
-from workshop.tools import LEAD_HOOK, with_session_hook  # noqa: E402
+from workshop.tools import PRINCIPAL_HOOK, with_session_hook  # noqa: E402
 from workshop.without_me import adds_label, label_guard  # noqa: E402
-from test_lead_work_items import opened  # noqa: E402
+from test_principal_work_items import opened  # noqa: E402
 from test_without_me import LABELLING  # noqa: E402
 
 WORKSHOP = Path(__file__).resolve().parents[1] / "bin" / "workshop"
@@ -41,7 +41,7 @@ sys.exit(int(os.environ.get("CODE", "0")))
 """
 
 
-class Lead(unittest.TestCase):
+class Principal(unittest.TestCase):
     """A shell set up as the Principal sets it up, with a fake `gh` behind the check."""
 
     def setUp(self):
@@ -60,7 +60,7 @@ class Lead(unittest.TestCase):
 
     def start(self, session="s1"):
         """Runs what the settings of the Principal run when a session starts."""
-        for group in LEAD_HOOK.get("SessionStart", []):
+        for group in PRINCIPAL_HOOK.get("SessionStart", []):
             with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": session}))):
                 self.assertEqual(main(group["hooks"][0]["command"].split()[1:]), 0)
 
@@ -205,7 +205,7 @@ class Lead(unittest.TestCase):
         done = self.shell("gh pr view 9", PATH=f"{ours}:{other}:{ours}:{self.environ['PATH']}")
         self.assertEqual((done.returncode, self.calls()), (0, [["pr", "view", "9"]]))
 
-    def test_workshop_queue_from_the_lead_shell_still_labels(self):
+    def test_workshop_queue_from_the_principal_shell_still_labels(self):
         repo = self.folder / "repo"
         subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=60)
         self.config.write_text(f'[repos.a]\npath = "{repo}"\nsource = "github"\nwithout_me = {{queue = ["S-low"]}}\n', encoding="utf-8")
@@ -215,10 +215,10 @@ class Lead(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
-    def test_the_lead_tab_alone_brings_in_the_check(self):
-        hook = LEAD_HOOK["SessionStart"]
+    def test_the_principal_alone_brings_in_the_check(self):
+        hook = PRINCIPAL_HOOK["SessionStart"]
         self.assertEqual(hook[0]["hooks"][0]["command"], "workshop label-check")
-        files, _ = opened(lambda tools, home: tools.open_lead(home))
+        files, _ = opened(lambda tools, home: tools.open_principal(home))
         for settings in files:
             self.assertEqual(settings["hooks"]["SessionStart"], hook)
         files, _ = opened(lambda tools, home: tools.open_workstream_lead(home, "brief", None, None, "ws"), tabs=False)

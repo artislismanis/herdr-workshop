@@ -404,7 +404,7 @@ class TheTick(unittest.TestCase):
 
     def test_a_whole_tick_ends_while_the_read_is_going(self):
         root = self.engine.store.root
-        with mock.patch("workshop.backlog.fetch", return_value=[]), mock.patch("workshop.backlog.github_repo", return_value=""), contextlib.redirect_stdout(io.StringIO()), cli_patch("name_check", return_value=False), cli_patch("read_limits"), cli_patch("tick"), cli_patch("sync_checkouts"), cli_patch("score"), cli_patch("consult_lead", return_value=[]):
+        with mock.patch("workshop.backlog.fetch", return_value=[]), mock.patch("workshop.backlog.github_repo", return_value=""), contextlib.redirect_stdout(io.StringIO()), cli_patch("name_check", return_value=False), cli_patch("read_limits"), cli_patch("tick"), cli_patch("sync_checkouts"), cli_patch("score"), cli_patch("consult_operator", return_value=[]):
             cli.timed_tick(self.engine, self.cfg, root)
         [(command, child)] = self.started
         self.assertEqual(command, ["rate"])

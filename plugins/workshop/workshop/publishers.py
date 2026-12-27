@@ -8,6 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from . import saved_names
 from .engine_base import PLACES
 from .pipeline import contract_text, state_root
 from .shell import ToolError, run
@@ -19,7 +20,7 @@ MODEL = "claude-sonnet-5-5"
 MAX_USD = 1.0
 COMMAND_SECONDS = 120
 LINKS = "links.json"  # in the run folder: each place a report went, with its publisher and link
-PAGE = "page"  # in the run folder: the page a lead publisher puts out, with its index.html
+PAGE = "page"  # in the run folder: the page that a publisher with `lead = true` puts out, with its index.html
 ADDRESS = re.compile(r"https?://\S+")
 DELETES = re.compile(r"delete|remove|archive|trash|destroy|purge", re.IGNORECASE)  # tool names a publisher has no use for
 
@@ -66,7 +67,7 @@ def _wrong(raw: dict[str, Any]) -> str:
 def warnings(publisher: dict[str, Any], state: Path | None = None) -> str:
     """What doctor says of a publisher set up right: a command it can't run, an agent with tools that can delete, or no Principal to publish from."""
     if "lead" in publisher:
-        ready = ((state or state_root()) / "lead" / "CLAUDE.md").exists()  # written as the tab opens
+        ready = ((state or state_root()) / saved_names.on_disk("principal") / "CLAUDE.md").exists()  # written as the tab opens
         return "" if ready else f"warning: {publisher['name']} publishes from the Principal, which has never been opened here. Run `workshop lead`"
     if "command" in publisher:
         path = Path(publisher["command"][0]).expanduser()
@@ -103,14 +104,14 @@ def unposted(files: Path) -> list[str]:
     return [place for place in places if place.strip() and place not in posted]
 
 
-def for_lead(places: list[str], known: dict[str, dict[str, Any]]) -> list[str]:
+def for_principal(places: list[str], known: dict[str, dict[str, Any]]) -> list[str]:
     return [place for place in places if known.get(name_of(place), {}).get("lead")]
 
 
-def forget_lead_links(files: Path, known: dict[str, dict[str, Any]]) -> None:
+def forget_principal_links(files: Path, known: dict[str, dict[str, Any]]) -> None:
     """A new report has a new page, so the link to the old one goes."""
     links = links_of(files)
-    kept = [found for found in links if not for_lead([found["place"]], known)]
+    kept = [found for found in links if not for_principal([found["place"]], known)]
     if kept != links:
         (files / LINKS).write_text(json.dumps(kept, indent=2), encoding="utf-8")
 

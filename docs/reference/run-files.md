@@ -9,7 +9,11 @@ status: draft
 
 The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the folder through `--add-dir`. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
 
-An API error or a stop at the usage limit can leave a review with half a report. When the review runs again, workshop renames that report and its line notes `stale-<n>.<name>`. They get no round number, as the next reviewer takes the highest round for the last review. That way it still checks the faults in the last whole report.
+A review can stop with half a report. That is a report with none of the verdicts of its step. An API error or the usage limit makes it half done, verdict or not.
+
+Workshop renames it and its line notes `stale-<n>.<name>` when the review runs again. A restart does the same. So does a message to the reviewer of a second AI review or second check.
+
+A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
 `ticket.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
@@ -55,7 +59,7 @@ Workshop refuses a file whose `format` it does not know. The error gives the pat
 One such file stops each command that reads, starts, merges or changes a run. Some things still run:
 
 - `workshop update`, which skips such a file when it looks for agents at work
-- The install at the end of a tick, where `[lead] act` lists `install`
+- The install at the end of a tick, where `[operator] act` lists `install`
 - `workshop doctor`, `workshop help` and `workshop events`
 
 Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop would misread the file. That means a field you rename or remove, or a value with a new meaning. A rename that [keeps the saved name](#the-names-in-the-saved-files) needs no raise.
@@ -78,9 +82,24 @@ The files keep `ticket` in `publish`, `source`, `cause` and `causes`. A rule in 
 
 Runs and events in the files keep the old pipeline names `ticket` and `ticket-solo`. The code reads them as `delivery` and `delivery-solo`. Your own pipeline file can have the old name `ticket.toml`. The code reads a run on it as `delivery` too.
 
-`scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. Add the file to `STATES` in the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
+`scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. [How a file gets its row](#how-a-file-gets-its-row) says what to add to the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
 
 Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py`, `leftovers.py` and `findings.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy is in `~/.herdr/worktrees/test-copies/`. Its row takes the pattern `COPY_NOTES`.
+
+## How a file gets its row
+
+A file or folder gets a new name in the code first. Its name on disk stays until the move. Add `Row(<name on disk>, "", <name in the code>)` to `ROWS`:
+
+| What it is | On disk | In the code | What else to add |
+|---|---|---|---|
+| A file in the state folder | `lead-proposals.json` | `operator-proposals.json` | Its name on disk in `STATES` of the script |
+| The count of a wait | `wait-lead.json` | `wait-principal.json` | Nothing |
+| A file in the folder of a run | `runs/*/lead.json` | `operator.json` | Nothing |
+| A folder in the state folder | `lead` | `principal` | Its name on disk in `FOLDERS` of the script |
+
+Code with no `Store` calls `saved_names.on_disk`. Do the same for a file in the folder of a run. In the code of workshop, `saved_names.py` alone spells an old file name.
+
+A folder that agents must not write to needs deny rules under both names. `own_folder_rules` in `tools.py` has them for `principal/`. A file that an agent puts in `principal/` before the move stops it.
 
 ## An old step in a saved run
 
@@ -104,7 +123,7 @@ A machine with files in format 1 must keep its old code until #1315 has merged. 
 
 An older workshop refuses the moved files, so the code with the new names has to be there first. `otel.json` says how far into `events.jsonl` the sends to your telemetry store have got. The move changes the size of lines in that log. It corrects `otel.json` to match, so each event goes out once.
 
-The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule. The script lists each one as a change by hand.
+The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule and [a key in an old table](../how-to/change-a-pipeline.md#old-words). The script lists each one as a change by hand.
 
 An older workshop refuses the new words, such as `work_items`, so step 8 would fail. Run `workshop update` on each machine before #1315 merges.
 
@@ -112,7 +131,7 @@ Do this once on each machine, in the checkout that `workshop` is installed from:
 
 1. Settle the merge offer of each second AI review. The move changes the time on its report, so workshop would refuse the offer.
 2. Run `workshop schedule off` and `systemctl --user stop workshop-sample.timer`.
-3. Run `systemctl --user is-active workshop-tick.service` until it says `inactive`. Close the board, the Principal and each agent, idle ones too.
+3. Run `systemctl --user is-active workshop-tick.service` until it says `inactive`. Ask the Principal and each Lead to [write a handover](#the-chat-of-the-principal-in-a-move). Then close the board, the Principal and each agent, idle ones too.
 4. Get the new script and its table without the new code: `git fetch origin main`, `mkdir -p ~/.cache/new-names` and `git archive origin/main scripts plugins/workshop/workshop/saved_names.py | tar -x -C ~/.cache/new-names`.
 5. Run `python3 ~/.cache/new-names/scripts/move_state.py | grep "^Change by hand"`. Make each change it lists. It prints no other text from the file, as that can be a token.
 6. The script reads no plain text. Look for old step names in each `workflow.md` and prompt of your own.
@@ -123,12 +142,24 @@ Do this once on each machine, in the checkout that `workshop` is installed from:
 11. Run `python3 scripts/move_state.py --apply`. After a cut-off, run it again.
 12. Run `workshop schedule 5min` and `systemctl --user start workshop-sample.timer`.
 
+## The chat of the Principal in a move
+
+The move renames the folder `lead/` to `principal/`. The home of each Lead is in it, so that moves too. Claude Code keeps each chat by the path of its folder, so no old chat of theirs opens after the move.
+
+The Principal keeps its handover in `~/.local/state/lead-handover/lead.md`. The move leaves that folder alone. After the move:
+
+- The next `workshop lead` starts a fresh chat, which reads the handover. Claude Code can ask you to trust the folder.
+- [The cost log](../../plugins/workshop/workshop/features/principal_cost.md) reads those chats once an hour. It misses the turns since its last read.
+- `workshop catch-up` finds no message from you until you write in the new chat.
+
+The old chats stay on disk under the old path. An undo gives the folder its old name, and they open again.
+
 ## What stops a move
 
 The script names each of these and writes nothing:
 
 - A link, half a line in `events.jsonl`, or a run or state file that is empty or cut off. The script skips a missing file. It leaves a damaged `otel.json` or `wait-*.json` as it is.
-- A new name that another file has, such as `work-item.json` beside `ticket.json`.
+- A new name that another file or folder has, such as `work-item.json` beside `ticket.json`. A `principal/` that is there already stops it too.
 - Two keys in one place that would become one.
 - A format it doesn't know. Run files in both format 1 and 2 stop it too, where there is no `moved.json`.
 - Half a move to format 2. Run the `--undo` command that the script prints, then start again.
@@ -163,17 +194,21 @@ The undo takes out what came after the move. It first saves these in `after-move
 - Each `work-item.json` or other state file made since a move to format 3, such as `sizes.json`.
 - `otel.json` and each `wait-*.json` made or changed since. These stay, corrected to match the old log.
 
-Any other report made since stays. A deleted `otel.json` stays gone, as an old copy sends events twice.
+Any other report made since stays. A deleted `otel.json` stays gone, as an old copy sends events twice. A moved `wait-principal.json` gets the name `wait-lead.json` back, changed or not.
+
+The folder `principal/` goes back to `lead/` whole, with what came into it since. Where both are there, the undo stops and writes nothing.
 
 ## Names, paths and events in a move
 
-The step to format 3 takes the names of fields, values and state files from `ROWS`. The names of files in the folder of a run come from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
+The step to format 3 takes the names of fields, values, files and folders from `ROWS`. The name of `ticket.json` comes from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
 
 - Each run file, `events.jsonl`, `otel.json` and each `wait-*.json`
 - `ticket.json` in the folder of a run, which becomes `work-item.json`. Each path to it in a report changes too
 - `sizes.json`, `follow-ups.json`, `leftovers.json`, `rate.json`, `protected-files.json` and `landed.json`, which becomes `merged-prs.json`
 - `old-faults.json` and `findings.json` in the folder of a run
 - `record.json` and `reconcile.json` of the workstreams
+
+It also renames each file and folder in the table under [How a file gets its row](#how-a-file-gets-its-row). `lead-cost.json` becomes `principal-cost.json`. A path to `lead.json` in a report changes too. The folder `lead/` moves whole, and [no old chat opens](#the-chat-of-the-principal-in-a-move) after that.
 
 It leaves two kinds of file that have rows:
 
@@ -226,7 +261,7 @@ An `unknown` line is your own no or a note that asked for new hidden tests. The 
 
 ## The backup of the move
 
-The old files go in `before-move-<time>` in the state folder, at the paths they had. `list.json` in that folder gives the old and new path of each file. It also has the hash of the old content and of the new. `events_size` in it is the size of `events.jsonl` right after the move. `kept` lists the reports that the move left alone, and each `work-item.json` from before it. `format` is the one it moves to, and `from` the one before. `merged` lists each pair by its line numbers. `others` lists the new names of files in the folder of a run, such as `work-item.json`. An undo looks for those names, as it reads no table.
+The old files go in `before-move-<time>` in the state folder, at the paths they had. `list.json` in that folder gives the old and new path of each file. It also has the hash of the old content and of the new. `events_size` in it is the size of `events.jsonl` right after the move. `kept` lists the reports that the move left alone, and each `work-item.json` from before it. `format` is the one it moves to, and `from` the one before. `merged` lists each pair by its line numbers. `others` lists the new names of files in the folder of a run, such as `work-item.json`. An undo looks for those names, as it reads no table. `folders` gives the old and new name of each folder. The backup holds no copy of a folder, as the move only renames it.
 
 `moved.json` in the state folder says when the move ended and which `format` it reached. With format 3 there, `--apply` changes nothing. One with no format is from a move to format 2. A move to format 3 keeps a copy of it in its own backup, and an undo puts that back.
 

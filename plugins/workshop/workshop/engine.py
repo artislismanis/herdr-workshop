@@ -29,7 +29,7 @@ from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, prompt_text, prompts_of
-from .publishers import PAGE, add_link, for_lead, links_of, name_of, publish, unposted
+from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section
 from .scanners import safe_name
@@ -50,6 +50,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.tools, self.store, self.throttle, self.clock = tools, store, throttle, clock
         self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
+        self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
+        self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
+        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log
         self.off_list_for = off_list_for  # why `without_me.queue` leaves out one of these work items, or nothing
@@ -80,7 +83,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.deciding = False  # `decide` runs another command, which holds what the person said
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
-        self.acts: frozenset[str] = frozenset()  # `[lead] act`, set from the config by the command line and the tick
+        self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
@@ -132,6 +135,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self._cut_off_attempt(old, run)
                 run.guidance = [one | {"planned": False} for one in old.guidance if not one["read"]]
                 run.replan = True
+            else:
+                for step in old.pipeline["steps"]:
+                    if step["id"] == old.cut_report:  # the new run has no mark, so the cut report goes now
+                        self._set_unfinished_aside(run, step, True)
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
             run.old_reports = [path.stat().st_mtime_ns for path in self.store.files(run).glob("*") if path.is_file()]
             run.bug = old.bug  # a redo from later on never reads the tasks
@@ -717,7 +724,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         text = for_readers(self._scrub(run, report.read_text(encoding="utf-8")))
         summary = short_summary(text)
         links, missed = self._publish(run, text)
-        if left := for_lead(unposted(self.store.files(run)), self.publishers):
+        if left := for_principal(unposted(self.store.files(run)), self.publishers):
             page, command = self.store.files(run) / PAGE / "index.html", f'workshop published {run.repo}/{run.key} {name_of(left[0])} "<link>"'
             self._wait(run, f"Publish `{left[0]}` from the Principal?\nOn your go, the Principal publishes {page} and the files beside it as a private artifact.\nIt then runs `{command}`, and the run goes on. If you drop the run, the work item never gets the report.", "gate")
             return False

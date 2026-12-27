@@ -13,7 +13,7 @@ from fakes import Case  # noqa: E402
 from test_denied import own_step, shipped_prompts  # noqa: E402
 from workshop import workstream_lead  # noqa: E402
 from workshop.pipeline import prompt_text  # noqa: E402
-from workshop.tools import lead_brief  # noqa: E402
+from workshop.tools import principal_brief  # noqa: E402
 
 WORKBENCH = PLUGIN.parents[1] / "claude" / "rules" / "workbench.md"
 FULL_PATHS = (
@@ -63,10 +63,10 @@ class Told(Case):
     def test_a_step_of_your_own_has_the_rule(self):
         self.assert_said(own_step(self), STEP, "own step")
 
-    def test_the_lead_brief_has_the_rule_with_and_without_work_items(self):
+    def test_the_principal_brief_has_the_rule_with_and_without_work_items(self):
         for work_items in ("", "[ai]"):
-            self.assert_said(lead_brief(work_items), BOTH, f"tickets={work_items!r}")
-            self.assertIn(f"\n- {FULL_PATHS}\n", lead_brief(work_items))
+            self.assert_said(principal_brief(work_items), BOTH, f"tickets={work_items!r}")
+            self.assertIn(f"\n- {FULL_PATHS}\n", principal_brief(work_items))
 
     def test_the_shared_rules_have_full_paths_as_a_bullet_under_running_commands(self):
         section = WORKBENCH.read_text(encoding="utf-8").split("\n## Running commands\n")[1].split("\n## ")[0]
@@ -75,7 +75,7 @@ class Told(Case):
 
 class NoPromptAsksForBash(unittest.TestCase):
     def test_no_prompt_asks_for_a_heredoc_or_a_script(self):
-        files = [*(PLUGIN / "workshop" / "prompts").glob("*.md"), PLUGIN / "lead-chat.md"]
+        files = [*(PLUGIN / "workshop" / "prompts").glob("*.md"), PLUGIN / "principal-chat.md"]
         texts = {path.name: path.read_text(encoding="utf-8") for path in files}
         texts["workstream_lead.PROMPT"] = workstream_lead.PROMPT
         for name, text in texts.items():

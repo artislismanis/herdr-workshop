@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: The check of a hidden test that fails twice
-description: What happens when a hidden test fails on two proofs in a row. Also when the run stops.
+description: How the builder learns why a hidden test fails. What happens when it fails on two proofs in a row. Also when the run stops.
 ---
 
 # The check of a hidden test that fails twice
@@ -18,6 +18,24 @@ The check is one model call with no tools, for all the lines due. It reads each 
 | `test` | The test itself is wrong | The test writer writes it again, then `proof` runs |
 | `test setup` | The test fails before it reaches its check | The same as `test` |
 | `none` | The call failed, gave no clear answer or the test didn't fit | The work goes to `build` |
+
+## The builder gets one sentence for each failed test
+
+Each failed done line gets one sentence in `proof.md`, after the exit code. It says what was expected and what the build gave. This holds on a first failure too. The prompt of the next build has the same lines.
+
+A `code` answer brings its own sentence. One more model call writes the sentences for the other failed lines. It gets each test and its log, cut where they are long. The two calls share the time limit of one check.
+
+`proof.md` says "No safe reason can be given." in these cases:
+
+- The sentence gives a test away
+- The call failed or ran out of time
+- The reply left the line out, or gave two sentences that differ
+
+## The builder can dispute a test
+
+A sentence can show that a test asks for more than its done line. The builder then leaves the code alone. It lists the line in its report under `## Disputed`, as `- Done line 3: why`.
+
+If that test fails again, the check gets those words as a claim to weigh. They prove nothing. Only a `test` or `test setup` answer has the test written again.
 
 ## A rewrite costs the builder nothing
 
@@ -45,9 +63,16 @@ The next `proof` runs the tests from before the rewrite. The wrong test is one o
 
 ## Reasons that quote a test
 
-The check can quote a test or its log in a reason. It can name a path, an id or a word of one. Workshop leaves such a reason out. `proof.md` then says the hidden test fails, as usual.
+A model can quote a test or its log in a reason or a sentence. It can name a path, an id or a word of one. Workshop leaves such text out.
 
-A word of a name matters where it has 8 characters or more. A folder name doesn't. Nor does a word from the work item or the plan.
+Workshop leaves out text with one of these names, of two letters or more:
+
+- A test file, with or without its ending
+- A function, class or titled test in a test file
+
+It also leaves out one word of a longer id, at 8 characters or more. A folder name can stay. So can a word from the work item or the plan, as the builder reads those.
+
+A helper in the tests can have a common name, such as `build`. Workshop then holds back each sentence with that word.
 
 Where a `reason` from the test writer quotes or names a test, `proof` drops that `reason`. `proof.md` and `evidence.md` list its done line alone.
 
@@ -55,4 +80,6 @@ In a rewrite, the writer can give a done line a `reason` in place of a test. Tha
 
 ## What gets counted
 
-An event holds the number of the done line and the answer. `workshop stats` counts the answers.
+`hidden_checked` holds the number of the done line and the answer. `workshop stats` counts the answers.
+
+`hidden_reasons` counts the lines of a proof that got a sentence and those that didn't. It leaves out a line whose test is written again. No event holds a sentence.

@@ -478,6 +478,15 @@ class LeftBy(World):
         self.tick()
         self.assertEqual(self.left(), [])
 
+    def test_a_look_that_began_before_another_one_saved_leaves_the_newer_result(self):
+        old = merge_clash.consult(self.engine, self.cfg())
+        self.health[url(1)]["head"] = "updated"
+        self.clash(1, 2, ["new.md"])
+        merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
+        merge_clash.settle(self.engine, old)
+        self.assertEqual([one["files"] for one in self.current()[0]], [["new.md"]])
+        self.assertEqual(self.left(), [url(2)])
+
     def test_a_head_that_cannot_be_read_keeps_the_result(self):
         with mock.patch.object(self.tools, "health", side_effect=ToolError("HTTP 500")):
             self.tick()
@@ -579,7 +588,7 @@ class Decisions(World):
 
     def test_the_principal_is_told_to_read_the_clashes_before_a_merge(self):
         root = Path(__file__).resolve().parents[3]
-        brief = (root / "plugins/workshop/lead-chat.md").read_text(encoding="utf-8")
+        brief = (root / "plugins/workshop/principal-chat.md").read_text(encoding="utf-8")
         decisions = brief.split("\n## Decisions\n")[1].split("\n## ")[0]
         (told,) = [line for line in decisions.splitlines() if "`clashes`" in line]
         for words in ("Before you ask for a merge", "needs-you --json", "`merge_first`", "`untested`"):

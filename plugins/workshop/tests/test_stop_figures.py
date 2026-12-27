@@ -255,7 +255,7 @@ class OnePlace(unittest.TestCase):
 
     def test_no_reader_of_a_stop_holds_the_words_it_looks_for(self):
         """The words a read of a `reason` holds, itself or by a name one of these files sets."""
-        stops, trees = [text for text, _ in [*held(), *WAITS]], {name: ast.parse((PLUGIN / f"workshop/{name}.py").read_text(encoding="utf-8")) for name in ("rules", "engine_rules", "lead", "engine_base", "engine_interventions")}
+        stops, trees = [text for text, _ in [*held(), *WAITS]], {name: ast.parse((PLUGIN / f"workshop/{name}.py").read_text(encoding="utf-8")) for name in ("rules", "engine_rules", "operator", "engine_base", "engine_interventions")}
         literals = lambda node: [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) > 8]  # noqa: E731
         names = lambda node: {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(node) if isinstance(n, (ast.Name, ast.Attribute))}  # noqa: E731
         given = {t.id: literals(n.value) for tree in trees.values() for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}

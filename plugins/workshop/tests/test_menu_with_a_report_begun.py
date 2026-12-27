@@ -3,13 +3,13 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop import launch
 
 MONDAY = 3 * 86400.0
 
 
-class MenuWithAReportBegun(test_lead_act_done.Limited):
+class MenuWithAReportBegun(test_operator_act_done.Limited):
     def beat(self, week, minutes=5):
         self.now += minutes * 60
         self.tools.claude_usage = lambda: f"Current week (all models): {week}% used · resets Jan 6, 1am (UTC)"

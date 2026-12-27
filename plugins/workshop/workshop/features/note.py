@@ -10,7 +10,7 @@ from ..engine_base import REVIEW_CALL, STOPS
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..pipeline import is_security, moves_branch
 from ..reason_codes import ON_HOLD
-from ..said import FROM_PRINCIPAL, LEAD, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
+from ..said import FROM_PRINCIPAL, PICK, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
 from ..shell import ToolError
 from ..store import Run
 from . import Command, hidden_check
@@ -19,8 +19,8 @@ USAGE = "note <[repo/]key> <text> [--stop] [--no-done-line | --done-line <n> <ne
 PLANNER = "tasks"
 SHIPS = ("draft_pr", "ci", "copilot", "gate")
 HOLD = "your stop with `workshop note --stop`"
-LEAD_HOLD = "a done line the Principal changed"
-HOLDS = {LEAD: LEAD_HOLD, CHAT: "a stop of the Principal with `workshop note --stop`"}
+PICK_HOLD = "a done line the Principal changed"
+HOLDS = {PICK: PICK_HOLD, CHAT: "a stop of the Principal with `workshop note --stop`"}
 WEIGHED = "The Principal, an agent, settled a clash between two plans. No person decided it."
 OURS = re.compile(r"You stopped it at |The Principal stopped it at |The Principal changed its plan at |Done line \d+ is saved|The note at ")  # how this file words its own stops
 
@@ -35,23 +35,23 @@ def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
     return unread if builds(step) else [one for one in unread if not one["planned"]] if step["id"] == PLANNER else []
 
 
-def _worded(notes: list[dict[str, Any]], yours: str, leads: str, chats: str) -> str:
+def _worded(notes: list[dict[str, Any]], yours: str, principals: str, chats: str) -> str:
     """The notes of a person, the picks of the Principal and what it sent by command, each under its own opening."""
     kinds = (
-        (yours, [one["text"] for one in notes if one.get("by") not in (LEAD, CHAT)]),
-        (leads, [one["text"] for one in notes if one.get("by") == LEAD]),
+        (yours, [one["text"] for one in notes if one.get("by") not in (PICK, CHAT)]),
+        (principals, [one["text"] for one in notes if one.get("by") == PICK]),
         (chats, [one["text"] for one in notes if one.get("by") == CHAT]),
     )
     return "\n\n".join("\n\n".join([opening, *texts]) for opening, texts in kinds if texts)
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    leads = f"## Notes of the Principal on this run\n\n{WEIGHED}"
+    principals = f"## Notes of the Principal on this run\n\n{WEIGHED}"
     chats = f"## Notes from the Principal on this run\n\n{FROM_PRINCIPAL}"
     if notes := _owed(run, step):
-        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{leads} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.")
+        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{principals} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.")
     if run.guidance and (is_security(step) or step["id"] == "ai-review"):
-        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{leads} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.")
+        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{principals} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.")
     return ""
 
 
@@ -145,7 +145,7 @@ def _stopped_for(run: Run) -> str:
 
 
 def _stop(engine: Engine, run: Run, reason: str, by: str = "") -> None:
-    engine._park(run, reason, ON_HOLD, yours=by != LEAD)
+    engine._park(run, reason, ON_HOLD, yours=by != PICK)
     run.hold_reason = HOLDS.get(by, HOLD)
     engine.save(run)
 
@@ -211,7 +211,7 @@ def _new_plan(engine: Engine, run: Run, same: bool, changed: tuple[str, str] | N
 
 
 def note(engine: Engine, argv: list[str], by: str = "") -> str:
-    """Leaves a note. `by` is `LEAD` for a pick of the Principal and `CHAT` for its own command, so no text gives either as the word of a person."""
+    """Leaves a note. `by` is `PICK` for a pick of the Principal and `CHAT` for its own command, so no text gives either as the word of a person."""
     key, text, stop, same, changed = _parsed(argv[1:])
     run = engine.store.find(key)
     if engine.principal:
@@ -257,7 +257,7 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     if going and stop or rewrite and not going:
         moved = f" It waits at {hidden.STEP}." if moves else ""
         failed = f" {engine._failed_so_far(run)}".rstrip()
-        did = {LEAD: "The Principal changed its plan", CHAT: "The Principal stopped it"}.get(by, "You stopped it")
+        did = {PICK: "The Principal changed its plan", CHAT: "The Principal stopped it"}.get(by, "You stopped it")
         _stop(engine, run, f"{before}{did} at {at} with a note.{moved}{wrong}{failed} `workshop retry {name} \"<text>\"` sets it going again.", by)
         return f"{name} is stopped, and its next build step gets the note."
     if step and going and not rewrite:

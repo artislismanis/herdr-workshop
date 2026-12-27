@@ -12,6 +12,10 @@ Run a full test suite or a full lint as `workshop suite -- <command>`. Only one 
 
 What failed is in `{report}`. The work item is in `{run}/work-item.md`, with earlier steps' reports beside it. {commits}
 
+Where a hidden test failed, the report says why in one sentence, or that no safe reason can be given. A model wrote that sentence from the test, and it can be wrong. Build the behaviour the done line asks for, never the one case in the sentence.
+
+Where the sentence shows that a test asks for something its done line doesn't say, leave the code alone for that line. List it in your report under `## Disputed`, as `- Done line 3: why`, with its number from the proof's report. If its test fails again, the check of that test gets your words as a claim to weigh.
+
 When you're done, write `{out}` again, updated for what you changed. Keep its `##` sections, with `## Acceptance criteria`, `## Regression test` and `## How to revert` in the form below.
 
 `## Acceptance criteria` is a table with the columns `| Criterion | Status | Evidence |`: a row for each item in the work item's Done when, or each requirement where it has none. Status is `pass`, `fail` or `unverified`. Evidence is something a person can rerun. Where the task list says `Bug: yes`, `## Regression test` holds a `Test:` line with the test's id and a `Files:` line with the test files to lay over the base, comma separated. A test that already passes at the base proves nothing: write one that fails there for the bug's own reason.

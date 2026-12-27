@@ -535,17 +535,19 @@ class Refusals(State):
             (20, "a tick", ("/usr/bin/python3", "-E", "-c", code, "/x/plugins/workshop", "tick"), "/"),
             (21, "the board", ("python3", "-m", "workshop", "board"), "/"),
             (22, "`workshop wait`", ("bash", "/x/bin/workshop", "wait"), "/"),
-            (23, "the Lead", ("claude", "--settings", f"{state}/lead/.claude/settings.flag.json"), "/"),
-            (24, "the Lead", ("claude", "--resume", "x"), f"{state}/lead"),
-            (27, "the Lead", ("claude", "--name", "Lead"), "/"),
-            (28, "the Lead", ("claude", "--name", "Principal"), "/"),
+            (23, "the Principal or a Lead", ("claude", "--settings", f"{state}/lead/.claude/settings.flag.json"), "/"),
+            (24, "the Principal or a Lead", ("claude", "--resume", "x"), f"{state}/lead"),
+            (27, "the Principal or a Lead", ("claude", "--name", "Lead"), "/"),
+            (28, "the Principal or a Lead", ("claude", "--name", "Principal"), "/"),
+            (29, "the Principal or a Lead", ("claude", "--settings", f"{state}/principal/.claude/settings.flag.json"), "/"),
+            (30, "the Principal or a Lead", ("claude", "--resume", "x"), f"{state}/principal/r--1"),
             (25, "an agent, shop--K-1", ("claude", "--add-dir", f"{state}/runs/shop--K-1", "--model", "opus"), "/"),
             (26, "an agent, /trees/shop/k-2/src", ("node", "/bin/claude", "--resume", "x"), "/trees/shop/k-2/src"),
         ):
             self.process(pid, *words, cwd=cwd)
             self.refused(f"  {said} (process {pid})")
             self.assertIn(said, self.main()[1])
-        self.refused(*(f"(process {pid})" for pid in range(20, 28)))
+        self.refused(*(f"(process {pid})" for pid in range(20, 31)))
 
     def test_what_is_no_part_of_workshop_never_stops_it(self):
         self.small()
