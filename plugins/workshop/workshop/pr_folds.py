@@ -28,6 +28,7 @@ REVERTS = re.compile(r"\bThis reverts commit [0-9a-f]{7,}|\bReverts [\w.-]+/[\w.
 CO_AUTHOR = re.compile(r"^co-authored-by: .+$", re.IGNORECASE | re.MULTILINE)
 HTML = re.compile(r"<!--.*?-->|</?[a-z][\w-]*(?:\s[^<>]*)?/?>", re.IGNORECASE | re.DOTALL)
 CODE_OR_HTML = re.compile(rf"(`[^`\n]+`)|{HTML.pattern}", re.IGNORECASE | re.DOTALL)
+CODE_OR_COMMENT = re.compile(r"^ {0,3}(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n.*?^ {0,3}(?P=fence)[`~]*[ \t]*$|.*)|(?<!`)(?P<span>`+)(?!`)[^\n]+?(?<!`)(?P=span)(?!`)|<!--(?P<hidden>.*?)(?P<end>-->|\Z)", re.DOTALL | re.MULTILINE)
 KEPT = re.compile(r"\n|^\s*(?:[-*+]|\d{1,9}[.)])\s|^\s*\|")  # a code block, an item or a row: both stay where a person and workshop changed one
 ALIKE = 0.6  # how much of a line stays where a rewrite of it is still the same line
 
@@ -146,6 +147,27 @@ def faults(text: str, release: bool) -> list[str]:
     return problems
 
 
+def _nested(text: str) -> list[tuple[str, str]]:
+    """Each heading that is part of a bigger section, after the heading of that section. Both as written."""
+    lines, found, above = text.splitlines(), [], ""
+    begins = set(starts(lines))
+    for number, _, _ in marked(lines):
+        if number in begins:
+            above = lines[number].strip()
+        else:
+            found.append((above, lines[number].strip()))
+    return found
+
+
+def misplaced(text: str, built: str, template: str) -> list[str]:
+    """Each small heading that ends up in a section where neither source has it. A heading of the template can't be in another section, and the steps to do by hand take none but their own."""
+    words = lambda line: line.lstrip("#").strip().lower()  # noqa: E731
+    meant = {(words(above), words(line)) for source in (built, template) for above, line in _nested(source)}
+    named = {said.lower() for _, _, said in marked(template.splitlines())}
+    wrong = [(above, line) for above, line in _nested(text) if (words(above), words(line)) not in meant and (words(line) in named or _by_hand([above]))]
+    return [f"`{line}` is below `{above}`, so it counts as part of that section. Put it above `{above}`, or write that part with no heading." for above, line in wrong]
+
+
 def _summary_lines(lines: list[str]) -> list[str]:
     """The summary for a commit, from its `What` line to the next section or fold. A person may have put a line or a heading above it."""
     held, begins, code = folds(lines), starts(lines), fenced(lines)
@@ -189,6 +211,22 @@ def _without_broken_folds(text: str, known: set[str]) -> str:
         if last == len(lines) or any(name in known for name in [names[number] for number in names if first < number < last][1:]):
             gone |= {first, last}
     return "\n".join(line for number, line in enumerate(lines) if number not in gone)
+
+
+def in_view(text: str, ours: str) -> str:
+    """The text with no line of ours in a comment, which GitHub hides. A comment over more than one line that has such a line loses its marks, and so does one with no end."""
+    mine = {line.strip() for line in ours.splitlines()} - {""}
+
+    def shown(found: re.Match[str]) -> str:
+        hidden, start, end = found["hidden"], *found.span()
+        if hidden is None or found[0] in ours or found["end"] and ("\n" not in hidden or not mine.intersection(map(str.strip, hidden.splitlines()))):
+            return found[0]
+        left, right = (" " if beside.strip() else "" for beside in (text[max(start - 1, 0) : start], text[end : end + 1]))  # with no space, the text on each side can make a new mark
+        return left + re.sub("(?<!`)<!--", " ", hidden).strip(" \t") + right
+
+    while (done := CODE_OR_COMMENT.sub(shown, text)) != text:  # a block that was hidden can end one below it
+        text = done
+    return text
 
 
 def _blocks(text: str) -> dict[tuple[str, int], Block]:
@@ -289,6 +327,7 @@ def _in_order(first: Iterable[tuple[str, int]], other: Iterable[tuple[str, int]]
 
 def with_edits(sent: str, theirs: str, ours: str) -> str:
     """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks."""
+    theirs = in_view(theirs.replace("\r\n", "\n"), sent)
     if sent.splitlines() == theirs.splitlines():
         return ours
     if sent == ours:

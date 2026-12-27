@@ -24,7 +24,7 @@ Write `{run}/pr.md`:
 - Add one line above the folds for each departure the person must weigh. Take them from `{run}/build.md`. Write each as a bullet below the `**Check before you merge:**` line. Leave out a departure that changes nothing for the person.
 - Add no line there for a criterion that is `fail` or `unverified`. Workshop adds those from the table, and they count towards the limit of 100 words above the first heading.
 - Then the sections. Keep every heading of the template, with its number of `#` marks and in its order, and fill each one as its comment asks. Drop the template's comments. Keep its checklists. Workshop puts each section in a fold and writes its title, so write no `<details>` line and close each code block.
-- Put `## Release steps` and `## After merge` first of the sections, unless the template gives them a place. Workshop keeps those two out of the folds.
+- Put `## Release steps` and `## After merge` first of the sections, unless the template gives them a place. Workshop keeps those two out of the folds. Where the sections of the template start with `###`, put those two below the last one instead. Do the same with each other `##` section you add. Workshop reads a smaller heading as part of the section above it.
 - Keep any `## Departures`, `## Release steps` and `## After merge` sections from `{run}/build.md` word for word. Workshop reads them.
 - Put the `## Acceptance criteria` table from `{run}/build.md`, every row word for word, under a `## Testing` heading (the template's own, where it has one). Where `{run}/proof.md` exists, add its `Result:` line there too.
 - Keep the `## How to revert` section from `{run}/build.md` word for word, under that heading. Where it has none, write `Revert the squash commit.` there.

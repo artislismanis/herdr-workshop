@@ -13,7 +13,7 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Park, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Park, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
@@ -29,7 +29,7 @@ from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, prompt_text, prompts_of
-from .pr_folds import fold, keep_sent, keeping_edits
+from .pr_folds import fold, in_view, keep_sent, keeping_edits
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
@@ -503,7 +503,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         title, body = f"{work_item.key}: {work_item.title}", ""
         written = "pr-text" in [s["id"] for s in run.pipeline["steps"]]
         if written:
-            title, body, problem = pr_text(self.store.files(run) / PR_TEXT, work_item.key, template_headings(work), self._built(run), self._gaps(run))
+            template = template_text(work)
+            title, body, problem = pr_text(self.store.files(run) / PR_TEXT, work_item.key, template_headings(template), self._built(run), self._gaps(run), template)
             if problem:
                 step = run.current
                 report = self._fail_step(run, step, problem)
@@ -534,7 +535,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
         if run.pr and body:  # a round after rework rewrites the text too, bar what a person changed in it
             sent = fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, body)))
-            self.tools.edit_pr(work, run.pr, title, protected_edit.with_files(self, run, keeping_edits(self, run, sent)))  # those lines are never a person's to change
+            kept = protected_edit.with_files(self, run, keeping_edits(self, run, sent))  # those lines are never a person's to change
+            self.tools.edit_pr(work, run.pr, title, in_view(kept, sent))
             keep_sent(self, run, sent)
         elif run.pr:
             protected_edit.list_files(self, run)

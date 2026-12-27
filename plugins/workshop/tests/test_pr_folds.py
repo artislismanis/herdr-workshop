@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import json
 import os
 import random
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from workshop.engine_landing import Landing  # noqa: E402
 from workshop.features import protected_edit, second_check  # noqa: E402
 from workshop.gate_background import first_paragraph  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
-from workshop.pr_folds import SENT, fold, fold_new, squash_message, with_edits  # noqa: E402
+from workshop.pr_folds import SENT, fold, fold_new, in_view, squash_message, with_edits  # noqa: E402
 from workshop.review import fenced, folds, section,sections, with_gaps, with_own_lines  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 
@@ -169,6 +170,31 @@ class SmallHeadings(unittest.TestCase):
         text = fold(described("## Notes\n\nx\n\n### Below\n\ny\n"))
         self.assertEqual(titles(text), ["Notes: x", "How to revert: Revert the squash commit."])
 
+    def problem(self, body, built="", template=""):
+        path = mock.Mock(**{"exists.return_value": True, "read_text.return_value": f"1 Title\n\n{body}"})
+        return pr_text(path, "1", [], built, template=template)[2]
+
+    def test_a_section_of_the_template_inside_another_goes_back(self):
+        template = "### Changes\n\n<!-- what -->\n\n### Checklist\n"
+        steps = SUMMARY.replace("Nothing", "Run it")
+        for above in ("## Release steps\n\n- run it\n", "## After merge\n\nlook\n", "## Testing\n\nx\n", "## Departures\n\n- one\n"):
+            with self.subTest(above):
+                heading = above.splitlines()[0]
+                self.assertIn(f"`### Checklist` is below `{heading}`", self.problem(described("### Changes\n\nx\n", above, "### Checklist\n\ny\n", summary=steps), template=template))
+                self.assertEqual(self.problem(described("### Changes\n\nx\n", "### Checklist\n\ny\n", above, summary=steps), template=template), "")
+
+    def test_the_steps_keep_the_small_headings_of_the_builder_and_the_template(self):
+        body = "## Release steps\n\n### Prod\n\n- run it\n"
+        text = described(body, summary=SUMMARY.replace("Nothing", "Run it"))
+        self.assertIn("`### Prod` is below `## Release steps`", self.problem(text))
+        self.assertEqual((self.problem(text, built=body), self.problem(text, template=body)), ("", ""))
+        self.assertIn(body, on_top(fold(text)))
+
+    def test_a_small_heading_in_any_other_section_passes(self):
+        self.assertEqual(self.problem(described("## Notes\n\n### Below\n\ny\n")), "")
+        nested = "## Notes\n\n### Below\n\ny\n"
+        self.assertEqual(self.problem(described(nested), template=nested), "")
+
     def test_a_fold_a_person_made_round_one_is_theirs(self):
         text = "## Release steps\n\n- run\n\n<details><summary>SQL</summary>\n\n### Query\n\nselect 1\n\n</details>\n"
         self.assertEqual(folds(text.splitlines()), [])
@@ -265,6 +291,45 @@ class Merged(unittest.TestCase):
                 for name in Properties.NAMES:
                     new = set(section(ours, name.lower())) - set(lines)
                     self.assertEqual(new - set(section(kept, name.lower())), set(), kept)
+
+
+class Hidden(unittest.TestCase):
+    """GitHub shows nothing in an HTML comment, so none may hold a line of ours."""
+
+    OURS = "- one\n\nRead `<!--` marks.\n\n- two\n"
+
+    def test_a_comment_round_a_line_of_ours_loses_its_marks(self):
+        for name, text, shown in (
+            ("closed", "<!--\n- one\n-->\n- two", "\n- one\n\n- two"),
+            ("on the same line", "a <!-- - one\n- two --> b", "a - one\n- two b"),
+            ("no end", "<!-- mine\nmore", "mine\nmore"),
+            ("one in another", "<!--\n<!-- mine\n- one\n-->", "\n  mine\n- one\n"),
+            ("a new mark from the parts", "<!<!--\n- one\n-->-- mine\n- two", "<! \n- one\n -- mine\n- two"),
+            ("a block left open in it", "<!--\n```\n- one\n-->\n<!--\n- two\n-->", "\n```\n- one\n\n\n- two\n"),
+            ("a mark of ours in code", "<!--\nRead `<!--` marks.\n-->", "\nRead `<!--` marks.\n"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(in_view(text, self.OURS), shown)
+                self.assertEqual(in_view(shown, self.OURS), shown)
+
+    def test_a_comment_with_none_of_ours_or_in_code_stays(self):
+        for text in ("<!--\nmine\n-->\n- one", "<!-- - one -->", "`<!--`\n- one", "```html\n<!--\n```\n- one", "~~~\n<!--\n- one\n-->\n~~~", "<!--\n```\n-->\n- one"):
+            with self.subTest(text):
+                self.assertEqual(in_view(text, self.OURS), text)
+        ours = "<!--\nleft by the template\n-->\n- one"
+        self.assertEqual(in_view(ours, ours), ours)
+
+    def test_no_comment_a_person_adds_hides_a_line_of_ours(self):
+        pick = random.Random(1453)
+        texts = [fold(text) for text in Properties().texts() if "```" not in text]
+        for sent, ours in zip(texts, texts[1:]):
+            lines = sent.splitlines()
+            first, last = sorted(pick.choices(range(len(lines) + 1), k=2))
+            theirs = "\n".join([*lines[:first], "<!--", *lines[first:last], *(["-->"] if pick.random() < 0.8 else []), *lines[last:]])
+            text = in_view(with_edits(sent, theirs, ours), ours)
+            hidden = "\n".join(re.findall(r"<!--\n.*?(?:-->|\Z)", text, re.DOTALL)).splitlines()
+            with self.subTest(sent=sent, theirs=theirs, ours=ours):
+                self.assertEqual({line for line in hidden if line} & set(ours.splitlines()), set())
 
 
 class Checked(unittest.TestCase):
@@ -477,6 +542,28 @@ class Rounds(Case):
                         self.draft(described())
                     self.assertEqual((section(self.body, "protected files"), section(self.body, "old faults")), (lines, [fault]))
                     self.assertIn(f"Protected files: {len(lines)}", titles(self.body))
+
+    def test_no_comment_hides_a_protected_file_or_a_release_step(self):
+        moved, other = "- `.mcp.json`: it moved", "- `.claude/settings.json`: a new right"
+        found = lambda *lines: {"lines": dict(zip((".mcp.json", ".claude/settings.json"), lines)), "branch": [".mcp.json", ".claude/settings.json"][: len(lines)]}  # noqa: E731
+        steps = lambda *said: described("## Release steps\n\n" + "\n".join(said) + "\n", summary=SUMMARY.replace("Nothing", "Run it"))  # noqa: E731
+        whole = lambda text: text[text.index("<details><summary>Protected") : text.index("<details><summary>How")]  # noqa: E731
+        for name, change in (
+            ("the fold", lambda text: text.replace(whole(text), f"<!--\n{whole(text)}-->\n\n")),
+            ("the line", lambda text: text.replace(moved, f"<!--\n{moved}\n-->")),
+            ("a reworded line below a heading", lambda text: text.replace(moved, "<!--\n## Mine\n\n- `.mcp.json`: a typo\n-->")),
+            ("the steps", lambda text: text.replace("## Release steps\n\n- run 1\n", "<!-- ## Release steps\n\n- run 1\n-->\n")),
+            ("all of it", lambda text: f"<!--\n{text}"),
+        ):
+            with self.subTest(name):
+                self.body = self.tools.pr = self.run_.pr = ""
+                with mock.patch.object(protected_edit, "_lines", return_value=found(moved)):
+                    self.draft(steps("- run 1"))
+                self.body = change(self.body).replace("\n", "\r\n")
+                with mock.patch.object(protected_edit, "_lines", return_value=found(moved, other)):
+                    self.draft(steps("- run 1", "- run 2"))
+                self.assertNotIn("<!--", self.body)
+                self.assertEqual((section(self.body, "release steps"), section(self.body, "protected files")), (["- run 1", "- run 2"], [moved, other]))
 
     def test_a_line_workshop_added_since_is_not_taken_for_theirs(self):
         self.draft(described())

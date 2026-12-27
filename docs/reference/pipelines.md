@@ -280,6 +280,7 @@ The first step that isn't `fresh` sets the model your-review talks to, such as `
 - `## Release steps` and `## After merge` stay in the open. Each other section gets a fold, in the order of the text. The title of the fold gives a count or the first line.
 - A section stays open where it leaves a code block open. So does one with a `<details>` tag outside code.
 - A `###` heading above the first `##` starts a section too, as some templates have small headings alone. Any other `###` heading is part of the section above it.
+- `open-pr` also sends back a small heading of the template in the wrong section. It is wrong where neither `build.md` nor the template has it there. The same goes for any small heading below `## Release steps` or `## After merge`.
 
 The headings stay inside the folds, so workshop reads a folded text as it reads a plain one. A pipeline with no `pr-text` step sends the report of the builder as it is.
 
@@ -292,6 +293,7 @@ A later round of `open-pr` keeps each line you added or changed on GitHub. Works
 - If you and the new text change the same list item, table row or code block, the PR gets both versions. That also holds for any line under `## Release steps` or `## After merge`.
 - If you reword or remove [the line for a protected file](../../plugins/workshop/workshop/features/protected_edit.md#the-pr-text-names-each-file-a-yes-changed), workshop puts its own back. It does the same for an old fault.
 - Workshop removes the marks of a fold with no end. It also removes them where a section workshop wrote is in a fold below another section.
+- An HTML comment over two or more lines can't hide a line workshop wrote. Workshop takes the marks of that comment out, and all its words show. It does the same for a comment with no end.
 
 A PR from before the folds has no such copy, so its next round of `open-pr` replaces the whole text. Until then it keeps its text. Workshop adds each new line to the section that is there. Only a new section gets a fold.
 

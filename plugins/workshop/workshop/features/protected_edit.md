@@ -56,7 +56,7 @@ The `## Protected files` section has a line for each file, with the reason the a
 - Two diffs to one file give one line with both reasons.
 - A push to an open PR by any run adds the files of that run. That holds for a fix and a reply too. The rest of the text stays.
 - Where GitHub refuses the edit, the push stands. The log has the reason, and each tick tries again.
-- A line you take out comes back with the next push or the next round of `open-pr`.
+- A line you take out comes back with the next push or the next round of `open-pr`. That round also shows a line you hid in an HTML comment.
 
 ### A yes covers rights and hooks too
 
