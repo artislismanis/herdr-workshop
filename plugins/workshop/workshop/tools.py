@@ -199,6 +199,7 @@ PRINCIPAL_MERGES = (
     "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
 )
 HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
+WORKTREE_PATH = "~/.herdr/worktrees/{{ repo }}/{{ branch | sanitize }}"  # a template of wt. session_token.py knows a run worktree by this folder
 LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places principal-chat.md names
 HANDOVER_READ = "handover.read"  # in the Principal's folder: the time of the handover its last fresh chat began from
 HANDED_ON = "Read {} first, then carry on from it."  # typed into a fresh chat, so catch-up never takes it for the person's
@@ -1330,12 +1331,16 @@ class Tools:
         # wt, not herdr's own worktree command, so the setup hooks run.
         known = subprocess.run(["git", "rev-parse", "--verify", "--quiet", branch], cwd=repo, capture_output=True)
         args = [branch] if known.returncode == 0 else ["--create", branch, "--base", base]
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        return self._wt_switch(repo, *args)
+
+    def _wt_switch(self, repo: Path, *args: str) -> Path:
+        env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
         run("git", "fetch", "origin", base, cwd=repo)
-        path = Path(run_json("wt", "switch", f"pr:{number}", "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        path = self._wt_switch(repo, f"pr:{number}")
         return path, run("git", "branch", "--show-current", cwd=path).strip()
 
     def checkout_at(self, repo: Path, path: Path, commit: str, base: str, branch: str) -> None:
@@ -2047,7 +2052,9 @@ class Tools:
 
     def load_threads(self, work: Path) -> None:
         # Best effort, and the same script as a key: without them the review still stands.
-        subprocess.run([f"{Path.home()}/.config/herdr/bin/hunk-pr-notes", "--quiet", str(work)], capture_output=True)
+        script = Path.home() / ".config/herdr/bin/hunk-pr-notes"
+        if script.exists():
+            subprocess.run([str(script), "--quiet", str(work)], capture_output=True)
 
     def replace_notes(self, work: Path, notes: list[dict[str, Any]]) -> None:
         # Your own notes stay: clear only takes agent notes without --include-user.

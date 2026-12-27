@@ -58,7 +58,7 @@ def standing(store: Store) -> tuple[Any, ...]:
 
 
 def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
-    if "install" not in acts_of(cfg) or not updates.installed_copy(updates.CHECKOUT, updates.LINK):
+    if "install" not in acts_of(cfg) or updates.managed(updates.CHECKOUT) or not updates.installed_copy(updates.CHECKOUT, updates.LINK):
         return
     try:
         updates.fetch(updates.CHECKOUT)  # before the lock, as a slow remote holds nothing else up

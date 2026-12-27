@@ -537,6 +537,13 @@ class HerdrNotice(unittest.TestCase):
         self.assertIn("workshop is 2 behind", self.status("", ["Fix b", "Fix a"]))
         self.assertNotIn("behind", self.status(""))
 
+    def test_a_copy_herdr_installed_names_the_command_of_herdr_and_no_key(self):
+        self.assertIn("behind: workshop update, or u", self.status("", ["Fix"]))
+        with mock.patch("workshop.board.CHECKOUT", Path("/h/.config/herdr/plugins/github-installations/workshop-1/1-0/checkout")):
+            said = self.status("", ["Fix"])
+        self.assertIn("behind: herdr plugin update workshop", said)
+        self.assertNotIn("or u", said)
+
 
 class Operate(unittest.TestCase):
     def test_sweeps_say_when_they_ran_and_when_they_run_next(self):

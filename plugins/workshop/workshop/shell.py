@@ -239,5 +239,5 @@ def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env
     return done.stdout
 
 
-def run_json(*argv: str, cwd: Path | str | None = None, timeout: float | None = None) -> Any:
-    return json.loads(run(*argv, cwd=cwd, timeout=timeout))
+def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = None) -> Any:
+    return json.loads(run(*argv, cwd=cwd, env=env, timeout=timeout))

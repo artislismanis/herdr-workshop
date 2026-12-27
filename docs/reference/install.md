@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "Install"
-description: "The tools workshop needs, help with a failed step, and the flags, files and keys of `./install.sh`."
+description: "The tools workshop needs, how to install it with or without the workbench, and the flags, files and keys of `./install.sh`."
 tags: ["install", "config", "keys"]
 status: draft
 generated: { by: claude-code/opus-5.6, at: "2026-12-26T00:16:18Z" }
@@ -32,11 +32,49 @@ The install checks the first four tools:
 - When `wt` or `gh` is missing, the install goes on without a warning.
 - When it can't read a version, it warns and goes on.
 
+## Workshop alone
+
+herdr can install workshop without the workbench. You need herdr, `wt`, `gh`, `git`, Claude Code and Python from the table above.
+
+```bash
+herdr plugin install artislismanis/herdr-workshop/plugins/workshop
+workshop doctor     # says what to fix, and what you go without
+```
+
+To update it, or to remove it:
+
+```bash
+herdr plugin update workshop
+herdr plugin uninstall workshop && rm ~/.local/bin/workshop
+```
+
+The install links `~/.local/bin/workshop`. Open a new shell where that folder isn't on your `PATH` yet. An uninstall leaves that link. The last command removes it.
+
+The install stops where `~/.local/bin/workshop` is a file. It also stops at a link to a copy herdr didn't install. It says what is in the way. It stops too where Python is missing or too old.
+
+Workshop puts its worktrees under `~/.herdr/worktrees`, whatever your own worktrunk config says. Its guards know the agent of a run by that folder.
+
+### What you go without
+
+`workshop doctor` marks each part as `required` or `optional`. A missing optional part passes.
+
+| Optional part | Without it |
+|---|---|
+| hunk | Reviews can't open in a pane. Read the PR on GitHub |
+| plannotator | You can't comment on a plan or a report in a pane beside its agent |
+| The timer for `workshop tick` | A queued work item starts only when you run `workshop tick` |
+| `gitleaks` | The `security` step skips it |
+| `uvx` | The `security` step skips the scanners `zizmor` and `ruff`, which `uvx` runs |
+| The scripts `hunk-pr-notes` and `hunk-pr-push` | hunk doesn't show the threads of a PR, and can't post your review |
+| The worktrunk hook `sync-default-branch` | A run can start from an old copy of the base. Pull the base first |
+
+`./install.sh` also adds the keys, the skills for Claude, the `workshop-sample` timer and the `worktree-setup` hook. Doctor doesn't check for them. Without that timer, the Usage tab lacks its samples. Without that hook, nothing installs the dependencies of a new worktree.
+
 ## If a step fails
 
 `workshop doctor` checks the whole setup. It starts a real agent, which costs a little.
 
-- **A tool is missing:** `./install.sh --check` lists herdr, `wt`, hunk and `gh`. It says which are missing. `workshop doctor` fails without `git`, Claude Code, herdr, `wt` or `gh`. Check for `jq` yourself, as neither command does. Add the tool, then run `./install.sh` again.
+- **A tool is missing:** `./install.sh --check` lists herdr, `wt`, hunk and `gh`. It says which are missing. `workshop doctor` fails without `git`, Claude Code, herdr, `wt` or `gh`, and marks each as `required`. Check for `jq` yourself, as neither command does. Add the tool. With the workbench, then run `./install.sh` again.
 - **The install says `would be invalid with our block`:** check that the `python3` on your `PATH` is 3.11 or newer. Then fix your own settings in the file it names. A table can't appear there twice.
 - **The shell can't find `workshop`:** put `~/.local/bin` on your `PATH`. Without herdr, the install skips the `workshop` command and the plugins.
 - **A GitHub issue has no size or risk label:** by default, workshop won't start it. In your repo, run `gh issue edit <issue number> --add-label size-s,risk-low`. A new repo has neither label. Create them once with `gh label create size-s` and `gh label create risk-low`.

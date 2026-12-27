@@ -183,7 +183,11 @@ Each failed check prints `FAIL`, its name and why. A `warning:` passes, so it ha
 
 ### `tool`
 
-A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). Then run `workshop doctor --no-launch`.
+A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). For `tool workshop`, the link at `~/.local/bin/workshop` is missing or broken. Run the install command on that line. Then run `workshop doctor --no-launch`.
+
+### `config`
+
+There is no config file yet. Run the command on the line, which copies the example, and add your repos. Then run `workshop doctor --no-launch`.
 
 ### `herdr server`, `gh login`, `name resolution`
 
@@ -195,7 +199,7 @@ A run can't make its worktree or commit. Fix `path` or `base` in the table of th
 
 ### `checkout trusted`, `run folder trusted`
 
-Claude Code would ask to trust the folder, which stops a run. Run `claude` in the folder the line names, accept, then `/exit`. Then run `workshop doctor --no-launch`.
+Claude Code would ask to trust the folder, which stops a run. Run the command on the line, accept, then `/exit`. Then run `workshop doctor --no-launch`.
 
 ### `config keys`, `auto_approve`, `pipelines`, `profiles`, `prompts`
 
