@@ -17,13 +17,14 @@ from workshop.features import late_findings
 from workshop.followups import private_in
 from workshop.review import findings
 from workshop.shell import ToolError
-from workshop.sources import ReplySource
+from workshop.sources import REVIEW_CLAIM, ReplySource
 
 FIX, OLD = "c0ffee1234567890", "0dd0dd1234567890"
 FOUND = "### F1 blocking: the total is wrong\n\nIn `total.py:12`, a zero total divides.\n\n### F2 note: a name could be clearer\n\nOn `names.py:3`."
 ONE = "### F1 blocking: the total is wrong\n\nIn `total.py:12`."
 FIXED, KEPT = {"id": "F1", "commit": FIX[:8]}, {"id": "F2", "reason": "The name matches the page."}
 SECRET, HOME = "ghp_" + "a1B2" * 9, "/home/someone/notes.txt"
+MADE_UP = "x9Kd83jf" + "Q0plMz72bV"
 
 
 class Gh:
@@ -294,7 +295,7 @@ class NoSecret(unittest.TestCase):
     def test_no_line_of_the_comment_holds_a_secret_or_a_home_path(self):
         """A rule that always holds: the code that builds the comment."""
         rand = random.Random(1413)
-        bad = [SECRET, HOME, str(Path.home() / "x"), "~/notes", "a@b.example", "password = 'x9Kd83jfQ0plMz72bV'", "password:", "x9Kd83jfQ0plMz72bV", "/Users/me/x"]
+        bad = [SECRET, HOME, str(Path.home() / "x"), "~/notes", "a@b.example", f"password = '{MADE_UP}'", "password:", MADE_UP, "/Users/me/x"]
         plain = ["the total", "is wrong", "`a.py:3`", "Security:", "\n", ".", FIX, "F2 note:"]
         words = lambda: " ".join(rand.choice(bad if rand.random() < 0.3 else plain) for _ in range(rand.randint(1, 6)))  # noqa: E731
         path = Path(tempfile.mkdtemp()) / LATE_FINDINGS
@@ -339,3 +340,7 @@ class Prompts(unittest.TestCase):
         self.assertIn("### F1 blocking: Security: one line", (folder / "second-ai-review.md").read_text(encoding="utf-8"))
         for name in ("reply-pr.md", "reply-replan.md", "reply-rework.md"):
             self.assertIn(f"`{{run}}/{LATE_FINDINGS}`", (folder / name).read_text(encoding="utf-8"))
+
+    def test_a_new_plan_is_asked_for_the_file_that_its_step_sets_aside(self):
+        text = (Path(late_findings.__file__).parents[1] / "prompts/reply-replan.md").read_text(encoding="utf-8")
+        self.assertIn(f"has findings marked `{REVIEW_CLAIM}`, also write `{{run}}/{LATE_FINDINGS}` again", text)
