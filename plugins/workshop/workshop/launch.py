@@ -761,7 +761,11 @@ MOVED = "Workshop was updated while this waited, so it did nothing. Run it again
 
 
 def code_commit() -> str:
-    return subprocess.run(["git", "-C", str(CODE), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    """The commit of the code on disk. Blank where git can't run, as this runs on import and doctor has to report a missing git."""
+    try:
+        return subprocess.run(["git", "-C", str(CODE), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
 
 
 STARTED = code_commit()

@@ -90,6 +90,25 @@ class Needed(Machine):
                     self.assertEqual(code, 1)
                     self.assertEqual("skip demo git checks: skipped: git is not on PATH" in lines, tool == "git")
 
+    def test_the_real_command_reports_whichever_required_tool_is_missing(self):
+        for name in ("bash", "dirname", "readlink"):  # what the command itself starts with, as /usr/bin has a git
+            (self.bin / name).symlink_to(f"/usr/bin/{name}")
+        (self.home / "repo/.git").mkdir(parents=True)
+        config = self.home / ".config/workshop/config.toml"
+        config.parent.mkdir(parents=True)
+        for text in ("", f'[repos.demo]\npath = "{self.home / "repo"}"\nsource = "github"\n'):
+            if text:
+                config.write_text(text)
+            for tool in NEEDED:
+                with self.subTest(tool, config=bool(text)):
+                    kept = (self.bin / tool).rename(self.home / tool)
+                    try:
+                        done = subprocess.run([self.link, "doctor", "--no-launch"], capture_output=True, text=True, env=self.example)
+                    finally:
+                        kept.rename(self.bin / tool)
+                    self.assertIn(f"FAIL tool {tool}: required: not on PATH", done.stdout.splitlines(), done.stderr)
+                    self.assertEqual((done.returncode, done.stderr), (1, ""))
+
     def test_a_command_that_is_missing_or_points_at_nothing_fails(self):
         for target in (None, self.home / "gone"):
             with self.subTest(target):
