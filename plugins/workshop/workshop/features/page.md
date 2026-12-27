@@ -20,6 +20,7 @@ Each work item has its number and title. The title comes from the run or from th
 - An open PR can outlast its run, as a draft or out for review. Its merge is under "Coming to you". Once workshop asks you for the merge, it moves to "Needs you".
 - The page leaves out a merge that has your go. It leaves out one that the tick makes too.
 - "Now" has prepare runs too. It also has runs that wait for a set time or a free slot.
+- A run that [waits for data](../../../../docs/reference/board.md#what-waits-but-not-for-you) is under "Now". Its line says what it waits for, how far it is and when the next look is.
 - A run that waits on you is under "Needs you".
 - "Done today" can list a PR with no work item. The entry gives the number and title of that PR.
 

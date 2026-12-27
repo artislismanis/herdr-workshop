@@ -178,11 +178,18 @@ def report(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
     events, runs = logged(engine), runs_of(engine)
     retried, answered = retries_and_answers(events)
     new = {part: sorted((one for one in found if one["at"] >= since), key=lambda one: one["at"]) for part, found in (("merged", merges(events, runs)), ("retried", retried), ("answered", answered))}
-    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs)}
+    waiting = [{"ref": name(run)} | run.data_facts() | {"next_look": utc(run.wake_at or engine.clock())} for run in runs if run.waits_for_data and not run.cleared]
+    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs), "waiting": waiting}
 
 
 def part(title: str, lines: list[str]) -> list[str]:
     return [f"{title}:", *(f"  {line}" for line in lines)] if lines else [f"{title}: none."]
+
+
+def waits(one: dict[str, Any]) -> str:
+    far = f", {quoted(one['progress'])}" if one["progress"] else ""
+    when = "" if one["waiting_for"] == "prod" else f", next look from {one['next_look']}"
+    return f"{one['ref']} waits for {quoted(one['waiting_for'])}{far}{when}"
 
 
 def text_of(found: dict[str, Any]) -> str:
@@ -199,6 +206,7 @@ def text_of(found: dict[str, Any]) -> str:
             *part("Retried", [f"{one['ref']} at {one['at']} by {one['by']}: {quoted(one['why'])}" for one in found["retried"]]),
             *part("Answered", answers),
             *part("Still stuck", [f"{one['ref']} since {one['at']}: {quoted(one['why'])}" + (f" Operator: {quoted(one['suggest'])}" if "suggest" in one else "") for one in found["stuck"]]),
+            *part("Waiting for data", [waits(one) for one in found["waiting"]]),
         ]
     )
 

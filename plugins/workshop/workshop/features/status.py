@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .. import followups, operator, reconcile, suite, where
-from ..boardview import ago
+from ..boardview import ago, data_line
 from ..engine import Engine
 from ..engine_base import LANDING_HELD
 from ..launch import load_held, running, state_root, your_pile
@@ -40,7 +40,8 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
             continue
         queued = f"answer queued, {where.state(run)}" if run.stands == "working" and run.queued_at else ""
         aside = f" On hold: {run.hold_reason}" if run.hold_reason else ""
-        print(f"{run.label:9} {run.repo}/{run.key} {step} {queued or run.held or run.reason or run.pr}{aside}{unread}")
+        waiting = f"Waiting for data: {data_line(run, engine.clock())}" if run.waits_for_data else ""
+        print(f"{run.label:9} {run.repo}/{run.key} {step} {queued or run.held or waiting or run.reason or run.pr}{aside}{unread}")
     for run in runs:
         if run.stands == "finished" and not (run.outcome or run.on_a_pr or run.independent) and (why := holds.get(run.pr)):
             print(f"unmerged {run.repo}/{run.key} {' '.join(why.split())}")
