@@ -488,7 +488,7 @@ class Gathering(unittest.TestCase):
         (self.mine / "prompts").mkdir(parents=True)
         workflow.write_text("# Mine\n\n## Standing decisions\n\n- Use dev.\n")
         (self.mine / "prompts" / "ai-review.md").write_text("My method.")
-        log(self.store, "11", "lead_answered", NOW - DAY, rule="Use dev.")
+        log(self.store, "11", "operator_answered", NOW - DAY, rule="Use dev.")
         log(self.store, "sweep-learn-1", "created", NOW - DAY, work_item="42", title="Check the tenant")
         log(self.store, "sweep-docs-1", "created", NOW - DAY, work_item="43")
         new = self.gather()[0]

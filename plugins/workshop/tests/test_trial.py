@@ -90,7 +90,7 @@ class Running(Case):
     def test_the_arm_holds_through_a_retry_and_a_rework_round(self):
         run = self.to_review("trial")
         with drawing("main"):
-            run = self.park_gone(run)
+            run = self.stop_gone(run)
             self.assertEqual(self.engine.store.history()[-1]["step"], "ai-review")
             run = self.engine.retry(run)
             self.assertEqual(self.tools.models[run.step_agent], "sonnet")
@@ -119,7 +119,7 @@ class Running(Case):
         run = self.to_review("trial")
         self.assertEqual((run.stands, self.tools.models[run.step_agent], self.kept_model(run)), ("working", "opus", "opus"))
         self.assertTrue(run.step_agent.endswith("-ai-review-3"))
-        run = self.engine.retry(self.park_gone(run))
+        run = self.engine.retry(self.stop_gone(run))
         self.assertEqual(self.tools.models[run.step_agent], "opus")
         self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: PASS\n")
         self.assertEqual({row["arm"] for row in self.logged("ai-review")}, {"main"})

@@ -72,7 +72,7 @@ class Listed(Case):
         self.assertEqual(self.logged(), [9])
 
     def test_a_plan_passed_by_hand_logs_its_count(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         (self.kept() / "tasks.md").write_text(plan(3), encoding="utf-8")
         self.engine.accept(run)
         self.assertEqual(self.logged(), [3])

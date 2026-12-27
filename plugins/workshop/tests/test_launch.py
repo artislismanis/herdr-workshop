@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workshop import __main__ as cli  # noqa: E402
 from workshop import risk  # noqa: E402
 from workshop.__main__ import bad_commands, bad_liveness, bad_watch, flaky_for, locked, main, qa_minutes_for, repo_of, review_settings, waited  # noqa: E402
-from workshop.engine import Park  # noqa: E402
+from workshop.engine import Stop  # noqa: E402
 from workshop.engine_base import Outlet  # noqa: E402
 from workshop.launch import adrs_for, budget_for, needs_labels_for, risk_for, running  # noqa: E402
 from workshop.pipeline import PipelineError, load  # noqa: E402
@@ -192,7 +192,7 @@ class SweepByHand(unittest.TestCase):
         self.assertTrue(self.begin([mock.Mock(repo="r", sweeping="docs", over=True)], exists=True)["restart"])
 
     def test_one_still_going_is_not_doubled(self):
-        with self.assertRaisesRegex(cli.Park, "still going"):
+        with self.assertRaisesRegex(cli.Stop, "still going"):
             self.begin([mock.Mock(repo="r", sweeping="docs", over=False, key="sweep-docs-19700101")])
 
 class SweepBrief(unittest.TestCase):
@@ -524,7 +524,7 @@ class PreparingBySize(Sized):
         self.assertEqual(self.started(), ["queue"])
 
     def refused(self, why):
-        with self.assertRaisesRegex((Park, KeyError), why):
+        with self.assertRaisesRegex((Stop, KeyError), why):
             self.begin("S")
         self.assertEqual((self.tagged(), self.events("sized")), ([], []))
 
@@ -607,7 +607,7 @@ class PreparingBySize(Sized):
 
     def test_a_risk_on_a_work_item_past_new_is_refused(self):
         self.inner.labels.return_value = ["planned"]
-        with self.assertRaisesRegex(Park, "already past new, so --high-risk changes nothing"):
+        with self.assertRaisesRegex(Stop, "already past new, so --high-risk changes nothing"):
             self.begin(risk="high")
         self.assertEqual((self.tagged(), self.events("rated")), ([], []))
 
@@ -703,7 +703,7 @@ class SizingAWorkItem(Sized):
 
     def test_a_work_item_being_prepared_isnt_read(self):
         self.engine.store.save(Run("r", "prep-7", "/x", "main", load("large"), preparing=True))
-        with self.assertRaisesRegex(Park, "already being prepared"):
+        with self.assertRaisesRegex(Stop, "already being prepared"):
             cli.size_work_item(self.engine, self.CFG, "r/7", self.root)
         self.engine.tools.claude.assert_not_called()
 
@@ -1025,7 +1025,7 @@ class BeginByProfile(unittest.TestCase):
 
     def test_a_floor_that_isnt_a_cell_refuses_the_start_unclaimed(self):
         engine = mock.Mock()
-        with self.assertRaisesRegex(Park, "7: the line 'profile-floor: M-meduim' names no cell: they are S-low, .*L-high"):
+        with self.assertRaisesRegex(Stop, "7: the line 'profile-floor: M-meduim' names no cell: they are S-low, .*L-high"):
             self.begin(body="profile-floor: M-meduim", engine=engine)
         engine.start.assert_not_called()
 

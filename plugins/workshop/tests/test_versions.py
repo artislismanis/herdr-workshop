@@ -16,7 +16,7 @@ from cli_patch import cli_patch  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop import events  # noqa: E402
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.features import otel, versions  # noqa: E402
 from workshop.pipeline import expand, load, validate  # noqa: E402
 from workshop.store import Store  # noqa: E402
@@ -143,7 +143,7 @@ class Claimed(Folders):
         found = pipeline()
         found["steps"][0]["prompt"] = "gone.md"
         self.source.claim = mock.Mock()
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine.start("r", "1", self.repo, "main", found, self.source)
         self.source.claim.assert_not_called()
 

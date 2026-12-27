@@ -56,7 +56,7 @@ def acted(key, day, hour, minute=0, what="approve", step="tasks-ok"):
     return at("intervened", key, day, hour, minute, what=what, step=step)
 
 
-DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "sent_back", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
+DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "senders", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
 ROWS = {"rounds", "tokens_in", "tokens_out", "minutes", "usd", "unpriced"}
 
 
@@ -79,8 +79,8 @@ class Noes(unittest.TestCase):
         no = back("1", "approve", "REJECTED") | {"step": "", "note": ""}  # with no words and no step
         retry = back("2", "ci", "REJECTED")
         yours = (back("3", "your-review", "REJECTED"), {"type": "rework", "repo": "a", "key": "3"})
-        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["sent_back"], {"you": 3})
-        self.assertEqual(stats_data([retry])["sent_back"], {})
+        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["senders"], {"you": 3})
+        self.assertEqual(stats_data([retry])["senders"], {})
 
 
 class Corrections(unittest.TestCase):
@@ -125,7 +125,7 @@ class Data(unittest.TestCase):
         found = stats_data([])
         self.assertEqual(set(found), DATA)
         self.assertEqual((found["work_items_finished"], found["cost_per_work_item"], found["rounds_per_work_item"]), (0, None, None))
-        self.assertEqual((found["sent_back"], found["by_step"], found["stops"]), ({}, {}, {}))
+        self.assertEqual((found["senders"], found["by_step"], found["stops"]), ({}, {}, {}))
         self.assertEqual(found["interventions"], {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0})
         self.assertEqual((found["board"]["answers"], found["board"]["sessions"], found["board"]["median_seconds_to_answer"]), (0, 0, None))
 
@@ -137,9 +137,9 @@ class Data(unittest.TestCase):
         self.assertEqual(set(found["cost_per_work_item"]), {"total", "delivery", "prepare"})
         self.assertIn(f"${found['cost_per_work_item']['total']:.2f} ", text)
         self.assertIn(f"Rounds per work item: {found['rounds_per_work_item']:.2f}", text)
-        for who, n in found["sent_back"].items():
+        for who, n in found["senders"].items():
             self.assertIn(f"  {who}: {n}", text)
-        self.assertEqual(found["sent_back"]["you"], 3)
+        self.assertEqual(found["senders"]["you"], 3)
         build = found["by_step"]["build"]
         self.assertEqual(set(build), ROWS)
         self.assertIn(f"build: {build['rounds']} rounds, {build['tokens_in']:,} tokens in", text)
@@ -192,7 +192,7 @@ class Interventions(unittest.TestCase):
             at("finished", "3", 7, 10),
             acted("3", 7, 12),  # a Saturday
             at("stop", "4", 9, 9, reason="x"),
-            at("lead_retried", "4", 9, 9, 5),
+            at("operator_retried", "4", 9, 9, 5),
             acted("4", 9, 16),
             at("finished", "5", 9, 9),
             at("ended", "5", 9, 10),

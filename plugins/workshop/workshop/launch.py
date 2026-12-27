@@ -17,7 +17,7 @@ from .backlog import SNAPSHOT, github_repo
 from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
 from .checkouts import bad_setting
-from .engine import PREFIX, STOPS, SWEEPS, Engine, Park
+from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
@@ -311,7 +311,7 @@ def bad_config(cfg: dict[str, Any]) -> str:
 def work_item_pipeline(name: str, repo: dict[str, Any]) -> dict[str, Any]:
     return load(repo.get("pipeline", "delivery"), Path(repo["path"]).expanduser(), name)
 
-class BadFloor(Park):
+class BadFloor(Stop):
     """A work item's profile floor can't be used, so the work item is held unclaimed."""
 
 def floor_of(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> str:
@@ -366,12 +366,12 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
     path = Path(repo["path"]).expanduser()
     risk, rated_by = "", ""  # an analysis changes no code, so it has none
     if needs_labels(repo, key) and (why := prepare_source(cfg, name).lacks(f"prep-{key}")):  # before anything is made, and `override` doesn't skip it
-        raise Park(f"{key} {why}")
+        raise Stop(f"{key} {why}")
     analysing = prepare_source(cfg, name).analysis(f"prep-{key}")  # the label wins over the repo's own pipeline, as no delivery pipeline ends in a report
     try:
         floor = "" if analysing else floor_of(engine, cfg, name, key) if floor is None else floor
     except BadFloor as bad:
-        raise Park(f"{key}: {bad}") from bad
+        raise Stop(f"{key}: {bad}") from bad
     size, by = size_of(engine, cfg, name, key)
     if not analysing:
         risk, rated_by = risk_of(engine, cfg, name, key)
@@ -382,10 +382,10 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
     base = below.branch if below else repo.get("base", "main")
     try:
         run = engine.start(name, key, path, base, pipeline, source, override, restart, repo.get("commands"), environments=repo.get("environments"), below=below.key if below else "", budget=budget, cell=cell, settings=settings, ladder=settings.get("ladder"), room=room)
-    except Park as held:
+    except Stop as held:
         if not (cell and isinstance(held.__cause__, PipelineError)):
             raise
-        raise Park(f"{where_of(cell)}: {held}") from held.__cause__  # a missing prompt may be in a step the cell put in
+        raise Stop(f"{where_of(cell)}: {held}") from held.__cause__  # a missing prompt may be in a step the cell put in
     if wants_review or "rounds" in settings:
         run.wants_review, run.edit_rounds = wants_review, settings.get("rounds", run.edit_rounds)
         engine.save(run)
@@ -489,7 +489,7 @@ def begin_check(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -
     path = Path(repo["path"]).expanduser()
     key = f"check-{delivery.key}"
     if engine.store.exists(name, key) and not engine.store.load(name, key).check_of:
-        raise Park(f"The second check of {delivery.key} needs the run name {key}, which another run has.")
+        raise Stop(f"The second check of {delivery.key} needs the run name {key}, which another run has.")
     source = CheckSource(path, lambda: _work_item_of(engine.store, cfg, delivery))
     pipeline = load("second-check", path, name)
     run = engine.start(name, key, path, delivery.base, pipeline, source, restart=engine.store.exists(name, key), commands=repo.get("commands"), independent=True, check_of=delivery.key, commit=head)
@@ -554,7 +554,7 @@ def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: 
             key = found
         elif not (isinstance(work_items, MarkdownSource) and work_items.has(key)):
             if not create and needs_labels(cfg["repos"][name]):  # or each try would file another work item, only to hold it
-                raise Park("A new work item needs a size and a risk, such as --small --low-risk.")
+                raise Stop("A new work item needs a size and a risk, such as --small --low-risk.")
             title = re.split(r"(?<=[.!?])\s|\n", key, maxsplit=1)[0].rstrip(".!?")[:TITLE]
             key = work_items.create(title, key)
     if engine.store.exists(name, key):
@@ -603,18 +603,18 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
     if (size or risk) and not new:
         flag = {"S": "--small", "M": "--medium", "L": "--large"}[size] if size else f"--{risk}-risk"
         if queued:
-            raise Park(f"{key} is already queued, so {flag} changes nothing. Take it out of the queue first, or start it with `workshop start`.")
-        raise Park(f"{key} is already past new, so {flag} changes nothing. Prepare it with no size or risk to go on from its stage.")
+            raise Stop(f"{key} is already queued, so {flag} changes nothing. Take it out of the queue first, or start it with `workshop start`.")
+        raise Stop(f"{key} is already past new, so {flag} changes nothing. Prepare it with no size or risk to go on from its stage.")
     if needs_labels(repo, key) and (why := source.lacks(prep, size, risk)):
-        raise Park(f"{key} {why}" + (" Give it a size and a risk, such as --small --low-risk." if new else ""))
+        raise Stop(f"{key} {why}" + (" Give it a size and a risk, such as --small --low-risk." if new else ""))
     chosen, by, rated, rated_by = "", "", "", ""
     talks = stand_in(repo, "large", path, name)  # past new, whatever its size
     if new:
         # All before any label changes, so a refusal writes nothing.
         if being_prepared(engine, name, key):
-            raise Park(f"{key} is already being prepared.")
+            raise Stop(f"{key} is already being prepared.")
         if reason := source.guard(prep):
-            raise Park(f"{key} can't be prepared: {reason}")
+            raise Stop(f"{key} can't be prepared: {reason}")
         held = "" if size else source.size(prep)
         chosen, by = size or held or "L", "you" if size else "label" if held else "default"
         held = "" if risk else source.risk(prep)
@@ -629,7 +629,7 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
         from .without_me import queue_refusal  # it imports this file
 
         if why := queue_refusal(engine, cfg, name, key, size, risk):
-            raise Park(why)
+            raise Stop(why)
     if new:
         source.set_size(prep, chosen)
         source.set_risk(prep, rated)
@@ -663,7 +663,7 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
 def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> Run:
     repo = cfg["repos"][name]
     if going := next((r for r in engine.store.all() if r.repo == name and r.sweeping == sweep and not r.over), None):
-        raise Park(f"The {sweep} sweep on {name} is still going, as {going.key}.")
+        raise Stop(f"The {sweep} sweep on {name} is still going, as {going.key}.")
     seen = engine.store.read(SWEEPS)
     entry = seen.setdefault(f"{name}/{sweep}", {})
     source = SweepSource(make_source(name, repo, cfg.get("jira", {})), sweep, [], repo.get("sweep_into", ""), cfg.get("backlog", {}))

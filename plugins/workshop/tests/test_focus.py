@@ -106,7 +106,7 @@ class World(unittest.TestCase):
     def verdict(self, minutes, verdict="PASS", head="abc"):
         self.event("independent_verdict", minutes, key="rev-7", verdict=verdict, head=head, blocking=[])
 
-    def sent_back(self, count, minutes=5, key="1", by="ai-review"):
+    def goes_back(self, count, minutes=5, key="1", by="ai-review"):
         for _ in range(count):
             self.event("sent_to", minutes, key=key, sender=by, step="build", verdict="CHANGES_NEEDED")
 
@@ -135,7 +135,7 @@ def reviewed(w, *reports, **fields):
     files = w.store.files(w.run_(**fields))
     for n, text in enumerate(reports, 1):
         files.joinpath("security.md" if n == len(reports) else f"security-{n}.md").write_text(text)
-    w.sent_back(1, by="security")
+    w.goes_back(1, by="security")
 
 
 def retried_to(w):
@@ -195,7 +195,7 @@ def review_running(w):
     w.run_("rev-7", pr=PR, independent=True)
 
 
-def parked(w):
+def skipped(w):
     """The only queued work item is one the tick couldn't start."""
     w.poll(("9", "new"), ("8", "queued"))
     w.store.write("skipped.json", {"r/8": "blocked by #3."})
@@ -247,18 +247,18 @@ CASES = {
     ),
     "held": ([lambda w: w.held()], [lambda w: w.held(minutes=9)]),
     "not_asked": ([lambda w: w.held(step=GATE)], [lambda w: w.held(), lambda w: w.run_(step=GATE, stands="wait")]),
-    "send_backs": ([lambda w: (w.run_(), w.sent_back(2))], [lambda w: (w.run_(), w.sent_back(1)), lambda w: (w.run_(begun=ago(2)), w.sent_back(2, minutes=5))]),
+    "send_backs": ([lambda w: (w.run_(), w.goes_back(2))], [lambda w: (w.run_(), w.goes_back(1)), lambda w: (w.run_(begun=ago(2)), w.goes_back(2, minutes=5))]),
     "growing": (
         [lambda w: reviewed(w, report(6)), lambda w: reviewed(w, report(6), "half written", step=5)],
         [
             lambda w: reviewed(w, report(5)),
             lambda w: reviewed(w, report(6), report(0)),
             lambda w: (reviewed(w, report(6)), w.event("intervened", 1, what="answer", step="build")),
-            lambda w: (w.run_(), w.sent_back(1, by="qa")),
+            lambda w: (w.run_(), w.goes_back(1, by="qa")),
             retried_to,
         ],
     ),
-    "rework": ([lambda w: w.sent_back(7)], [lambda w: w.sent_back(6), lambda w: w.sent_back(7, minutes=61)]),
+    "rework": ([lambda w: w.goes_back(7)], [lambda w: w.goes_back(6), lambda w: w.goes_back(7, minutes=61)]),
     "slow_step": (
         [lambda w: w.run_(started_at=ago(31))],
         [lambda w: w.run_(started_at=ago(29)), lambda w: w.run_(started_at=ago(31), resumes_at=NOW - 60), *(lambda w, step=step: w.run_(step=step, started_at=ago(31)) for step in (CI, GATE, TALK)), lambda w: w.held(started_at=ago(31))],
@@ -295,12 +295,12 @@ CASES = {
     "unlabelled": ([lambda w: labels(w, "has no size label.")], [lambda w: labels(w, ""), lambda w: (labels(w, "x"), w.cfg["repos"]["r"].update(needs_labels=False))]),
     "queue": ([lambda w: (w.run_(), w.poll(("8", "queued"), ("9", "queued")))], [lambda w: (w.run_(), w.poll(("9", "queued"))), lambda w: (w.run_("9"), w.run_("8"), w.poll(("9", "queued")))]),
     "free_slot": (
-        [lambda w: w.poll(("9", "new")), parked, lambda w: (parked(w), w.run_("1")), lambda w: (w.poll(("9", "new"), ("8", "queued")), w.run_("1", AFTER_MERGE), w.run_("2", AFTER_MERGE))],
+        [lambda w: w.poll(("9", "new")), skipped, lambda w: (skipped(w), w.run_("1")), lambda w: (w.poll(("9", "new"), ("8", "queued")), w.run_("1", AFTER_MERGE), w.run_("2", AFTER_MERGE))],
         [
-            lambda w: (parked(w), w.poll(("9", "new"), ("8", "queued"), ("7", "queued"))),
-            lambda w: (parked(w), w.poll(("8", "queued"))),
-            lambda w: (parked(w), setattr(w, "load", 6.0)),
-            lambda w: (parked(w), w.run_("1"), w.run_("2")),
+            lambda w: (skipped(w), w.poll(("9", "new"), ("8", "queued"), ("7", "queued"))),
+            lambda w: (skipped(w), w.poll(("8", "queued"))),
+            lambda w: (skipped(w), setattr(w, "load", 6.0)),
+            lambda w: (skipped(w), w.run_("1"), w.run_("2")),
             lambda w: (w.poll(("9", "new"), ("8", "queued")), w.run_("1", AFTER_MERGE)),
             lambda w: w.poll(("9", "new"), ("8", "queued")),
             lambda w: w.poll(),
@@ -337,9 +337,9 @@ class FreeSlot(World):
         found = re.match(r"Agents at work: (-?\d+), free slots: (-?\d+),", self.said("free_slot"))
         return tuple(map(int, found.groups())) if found else ()
 
-    def test_a_parked_item_in_the_queue_does_not_hide_the_free_slots(self):
+    def test_a_skipped_item_in_the_queue_does_not_hide_the_free_slots(self):
         self.cfg["max_active"] = 6
-        parked(self)
+        skipped(self)
         self.run_("1")
         self.assertEqual(self.counts(), (1, 5))
         self.assertNotIn("nothing is queued", self.said("free_slot"))
@@ -361,7 +361,7 @@ class FreeSlot(World):
         for case in range(80):
             self.doCleanups()
             self.setUp()
-            parked(self)
+            skipped(self)
             cap = self.cfg["max_active"] = rng.randint(1, 6)
             kinds = [rng.choice(("work", "after", "held", "stop")) for _ in range(rng.randint(0, 8))]
             for n, kind in enumerate(kinds, 10):
@@ -382,7 +382,7 @@ class Merged(World):
 
     def after_merge(self, key="1", **fields):
         reviewed(self, report(6), **{"key": key, "pr": PR, "merged_by": "someone"} | fields)
-        self.sent_back(2, key=key, by="security")
+        self.goes_back(2, key=key, by="security")
 
     def test_a_merged_run_is_not_called_sent_back_or_growing(self):
         self.after_merge()
@@ -396,7 +396,7 @@ class Merged(World):
     def test_a_helper_on_a_merged_pr_is_not_called_sent_back(self):
         self.pr_run(merged_by="someone")
         self.run_("reply-7", **HELPERS["reply-7"])
-        self.sent_back(3, key="reply-7")
+        self.goes_back(3, key="reply-7")
         self.assertEqual(self.said("send_backs"), "")
 
 
@@ -764,7 +764,7 @@ class Unread(World):
         with (self.store.root / "events.jsonl").open("a", encoding="utf-8") as log:
             log.write('{"at": "20\n')
         self.run_()
-        self.sent_back(2)
+        self.goes_back(2)
         self.assertEqual(self.unread(), [])
         self.assertIn("sent back 2 times", self.said("send_backs"))
 

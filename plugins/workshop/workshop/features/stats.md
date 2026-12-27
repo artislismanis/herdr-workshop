@@ -76,7 +76,7 @@ These features add their own lines:
 - `denied`: a list of `kind`, `tool`, `step` and `calls`, most first ([denied calls](denied.md)).
 - `lead_cost_per_merged`: week to `merged`, `usd` and `per_work_item` ([lead cost](principal_cost.md)).
 - `clashes`: `total` and `wrong_list` ([plan check](plan_check.md)).
-- `design_note`: `with_note` and `without_note`, each `rounds` and `sent_back_again` ([design note](design_note.md)).
+- `design_note`: `with_note` and `without_note`, each `rounds` and `came_back_again` ([design note](design_note.md)).
 - `soft_limit_by_step`: step to a count of [soft limit messages](soft_limit.md).
 - `test_minutes_by_step`: step to `minutes` and `calls` ([test minutes](test_minutes.md)).
 - `ladder_rungs`: rung to `taken`, `fixed` and `open` ([effort ladder](ladder.md)).

@@ -125,7 +125,7 @@ class Look:
         return [e for e in self.events if e.get("held_as", e["type"]) == kind and (e["repo"], e["key"]) == (run.repo, run.key) and stamp(e["at"]) >= int(run.begun)]
 
     def backs(self, run: Run) -> list[dict[str, Any]]:
-        return sorted(filter(None, map(came_back, self.of(run, "sent_back") + self.of(run, "sent_to"))), key=lambda e: e["at"])
+        return sorted(filter(None, map(came_back, self.of(run, "sent_to"))), key=lambda e: e["at"])
 
     @cached_property
     def snapshot(self) -> dict[str, Any]:
@@ -517,8 +517,8 @@ def free_slot(look: Look) -> Iterator[str]:
     if free < 1 or os.getloadavg()[0] >= 0.75 * (os.cpu_count() or 1):
         return
     if len(look.going) < look.cap and (queued := look.queued()):
-        parked = if_written(look.engine.store.root / "skipped.json")
-        if any(f"{name}/{key}" not in parked for name, key in queued):
+        skipped = if_written(look.engine.store.root / "skipped.json")
+        if any(f"{name}/{key}" not in skipped for name, key in queued):
             return
     if any(item["column"] != "queued" and not look.engine.store.exists(name, item["key"]) for name, item in look.items()):
         yield f"Agents at work: {at_work}, free slots: {free}, and nothing queued can start by itself: compare what the next work item changes with what is running, then start it"

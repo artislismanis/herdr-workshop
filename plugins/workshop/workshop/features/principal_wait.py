@@ -38,7 +38,7 @@ def told_of(engine: Engine, event: dict[str, Any]) -> str:
     ref, kind = f"{event['repo']}/{event['key']}", event.get("held_as", event["type"])
     if kind == "wait" and still(engine, event, "wait"):
         said = f"{ref} waits for the person: {quoted(event['reason'])}"
-    elif kind == "lead_left" and still(engine, event, "stop"):  # a question it left has woken the chat already
+    elif kind == "operator_left" and still(engine, event, "stop"):  # a question it left has woken the chat already
         said = f"{ref} is stopped, and the Operator left it: {quoted(event['suggest']) if event['suggest'] else 'it suggests nothing'}"
     elif kind == "base_red":
         said = f"{event['repo']}: the base is red after the merge of {event['pr']}: {', '.join(event['checks'])}"

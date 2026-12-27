@@ -1090,7 +1090,7 @@ class Case(unittest.TestCase):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         return self.finish_agent(run, run.step_agent, "build")
 
-    def park_gone(self, run):
+    def stop_gone(self, run):
         """A gone agent starts again once, so it takes two goes to stop the run."""
         for _ in range(2):
             self.tools.statuses[run.step_agent or run.agent] = "gone"

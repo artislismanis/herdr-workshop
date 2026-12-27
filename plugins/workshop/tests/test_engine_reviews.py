@@ -19,7 +19,7 @@ from workshop.__main__ import finish_reply  # noqa: E402
 from workshop.boardview import home_step  # noqa: E402
 from workshop.finishing import awaits_go  # noqa: E402
 from workshop.launch import risk_of, size_of  # noqa: E402
-from workshop.engine import PREFIX, Engine, Park, _sorts_findings  # noqa: E402
+from workshop.engine import PREFIX, Engine, Stop, _sorts_findings  # noqa: E402
 from workshop.engine_base import MERGING, SETTINGS, step_prompt  # noqa: E402
 from workshop.cost import figures  # noqa: E402
 from workshop.pipeline import blocks, load, prompt_text  # noqa: E402
@@ -231,17 +231,17 @@ class Reviews(unittest.TestCase):
     def test_nothing_new_is_not_reviewed_again(self):
         self.to_review(self.start())
         self.tools.heads = ["one", "one"]
-        with self.assertRaisesRegex(Park, "no new commits"):
+        with self.assertRaisesRegex(Stop, "no new commits"):
             self.again()
         self.assertEqual(self.engine.store.load("r", "pr-7").stands, "finished")
 
     def test_a_changed_checkout_is_left_alone(self):
         self.to_review(self.start())
         self.tools.tracked = [" M a.py"]
-        with self.assertRaisesRegex(Park, "changed since"):
+        with self.assertRaisesRegex(Stop, "changed since"):
             self.again()
         self.tools.tracked, self.tools.heads = [], ["mine", "two"]
-        with self.assertRaisesRegex(Park, "changed since"):
+        with self.assertRaisesRegex(Stop, "changed since"):
             self.again()
         self.assertEqual(self.tools.followed, 0)
 
@@ -1552,7 +1552,7 @@ class Review(Case):
 
     def test_an_agent_that_cant_start_at_the_handover_leaves_the_run_delivered(self):
         def blocked(run):
-            raise Park("tasks is blocked at Claude Code's trust prompt")
+            raise Stop("tasks is blocked at Claude Code's trust prompt")
 
         self.engine._brief_lead = blocked
         run = self.finished()
@@ -1698,7 +1698,7 @@ class Rework(Case):
         self.assertNotIn("v1", (self.kept() / "answers.md").read_text(encoding="utf-8"))
 
     def test_a_comment_can_restart_a_held_step(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.assertEqual((run.stands, self.source.moves[-1]), ("stop", "blocked"))
         self.source.said = [Comment(run.blocked_at + 1, True, "me", "Try again")]
         run = self.engine.unblock(run)

@@ -205,13 +205,13 @@ class Stops(Case):
 
     def test_a_hand_pass_of_a_reviewer_that_never_read_leaves_its_next_read_whole(self):
         self.through("Done\n", PASS)
-        self.engine._park(self.run, "security ran past its time limit.", "broken")
+        self.engine._stop_run(self.run, "security ran past its time limit.", "broken")
         self.run = self.engine.accept(self.run)
         self.assertNotIn("security", self.run.seen_by)
 
     def test_a_restarted_builder_is_still_told_both_reports(self):
         self.through("Done\n", BLOCKS, INJECTS)
-        self.run.next_prompt, self.run.sent_back, _ = self.run.prompted_with
+        self.run.next_prompt, self.run.sender, _ = self.run.prompted_with
         self.run.phase = ""
         self.run = self.engine.advance(self.run)
         self.assertIn("F1 from security", self.sent("build"))
@@ -242,7 +242,7 @@ class OldState(Case):
         self.tools.snapshot = lambda work: f"{self.tools.build}.same"
 
     def held(self):
-        self.engine._park(self.run, f"{self.at()} ran past its time limit.", "broken")
+        self.engine._stop_run(self.run, f"{self.at()} ran past its time limit.", "broken")
 
     def test_retry_to_security_after_files_moved_leaves_ai_review_its_own_tree(self):
         self.through("Done\n", PASS, PASS)
@@ -468,7 +468,7 @@ class Restacked(Case):
 
     SAVED = ("fix.md", "ai-review")
 
-    def sent_back(self, ai=BLOCKS, security=INJECTS, held=""):
+    def goes_back(self, ai=BLOCKS, security=INJECTS, held=""):
         self.stack()
         self.through("Done\n", ai)
         self.clash_below()
@@ -481,7 +481,7 @@ class Restacked(Case):
         self.finish(report("DONE"))
 
     def saved(self):
-        return self.run.next_prompt, self.run.sent_back
+        return self.run.next_prompt, self.run.sender
 
     def fixes(self, *reviewers):
         self.assertEqual(self.at(), "build")
@@ -489,7 +489,7 @@ class Restacked(Case):
             self.assertEqual(f"{name}.md" in self.sent("build"), name in reviewers, name)
 
     def test_restack_gets_its_own_prompt(self):
-        self.sent_back()
+        self.goes_back()
         self.assertIn(f"{self.files}/onto.md", self.sent("restack"))
         for name in SAW:
             self.assertNotIn(f"{name}.md", self.sent("restack"))
@@ -497,13 +497,13 @@ class Restacked(Case):
     def test_only_the_step_after_restack_is_told_of_the_finding_tests(self):
         told = "\n\nMake the failing tests of the reviewers pass."
         self.engine._told_tests = lambda run: told
-        self.sent_back()
+        self.goes_back()
         self.assertNotIn(told, self.sent("restack"))
         self.moved()
         self.assertIn(told, self.sent("build"))
 
     def test_what_became_of_a_protected_diff_is_still_told_after_restack(self):
-        self.sent_back(held="usage")
+        self.goes_back(held="usage")
         self.run.edit_told = "The diff was not applied."
         self.engine.throttle.held = ""
         self.run = self.engine.advance(self.run)
@@ -511,7 +511,7 @@ class Restacked(Case):
         self.assertIn("The diff was not applied.", self.sent("build"))
 
     def test_the_saved_prompt_waits_until_restack_is_done(self):
-        self.sent_back(held="usage")
+        self.goes_back(held="usage")
         self.assertEqual((self.count("restack"), self.saved()), (0, self.SAVED))
         self.engine.throttle.held = ""
         self.run = self.engine.advance(self.run)
@@ -525,7 +525,7 @@ class Restacked(Case):
         self.fixes("ai-review", "security")
 
     def test_one_reviewers_findings_wait_too(self):
-        self.sent_back(PASS, INJECTS)
+        self.goes_back(PASS, INJECTS)
         self.moved()
         self.fixes("security")
 
@@ -537,17 +537,17 @@ class Restacked(Case):
         self.fixes("ai-review", "security")
 
     def test_a_restack_whose_agent_went_is_started_again(self):
-        self.sent_back()
+        self.goes_back()
         self.tools.statuses[self.run.step_agent] = "gone"
         self.restarted()
 
     def test_a_restack_that_ran_out_of_time_is_started_again(self):
-        self.sent_back()
+        self.goes_back()
         self.engine.clock = lambda: 4000.0  # past its 45 minutes, and short of twice that
         self.restarted()
 
     def failed(self):
-        self.sent_back()
+        self.goes_back()
         self.finish(report("FAILED"))
         self.assertEqual((self.run.stands, self.at(), self.saved()), ("stop", "restack", self.SAVED))
 
@@ -559,7 +559,7 @@ class Restacked(Case):
         self.fixes("ai-review", "security")
 
     def test_a_restack_stopped_with_a_note_keeps_the_findings(self):
-        self.sent_back()
+        self.goes_back()
         note.note(self.engine, ["note", "1", "Take their side.", "--stop", "--no-done-line"])
         self.run = self.engine.store.load("r", "1")
         self.assertEqual((self.run.stands, self.at(), self.saved()), ("stop", "restack", self.SAVED))
@@ -581,7 +581,7 @@ class ClashFix(Case):
         self.run.pipeline["steps"] = [first, fix, qa | {"then": {"FAILED": {"goto": "fix-conflict", "max": 2, "prompt": "fix-conflict.md"}}}]
         self.through("Done\n", "Done\n", report("FAILED"))
         self.assertIn("mechanical", self.sent("fix-conflict"))
-        self.assertEqual((self.run.next_prompt, self.run.sent_back), ("", ""))
+        self.assertEqual((self.run.next_prompt, self.run.sender), ("", ""))
         self.finish()
         self.assertEqual(self.at(), "qa")
         self.assertNotIn("mechanical", self.sent("qa"))

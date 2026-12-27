@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from ..card import parse
-from ..engine import STOPS, Engine, Park
+from ..engine import STOPS, Engine, Stop
 from ..engine_base import delivers, pr_key
 from ..events import ID, Event, Field, said_no
 from ..hidden import done_lines
@@ -29,7 +29,7 @@ def starts(engine: Engine, run: Run) -> str:
         # First, as the plan says it changes a done line wherever the prompt listed none.
         unlisted = "workshop has no one delivery run for this PR" if len(found) != 1 else "" if _done(engine, found[0]) else "workshop has no done lines of the work item"
         why = unlisted or _plan_stops(engine, run) or _work_item_stops(engine, found[0]) or _pr_stops(engine, run)
-    except (Park, *STOPS) as failed:
+    except (Stop, *STOPS) as failed:
         why = f"workshop couldn't check it: {' '.join(str(failed).split())}"
     if why:
         return why

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_land  # noqa: E402
 from workshop import operator, learn  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING, Park  # noqa: E402
+from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING, Stop  # noqa: E402
 from workshop.merging import finish_merges, merge, merge_listed  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -97,7 +97,7 @@ class Look(unittest.TestCase):
         git(self.work, "checkout", "-q", "--detach", reviewed)
         run = Run(repo="repo", key="review-9", repo_path=str(self.work), base="main", branch="feat", worktree=str(self.work), reviewing=True, pipeline={"steps": []})
         engine = Engine(Tools(), Store(Path(tempfile.mkdtemp())), None, None)
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             engine._catch_up(run, reviewed)
         self.assertEqual(git(self.work, "rev-parse", "HEAD"), reviewed)
 
@@ -163,9 +163,9 @@ class Steps(Case):
             ("your fixes", lambda: self.engine.push_fixes(run), tools.Shadowed),
             ("marking ready", lambda: self.engine.ready(run), tools.Shadowed),
             ("a reply you send", lambda: self.engine.send_replies(replying), tools.Shadowed),
-            ("a reply that ends", lambda: self.engine._push_reply(replying, work), Park),
-            ("a new draft or a stacked move", lambda: self.engine._push(run, work), Park),
-            ("a CI or conflict fix", lambda: self.engine._push_ci(run), Park),
+            ("a reply that ends", lambda: self.engine._push_reply(replying, work), Stop),
+            ("a new draft or a stacked move", lambda: self.engine._push(run, work), Stop),
+            ("a CI or conflict fix", lambda: self.engine._push_ci(run), Stop),
             ("opening hunk", lambda: self.engine.review(run), tools.Shadowed),
         ):
             with self.subTest(path), replied as reply, self.assertRaises(stop):
@@ -182,7 +182,7 @@ class Steps(Case):
     def test_a_ci_fix_with_nothing_counted_as_unpushed_is_not_watched(self):
         run = self.delivered()
         self.tools.behind = 0  # what a tag on the head makes the count
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine._push_ci(run)
 
     def test_an_answer_with_nothing_counted_as_unpushed_leaves_the_checkout(self):

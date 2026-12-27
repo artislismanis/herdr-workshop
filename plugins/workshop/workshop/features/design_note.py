@@ -25,7 +25,7 @@ def check_settings(table: Any) -> str:
     return "" if type(rounds) is int and rounds >= 1 else "[design_note] rounds must be a whole number, 1 or more"
 
 
-def sent_back(engine: Any, run: Run, step: dict[str, Any], target: dict[str, Any], verdict: str) -> None:
+def sent_to(engine: Any, run: Run, step: dict[str, Any], target: dict[str, Any], verdict: str) -> None:
     run.note = {}
     if verdict == "REJECTED" or target["kind"] != "agent" or target.get("read_only") or step["id"] not in [s["id"] for s in run.pipeline["steps"]]:
         return
@@ -95,12 +95,12 @@ def figures(events: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     from ..stats import _machine_send_backs  # it imports the features
 
     reads = {name for name, step in blocks().items() if step.get("read_only") or step.get("kind") != "agent"}
-    found = {side: {"rounds": 0, "sent_back_again": 0} for side in ("with_note", "without_note")}
+    found = {side: {"rounds": 0, "came_back_again": 0} for side in ("with_note", "without_note")}
 
     def close(one: dict[str, Any]) -> None:
         side = found["with_note" if one["noted"] else "without_note"]
         side["rounds"] += 1
-        side["sent_back_again"] += one["again"]
+        side["came_back_again"] += one["again"]
 
     for attempts in claims(events).values():
         for attempt in attempts:
@@ -135,7 +135,7 @@ def stats_figures(events: list[dict[str, Any]]) -> dict[str, Any]:
 
 def stats_lines(events: list[dict[str, Any]]) -> list[str]:
     found = figures(events)
-    lines = [f"  {side.replace('_', ' a design ')}: {one['rounds']} rounds, {one['sent_back_again']} sent back again" for side, one in found.items()]
+    lines = [f"  {side.replace('_', ' a design ')}: {one['rounds']} rounds, {one['came_back_again']} sent back again" for side, one in found.items()]
     return ["Rounds after a second or later send-back by one step:", *lines] if any(one["rounds"] for one in found.values()) else []
 
 

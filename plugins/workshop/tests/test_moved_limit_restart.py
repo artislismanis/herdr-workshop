@@ -31,7 +31,7 @@ class MovedLimitRestart(Talk):
         with old_code():
             run = self.start({"name": "mine", "steps": [saved_step(old), *expand({"steps": ["queue"]}, "mine")["steps"]]}, until=2)
             self.tools.hit_limit, self.tools.statuses[run.step_agent] = True, "blocked"
-            self.engine._park(run, "Stopped for the test.", "broken")
+            self.engine._stop_run(run, "Stopped for the test.", "broken")
             self.engine.save(run)
             self.engine.throttle.held = "The weekly limit holds steps."
             self.engine.retry(run)

@@ -71,9 +71,9 @@ class Sent(Noted):
         path = self.kept() / name
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
-    def park(self, reason="It broke."):
+    def stop_it(self, reason="It broke."):
         run = self.load()
-        self.engine._park(run, reason, "broken")
+        self.engine._stop_run(run, reason, "broken")
         self.engine.save(run)
 
     def ask(self):
@@ -95,16 +95,16 @@ class Sent(Noted):
             self.send("answer", "DE-1", text, by=by)
         elif command in ("retry", "override"):
             self.to_build(PLAIN)
-            self.park()
+            self.stop_it()
             self.send(command, "DE-1", text, by=by)
         elif command == "rethink":
             self.to_build(PLAIN)
             self.tools.work.mkdir(exist_ok=True)
-            self.park()
+            self.stop_it()
             self.send("rethink", "DE-1", text, by=by)
         else:
             self.build(self.to_build(PLAIN))
-            self.park()
+            self.stop_it()
             self.send("send-to", "DE-1", "build", text, by=by)
         return "feedback.md" if command in ("rethink", "send-to") else "answers.md"
 
@@ -171,13 +171,13 @@ class Files(Sent):
 
     def test_a_pass_with_no_note_still_says_who_passed(self):
         self.to_build(PLAIN)
-        self.park()
+        self.stop_it()
         self.send("override", "DE-1")
         self.assertIn(f"A: {FROM_PRINCIPAL}\n\nIt passed this stop, with no note.", self.text("answers.md"))
 
     def test_a_pass_with_no_note_by_a_person_writes_nothing(self):
         self.to_build(PLAIN)
-        self.park()
+        self.stop_it()
         self.send("override", "DE-1", by="terminal")
         self.assertEqual(self.text("answers.md"), "")
 
@@ -240,7 +240,7 @@ class Prompts(Sent):
 
     def test_a_size_the_principal_passes_reads_as_its_own_to_build_and_pr_text(self):
         self.engine.start("repo", "DE-1", self.root, "main", self.to_build(REVIEWED).pipeline, self.source, restart=True)
-        self.park("The plan is 967 changed lines, over the 500 limit.")
+        self.stop_it("The plan is 967 changed lines, over the 500 limit.")
         self.send("override", "DE-1", "967 lines is fine for this one.")
         self.assertIn(f"A: {FROM_PRINCIPAL}\n\n967 lines is fine", self.text("answers.md"))
         for step in ("build", "pr-text"):
@@ -286,7 +286,7 @@ class Prompts(Sent):
     def test_a_send_back_with_no_note_gives_the_principal_no_note_of_a_person(self):
         self.command("send-to", SAID, "terminal")
         self.build(self.load())
-        self.park()
+        self.stop_it()
         self.send("send-to", "DE-1", "build")
         self.assertEqual(self.text("feedback.md"), f"{SAID}\n\n")
         found = self.prompt("build")
@@ -297,7 +297,7 @@ class Prompts(Sent):
     def test_a_send_back_of_a_person_with_no_note_gives_them_no_note_of_the_principal(self):
         self.command("send-to", SAID)
         self.build(self.load())
-        self.park()
+        self.stop_it()
         self.send("send-to", "DE-1", "build", by="terminal")
         self.assertEqual(self.text("feedback.md"), f"{FROM_PRINCIPAL}\n\n{SAID}\n\n")
         found = self.prompt("build")
@@ -312,7 +312,7 @@ class Prompts(Sent):
         for name in ("revise.md", "reply-replan.md", "fix-ci.md", "fix-conflict.md", "revise-report.md"):
             for by, note, theirs in ((True, "", False), (True, SAID, False), (False, f"{FROM_PRINCIPAL}\n\n{SAID}", False), (False, SAID, True)):
                 with self.subTest(name, principal=by, note=note):
-                    run.sent_back_by = "principal" if by else "person"
+                    run.sender_who = "principal" if by else "person"
                     (folder / "feedback.md").write_text(note, encoding="utf-8")
                     found = engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, methods[name], {"{run}": str(folder)}).partition("## Entries from the Principal")[0]
                     self.assertEqual(any(said in found for said in ("heir notes", "their note is", "author wants", "they didn't object")), theirs)
@@ -323,7 +323,7 @@ class Prompts(Sent):
         methods = [path.read_text(encoding="utf-8") for path in (Path(cli.__file__).parent / "prompts").glob("*.md")]
         for words in (*engine_base.SENDER_WORDING, *engine_base.NOTES_WORDING):
             method = next(one for one in methods if words[0] in one)
-            for run.sent_back_by, wanted in zip(("person", "principal", ""), words):  # NOTES_WORDING has no third, as those lines go by the file
+            for run.sender_who, wanted in zip(("person", "principal", ""), words):  # NOTES_WORDING has no third, as those lines go by the file
                 found = engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, method, {})
                 for one in words:
                     self.assertEqual(one in found, one == wanted, one)
@@ -394,7 +394,7 @@ class Clash(Sent):
                             self.ask()
                             self.send("answer", "DE-1", "DE-1 goes first.", by=one)
                             continue
-                        self.park()
+                        self.stop_it()
                         self.engine.principal = False  # a tick has an engine of its own
                         one()
                         self.assertEqual(self.load().stands, "working")
@@ -414,7 +414,7 @@ class PassedLine(Sent):
                     run = self.both(self.build(run), 1, 0)
                 self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
                 self.send("override", "DE-1", by=by)
-                self.park("The review stopped.")
+                self.stop_it("The review stopped.")
                 run = self.both(self.build(self.engine.retry(self.load(), to="build")), 1, 0)
                 self.finish_agent(run, run.step_agent, "ai-review", REVIEW)
                 self.assertIn(f"## Failed on lines {who} passed by hand, which sends nothing back\n\n- Done line 1", self.text("proof.md"))

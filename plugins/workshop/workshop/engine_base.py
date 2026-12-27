@@ -161,9 +161,9 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     """The text of a step's prompt, for the engine and the evals. `after` goes in once the marks are filled, so it keeps its own."""
     text = asked = method.replace("{weakening}", WEAKENING)
     folder = fills.get("{run}", "")
-    for said, principals, plain in SENDER_WORDING if run.sent_back_by != PERSON else ():
-        text = text.replace(said, principals if run.sent_back_by == PRINCIPAL else plain)
-    mixed = text != asked or run.sent_back_by == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
+    for said, principals, plain in SENDER_WORDING if run.sender_who != PERSON else ():
+        text = text.replace(said, principals if run.sender_who == PRINCIPAL else plain)
+    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
     for said, true in NOTES_WORDING if mixed else ():
         text = text.replace(said, true)
     if "rubric" in step:
@@ -190,7 +190,7 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     text += told
     if run.heed_note and "feedback.md" not in text:
         sent = {PERSON: MIXED_SENT_BACK if mixed else SENT_BACK, PRINCIPAL: PRINCIPAL_SENT_BACK}
-        text += f"\n\n{sent.get(run.sent_back_by, PLAIN_SENT_BACK)}"
+        text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT_BACK)}"
     if holds_principal_words(folder):
         text += f"\n\n{PRINCIPAL_ENTRIES}"
     for mark, value in fills.items():
@@ -544,7 +544,7 @@ def owned_files(lines: list[str], count: int) -> dict[int, list[str]]:
                 raise ValueError(f"gives no PR number from 1 to {count}")
             owned.setdefault(int(number), []).extend(map(bare, listed(words)))
         except ValueError as wrong:
-            raise Park(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report") from wrong
+            raise Stop(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report") from wrong
     return owned
 
 
@@ -801,7 +801,7 @@ def check_overlap(parts: list[tuple[str, str, bool]], owned: dict[int, list[str]
             if m in waits_on[n]:
                 continue
             if both := shared(owned.get(m, []), owned.get(n, [])):
-                raise Park(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report")
+                raise Stop(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report")
 
 
 def size_named(choice: str) -> str:
@@ -832,7 +832,7 @@ def _risk_line(rated: dict[str, Any]) -> str:
     return f"- Risk: {nth}{suffix} percentile of {rated['past']} past runs here"
 
 
-class Park(Exception):
+class Stop(Exception):
     """Stop here for a person. The message says why, and the code says it for other code to read. One that refuses a command has no run to stop, so it needs none."""
 
     def __init__(self, message: str, code: str = UNKNOWN, denied: bool = False) -> None:

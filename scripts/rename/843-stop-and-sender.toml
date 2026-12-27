@@ -1,0 +1,100 @@
+# `Park`, `park`, `sent_back`, `unparked` and the four `lead_` events. Run this table by itself. `park` in `operator.json` can't be `stop`, as that key is a stop at the review cap. The hook `sent_back` is `sent_to`, and the field of a run is `sender`.
+[names]
+"Park" = "Stop"
+"_park" = "_stop_run"
+"_park_look_alikes" = "_stop_look_alikes"
+"_park_lost" = "_stop_lost"
+"_park_off_branch" = "_stop_off_branch"
+"sent_back" = "sender"
+"sent_back_by" = "sender_who"
+"_sent_back" = "_who_sent"
+"park_gone" = "stop_gone"
+"park_again" = "stop_again"
+"parks" = "stop_reasons"
+"Parking" = "Stopping"
+"Parks" = "Stops"
+"RestartAfterPark" = "RestartAfterStop"
+"assert_sent_back" = "assert_went_back"
+"sent_back_from_the_fix" = "back_from_the_fix"
+"plan_sent_back" = "plan_goes_back"
+"test_github_limit_parks" = "test_github_limit_stops"
+
+[strings]
+"unparked" = "went_on"
+"lead_answered" = "operator_answered"
+"lead_left" = "operator_left"
+"lead_retried" = "operator_retried"
+"lead_acted" = "operator_acted"
+"sent_back" = "senders"
+"sent_back_by" = "sender_who"
+"sent_back_again" = "came_back_again"
+"plan_sent_back" = "plan_goes_back"
+"Park" = "Stop"
+"_park" = "_stop_run"
+"_park_lost" = "_stop_lost"
+
+[words]
+"unparked" = "went_on"
+"lead_answered" = "operator_answered"
+"lead_left" = "operator_left"
+"lead_retried" = "operator_retried"
+"lead_acted" = "operator_acted"
+"sent_back_by" = "sender_who"
+"sent_back_again" = "came_back_again"
+"_park" = "_stop_run"
+"_park(...)" = "_stop_run(...)"
+"Park(...)" = "Stop(...)"
+"Raises Park" = "Raises Stop"
+"arrives as a Park" = "arrives as a Stop"
+
+[files]
+"test_github_limit_parks" = "test_github_limit_stops"
+"test_finding_1219_restart_after_park" = "test_finding_1219_restart_after_stop"
+
+[tests]
+"parked" = "skipped"
+"parking" = "stopping"
+
+[code]
+# The hook of a feature file.
+'def sent_back(engine' = 'def sent_to(engine'
+'module.sent_back' = 'module.sent_to'
+'features.having("sent_back")' = 'features.having("sent_to")'
+'name, "sent_back"' = 'name, "sent_to"'
+'design_note.sent_back(' = 'design_note.sent_to('
+'"step_finished", "sent_back")' = '"step_finished", "sent_to")'
+# The board has one of its own, and so do some tests.
+'def sent_back(seen' = 'def rounds_back(seen'
+'in sent_back(seen' = 'in rounds_back(seen'
+'def sent_back(self' = 'def goes_back(self'
+'self.sent_back(' = 'self.goes_back('
+'w.sent_back(' = 'w.goes_back('
+# An event. The code reads the new name alone.
+'self.of(run, "sent_back") + self.of(run, "sent_to")' = 'self.of(run, "sent_to")'
+'"type": "sent_back"' = '"type": "sent_to"'
+'e["type"] == "sent_back"' = 'e["type"] == "sent_to"'
+'"engine_interventions.py:_send_back": "sent_back"' = '"engine_interventions.py:_send_back": "goes_back"'
+'startswith("lead_")' = 'startswith("operator_")'
+# The count of stops at a look.
+'seen["park"]' = 'seen["stop_count"]'
+'seen.get("park")' = 'seen.get("stop_count")'
+'"suggest": "", "park": stop' = '"suggest": "", "stop_count": stop'
+'suggest="Drop it.", park=1' = 'suggest="Drop it.", stop_count=1'
+'suggest="Drop it.", park=0' = 'suggest="Drop it.", stop_count=0'
+# The rest are names in one place.
+'def park(self' = 'def stop_it(self'
+'self.park(' = 'self.stop_it('
+'"park": lambda run' = '"stop": lambda run'
+'way == "park"' = 'way == "stop"'
+'def parked(w' = 'def skipped(w'
+'parked(w)' = 'skipped(w)'
+'parked(self)' = 'skipped(self)'
+'"new")), parked, lambda' = '"new")), skipped, lambda'
+'parked = if_written' = 'skipped = if_written'
+'not in parked for' = 'not in skipped for'
+'for park in parks()' = 'for reason in stop_reasons()'
+'f"{park} 1"' = 'f"{reason} 1"'
+'class Parked(' = 'class OldHeading('
+
+[skip]
+paths = ["plugins/workshop/tests/test_saved_names.py", "plugins/workshop/tests/test_old_words.py", "plugins/workshop/tests/test_old_steps.py", "plugins/workshop/tests/test_delivery_dashboard.py", "docs/reference/run-files.md", "telemetry/"]

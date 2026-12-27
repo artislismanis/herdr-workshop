@@ -10,7 +10,7 @@ from workshop.learn import _kind
 
 PLUGIN = Path(__file__).resolve().parent.parent
 CLI_ONLY = {"launch.py", "__main__.py"}  # their refusals reach the command line and never stop a run
-PLACE = {"Park": 0, "_park": 1, "_stopped": 2}  # where the reason sits among the arguments
+PLACE = {"Stop": 0, "_stop_run": 1, "_stopped": 2}  # where the reason sits among the arguments
 PASSED_ON = {"str(stop)", "reason"}  # a reason raised elsewhere, which is checked there
 DYNAMIC = {
     "self._prompt_failed(": ["build failed: x", "build failed: x. The agent sits at the auto-mode settings dialog. Press esc in its pane, then retry.", "build failed: x. The agent sits at the offer to teach auto mode. Press esc in its pane, then retry.", "build failed: x. The pane shows: y"],
@@ -52,14 +52,14 @@ def sample(node: ast.expr, known: dict[str, str]) -> str | None:
     return None
 
 
-def parks() -> list[str]:
+def stop_reasons() -> list[str]:
     """The `stop` text of each rule in the steps file."""
     steps = tomllib.loads((PLUGIN / "steps.toml").read_text(encoding="utf-8"))["step"]
     return [rule["stop"] for step in steps.values() for rule in step.get("then", {}).values() if "stop" in rule]
 
 
 def reasons() -> list[tuple[str, str]]:
-    """Each reason the code stops a run for, as (where, text), from `Park(...)`, `_park(...)` and `_stopped(...)`."""
+    """Each reason the code stops a run for, as (where, text), from `Stop(...)`, `_stop_run(...)` and `_stopped(...)`."""
     shared = {name: text for file in ("reason_codes", "engine_base") for name, text in constants(ast.parse((PLUGIN / f"workshop/{file}.py").read_text(encoding="utf-8"))).items()}
     found = []
     for path in sources():
@@ -78,7 +78,7 @@ def reasons() -> list[tuple[str, str]]:
             if shown in PASSED_ON:
                 continue
             if "rule['stop']" in shown:
-                found += [(where, f"{park} 1") for park in parks()]
+                found += [(where, f"{reason} 1") for reason in stop_reasons()]
                 continue
             given = [one for key, ones in DYNAMIC.items() if shown.startswith(key) for one in ones]
             text = sample(arg, known)

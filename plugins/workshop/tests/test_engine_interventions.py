@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.features import status  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -47,7 +47,7 @@ class Concluding(Case):
         self.assertEqual(self.engine.talk(run), "w9:p1")
 
     def test_a_running_run_has_nothing_to_talk_through(self):
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine.talk(self.to_verify())
 
     def test_retry_with_guidance_gets_fresh_rounds_and_the_note_is_kept(self):
@@ -226,7 +226,7 @@ class Interventions(Case):
         return self.engine.advance(run)
 
     def held(self):
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def delivered(self):
         return self.finish_agent(self.to_verify(), "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
@@ -287,7 +287,7 @@ class Interventions(Case):
                 run.current.pop("then")
                 self.assertEqual(self.engine.reject(run, words).stands, "stop")
                 self.assertEqual(self.nos(), [("sent_to", "", words), ("held", None, None)])
-                self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"you": 1})
+                self.assertEqual(stats_data(self.engine.store.history(), {})["senders"], {"you": 1})
 
     def test_a_no_that_meets_the_limit_of_rounds_is_logged_once(self):
         run = self.gate()
@@ -307,7 +307,7 @@ class Interventions(Case):
         for action in (self.engine.approve, self.engine.retry, self.engine.accept, self.engine.drop, lambda run: self.engine.resume(run, person=True), lambda run: self.engine.answer(run, "x"), lambda run: self.engine.reject(run, "x")):
             with self.assertRaises(KeyError):
                 action(run)
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine.talk(run)
         self.assertEqual(acted(self.engine), [])
 

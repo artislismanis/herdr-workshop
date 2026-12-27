@@ -154,7 +154,7 @@ class OneRetry(Case):
                 self.calls, self.tagged, self.reply = [], [], {"retry": True, "why": "It looks passing."}
                 self.tools.claude, run = self.claude, self.start()
                 for reason, stops, looks in (("It broke.", code, 1), ("Said another way.", code, 1), ("Said another way.", "broken", 2)):
-                    self.engine._park(run, reason, stops)
+                    self.engine._stop_run(run, reason, stops)
                     self.engine.save(run)
                     run = operator.look_stopped(self.engine, run, {})
                     self.assertEqual((run.stands, len(self.calls)), ("stop" if reason != "It broke." and stops == code else "working", looks))
@@ -168,7 +168,7 @@ class Noted(test_note.Noted):
                 self.setUp()
                 self.build(self.to_build(["tasks", "acceptance-tests", "build", "ai-review"]))
                 run = self.load()
-                self.engine._park(run, "ai-review still says CHANGES_NEEDED after 2 rounds. See r.", "rounds")
+                self.engine._stop_run(run, "ai-review still says CHANGES_NEEDED after 2 rounds. See r.", "rounds")
                 self.engine.save(run)
                 with mock.patch("workshop.work_item_copy.live", side_effect=ToolError("no work item")), self.assertRaises(ToolError):
                     self.leave("--done-line", "1", test_note.NEW)

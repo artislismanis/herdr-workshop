@@ -22,7 +22,7 @@ from test_run_outcome import figures, log, writes
 from test_stop_kinds import CLI_ONLY
 from workshop import operator, rules, tick
 from workshop.engine import Engine
-from workshop.engine_base import Park, route_code
+from workshop.engine_base import Stop, route_code
 from workshop.events import EVENTS, render, logged_as
 from workshop.features import hold
 from workshop.launch import state_root
@@ -39,10 +39,10 @@ STOPPED = ("stop", "wait")
 ACTS = {"operator": {"act": ["fix", "resume"]}, "repos": {}}
 BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 
-PLACE = {"Park": 1, "_park": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
+PLACE = {"Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
 CARRIED = {"code", "code_of(stop)", "gate_code(step)", "route_code(step, verdict)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
 REFUSALS = {("engine.py", "start"), ("engine_interventions.py", "talk"), ("engine_planning.py", "_clear_branch"), ("engine_planning.py", "_onto_new_base"), ("engine_reviews.py", "_catch_up")}  # these refuse a command, so no run stops
-SETS_CODE = {"_park", "_wait", "stopped_by", "hold_back"}
+SETS_CODE = {"_stop_run", "_wait", "stopped_by", "hold_back"}
 HOLDS = ("held", "hold_reason", "waits_on")
 
 
@@ -89,7 +89,7 @@ class EachPlace(unittest.TestCase):
             'raise Park("Stop.", "made-up")',
             'raise Park("Stop.", "gate" if step else "made-up")',
             'raise Park("Stop.", word)',
-            'engine._park(run, "Stop.")',
+            'engine._stop_run(run, "Stop.")',
             'self._wait(run, "Which?")',
             'self._stopped(run, step, "Stop.")',
             'engine.ask_again(run, "Which?")',
@@ -120,7 +120,7 @@ class Codes(Case):
 
     def test_a_stop_or_a_wait_with_no_code_from_the_list_is_refused(self):
         run = self.start()
-        for stops in (self.engine._park, self.engine._wait):
+        for stops in (self.engine._stop_run, self.engine._wait):
             with self.subTest(stops.__name__):
                 with self.assertRaises(TypeError):
                     stops(run, "Stop.")
@@ -129,14 +129,14 @@ class Codes(Case):
                         stops(run, "Stop.", code)
                 self.assertEqual((run.stands, run.reason), ("working", ""))
         with self.assertRaisesRegex(ValueError, "isn't a reason code"):
-            Park("Stop.", "made-up")
+            Stop("Stop.", "made-up")
         with self.assertRaisesRegex(ValueError, "isn't a reason code"):
             run.hold_back("Held.")
         self.assertEqual(run.held, "")
 
     def test_each_code_reads_back_from_the_run_file_and_the_event(self):
         for code in CODES:
-            for stops, kind in ((self.engine._park, "stop"), (self.engine._wait, "wait")):
+            for stops, kind in ((self.engine._stop_run, "stop"), (self.engine._wait, "wait")):
                 with self.subTest(code, kind=kind):
                     self.setUp()
                     run = self.start()
@@ -148,14 +148,14 @@ class Codes(Case):
 
     def test_an_error_gives_the_code_of_its_kind(self):
         for error, code in (
-            (Park("x", "gate"), "gate"), (Park("x"), UNKNOWN), (Limited("x"), "github"), (Conflict("x"), "conflict"), (Shadowed("x"), "changed"), (SecretRefused("x"), "rule"), (CommitRefused("x"), "failed"),
+            (Stop("x", "gate"), "gate"), (Stop("x"), UNKNOWN), (Limited("x"), "github"), (Conflict("x"), "conflict"), (Shadowed("x"), "changed"), (SecretRefused("x"), "rule"), (CommitRefused("x"), "failed"),
             (ToolError("x"), "broken"), (PipelineError("x"), "broken"), (OSError("x"), UNKNOWN), (KeyError("x"), UNKNOWN), (ValueError("x"), UNKNOWN),
         ):
             with self.subTest(type(error).__name__, code=code):
                 self.assertEqual(code_of(error), code)
 
     def test_an_error_in_a_step_stops_or_holds_the_run_with_its_code(self):
-        for error, status, code in ((ToolError("x"), "stop", "broken"), (Park("x", "changed"), "stop", "changed"), (KeyError("x"), "stop", UNKNOWN), (Limited("x"), "working", "github")):
+        for error, status, code in ((ToolError("x"), "stop", "broken"), (Stop("x", "changed"), "stop", "changed"), (KeyError("x"), "stop", UNKNOWN), (Limited("x"), "working", "github")):
             with self.subTest(type(error).__name__):
                 self.setUp()
                 run = self.start()
@@ -168,7 +168,7 @@ class Codes(Case):
         """A pipeline saved before the codes has only the text of the route."""
         run = self.start()
         for step, verdict, code in (("tasks", "BLOCKED", "question"), ("tasks", "NEEDS_YOU", "question"), ("qa", "FAILED", "failed"), ("live", "COULD_NOT_RUN", "failed"), ("fix-conflict", "BLOCKED", "conflict"), ("restack", "FAILED", "conflict"), ("mine", "REJECTED", "gate"), ("mine", "ODD", "question")):
-            with self.subTest(step=step, verdict=verdict), self.assertRaises(Park) as stop:
+            with self.subTest(step=step, verdict=verdict), self.assertRaises(Stop) as stop:
                 self.engine._follow(run, {"id": step}, {"stop": "It stopped."}, verdict, "See r.md.")
             self.assertEqual((stop.exception.reason_code, route_code({"id": step}, verdict), str(stop.exception)), (code, code, "It stopped. See r.md."))
 
@@ -232,11 +232,11 @@ class Codes(Case):
             return self.engine.retry(run)
 
         for act, stop, code, goes in (
-            ("retry", lambda: self.park_gone(self.start()), "broken", self.engine_does("retry")),
+            ("retry", lambda: self.stop_gone(self.start()), "broken", self.engine_does("retry")),
             ("override", lambda: self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: BLOCKED\n"), "question", self.engine_does("accept")),
             ("answer", self.asked, "question", self.engine_does("answer", "Yes.")),
-            ("approve", lambda: gate(self.park_gone(self.start())), "gate", self.engine_does("approve")),
-            ("send back", lambda: self.park_gone(self.to_verify()), "broken", self.engine_does("retry", to="build")),
+            ("approve", lambda: gate(self.stop_gone(self.start())), "gate", self.engine_does("approve")),
+            ("send back", lambda: self.stop_gone(self.to_verify()), "broken", self.engine_does("retry", to="build")),
         ):
             with self.subTest(act):
                 self.setUp()
@@ -250,7 +250,7 @@ class Codes(Case):
         return lambda run: getattr(self.engine, act)(run, *args, **how)
 
     def test_hold_sets_the_code_aside_and_off_gives_it_back(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         hold.hold(self.engine, ["hold", run.key, "Design is open"])
         hold.hold(self.engine, ["hold", run.key, "Still open"])
         self.assertEqual((self.saved(run).reason_code, self.saved(run).reason), (ON_HOLD, run.reason))
@@ -258,10 +258,10 @@ class Codes(Case):
         self.assertEqual((self.saved(run).reason_code, self.saved(run).code_before_hold, self.saved(run).reason), ("broken", "", run.reason))
 
     def test_a_new_stop_under_a_hold_shows_once_the_hold_ends(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         hold.hold(self.engine, ["hold", run.key, "Design is open"])
         run = self.saved(run)
-        self.engine._park(run, "The branches clash.", "conflict")
+        self.engine._stop_run(run, "The branches clash.", "conflict")
         self.engine.save(run)
         self.assertEqual((self.saved(run).reason_code, self.last(run, "stop")["reason_code"]), (ON_HOLD, "conflict"))
         hold.hold(self.engine, ["hold", "off", run.key])
@@ -316,7 +316,7 @@ class Unknown(Case):
                 tick.tick(self.engine, ACTS)
                 saved = self.engine.store.load(run.repo, run.key)
                 self.assertEqual((saved.stands, saved.reason, saved.reason_code, self.calls), ("stop", reason, UNKNOWN, []))
-                self.assertFalse({"ruled", "lead_acted", "retried"} & {e["type"] for e in self.engine.store.history()})
+                self.assertFalse({"ruled", "operator_acted", "retried"} & {e["type"] for e in self.engine.store.history()})
 
     def test_the_same_stop_with_a_code_is_still_tried_again(self):
         for rule in self.PASSING:
@@ -363,7 +363,7 @@ class DiffRules(Case):
         run = self.built(test_diff_rules.rule())
         for again in (False, True):
             if again:
-                self.engine._park(run, "The yes failed.", "broken")
+                self.engine._stop_run(run, "The yes failed.", "broken")
                 run = self.engine.retry(run)
             saved = self.engine.store.load("repo", "DE-1")
             self.assertEqual((saved.stands, saved.reason_code), ("wait", "rule"))
@@ -410,7 +410,7 @@ class Notes(test_note.Noted):
 
     def test_a_note_gives_a_stopped_run_its_code_back_with_its_text(self):
         """The send-back saves the run where it takes the hidden tests out, which here works only the second time."""
-        stopped = self.park_gone(self.to_build())
+        stopped = self.stop_gone(self.to_build())
         stopped.hidden_laid = ["tests/test_lock.py"]
         self.engine.save(stopped)
         with mock.patch.object(self.tools, "unlay", side_effect=[ToolError("locked"), []]), mock.patch.object(Engine, "_set_aside", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):

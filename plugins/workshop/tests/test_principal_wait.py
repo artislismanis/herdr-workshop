@@ -103,7 +103,7 @@ class Ends(Wait):
         one = json.dumps(" ".join(forged.split()))
         cases = {
             "wait": ({"reason": forged}, "wait", f"r/1 waits for the person: {one}"),
-            "lead_left": ({"suggest": forged}, "stop", f"r/1 is stopped, and the Operator left it: {one}"),
+            "operator_left": ({"suggest": forged}, "stop", f"r/1 is stopped, and the Operator left it: {one}"),
             "write_gave_up": ({"write": "comment", "reason": forged}, "working", f"r/1: workshop gave up on a comment for its work item: {one}"),
             "decided": ({"via": "card", "ask": forged, "choice": "no"}, "working", f'r/1: the person answered {one} with "no"'),
         }
@@ -146,7 +146,7 @@ class Stops(Wait):
         self.addCleanup(self.quiet.stop)
 
     def test_a_stop_retried_by_the_tick_a_rule_or_the_operator_does_not_end_it(self):
-        for kind, fields in (("resumed", {}), ("rule_retried", {"rule": "lint"}), ("lead_acted", {"what": "retry"})):
+        for kind, fields in (("resumed", {}), ("rule_retried", {"rule": "lint"}), ("operator_acted", {"what": "retry"})):
             with self.subTest(kind):
                 self.store.write("wait-principal.json", {})
                 self.later(1, lambda: (self.run_(stands="stop"), self.event("stop", (NOW - self.now) / 60, reason="CI failed", step="ci")))
@@ -155,12 +155,12 @@ class Stops(Wait):
                 self.assertEqual(self.wait(), 'r/3 waits for the person: "A question"')
 
     def test_a_stop_the_operator_left_ends_it_at_once(self):
-        self.later(1, lambda: (self.run_(stands="stop"), self.event("lead_left", 0, suggest="Split it")))
+        self.later(1, lambda: (self.run_(stands="stop"), self.event("operator_left", 0, suggest="Split it")))
         self.assertEqual(self.wait(), 'r/1 is stopped, and the Operator left it: "Split it"')
         self.assertEqual(self.now - NOW, 60)
 
     def test_a_stop_the_operator_left_that_moved_on_is_not_told(self):
-        self.later(1, lambda: (self.run_(stands="working"), self.event("lead_left", 0, suggest="Split it")))
+        self.later(1, lambda: (self.run_(stands="working"), self.event("operator_left", 0, suggest="Split it")))
         self.later(20, lambda: self.waiting("3"))
         self.assertEqual(self.wait(), 'r/3 waits for the person: "A question"')
 

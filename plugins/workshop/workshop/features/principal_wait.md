@@ -13,7 +13,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | Event | When |
 | --- | --- |
 | `held`, with a `held_as` of `wait` | A run waits for the person, and still does |
-| `lead_left` | The Operator left a stop to the person, and the run is still stopped |
+| `operator_left` | The Operator left a stop to the person, and the run is still stopped |
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
 | `decided` | The person answered on the board or in a terminal, not through a chat |

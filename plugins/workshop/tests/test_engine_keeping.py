@@ -787,7 +787,7 @@ class FixingConflicts(OnAPr):
     def test_with_fix_in_act_an_open_prs_resolved_conflict_pushes_without_your_go(self):
         run = self.fixed_alone({"fix"})
         self.assertEqual((run.stands, run.phase, self.tools.pushes), ("working", "pushed", 1))
-        self.assertEqual([(e["act"], e["pr"]) for e in self.engine.store.history() if e["type"] == "lead_acted"], [("fix", self.URL)])
+        self.assertEqual([(e["act"], e["pr"]) for e in self.engine.store.history() if e["type"] == "operator_acted"], [("fix", self.URL)])
 
     def test_with_fix_in_act_these_conflict_fixes_still_wait_for_your_go(self):
         for why, acts in (("config", {"fix"}), ("stacked", {"fix"}), ("stacked on GitHub", {"fix"}), ("stack unread", {"fix"}), ("no fix", {"merge", "resume"})):
@@ -798,7 +798,7 @@ class FixingConflicts(OnAPr):
                 self.tools.stacked = {"stacked on GitHub": True, "stack unread": ToolError("gh: HTTP 502")}.get(why, False)
                 run = self.fixed_alone(acts, config=why == "config")
                 self.assertEqual((run.stands, self.tools.pushes), ("wait", 0))
-                self.assertNotIn("lead_acted", [e["type"] for e in self.engine.store.history()])
+                self.assertNotIn("operator_acted", [e["type"] for e in self.engine.store.history()])
 
     def test_with_fix_in_act_a_stack_read_that_goes_offline_pushes_nothing_until_the_next_tick(self):
         self.tools.stacked = Offline("gh: offline")
@@ -1736,7 +1736,7 @@ class RetryRules(Case):
         for person in (True, False):
             with self.subTest(person=person):
                 self.setUp()
-                run = self.engine.retry(self.park_gone(self.start()), person=person)
+                run = self.engine.retry(self.stop_gone(self.start()), person=person)
                 self.stops_with(self.gone(run), "has gone")
 
     def test_each_step_gets_its_own_go(self):

@@ -97,7 +97,7 @@ Where you stepped in:
 By step:
   build: 8 rounds, 800 tokens in, 80 out, 8.0 min, $4.00
   tasks: 5 rounds, 500 tokens in, 50 out, 5.0 min, $2.50"""
-DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_work_item": 2.0, "sent_back": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
+DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_work_item": 2.0, "senders": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
 
 
 def read(events):
@@ -198,7 +198,7 @@ class Readers(unittest.TestCase):
     def test_an_old_no_is_no_send_back_of_a_check(self):
         [no] = read([self.OLD_NO])
         self.assertIsNone(came_back(no))
-        self.assertEqual(stats_data([no])["sent_back"], {"you": 1})
+        self.assertEqual(stats_data([no])["senders"], {"you": 1})
         self.assertIsNone(came_back(sent(0, "1", "approve", "REJECTED", "board", step="", note="No")))
 
     def test_learn_has_one_round_for_each_no_and_none_for_a_retry(self):

@@ -116,13 +116,13 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
                 one.stopped = True
         elif kind == "guided" and event.get("comments"):
             answer(event, "work item comment")
-        elif kind == "lead_answered":
+        elif kind == "operator_answered":
             answer(event, BY_OPERATOR, choice=str(event.get("rule") or ""))
         elif kind == "rule_retried":  # its own entry, so it leaves an open act as it is
             retried.append({"ref": ref, "at": event["at"], "by": BY_RULE, "why": str(event.get("reason") or "")})
-        elif kind == "lead_retried":
+        elif kind == "operator_retried":
             retry(event, BY_OPERATOR, str(event.get("why") or ""), awaited=True)
-        elif kind == "lead_acted" and event.get("act") == "resume":
+        elif kind == "operator_acted" and event.get("act") == "resume":
             retry(event, BY_RULE, "", awaited=True)
         elif kind == "retried":
             if one and one.awaited and not one.stopped and (one.entry["by"] == BY_RULE or note.startswith(OPERATOR_NOTE)):

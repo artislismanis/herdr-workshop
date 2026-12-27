@@ -165,7 +165,7 @@ def _waits(events: list[dict[str, Any]], work: Work) -> list[tuple[float, bool]]
         run = (e["repo"], e["key"])
         if e.get("held_as", e["type"]) in ("stop", "wait", "finished"):
             stopped[run] = spent_at(e)
-        elif e["type"] in ("lead_answered", "lead_retried", "merged") or ended_as(e) in ("merged", "released", "dropped"):  # it moved on without you
+        elif e["type"] in ("operator_answered", "operator_retried", "merged") or ended_as(e) in ("merged", "released", "dropped"):  # it moved on without you
             stopped.pop(run, None)
         elif e["type"] == "intervened" and run in stopped:
             start, end = stopped.pop(run), spent_at(e)
@@ -661,7 +661,7 @@ def stats_data(events: list[dict[str, Any]], work: Work = WORK) -> dict[str, Any
         "cost_per_work_item": head["cost_per_work_item"],
         "rounds_per_work_item": head["rounds_per_work_item"],
         "analysis": _analysis(events, spent),
-        "sent_back": _senders(events),
+        "senders": _senders(events),
         "send_back_causes": _causes(events),
         "security_rounds": _security_rounds(events),
         "send_backs_per_merged": _send_back_figures(events),

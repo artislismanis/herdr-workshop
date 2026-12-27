@@ -1165,7 +1165,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     waiting.append(url)
                     continue
                 if pending and pending.get("fixed"):
-                    engine.store.note(run.repo, run.key, "lead_acted", act="merge", pr=url)
+                    engine.store.note(run.repo, run.key, "operator_acted", act="merge", pr=url)
             done.append(url)
             moved.pop(url, None)
         except tools.HeadMoved as refusal:
@@ -1432,7 +1432,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             if isinstance(failed, (Offline, StackChanged, tools.Shadowed)) or hold_stack(engine, cfg, stack or {url: head}, reviewed)[0] not in ("wait", "held"):
                 raise
     elif not isinstance(merge(engine, cfg, url, head), Updating) and pending.get("fixed"):
-        engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "lead_acted", act="merge", pr=url)
+        engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "operator_acted", act="merge", pr=url)
 
 
 def pushed_over(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str) -> None:

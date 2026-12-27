@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from . import acting, short_paths, slow_calls
-from .engine import STOPS, Engine, Park, ci_state
+from .engine import STOPS, Engine, Stop, ci_state
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
 from .pipeline import RISKS, SIZES, role_settings
@@ -214,7 +214,7 @@ def start_check(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> Non
     if engine.person or engine.store.exists(name, key) or key in prepare_source(cfg, name).queued():
         return
     if why := queue_refusal(engine, cfg, name, key):
-        raise Park(why)
+        raise Stop(why)
 
 
 QUOTES = re.compile(r"""["'\\]""")

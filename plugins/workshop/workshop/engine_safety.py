@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .cost import breakdown, total
-from .engine_base import BUDGET_NOTICE, COMMITTED_SECRET, RULED, Park, SETTINGS, STOPS, _same_json, hooks_of
+from .engine_base import BUDGET_NOTICE, COMMITTED_SECRET, RULED, Stop, SETTINGS, STOPS, _same_json, hooks_of
 from .quarantine import label_for, latest, outcomes, standing, streak
 from .shell import write_private
 from .sources import owner
@@ -97,11 +97,11 @@ class Safety:
         """Raises Shadowed where git would misread a short name this run uses."""
         self.tools.look_alikes(Path(run.repo_path), run.base, self._root_base(run), run.branch)
 
-    def _park_look_alikes(self, run: Run) -> None:
+    def _stop_look_alikes(self, run: Run) -> None:
         try:
             self._look_alikes(run)
         except Shadowed as found:
-            raise Park(str(found), found.reason_code) from found  # the bare reason, which the Operator and learn read from its start
+            raise Stop(str(found), found.reason_code) from found  # the bare reason, which the Operator and learn read from its start
 
     def _check_secrets(self, run: Run, step: dict[str, Any], told: str = "") -> None:
         """An agent's own commits get past what workshop leaves out of its own, so they're looked at as the step ends. A look that fails raises, unless you were `told` of that failure and passed the step again."""
@@ -116,7 +116,7 @@ class Safety:
             found = []
         run.unchecked = ""  # told once: a retry or pass goes on
         if found:
-            raise Park(
+            raise Stop(
                 f"{step['id']} {COMMITTED_SECRET}: {', '.join(found)}. To take it out, rewrite the commits in {run.worktree}, "
                 f"such as with git reset --soft {since}, then commit again without the secret. Then retry. A retry or pass without that keeps it. "
                 "If the agent already pushed it, workshop can only report it: rewriting here doesn't take it back, so change the secret.", "rule"
@@ -133,7 +133,7 @@ class Safety:
                 run.unvetted = ""
             return False
         if passing or diff_rules.outcome(hit.rule for hit in hits) == "refuse":
-            raise Park(f"{step['id']} went against {RULED}:\n{diff_rules.told(hits)}\nUndo it in {run.worktree} or say so in a retry. A pass takes it as it is.", "rule")
+            raise Stop(f"{step['id']} went against {RULED}:\n{diff_rules.told(hits)}\nUndo it in {run.worktree} or say so in a retry. A pass takes it as it is.", "rule")
         diff_rules.hold(self, run, step, hits)
         return True
 
@@ -161,7 +161,7 @@ class Safety:
         try:
             untrusted = self._untrusted_hooks(run)
         except STOPS as failed:
-            raise Park(f"The hooks in {run.worktree} couldn't be checked: {failed}", "rule") from failed
+            raise Stop(f"The hooks in {run.worktree} couldn't be checked: {failed}", "rule") from failed
         unseen = run.hooks_pending and set(untrusted) - set(run.hooks_pending)
         run.hooks_changed = bool(untrusted) and bool(run.hooks_changed or unseen)
         run.hooks_pending = list(untrusted)
@@ -169,7 +169,7 @@ class Safety:
             since = "The hooks changed since the last stop. " if run.hooks_changed else ""
             marks = "; ".join(f"{mark[:32]} for {' and '.join(places)}" for mark, places in untrusted.items())
             where = ", ".join(sorted({place for places in untrusted.values() for place in places}))
-            raise Park(
+            raise Stop(
                 f"{where} adds or changes hooks, which run outside the deny list. {since}Short hash: {marks}. Restore the file in {run.worktree} and retry, "
                 "or retry as it is to accept these hooks. Only the person's own retry accepts them, on the board or in their own terminal. The Principal must ask them to retry.", "rule"
             )

@@ -24,7 +24,7 @@ from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, 
 from .chat import CHAT, Chat
 from .doctor import doctor, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
-from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
+from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
 from .checkouts import sync_checkouts  # noqa: F401  # patched here by tests
@@ -149,7 +149,7 @@ def each(root: Path, command: str, items: list[str], act: Callable[[str], None])
     for item in items:
         try:
             take_turn(root, lambda: act(item), f"{command} {item}")
-        except (Park, PipelineError, ToolError, KeyError) as stop:
+        except (Stop, PipelineError, ToolError, KeyError) as stop:
             print(f"workshop: {item}: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)
             failed = 1
     return failed
@@ -161,7 +161,7 @@ def start_one(engine: Engine, cfg: dict[str, Any], name: str, key: str, over_cap
     if engine.person or cfg.get("live_check", {}).get("inside"):
         return engine.explain(begin(engine, cfg, name, key, over_cap, restart))
     if restart and (full := slots_taken(engine, cfg, f"{name}/{key}")):
-        raise Park(f"nothing was restarted, and the queue can't take a restart. {full} Try again when a slot is free.")
+        raise Stop(f"nothing was restarted, and the queue can't take a restart. {full} Try again when a slot is free.")
 
     def room() -> None:
         if full := slots_taken(engine, cfg, f"{name}/{key}"):
@@ -200,7 +200,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
     entry = {"work_item": f"{name}/{key}", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": new}
     if new:
         if being_prepared(engine, name, key):
-            raise Park(f"{key} is already being prepared.")
+            raise Stop(f"{key} is already being prepared.")
         reads = (("size", sizing, source.size, "why", "label"), ("risk", risk, source.risk, "risk_why", "risk_label"))
         for step, reader, held_of, why, labelled in reads:
             if held := held_of(prep):
@@ -222,7 +222,7 @@ def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
-        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sent_back_by), sizing.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": "cause"})
+        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sender_who), sizing.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": "cause"})
     except STOPS as failed:
         return f"No suggestion: {failed}"
     waited(root, lambda: engine.store.event(run, "spent", step="cause", **{k: v for k, v in answer.items() if k != "result"}), saving=True)
@@ -621,7 +621,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 run_update(engine, root)
             case "sweep":
                 if no_room(engine, cfg):
-                    raise Park("Not now: every slot is busy, or the limits are holding new work.")
+                    raise Stop("Not now: every slot is busy, or the limits are holding new work.")
                 waited(root, lambda: print(engine.explain(begin_sweep(engine, cfg, argv[1], argv[2]))))
             case "review":
                 waited(root, lambda: print(your_review(engine, engine.store.find(argv[1]))))
@@ -733,7 +733,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0
-    except (Park, PipelineError, ToolError, KeyError) as stop:
+    except (Stop, PipelineError, ToolError, KeyError) as stop:
         print(f"workshop: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)  # a KeyError quotes its message
         if command == "board" and isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
             print("Press any key to close this.", file=sys.stderr)

@@ -57,7 +57,7 @@ Four more stops clear themselves, with no rule count and an event in the log:
 
 - A checkout removed under a run is made again from its branch, and logs `worktree_gone`. This covers a fix, reply or PR review run whose checkout its delivery also records, and a fix no longer takes a delivery's checkout that has gone. A branch that went with it stops the run, as its commits are lost.
 - A read-only step that changed clean files gets them put back, and logs `discarded`. A commit, or a change to a file already changed, still stops. That stop is yours, and the Operator leaves it alone. [Changes left by a read-only step](#changes-left-by-a-read-only-step) says when workshop looks.
-- A run held on a prompt in its agent's pane goes on once the agent has finished. The tick logs `unparked`. An answer that waited for the prompt goes to the agent then.
+- A run held on a prompt in its agent's pane goes on once the agent has finished. The tick logs `went_on`. An answer that waited for the prompt goes to the agent then.
 - A `gh` call that can't connect to GitHub is tried three times. Where the GitHub rule allows, the step then waits for the next tick, and logs `offline`. A connection dropped after the request left still goes to the GitHub rule. A tick that finds `api.github.com` or the Jira host doesn't resolve does nothing at all, and logs `unresolved` once per outage, with the nameservers. It logs it again, with no reason, once names resolve.
 
 Gates and talks with you are never taken, bar a frozen talk under the quiet rule. Nor is an agent that's gone or out of time with a question for you. Changed hooks still stop the run before a new agent starts. A step sent back, such as after `ai-review` or red CI, starts again with those findings. A flaky check's rerun counts as a rule too: see Fixing CI on your PR.
@@ -92,7 +92,7 @@ A prompt to a read-only step can fail to send. A retry then sends the full promp
 
 ### Chores the Operator does alone
 
-`act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `merge`, `merge-finished`, `resume` and `work_items`. The list is empty by default. `tickets` is an [old word](../how-to/change-a-pipeline.md#old-words) for `work_items`, and `land` for `merge-finished`. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `lead_acted` event with its PR or step. The log of the board shows those events.
+`act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `merge`, `merge-finished`, `resume` and `work_items`. The list is empty by default. `tickets` is an [old word](../how-to/change-a-pipeline.md#old-words) for `work_items`, and `land` for `merge-finished`. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `operator_acted` event with its PR or step. The log of the board shows those events.
 
 - `fix` also sends a run back to work at [the review cap](#the-review-cap).
 - `fix`: a conflict fix on an open PR pushes once `qa` passes. It skips "Push it". A fix that changes check config still waits for you. A fix on a stacked PR waits too. That is a stack workshop built or one GitHub lists. Where workshop can't read GitHub, it waits. Someone else's push and three spent pushes stop it as before.
@@ -112,7 +112,7 @@ It retries where the report allows a pass too, as it never passes a review. Each
 - It does this twice for a run, and your own retries don't count.
 - A high-risk run gets no look and no retry, so the stop stays yours. Such a run also waits for you on a conflict with the PR below. A run is high-risk where its cell ends in `-high`. So is one whose rating or work item label is `high`. Where nothing says `high` and the work item can't be read, the tick asks again.
 - It leaves you a stop with a finding on scope or design. The same goes for a report it can't read findings in. The board says why.
-- Each retry logs `lead_retried`, and `lead_acted` with `act` as `fix`.
+- Each retry logs `operator_retried`, and `operator_acted` with `act` as `fix`.
 - You still clear a stop at a round cap in `security`, `proof`, `qa`, `ci` or `reply`.
 - The `[operator]` settings `enabled` and `stops_usd` apply. So does the wait after a usage limit.
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from . import app_evidence, autoapprove, causes, hidden, shadow
-from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Park, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
+from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
 from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, place, read_agent_file, review_report, risk_view, section, verdicts
@@ -28,11 +28,11 @@ class Reviews:
         """Moves the review checkout to the PR's head. Only what the last review left there, so nothing of yours goes."""
         work = Path(run.worktree)
         if self.tools.tracked_changes(work) or self.tools.head(work) != reviewed:
-            raise Park(f"{work} has changed since the last review, so it can't follow the PR. Put it back, or remove it and the run.")
-        self._park_look_alikes(run)
+            raise Stop(f"{work} has changed since the last review, so it can't follow the PR. Put it back, or remove it and the run.")
+        self._stop_look_alikes(run)
         self.tools.follow_pr(work, run.branch, run.base)
         if self.tools.head(work) == reviewed:
-            raise Park(f"{run.key} has no new commits since the last review.")
+            raise Stop(f"{run.key} has no new commits since the last review.")
         # After a force-push the old commit says nothing about what changed, so it's a full review again.
         run.reviewed = reviewed if self.tools.contains(work, reviewed) else ""
 
@@ -134,13 +134,13 @@ class Reviews:
         text, why = self.reviewer_report(run)
         if why:
             run.step, run.phase = 0, ""  # a retry runs the review afresh, which sets this report aside
-            raise Park(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report")
         found, said = findings(text), (verdicts(text) or [""])[-1]
         if found is None or not run.read_head:
-            raise Park(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report")
+            raise Stop(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report")
         blocking = blocking_ids(text)
         if said != "PASS" and not blocking:
-            raise Park(f"{report} says {said or 'nothing'} with no blocking finding.", "report")
+            raise Stop(f"{report} says {said or 'nothing'} with no blocking finding.", "report")
         run.judged_at = stamp
         late = bool(blocking) and self._pr_merged(run)
         ends = {"outcome": "reviewed"} if blocking and not late else {}  # the run itself ends once its checkout is let go
@@ -256,7 +256,7 @@ class Reviews:
             why = "its checkout had moved to another commit."
         if why:
             run.step, run.phase = 0, ""  # the stop is at the check's step, where retry, answer and pass apply
-            raise Park(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report")
         if lacks:
             self.store.event(run, "downgraded", step=step["id"], ids=list(lacks), delivery=run.check_of)
         fault = "" if safe else "\n\n".join(blocking.values()) or "\n".join(section(text, "findings")).strip()
@@ -396,7 +396,7 @@ class Reviews:
     def _push_reply(self, run: Run, work: Path) -> None:
         """Pushes a reply's fixes before it ends, where nothing has them wait for your go. Always a plain push, so git refuses one that would lose a commit."""
         run.push_waits = ""
-        self._park_look_alikes(run)  # ahead of the count below, which a tag makes 0
+        self._stop_look_alikes(run)  # ahead of the count below, which a tag makes 0
         try:
             changed = bool(self.tools.changes(work) or self.tools.unpushed(work, run.branch))
         except STOPS:  # not known, which must not read as none
@@ -410,7 +410,7 @@ class Reviews:
                     self.store.event(run, "check_failed", reason=str(failed))
                 return
             if self.tools.merging(work):  # committing now would stage the conflict markers
-                raise Park("A merge is still in progress", "changed")
+                raise Stop("A merge is still in progress", "changed")
             self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
             if self._fix_checks(run, work) or self.tools.branch_secrets(work, run.base):
                 run.push_waits = "They change check config, or a commit looks like it holds a secret."
@@ -422,9 +422,9 @@ class Reviews:
             self.tools.push(work, run.branch)
             self.store.event(run, "pushed", commit=(head := self.tools.head(work)))  # ahead of the read back, as a retry has nothing left to log
             if (tip := self.tools.remote_tip(work, run.branch)) != head:
-                raise Park(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed")
-        except (Park, *STOPS) as failed:
-            raise Park(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed") from failed
+                raise Stop(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed")
+        except (Stop, *STOPS) as failed:
+            raise Stop(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed") from failed
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
         protected_edit.list_files(self, run)
@@ -633,7 +633,7 @@ class Reviews:
         run.stands, run.reason, run.step, run.phase = "working", "", run.index_of("build"), ""
         ladder.back(run, run.step, "your-review")
         self._take_back(run, PERSON, "build", self.answered_by(), "your-review")
-        run.next_prompt, run.sent_back = "rework.md", ""
+        run.next_prompt, run.sender = "rework.md", ""
         self.save(run)
         return self.advance(run)
 

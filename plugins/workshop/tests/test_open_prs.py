@@ -20,7 +20,7 @@ import test_land
 import test_tick
 from workshop import __main__ as cli
 from workshop.engine import APPROVALS
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.open_prs import FILE, FOCUS_AGE, TICK_AGE, shared
 from workshop.shell import ToolError
 from workshop.store import SNAPSHOT, Store
@@ -416,7 +416,7 @@ class LiveReads(test_land.Lands):
 
     def test_a_push_to_a_closed_pr_stops(self):
         self.tools.pr, self.tools.behind = {"state": "CLOSED"}, 1
-        with self.assertRaisesRegex(Park, "won't push"):
+        with self.assertRaisesRegex(Stop, "won't push"):
             self.engine._push_ci(self.run_)
         self.assertEqual(self.tools.pushes, 0)
 

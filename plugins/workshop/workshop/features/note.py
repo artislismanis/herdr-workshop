@@ -97,7 +97,7 @@ def back_to_build(engine: Engine, run: Run, step: dict[str, Any] | None) -> bool
     ran = [at for at in found if at < run.step and steps[at]["id"] in run.kept()]
     if not ran or found[-1] >= run.step:
         return False
-    run.step, run.phase, run.next_prompt, run.sent_back, run.senders = ran[-1], "", "", "", []
+    run.step, run.phase, run.next_prompt, run.sender, run.senders = ran[-1], "", "", "", []
     run.rounds += 1
     from . import ladder
 
@@ -145,7 +145,7 @@ def _stopped_for(run: Run) -> str:
 
 
 def _stop(engine: Engine, run: Run, reason: str, by: str = "") -> None:
-    engine._park(run, reason, ON_HOLD, yours=by != PICK)
+    engine._stop_run(run, reason, ON_HOLD, yours=by != PICK)
     run.hold_reason = HOLDS.get(by, HOLD)
     engine.save(run)
 

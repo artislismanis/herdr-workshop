@@ -10,7 +10,7 @@ from typing import Any
 
 from . import cost, livecheck
 from .checkouts import mark_merged
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED
 from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
@@ -660,9 +660,9 @@ class Landing:
             found = json.loads(asked.read_text(encoding="utf-8"))
             branch, title, body = (found[name].strip() for name in ("branch", "title", "body"))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as bad:
-            raise Park(f"{asked} needs branch, title and body, each as text, so no PR was opened.", "report") from bad
+            raise Stop(f"{asked} needs branch, title and body, each as text, so no PR was opened.", "report") from bad
         if not branch or not title or branch.removeprefix("refs/heads/") == run.base or branch.startswith("-") or ":" in branch:
-            raise Park(f"{asked} needs a title and a branch of the fix's own, not {run.base}, so no PR was opened.", "report")
+            raise Stop(f"{asked} needs a title and a branch of the fix's own, not {run.base}, so no PR was opened.", "report")
         work = Path(run.worktree)
         url = self.tools.find_pr(work, branch) or self.tools.create_pr(work, branch, run.base, title, body)
         text = report.read_text(encoding="utf-8")

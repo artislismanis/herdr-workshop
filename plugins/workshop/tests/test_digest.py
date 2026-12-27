@@ -44,7 +44,7 @@ class Digest(unittest.TestCase):
         return found
 
     def test_names_your_review_send_backs_first_with_one_action(self):
-        self.log([rework("1"), rework("2"), rework("3"), spent("1", "build", 1.0), spent("1", "qa", 1.0), spent("1", "design", 1.0), {"at": "2026-12-01T10:00:00Z", "type": "sent_back", "repo": "a", "key": "1", "step": "build", "by": "qa", "verdict": "FAILED"}])
+        self.log([rework("1"), rework("2"), rework("3"), spent("1", "build", 1.0), spent("1", "qa", 1.0), spent("1", "design", 1.0), {"at": "2026-12-01T10:00:00Z", "type": "sent_to", "repo": "a", "key": "1", "step": "build", "by": "qa", "verdict": "FAILED"}])
         first = self.week()["findings"][0]
         self.assertEqual(first["source"], "send-backs")
         self.assertIn("Your review feedback", first["finding"])

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workshop.features import otel, outcome_look
 from workshop import __main__ as cli, tools, workstreams  # noqa: E402
 from fakes import ALONE, FakeThrottle, FakeTools, allow_merges  # noqa: E402
-from workshop.engine import APPROVALS, WATCH, Engine, Park  # noqa: E402
+from workshop.engine import APPROVALS, WATCH, Engine, Stop  # noqa: E402
 from workshop.engine_base import CI_MINUTES, CI_SETTLE, DROPPED, MERGING, end_go  # noqa: E402
 from workshop.merging import cancel, finish_merges, fix_first, forget_updates, merge  # noqa: E402
 from workshop.pipeline import PipelineError  # noqa: E402
@@ -141,7 +141,7 @@ class FinishMerges(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(self.finish(), {})
                 self.tools.merge.assert_called_once_with(self.URL, True, "fix1")
-                self.assertEqual([(e["act"], e["pr"]) for e in self.engine.store.history() if e["type"] == "lead_acted"], [("merge", self.URL)])
+                self.assertEqual([(e["act"], e["pr"]) for e in self.engine.store.history() if e["type"] == "operator_acted"], [("merge", self.URL)])
 
     def test_a_carried_go_ends_once_merge_leaves_act(self):
         for fixed in ("fix1", ""):
@@ -1463,14 +1463,14 @@ class FailedStarts(unittest.TestCase):
         self.assertEqual(self.skipped, {"r/1": "profiles.S-low: delivery.build: unknown keys ['foo']"})
 
     def test_a_missing_prompt_under_a_cell_names_the_cell(self):
-        missing = Park(self.NO_PROMPT)
+        missing = Stop(self.NO_PROMPT)
         missing.__cause__ = PipelineError(self.NO_PROMPT)
         self.engine.start.side_effect = [missing, mock.Mock()]
         self.assertEqual(self.cells({}), ["1", "2"])
         self.assertEqual(self.skipped, {"r/1": f"profiles.S-low: {self.NO_PROMPT}"})
 
     def test_a_missing_prompt_arrives_as_a_stop_and_names_the_pipeline_too(self):
-        missing = Park(self.NO_PROMPT)
+        missing = Stop(self.NO_PROMPT)
         missing.__cause__ = PipelineError(self.NO_PROMPT)
         self.errors = {"r/1": missing}
         self.fill()
@@ -1479,25 +1479,25 @@ class FailedStarts(unittest.TestCase):
 
     def test_a_reason_that_names_the_pipeline_or_isnt_about_it_is_left_as_it_is(self):
         named = ("/p/delivery.toml: bad", "no pipeline called delivery", "delivery: steps is a list of step names", "delivery.build: unknown keys ['foo']", "profiles.S-low: rounds is a whole number")
-        for error in (*map(PipelineError, named), Park("Set git user.name first")):
+        for error in (*map(PipelineError, named), Stop("Set git user.name first")):
             self.errors = {"r/1": error}
             self.fill()
             self.assertEqual(self.skipped["r/1"], str(error))
 
     def test_it_is_said_again_only_when_the_reason_changes_or_it_has_started_since(self):
-        self.errors = {"r/1": Park("first")}
+        self.errors = {"r/1": Stop("first")}
         self.assertEqual(self.fill(), ["r: starting 1", "r: 1 didn't start, first"])
         self.assertEqual(self.fill(), [])
         self.assertEqual(self.skipped, {"r/1": "first"})
-        self.errors = {"r/1": Park("second")}
+        self.errors = {"r/1": Stop("second")}
         self.assertEqual(self.fill(), ["r: 1 didn't start, second"])
         self.errors = {}
         self.assertEqual(self.fill(), ["r: started 1"])
-        self.errors = {"r/1": Park("second")}
+        self.errors = {"r/1": Stop("second")}
         self.assertEqual(self.fill(), ["r: starting 1", "r: 1 didn't start, second"])
 
     def test_a_tick_that_leaves_a_work_item_out_forgets_what_was_said_of_it(self):
-        self.errors = {"r/1": Park("first")}
+        self.errors = {"r/1": Stop("first")}
         self.fill()
         self.ready = {"r": []}
         self.fill()
@@ -1505,7 +1505,7 @@ class FailedStarts(unittest.TestCase):
         self.assertEqual(len(self.fill()), 2)
 
     def test_a_work_item_a_full_tick_never_reached_isnt_said_again(self):
-        self.errors = {"r/2": Park("first")}
+        self.errors = {"r/2": Stop("first")}
         self.assertIn("r: 2 didn't start, first", self.fill())
         self.fill(max_active=0)  # no room at all
         self.engine.store.exists.return_value = False
@@ -1516,7 +1516,7 @@ class FailedStarts(unittest.TestCase):
 
     def test_the_other_repos_the_sweeps_and_the_work_after_the_lock_still_happen(self):
         self.ready = {"r": ["1"], "s": ["2"]}
-        self.errors = {"r/1": Park("first")}
+        self.errors = {"r/1": Stop("first")}
         quiet = ("read_limits", "warm_work_items", "consult_operator", "check_chat", "advance_all", "ask_operator", "check_work_items", "check_approvals", "finish_merges", "restack_all", "watch_prs", "check_outcomes", "score", "sync_checkouts")
         with (
             self.patched(),

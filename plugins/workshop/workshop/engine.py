@@ -13,7 +13,7 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Park, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
@@ -88,30 +88,30 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
         if self.store.exists(repo, key) and not restart:
-            raise Park(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
+            raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):
-            raise Park("Set git user.name and user.email first: the agents and workshop commit with them.")
+            raise Stop("Set git user.name and user.email first: the agents and workshop commit with them.")
         reason = "" if override else source.guard(key, below) if below else source.guard(key)  # type: ignore[call-arg]  # only work item sources stack
         if reason:
-            raise Park(f"{key}: {reason}")
+            raise Stop(f"{key}: {reason}")
         if restart and self.store.exists(repo, key):
             mid = self.store.load(repo, key)
             if mid.edit_digest and mid.edit_write:
-                raise Park(f"{key} was cut off as it applied the diff you said yes to, so that edit may be half in place. Run `workshop apply-edit {repo}/{key}` to finish it, send a note, or drop the run first.")
+                raise Stop(f"{key} was cut off as it applied the diff you said yes to, so that edit may be half in place. Run `workshop apply-edit {repo}/{key}` to finish it, send a note, or drop the run first.")
         if restart and self.store.exists(repo, key) and (left := self.store.load(repo, key)).proof_laid:
             self._restore_proof(left)  # the new run keeps the worktree
         for name in prompts_of(pipeline):  # before the claim, so a missing prompt costs nothing
             try:
                 prompt_text(name, repo_path, repo)
             except PipelineError as missing:
-                raise Park(str(missing)) from missing
+                raise Stop(str(missing)) from missing
         from .features.versions import digest, parts_of  # here, as `workshop update` loads no feature file
 
         made = pipeline, cell, settings or {}, repo_path, repo  # what the run starts with: features/versions.md
         version, parts = digest(*made), parts_of(*made)
         kinds = {s["id"]: s["kind"] for s in pipeline["steps"]}
         if (commands or {}).get("touched") and not pr and "qa" in kinds and "ci" not in list(kinds.values())[list(kinds).index("qa") :]:
-            raise Park(f"{repo} sets `touched`, so qa leaves the full suite to CI, and pipeline {pipeline['name']} has no `ci` step after `qa` to wait for it. Add one, or take `touched` out.")
+            raise Stop(f"{repo} sets `touched`, so qa leaves the full suite to CI, and pipeline {pipeline['name']} has no `ci` step after `qa` to wait for it. Add one, or take `touched` out.")
         room()
         # Read now, as origin's base moving on while the fix is checked mustn't stop it.
         base_tip = self.tools.tip(repo_path, base) if resolving else ""
@@ -224,7 +224,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 try:
                     self._restore_proof(run)
                 except STOPS as stop:
-                    self._park(run, f"Putting the change's files back after the proof failed: {stop}. {self._how_to_restore(run)}", "broken")
+                    self._stop_run(run, f"Putting the change's files back after the proof failed: {stop}. {self._how_to_restore(run)}", "broken")
                     self.save(run)
                     break
             step = run.current
@@ -234,11 +234,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                         self.save(run)
                         continue
                     self._finish(run)
-                except (Park, *STOPS) as stop:
+                except (Stop, *STOPS) as stop:
                     if limit := limited_by(stop):
                         self._wait_for_github(run, limit)
                     else:
-                        self._park(run, str(stop), code_of(stop))
+                        self._stop_run(run, str(stop), code_of(stop))
                     self.save(run)
                 break
             if run.underway != run.step:
@@ -299,7 +299,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                             self._wait(run, f"{ask}\nWorkshop didn't start it: {why}.", gate_code(step))
                 else:
                     self._draft_pr(run)
-            except Park as stop:
+            except Stop as stop:
                 self._stopped(run, step, str(stop), code_of(stop))
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
@@ -388,7 +388,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _commit(self, run: Run, work: Path, message: str) -> None:
         if run.proof_laid:
-            raise Park(f"The worktree may hold the base's files from the proof, so nothing is committed. {self._how_to_restore(run)}", "broken")
+            raise Stop(f"The worktree may hold the base's files from the proof, so nothing is committed. {self._how_to_restore(run)}", "broken")
         self._restore_settings(run)
         self._note_commits(run, work, self.tools.commit_all(work, message) or [])
 
@@ -404,7 +404,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """Someone removed the checkout under the run, so it's made again as it was first made. Not where its branch went too, taking commits nobody pushed."""
         writes = not (run.reviewing or run.preparing or run.operating or run.merged_by) and any(s["kind"] == "agent" and not s.get("read_only") for s in run.pipeline["steps"][: run.step + 1])
         if writes and not self.tools.has_branch(Path(run.repo_path), run.branch):
-            raise Park(f"{run.worktree} has gone, and {run.branch} with it, so its commits are lost. Drop the run, or start it again with --restart.", "changed")
+            raise Stop(f"{run.worktree} has gone, and {run.branch} with it, so its commits are lost. Drop the run, or start it again with --restart.", "changed")
         self.store.event(run, "worktree_gone", path=run.worktree)
         self._let_go_of_step(run, keep=False)
         changed = self._changed_unseen(run, run.current)
@@ -419,7 +419,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if run.phase in ("prompted", "unsent"):  # what its agent did went with the folder, but for its commits
             run.phase = ""
         if changed:
-            raise Park(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule")
+            raise Stop(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule")
 
     def _follow(self, run: Run, step: dict[str, Any], rule: dict[str, Any], verdict: str, where: str, also: list[str] | None = None, owed: list[str] | None = None) -> None:
         """Takes the route of a verdict. `owed` holds the words of a no at a gate, taken out by the `sent_to` that logs them."""
@@ -427,8 +427,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if "stop" in rule:
             if after_merge:  # the row of the board starts with this line
                 found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
-                raise Park(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict))
-            raise Park(f"{rule['stop']} {where}", route_code(step, verdict))
+                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict))
+            raise Stop(f"{rule['stop']} {where}", route_code(step, verdict))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
             run.step, run.phase = len(run.pipeline["steps"]) - 1, ""
@@ -443,7 +443,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 if used >= rule["max"] and run.deployed != "preprod":  # preprod goes on to look for prod instead
                     wait = DAILY
             elif used > rule["max"]:
-                raise Park(f"{step['id']} still says {verdict} after {rule['max']} tries. {where}", "rounds")
+                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} tries. {where}", "rounds")
             run.wake_at, run.phase = self.clock() + wait, ""
             self.store.event(run, "later", step=step["id"], until=run.wake_at)
             self._tidy(run)  # the wait can last until a release to prod
@@ -458,7 +458,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.loops[step["id"]] = used = run.loops.get(step["id"], 0) + 1
             if used > rule["max"]:
                 self._say_tried(run, step)
-                raise Park(f"{step['id']} still says {verdict} after {rule['max']} rounds. {where}", "rounds")
+                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} rounds. {where}", "rounds")
         back = target < run.step  # by place, as a clash fix adds a second `qa`
         run.step, run.phase = target, ""
         run.sent_to(target)
@@ -468,8 +468,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             ladder.back(run, target, step["id"])
             run.senders = [step["id"], *(also or [])]
             run.hidden_red = []  # a stop before the next proof starts would let a pass take them
-            for name, module in features.having("sent_back").items():
-                self._feature_hook(run, name, "sent_back", partial(module.sent_back, self, run, step, run.pipeline["steps"][target], verdict))
+            for name, module in features.having("sent_to").items():
+                self._feature_hook(run, name, "sent_to", partial(module.sent_to, self, run, step, run.pipeline["steps"][target], verdict))
             no = verdict == "REJECTED"  # a person's or the Principal's, and no check's
             self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict, note=owed.pop() if owed else None)
             if step["kind"] == "copilot":
@@ -481,7 +481,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         elif owed:  # a no whose route goes on still names its step
             self._take_back(run, self._by(), rule["goto"], self.answered_by(), step["id"], note=owed.pop())
         # Sent back, the step is told who sent it and where its findings are, unless the rule names its own prompt.
-        run.next_prompt, run.sent_back = rule.get("prompt") or ("fix.md" if back else ""), step["id"] if back else ""
+        run.next_prompt, run.sender = rule.get("prompt") or ("fix.md" if back else ""), step["id"] if back else ""
 
     def _from_report(self, run: Run, step: dict[str, Any], word: str, otherwise_first: bool = False) -> str:
         """The last `word:` line of the step's report as one clean line. Where asked, a report with none gives its first handover bullet or line of text."""
@@ -493,7 +493,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _draft_pr(self, run: Run) -> None:
         if run.on_a_pr:
-            raise Park("This run works on a PR that exists, so it never opens one, whatever its pipeline says.", "broken")
+            raise Stop("This run works on a PR that exists, so it never opens one, whatever its pipeline says.", "broken")
         work = Path(run.worktree)
         work_item, _ = self._work_item(run)
         title, body = f"{work_item.key}: {work_item.title}", ""
@@ -519,7 +519,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.stands != "working" or run.current["id"] == "restack":
                 return
         if self.tools.ahead(work, run.base) == 0:
-            raise Park("The agents changed nothing, so there is no PR to open.", "failed")
+            raise Stop("The agents changed nothing, so there is no PR to open.", "failed")
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
@@ -556,21 +556,21 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _push(self, run: Run, work: Path) -> None:
         """A round of rework may move the branch onto its base to clear a conflict. Workshop then replaces the branch, only while it's workshop's own and holds a push of workshop's or of an agent here."""
-        self._park_look_alikes(run)
-        self._park_off_branch(run, work)
+        self._stop_look_alikes(run)
+        self._stop_off_branch(run, work)
         tip = self.tools.remote_tip(work, run.branch) if self._owned(run) else ""  # an agent can push before there's a PR
         if self._overwrites(run, work, tip):
-            self._park_lost(run, work, tip)
+            self._stop_lost(run, work, tip)
             self.tools.force_push(work, run.branch, tip)
         else:
             self.tools.push(work, run.branch)
         run.pushed = self.tools.head(work)
 
-    def _park_off_branch(self, run: Run, work: Path) -> None:
+    def _stop_off_branch(self, run: Run, work: Path) -> None:
         if (on := self.tools.current_branch(work)) and on != run.branch:
-            raise Park(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits on {on}. Move {run.branch} to that work, check it out, then retry.", "changed")
+            raise Stop(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits on {on}. Move {run.branch} to that work, check it out, then retry.", "changed")
 
-    def _park_lost(self, run: Run, work: Path, tip: str) -> None:
+    def _stop_lost(self, run: Run, work: Path, tip: str) -> None:
         """The last look before each force push over `tip`: it stops where the branch lacks a change of someone else."""
         known = [run.below_head, *(tracking_ref(base) for base in (run.base, self._root_base(run)))]
         if not tip:
@@ -586,7 +586,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if self.tools.lost_work(work, run.branch, tip, known) and (lost := self.tools.lost_work(work, run.branch, tip, sat)):
             named = ", ".join(f"{one.commit} by `{safe_name(one.author)[:40]}`" for one in lost)
             back = " && ".join(one.back for one in lost)
-            raise Park(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed")
+            raise Stop(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed")
 
     def _overwrites(self, run: Run, work: Path, tip: str) -> bool:
         """Whether a push from here drops `tip`, the commit on origin. It stops where someone else pushed that."""
@@ -596,7 +596,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.origin_held = tip  # kept, as a rebase rewrites the commits you merged: docs/reference/safety.md
             return False
         if tip not in (run.pushed, run.origin_held) and not self.tools.made_here(work, tip):
-            raise Park(f"{PUSHED_OVER} {run.branch}, so workshop won't replace it. Look before going on.", "changed")
+            raise Stop(f"{PUSHED_OVER} {run.branch}, so workshop won't replace it. Look before going on.", "changed")
         return True
 
     def _owned(self, run: Run) -> bool:
@@ -701,7 +701,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if not run.on_a_pr:
                 self._brief_lead(run)
             self._notify(run, "ready", f"{run.pr} It's open in hunk: g on the board goes there, and prefix+shift+u there {'posts' if run.on_a_pr else 'finishes'} it. {left}".strip())
-        except (Park, *STOPS) as failed:  # the PR is delivered either way, and g tries again
+        except (Stop, *STOPS) as failed:  # the PR is delivered either way, and g tries again
             self.store.event(run, "review_failed", reason=str(failed))
             why = f"{failed} " if isinstance(failed, Shadowed) else ""
             self._notify(run, "ready", f"{run.pr} hunk didn't open: {why}g on the board tries again. {left}".strip())
@@ -719,7 +719,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """An analysis run's report on its work item: the summary as a comment, the whole report attached on Jira and folded under it elsewhere. Then the work item is done. False where it waits for the Principal to publish first."""
         report = self.store.files(run) / "report.md"
         if not report.exists():
-            raise Park(f"{report} is missing, so there is nothing to post. Retry the last step to write it.", "report")
+            raise Stop(f"{report} is missing, so there is nothing to post. Retry the last step to write it.", "report")
         text = for_readers(self._scrub(run, report.read_text(encoding="utf-8")))
         summary = short_summary(text)
         links, missed = self._publish(run, text)
@@ -734,7 +734,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 attach(work_item, report.name, text)
             except STOPS as failed:
-                raise Park(f"Attaching {report.name} to {run.key} failed: {failed}. Retry posts it again.", "broken") from failed
+                raise Stop(f"Attaching {report.name} to {run.key} failed: {failed}. Retry posts it again.", "broken") from failed
             body = f"{summary}\n\nThe whole report is in the attachment {report.name}."
         else:
             folded = text if len(text) <= REPORT_ROOM else f"{text[:REPORT_ROOM]}\n\n_Cut short here: the whole report is {report}._"
@@ -760,7 +760,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "work_item": run.key, "step": "publish"})
             except STOPS as failed:
-                raise Park(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken") from failed
+                raise Stop(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken") from failed
             add_link(files, place, link)
             self.store.event(run, "published", place=place, publisher=name, link=link)
         return links_of(files), missed
@@ -779,7 +779,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self.store.event(run, "limit", reason="", reason_code="")
         run.head_owed, run.ci_owed = "", False
 
-    def _park(self, run: Run, reason: str, code: str, yours: bool = False) -> None:
+    def _stop_run(self, run: Run, reason: str, code: str, yours: bool = False) -> None:
         checked(code)  # before anything changes
         # Reported once: a held run waits for a person, it never retries by itself.
         self._end_wait(run)

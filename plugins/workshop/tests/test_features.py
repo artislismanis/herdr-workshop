@@ -138,7 +138,7 @@ class OnTheEngine(Case):
         self.assertIn("features/abad.py pr_opened failed: ValueError: boom", [line.get("reason") for line in self.engine.store.history()])
 
     def test_a_run_hook_that_raises_leaves_the_others_and_the_run_goes_on(self):
-        for hook in ("prompt_added", "turn_ended", "step_finished", "sent_back"):
+        for hook in ("prompt_added", "turn_ended", "step_finished", "sent_to"):
             with self.subTest(hook):
                 self.setUp()
                 good = f"CALLS = []\n\ndef {hook}(*args):\n    CALLS.append(1)\n"

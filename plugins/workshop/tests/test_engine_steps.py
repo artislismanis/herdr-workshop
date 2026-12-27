@@ -719,7 +719,7 @@ class Throttled(Case):
         self.assertEqual([e["reason"] for e in self.engine.store.events(run) if e.get("held_as") == "limit"], ["held", ""])
 
     def test_a_held_run_held_after_resume_stays_running(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.throttle.held = "held"
         run = self.engine.resume(run)
         self.assertEqual((run.stands, run.held), ("working", "held"))
@@ -904,7 +904,7 @@ class CutOff(Case):
         self.engine.throttle = Throttle(path, {}, clock=lambda: self.now)
 
     def resumed(self):
-        return [(e["act"], e["step"]) for e in self.engine.store.history() if e["type"] == "lead_acted"]
+        return [(e["act"], e["step"]) for e in self.engine.store.history() if e["type"] == "operator_acted"]
 
     def test_with_resume_in_act_a_second_weekly_cut_off_runs_again_after_its_reset(self):
         reset, second = 3 * 86400.0, 4 * 86400.0
@@ -928,13 +928,13 @@ class CutOff(Case):
             with self.subTest(week=week):
                 self.setUp()
                 self.tools.hit_limit = True  # the transcript ends on the notice, which gives no reset
-                run = self.park_gone(self.start())
+                run = self.stop_gone(self.start())
                 self.usage(week, 9000.0)
                 self.assertEqual(operator.resume_at(self.engine, run), 9000.0 + RETRY_AFTER if resumes else 0.0)
 
     def test_a_resume_waits_for_the_throttle_and_runs_once_for_each_reset(self):
         self.tools.hit_limit = True
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.usage(100, 9000.0)
         self.assertEqual(operator.resume(self.engine, run).stands, "stop")  # the week at 100% holds steps too
         self.now = 9000.0 + RETRY_AFTER
@@ -943,16 +943,16 @@ class CutOff(Case):
         self.usage()
         run = operator.resume(self.engine, run)
         self.assertEqual((run.stands, self.resumed()), ("working", [("resume", "tasks")]))
-        run = self.park_gone(run)
+        run = self.stop_gone(run)
         self.now += 86400
         self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
 
     def test_a_look_by_the_operator_keeps_the_resets_a_resume_ran_for(self):
         self.tools.resets = 9000.0
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.usage()
         self.now = 9000.0 + RETRY_AFTER
-        run = self.park_gone(operator.resume(self.engine, run))  # the limit refuses again, with that same reset
+        run = self.stop_gone(operator.resume(self.engine, run))  # the limit refuses again, with that same reset
         operator.settle_stopped(self.engine, run, {"seen": {"question": run.reason, "answer": "", "rule": "", "suggest": ""}, "retry": False, "note": "", "step": "tasks"})
         self.assertEqual((operator.resume(self.engine, run).stands, self.resumed()), ("stop", [("resume", "tasks")]))
 
@@ -967,7 +967,7 @@ class CutOff(Case):
 
     def test_without_resume_in_act_a_stop_on_the_limit_stays_yours(self):
         self.tools.hit_limit = True
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.usage(100, 9000.0)
         self.engine.acts = frozenset({"fix", "merge"})
         self.now = 9000.0 + RETRY_AFTER

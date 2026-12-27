@@ -301,7 +301,7 @@ class OffInConfig(Numbered):
         self.assertEqual(self.under(self.listing(self.board(), DELIVERY), "Merging by itself"), [("r", "7")])
 
 
-class Parked(Numbered):
+class OldHeading(Numbered):
     def test_a_hold_stops_a_stopped_run_and_a_finished_one_until_it_ends(self):
         self.add("838", stands="stop", reason="The tests fail.")
         self.add("926", stands="finished", pr=url(926))

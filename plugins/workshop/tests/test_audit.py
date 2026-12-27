@@ -234,7 +234,7 @@ class Decisions(Case):
     def test_a_pass_is_logged_by_hand_or_by_a_comment(self):
         for comment, by in ((False, "session"), (True, "comment")):
             self.setUp()
-            run = self.park_gone(self.start())
+            run = self.stop_gone(self.start())
             self.engine._act(run, "override", "") if comment else self.engine.accept(run)
             self.assertEqual(self.said(), [("overridden", "tasks", by)])
             self.assertFalse(self.engine.comment)

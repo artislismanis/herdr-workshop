@@ -465,14 +465,14 @@ def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine
 def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
-    week = [e for e in events if e["type"] in ("lead_answered", "lead_retried", "lead_left") and recent(e, 7)]
+    week = [e for e in events if e["type"] in ("operator_answered", "operator_retried", "operator_left") and recent(e, 7)]
     today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") == "operator" and recent(e, 1))
     if not week and not today:
         return []
-    answered, retried = (sum(e["type"] == kind for e in week) for kind in ("lead_answered", "lead_retried"))
+    answered, retried = (sum(e["type"] == kind for e in week) for kind in ("operator_answered", "operator_retried"))
     lines = [rule("Operator", width), plain(f"  This week {answered} answered, {retried} retried, {len(week) - answered - retried} left for you   ${today:.2f} today")]
     for e in reversed(week[-5:]):
-        what = {"lead_answered": f"answered from: {e.get('rule', '')}", "lead_retried": f"retried {e.get('step', '')}: {e.get('why', '')}"}.get(e["type"], f"left for you, suggests: {e.get('suggest', '')}")
+        what = {"operator_answered": f"answered from: {e.get('rule', '')}", "operator_retried": f"retried {e.get('step', '')}: {e.get('why', '')}"}.get(e["type"], f"left for you, suggests: {e.get('suggest', '')}")
         lines.append(plain(cell(f"  {e['key']}  {clean(what)}", width), "dim"))
     return lines
 
@@ -1386,7 +1386,7 @@ def stage_heading(run: Run, stage: str, indexes: list[int], events: list[dict[st
     return Line([Span(f" {stage} ", block(style) if style != "dim" else "bold"), Span(f"  {word}", style), Span(f"   {total}" if total else "", "dim")])
 
 
-def sent_back(seen: list[dict[str, Any]]) -> list[tuple[int, str]]:
+def rounds_back(seen: list[dict[str, Any]]) -> list[tuple[int, str]]:
     """Each round a later step sent back, and why."""
     found, rounds, why = [], 0, ""
     for e in seen:
@@ -1426,7 +1426,7 @@ RUN_FILES = (  # written mid-run: they sit with the step running at their last w
     "draft.md", "annotations.md", "talk-settings.json", "design-note.md",
 )
 NEXT_FILES = ("standards.md", "rubric.md", "glossary.md", "rounds.md", "rounds-earlier.md", "rounds.json", "departures.md", "disputed.md")  # written as a prompt is built, before its step logs `running`
-EVENT_FILES = {LOOKED: ("lead_left", "lead_answered", "lead_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
+EVENT_FILES = {LOOKED: ("operator_left", "operator_answered", "operator_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
 
 
 def home_step(path: str, run: Run, events: list[dict[str, Any]]) -> int | None:
@@ -1523,7 +1523,7 @@ def timeline(run: Run, events: list[dict[str, Any]], reports: tuple[str, ...], w
         if past and not earlier:
             row += [Span("  "), Span(f" +{len({number for number, _ in past})} older ", "button", f"key:{ord('e')}")]
         lines.append(Line(row, path=latest))
-        lines += [Line([Span(under, "dim"), Span(cell(f"round {number}", 10)), Span(f"← {why}", "dim")]) for number, why in sent_back(seen)]
+        lines += [Line([Span(under, "dim"), Span(cell(f"round {number}", 10)), Span(f"← {why}", "dim")]) for number, why in rounds_back(seen)]
         lines += [file_row([Span(under, "dim")], path, room) for path, _ in beside if path]
         lines += [file_row([Span(under, "dim")], path, room, FILE_NOTES.get(path.rsplit("/", 1)[-1], "")) for path in placed.get(index, []) if earlier or latest_name(path.rsplit("/", 1)[-1]) == path.rsplit("/", 1)[-1]]
         if earlier:

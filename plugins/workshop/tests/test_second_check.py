@@ -1100,7 +1100,7 @@ class Stopped(Checks):
             self.tick()
             (check,) = self.checks()
             self.tools.statuses[check.step_agent] = "blocked"
-            self.engine._park(check, f"Agent {check.step_agent} is waiting for an answer in its pane.", "question")
+            self.engine._stop_run(check, f"Agent {check.step_agent} is waiting for an answer in its pane.", "question")
             self.engine.save(check)
             return check, "retry or override"
 

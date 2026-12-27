@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import answers
-from ..engine import STOPS, Engine, Park
+from ..engine import STOPS, Engine, Stop
 from ..engine_base import MERGING, SECOND_CHECK, SECOND_VERDICTS, commit_key, last_verdict, pr_key, second_verdicts, verdict_key
 from ..engine_steps import SECURITY_NOTE, left_out
 from ..launch import begin_check, no_room
@@ -254,7 +254,7 @@ def tick_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
                 _send_back(engine, run, said)
             if _delivers(run) and covers(engine, cfg, run):
                 _start(engine, cfg, run)
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             engine.store.event(run, "check_failed", reason=f"second check: {failed}")
     _forget_merged(engine)  # after the send-backs, which tell you of a PR that merged over a not safe
 
@@ -374,7 +374,7 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
     engine.store.write(SECOND_VERDICTS, said | {key: said.get(key, {}) | {"url": run.pr, "checking": head}})  # holds a merge until a verdict
     try:
         begin_check(engine, cfg, run, head)
-    except (Park, PipelineError, *STOPS) as failed:
+    except (Stop, PipelineError, *STOPS) as failed:
         engine.store.event(run, "check_failed", reason=f"The second check didn't start: {failed}")
         engine.tools.notify(f"Workshop: the second check of {run.key} didn't start", f"{failed} {run.pr}")
     run.check_tried = head  # after the start, so a tick killed during it leaves the commit to the next
@@ -450,9 +450,9 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     rule = {"goto": "build", "max": round_limit(run), "prompt": "fix-check.md"}
     try:
         engine._follow(run, {"id": SENDER, "kind": "agent"}, rule, "NOT_SAFE", f"See {engine.store.files(run) / SECOND_CHECK}.")
-    except Park as stop:
+    except Stop as stop:
         run.step, run.phase, run.next_prompt = run.index_of("build"), "", rule["prompt"]  # where a retry goes on
-        engine._park(run, str(stop), code_of(stop))
+        engine._stop_run(run, str(stop), code_of(stop))
     engine.save(run)
     _acted(engine, run, "sent")  # after the save, so a tick killed between them sends it again
     engine.advance(run)

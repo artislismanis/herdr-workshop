@@ -29,10 +29,10 @@ class OperatorOnUsage(unittest.TestCase):
         events = [
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.25, "key": "1"},
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.5, "key": "1"},
-            {"at": "2026-11-23T10:00:01Z", "type": "lead_left", "suggest": "Merge them yourself.", "key": "DE-1"},
-            {"at": "2026-11-22T09:00:00Z", "type": "lead_answered", "rule": "Profile: dev", "key": "DE-2"},
-            {"at": "2026-11-01T09:00:00Z", "type": "lead_answered", "rule": "Old", "key": "DE-3"},
-            {"at": "2026-11-23T11:00:00Z", "type": "lead_retried", "step": "qa", "why": "A test hung once.", "key": "DE-4"},
+            {"at": "2026-11-23T10:00:01Z", "type": "operator_left", "suggest": "Merge them yourself.", "key": "DE-1"},
+            {"at": "2026-11-22T09:00:00Z", "type": "operator_answered", "rule": "Profile: dev", "key": "DE-2"},
+            {"at": "2026-11-01T09:00:00Z", "type": "operator_answered", "rule": "Old", "key": "DE-3"},
+            {"at": "2026-11-23T11:00:00Z", "type": "operator_retried", "step": "qa", "why": "A test hung once.", "key": "DE-4"},
         ]
         text = joined(usage_view([], events, None, self.NOW))
         self.assertIn("This week 1 answered, 1 retried, 1 left for you   $0.75 today", text)

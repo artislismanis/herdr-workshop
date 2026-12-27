@@ -414,7 +414,7 @@ def _about(store: Store, run: Run, history: list[dict[str, Any]], floor: float) 
         if (where := prompt_source(name, repo, run.repo)) != "workshop":
             replaced.append(f"- `{name}`: {where}, `{dict(prompt_dirs(repo, run.repo))[where] / name}`")
     ours = [e for e in history if e["repo"] == run.repo]
-    rules = list(dict.fromkeys(f"- {e['rule']}" for e in ours if e["type"] == "lead_answered" and stamp(e["at"]) >= floor))
+    rules = list(dict.fromkeys(f"- {e['rule']}" for e in ours if e["type"] == "operator_answered" and stamp(e["at"]) >= floor))
     filed = [f"- {e['work_item']}" + (f": {e['title']}" if e.get("title") else "") for e in ours if e["type"] == "created" and re.fullmatch(rf"sweep-{re.escape(run.sweeping)}-\d+", e["key"])]
     held = standing(files)
     return "\n\n".join(

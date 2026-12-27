@@ -85,12 +85,12 @@ class Run:
     hooks_accepted: list[str] = field(default_factory=list)  # those you retried as they were, so they no longer stop it
     next_prompt: str = ""
     work_item_changed: bool = False  # `work-item.md` changed, by a sibling's merge or a move onto its base, which the next prompt says
-    sent_back: str = ""  # the step that sent the work back, so the next prompt can point at its findings
+    sender: str = ""  # the step that sent the work back, so the next prompt can point at its findings
     together: bool = False  # `security` reads before `ai-review` sends anything back. False for a run begun before that
     reads: dict[str, list[str]] = field(default_factory=dict)  # by reviewer's step id, the [tree, verdict] of its last read, until the findings go back
     senders: list[str] = field(default_factory=list)  # the steps the last send-back came from, the one in `sent_back` first
     heed_note: bool = False  # you sent the work back to a step you chose, so prompts point at your note until an agent's step passes
-    sent_back_by: str = ""  # who sent the work back last, set in `_take_back` alone: features/note.md
+    sender_who: str = ""  # who sent the work back last, set in `_take_back` alone: features/note.md
     loops: dict[str, int] = field(default_factory=dict)
     arms: dict[str, dict[str, Any]] = field(default_factory=dict)  # by step id, the arm, model and share of its trial
     model_refused: dict[str, str] = field(default_factory=dict)  # by step id, Claude Code's words where it can't use the trial model
@@ -583,7 +583,7 @@ def check_format(saved: Any, path: Path) -> None:
 
 
 BY_STEP = ("arms", "model_refused", "off_trial", "rungs", "denied_step", "reads", "seen_by", "passed", "loops", "send_backs", "premises", "diagnosis", "ruled", "note", "noted", "limit_cut")  # a run's fields keyed by step id, or holding one under SENT_BY
-OF_STEPS = ("sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "cut_report", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
+OF_STEPS = ("senders", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "cut_report", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
 SENT_BY = ("step", "by", "sender", "replace")
 
 

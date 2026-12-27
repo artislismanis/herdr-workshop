@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.__main__ import main  # noqa: E402
 from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING  # noqa: E402
-from workshop.engine import Park  # noqa: E402
+from workshop.engine import Stop  # noqa: E402
 from workshop.features.without_me import check_config, doctor, queue  # noqa: E402
 from workshop.launch import begin_prepare  # noqa: E402
 from workshop.merging import finish_merges, merge, merge_listed  # noqa: E402
@@ -317,7 +317,7 @@ class Queue(Case):
             with self.subTest(table=table, labels=labels):
                 self.on(*labels)
                 if why:
-                    with self.assertRaisesRegex((ToolError, Park), why):
+                    with self.assertRaisesRegex((ToolError, Stop), why):
                         ask(self.cfg(table))
                     self.assertEqual(self.work_items.held, list(labels))
                 else:
@@ -335,7 +335,7 @@ class Queue(Case):
 
     def test_a_prepare_that_needs_no_talk_is_held_to_it_before_any_label(self):
         self.on("size-s", "risk-low")
-        with self.assertRaisesRegex(Park, "allows no queueing"):
+        with self.assertRaisesRegex(Stop, "allows no queueing"):
             begin_prepare(self.engine, self.cfg(None), "repo/7")
         self.assertEqual(self.work_items.held, ["size-s", "risk-low"])
 

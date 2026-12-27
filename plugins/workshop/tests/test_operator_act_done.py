@@ -29,8 +29,8 @@ PLUGIN = Path(__file__).resolve().parents[1]
 
 
 def acted(engine):
-    """Each `lead_acted` event, as the text of its values."""
-    return [{str(v) for v in e.values()} for e in engine.store.history() if e["type"] == "lead_acted"]
+    """Each `operator_acted` event, as the text of its values."""
+    return [{str(v) for v in e.values()} for e in engine.store.history() if e["type"] == "operator_acted"]
 
 
 class Configured(Case):
@@ -501,10 +501,10 @@ class OperatorSkipsAResume(Limited):
 
 
 class LeadActedEvents(Configured):
-    """Done line 10: each act logs one `lead_acted` event, which holds the act and the PR or step, and `workshop events` lists it."""
+    """Done line 10: each act logs one `operator_acted` event, which holds the act and the PR or step, and `workshop events` lists it."""
 
     def test_the_reference_lists_the_event(self):
-        self.assertIn("## `lead_acted`", events.render())
+        self.assertIn("## `operator_acted`", events.render())
 
     def test_a_fix_and_a_resume_each_log_one_event(self):
         self.fixed_on_open_pr(["fix"])

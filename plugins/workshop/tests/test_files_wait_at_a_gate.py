@@ -94,7 +94,7 @@ class PlanAtAGate(Case):
         self.assertEqual(self.at(self.engine.approve(first)), ("working", "build", "DE-2"))
 
     def test_a_stopped_run_with_code_still_holds(self):
-        self.park_gone(self.engine.approve(self.planned("DE-1")))
+        self.stop_gone(self.engine.approve(self.planned("DE-1")))
         self.assertEqual(self.planned("DE-2", "tasks", "build").waits_on, "DE-1")
 
     def test_a_gate_with_commits_or_edits_or_no_answer_from_git_holds(self):

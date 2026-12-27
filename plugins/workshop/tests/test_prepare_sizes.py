@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop import __main__ as cli  # noqa: E402
 from workshop.doctor import Result, _repo  # noqa: E402
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.pipeline import PipelineError, load  # noqa: E402
 from workshop.profiles import CELLS, build, cell_for, shipped  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
@@ -193,7 +193,7 @@ class BySize(Sized):
 
     def test_a_small_work_item_the_principal_cant_queue_is_refused_before_any_label(self):
         self.engine.person = False
-        with self.assertRaisesRegex(Park, "waits for you"):
+        with self.assertRaisesRegex(Stop, "waits for you"):
             self.begun({"without_me": {"queue": ["M-low"]}}, "S", "low")
         self.assertEqual(self.tagged(), [])
 

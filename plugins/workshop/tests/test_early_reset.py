@@ -260,7 +260,7 @@ class AStoppedRun(EarlyReset):
         self.stop_on_second_cut(act=["resume"])
         run = self.beat(0, ["resume"])
         self.transcript(weekly=SECOND)
-        self.engine._park(run, "tasks finished without writing tasks.md.", "report")
+        self.engine._stop_run(run, "tasks finished without writing tasks.md.", "report")
         self.engine.save(run)
         self.assertEqual(self.beat(99, ["resume"]).stands, "stop")
         self.now = SECOND + RETRY_AFTER
