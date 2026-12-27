@@ -20,6 +20,37 @@ Writing the code was never the whole job. Someone has to plan it, test it, doubt
 4. **You get a draft pull request,** with the review notes beside the diff.
 5. **You merge it, or say what to change.**
 
+```mermaid
+flowchart TD
+    pick(["You pick a ticket"]):::you
+    subgraph work["Workshop"]
+        tasks["tasks: an agent plans it"]
+        approve(["approve: you say yes to the plan"]):::you
+        build["build: a fresh agent builds it"]
+        qa["qa: your tests run"]
+        review["ai-review: another agent reviews it"]
+        pr["open-pr: a draft pull request"]
+    end
+    merge(["You merge it, or say what to change"]):::you
+    stuck(["Workshop is stuck: you answer"]):::you
+
+    pick --> tasks
+    tasks -->|most tickets| build
+    tasks -->|bigger, high-risk ones| approve
+    approve --> build
+    build --> qa
+    qa -->|pass| review
+    qa -->|fail| build
+    review -->|pass| pr
+    review -->|a fault| build
+    pr --> merge
+    merge -->|a change| build
+    work <-.->|at any step| stuck
+    classDef you stroke-width:4px
+```
+
+Workshop plans, builds, tests and reviews a draft, and you act at each thick outline.
+
 Tickets move side by side, and one board says which of them need you.
 
 ## What makes it different
