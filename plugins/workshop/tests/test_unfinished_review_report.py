@@ -52,6 +52,15 @@ class Unfinished(Case):
         self.restart()
         self.assertEqual((self.files("ai-review-*.md"), self.files("stale-*")), ({"ai-review-1.md": WHOLE}, {}))
 
+    def test_a_message_ends_the_cut_off_mark(self):
+        run = self.reviewing()
+        self.leaves(HALF)
+        run.cut_report, run.independent = "ai-review", True
+        self.engine._new_turn(run, run.step_agent, "Go on.")
+        self.leaves(WHOLE)
+        self.engine._prompt_agent(run, run.current)
+        self.assertEqual(self.files("ai-review-*.md"), {"ai-review-1.md": WHOLE})
+
     def test_only_a_finished_report_gets_a_round_number(self):
         """A rule that always holds, on reports made from a fixed seed."""
         dice, seen = random.Random(1395), set()

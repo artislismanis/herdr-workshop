@@ -130,6 +130,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self._cut_off_attempt(old, run)
                 run.guidance = [one | {"planned": False} for one in old.guidance if not one["read"]]
                 run.replan = True
+            else:
+                for step in old.pipeline["steps"]:
+                    if step["id"] == old.cut_report:  # the new run has no mark, so the cut report goes now
+                        self._set_unfinished_aside(run, step, True)
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
             run.old_reports = [path.stat().st_mtime_ns for path in self.store.files(run).glob("*") if path.is_file()]
             run.bug = old.bug  # a redo from later on never reads the tasks
