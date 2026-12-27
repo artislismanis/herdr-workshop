@@ -320,13 +320,12 @@ class Reviews(unittest.TestCase):
 
 
 class Marks(unittest.TestCase):
-    def test_both_marks_are_set_for_every_chart_and_come_from_log_lines(self):
+    def test_both_marks_cover_every_chart_and_only_new_models_are_on_at_first(self):
         marks = dashboard()["annotations"]["list"]
-        self.assertEqual([m["name"] for m in marks], ["Merges to herdr-workshop", "New models"])
+        self.assertEqual([(m["name"], m["enable"]) for m in marks], [("Merges to herdr-workshop", False), ("New models", True)])
         self.assertIn('type="merged" | host=~"$host" | repo="herdr-workshop"', marks[0]["expr"])
         self.assertIn('type="new_model"', marks[1]["expr"])
         for m in marks:
-            self.assertTrue(m["enable"])
             self.assertNotIn("filter", m)  # which would leave some charts out
             self.assertTrue(m["expr"].startswith("{"), m["expr"])
             self.assertEqual(m["target"]["expr"], m["expr"])
@@ -380,7 +379,7 @@ class Page(unittest.TestCase):
                 self.assertIn(f"**{title}**", page)
         for question in PARTS:
             self.assertIn(f"\n## {question}\n", page)
-        for said in ("delivery-dashboard.json", "see-delivery-over-time.png", "files_held", "max_query_series", "counts as $0", "before the range", "day it began"):
+        for said in ("delivery-dashboard.json", "see-delivery-over-time.png", "files_held", "max_query_series", "counts as $0", "before the range", "day it began", "are off at first"):
             self.assertIn(said, page)
 
 

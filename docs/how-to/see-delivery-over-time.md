@@ -9,6 +9,8 @@ The **Delivery over time** dashboard asks five questions, from top to bottom. Al
 
 ![The five parts of the page, with a week of real figures](see-delivery-over-time.png)
 
+This picture has the marks for merges on. The page opens with them off.
+
 ## Import it
 
 1. Set up the telemetry store, as in [Track Claude Code spend](track-claude-code-spend.md).
@@ -73,7 +75,7 @@ A review sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_S
 
 ## What changed?
 
-Each chart over time has two sorts of mark. **The marks on the charts** is a short key to them. You can turn each sort off at the top.
+Each chart over time has two sorts of mark. **The marks on the charts** is a short key to them. Each sort has a switch at the top. The marks for merges are off at first, so turn on `Merges to herdr-workshop` to see them.
 
 - Pale blue is a merge to `herdr-workshop`, at the time workshop saw it. Your config must give the repo that name.
 - Red is [a model new to a step](../../plugins/workshop/workshop/features/model_mark.md). Workshop marks a new model from its `new_model` event, so older rounds have no mark.
