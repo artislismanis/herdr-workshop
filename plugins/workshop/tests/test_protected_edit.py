@@ -839,7 +839,7 @@ class Leftover(Edits):
 
     TWICE = edit(f"--- a/{SETTINGS}\n+++ b/{SETTINGS}\n@@ -1,6 +1,7 @@\n x\n x\n x\n+x\n x\n x\n x\n", SETTINGS)
 
-    def setUp(self):
+    def setUp(self, blind=()):
         super().setUp()
         self.put(SETTINGS, "x\n" * 8)
         self.file = self.kept() / "protected-edit.md"
@@ -848,7 +848,12 @@ class Leftover(Edits):
         for name in ("rename", "replace", "unlink"):
             self.stuck.enter_context(mock.patch.object(Path, name, self.fails(getattr(Path, name))))
         self.ask(self.TWICE)
-        self.assertEqual(self.yes()[0], 0)
+        with contextlib.ExitStack() as second:
+            if blind:
+                with mock.patch.object(protected_edit, "_write", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    self.yes()
+                second.enter_context(self.blind(blind))
+            self.assertEqual(self.yes()[0], 0)
         self.assertEqual((self.now_run().stands, self.file.read_text()), ("working", self.TWICE))
 
     def fails(self, real):
@@ -857,6 +862,10 @@ class Leftover(Edits):
                 raise OSError("no leave")
             return real(path, *args, **kwargs)
         return call
+
+    def blind(self, names):
+        """Workshop can't look at the file in these ways."""
+        return mock.patch.multiple(Path, **{name: self.fails(getattr(Path, name)) for name in names})
 
     def applied_once(self):
         self.assertEqual((self.text(), len(self.events("protected_edit_applied"))), ("x\n" * 9, 1))
@@ -873,6 +882,23 @@ class Leftover(Edits):
         self.assertEqual([path.name for path in self.kept().glob("protected-edit*")], ["protected-edit-1.md"])
         self.assertEqual(((self.kept() / "protected-edit-1.md").read_text(), self.now_run().edit_left), (self.TWICE, []))
         self.applied_once()
+
+    def test_one_that_workshop_cannot_look_at_for_a_while_is_still_the_applied_one(self):
+        for names, at_yes in itertools.product((["read_bytes"], ["read_bytes", "stat"]), (True, False)):
+            with self.subTest(names, at_yes=at_yes):
+                self.stuck.close()
+                self.setUp(names if at_yes else ())
+                logged = len(self.events("check_failed"))
+                run = self.now_run()
+                with contextlib.nullcontext() if at_yes else self.blind(names):
+                    run = self.finish_agent(run, run.agent, "build")
+                self.assertEqual((run.stands, run.edit_digest, run.current["id"]), ("working", "", "polish"))
+                self.assertEqual(len(self.events("check_failed")), logged + 1)
+                self.stuck.close()
+                self.finish_agent(run, run.agent, "polish")
+                self.assertEqual([(path.name, path.read_text()) for path in self.kept().glob("protected-edit*")], [("protected-edit-1.md", self.TWICE)])
+                self.assertEqual(self.now_run().edit_left, [])
+                self.applied_once()
 
     def test_one_whose_copy_is_there_already_leaves_no_second_copy(self):
         (self.kept() / "protected-edit-1.md").write_text(self.TWICE)

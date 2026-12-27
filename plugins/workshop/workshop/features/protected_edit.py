@@ -361,26 +361,39 @@ def _tidy(engine: Engine, run: Run, *parts: Callable[[], None]) -> None:
 
 
 def _mark(file: Path, digest: str) -> list[Any]:
-    """What tells this file from the same diff sent again later, or nothing where it doesn't hold that diff."""
+    """The hash and the write time, which tells this file from the same diff sent again later, or nothing where it holds something else. One that can't be read gets a mark too, as it may hold that diff. Its time is None where that can't be read either."""
+    written = None
     try:
-        return [digest, file.stat().st_mtime_ns] if _has(file, digest) else []
+        found = file.stat()
+        written = found.st_mtime_ns
+        holds = stat.S_ISREG(found.st_mode) and digest_of(file.read_bytes()) == digest
+    except (FileNotFoundError, NotADirectoryError):
+        holds = False
     except OSError:
-        return []
+        holds = True
+    return [digest, written] if holds else []
 
 
 def _lingers(engine: Engine, run: Run) -> bool:
-    return bool(run.edit_left) and _mark(engine._edit_file(run), run.edit_left[0]) == run.edit_left
+    left = run.edit_left
+    found = _mark(engine._edit_file(run), left[0]) if left else []
+    return bool(found) and (found == left or None in (found[1], left[1]))
 
 
 def sent(engine: Engine, run: Run) -> bool:
     """Whether an agent left a diff to deal with. One that a yes applied and couldn't move isn't."""
-    return engine._edit_file(run).exists() and not _lingers(engine, run)
+    return not _lingers(engine, run) and engine._edit_file(run).exists()
 
 
 def put_by(engine: Engine, run: Run) -> None:
     """Tries again to keep the applied diff that a yes couldn't move."""
+
+    def keep() -> None:
+        engine._edit_file(run).read_bytes()  # raises where it can't be read, so the log says why it stays
+        _keep(engine, run, run.edit_left[0], True)
+
     if _lingers(engine, run):
-        _tidy(engine, run, lambda: _keep(engine, run, run.edit_left[0], True))
+        _tidy(engine, run, keep)
     if not _lingers(engine, run):
         run.edit_left = []
 
