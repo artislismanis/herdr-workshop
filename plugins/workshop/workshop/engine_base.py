@@ -106,6 +106,8 @@ CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge y
 LANDING = "landing.json"  # by PR URL, each the tick set out to merge: the head it tried, empty to try again, and its marks. features/land.md
 LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, which `workshop status` says
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
+LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
+LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
 MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
 
 

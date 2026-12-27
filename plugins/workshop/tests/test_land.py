@@ -98,7 +98,7 @@ class Lands(Case):
         self.assertIn('"type": "merged_by_tick"', (self.engine.store.root / "events.jsonl").read_text(encoding="utf-8"))
 
     def test_the_old_word_in_act_merges_nothing(self):
-        self.assertEqual(self.tick(act=("land", "merge")), [])
+        self.assertEqual(self.tick(act=("merge-finished", "merge")), [])
 
     def your_go(self, **pr):
         self.engine.person = True
@@ -909,6 +909,7 @@ class Lands(Case):
     def test_status_says_why_a_ready_pr_with_no_mark_at_its_head_is_left(self):
         for why, mark, said in (("no mark", {}, "it has left draft with no mark from the tick"), ("a push", {"ready": "a0"}, "it was pushed to since the tick marked it ready")):
             with self.subTest(why):
+                self.setUp()
                 self.tools.pr["isDraft"] = False
                 self.engine.store.write(LANDING, {URL: {"head": ""} | mark})
                 self.assertEqual(self.tick(), [])

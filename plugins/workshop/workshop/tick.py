@@ -8,13 +8,13 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, operator, outcomes, reconcile, workstream_lead
+from . import features, followups, landing_reads, operator, outcomes, reconcile, workstream_lead
 from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
-from .engine_base import MERGING
+from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
 from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
@@ -536,9 +536,19 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     hooked(engine, "second_check", "tick_reviews", partial(second_check.tick_reviews, engine, cfg))
     landing = saved_landing(engine.store, cfg).repos
     history = engine.store.history() if landing else []
+    left = engine.store.read(LANDING_LEFT)
+
+    def due_head(run: Run, first: bool) -> str | None:
+        """The head a review of the PR would read, or None where none is due."""
+        pr = engine.tools.pr_state(run.pr, fresh=True)  # the run may not have seen a merge yet, nor your go that took it out of draft
+        if pr["state"] == "MERGED" or not pr["isDraft"]:
+            return None
+        head: str = pr.get("headRefOid", "")
+        return head if first or review_due(engine, cfg, run, head) else None
+
     for run in engine.store.all():
         first = run.wants_review and not run.reviewed_by  # the one its cell asks for. Any other is for a head a reply run pushed
-        again = run.repo in landing and run.pr and not (run.over or run.merged_by) and reply_pushes(history, run.repo, run.pr)[-1:] not in ([], [run.review_head])
+        again = run.repo in landing and run.pr and run.pr not in left and not (run.over or run.merged_by) and reply_pushes(history, run.repo, run.pr)[-1:] not in ([], [run.review_head])
         if not ((first or again) and engine.reviewable(run)) or run.hold_reason or engine.writer_on(run) or second_check.covers(engine, cfg, run):
             continue
         if run.pr.rstrip("/") in engine.store.read(MERGING):
@@ -546,11 +556,8 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         if no_room(engine, cfg):
             break
         try:
-            pr = engine.tools.pr_state(run.pr, fresh=True)  # the run may not have seen a merge yet, nor your go that took it out of draft
-            if pr["state"] == "MERGED" or not pr["isDraft"]:
-                continue
-            head = pr.get("headRefOid", "")
-            if not (first or review_due(engine, cfg, run, head)):
+            look = partial(due_head, run, bool(first))
+            if (head := look() if first else landing_reads.settled(engine, run, look)) is None:
                 continue
         except STOPS as failed:  # the next tick asks again
             engine.store.event(run, "check_failed", reason=f"reading {run.pr} before its second AI review: {failed}")

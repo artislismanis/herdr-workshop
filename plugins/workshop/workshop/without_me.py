@@ -9,7 +9,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from . import acting, short_paths, slow_calls
+from . import acting, landing_reads, short_paths, slow_calls
 from .engine import STOPS, Engine, Stop, ci_state
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
@@ -60,7 +60,7 @@ def risk_now(engine: Engine, cfg: dict[str, Any], name: str, run: Run) -> str:
 def pr_work_items(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, dict[str, list[str]], str]:
     """The key of the run that opened the PR, the labels of its work items and the cell it began in. With no such run, no key, and the work items GitHub says the PR closes."""
     if run := next((run for run in engine.store.all() if run.pr == url and not (run.on_a_pr or run.solo or run.independent)), None):
-        return run.key, {run.key: prepare_source(cfg, name).work_item.labels(run.key)}, run.cell
+        return run.key, {run.key: landing_reads.labels(engine, name, run.key, lambda: prepare_source(cfg, name).work_item.labels(run.key))}, run.cell
     return "", engine.tools.closes(url), ""
 
 

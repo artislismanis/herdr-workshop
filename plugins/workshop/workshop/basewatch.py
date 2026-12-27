@@ -3,6 +3,7 @@
 from functools import cache
 from typing import Any
 
+from . import landing_reads
 from .engine import STOPS, Engine
 from .engine_base import BASES, CI_MINUTES, CI_SETTLE, unfinished
 from .tools import BASE_RED, owner_repo
@@ -32,6 +33,8 @@ def merge_commit(engine: Engine, url: str) -> str:
 
 def look(engine: Engine, on: tuple[str, str] | None = None) -> None:
     """Reads the CI of each merge that hasn't finished or is red, all of them or those into one (slug, branch)."""
+    if landing_reads.replaying(engine.tools):  # features/land.md, "What a held PR costs": the tick has looked already
+        return
     records = engine.store.read(BASES)
     before = repr(records)
     for url, entry in list(records.items()):
