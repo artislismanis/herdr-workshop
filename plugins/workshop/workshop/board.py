@@ -1567,14 +1567,15 @@ class Board:
             if not line.startswith(ANSWERS):
                 ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
         ranked.append((6, plain()))
-        said = [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])]
+        texts = dict(part.options) if part else {}
+        said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
         if part and part.picked is not None and said:
             said[0] += RECOMMENDED
         for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
                 parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
-            ranks = (0, 4) if i == self.choice else (3, 5)
+            ranks = (0, 1 if part and part.long_ask else 4) if i == self.choice else (3, 5)  # the end of a long question is in there
             ranked += [(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)]
         if asking.links:
             buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]

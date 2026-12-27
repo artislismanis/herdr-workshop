@@ -135,7 +135,7 @@ def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str,
         names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
         about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
         found += entry(
-            f"**{one.number}.** {plain('; '.join(part.ask for part in one.shorts))}",
+            f"**{one.number}.** {plain('; '.join(part.long_ask or part.ask for part in one.shorts))}",
             f"For: {', '.join(names)}" if names else "",
             *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
             f"Do: {by_hand(engine, one)}{way(one)}",

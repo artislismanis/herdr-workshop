@@ -2,12 +2,13 @@
 
 import re
 from collections.abc import Iterable
+from functools import partial
 from typing import NamedTuple
 
 from .card import RECOMMENDED
 from .engine_planning import WRITES
 from .gate_background import shown, tidy
-from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, SEND_BACK, TALK, Ask, advised, heads_in, numbered
+from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, SEND_BACK, TALK, Ask, advised, heads_in, numbered, unweighed
 
 LIMIT = 60  # words from the question to the options, with no count of the release steps
 ABOUT = 3  # the number, the name and the reference, which the board and the list have there too
@@ -39,6 +40,7 @@ class Short(NamedTuple):
     after: tuple[str, ...] = ()
     whole: tuple[str, ...] = ()  # each line in full, where the short text cut or left out one
     room: int = LIMIT  # the words left for the text itself
+    long_ask: str = ""  # the whole question, where an option has the line of it that doesn't fit
 
     def below(self) -> list[str]:
         """The lines between the question and the options. The labels go where they would take the text past the limit."""
@@ -96,8 +98,8 @@ def _same(line: str) -> str:
     return LABELLED.sub("", line, count=1).casefold().strip(" .?!…")
 
 
-def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT, writes: bool = False) -> Short:
-    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts, but one that a yes `writes` stays whole, even past the limit. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words."""
+def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT) -> Short:
+    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words."""
     ask = ask or "This decision has no question."
     total = LIMIT - ABOUT - len(place.split()) - beside
     steps = [*steps]
@@ -116,7 +118,7 @@ def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", 
     told.add(_same(reason))
     rest = new(background)
     room = total - _words(notes)
-    asks = ask if writes else clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *rest]))))
+    asks = clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *rest]))))
     room -= _words([asks])
     waiting = clip(holds, min(HOLDS, room))
     reasons = _within(whys, room - _words([waiting]), 1)
@@ -152,7 +154,8 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
         said = card.says or tuple(label for label, _, _ in card.options)
         ask, *context = cleaned([card.question, *card.context[: len(card.context) - len(card.background)]])
         place = PLACE.match(ask)
-        writes = proposals and ask[place.end() if place else 0 :].startswith(WRITES)
+        ask = ask[place.end() :] if place else ask
+        writes = next((start for start in WRITES if proposals and ask.startswith(start)), "")
         into = [tidy(line) for line in card.context if line.startswith(INTO)][-1:] if writes else []  # the last, as workshop adds its own after the words of the agent
         context = [line for line in context if line not in into]
         parts = _parts(context, heads_in(card) if any(command == "merge-listed" for _, command, _ in card.options) else [])
@@ -165,22 +168,26 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
         whys = [*parts["Why"], *parts["Why now"]]
         overview = [] if proposals or not first else [f"Overview: {line}" for line in parts["Overview"]]
         change = [line for line in card.background if not line.startswith(STEP.strip())] if first else []
-        found.append(
-            fitted(
-                ask[place.end() :] if place else ask,
-                place[1] if place else "",
-                [*whys[:1], *(cleaned(noted) if first else [])],
-                holds if first else "",
-                [*whys[1:], *parts["Background"], *overview, *parts[""], *change],
-                [*[f"Risk: {risk}."] * bool(risk), *into, *(line for line in card.background if line.startswith(STEP.strip()))] if first else [],
-                [(number, line) for number, line, (_, command, _) in zip(numbers, cleaned([*said]), card.options) if command not in BOARD_ONLY],
-                pick,
-                clip(reason[0], LIMIT if pick else UNPICKED) if reason else "",
-                parts["After"],
-                _words([*said_first, *parts["After"], *[NO_MERGE] * merges]),
-                writes=writes,
-            )
+        rows = [(number, line) for number, line, (_, command, _) in zip(numbers, cleaned([*said]), card.options) if command not in BOARD_ONLY]
+        text = partial(
+            fitted,
+            place=place[1] if place else "",
+            why=[*whys[:1], *(cleaned(noted) if first else [])],
+            holds=holds if first else "",
+            background=[*whys[1:], *parts["Background"], *overview, *parts[""], *change],
+            steps=[*[f"Risk: {risk}."] * bool(risk), *into, *(line for line in card.background if line.startswith(STEP.strip()))] if first else [],
+            picked=pick,
+            reason=clip(reason[0], LIMIT if pick else UNPICKED) if reason else "",
+            after=parts["After"],
+            beside=_words([*said_first, *parts["After"], *[NO_MERGE] * merges]),
         )
+        one = text(ask, options=rows)
+        yes = next(((number, unweighed(label)) for number, (label, command, _) in zip(numbers, card.options) if command == "approve"), None)
+        if writes and yes and one.ask != ask:
+            line = ask.removeprefix(writes).removesuffix("?")
+            rows = [(number, f'{row}. The line: "{line}"' if number == yes[0] else row) for number, row in rows]
+            one = text(f"{writes.removesuffix(': ')} that `{yes[1]}` gives in full?", options=rows)._replace(long_ask=ask)
+        found.append(one)
     return found
 
 

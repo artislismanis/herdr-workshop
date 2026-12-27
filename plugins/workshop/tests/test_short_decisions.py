@@ -20,10 +20,10 @@ from fakes import FakeTools  # noqa: E402
 from workshop import followups, short  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.features import asks, question_guard  # noqa: E402
+from workshop.features import asks, page, question_guard  # noqa: E402
 from workshop.merging import open_decision  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
-from workshop.boardview import EDIT_HALF  # noqa: E402
+from workshop.boardview import EDIT_HALF, row_item  # noqa: E402
 from workshop.stopcards import ANSWERS, Ask, advised  # noqa: E402
 
 CFG = {"repos": {"r": {"path": "/"}}}
@@ -205,7 +205,7 @@ class SameText(Kinds):
 
 
 class Rules(Kinds):
-    """A yes to a standing decision writes the line of its question to a file, so both are there whole."""
+    """A yes to a standing decision writes a line to a file. Both are there whole, and never past the limit before the options."""
 
     SHORT = "Ask before a new table."
     RULE = f"When a run stops on a flaky browser test, retry it once and then ask. {LONG}. {LONG}. Never merge without my own yes"
@@ -231,28 +231,63 @@ class Rules(Kinds):
                     with self.subTest(line=line, words=words, remove=remove):
                         self.setUp()
                         self.rule(line, words, remove)
-                        wanted = {f"{'Remove' if remove else 'Add'} the standing decision: {line}?", self.into}
+                        does, yes = ("Remove", "Remove it") if remove else ("Add", "Write it")
+                        long = line == self.RULE
+                        wanted = {f"{does} the standing decision that `{yes}` gives in full?" if long else f"{does} the standing decision: {line}?", self.into}
                         board = Board(self.engine(), CFG, lambda: self.now)
                         board.reload()
-                        self.assertLessEqual(wanted, {*self.told("r/1", "Go")[0].splitlines()})
-                        self.assertLessEqual(wanted, {*self.on_the_board()})
-                        self.assertLessEqual(wanted, {*self.in_the_list()})
                         [card] = board.answers(self.store.find("r/1"))
-                        self.assertLessEqual(wanted, {card.short.ask, *card.short.below()})
-                        self.assertLessEqual(wanted, {self.only()["ask"], *self.only()["background"]})
+                        entry = self.only()
+                        lines, options = self.told("r/1", "Go")
+                        places = {
+                            "box": ([*lines.splitlines()], ": ".join(options[0])),
+                            "board": self.halves(self.on_the_board()),
+                            "list": self.halves(self.in_the_list()),
+                            "card": ([card.short.ask, *card.short.below()], card.short.options[0][1]),
+                            "json": ([entry["ask"], *entry["why_now"], *entry["background"]], entry["options"][0]["text"]),
+                        }
+                        for place, (before, first) in places.items():
+                            self.assertLessEqual(wanted, {*before}, place)
+                            self.assertLessEqual(len(" ".join(before).split()) + (place in ("board", "list")), 60, place)  # those two have its number too
+                            self.assertTrue(first.startswith(f"{yes}: "), place)
+                            self.assertEqual(f'. The line: "{line}"' in first, long, place)
 
-    def test_the_rest_gives_way_so_a_line_with_room_keeps_the_limit(self):
-        for words in (1, 25, 90):
-            with self.subTest(words):
-                self.setUp()
-                self.rule(self.SHORT, words)
-                [lines, _] = self.told("r/1", "Go")
-                self.assertLessEqual(len(lines.split()), 60)
+    @staticmethod
+    def halves(rows):
+        """The rows before the options, and the text of the first option."""
+        at = next(n for n, row in enumerate(rows) if row.startswith("1. "))
+        return rows[:at], rows[at].removeprefix("1. ")
+
+    def test_a_line_of_any_length_is_whole_in_one_place_and_holds_the_limit(self):
+        for words in range(1, 80, 3):
+            for reasons in (1, 12, 40):
+                with self.subTest(words=words, reasons=reasons):
+                    self.setUp()
+                    line = f"{'on ' * words}it"
+                    self.rule(line, reasons)
+                    [lines, options] = self.told("r/1", "Go")
+                    self.assertLessEqual(len(lines.split()), 60)
+                    self.assertEqual([lines.count(f": {line}?"), options[0][1].count(f'"{line}"')].count(1), 1)
+                    self.assertIn(self.into, lines.splitlines())
+
+    def test_the_card_the_row_and_the_page_have_a_long_line_whole(self):
+        self.rule(self.RULE)
+        board = Board(self.engine(), CFG, lambda: self.now)
+        board.reload()
+        board.asking = board.answers(self.store.find("r/1"))[0]
+        rows = [row.text.strip() for row in board.note(60)]
+        self.assertIn(f'"{self.RULE}"', " ".join(rows))
+        least = next(height for height in range(len(rows), 0, -1) if f'"{self.RULE}"' not in " ".join(row.text.strip() for row in board.note(60, height)))
+        self.assertNotIn("Into: ", "\n".join(row.text for row in board.note(60, least)))  # each line above the options goes before the end of this one
+        [one] = asks.listing(self.engine(), CFG)
+        self.assertIn(f"{self.RULE}?", "\n".join(page.needs_you(self.engine(), [one], {}, str, self.now)))
+        [row] = [row for row in board.standing().rows if row.group == "Needs you"]
+        self.assertIn(f"{self.RULE}?", row_item(row, lambda run: "", lambda url: "").title)
 
     def test_a_yes_writes_the_line_that_the_box_gave(self):
         self.rule(self.RULE)
         box = self.told("r/1", "Go")
-        self.assertIn(f" {self.RULE}?\n", box[0])
+        self.assertIn(f'The line: "{self.RULE}"', box[1][0][1])
         self.assertNotIn(self.RULE, self.workflow.read_text(encoding="utf-8"))
         self.click(box, box[1][0][0])
         code, _, err = self.run_main("approve", "r/1")
