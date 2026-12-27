@@ -120,6 +120,19 @@ class Doctor(Folder):
                     path.parent.rmdir()
         self.assertTrue(self.looked().ok)
 
+    def test_a_move_or_an_undo_that_was_cut_off_fails(self):
+        cut = self.root / "before-move-2"
+        self.put("before-move-1/list.json")
+        self.put("before-move-2/list.json")
+        self.put("moved.json", {"at": "x", "backup": "before-move-1", "format": 2})  # the move before this one ended
+        self.assertTrue(self.looked().detail.startswith(f"{cut}: a move was cut off."))
+        self.put("moved.json", {"at": "x", "backup": cut.name, "format": FORMAT})
+        self.assertTrue(self.looked().ok)
+        undo = self.put("undo.json", {"backup": cut.name})
+        found = self.looked()
+        self.assertFalse(found.ok)
+        self.assertTrue(found.detail.startswith(f"{undo}: an undo of the move was cut off."))
+
     def test_a_file_it_cant_read_fails_and_the_ones_after_it_are_still_looked_at(self):
         bad = [self.put(name, text) for name, text in (("runs/a--1.json", ""), ("runs/b--1.json", '{"format": 3, "rep'), ("runs/c--1.json", "[]"), ("sizes.json", "{"), ("workstreams/w/record.json", ""))]
         closed = self.put("runs/d--1.json", {"format": 3})
@@ -159,12 +172,12 @@ class NoWrites(Folder):
     """An install can end minutes before it goes back. What starts in between leaves the old files alone."""
 
     def old_states(self):
-        for name, content in (("runs/r--1.json", {"repo": "r", "key": "1"}), ("runs/r--1.json", {"format": 2, "repo": "r", "key": "1"}), ("lead-cost.json", {}), ("lead/CLAUDE.md", "")):
+        for name, content in (("runs/r--1.json", {"repo": "r", "key": "1"}), ("runs/r--1.json", {"format": 2, "repo": "r", "key": "1"}), ("lead-cost.json", {}), ("lead/CLAUDE.md", ""), ("before-move-1/list.json", {}), ("undo.json", {"backup": "before-move-1"})):
             with self.subTest(name, content=content):
                 path = self.put(name, content)
                 yield
                 path.unlink()
-                if name.startswith("lead/"):
+                if name.startswith(("lead/", "before-move-1/")):
                     path.parent.rmdir()
 
     def test_the_store_refuses_each_write(self):
