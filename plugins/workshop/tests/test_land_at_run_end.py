@@ -363,6 +363,10 @@ class Figures(unittest.TestCase):
                 self.assertIsNone(self.figure(events))
                 self.assertNotIn("End of a run to its merge", stats(events))
 
+    def test_a_run_that_ended_with_no_pr_is_left_out(self):
+        events = [self.event("finished", 0, pr=""), self.event("merged_by_tick", 5, pr=""), *self.events(3)]
+        self.assertEqual(self.figure(events), {"median_minutes": 3.0, "slowest_minutes": 3.0, "merges": 1})
+
     def test_the_time_runs_from_the_last_end_of_the_delivery_run_before_the_merge(self):
         events = [self.event("finished", 0), self.event("finished", 10), self.event("finished", 18, key="reply-9"), self.event("merged_by_tick", 20), self.event("finished", 25)]
         self.assertEqual(self.figure(events), {"median_minutes": 10.0, "slowest_minutes": 10.0, "merges": 1})

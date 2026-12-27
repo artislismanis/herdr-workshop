@@ -215,8 +215,8 @@ def run_end_to_merge(events: list[dict[str, Any]]) -> list[float]:
     """The seconds from the last `finished` of a delivery run to each merge of its PR by the tick."""
     ended: dict[tuple[str, str, str], float] = {}
     found = []
-    for e in [e for e in events if e["type"] in ("finished", "merged_by_tick")]:
-        at = (e["repo"], e["key"], e.get("pr", ""))
+    for e in [e for e in events if e["type"] in ("finished", "merged_by_tick") and e.get("pr")]:
+        at = (e["repo"], e["key"], e["pr"])
         if e["type"] == "finished":
             ended[at] = stamp(e["at"])
         elif at in ended:
