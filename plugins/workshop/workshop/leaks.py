@@ -7,7 +7,7 @@ import math
 import re
 from collections import Counter
 
-from .shell import ToolError
+from .shell import COMMAND, ToolError
 
 SHAPES = (
     ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36}|\bgithub_pat_[A-Za-z0-9_]{60,}")),
@@ -23,7 +23,7 @@ ASSIGNED = re.compile(
     r"(?i)(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]{0,64}[\"'\]]*\s*(?::\s*\w+\s*)?(?::=|=>|[:=])\s*([\"']?)([\w+/=.!@#%^&*-]{16,}+)([^\s\"',;)}\]]?)"
 )
 CODE_NAME = re.compile(r"[A-Za-z_]\w{0,15}(?:[._]\w{1,15})+")  # unquoted, such as self.tools.agent_token
-HIDE_HOOK = "workshop hide-tokens"  # here, as features/hide_tokens.py must load without tools.py
+HIDE_HOOK = f"{COMMAND} hide-tokens"  # here, as features/hide_tokens.py must load without tools.py
 ENTROPY = 3.0  # bits a character: words and placeholders sit below, generated values above
 
 

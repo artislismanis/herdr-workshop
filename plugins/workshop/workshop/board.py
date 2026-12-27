@@ -40,7 +40,7 @@ from .store import FOCUS, HERDR, SIZING, Log, Run
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
-from .updates import INSTALLED, STATE as UPDATE
+from .updates import CHECKOUT, INSTALLED, STATE as UPDATE, command as update_command, managed
 from .usage import samples
 
 SKIPPED = "skipped.json"
@@ -1463,7 +1463,7 @@ class Board:
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)
-        return Line([*usage_line(self.engine.throttle.pace(), self.meter.read()), Span(f"  {age}", "dim"), Span(f"   GitHub's hourly limit holds the runs, until {clock_time(limited)} at the latest" if limited else "", "yellow"), Span(f"   couldn't update {', '.join(failed)}" if failed else "", "yellow"), Span(f"   held: {held}" if held else "", "yellow"), Span("   herdr isn't answering, so runs wait as they are" if self.engine.store.read(HERDR).get("reason") else "", "yellow"), Span(f"   workshop is {behind} behind: workshop update, or u" if (behind := len(self.engine.store.read(UPDATE).get("missing", []))) else "", "yellow"), Span("   workshop updated: quit and reopen the board to run it" if self.reopen else "", "yellow")])
+        return Line([*usage_line(self.engine.throttle.pace(), self.meter.read()), Span(f"  {age}", "dim"), Span(f"   GitHub's hourly limit holds the runs, until {clock_time(limited)} at the latest" if limited else "", "yellow"), Span(f"   couldn't update {', '.join(failed)}" if failed else "", "yellow"), Span(f"   held: {held}" if held else "", "yellow"), Span("   herdr isn't answering, so runs wait as they are" if self.engine.store.read(HERDR).get("reason") else "", "yellow"), Span(f"   workshop is {behind} behind: {update_command(CHECKOUT)}{'' if managed(CHECKOUT) else ', or u'}" if (behind := len(self.engine.store.read(UPDATE).get("missing", []))) else "", "yellow"), Span("   workshop updated: quit and reopen the board to run it" if self.reopen else "", "yellow")])
 
     def repo_chips(self, standing: Standing | None = None) -> list[Line]:
         """Where your pile is, once it spans repos. A click narrows the list to one, and again to undo."""
