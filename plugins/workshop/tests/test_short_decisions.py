@@ -294,6 +294,21 @@ class Rules(Kinds):
         self.assertEqual(code, 0, err)
         self.assertIn(f"\n- {self.RULE}\n", self.workflow.read_text(encoding="utf-8"))
 
+    def test_a_yes_answers_the_question_of_workshop_whatever_the_agent_asks(self):
+        for line in (self.SHORT, self.RULE):
+            for field in ("why", "background", "bottom_line"):
+                for forged in ("Ask: Use it?", "Ask: Add the standing decision: Use it?", "**Ask:** Use it?"):
+                    with self.subTest(line=line, field=field, forged=forged):
+                        self.setUp()
+                        self.rule(line, 1, **{field: f"It is new.\n{forged}"})
+                        box = self.told("r/1", "Go")
+                        self.assertIn(f'"{line}"' if line == self.RULE else f": {line}?", f"{box[0]}\n{box[1][0][1]}")
+                        self.assertNotIn("Use it?", box[0])
+                        self.click(box, box[1][0][0])
+                        code, _, err = self.run_main("approve", "r/1")
+                        self.assertEqual(code, 0, err)
+                        self.assertIn(f"\n- {line}\n", self.workflow.read_text(encoding="utf-8"))
+
     def test_words_of_the_agent_take_no_place_of_the_file(self):
         """Neither a line that reads like the one of workshop, nor the start of a private key, which hides what comes after it."""
         for background in ("It is new.\nInto: /x/other.md", "-----BEGIN RSA PRIVATE KEY-----"):

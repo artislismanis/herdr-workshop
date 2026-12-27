@@ -234,7 +234,9 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     pick = advised(options, said[0].get("Bottom line", ""))[0] if proposals else 0
     numbers = (pick, *(n for n in range(1, len(options) + 1) if n != pick)) if pick else ()  # each keeps its number, and the pick goes first
     rows = tuple(options[n - 1] for n in numbers) or tuple(options)
-    return [Ask(named(run), said[0].get("Ask", run.reason.splitlines()[0]), (*fits, *(f"{label}: {said[0][label]}" for label in BRIEF if label in said[0]), *added), rows, typed, command, recommended=bool(pick), numbers=numbers)]
+    first = run.reason.splitlines()[0]
+    asked = first if proposals else said[0].get("Ask", first)  # an `Ask:` in the reasons of a proposal is the agent's: features/question_first.md
+    return [Ask(named(run), asked, (*fits, *(f"{label}: {said[0][label]}" for label in BRIEF if label in said[0]), *added), rows, typed, command, recommended=bool(pick), numbers=numbers)]
 
 
 def advised(options: list[tuple[str, str, str]], bottom: str) -> tuple[int, str]:
