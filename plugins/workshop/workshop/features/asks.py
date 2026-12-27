@@ -760,8 +760,8 @@ def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Ca
 
 
 COMMANDS = {
-    "decide": Command("decide <number> <choice>", 2, decide_command, does="What it does: Answers a decision on the list as the person. It sends the command of the option, such as `approve`, `send-to`, `retry`, `merge` or `queue`. `yes` takes the recommended one, and `talk` opens a talk.\nNext: Where that command sends the run. Read `--help` of that command first.\nUndo: As for that command. A merge can't be undone."),
-    "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: It touches no run. It puts a question of the Principal on the list of decisions. `ask drop` takes one off.\nNext: No run moves. The person answers on the board or in the chat.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
+    "decide": Command("decide <number> <choice>", 2, decide_command, does="What it does: Answers a decision on the list as the person. It sends the command of the option, such as `approve`, `send-to`, `retry`, `merge` or `queue`. `yes` takes the recommended one. Words that fit no option can be sent too, as your own answer or change. `File it` on a follow-up makes a new work item. `talk` opens a talk on a stopped run. On a question of the Principal it opens nothing, and the question stays open.\nNext: Where that command sends the run. Read `--help` of that command first.\nUndo: As for that command. A merge can't be undone."),
+    "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume that run. It also leaves a conflict with the PR below. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
 }
 EVENTS = {
     "decided": Event(

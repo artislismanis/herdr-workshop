@@ -37,4 +37,4 @@ def published_command(engine: Engine, cfg: dict[str, Any], argv: list[str], lock
     locked(lambda: print(published(engine, argv)))
 
 
-COMMANDS = {"published": Command(USAGE, 2, published_command, names_run=True, does="What it does: Tells an analysis run the link of the page you published. The link goes on the work item.\nNext: The run carries on to its end, or waits for the next page it needs.\nUndo: None. Correct a wrong link on the work item by hand.")}
+COMMANDS = {"published": Command(USAGE, 2, published_command, names_run=True, does="What it does: Tells an analysis run the link of the page you published. With the last link in, the run posts its whole report on the work item, links included. It then marks the work item done.\nNext: The run ends, or waits for the next page it needs.\nUndo: None. Correct a wrong link or open the work item again by hand.")}

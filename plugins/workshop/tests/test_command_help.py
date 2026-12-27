@@ -119,6 +119,22 @@ class Help(unittest.TestCase):
         for wanted in ("that step and every step after it run again", "Their reports are renamed `stale-<n>.<name>`", "unread note goes back to `build`"):
             self.assertIn(wanted, sent)
 
+    def test_a_text_names_each_act_that_reaches_outside_the_machine(self):
+        for name, *acts in (
+            ("start", "work item gets a comment"), ("retry", "comment on the work item"), ("rethink", "comment on the work item"), ("override", "comment on the work item"), ("drop", "comment on the work item"), ("send-to", "comment on the work item"),
+            ("answer", "comment on the work item"), ("approve", "pushes the fix to the PR", "posts the report on the work item", "push fixes and post replies"), ("note", "gets a comment and is marked blocked", "with a comment on the work item"), ("published", "posts its whole report", "marks the work item done"),
+            ("merge", "every open PR below it merges too", "pushes to the PR"), ("merge-listed", "every open PR below them", "approves none"), ("land-soon", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"), ("merge-wait", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"),
+            ("hold", "still lands", "force-push"), ("decide", "makes a new work item", "fit no option can be sent"), ("queue", "goes to the person", "no label"),
+        ):
+            for act in acts:
+                with self.subTest(name, act=act):
+                    self.assertIn(act, self.said(name))
+
+    def test_an_undo_that_stops_a_run_works_once_the_plan_has_done_lines(self):
+        for name in ACTS:
+            with self.subTest(name):
+                self.assertEqual([call for call in re.findall(r"`workshop note [^`]*--stop[^`]*`", self.said(name)) if "--no-done-line" not in call], [])
+
     def test_the_docs_and_the_skill_point_to_the_text_and_hold_no_copy(self):
         lines = [line for name in ACTS for line in self.said(name).splitlines()[1:]]
         for page in PAGES:

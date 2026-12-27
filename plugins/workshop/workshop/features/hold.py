@@ -41,4 +41,4 @@ def hold_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
     locked(lambda: print(hold(engine, argv)))
 
 
-COMMANDS = {"hold": Command(USAGE, 2, hold_command, does="What it does: Keeps the tick off a stopped run, or off a finished one with an open PR. It stops no run that is at work. `hold off` takes the hold away.\nNext: The run stays at its step. A command that sets it going ends the hold too.\nUndo: `workshop hold off <key>`.")}
+COMMANDS = {"hold": Command(USAGE, 2, hold_command, does="What it does: Puts aside a stopped run, or a finished one with an open PR. The tick then doesn't retry or resume it, and picks no merge of its PR. Some acts still go on. A merge that has its go still lands. The watch on the PR still starts fixes and replies, which can push. A branch in a stack still follows the PR below it, by a force-push. It stops no run that is at work. `hold off` takes the hold away.\nNext: The run stays at its step. A command that sets it going ends the hold too.\nUndo: `workshop hold off <key>`.")}
