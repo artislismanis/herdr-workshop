@@ -36,7 +36,7 @@ class Swap(unittest.TestCase):
         tables, faults = rename_words.load([rename_words.TABLES / "843-roles.toml"])
         self.assertEqual(faults, [])
         rand = random.Random(1314)
-        others = ("the Lead", "leads to", "lead time", "WORKSTREAM_LEAD", "open_workstream_lead", "lead.json", "lead/", "workshop lead")
+        others = ("the Lead", "leads to", "lead time", "WORKSTREAM_LEAD", "open_workstream_lead", "operator.json", "lead/", "workshop lead")
         changed = dict.fromkeys(("names", "words", "code", "tests"), 0)
         for n in range(1200):
             section = rand.choice(list(changed))

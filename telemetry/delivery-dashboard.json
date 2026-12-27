@@ -390,7 +390,7 @@
         {
           "refId": "A",
           "datasource": { "type": "loki", "uid": "loki" },
-          "expr": "sum by (repo, work_item, type, ts) (count_over_time({service_name=\"workshop\"} | type=~\"held|files_held|overridden|parked|waiting|intervened|answered|approved|rejected|retried|resumed|later|passed|unparked|dropped|claimed|ended|landed\" or run_outcome!=\"\" | type!=\"held\" or held_as=~\"stop|wait\" | host=~\"$host\" | what!=\"talk\" | what!~\"self-review|your-review\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"type\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
+          "expr": "sum by (repo, work_item, type, ts) (count_over_time({service_name=\"workshop\"} | type=~\"held|files_held|overridden|parked|waiting|intervened|answered|approved|rejected|retried|resumed|later|passed|unparked|went_on|dropped|claimed|ended|landed\" or run_outcome!=\"\" | type!=\"held\" or held_as=~\"stop|wait\" | host=~\"$host\" | what!=\"talk\" | what!~\"self-review|your-review\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(vector(0), \"repo\", \"-\", \"\", \"\"), \"work_item\", \"-\", \"\", \"\"), \"type\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true

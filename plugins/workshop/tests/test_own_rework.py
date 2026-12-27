@@ -186,7 +186,7 @@ class Unasked(Reply):
         self.assert_waits(self.report(run), "isn't an open draft")
 
     def test_a_pr_no_delivery_run_has_stops_it(self):
-        for gone in ("the PR", "the state file", "landed"):
+        for gone in ("the PR", "the state file", "ended"):
             with self.subTest(gone):
                 self.setUp()
                 if gone == "the state file":

@@ -49,9 +49,9 @@ class StepsOfTheRepoAfterAClashFix(Case):
     def blocked_on_the_fix(self, step):
         return self.reworked(self.reads(self.qa_passes(self.clash_fixed(step)), BLOCK))
 
-    def sent_back_from_the_fix(self, step):
+    def back_from_the_fix(self, step):
         run = self.clash_fixed(step)
-        self.engine._park(run, "qa ran past its time limit.", "broken")
+        self.engine._stop_run(run, "qa ran past its time limit.", "broken")
         return self.reworked(self.engine.retry(run, to="build"))
 
     def reaches_ci(self, run):
@@ -63,7 +63,7 @@ class StepsOfTheRepoAfterAClashFix(Case):
         self.assertEqual(len([a for a, _ in self.tools.prompts if "fix-conflict" in a]), 1)
 
     def test_a_review_of_the_repo_reads_the_rework(self):
-        for way in (self.blocked_on_the_fix, self.sent_back_from_the_fix):
+        for way in (self.blocked_on_the_fix, self.back_from_the_fix):
             with self.subTest(way.__name__):
                 self.setUp()
                 run = getattr(self, way.__name__)(LICENCES)
@@ -71,7 +71,7 @@ class StepsOfTheRepoAfterAClashFix(Case):
                 self.reaches_ci(self.says(run, "licences"))
 
     def test_a_gate_of_the_repo_waits_on_the_rework(self):
-        for way in (self.blocked_on_the_fix, self.sent_back_from_the_fix):
+        for way in (self.blocked_on_the_fix, self.back_from_the_fix):
             with self.subTest(way.__name__):
                 self.setUp()
                 run = getattr(self, way.__name__)(SIGN_OFF)

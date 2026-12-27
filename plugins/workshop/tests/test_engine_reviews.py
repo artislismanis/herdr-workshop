@@ -19,7 +19,7 @@ from workshop.__main__ import finish_reply  # noqa: E402
 from workshop.boardview import home_step  # noqa: E402
 from workshop.finishing import awaits_go  # noqa: E402
 from workshop.launch import risk_of, size_of  # noqa: E402
-from workshop.engine import PREFIX, Engine, Park, _sorts_findings  # noqa: E402
+from workshop.engine import PREFIX, Engine, Stop, _sorts_findings  # noqa: E402
 from workshop.engine_base import MERGING, SETTINGS, step_prompt  # noqa: E402
 from workshop.cost import figures  # noqa: E402
 from workshop.pipeline import blocks, load, prompt_text  # noqa: E402
@@ -231,17 +231,17 @@ class Reviews(unittest.TestCase):
     def test_nothing_new_is_not_reviewed_again(self):
         self.to_review(self.start())
         self.tools.heads = ["one", "one"]
-        with self.assertRaisesRegex(Park, "no new commits"):
+        with self.assertRaisesRegex(Stop, "no new commits"):
             self.again()
         self.assertEqual(self.engine.store.load("r", "pr-7").stands, "finished")
 
     def test_a_changed_checkout_is_left_alone(self):
         self.to_review(self.start())
         self.tools.tracked = [" M a.py"]
-        with self.assertRaisesRegex(Park, "changed since"):
+        with self.assertRaisesRegex(Stop, "changed since"):
             self.again()
         self.tools.tracked, self.tools.heads = [], ["mine", "two"]
-        with self.assertRaisesRegex(Park, "changed since"):
+        with self.assertRaisesRegex(Stop, "changed since"):
             self.again()
         self.assertEqual(self.tools.followed, 0)
 
@@ -249,28 +249,28 @@ class Reviews(unittest.TestCase):
         self.to_review(self.start())
         self.assertEqual(self.tools.threads_loaded, 1)
 
-    def landed(self, head="one"):
+    def merged(self, head="one"):
         run = self.to_review(self.start())
         run.branch = "workshop/pr-7"  # a merge keeps the worktree of any other branch on a PR
         self.tools.pr = {"state": "MERGED", "isDraft": False, "reviewDecision": "", "headRefOid": head}
         return self.engine.land(run)
 
-    def test_a_landed_run_takes_its_worktree_and_workspace_with_it(self):
+    def test_a_merged_run_takes_its_worktree_and_workspace_with_it(self):
         work = self.tools.work
-        run = self.landed()
+        run = self.merged()
         self.assertEqual(self.tools.removed, [work])
         self.assertEqual(self.tools.closed_workspaces, ["p1"])
         self.assertEqual((run.worktree, run.pane, run.how), ("", "", "merged"))
 
     def test_commits_not_on_the_pr_keep_the_worktree(self):
-        run = self.landed("someone-elses")
+        run = self.merged("someone-elses")
         self.assertEqual(self.tools.removed, [])
         self.assertTrue(run.worktree)
         self.assertEqual(run.how, "merged")
 
     def test_uncommitted_work_keeps_the_worktree_and_the_workspace(self):
         self.tools.remove_fails = True
-        run = self.landed()
+        run = self.merged()
         self.assertEqual(self.tools.closed_workspaces, [])
         self.assertTrue(run.worktree)
         self.assertIn("uncommitted", [e for e in self.engine.store.events(run) if e["type"] == "kept_worktree"][0]["reason"])
@@ -1552,7 +1552,7 @@ class Review(Case):
 
     def test_an_agent_that_cant_start_at_the_handover_leaves_the_run_delivered(self):
         def blocked(run):
-            raise Park("tasks is blocked at Claude Code's trust prompt")
+            raise Stop("tasks is blocked at Claude Code's trust prompt")
 
         self.engine._brief_lead = blocked
         run = self.finished()
@@ -1566,7 +1566,7 @@ class Review(Case):
         self.assertIn("Already open", self.engine.review(run))
         self.assertEqual(self.tools.review_notes, "kept")
 
-    def test_a_landed_run_takes_no_more_pushes(self):
+    def test_a_merged_run_takes_no_more_pushes(self):
         run = self.finished()
         run.left_as = "merged"
         with self.assertRaises(KeyError):
@@ -1639,23 +1639,6 @@ class Rework(Case):
         self.engine.advance(run)
         self.assertIn("[ai] The design.", self.source.reports)
 
-    def test_a_run_saved_with_the_old_words_posts_and_stops_as_before(self):
-        steps = [{"id": "spec", "kind": "agent", "prompt": "tasks.md", "output": "spec.md", "publish": "work_item", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "No good."}}}, {"id": "open-pr", "kind": "draft_pr"}]
-        self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source)
-        saved = self.engine.store.path("repo", "DE-1").read_text(encoding="utf-8")
-        self.assertIn('"publish": "ticket"', saved)
-        self.assertIn('"park": "No good."', saved)
-        for verdict, stands in (("DONE", "working"), ("FAILED", "stop")):
-            with self.subTest(verdict=verdict):
-                run = self.engine.store.load("repo", "DE-1")
-                run.step, run.phase, run.state, run.held_as = 0, "prompted", "working", ""
-                (self.kept() / "spec.md").write_text(f"The design.\n\nVERDICT: {verdict}\n", encoding="utf-8")
-                self.tools.statuses[run.agent] = "idle"
-                run = self.engine.advance(run)
-                self.assertEqual(run.stands == "stop", stands == "stop")
-        self.assertTrue(any("The design." in report for report in self.source.reports))
-        self.assertIn("No good.", run.reason)
-
     def asked(self):
         run = self.start()
         (self.kept() / "ask.md").write_text("Ask: Which API?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
@@ -1698,7 +1681,7 @@ class Rework(Case):
         self.assertNotIn("v1", (self.kept() / "answers.md").read_text(encoding="utf-8"))
 
     def test_a_comment_can_restart_a_held_step(self):
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         self.assertEqual((run.stands, self.source.moves[-1]), ("stop", "blocked"))
         self.source.said = [Comment(run.blocked_at + 1, True, "me", "Try again")]
         run = self.engine.unblock(run)
@@ -1741,22 +1724,22 @@ class Rework(Case):
         self.assertEqual(run.stands, "stop")
         self.assertIn("after 2 rounds", run.reason)
 
-class SelfReview(Case):
+class YourReview(Case):
     def to_draft(self):
         run = self.to_verify()
         return self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
 
-    def test_the_prompt_for_your_review_counts_on_from_one_saved_under_the_old_name(self):
+    def test_the_prompt_for_your_review_counts_on_from_the_ones_there(self):
         run = self.to_verify()
         files = self.engine.store.files(run)
         for n in (1, 2):
-            (files / f"prompt-self-review-{n}.md").write_text("Old.\n", encoding="utf-8")
+            (files / f"prompt-your-review-{n}.md").write_text("Old.\n", encoding="utf-8")
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertIn(f"`{files}/prompt-your-review-3.md`", self.tools.prompts[-1][1])
         self.assertIn("rework.md", (files / "prompt-your-review-3.md").read_text(encoding="utf-8"))
-        self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in files.glob("prompt-self-review-*.md")}, dict.fromkeys(("prompt-self-review-1.md", "prompt-self-review-2.md"), "Old.\n"))
+        self.assertEqual((files / "prompt-your-review-1.md").read_text(encoding="utf-8"), "Old.\n")
 
-    def test_the_run_agent_is_briefed_to_answer_your_your_review(self):
+    def test_the_run_agent_is_briefed_to_answer_your_review(self):
         run = self.to_draft()
         self.assertEqual(self.tools.prompts[-1][0], "ws-fd420d-de-1")
         self.assertIn("rework.md", self.tools.prompts[-1][1])
@@ -1810,7 +1793,7 @@ class SelfReview(Case):
         self.engine.land(run)
         self.assertEqual(len(self.your_review_rounds(run)), 1)
 
-    def test_after_a_rework_the_waiting_agent_hears_what_landed(self):
+    def test_after_a_rework_the_waiting_agent_hears_what_merged(self):
         run = self.to_draft()
         self.assertNotIn("Rework round", self.tools.prompts[-1][1])
         (self.kept() / "rework.md").write_text("Rename x to y.", encoding="utf-8")

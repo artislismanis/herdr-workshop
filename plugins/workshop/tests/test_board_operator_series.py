@@ -20,7 +20,7 @@ class OperatorSeries(Keys):
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
         self.store.save(found)
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": card}), encoding="utf-8")
+        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": card}), encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.board.press(ord("a"))
@@ -83,7 +83,7 @@ class OperatorSeries(Keys):
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
         self.store.save(found)
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": sharp}), encoding="utf-8")
+        (self.store.files(found) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": sharp}), encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.board.press(ord("a"))

@@ -8,7 +8,7 @@ from unittest import mock
 import test_finding_1268_fix_run_marks_the_branch as after
 from fakes import to_draft
 from test_engine_dropping import Case, git
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.store import Run
 from workshop.tools import Lost
 
@@ -42,7 +42,7 @@ class FixRunBeforeARestack(after.FixRunMarksTheBranch):
         self.assertEqual(self.marked(), ["DE-1", "ci-1"])
         was = self.tip()
         git(self.work, "reset", "-q", "--hard", "HEAD~1")
-        with self.assertRaisesRegex(Park, "by `other`"):
+        with self.assertRaisesRegex(Stop, "by `other`"):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
         self.assertIn("theirs", self.on_origin())
@@ -95,10 +95,10 @@ class ASetMarkStaysSet(Case):
                 with mock.patch.object(self.tools, "made_elsewhere", return_value=elsewhere, create=True), mock.patch.object(self.tools, "lost_work", return_value=lost, create=True):
                     for _ in range(2):
                         if expected and lost and tip:
-                            with self.assertRaises(Park):
-                                self.engine._park_lost(run, self.root, tip)
+                            with self.assertRaises(Stop):
+                                self.engine._stop_lost(run, self.root, tip)
                         else:
-                            self.engine._park_lost(run, self.root, tip)
+                            self.engine._stop_lost(run, self.root, tip)
                         self.assertEqual(run.held_theirs, expected)
                         self.assertLessEqual(was, {(r.repo, r.key) for r in self.engine.store.all() if r.held_theirs})
                 outcomes.add((counted, expected))

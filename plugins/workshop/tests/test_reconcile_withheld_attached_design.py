@@ -22,7 +22,7 @@ COMMENT = "Keep the old export working."
 class WithheldAttachedDesign(Reconcile):
     """Jira attaches the design to the original and to every part, so a brief holds it whole even where the record left it out."""
 
-    def check(self, sibling, landed, description, quote, cards):
+    def check(self, sibling, merged, description, quote, cards):
         kept = workstreams.split(self.store, "repo", [("DE-1", ""), ("DE-2", "DE-1"), ("DE-3", "")], DESIGN)
         self.assertEqual(kept, "a GitHub token")  # so the record leaves the design out
         jira = JiraSource.__new__(JiraSource)  # its own `get` and `body`, with only Jira's answers faked
@@ -34,12 +34,12 @@ class WithheldAttachedDesign(Reconcile):
             with mock.patch.object(self.engine, "source_for", lambda run: jira):
                 self.engine._write_work_item(run)
             self.assertIn(OLD, (self.store.files(run) / "work-item.md").read_text(encoding="utf-8"))  # the brief holds the attached design
-            self.merge(landed)
+            self.merge(merged)
             self.look({"entries": [{"kind": "interface", "text": "`Table.load` is now `Table.read`."}], "proposals": [{"sibling": f"repo/{sibling}", "quote": quote, "change": "Call `Table.read`.", "entry": 1}]})
         self.assertEqual(len(self.tools.asked), 1)  # the look ran
         self.assertEqual([c["sibling"] for c in self.cards()], cards)
 
-    def test_a_part_that_doesnt_build_on_the_landed_one_loses_the_attached_design(self):
+    def test_a_part_that_doesnt_build_on_the_merged_one_loses_the_attached_design(self):
         self.check("DE-3", "DE-1", POINTER, OLD, [])
 
     def test_the_original_loses_the_attached_design(self):

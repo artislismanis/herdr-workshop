@@ -200,11 +200,11 @@ class OperatorOnTheLimit(Operator):
         return json.loads((self.engine.store.files(run) / operator.SAID).read_text(encoding="utf-8")).get("after")
 
     def left_for_you(self):
-        return "lead_left" in [e["type"] for e in self.engine.store.history()]
+        return "operator_left" in [e["type"] for e in self.engine.store.history()]
 
     def test_a_stop_it_could_not_look_at_waits_for_the_reset(self):
         self.refusing(UsageLimit("limit", self.RESET))
-        run = self.park_gone(self.start())
+        run = self.stop_gone(self.start())
         step = run.current["id"]
         run = operator.look_stopped(self.engine, run, {})
         self.assertEqual((run.stands, self.left_for_you(), self.after(run)), ("stop", False, self.RESET + RETRY_AFTER))
@@ -226,7 +226,7 @@ class OperatorOnTheLimit(Operator):
                 self.tools.claude, self.reply = self.claude, {"retry": False, "note": "", "why": "Gone."}
                 self.engine.acts = frozenset(acts)
                 self.tools.resets = self.RESET  # the transcript says the limit cut it off
-                run = self.park_gone(self.start())
+                run = self.stop_gone(self.start())
                 for self.now in (1000.0, self.RESET + RETRY_AFTER):
                     operator.look_stopped(self.engine, run, {})
                 self.assertEqual(len(self.calls), calls)
@@ -247,14 +247,14 @@ class OperatorOnTheLimit(Operator):
 
     def test_another_failure_is_left_for_you_as_before(self):
         self.refusing(ToolError("claude failed: nope"))
-        run = operator.look_stopped(self.engine, self.park_gone(self.start()), {})
+        run = operator.look_stopped(self.engine, self.stop_gone(self.start()), {})
         self.assertEqual((self.left_for_you(), self.after(run)), (True, None))
 
 
 class OperatorOnStops(Operator):
     def held(self):
         self.tools.claude = self.claude
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def test_a_passing_stop_runs_the_step_once_more(self):
         self.reply = {"retry": True, "note": "Start the tasks again.", "why": "The agent went away mid-step."}
@@ -262,7 +262,7 @@ class OperatorOnStops(Operator):
         self.assertEqual(run.stands, "working")
         self.assertIn("The Operator: The agent went away mid-step. Start the tasks again.", self.source.reports[-1])
         self.assertIn("has gone", self.calls[0])
-        self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"].startswith("lead_")], ["lead_retried"])
+        self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"].startswith("operator_")], ["operator_retried"])
         self.assertNotIn("intervened", [e["type"] for e in self.engine.store.history()])
 
     def test_it_retries_a_step_once_for_a_reason(self):
@@ -281,16 +281,16 @@ class OperatorOnStops(Operator):
         self.reply = {"retry": True, "note": "", "why": "Gone."}
         run = operator.look_stopped(self.engine, self.held(), {})
         for reason in ("tasks ran past its time limit.", "tasks ran past its time limit again."):
-            self.engine._park(run, reason, "broken")
+            self.engine._stop_run(run, reason, "broken")
             run = operator.look_stopped(self.engine, run, {})
         self.assertEqual((len(self.calls), run.stands), (2, "stop"))
 
     def card_of_a_repeat_stop(self, first, second, report=""):
         self.reply = {"retry": True, "note": "", "why": "Gone."}
         run = self.held()
-        self.engine._park(run, first, "broken")
+        self.engine._stop_run(run, first, "broken")
         run = operator.look_stopped(self.engine, run, {})
-        self.engine._park(run, second, "broken")
+        self.engine._stop_run(run, second, "broken")
         (self.engine.store.files(run) / "tasks.md").write_text(report, encoding="utf-8")
         return [" ".join(card.context) for card in stopcards.cards(self.engine, run)]
 
@@ -323,7 +323,7 @@ class OperatorOnStops(Operator):
         first, second = (operator.consult_stopped(self.engine, run, {}) for _ in range(2))
         self.assertTrue(operator.still(self.engine, run, first["seen"]))
         run = operator.settle_stopped(self.engine, run, first)
-        self.engine._park(run, reason, "broken")
+        self.engine._stop_run(run, reason, "broken")
         self.assertFalse(operator.still(self.engine, run, second["seen"]))
 
     def test_a_record_with_a_bare_step_gives_no_extra_retry(self):
@@ -339,7 +339,7 @@ class OperatorOnStops(Operator):
     def test_the_same_words_at_a_new_stop_hide_the_old_reading(self):
         self.reply = {"retry": False, "note": "", "why": "The same test fails each time."}
         run = operator.look_stopped(self.engine, self.held(), {})
-        self.engine._park(run, run.reason, "broken")
+        self.engine._stop_run(run, run.reason, "broken")
         self.assertEqual(operator.suggestion(self.engine, run), "")
         operator.look_stopped(self.engine, run, {})
         self.assertEqual(len(self.calls), 1)

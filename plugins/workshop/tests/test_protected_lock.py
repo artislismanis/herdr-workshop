@@ -197,7 +197,7 @@ class Ends(OnAPr):
                 self.setUp()
                 if way == "no hunk":
                     self.tools.open_review = fails
-                self.engine._auto_approves = lambda *_, way=way: "ticket" if way == "marked ready" else ""
+                self.engine._auto_approves = lambda *_, way=way: "work_item" if way == "marked ready" else ""
                 run = self.deliver()
                 self.assertEqual((run.stands, run.opened, self.rules()), ("finished", way == "marked ready", []))
 

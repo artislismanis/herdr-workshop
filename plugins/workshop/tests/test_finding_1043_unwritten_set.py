@@ -4,7 +4,7 @@ from unittest import mock
 
 from test_engine_proof_hidden import ENTRIES, TASKS, Hidden
 from workshop import hidden
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 
 
 class UnwrittenSet(Hidden):
@@ -30,7 +30,7 @@ class UnwrittenSet(Hidden):
         self.setUp()
         run = self.stopped_at_proof()
         (self.kept() / "tasks.md").write_text(TASKS.replace("A locked account is refused.", "A new first line."), encoding="utf-8")
-        with mock.patch.object(type(self.engine), "_guard_hooks", side_effect=Park("The hooks changed.")):
+        with mock.patch.object(type(self.engine), "_guard_hooks", side_effect=Stop("The hooks changed.")):
             run = self.engine.retry(run, "The plan changed.", to="acceptance-tests")
         self.assertEqual(run.stands, "stop", run.reason)
         self.engine.accept(run)

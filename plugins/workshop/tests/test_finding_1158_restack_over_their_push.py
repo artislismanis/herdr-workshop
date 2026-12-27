@@ -5,7 +5,7 @@ import unittest
 
 from fakes import to_draft
 from test_engine_dropping import Case, RealGit, git
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.store import Run
 from workshop.tools import Tools
 
@@ -49,7 +49,7 @@ class RestackAfterTheirPush(Case):
         self.engine.store.save(Run(key="DE-0", base="main", branch="workshop/de-0", stands="finished", **fields))
         run = Run(key="DE-1", base="workshop/de-0", below="DE-0", below_head=below_head, branch="workshop/de-1", worktree=str(work), pr="https://example.test/pr/1", pushed=ours, stands="stop", **fields)
         self.engine.store.save(run)
-        with self.assertRaisesRegex(Park, "Someone else pushed") as stopped:
+        with self.assertRaisesRegex(Stop, "Someone else pushed") as stopped:
             self.engine._push(run, work)
         run.step, run.reason = run.index_of("open-pr"), str(stopped.exception)
         run.stopped_by("changed")
@@ -57,7 +57,7 @@ class RestackAfterTheirPush(Case):
 
         self.commit(repo, "below-moves")
         git(repo, "push", "-q", "origin", "workshop/de-0")
-        with contextlib.suppress(Park):
+        with contextlib.suppress(Stop):
             self.engine.restack(run)
 
         self.assertIn("theirs", git(origin, "ls-tree", "--name-only", "workshop/de-1").split())

@@ -194,7 +194,7 @@ class Reconcile(Case):
         self.assertEqual(self.tools.asked, [])
         self.assertEqual(reconcile.consult(self.engine, CFG | {"reconcile": {"daily_usd": 10}})[0]["layer"], "repo/DE-1")  # the cap is a setting
 
-    def test_its_spend_is_logged_on_the_landed_run(self):
+    def test_its_spend_is_logged_on_the_ended_run(self):
         self.merge()
         self.look(DEVIATION)
         spent = [e for e in self.store.history() if e["type"] == "spent"]
@@ -221,8 +221,8 @@ class Reconcile(Case):
         self.merge()
         self.look(DEVIATION)  # for the entry in the record
         path = self.store.root / reconcile.STATE
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["cards"][0]["landed"], "repo/DE-1")  # saved as before
-        card = {"id": 1, "workstream": "repo--DE-1", "sibling": "repo/DE-2", "landed": "repo/DE-1", "how": "merged", "pr": PR, "entry": 0, "quote": OLD, "change": "Call `Table.read`.", "state": "pending"}
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["cards"][0]["layer"], "repo/DE-1")
+        card = {"id": 1, "workstream": "repo--DE-1", "sibling": "repo/DE-2", "layer": "repo/DE-1", "how": "merged", "pr": PR, "entry": 0, "quote": OLD, "change": "Call `Table.read`.", "state": "pending"}
         path.write_text(json.dumps({"since": "2000-01-01T00:00:00Z", "looked": ["repo/DE-1"], "cards": [card]}), encoding="utf-8")
         self.assertIn(f"1. repo/DE-2, after repo/DE-1 merged ({PR})", reconcile.cards(self.engine))
         reconcile.decide(self.engine, CFG, "apply", "1")
@@ -321,7 +321,7 @@ class Reconcile(Case):
         run = self.engine.start("repo", "DE-2", self.root, "main", to_draft(), self.source)
         self.tracker.note = lambda key, origin, text: self.tracker.bodies.update({key: noted(self.tracker.bodies[key], origin, text)})
         reconcile.decide(self.engine, CFG, "apply", "1")
-        for name in ("work-item.md", "ticket.json"):
+        for name in ("work-item.md", "work-item.json"):
             self.assertIn("Since the design: repo/DE-1", (self.store.files(run) / name).read_text(encoding="utf-8"))
 
     def test_skip_marks_the_card_and_writes_nothing_else(self):
@@ -524,12 +524,12 @@ class Restack(Reconcile):
         self.assertEqual((self.log(), self.cards()), ([], []))
         self.assertFalse(any(key in str(e) for e in self.store.history()))
 
-    def end(self, landed, since="2000-01-01T00:00:00Z"):
+    def end(self, ended, since="2000-01-01T00:00:00Z"):
         """The lower layer ends as the real code ends it, and the pass first ran at `since`."""
         lower = self.store.load("repo", "DE-1")
-        lower.left_as = landed
+        lower.left_as = ended
         self.store.save(lower)
-        if landed == "closed":
+        if ended == "closed":
             self.store.event(lower, "ended", state="closed")
         else:
             self.store.event(lower, "dropped", reason="stopped")
@@ -537,18 +537,18 @@ class Restack(Reconcile):
 
     def test_a_layer_closed_or_dropped_is_one_scope_entry_and_no_call(self):
         self.run_of("DE-2", below="DE-1")
-        for landed in ("closed", "dropped"):
-            self.end(landed)
+        for ended in ("closed", "dropped"):
+            self.end(ended)
             self.look(DEVIATION)
             self.look(DEVIATION)
             self.assertEqual(self.log()[-1]["kind"], "scope")
-            self.assertIn(f"was {landed}", self.log()[-1]["text"])
+            self.assertIn(f"was {ended}", self.log()[-1]["text"])
         self.assertEqual((self.tools.asked, len(self.log())), ([], 2))
 
     def test_a_layer_closed_or_dropped_before_the_pass_began_gives_no_entry(self):
         self.run_of("DE-2", below="DE-1")
-        for landed in ("closed", "dropped"):
-            self.end(landed, since="2999-01-01T00:00:00Z")
+        for ended in ("closed", "dropped"):
+            self.end(ended, since="2999-01-01T00:00:00Z")
             self.look(DEVIATION)
             self.look(DEVIATION)
         self.assertEqual((self.log(), self.tools.asked), ([], []))
@@ -563,7 +563,7 @@ class Restack(Reconcile):
 
     def test_the_newest_close_decides_for_a_layer_reopened_and_closed_again(self):
         self.run_of("DE-2", below="DE-1")
-        old = {"at": "2000-01-01T00:00:00Z", "type": "landed", "repo": "repo", "key": "DE-1", "state": "closed"}
+        old = {"at": "2000-01-01T00:00:00Z", "type": "ended", "repo": "repo", "key": "DE-1", "state": "closed"}
         (self.store.root / "events.jsonl").write_text(json.dumps(old) + "\n", encoding="utf-8")  # closed before the pass, then reopened
         self.end("closed", since="2000-06-01T00:00:00Z")  # closed again after it
         self.look(DEVIATION)

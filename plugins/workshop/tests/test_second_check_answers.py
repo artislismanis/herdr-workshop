@@ -71,7 +71,7 @@ class Answered(checks.Checks):
     def stopped(self, reason, code):
         run = self.start()
         run.phase = ""
-        self.engine._park(run, reason, code)
+        self.engine._stop_run(run, reason, code)
         self.engine.save(run)
         return run
 
@@ -226,7 +226,7 @@ class Counts(Answered):
                 stopcards.step_file(self.engine, run) or (self.kept() / f"{run.current['id']}.md").touch()
                 stopcards.step_file(self.engine, run).write_text(report, encoding="utf-8")
             run.phase = ""
-            self.engine._park(run, reason, code)
+            self.engine._stop_run(run, reason, code)
             self.engine.save(run)
             self.engine.retry(run, words)
 

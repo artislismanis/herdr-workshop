@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_engine_dropping as dropping  # noqa: E402
 from test_engine_dropping import PR, git  # noqa: E402
 from workshop import launch, system, tick, transcripts  # noqa: E402
-from workshop.engine_base import Park, _sorts_findings  # noqa: E402
+from workshop.engine_base import Stop, _sorts_findings  # noqa: E402
 from workshop.features import leftovers  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -175,7 +175,7 @@ class ClosedWorkItems(World):
     def test_a_start_leaves_a_branch_with_no_work_that_is_checked_out_elsewhere(self):
         self.ended()
         git(self.repo, "checkout", "-q", "workshop/7")
-        with self.assertRaisesRegex(Park, "checked out in"):
+        with self.assertRaisesRegex(Stop, "checked out in"):
             self.start()
         self.assertEqual((self.source.claimed, self.left().stands), ([], "finished"))
 
@@ -194,12 +194,12 @@ class ClosedWorkItems(World):
         return self.start(base, below=below)
 
     def test_a_start_onto_a_new_pr_below_never_takes_the_old_one_along(self):
-        with self.assertRaisesRegex(Park, "commits of its own on workshop/5, so it can't move onto workshop/6 for 6"):
+        with self.assertRaisesRegex(Stop, "commits of its own on workshop/5, so it can't move onto workshop/6 for 6"):
             self.restart_off_5(own=True)
         self.assertTrue(git(self.repo, "branch", "--list", "workshop/7"))
 
     def test_a_start_on_the_base_never_takes_the_pr_it_sat_on_along(self):
-        with self.assertRaisesRegex(Park, "commits of its own on workshop/5, so it can't move onto main, with no PR below it. Rename the branch"):
+        with self.assertRaisesRegex(Stop, "commits of its own on workshop/5, so it can't move onto main, with no PR below it. Rename the branch"):
             self.restart_off_5(True, "main", "")
         self.assertEqual((self.source.claimed, self.left().stands), ([], "finished"))
         git(self.repo, "branch", "-m", "workshop/7", "kept-7")
@@ -421,7 +421,7 @@ class TestCopies(World):
         head = self.commit("a")
         copy = self.copy("HEAD", self.work)
         self.assertEqual((copy.parent, git(copy, "rev-parse", "HEAD"), git(copy, "branch", "--show-current")), (self.root / ".herdr/worktrees/test-copies", head, ""))
-        self.assertEqual(json.loads(leftovers.note_of(copy).read_text()), {"agent": "merge checker", "session": "s1", "repo": "r", "ticket": "7"})
+        self.assertEqual(json.loads(leftovers.note_of(copy).read_text()), {"agent": "merge checker", "session": "s1", "repo": "r", "work_item": "7"})
         with self.assertRaises(ToolError):
             self.copy("no-such-commit")
         self.assertEqual(len(list(copy.parent.iterdir())), 2)

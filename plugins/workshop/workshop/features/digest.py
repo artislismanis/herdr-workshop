@@ -29,7 +29,7 @@ def share_of(counts: dict[str, int], name: str) -> float:
 
 
 def send_backs(data: dict[str, Any], _: dict[str, Any]) -> list[dict[str, Any]]:
-    counts = data["sent_back"]
+    counts = data["senders"]
     top = next(iter(counts), "")
     if not top or counts[top] < MIN_COUNT:
         return []

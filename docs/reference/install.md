@@ -23,7 +23,7 @@ You need Linux or Windows Subsystem for Linux (WSL), and these tools on your `PA
 | `git` | None set | Holds the branch of each work item |
 | `jq` | None set | Reads JSON in the scripts for herdr and hunk |
 
-The first four minimums come from [`pins`](../../pins). A work item is one ticket, such as a GitHub issue. On a new WSL distro, start with [wsl-starter-script](https://github.com/artislismanis/wsl-starter-script). It installs the tools, then runs this installer at a pinned commit.
+The first four minimums come from [`pins`](../../pins). A work item is one piece of work, such as a GitHub issue. On a new WSL distro, start with [wsl-starter-script](https://github.com/artislismanis/wsl-starter-script). It installs the tools, then runs this installer at a pinned commit.
 
 The install checks the first four tools:
 

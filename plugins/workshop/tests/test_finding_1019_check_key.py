@@ -12,11 +12,11 @@ import test_second_check  # noqa: E402
 class CheckKey(test_second_check.Checks):
     def test_a_work_item_named_like_a_check_keeps_its_run(self):
         delivery = self.delivery()
-        work_item = type(delivery)(**{**delivery.__dict__, "key": "check-DE-1", "pr": "", "state": "held", "held_as": "wait", "worktree": "/kept/ticket", "cell": "S-low"})
+        work_item = type(delivery)(**{**delivery.__dict__, "key": "check-DE-1", "pr": "", "state": "held", "held_as": "wait", "worktree": "/kept/delivery", "cell": "S-low"})
         self.engine.save(work_item)
         self.tick()
         kept = self.engine.store.load("repo", "check-DE-1")
-        self.assertEqual((kept.check_of, kept.stands, kept.worktree), ("", "wait", "/kept/ticket"))
+        self.assertEqual((kept.check_of, kept.stands, kept.worktree), ("", "wait", "/kept/delivery"))
 
 
 if __name__ == "__main__":

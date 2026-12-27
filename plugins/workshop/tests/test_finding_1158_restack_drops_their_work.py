@@ -10,7 +10,7 @@ from unittest import mock
 
 from fakes import to_draft
 from test_engine_dropping import Case, RealGit, git
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.shell import ToolError
 from workshop.store import Run
 from workshop.tools import Tools
@@ -258,14 +258,14 @@ class RestackDropsTheirWork(Case):
         was, run = self.tip(), self.run_on_top("working")
         git(self.work, "reset", "-q", "--hard", self.pushed)
         git(self.work, "cherry-pick", "--ff", side)
-        with self.assertRaisesRegex(Park, dropped[:7]):
+        with self.assertRaisesRegex(Stop, dropped[:7]):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
 
     def test_the_command_for_a_merge_puts_its_edit_back(self):
         self.their_merge()
         run = self.move("working")
-        with self.assertRaisesRegex(Park, "Someone else pushed to workshop/de-1"):  # the next push of the run keeps it too
+        with self.assertRaisesRegex(Stop, "Someone else pushed to workshop/de-1"):  # the next push of the run keeps it too
             self.engine._push(run, self.work)
         self.assertIn("in-their-merge", self.on_origin())
         self.assertEqual(self.follow(run.reason), 0)
@@ -285,7 +285,7 @@ class RestackDropsTheirWork(Case):
         git(self.work, "fetch", "-q")
         run = self.run_on_top("working")
         git(self.work, "reset", "-q", "--hard", self.pushed)
-        with self.assertRaises(Park) as stopped:
+        with self.assertRaises(Stop) as stopped:
             self.engine._push(run, self.work)
         self.assertIn("cherry-pick -m 2 ", str(stopped.exception))
         self.follow(str(stopped.exception))
@@ -311,7 +311,7 @@ class RestackDropsTheirWork(Case):
         self.assert_pushed(run)
         moved = self.tip()
         git(self.work, "reset", "-q", "--hard", "HEAD~1")
-        with self.assertRaisesRegex(Park, "by `other`"):
+        with self.assertRaisesRegex(Stop, "by `other`"):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), moved)
 
@@ -324,7 +324,7 @@ class RestackDropsTheirWork(Case):
         git(self.work, "cherry-pick", "-x", theirs)
         self.assertEqual(git(self.work, "reflog", "-1", "--format=%gs"), "cherry-pick: fast-forward")
         self.commit(self.work, "fast-forward", "edited after")
-        with self.assertRaisesRegex(Park, rf"{theirs[:7]}\w* by `other`") as stopped:
+        with self.assertRaisesRegex(Stop, rf"{theirs[:7]}\w* by `other`") as stopped:
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), theirs)
         self.assertEqual(self.follow(str(stopped.exception)), 1)
@@ -385,7 +385,7 @@ class RestackDropsTheirWork(Case):
 
     def test_a_move_cut_off_before_its_push_is_checked_at_the_next_tick(self):
         self.their_merge()
-        with mock.patch.object(self.engine, "_park_lost", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(self.engine, "_stop_lost", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.move("working")
         run = self.engine.store.load("r", "DE-1")
         self.engine.restack(run)
@@ -397,7 +397,7 @@ class RestackDropsTheirWork(Case):
         git(self.work, "reset", "-q", "--hard", self.below_head)
         for logs in list((self.repo / ".git").rglob("logs")):
             shutil.rmtree(logs)
-        with self.assertRaisesRegex(Park, "by `repo`"):
+        with self.assertRaisesRegex(Stop, "by `repo`"):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), self.pushed)
 
@@ -443,7 +443,7 @@ class RestackDropsTheirWork(Case):
                 self.engine.restack(run)
                 self.assertEqual((self.tools.bodies, self.tip()), (said, after))
                 if not kept:
-                    with self.assertRaises(Park):
+                    with self.assertRaises(Stop):
                         self.engine._push(run, self.work)
                     self.assertEqual(self.tip(), was)
         self.assertEqual(outcomes, {True, False})  # or the seeds tried one side alone

@@ -14,7 +14,7 @@ It has these parts, in this order:
 
 A stop can have more than one question. They come in order, each with its options. A red base or a draft has no options.
 
-A row under `Parked` or `Merging by itself` asks nothing. Its detail has no question.
+A row under `On hold` or `Merging by itself` asks nothing. Its detail has no question.
 
 ## Two runs on one PR
 

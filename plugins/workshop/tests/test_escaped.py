@@ -33,7 +33,7 @@ def git(work, *args):
 
 def copy(folder, body, title="Count"):
     """The run's own copy of the work item."""
-    (folder / "ticket.json").write_text(json.dumps({"ticket": {"key": "7", "title": title, "body": body}, "decided": []}))
+    (folder / "work-item.json").write_text(json.dumps({"work_item": {"key": "7", "title": title, "body": body}, "decided": []}))
 
 
 class Escaped(unittest.TestCase):
@@ -169,7 +169,7 @@ class Escaped(unittest.TestCase):
             self.assertEqual((self.made() / "run" / "work-item.md").read_text(), f"# 7: Count\n\nWhy.\n{added}")
 
     def test_the_work_item_is_left_out_and_the_person_told_where_its_end_isnt_known(self):
-        body, kept = BRIEF.partition("\n\n")[2].removesuffix("\n"), self.folder / "ticket.json"
+        body, kept = BRIEF.partition("\n\n")[2].removesuffix("\n"), self.folder / "work-item.json"
         for name, change in (
             ("no copy", kept.unlink),
             ("a damaged copy", lambda: kept.write_text("{")),
