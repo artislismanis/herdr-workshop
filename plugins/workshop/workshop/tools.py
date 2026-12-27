@@ -1453,7 +1453,7 @@ class Tools:
         return list(dict.fromkeys(run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()))
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
-        return run("git", "merge-base", f"origin/{base}", ref, cwd=work).strip()
+        return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()
 
     def workspace(self, path: Path, label: str) -> str:
         made = run_json("herdr", "workspace", "create", "--cwd", str(path), "--label", label, "--no-focus")
