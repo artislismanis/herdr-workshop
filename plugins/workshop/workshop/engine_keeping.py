@@ -272,10 +272,17 @@ class Keeping:
     def _fix_checks(self, run: Run, work: Path) -> list[str]:
         """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own."""
         found = self.tools.check_edits(work, f"origin/{run.branch}")
-        if run.base_tip:
-            new = set(self.tools.check_edits(work, run.base_tip))
+        if found and run.base_tip:
+            new = set(self.tools.check_edits(work, self._merged_base(run, work)))
             found = [path for path in found if path in new]
         return found
+
+    def _merged_base(self, run: Run, work: Path) -> str:
+        """The newest commit of the base on GitHub that the conflict fix has merged, or `base_tip` until that one is in. The agent can write the local copy of the base, so it's fetched on each look."""
+        if not self.tools.contains(work, run.base_tip):
+            return run.base_tip
+        self.tools.tip(work, run.base)
+        return self.tools.fork_point(work, run.base)
 
     def _ci(self, run: Run, step: dict[str, Any]) -> None:
         """Pushes the fix and watches the PR's checks. A draft is yours alone, so its fix goes straight out. Once your team can see the PR, it waits for your go."""

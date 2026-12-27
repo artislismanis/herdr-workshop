@@ -367,8 +367,10 @@ class FakeTools:
         if self.shadow:
             raise Shadowed(self.shadow)
 
+    fork = "abc123"
+
     def fork_point(self, work, base, ref="HEAD"):
-        return "abc123"
+        return self.fork
 
     def test_edits(self, work, fork, added=False):
         diff = self.test_diffs.get(fork, self.test_diff)

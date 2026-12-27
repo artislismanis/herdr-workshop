@@ -1,0 +1,199 @@
+"""A conflict fix is held against the newest commit of the base it merged, on real git: docs/how-to/review-a-pr.md, "Keeping a PR green"."""
+
+import isolation  # noqa: F401
+import itertools
+import json
+import random
+import unittest
+from pathlib import Path
+
+import test_engine_dropping as dropping
+from test_reply_pushes import PushTools
+from workshop.pipeline import load
+from workshop.tools import Tools
+
+git = dropping.git
+WORKFLOW = ".github/workflows/ci.yml"
+TESTS = "tests/test_a.py"
+SKIP = "@unittest.skip('later')\n"
+
+
+class FixTools(PushTools):
+    check_edits, test_edits, file_at = Tools.check_edits, Tools.test_edits, Tools.file_at
+
+
+class FixMovedBase(dropping.Case):
+    TOOLS = FixTools
+
+    def setUp(self):
+        super().setUp()
+        self.repo, self.work, self.origin = self.root / "repo", self.tools.work, self.root / "origin.git"
+        git(self.root, "init", "-q", "--bare", "-b", "main", "origin.git")
+        git(self.root, "clone", "-q", "origin.git", "repo")
+        for name, value in (("user.name", "t"), ("user.email", "t@example.test")):
+            git(self.repo, "config", name, value)
+        self.main_gets({WORKFLOW: "first\n", TESTS: "import unittest\n"})
+        git(self.repo, "worktree", "add", "-q", "-b", "workshop/7", str(self.work))
+        self.branch_gets({"app.py": "ours\n"})
+        self.tools.pr = {"isDraft": True}
+        self.tools.pr_worktree = lambda *args: (self.work, "workshop/7")
+
+    def commit(self, where, files):
+        for name, text in files.items():
+            (where / name).parent.mkdir(parents=True, exist_ok=True)
+            (where / name).write_text(text)
+        git(where, "add", "-A")
+        git(where, "commit", "-q", "--allow-empty", "-m", "a change")
+        return git(where, "rev-parse", "HEAD")
+
+    def main_gets(self, files):
+        made = self.commit(self.repo, files)
+        git(self.repo, "push", "-q", "origin", "main")
+        return made
+
+    def branch_gets(self, files):
+        self.commit(self.work, files)
+        git(self.work, "push", "-q", "origin", "workshop/7")
+
+    def start(self):
+        return self.engine.start("r", "conflict-7", self.repo, "main", load("fix-conflict"), self.source, pr=dropping.PR, fixing=True, resolving=True)
+
+    def merge(self, *how):
+        """What the prompt tells the agent to do: fetch the base again, then merge it."""
+        git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+        git(self.work, "merge", "-q", "--no-edit", *how, "refs/remotes/origin/main")
+
+    def finish(self, run):
+        (self.engine.store.files(run) / "fix-conflict.md").write_text("Merged.\n\nVERDICT: FIXED\n")
+        self.tools.statuses[run.agent] = "idle"
+        return self.engine.advance(run)
+
+    def on_github(self):
+        return git(self.origin, "rev-parse", "workshop/7")
+
+    def assert_pushed(self, run):
+        self.assertEqual((run.stands, run.phase, self.on_github()), ("working", "pushed", git(self.work, "rev-parse", "HEAD")), run.reason)
+
+    def assert_gate(self, run, was):
+        self.assertEqual((run.stands, self.on_github()), ("wait", was), run.reason)
+        self.assertIn(f"The conflict fix changes check config: {WORKFLOW}. Check it", run.reason)
+
+    def test_a_workflow_a_newer_base_brings_in_opens_no_gate(self):
+        run = self.start()
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge()
+        self.assert_pushed(self.finish(run))
+
+    def test_a_workflow_the_fix_edits_opens_the_gate_with_a_newer_base_merged(self):
+        run, was = self.start(), self.on_github()
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge()
+        self.commit(self.work, {WORKFLOW: "mine\n"})
+        self.assert_gate(self.finish(run), was)
+
+    def test_putting_back_the_workflow_from_when_the_fix_started_opens_the_gate(self):
+        self.main_gets({WORKFLOW: "then\n"})
+        self.branch_gets({WORKFLOW: "ours\n"})
+        run, was = self.start(), self.on_github()
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge("-X", "theirs")
+        self.commit(self.work, {WORKFLOW: "then\n"})
+        self.assert_gate(self.finish(run), was)
+
+    def test_a_local_copy_of_the_base_moved_onto_the_fix_hides_nothing(self):
+        run, was = self.start(), self.on_github()
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge()
+        git(self.work, "update-ref", "refs/remotes/origin/main", self.commit(self.work, {WORKFLOW: "mine\n"}))
+        self.assert_gate(self.finish(run), was)
+
+    def test_only_config_that_differs_from_both_sides_opens_the_gate(self):
+        """One file for each way the branch, the merged base and the fix can hold it, None where they don't."""
+        rows = {f".github/workflows/{n}.yml": row for n, row in enumerate(itertools.product((None, "one\n", "two\n", "three\n"), repeat=3))}
+
+        def held(side):
+            return {name: row[side] for name, row in rows.items() if row[side]}
+
+        self.branch_gets(held(0))
+        run = self.start()
+        self.main_gets(held(1))
+        self.merge("-s", "ours")
+        for name in rows:
+            (self.work / name).unlink(missing_ok=True)
+        self.commit(self.work, held(2))
+        self.assertCountEqual(self.engine._fix_checks(run, self.work), [name for name, (branch, base, fix) in rows.items() if fix not in (branch, base)])
+
+    def test_a_second_look_picks_the_same_commit_once_main_moves_on(self):
+        rng, run = random.Random(1415), self.start()
+        for number in range(12):
+            for _ in range(rng.randint(1, 3)):
+                merged = self.main_gets({WORKFLOW: f"{number} {rng.random()}\n"})
+            self.merge()
+            if rng.random() < 0.5:
+                self.commit(self.work, {"app.py": f"{number}\n"})
+            looks = [self.engine._merged_base(run, self.work)]
+            for _ in range(rng.randint(1, 3)):
+                self.main_gets({WORKFLOW: f"{number} {rng.random()}\n"})
+                looks.append(self.engine._merged_base(run, self.work))
+            with self.subTest(number=number):
+                self.assertEqual(set(looks), {merged})
+                self.assertEqual(self.engine._fix_checks(run, self.work), [])
+
+    def test_a_skip_a_newer_base_brings_in_is_not_sent_back(self):
+        run = self.start()
+        self.main_gets({TESTS: f"import unittest\n{SKIP}"})
+        self.merge()
+        self.assert_pushed(self.finish(run))
+
+    def test_a_skip_the_fix_adds_is_sent_back_with_a_newer_base_merged(self):
+        run, was = self.start(), self.on_github()
+        self.main_gets({TESTS: f"import unittest\n{SKIP}"})
+        self.merge()
+        self.commit(self.work, {TESTS: f"import unittest\n{SKIP}@unittest.skip('mine')\n"})
+        run = self.finish(run)
+        self.assertEqual((run.current["id"], run.flagged_tests, self.on_github()), ("fix-conflict", [f"{TESTS}: @unittest.skip('mine')"], was))
+
+    def test_a_merge_in_progress_is_not_sent_back_for_a_skip_of_the_base(self):
+        self.main_gets({TESTS: f"import unittest\n{SKIP}"})
+        run = self.start()
+        self.merge("--no-commit")
+        run = self.finish(run)
+        self.assertEqual((run.stands, run.current["id"], run.flagged_tests), ("stop", "ci", []))
+        self.assertIn("A merge is still in progress", run.reason)
+
+    def test_a_base_that_cant_be_fetched_stops_the_run_and_a_retry_goes_on(self):
+        run, was = self.start(), self.on_github()
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge()
+        away = self.origin.rename(self.root / "away.git")
+        run = self.finish(run)
+        away.rename(self.origin)
+        self.assertEqual((run.stands, run.current["id"], self.on_github()), ("stop", "ci", was))
+        self.assertIn("git fetch", run.reason)
+        self.assert_pushed(self.engine.retry(run))
+
+    def test_config_from_commits_a_force_push_dropped_opens_the_gate(self):
+        before = git(self.repo, "rev-parse", "HEAD")
+        self.main_gets({WORKFLOW: "dropped\n"})
+        run, was = self.start(), self.on_github()
+        self.merge()
+        git(self.repo, "reset", "-q", "--keep", before)
+        self.commit(self.repo, {"b.py": "instead\n"})
+        git(self.repo, "push", "-q", "--force", "origin", "main")
+        self.assert_gate(self.finish(run), was)
+        self.assertEqual(self.engine._merged_base(run, self.work), before)
+
+    def test_a_run_saved_before_this_gets_the_same_comparison(self):
+        started = git(self.repo, "rev-parse", "HEAD")
+        self.main_gets({WORKFLOW: "later\n"})
+        self.merge()
+        saved = json.loads((Path(__file__).parent / "saved_run.json").read_text()) | {"worktree": str(self.work), "base_tip": started}
+        path = self.engine.store.path("r", "7")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(saved))
+        run = self.engine.store.load("r", "7")
+        self.assertEqual((self.engine._fix_checks(run, self.work), run.base_tip), ([], started))
+
+
+if __name__ == "__main__":
+    unittest.main()
