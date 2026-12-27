@@ -25,7 +25,7 @@ from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECK
 from .finishing import on_its_own
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
-from .shell import Offline, ToolError, passes
+from .shell import GH_TRIES, Offline, ToolError, passes
 from .store import Run, Store, read_state, utc
 from .tools import owner_repo, sets_checks
 from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
@@ -42,6 +42,10 @@ class Updating(str):
 
 class StackChanged(ToolError):
     """Ends a stack merge of the tick, whose stack is no longer the one it read. Every layer is marked as tried."""
+
+
+class ReadyFault(ToolError):
+    """A fault that passes kept GitHub from marking a PR ready on each try: features/land.md."""
 
 
 class BaseMoved(ToolError):
@@ -164,6 +168,29 @@ def back_to_draft(engine: Engine, url: str) -> str:
     return ""
 
 
+def leave_draft(engine: Engine, url: str, asked: Callable[[bool], None]) -> None:
+    """Marks the PR ready, and again after a fault that passes. asked is told whether such a fault left it unknown if the PR left draft."""
+    for tried in range(1, GH_TRIES + 1):
+        try:
+            engine.tools.mark_ready(None, url)
+            return
+        except ToolError as failed:
+            if isinstance(failed, Offline) or not passes(failed) or re.search(r"HTTP 4\d\d", str(failed)):
+                raise
+            fault = failed
+        asked(True)
+        try:
+            if not engine.tools.pr_state(url, fresh=True)["isDraft"]:  # a 502 can follow the mark itself
+                return
+            asked(False)
+        except ToolError as unread:
+            if not passes(unread):
+                raise
+        if tried < GH_TRIES:
+            engine.wait(tried)
+    raise ReadyFault(" ".join(str(fault).split())) from fault
+
+
 def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, tries: int, tick: dict[str, str] | None, left: dict[str, Any], reviewed: str = "", bound: dict[str, Any] | None = None) -> str:
     """One merge(). Where your go takes the PR out of draft, left gets `ready`, and `was`, the entry its saved merge replaced.
 
@@ -231,7 +258,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         engine.store.write(MERGING, engine.store.read(MERGING) | {url: entry})
     for draft in drafts:  # here, as GitHub refuses a draft only at the merge itself, after any update and its checks
         try:
-            engine.tools.mark_ready(None, draft)
+            leave_draft(engine, draft, lambda maybe: mark_landing(engine, draft, asked=heads[draft] if maybe else None) if tick else left.update(ready=maybe))
         except ToolError as failed:  # the same class, so the tick still tries an Offline one again
             raise type(failed)(f"{draft} is a draft and couldn't be marked ready, so it isn't merged: {failed}") from failed
         if tick:
@@ -486,9 +513,10 @@ def in_its_stack(layers: list[str], layer: str, why: str) -> str:
 
 
 def read_layers(engine: Engine, layers: Iterable[str]) -> dict[str, Layer]:
-    landing, found = engine.store.read(LANDING), {}
+    found = {}
     for layer in layers:
         pr = engine.tools.pr_state(layer, fresh=True)
+        landing = settle_ready(engine, layer, pr["isDraft"])
         found[layer] = Layer(*engine.tools.checks(layer), pr["state"], pr["isDraft"], landing.get(layer, {}).get("ready"))
     return found
 
@@ -739,10 +767,10 @@ def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) ->
 
 
 def note_landing(engine: Engine, url: str, head: str | None, **waits: Any) -> None:
-    """Records the head the tick tried, or with None forgets the PR. The marks `ready` and `sent` stay until it's forgotten."""
+    """Records the head the tick tried, or with None forgets the PR. The marks `ready`, `asked` and `sent` stay until it's forgotten."""
     found = engine.store.read(LANDING)
     was = found.pop(url, {})
-    marks = {key: was[key] for key in ("ready", "sent") if key in was}
+    marks = {key: was[key] for key in ("ready", "asked", "sent") if key in was}
     engine.store.write(LANDING, found if head is None else found | {url: {"head": head, **marks, **waits}})
 
 
@@ -755,6 +783,13 @@ def mark_landing(engine: Engine, url: str, **marks: Any) -> None:
 def leave_for_good(engine: Engine, layer: str, why: str) -> None:
     """Has each later tick leave this PR and ask GitHub nothing of it: features/land.md."""
     engine.store.write(LANDING_LEFT, engine.store.read(LANDING_LEFT) | {layer: {"why": why, "held": engine.holds.get(layer, "")}})
+
+
+def settle_ready(engine: Engine, url: str, draft: bool) -> dict[str, Any]:
+    """The marks by PR, once a PR that left draft on a call of the tick with no clear answer has its mark `ready`."""
+    if asked := engine.store.read(LANDING).get(url, {}).get("asked"):
+        mark_landing(engine, url, asked=None, **({} if draft else {"ready": asked}))
+    return engine.store.read(LANDING)
 
 
 def look_again(engine: Engine, layers: Iterable[str]) -> None:
@@ -1265,6 +1300,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         pr = engine.tools.pr_state(url)
         state = pr["state"]
         draft = pending.get("draft", False)
+        if pending.get("tick") and not stack:
+            settle_ready(engine, url, pr["isDraft"])
         ours = pending.get("tick") and state == "OPEN" and (draft or not pr["isDraft"])
         now = reread(engine, stack) if stack and ours else {}
         head, checks = now[url][:2] if now else engine.tools.checks(url)
@@ -1293,6 +1330,10 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             engine.unanswered.add(url)
         engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "check_failed", reason=f"finishing the merge of {url}: {failed}")
         return
+    fault = pending.get("fault")
+    if fault is not None:  # timed afresh, unless this look meets it again
+        pending = {key: value for key, value in pending.items() if key != "fault"}
+        wait_for(engine, url, pending)
     for used in named:  # outside the try above, as a name found there must end the go at once
         engine.tools.look_alikes(*used)
     listed, tick = pending["run"], pending.get("tick")
@@ -1387,6 +1428,13 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         except STOPS as failed:
             if engine.store.read(LANDING).get(url, {}).get("sent"):  # unknown whether it merged, so settle_sent asks again
                 engine.unanswered.add(url)
+                return
+            since = engine.clock() if fault is None else fault
+            if isinstance(failed, ReadyFault) and engine.clock() - since < CI_MINUTES * 60:
+                engine.unanswered.add(url)
+                wait_for(engine, url, pending | {"fault": since})
+                engine.holds[url] = str(failed)
+                judge(engine, seen, "wait", str(failed))
                 return
             if isinstance(failed, (Offline, StackChanged, tools.Shadowed)) or hold_stack(engine, cfg, stack or {url: head}, reviewed)[0] not in ("wait", "held"):
                 raise

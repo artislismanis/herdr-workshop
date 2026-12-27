@@ -9,7 +9,7 @@ from ..engine import STOPS, Engine
 from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, LANDING_LEFT, MERGED_PRS, MERGING, VERDICTS, ci_state, unfinished
 from ..events import ID, Event, Field
 from ..launch import acts_of, repo_of
-from ..merging import DEPENDABOT, LANDING_LOCK, TO_DRAFT, UNREAD, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, leave_for_good, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
+from ..merging import DEPENDABOT, LANDING_LOCK, TO_DRAFT, UNREAD, ReadyFault, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, leave_for_good, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
 from ..shell import Offline, passes
 from ..tools import HeadMoved, Shadowed
 from ..store import Run
@@ -49,6 +49,10 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
         if not (entry and entry.get("sent")):  # finish_merges records that one
             note_landing(engine, url, None)
         return False
+    fault = (entry or {}).get("fault")
+    if fault is not None and all(at.draft for at in seen.values()):  # timed afresh, unless this look meets it again
+        note_landing(engine, url, None)
+        entry = None
     marks = {layer: at.ready for layer, at in seen.items() if not at.draft}
     for layer, mark in marks.items():
         if not mark:
@@ -119,7 +123,14 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
         if passes(failed):
             engine.unanswered.add(url)
         look_again(engine, layers)  # first, so a read that fails below leaves it to be tried again
+        since = engine.clock() if fault is None else fault
+        if isinstance(failed, ReadyFault):
+            note_landing(engine, url, "", fault=since)
         now = engine.tools.pr_state(url, fresh=True)
+        if isinstance(failed, ReadyFault) and (engine.clock() - since < CI_MINUTES * 60 or not any(engine.tools.pr_state(layer, fresh=True)["isDraft"] for layer in layers)):
+            judge(engine, layers, "wait", str(failed))
+            hold_green(engine, {layer: at.checks for layer, at in seen.items()}, str(failed))
+            return True
         passing = isinstance(failed, (HeadMoved, Offline)) or now["state"] == "MERGED"
         if passing or not isinstance(failed, Shadowed) and hold_stack(engine, cfg, {layer: engine.tools.checks(layer)[0] for layer in layers})[0] in ("wait", "held"):
             note_landing(engine, url, None if now["isDraft"] else "")

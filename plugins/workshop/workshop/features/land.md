@@ -110,6 +110,7 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 - A gate, a stop or a question from the Principal names the work item or the PR.
 - You cancelled its merge with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - GitHub is offline.
+- GitHub keeps failing as the tick [marks the PR ready](#a-fault-as-the-tick-marks-a-pr-ready).
 - Git can't compare the files of an update in your clone. The event log says why. A merge still waiting after 60 minutes is given up, and you're told.
 
 Where the checks on a held PR have passed, `workshop status` says why in one `unmerged` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
@@ -153,6 +154,20 @@ Such a PR keeps its last cell. It keeps its reason and its `unmerged` line until
 Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR or a base with over 100 checks gets a full read every tick.
 
 One call reads the PR, its base and its issue. The others read the labels, the stacks and the rules of the base. Where nothing in them changed, the tick uses the answers it saved last time. It never acts on a saved answer. Before it acts, it reads GitHub afresh. It also does so after a failed read.
+
+### A fault as the tick marks a PR ready
+
+GitHub can answer with a short fault, such as HTTP 502. The tick then makes up to three tries in all, within seconds.
+
+If each one fails, the next tick tries again. You get no notice, and `workshop status` has the fault as the reason.
+
+After 60 minutes with such a fault on each tick, the tick gives the merge up. You get one notice. A tick without a fault starts the time afresh.
+
+On a 4xx answer, the tick gives the merge up at once and tells you.
+
+A PR can leave draft despite the fault, so the tick reads it after each one. A PR that left draft has the mark of the tick. If the read fails too, a later tick reads it again.
+
+Your own go gets the same tries. If each one fails, workshop refuses the go and says why.
 
 ### Where the board lists it
 
