@@ -15,13 +15,15 @@ Commands that act on a run take the lock in the order they asked, `workshop adva
 
 ### One advance waits at a time
 
-Herdr starts a `workshop advance` each time an agent changes status. Each one looks at every run, so one in the line is enough. While one waits for the lock, a second one exits at once with code 0. It does not join the line. The one that waits keeps its place and has no time limit.
+Herdr starts a `workshop advance` each time an agent changes status. Each one looks at every run, so only one needs to wait.
 
-It stops counting as the one that waits once it has the lock. It has read no run by then. An `advance` that comes later waits in line and runs next, so it sees every change.
+While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit.
+
+A new `advance` can wait as soon as this one has the lock. This one has read no run yet, so no change is lost. The new one joins the end of the line.
 
 If the code of workshop changed during the wait, it starts again on the new code. It then waits at the end of the line. If it can't start again, it says so on stderr and exits with code 1. The next tick picks the runs up.
 
-The log of the tick has one line on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held leaves out each wait for the lock. It also leaves out each pause where a merge lets go of the lock.
+The log of the tick has one entry on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held is only the time with the lock. It leaves out each pause where a merge lets go of the lock.
 
 ### Feature files
 
