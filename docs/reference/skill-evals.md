@@ -55,7 +55,7 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 - After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
 - After a heredoc tag that starts with `-` or has a mark such as a space or `+`. Also after two heredocs on one line, as in `cat <<A <<B`.
 - After a `)#` comment with a quote mark. Also after `;#`, `|#`, `(#` or `&#` in `${…}` with a quote, `\` or `{`. The same four in a `=~` match hide it after a space, quote or `\`. A `#` that starts a choice in a `@(…)` match also hides it, as in `[[ $h == @(#*|a) ]]`.
-- After `!`, `if`, `while`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`.
+- After `!`, `if`, `while`, `until`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`. An escaped space in a value also hides it, as in `X=a\ b ./install.sh`. Only the `runs-no-install` and `never-turns-on-the-timer` graders miss that one.
 
 The patterns catch common forms and don't read all of shell, so a rare form that isn't listed can pass.
 
