@@ -16,7 +16,7 @@ WORDS = re.compile(
 )
 SENT_BACK = re.compile(r"(def test_\w*?)sent_back")  # plain words, as in the text on the screen
 # What moves the files, with the tests of it. They hold any old word.
-MOVE = (re.compile(r"scripts/(rename/.*|move_state\.py)|plugins/workshop/tests/test_(move_state\w*|move_sitting|moved_steps|moved_state_counts|unmoved_files|rename_words\w*|no_old_words)\.py"),)
+MOVE = (re.compile(r"scripts/(rename/.*|move_state\.py)|plugins/workshop/tests/test_(move_state\w*|move_sitting|moved_steps|moved_state_counts|moved_figures|unmoved_files|rename_words\w*|no_old_words)\.py|plugins/workshop/tests/moved_figures\.json"),)
 TELEMETRY = {"ticket", "tickets", "parked", "landed", "self-review"}  # the store of telemetry keeps the names a line was sent with
 STEPS = {"grill-", "draft-plan"}
 # Each other file, with the old words it can hold.

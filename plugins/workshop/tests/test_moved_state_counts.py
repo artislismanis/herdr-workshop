@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import random
+import shutil
 import time
 import unittest
 from pathlib import Path
@@ -13,10 +14,11 @@ from unittest import mock
 
 import test_move_state as base
 from test_move_state_roles import Roles
-from workshop import autoapprove, launch, old_names, operator, pipeline
+from workshop import autoapprove, launch, old_names, operator, pipeline, profiles
 from workshop.features import audit, leftovers, question_guard
 from workshop.stats import stats_data
 from workshop.store import Store
+from workshop.tools import own_folder_rules
 
 DAY = 24 * 3600
 
@@ -97,6 +99,49 @@ class Meaning(Roles):
         for tool in ("Edit", "Read"):
             self.assertIn(f"{tool}(~/.local/state/workshop/runs/*/work-item.json)", deny)
         self.assertIn("Bash(rm *)", deny)
+
+    def test_an_agent_that_resumes_after_an_undo_is_refused_the_old_names_in_each_place(self):
+        """From the rules of this version. The old workshop has `ticket.json` and `lead/` again."""
+        self.run_2(worktree=str(tree := self.temp / "tree"))
+        self.write("lead/CLAUDE.md", "")
+        self.apply()
+        rules = [*own_folder_rules(tree), "Bash(rm *)"]
+        text = json.dumps({"permissions": {"deny": rules}})
+        local = tree / ".claude/settings.local.json"
+        local.parent.mkdir(parents=True)
+        local.write_text(text, encoding="utf-8")
+        self.write("agent-settings/builder.json", text)
+        self.write("local-settings.json", {str(tree): {"wrote": text}})
+        guarded = [rule for rule in rules if "workshop/principal" in rule or "/work-item.json" in rule]
+        self.assertGreater(len(guarded), 20)
+        olds = {rule.replace("workshop/principal", "workshop/lead").replace("/work-item.json", "/ticket.json") for rule in guarded}
+        self.assertIn(f"{local}: gets the rules for the old names", self.main("--undo", str(self.last()))[1])
+        self.assertEqual(local.read_text(encoding="utf-8"), text)  # the look alone writes nothing
+        self.undo()
+        self.assertTrue((self.root / "lead").is_dir())
+        for place, found in (("agent-settings", self.read("agent-settings/builder.json")), ("the worktree", json.loads(local.read_text(encoding="utf-8"))), ("the kept copy", json.loads(self.read("local-settings.json")[str(tree)]["wrote"]))):
+            with self.subTest(place):
+                deny = found["permissions"]["deny"]
+                self.assertEqual((olds - {*deny}, deny[:len(rules)]), (set(), rules))
+
+    def test_an_undo_cut_off_after_any_write_ends_with_the_old_rules(self):
+        def begun():
+            self.fresh()
+            shutil.rmtree(tree, ignore_errors=True)
+            self.run_2(worktree=str(tree))
+            self.apply()
+            (tree / ".claude").mkdir(parents=True)
+            (tree / ".claude/settings.local.json").write_text(json.dumps({"permissions": {"deny": ["Edit(~/.local/state/workshop/principal/**)"]}}), encoding="utf-8")
+            return str(self.last())
+
+        tree = self.temp / "tree"
+        for stop in range(len(self.cut(None, "--undo", begun(), "--apply"))):
+            with self.subTest(stop=stop):
+                backup = begun()
+                self.assertIsNone(self.cut(stop, "--undo", backup, "--apply"))
+                self.assertEqual(self.main("--undo", backup, "--apply")[0], 0)
+                deny = json.loads((tree / ".claude/settings.local.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+                self.assertEqual(deny, ["Edit(~/.local/state/workshop/principal/**)", "Edit(~/.local/state/workshop/lead/**)"])
 
     def test_the_decision_log_holds_over_a_move(self):
         self.write("runs/shop--K-1.json", base.run("K-1", "running"))
@@ -182,6 +227,15 @@ class Refused(unittest.TestCase):
         with self.assertRaises(pipeline.PipelineError):  # and where the search for old names has no table
             with mock.patch.object(old_names, "TABLES", Path("/none")):
                 pipeline.validate({"name": "mine", "steps": [{"id": "build", "kind": "agent", "prompt": "build.md", "then": {"FAILED": {"park": "It failed."}}}]})
+
+    def test_an_old_step_in_each_key_of_a_profile_cell_is_refused_with_the_new_name(self):
+        """Without this a cell that drops an old review by name loads, and drops nothing."""
+        for old, new in {"draft-plan": "write-work-item", "design": "interview-work-item-design"}.items():
+            for key, value in {"steps": ["build", old], "drop": [old], "insert": {old: "build"}, "step": {old: {"model": "opus"}}}.items():
+                with self.subTest(old, key=key), self.assertRaisesRegex(pipeline.PipelineError, f"profiles.M-low has old names. Change `{old}` to `{new}`"):
+                    profiles.build("M-low", {key: value})
+        with self.assertRaisesRegex(pipeline.PipelineError, "`independent-review` to `second-ai-review`"):
+            profiles.build("M-low", {"drop": ["independent-review"]})
 
     def test_an_old_name_never_gives_more_power_with_or_without_the_tables(self):
         rng = random.Random(1315)

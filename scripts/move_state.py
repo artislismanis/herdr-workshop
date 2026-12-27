@@ -177,6 +177,7 @@ class Names:
     def __init__(self, root, tables):
         self.tables, self.steps, self.rows = tables, tables["steps"], [(*row.split(" ", 1), new) for row, new in tables["format_3"].items()]
         self.others, self.states, self.folders = tables["format_3_files"], tables["state_files"], tables["folders"]
+        self.guarded = self.others | self.folders  # what an agent has deny rules for
         self.old_steps = self.steps | tables["agent_steps"]
         self.owned = {}  # by repo and key, the old names of steps that its run keeps
         stems = self.stems = self.steps | tables["files"]
@@ -430,15 +431,15 @@ def copies(names):
     return found
 
 
-def with_rules(names, text):
-    """The settings of an agent with a rule for the new name beside each one for an old name, or the same text where there is nothing to add. An agent can resume with settings from before the move."""
+def with_rules(news, text):
+    """The settings of an agent with a rule for each new name in `news` beside each one for its old name, or the same text where there is nothing to add. An agent can resume with settings from before the move."""
     try:
         found = json.loads(text)
         rules = found["permissions"]["deny"]
         new = [*rules]
     except (ValueError, RecursionError, KeyError, TypeError):
         return text
-    olds = {rf"(?<=/){re.escape(old)}(?![\w-])": new_name for old, new_name in names.others.items()} | {rf"(?<=workshop/){re.escape(old)}(?![\w-])": new_name for old, new_name in names.folders.items()}
+    olds = {rf"(?<={'/' if old.endswith('.json') else 'workshop/'}){re.escape(old)}(?![\w-])": new_name for old, new_name in news.items()}
     for rule in rules:
         if isinstance(rule, str):
             more = [re.sub(old, new_name, rule) for old, new_name in olds.items() if re.search(old, rule)]
@@ -450,19 +451,19 @@ def with_rules(names, text):
     return json.dumps(found, indent=2) + "\n" if "\n" in text.strip() else json.dumps(found)
 
 
-def settings(root, names):
-    """Each settings file that an agent can resume with and that lacks a rule for a new name, with its new text. An undo leaves these."""
+def settings(root, news):
+    """Each settings file that an agent can resume with and that lacks a rule for a new name in `news`, with its new text. An undo gives `news` turned round, and takes no rule out."""
     found, trees = {}, worktrees(root)
     held = root / KEPT_SETTINGS
     with contextlib.suppress(OSError, ValueError, RecursionError, TypeError, AttributeError):
         kept = json.loads(held.read_bytes())
         trees |= {tree for tree in kept if isinstance(tree, str)}
-        new = {tree: one | {"wrote": with_rules(names, one["wrote"])} if isinstance(one, dict) and isinstance(one.get("wrote"), str) else one for tree, one in kept.items()}
+        new = {tree: one | {"wrote": with_rules(news, one["wrote"])} if isinstance(one, dict) and isinstance(one.get("wrote"), str) else one for tree, one in kept.items()}
         if new != kept:
             found[held] = json.dumps(new, indent=2)
     for path in [*sorted((root / "agent-settings").glob("*.json")), *(Path(tree) / ".claude" / "settings.local.json" for tree in sorted(trees))]:
         with contextlib.suppress(OSError, ValueError):
-            if path.is_file() and not path.is_symlink() and not path.parent.is_symlink() and (new := with_rules(names, text := path.read_text(encoding="utf-8"))) != text:
+            if path.is_file() and not path.is_symlink() and not path.parent.is_symlink() and (new := with_rules(news, text := path.read_text(encoding="utf-8"))) != text:
                 found[path] = new
     return found
 
@@ -657,9 +658,9 @@ def plan(root, names):
     notes = copies(names)
     for name, old, new in notes:
         differences(f"{COPIES}/{name}", old, new)
-    for path in settings(root, names):
+    for path in settings(root, names.guarded):
         say(f"{path}: gets the rules for the new names, as an agent can resume with it")
-    return {"format": NEW_FORMAT, "marks": {saved: new for file, saved, new in names.rows if file == MERGING}, "copies": [listed(name, name, old, new) for name, old, new in notes], "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "folders": folders, "files": entries}
+    return {"format": NEW_FORMAT, "marks": {saved: new for file, saved, new in names.rows if file == MERGING}, "copies": [listed(name, name, old, new) for name, old, new in notes], "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "guarded": names.guarded, "folders": folders, "files": entries}
 
 
 def running(root):
@@ -798,7 +799,7 @@ def finish(root, backup, names, found):
     for old, new in found["folders"].items():
         turn_folder(root, old, new)
     turn_copies(backup, found["copies"], lambda data: json.dumps(renamed(names.node(NOTES), json.loads(data)), indent=2).encode())
-    for path, text in settings(root, names).items():
+    for path, text in settings(root, names.guarded).items():
         put(path, text.encode(), path)
     os.sync()
     put(root / MOVED, json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "backup": backup.name, "format": NEW_FORMAT}, indent=2).encode())
@@ -1002,8 +1003,8 @@ def is_ours(name):
 def read_list(backup):
     """The list of a move. That of the first move has no format, no pairs, no new names of other files and no copy of an older `moved.json`."""
     at = backup / LIST
-    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "folders": {}, "copies": [], "marks": {}, "moved_sha256": ""}
-    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, folders=dict, copies=list, marks=dict, moved_sha256=str, **{"format": int, "from": int})
+    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "guarded": {}, "folders": {}, "copies": [], "marks": {}, "moved_sha256": ""}
+    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, guarded=dict, folders=dict, copies=list, marks=dict, moved_sha256=str, **{"format": int, "from": int})
     if not all(isinstance(pair, list) and len(pair) == 3 and all(type(line) is int for line in pair) and 0 <= pair[0] < pair[1] and pair[2] in pair[:2] for pair in found["merged"]):
         raise Fault(f"{at}: `merged` holds a wrong type", UNWRITTEN)
     for entry in found["files"]:
@@ -1017,6 +1018,8 @@ def read_list(backup):
     for part in ("others", "states"):
         if not all(isinstance(name, str) and re.fullmatch(r"[\w-]+\.json", name) for name in found[part]):
             raise Fault(f"{at}: `{part}` holds what is no name of a file", UNWRITTEN)
+    if not all(isinstance(new, str) and re.fullmatch(r"[\w-]+(\.json)?", old) and re.fullmatch(r"[\w-]+(\.json)?", new) for old, new in found["guarded"].items()):
+        raise Fault(f"{at}: `guarded` holds what is no name of a file or folder", UNWRITTEN)
     for entry in found["copies"]:
         typed(f"{at}: an entry of `copies`", entry, old=str, old_sha256=str, new_sha256=str)
         if not re.fullmatch(r"[\w-][\w.-]*\.json", entry["old"]):
@@ -1060,6 +1063,8 @@ class Undo:
                     faults += fault.args
             if faults:
                 raise Fault(*faults, UNWRITTEN)
+        self.settings = settings(root, {new: old for old, new in self.listed["guarded"].items()})
+        self.said += [f"{path}: gets the rules for the old names, as an agent can resume with it" for path in self.settings]
 
     def copy(self, name):
         data = plain(self.backup, name)
@@ -1269,6 +1274,8 @@ class Undo:
             self.after.mkdir(mode=0o700, exist_ok=True)
         for path, data, like in self.saves:
             put(path, data, like)
+        for path, text in self.settings.items():  # while each run file is there to say where its worktree is
+            put(path, text.encode(), path)
         os.sync()
         for old, new in self.listed["folders"].items():
             turn_folder(self.root, new, old)

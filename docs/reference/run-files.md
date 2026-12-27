@@ -160,11 +160,13 @@ The step to format 3 takes the names of fields, values, files and folders from `
 
 The folder `lead/` moves whole and becomes `principal/`, and [no old chat opens](#the-chat-of-the-principal-in-a-move) after that.
 
-An agent can resume with settings from before the move. The script gives those a rule for each new name, so the agent still can't read or write `work-item.json`. An undo leaves those rules in.
+An agent can resume with settings from before the move. The script gives those a rule for each new name, so the agent still can't read or write `work-item.json`. Settings made since the move have rules for the new names alone. An undo gives them a rule for each old name, such as `ticket.json` and `lead/`. It takes no rule out.
 
 The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get [their new names](../how-to/change-a-pipeline.md#old-names) in runs and events. A gate or a command under such a name is yours, and stays. An agent step keeps its old id where the run has the new step too.
 
 A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
+
+After a move, `workshop stats` gives the same figures, with one exception. The count of rounds without a design note can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
