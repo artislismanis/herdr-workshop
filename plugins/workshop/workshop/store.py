@@ -653,17 +653,28 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return found
 
 
+def by_run(events: list[dict[str, Any]]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Each run's events, in the order given."""
+    found: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for event in events:
+        if isinstance(event, dict) and "repo" in event and "key" in event:
+            found.setdefault((event["repo"], event["key"]), []).append(event)
+    return found
+
+
 class Log:
-    """A jsonl log read once, then only what was appended. A shorter, replaced or rewritten file is read again whole. A line still being written waits for its end."""
+    """A jsonl log read once, then only what was appended. A shorter, replaced or rewritten file is read again whole. A line still being written waits for its end. A list or index once given out never changes: docs/reference/board.md."""
 
     HEAD = 64  # bytes of the start kept to tell a rewrite that kept its size
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.restarts = 0  # how often it has started over, so a caller can tell that from a log that grew
         self.reset()
 
     def reset(self) -> None:
         self.offset, self.file, self.head = 0, None, b""
+        self.restarts += 1
         self.events: list[dict[str, Any]] = []
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
@@ -681,6 +692,7 @@ class Log:
             self.reset()
             return self.events
         base, start, named = self.offset, 0, saved_names.reader(self.path.name)
+        added = []
         while start < len(data):
             end = data.find(b"\n", start)
             line = data[start : end if end >= 0 else len(data)]
@@ -691,10 +703,11 @@ class Log:
                     break  # a line still being written is read again once it ends
                 event = None  # a complete line that isn't JSON is skipped, as read_jsonl does
             if event is not None:
-                self.events.append(event)
-                if isinstance(event, dict) and "repo" in event and "key" in event:
-                    self.by_run.setdefault((event["repo"], event["key"]), []).append(event)
+                added.append(event)
             start = end + 1 if end >= 0 else len(data)
+        if added:
+            self.events = self.events + added
+            self.by_run = self.by_run | {run: self.by_run.get(run, []) + more for run, more in by_run(added).items()}
         self.offset = base + start
         if base < self.HEAD:
             self.head = (self.head + data[:start])[: self.HEAD]
@@ -766,8 +779,19 @@ class Store:
     def load(self, repo: str, key: str) -> Run:
         return self._run(self.path(repo, key))
 
-    def all(self) -> list[Run]:
-        return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
+    def all(self, kept: dict[Path, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
+        """`kept` is for a caller that stays open. It holds what each file gave, so only a changed one is parsed again."""
+        paths = sorted((self.root / "runs").glob("*.json"))
+        if kept is None:
+            return [self._run(p) for p in paths]
+        found = {}
+        for path in paths:
+            info = path.stat()  # before the read, so a save in between is parsed again next time
+            mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+            found[path] = kept[path] if path in kept and kept[path][0] == mark else (mark, self._run(path))
+        kept.clear()
+        kept.update(found)
+        return [run for _, run in found.values()]
 
     def readable(self) -> list[Run]:
         """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""

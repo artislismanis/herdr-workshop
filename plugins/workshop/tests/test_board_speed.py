@@ -416,10 +416,17 @@ class NothingKeptOutlivesItsSource(World):
         def own():
             self.own_event(chance.choice(OWN))
 
+        def looked():
+            """As the loop reloads, with the read beside the keys."""
+            kept.look()
+            while kept.aside:
+                self.assertTrue(kept.aside.done.wait(20))
+                kept.look()
+
         for turn in range(60):
             change = chance.choice((event, merge, brief, save, gone, later, own, own))
             change()
-            kept.reload()
+            chance.choice((kept.reload, looked))()
             seen = self.shown(kept)
             fresh = self.board()
             self.assertEqual(seen, self.shown(fresh), (turn, change.__name__))

@@ -12,6 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
@@ -98,6 +99,9 @@ TALK_FIRST = ord("t")
 REPORT = ord("v")
 ANYWHERE = (TAB_KEY, SHOW, FIND, UPDATE_KEY, PHONE, PRINCIPAL, ESCAPE, ord("r"), ord("q"))  # keys that do the same whichever row is selected
 Action = str | tuple[str, str]
+STAMPED = ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE)  # a change to one of these is read
+ASKED = STAMPED.index("asks.json")
+GRACE = 0.05  # seconds the loop waits for a read before it takes keys beside it
 
 
 class Frame(NamedTuple):
@@ -117,6 +121,46 @@ class Target(NamedTuple):
     action: Action
     label: str
     frame: Frame
+
+
+class Shown(NamedTuple):
+    """What a read goes by, taken from the board on the thread that takes the keys."""
+
+    seen: tuple[int, ...] | None
+    events: list[dict[str, Any]]
+    restarts: int
+    runs: list[Run]
+    last: dict[tuple[str, str], str]
+    put_off: bool
+
+
+class Read(NamedTuple):
+    """What one read of the files found. `fields` are the board's, and empty where only the log grew by the board's own events."""
+
+    seen: tuple[int, ...]
+    events: list[dict[str, Any]]
+    by_run: dict[tuple[str, str], list[dict[str, Any]]]
+    restarts: int
+    fields: dict[str, Any]
+    standing: Standing | None
+    took: float
+
+
+class Aside:
+    """A read at work beside the keys."""
+
+    def __init__(self, work: Callable[[], Read]) -> None:
+        self.work, self.done = work, threading.Event()
+        self.found: Read | None = None
+        self.failed: BaseException | None = None
+
+    def run(self) -> None:
+        try:
+            self.found = self.work()
+        except BaseException as failed:  # raised again on the thread that takes the keys, so it ends the board as it would there
+            self.failed = failed
+        finally:
+            self.done.set()
 
 
 class Keys(Protocol):
@@ -155,9 +199,15 @@ class Board:
         self.framed: dict[int, list[Line]] | None = None  # the lines for each width, kept only while a frame draws
         self.stood: Standing | None = None  # the standing for the same frame
         self.decisions: list[Any] = []  # the numbered list of `workshop needs-you`, built where a state file changed
+        self.runs: list[Run] = []
         self.events: list[dict[str, Any]] = []
-        self.logged = 0  # the events the last reload had
-        self.log = Log(self.store.root / "events.jsonl")
+        self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self.last: dict[tuple[str, str], str] = {}
+        self.log, self.restarts = Log(self.store.root / "events.jsonl"), 0
+        self.parsed: dict[Path, tuple[tuple[int, int, int], Run]] = {}  # what each run file gave, for `Store.all`
+        self.reading = threading.Lock()  # one read at a time, as they share the log and the parsed runs
+        self.aside: Aside | None = None  # the read at work beside the keys
+        self.ready: Read | None = None  # one that has ended, on its way to `reload`
         self.meter = Meter()
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
@@ -220,47 +270,108 @@ class Board:
         self.reload()
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
 
+    def mtime(self, name: str) -> int:
+        path = self.store.state_path(name)
+        return path.stat().st_mtime_ns if path.exists() else 0
+
     def stamp(self) -> tuple[int, ...]:
-        paths = (self.store.state_path(name) for name in ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE))
-        return tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in paths)
+        return tuple(map(self.mtime, STAMPED))
 
     def reload(self) -> bool:
-        """Whether a file had changed."""
-        if (stamp := self.stamp()) == self.seen:
-            return False
-        events = self.log.read()
-        if not self.put_off and not self.moves_the_list(stamp, events):
-            self.seen, self.logged = stamp, len(events)
-            return True
-        runs_moved = not self.seen or stamp[0] != self.seen[0]  # saving a run renames a file in its folder, so a log that only grew leaves the runs as they were
-        self.news += self.logged_more(events)
-        self.seen = stamp
-        waiting = self.picked and self.picked in self.your_pile()
-        self.runs, self.events = self.store.all() if runs_moved else self.runs, events
-        self.last = moved_at(self.events)
-        self.snapshot, self.skipped = self.store.read(SNAPSHOT), self.store.read(SKIPPED)
-        self.approvals = self.store.read(APPROVALS)
-        self.merging = self.store.read(MERGING)
-        self.bases = self.store.read(BASES)
-        self.hold, self.landing = settle.load(self.store), saved_landing(self.store, self.cfg)
-        self.decide_numbers()
-        self.logged = len(self.events)
-        if waiting and self.picked not in self.your_pile():  # dealt with, so the next one is ready
-            self.picked, self.viewing, self.side, self.earlier = None, "", 0, False
-        self.focus()
-        pile = self.your_pile()
-        for run in self.runs:
-            if (run.repo, run.key) in pile and self.run_actions(run).get(ANSWER):
-                self.record.shown(run, self.events_of(run))
+        """Whether a file had changed. The new state is in place once it returns. `look` hands it a read made beside the keys."""
+        found, self.ready = self.ready, None
+        if found is None:
+            self.aside = None  # it began before this read, so it's never shown
+            if (stamp := self.stamp()) == self.seen:
+                return False
+            found = self.read(stamp, self.was())
+        self.show(found)
         return True
 
-    def moves_the_list(self, stamp: tuple[int, ...], events: list[dict[str, Any]]) -> bool:
-        """Not where only the log grew, by what the board logs of itself, as a tab switch does. It's judged by the lines read, as another writer may add at the same time."""
-        return not self.seen or self.logged_more(events) or (stamp[0], *stamp[2:]) != (self.seen[0], *self.seen[2:])
+    def look(self) -> None:
+        """The loop's reload. The files are read beside the keys, so a slow read holds none of them up: docs/reference/board.md"""
+        if self.aside is None:
+            if (stamp := self.stamp()) == self.seen:
+                return
+            self.aside = Aside(partial(self.read, stamp, self.was()))
+            threading.Thread(target=self.aside.run, daemon=True).start()
+            self.aside.done.wait(GRACE)
+        if not self.aside.done.is_set():
+            return
+        aside, self.aside = self.aside, None
+        if aside.failed:
+            raise aside.failed
+        assert aside.found
+        self.ready, started = aside.found, time.perf_counter() - aside.found.took
+        if self.reload():
+            self.took("reads", started)
 
-    def logged_more(self, events: list[dict[str, Any]]) -> bool:
-        """Whether the log has more than the board's own events since the last reload. A shorter or replaced log is read into a new list."""
-        return events is not self.events or any(e["type"] not in OWN for e in events[self.logged :])
+    def was(self) -> Shown:
+        return Shown(self.seen, self.events, self.restarts, self.runs, self.last, self.put_off)
+
+    def read(self, stamp: tuple[int, ...], was: Shown) -> Read:
+        """Reads what changed and works out the numbered list. It can run beside the keys, so it changes nothing that shows."""
+        with self.reading:
+            started = time.perf_counter()
+            events = self.log.read()
+            by_run, restarts = self.log.by_run, self.log.restarts
+            fields: dict[str, Any] = {}
+            standing = None
+            if was.put_off or self.moves_the_list(was, stamp, events, restarts):
+                from .features import asks  # here, as `workshop update` loads no feature file
+
+                runs = self.store.all(self.parsed) if not was.seen or stamp[0] != was.seen[0] else was.runs  # saving a run renames a file in its folder, so a log that only grew leaves the runs as they were
+                fields = {
+                    "runs": runs,
+                    "last": was.last | moved_at(events[len(was.events) :]) if restarts == was.restarts else moved_at(events),
+                    "snapshot": self.store.read(SNAPSHOT),
+                    "skipped": self.store.read(SKIPPED),
+                    "approvals": self.store.read(APPROVALS),
+                    "merging": self.store.read(MERGING),
+                    "bases": self.store.read(BASES),
+                    "hold": settle.load(self.store),
+                    "landing": saved_landing(self.store, self.cfg, events=events),
+                }
+                standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
+                folders, numbers = self.mtime("runs"), self.mtime("asks.json")
+                fields["decisions"] = asks.listing(self.engine, self.cfg, (standing, runs, events, by_run))
+                # What the list writes itself, a new number or a run's folder, is no change to read again
+                if numbers == stamp[ASKED]:
+                    stamp = (*stamp[:ASKED], self.mtime("asks.json"), *stamp[ASKED + 1 :])
+                if folders == stamp[0] != (made := self.mtime("runs")) and self.store.all(self.parsed) == runs:
+                    stamp = (made, *stamp[1:])
+            return Read(stamp, events, by_run, restarts, fields, standing, time.perf_counter() - started)
+
+    def show(self, found: Read) -> None:
+        """Puts a whole read in place, on the thread that takes the keys, so nothing sees half of one."""
+        if not found.fields:  # only the board's own events are new
+            self.seen, self.events, self.by_run = found.seen, found.events, found.by_run
+            return
+        self.news += self.logged_more(self.was(), found.events, found.restarts)
+        waiting = self.picked and self.picked in self.your_pile()
+        self.seen, self.events, self.by_run, self.restarts = found.seen, found.events, found.by_run, found.restarts
+        vars(self).update(found.fields)
+        assert found.standing
+        self.framed = {}  # one standing for all that follows
+        try:
+            self.keep(found.standing.take(self.decisions))
+            if waiting and self.picked not in self.your_pile():  # dealt with, so the next one is ready
+                self.picked, self.viewing, self.side, self.earlier = None, "", 0, False
+            self.focus()
+            pile = self.your_pile()
+            for run in self.runs:
+                if (run.repo, run.key) in pile and self.run_actions(run).get(ANSWER):
+                    self.record.shown(run, self.events_of(run))
+        finally:
+            self.framed, self.stood = None, None
+
+    def moves_the_list(self, was: Shown, stamp: tuple[int, ...], events: list[dict[str, Any]], restarts: int) -> bool:
+        """Not where only the log grew, by what the board logs of itself, as a tab switch does. It's judged by the lines read, as another writer may add at the same time."""
+        return not was.seen or self.logged_more(was, events, restarts) or (stamp[0], *stamp[2:]) != (was.seen[0], *was.seen[2:])
+
+    def logged_more(self, was: Shown, events: list[dict[str, Any]], restarts: int) -> bool:
+        """Whether the log has more than the board's own events since `was`, or was read again from the start."""
+        return restarts != was.restarts or any(e["type"] not in OWN for e in events[len(was.events) :])
 
     def from_log(self, name: str, make: Callable[[], Any], *also: Any) -> Any:
         """What `make` works out from the log, kept until the log, the clock hour or `also` changes. The local hour too, as some zones are half an hour off."""
@@ -269,14 +380,6 @@ class Board:
         if name not in self.worked or self.worked[name][0] != state:
             self.worked[name] = (state, make())
         return self.worked[name][1]
-
-    def decide_numbers(self) -> None:
-        """From the runs and events the board holds. Its own write of a new number is no change to read again."""
-        from .features import asks  # here, as `workshop update` loads no feature file
-
-        found, unchanged = self.standing(), self.stamp() == self.seen
-        self.decisions = asks.listing(self.engine, self.cfg, (found, self.runs, self.events))
-        self.seen = self.stamp() if unchanged else self.seen
 
     def focus(self) -> None:
         """Opens on what the last notification was about, once, while it still waits on you. A card half answered stays put."""
@@ -297,7 +400,15 @@ class Board:
         """What waits on you, settled and put aside, as of now. A settle it finds is kept, so it stays settled when the PR leaves the snapshot."""
         if self.stood and self.framed is not None:
             return self.stood
-        found = Standing(self.runs, self.snapshot.get("prs", {}).get("items", []), self.engine.reviewable, self.events, self.clock(), self.hold, self.cfg.get("done_hours", DONE_HOURS), OPERATE_HOURS, last=self.last, bases=self.bases, admin=self.admin, landing=self.landing).take(self.decisions)
+        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions)
+        self.keep(found)
+        return found
+
+    def standing_of(self, runs: list[Run], snapshot: dict[str, Any], events: list[dict[str, Any]], hold: Hold, last: dict[tuple[str, str], str], bases: dict[str, Any], landing: Landing) -> Standing:
+        return Standing(runs, snapshot.get("prs", {}).get("items", []), self.engine.reviewable, events, self.clock(), hold, self.cfg.get("done_hours", DONE_HOURS), OPERATE_HOURS, last=last, bases=bases, admin=self.admin, landing=landing)
+
+    def keep(self, found: Standing) -> None:
+        """Keeps what it found settled, and keeps it itself for the rest of a frame."""
         if found.fresh or found.lapsed or found.woke:
             unchanged = self.stamp() == self.seen
             found.keep(self.store)
@@ -305,7 +416,6 @@ class Board:
             self.seen = self.stamp() if unchanged else self.seen
         if self.framed is not None:
             self.stood = found
-        return found
 
     def waiting(self) -> list[Any]:
         return self.standing().waiting()
@@ -421,7 +531,7 @@ class Board:
         run = next((r for r in self.runs if (r.repo, r.key) == ref), None)
         if run is None:
             return []
-        events = list(self.log.by_run.get(ref, ()))
+        events = list(self.by_run.get(ref, ()))
         return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
@@ -490,7 +600,7 @@ class Board:
         return pull_story(pr, run, self.advice(run), "" if run.replied else self.engine.handover(run, events), stopped[1], timeline(run, events, self.reports(run), width, ("", "") if run.current and run.current["kind"] == "gate" else stopped, self.earlier), width, self.engine.replies(run) if run.replying and run.with_you else [], watch_notes(pushed, width), self.lost(pr))
 
     def events_of(self, run: Run) -> list[dict[str, Any]]:
-        return list(self.log.by_run.get((run.repo, run.key), ()))
+        return list(self.by_run.get((run.repo, run.key), ()))
 
     def panel(self, width: int) -> list[Line]:
         """The selected item beside the list. Its actions are on the bottom row, as everywhere, and those on its question are under that too."""
@@ -1050,6 +1160,10 @@ class Board:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""
         while self.follow and not self.asking:
             key = next(iter(self.follow))
+            if not self.follow[key]:
+                if self.aside:
+                    return  # it may have begun before the command ended, so it's shown first
+                self.reload()  # the next question comes only from a read begun after the command ended
             offer = self.follow.pop(key)
             run = next((r for r in self.runs if named(r) == key), None)
             if run is None:
@@ -1869,11 +1983,9 @@ class Board:
         sys.stdout.flush()
         screen.timeout(1000)
         while True:
-            started = time.perf_counter()
-            if self.reload():  # the idle look each second would hide the slow reads
-                self.took("reads", started)
+            self.look()
             self.carry_on()
-            wait = 100 if (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000  # the next question shouldn't wait for the redraw
+            wait = 100 if self.aside or (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000  # neither a read that ends nor the next question should wait for the redraw
             started = time.perf_counter()
             self.before = self.frame if self.before is None else Frame()  # two redraws behind, nobody can say which one a click was on
             self.draw(screen, styles)
