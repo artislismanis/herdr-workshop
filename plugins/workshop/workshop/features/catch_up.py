@@ -23,7 +23,7 @@ WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
 BY_LEAD, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or lead", "unknown"
 LEAD_NOTE = "The Operator: "
-NAMES_PR = ("finished", "landed_by_tick", "merged_early", "second_ai_review", "independent_reply")
+NAMES_PR = ("finished", "merged_by_tick", "merged_early", "second_ai_review", "independent_reply")
 FILED = {"file": "filed", "File it": "filed", "skip": "skipped", "Skip it": "skipped"}
 
 
@@ -73,11 +73,11 @@ def merges(events: list[dict[str, Any]], runs: list[Run], by_github: bool = Fals
         ref, kind = ref_of(event), event["type"]
         if kind in NAMES_PR and event.get("pr"):
             known[ref] = str(event["pr"])
-        if kind not in ("merged", "landed_by_tick", "merged_early") and not (kind == "ended" and event.get("state") == "merged"):
+        if kind not in ("merged", "merged_by_tick", "merged_early") and not (kind == "ended" and event.get("state") == "merged"):
             continue
         pr = str(event.get("pr") or known.get(ref) or prs.get(ref, ""))
         one = found.setdefault(pr or ref, {"ref": ref, "at": event["at"], "pr": pr})
-        if kind in ("merged", "landed_by_tick"):  # the delivery's, where a helper run's end was logged first
+        if kind in ("merged", "merged_by_tick"):  # the delivery's, where a helper run's end was logged first
             one["ref"] = ref
         if by_github and kind == "merged" and event.get("merged_at"):
             one["at"] = utc(event["merged_at"])

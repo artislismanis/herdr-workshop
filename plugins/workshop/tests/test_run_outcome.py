@@ -445,11 +445,11 @@ class Readers(unittest.TestCase):
         "analysis": {"finished": 1, "cost_per_run": 1.0},
         "send_backs_per_merged": {"2026-10-26": {"merged": 3, "send_backs": 0, "per_work_item": 0.0}},
         "merged_without_approval": {"r": 3},
-        "corrections": {"r": {"open": {}, "landed": 1, "rejected": 0, "released": 2}},
+        "corrections": {"r": {"open": {}, "merged": 1,"rejected": 0, "released": 2}},
         "waits": (7, 6),
         "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (ticket)", "Shadow verdict on handovers, by source:", "  ticket: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
         "shipped": [("1", "merged", 1.0), ("2", "merged", 1.0), ("5", "merged", 1.0), ("9", "finished", 1.0), ("learn", "swept", 1.0)],
-        "ledger": {"b": "landed", "c": "released", "d": "released"},
+        "ledger": {"b": "merged","c": "released", "d": "released"},
     }
 
     def test_the_figures_are_as_they_were_with_and_without_the_field(self):

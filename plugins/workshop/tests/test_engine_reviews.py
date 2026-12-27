@@ -1819,7 +1819,7 @@ class SelfReview(Case):
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-2", "ai-review", "VERDICT: PASS\n")
         told = self.tools.prompts[-1]
         self.assertEqual(told[0], "ws-fd420d-de-1")
-        self.assertIn("Rework round 1 has landed: build done, qa SKIPPED, ai-review PASS, open-pr done.", told[1])
+        self.assertIn("Rework round 1 has ended: build done, qa SKIPPED, ai-review PASS, open-pr done. What you said before it", told[1])
         self.assertIn(f"`{self.kept() / 'build.md'}`", told[1])
         self.assertIn(run.pr, told[1])
 

@@ -107,7 +107,7 @@ class ReplyLanding(Replied):
                 self.assertEqual((self.tick(), self.saved()), ([], ("wait", RUNNING)))
                 self.report(CLEAN)
                 self.assertEqual(self.tick(), [(URL, "b2")])
-                self.assertEqual(len(self.kinds("landed_by_tick")), 1)
+                self.assertEqual(len(self.kinds("merged_by_tick")), 1)
 
     def test_before_the_review_starts_the_saved_verdict_is_a_wait(self):
         self.push_by_reply()

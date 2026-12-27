@@ -401,21 +401,27 @@ class Page(unittest.TestCase):
                 self.board(prs=[pr])
                 self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
                 if logged:
-                    self.store.note("r", "merge", "landed_by_tick", pr=PR)
+                    self.store.note("r", "merge", "merged_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
 
+    def test_done_today_has_one_line_for_a_merge_an_older_workshop_logged(self):
+        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "landed_by_tick", "repo": "r", "key": "merge", "pr": PR}
+        with (self.store.root / "events.jsonl").open("a", encoding="utf-8") as out:
+            out.write(f"{json.dumps(line)}\n" * 2)
+        self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
+
     def test_done_today_names_a_pr_with_no_saved_title_by_its_number(self):
-        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.store.note("r", "merge", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
 
     def test_done_today_names_a_pr_merged_under_a_review_run_by_its_number(self):
         self.save("pr-9", stands="finished", pr=PR, reviewing=True)
-        self.store.note("r", "pr-9", "landed_by_tick", pr=PR)
+        self.store.note("r", "pr-9", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")
 
     def test_done_today_takes_the_title_and_repo_of_a_saved_pr_with_no_merge_time(self):
         self.board(prs=[self.merge(repo="shop", state="open")])
-        self.store.note("r", "merge", "landed_by_tick", pr=PR)
+        self.store.note("r", "merge", "merged_by_tick", pr=PR)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR shop#9: A change\n  - Merged: {PR}")
 
     def test_done_today_has_the_work_item_of_a_merge_no_tick_has_logged_yet(self):
