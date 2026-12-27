@@ -178,10 +178,10 @@ def command(checkout: Path | None = None) -> str:
     if not commit:
         return f"python3 {shlex.quote(str(script))}" if script.is_file() else ""
     copy, here = shlex.quote(str(Path.home() / ".cache" / "workshop-move" / commit[:12])), shlex.quote(str(checkout))
-    return f"mkdir -p {copy} && git -C {here} archive {commit} scripts plugins/workshop/workshop/store.py | tar -x -C {copy} && python3 {copy}/scripts/move_state.py --checkout {here}"
+    return f"git -C {here} archive {commit} scripts plugins/workshop/workshop/store.py | tar -x --one-top-level={copy} && python3 {copy}/scripts/move_state.py --checkout {here}"
 
 
 def way_out(old: list[str]) -> str:
     """What to say of files that are not moved yet, with the command to run."""
     more = f", and {len(old) - 1} more" if len(old) > 1 else ""
-    return f"{old[0]}{more}. The saved files have old names, so nothing was changed. To list the move, run: {command() or '`scripts/move_state.py` in a checkout of workshop'}. docs/how-to/move-saved-files.md has the steps."
+    return f"{old[0]}{more}. The saved files have old names, so nothing was changed. To list the move, run: {f'`{found}`' if (found := command()) else '`scripts/move_state.py` in a checkout of workshop'}. docs/how-to/move-saved-files.md has the steps."

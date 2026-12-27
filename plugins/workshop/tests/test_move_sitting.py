@@ -186,7 +186,7 @@ class GoesBack(Machine):
     def printed(self):
         """The command in the failure of the doctor."""
         said = next(line for line in reversed(updates.doctor_faults(self.clone)) if "saved files" in line)
-        return re.search(r"run: (mkdir .*?)\. docs/", said)[1]
+        return re.search(r"run: `([^`]+)`\. docs/", said)[1]
 
     def test_the_printed_command_runs_as_printed_after_the_clone_went_back(self):
         self.fill(1)
@@ -195,6 +195,9 @@ class GoesBack(Machine):
         command = self.printed()
         self.git(self.clone, "reset", "-q", "--keep", self.first)
         self.assertFalse((self.clone / "scripts").exists())
+        self.assertFalse((self.home / ".cache").exists())
+        unpack = re.search(r"git .*?\| tar [^&]*", command)[0]
+        self.sh(unpack)  # alone too, as it makes the folder it unpacks into
         for _ in range(2):
             out = self.sh(command)
             self.assertIn("runs/shop--K-1.json", out)
@@ -242,6 +245,18 @@ class Page(unittest.TestCase):
         at = [next(int(number) for number, text in STEPS if word in text) for word in words[:-1]] + [max(int(number) for number, text in STEPS if words[-1] in text)]
         self.assertEqual(at, sorted(set(at)))
         self.assertEqual(at[-1], len(STEPS))
+
+    def test_the_schedule_goes_off_before_each_apply_and_on_after_it(self):
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertIn("move_state.py --checkout <checkout> --apply", text)
+        for part in text.split("## Move the files")[1].split("## Undo the move"):
+            off, apply, on = (part.index(word) for word in ("`workshop schedule off`", "--apply` added", "`workshop schedule 5min`"))
+            self.assertLess(off, apply)
+            self.assertLess(apply, on)
+
+    def test_the_command_on_the_page_makes_its_own_folder(self):
+        self.assertNotIn("mkdir", LIST_THE_MOVE)
+        self.assertIn('--one-top-level="$HOME/', LIST_THE_MOVE)  # the shell leaves a `~` there as it is
 
 
 class Sitting(Machine):
