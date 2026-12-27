@@ -270,15 +270,19 @@ class Keeping:
         run.loops.pop("qa", None)  # else `qa` of the build starts with rounds used
 
     def _fix_checks(self, run: Run, work: Path) -> list[str]:
-        """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own. The agent can write the local copy of the branch, so it's fetched first."""
-        tip, ours = self.tools.tip(work, run.branch), tracking_ref(run.branch)
-        if not self.tools.contains(work, tip) and self._workshops_update(run, tip, partial(self.tools.contains, work)):
-            ours = self.tools.fork_point(work, run.branch)  # else config the update brought in counts as the fix's
-        found = self.tools.check_edits(work, ours)
+        """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own."""
+        found = self.tools.check_edits(work, self._on_github(run, work))
         if found and run.base_tip:
             new = set(self.tools.check_edits(work, self._merged_base(run, work)))
             found = [path for path in found if path in new]
         return found
+
+    def _on_github(self, run: Run, work: Path) -> str:
+        """What a fix is compared with to see what it adds: the branch on GitHub. The agent can write the local copy of the branch, so it's fetched on each look."""
+        tip = self.tools.tip(work, run.branch)
+        if not self.tools.contains(work, tip) and self._workshops_update(run, tip, partial(self.tools.contains, work)):
+            return self.tools.fork_point(work, run.branch)  # else what the update brought in counts as the fix's
+        return tracking_ref(run.branch)
 
     def _merged_base(self, run: Run, work: Path) -> str:
         """The newest commit of the base on GitHub that the conflict fix has merged, or `base_tip` until that one is in. The agent can write the local copy of the base, so it's fetched on each look."""

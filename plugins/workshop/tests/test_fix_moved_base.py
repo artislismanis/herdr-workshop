@@ -129,16 +129,20 @@ class FixMovedBase(dropping.Case):
                 run = self.finish(run)
                 self.assertEqual((run.current["id"], run.flagged_tests, self.on_github()), ("fix-conflict", [f"{TESTS}: {SKIP.strip()}"], was))
 
-    def test_config_an_update_by_workshop_puts_on_the_pr_during_a_ci_fix_is_not_the_fixs(self):
+    def test_what_an_update_by_workshop_puts_on_the_pr_during_a_ci_fix_is_not_the_fixs(self):
+        self.main_gets({TESTS: f"import unittest\n{SKIP}"})
+        self.merge()
+        self.branch_gets({})
         run, was = self.start_ci_fix(), self.on_github()
         self.commit(self.work, {"app.py": "fixed\n"})
-        main = self.main_gets({WORKFLOW: "later\n"})
+        main = self.main_gets({WORKFLOW: "later\n", TESTS: "import unittest\n"})
         git(self.repo, "checkout", "-q", "--detach", was)
         git(self.repo, "merge", "-q", "--no-edit", main)
         git(self.repo, "push", "-q", str(self.origin), "HEAD:workshop/7")  # by path, so the local copy stays put
         self.tools.parented = {self.on_github(): [was, main]}
         self.engine.store.write(UPDATES, {run.pr: [[was, main]]})
         self.assertEqual(self.engine._fix_checks(run, self.work), [])
+        self.assertFalse(self.engine._block_weakened(run, {"id": "qa"}), run.flagged_tests)
 
     def test_a_ci_fix_that_rewrites_the_branch_to_drop_its_config_edit_is_seen(self):
         before = git(self.work, "rev-parse", "HEAD")
@@ -209,7 +213,7 @@ class FixMovedBase(dropping.Case):
         away = self.origin.rename(self.root / "away.git")
         run = self.finish(run)
         away.rename(self.origin)
-        self.assertEqual((run.stands, run.current["id"], self.on_github()), ("stop", "ci", was))
+        self.assertEqual((run.stands, run.current["id"], self.on_github()), ("stop", "qa", was))
         self.assertIn("git fetch", run.reason)
         self.assert_pushed(self.engine.retry(run))
 

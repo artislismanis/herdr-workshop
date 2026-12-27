@@ -373,7 +373,7 @@ class FakeTools:
         return self.fork
 
     def test_edits(self, work, fork, added=False):
-        diff = self.test_diffs.get(fork, self.test_diff)
+        diff = self.test_diffs.get(fork.removeprefix("refs/remotes/"), self.test_diff)
         return diff if added or "--- /dev/null" not in diff else ""
 
     since: int | Exception | None = 0  # lines changed since the handover

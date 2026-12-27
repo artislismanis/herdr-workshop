@@ -14,6 +14,7 @@ class ClashQaPass(keeping.Case):
     def test_a_weakened_line_you_passed_at_the_merges_qa_is_remembered(self):
         run = self.later(self.clashing())
         skip = keeping.edited("@unittest.skip('mine')")
+        self.tools.fork = "newbase"
         self.tools.test_diffs = {run.clash_head: skip, "newbase": skip}
         for _ in range(3):
             run = self.resolved(run)
