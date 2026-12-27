@@ -218,12 +218,12 @@ class FindingTests:
             else:
                 said += [entry["red"]["report"], entry["green"]["report"]]
                 for path, copy in entry["files"].items():
-                    landed = self.tools.read_file(work / path)
-                    if landed is None:
+                    built = self.tools.read_file(work / path)
+                    if built is None:
                         problems.append(f"{fid}: the test isn't at `{path}`. Put `{self._copy_folder(run, key) / path}` there.")
-                    elif landed != copy:
-                        diff = "".join(difflib.unified_diff(copy.splitlines(True), landed.splitlines(True), f"reviewer's {path}", f"landed {path}"))
-                        said.append(f"## {fid}: the landed copy differs from the reviewer's, which is what ran\n\n~~~~\n{diff}\n~~~~")
+                    elif built != copy:
+                        diff = "".join(difflib.unified_diff(copy.splitlines(True), built.splitlines(True), f"reviewer's {path}", f"builder's {path}"))
+                        said.append(f"## {fid}: the builder's copy differs from the reviewer's, which is what ran\n\n~~~~\n{diff}\n~~~~")
                 if (result := entry["green"]["result"]) != "0":
                     problems.append(f"{fid}: with the change the test " + ("ran past its time limit." if result == "timeout" else f"fails, with exit code {result}."))
         verdict = "FAILED" if problems else "PASS"

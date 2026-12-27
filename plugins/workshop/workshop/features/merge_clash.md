@@ -50,7 +50,7 @@ Workshop keeps the clash off the cards of a run. So your click in a question box
 
 ## After a merge by the tick
 
-Your own merges send no notice. Where the tick merges one of the two, `landed_by_tick` lists the other under `needs_fix`. You get one notice with its number.
+Your own merges send no notice. Where the tick merges one of the two, `merged_by_tick` lists the other under `needs_fix`. You get one notice with its number.
 
 A tick that reads a new head drops the old results. The list in `needs_fix` then leaves that PR out until a new trial finds a clash. Failed checks at the same head don't take a PR out.
 

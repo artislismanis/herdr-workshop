@@ -18,7 +18,7 @@ class ReasonKept(test_land_soon.Process):
         self.tip = RED
         self.finish()
         self.tick()
-        why = ["unlanded repo/DE-1 main is red: ci failed"]
+        why = ["unmerged repo/DE-1 main is red: ci failed"]
         self.assertEqual(self.status(), why)
         merge = {"slug": "o/s", "branch": "main", "commit": "m1", "red": [], "at": self.now, "done": True, "repo": "repo", "files": []}
         self.engine.store.write(BASES, {"https://github.com/o/s/pull/1": merge})

@@ -171,7 +171,7 @@ def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
                 except ToolError as failed:
                     if str(failed) != MOVED:
                         raise
-                    break  # an install landed during the wait for the lock
+                    break  # an install went in during the wait for the lock
             engine.wait(EVERY)
     start(engine)  # the code changed, and only a process on the new code gets the lock
 

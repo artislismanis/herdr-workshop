@@ -38,7 +38,7 @@ TITLE = 72
 
 OVERLAP_WAITS = ("merge", "pr")  # what a work item waits for when a started run plans to change one of its files
 STACK_DEPTH = 5  # layers at most: more needs a new plan, not another layer
-ACTS = ("fix", "install", "land", "merge", "resume", "work_items")  # the chores `[lead] act` may hand the lead
+ACTS = ("fix", "install", "merge", "merge-finished", "resume", "work_items")  # the chores `[lead] act` may hand the lead
 
 def review_settings(cfg: dict[str, Any], repo: dict[str, Any]) -> dict[str, str]:
     """Yours, and a repo's can differ. The defaults assume nothing about how a team claims reviews."""

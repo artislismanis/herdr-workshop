@@ -17,7 +17,7 @@ A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the ne
 ## When it stops
 
 - No merge waits
-- `land` or `merge` leaves `[lead] act`
+- `merge-finished` or `merge` leaves `[lead] act`
 - The schedule is off
 - The config has a mistake that other commands refuse. The event log says which
 
@@ -31,6 +31,6 @@ If the process dies, the next tick takes over. A saved merge is in `merging.json
 
 - `merge_updated`: workshop brought the branch up to date
 - `merge_ready`: workshop found that each check had passed. `passed` is when GitHub says the last one ended, on the PR or the base
-- `landed_by_tick`: the PR merged
+- `merged_by_tick`: the PR merged
 
-The wait runs from `passed` in the first `merge_ready` for a commit to `landed_by_tick`. That time includes any wait for the lock. Where GitHub gives no time, `passed` is blank.
+The wait runs from `passed` in the first `merge_ready` for a commit to `merged_by_tick`. That time includes any wait for the lock. Where GitHub gives no time, `passed` is blank.

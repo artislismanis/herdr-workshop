@@ -77,7 +77,7 @@ class Stack(test_land.Lands):
         return [title for title in self.tools.notes if "wasn't merged" in title]
 
     def lands(self):
-        return [(e["key"], e["pr"]) for e in self.kinds("landed_by_tick")]
+        return [(e["key"], e["pr"]) for e in self.kinds("merged_by_tick")]
 
     def test_two_green_drafts_land_in_one_merge_of_the_top(self):
         self.tick()
@@ -159,7 +159,7 @@ class Stack(test_land.Lands):
     def test_status_names_the_layer_that_holds_each_green_one(self):
         self.gaps[URL] = {"behind": 1}
         self.tick()
-        self.assertEqual(self.status(), [f"unlanded repo/{key} {URL} holds its stack: it is behind main" for key in ("DE-1", "DE-2")])
+        self.assertEqual(self.status(), [f"unmerged repo/{key} {URL} holds its stack: it is behind main" for key in ("DE-1", "DE-2")])
         self.assertEqual((self.told(), hasattr(self.tools, "updated")), ([], False))
 
     def test_a_required_check_that_has_not_started_below_holds_it_once_ready(self):

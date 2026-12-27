@@ -16,7 +16,7 @@ from ..without_me import allowed, pr_cell
 NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the checks on its base alone, for features/land_soon.md
 
 EVENTS = {
-    "landed_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
+    "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
     "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. `passed` in the first for a head says when they did. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks"), "passed": Field("when GitHub says the last of those checks passed, in UTC. Blank where it can't say")}),
 }
 
@@ -119,9 +119,9 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
 
 
 def doctor(cfg: dict[str, Any]) -> list[Result]:
-    if "land" not in acts_of(cfg) and not any(allowed(cfg, name, "merge") for name in cfg.get("repos", {})):
+    if "merge-finished" not in acts_of(cfg) and not any(allowed(cfg, name, "merge") for name in cfg.get("repos", {})):
         return []
-    off = " and ".join(sorted({"land", "merge"} - acts_of(cfg)))
+    off = " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     return [Result("landing from the tick", True, note=f"off, as `[lead] act` leaves out {off}" if off else "on: the tick merges finished drafts where without_me allows")]
 
 

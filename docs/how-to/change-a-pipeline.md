@@ -99,6 +99,7 @@ Old words still work in a pipeline, a profile cell and `config.toml`. `workshop 
 |---|---|---|
 | `publish` of a step | `ticket` | `work_item` |
 | `[lead] act` | `tickets` | `work_items` |
+| `[lead] act` | `land` | `merge-finished` |
 | `auto_approve` of a repo | `ticket` | `work_item` |
 | Key of a rule under `then` | `park` | `stop` |
 

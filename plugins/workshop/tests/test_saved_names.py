@@ -177,7 +177,7 @@ class Ended(Case):
         self.merge(2, "def")
         self.assertEqual((self.root / "landed.json").read_bytes(), json.dumps({f"{self.PR}1": "abc", f"{self.PR}2": "def"}, indent=2).encode())
         self.assertFalse((self.root / MERGED_PRS).exists())
-        self.assertEqual(saved_landing(self.store, {}).landed, {f"{self.PR}1": "abc", f"{self.PR}2": "def"})
+        self.assertEqual(saved_landing(self.store, {}).merged, {f"{self.PR}1": "abc", f"{self.PR}2": "def"})
 
     def test_a_missing_or_broken_file_of_merges_reads_as_empty_and_is_told_by_its_name_on_disk(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -283,6 +283,24 @@ class Always(Case):
             for _ in range(2):
                 self.store.write(MERGED_PRS, self.store.read(MERGED_PRS))
                 self.assertEqual((path.read_bytes(), (self.root / MERGED_PRS).exists()), (before, False))
+
+    def test_any_card_and_any_merge_by_the_tick_come_back_and_are_saved_as_landed(self):
+        rng = random.Random(1313)
+        path = self.root / reconcile.STATE
+        self.assertEqual(FORMAT, 2)  # an older workshop still reads the files
+        for _ in range(200):
+            cards = [{"id": n, "layer": rng.choice(("r/1", "layer", "landed", "é")), "quote": anything(rng)} for n in range(rng.randrange(4))]
+            state = {"cards": cards, "layer": anything(rng)}
+            self.store.write(reconcile.STATE, state)
+            self.assertEqual([(one["landed"], "layer" in one) for one in self.saved(reconcile.STATE)["cards"]], [(card["layer"], False) for card in cards])
+            before = path.read_bytes()
+            self.assertEqual(self.store.read(reconcile.STATE), state)
+            self.store.write(reconcile.STATE, self.store.read(reconcile.STATE))
+            self.assertEqual(path.read_bytes(), before)
+            line = {"at": "", "type": "landed_by_tick", "text": anything(rng)}
+            read = saved_names.reader(EVENTS)(line)
+            self.assertEqual(read, line | {"type": "merged_by_tick"})
+            self.assertEqual(json.dumps(saved_names.writer(EVENTS)(read)), json.dumps(line))
 
     def test_a_read_and_a_write_give_the_same_bytes(self):
         rng = random.Random(1295)

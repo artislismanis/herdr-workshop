@@ -105,7 +105,7 @@ class Soon(test_land.Lands):
                 self.tip, self.tools.ci = GREEN, GREEN
                 self.assertEqual(self.finish(1), [(URL, "u1")])
                 self.assertEqual(self.finish(), [(URL, "u1")])  # a second look at it does nothing
-                self.assertEqual(len(self.logged("landed_by_tick")), 1)
+                self.assertEqual(len(self.logged("merged_by_tick")), 1)
 
     def test_a_failed_check_on_the_base_stops_the_merge_and_tells_nobody_until_it_passes(self):
         self.tick()
@@ -128,7 +128,7 @@ class Soon(test_land.Lands):
                 self.tip = tip
                 self.finish()
                 self.tick()
-                self.assertEqual(self.status(), [f"unlanded repo/DE-1 {why}"])
+                self.assertEqual(self.status(), [f"unmerged repo/DE-1 {why}"])
 
     def test_a_red_merge_of_workshops_stops_the_next_one_and_status_says_why(self):
         self.tick()
@@ -232,7 +232,7 @@ class Soon(test_land.Lands):
         self.took_in(RED)
         self.finish()
         self.tick()
-        self.assertEqual(self.status(), ["unlanded repo/DE-1 main is red: ci failed"])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 main is red: ci failed"])
 
     def test_a_failed_check_that_the_base_did_not_bring_ends_the_merge_and_tells_you(self):
         self.took_in(GREEN, tip=GREEN)
@@ -318,10 +318,10 @@ class Soon(test_land.Lands):
             self.tip = GREEN
             self.finish(300)
         at = {}
-        for kind in ("merge_updated", "merge_ready", "landed_by_tick"):
+        for kind in ("merge_updated", "merge_ready", "merged_by_tick"):
             self.assertEqual([e["pr"] for e in self.logged(kind)], [URL], kind)
             at[kind] = datetime.fromisoformat(self.logged(kind)[0]["at"]).timestamp()
-        self.assertEqual((at["merge_ready"] - at["merge_updated"], at["landed_by_tick"] - at["merge_ready"]), (300, 0))
+        self.assertEqual((at["merge_ready"] - at["merge_updated"], at["merged_by_tick"] - at["merge_ready"]), (300, 0))
         self.assertEqual((self.logged("merge_ready")[0]["head"], self.logged("merge_ready")[0]["draft"]), ("u1", True))
 
     def test_the_log_has_the_time_of_the_last_check_on_the_pr_or_the_base_however_late_the_merge(self):
@@ -465,7 +465,7 @@ class Process(Soon):
         with mock.patch.object(land_soon, "pick_next", lambda engine, cfg: seen.append(list(engine.store.read(BASES))) or True):
             self.process()
         self.assertEqual((self.merged, seen[0]), ([(URL, "u1")], [URL]))
-        self.assertEqual(len(self.logged("landed_by_tick")), 1)
+        self.assertEqual(len(self.logged("merged_by_tick")), 1)
 
     def test_once_a_waiting_merge_goes_in_it_picks_the_next_pr_at_once(self):
         self.a_draft_each()
@@ -548,7 +548,7 @@ class Process(Soon):
         self.tools.commit_sha = lambda repo, ref: shown[0]
         self.tools.behind = lambda url, base, head: int(head == "old")
         self.assertEqual(self.tick(), [])
-        self.assertEqual(self.status(), ["unlanded repo/DE-1 the checks on main haven't all passed"])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 the checks on main haven't all passed"])
         late, marked = self.now + 100, []
         self.tools.mark_ready = lambda work, url: (marked.append(self.now), self.tools.pr.update(isDraft=False))
         self.assertEqual(self.process({late: lambda: shown.__setitem__(0, "m1")}), [(URL, "a1")])
@@ -587,7 +587,7 @@ class Process(Soon):
         self.a_clash_with_the_next()
         with mock.patch.object(merge_clash, "shared", return_value={}) as shared, contextlib.redirect_stdout(io.StringIO()):
             tick.between_runs(self.engine, self.cfg())
-        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("landed_by_tick")][:1], [(URL, [TOP])])
+        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("merged_by_tick")][:1], [(URL, [TOP])])
         self.assertEqual(shared.call_args.args[-1], 0)  # an older read can lack the checks that passed since
 
     def test_a_trial_that_breaks_is_logged_and_holds_no_merge(self):

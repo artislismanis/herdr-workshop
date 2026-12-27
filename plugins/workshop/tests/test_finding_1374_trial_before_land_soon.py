@@ -31,7 +31,7 @@ class TrialBeforeLandSoon(test_land_soon.Process):
             self.tip, self.tools.ci = GREEN, GREEN
 
         self.process({green: passes})
-        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("landed_by_tick")][:1], [(URL, [TOP])])
+        self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("merged_by_tick")][:1], [(URL, [TOP])])
 
 
 for name in [name for name in dir(test_land_soon.Process) if name.startswith("test_")]:

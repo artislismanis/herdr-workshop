@@ -45,6 +45,8 @@ ROWS: tuple[Row, ...] = (
     Row(EVENTS, "pipeline=ticket-solo", "delivery-solo"),
     Row(EVENTS, "type=rejected", "sent_to", read_only=True),
     Row(EVENTS, "type=landed", "ended"),
+    Row(EVENTS, "type=landed_by_tick", "merged_by_tick"),
+    Row("workstreams/reconcile.json", "cards.*.landed", "layer"),
     Row(RUN_COPY, "ticket", "work_item"),
     Row("sizes.json", "*.ticket", "work_item"),
     Row("rate.json", "idle.tickets", "work_items"),
