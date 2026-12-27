@@ -1,6 +1,6 @@
 ## The list of open decisions
 
-`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. At a gate, `background` holds [what the change does and what each pick causes](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
+`workshop needs-you` lists each decision that waits for you, each with a number. Each entry is [the short text](question_first.md#the-short-text) of its decision, with its options. `--json` gives the same under `decisions`. A stop with several questions has each one under `questions`. At a gate, `background` holds [what the change does](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand.
 
 The list holds these:
 
@@ -13,7 +13,7 @@ The list holds these:
 - [Whether to queue a work item](gate_pick.md#a-work-item-that-is-being-planned), once a pick settles its design
 - A red base, someone else's PR to review, and a PR of yours to fix, respond to or take out of draft
 
-A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `Why now` says so.
+A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `why_now` says so.
 
 A PR can [clash with another open one](merge_clash.md). `why_now` then says so on each entry for that PR. A run that lists the PR to merge says so too.
 
@@ -39,7 +39,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 | A stopped run or a gate | `yes` for the recommendation, the number of an option, `talk` or your own words |
 | A stop with several questions | `talk`, your own words, or `yes` if each question has a recommendation. The entry gives each one |
 | A run that waits for a talk | `talk` or `yes` |
-| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `Why now` gives the reason |
+| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `why_now` gives the reason |
 | A follow-up work item | `1` files it and `2` skips it |
 | A question from the Principal | `yes`, a number, `talk` or your own words |
 | Whether to queue a work item | `yes` or `1` queues the work item. `no` or `2` leaves it at `designed` |

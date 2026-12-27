@@ -48,7 +48,7 @@ class PrincipalQuestions(World):
         self.ask()
         self.open_card(board)
         shown = joined_note(board)
-        for text in ("Which table holds widgets?", "Why now: Two tables could hold them.", "2. Add a new table. (recommended)", "1. Use the existing table.", "Recommendation: it keeps them apart."):
+        for text in ("Which table holds widgets?", "Why it matters: Two tables could hold them. r/1 waits.", "2. Add a new table. (recommended)", "1. Use the existing table.", "Recommendation: 2, it keeps them apart."):
             self.assertIn(text, shown)
         board.press(ord("1"), WIDTH)
         board.press(10, WIDTH)
@@ -88,7 +88,7 @@ class PrincipalQuestions(World):
         self.assertEqual(board.picked, ref)
         board.press(27, WIDTH)
         board.enter(ref)
-        self.assertIn("Holds up: r/1 waits.", "\n".join(line.text for line in board.detail(board.open, WIDTH)))
+        self.assertIn(" r/1 waits.","\n".join(line.text for line in board.detail(board.open, WIDTH)))
         self.assertEqual(board.focused, None)
 
     def test_z_puts_it_aside(self):

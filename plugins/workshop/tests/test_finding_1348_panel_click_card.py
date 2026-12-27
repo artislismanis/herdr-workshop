@@ -36,6 +36,7 @@ class PanelClickWithACard(unittest.TestCase):
             self.board.mouse(*at, state, BROAD - 1)
 
     def test_older_reports_never_types_into_the_card(self):
+        self.board.unfolded = ("r", "1")
         self.click(f"key:{ord('e')}")
         self.assertEqual(self.board.typed, "")
 

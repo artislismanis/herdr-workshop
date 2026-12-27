@@ -91,7 +91,8 @@ class Listed(unittest.TestCase):
         self.assertEqual(sorted(found), ["gate", "lead", "merge", "stop", "talk"])
         self.assertEqual(found["merge"]["ref"], PR)
         self.assertEqual(found["lead"]["recommendation"], {"option": 2, "why": "it keeps them apart."})
-        self.assertEqual([o["text"].split(":")[0] for o in found["stop"]["options"]], ["Run it again (recommended)"])
+        self.assertEqual([o["text"].split(":")[0] for o in found["stop"]["options"]], ["Run it again"])
+        self.assertEqual(found["stop"]["recommendation"], {"option": None, "why": ""})
 
     def test_a_run_and_its_pr_are_one_entry(self):
         self.save("1", stands="finished", pr=PR, reason="")
@@ -161,7 +162,7 @@ class Listed(unittest.TestCase):
         self.save("4", stands="working", below="3")
         first, second = self.listed()
         self.assertEqual((first["ref"], first["holds_up"]), ("r/2", "r/3, r/4 wait on this."))
-        self.assertEqual(second["holds_up"], "Only this run waits.")
+        self.assertEqual(second["holds_up"], "")
 
     def test_yes_sends_the_recommendation_and_logs_it_once(self):
         self.stop("1")
@@ -355,7 +356,8 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_prints_each_decision(self):
         self.stop("1")
         _, out, _ = self.run_main("needs-you")
-        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     Holds up: Only this run waits\.\n     Recommendation: 1\. Run it again.*\n     Age: \d+s$")
+        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     Why it matters: It waits for you at verify\.\n     1\. Run it again: may clear .*\n     Age: \d+s$")
+        self.assertEqual(out.count("The verify step failed."), 1)
 
     def test_each_kind_of_decision_has_its_age(self):
         self.stop("1")
@@ -479,9 +481,9 @@ class Listed(unittest.TestCase):
             card = stopcards.cards(engine, run)[0]
             one = found[f"r/{run.key}"]
             self.assertEqual(one["ask"], card.question)
-            self.assertEqual([o["text"] for o in one["options"]], [label.removesuffix(" (recommended)") for label, command, _ in card.options if command not in ("send-back", "drop-it")])
+            self.assertEqual([o["text"] for o in one["options"]], [says for says, (_, command, _) in zip(card.says, card.options) if command not in ("send-back", "drop-it")])
             self.assertEqual(one["why_now"], [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ") and line not in card.background])
-            self.assertEqual((one["background"], bool(one["background"])), ([*card.background], one["kind"] == "gate"))
+            self.assertEqual(one["background"], [*card.background])
         self.assertEqual(found["r/1"]["recommendation"], {"option": 2, "why": "it keeps them apart."})
         self.assertEqual([(o["number"], o["text"]) for o in found["r/1"]["options"]], [(2, "Add a new table."), (1, "Use the existing table.")])
 
@@ -584,7 +586,7 @@ class Listed(unittest.TestCase):
         run = Run("r", "1", "/x", "main", {"name": "x", "steps": steps}, stands="wait", step=1, reason="Create it?")
         self.store.save(run)
         one = self.only()
-        self.assertIn("can't be read", one["why_now"][0])
+        self.assertIn("can't read its card", one["why_now"][0])
         code, _, err = self.run_main("decide", str(one["number"]), "do it")
         self.assertEqual(code, 1)
         self.assertIn("workshop drop r/1", err)
@@ -677,12 +679,13 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_gives_each_recommendation_of_a_series(self):
         self.stop("1", stands="wait", step=0, reason=f"plan asks: {CARD}{CARD.replace('widgets', 'gadgets')}")
         out = self.run_main("needs-you")[1]
-        self.assertIn("widgets? 2. Add a new table. it keeps them apart.", out)
-        self.assertIn("gadgets? 2. Add a new table. it keeps them apart.", out)
+        first, second = (out.index(f"Which table holds {what}?") for what in ("widgets", "gadgets"))
+        self.assertIn("Recommendation: 2, it keeps them apart.", out[first:second])
+        self.assertIn("Recommendation: 2, it keeps them apart.", out[second:])
 
     def test_plain_needs_you_leaves_the_mark_off_a_recommendation(self):
         self.stop("1", stands="wait", step=0, reason=f"plan asks: {CARD}")
-        self.assertIn("Recommendation: 2. Add a new table.. it keeps them apart.", self.run_main("needs-you")[1])
+        self.assertIn("Recommendation: 2, it keeps them apart.", self.run_main("needs-you")[1])
 
     def test_a_list_that_cannot_be_read_does_not_stop_an_answer(self):
         self.stop("1")

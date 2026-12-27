@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .. import where
+from .. import short, where
 from ..boardview import data_line, name, number_of, title_in
 from ..engine import Engine
 from ..engine_base import DATA_GATES, MERGED_PRS
@@ -135,14 +135,22 @@ def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str,
         names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
         about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
         found += entry(
-            f"**{one.number}.** {plain(one.ask)}",
+            f"**{one.number}.** {plain('; '.join(part.long_ask or part.ask for part in one.shorts))}",
             f"For: {', '.join(names)}" if names else "",
             *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
             f"Do: {by_hand(engine, one)}{way(one)}",
-            *(f"Why now: {why}" for why in one.why_now if one.kind == "queue"),
+            *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind == "queue"),
+            f"Holds up: {one.holds_up}",
+            *(advice(part) for part in one.shorts if part.reason),
             *asks.advice_of(one, at),
         )
     return found
+
+
+def advice(part: short.Short) -> str:
+    """The pick by its text, as the page lists no options."""
+    text = dict(part.options).get(part.picked, "").rstrip(".")
+    return f"Recommendation: {part.picked}. {text}. {part.reason}" if text else f"Recommendation: {part.reason}"
 
 
 def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:
