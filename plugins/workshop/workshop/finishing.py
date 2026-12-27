@@ -29,7 +29,11 @@ def here() -> str:
     return run("git", "rev-parse", "--show-toplevel", cwd=cwd).strip()
 
 def post_review(path: str, *args: str) -> int:
-    code = subprocess.run([str(Path.home() / ".config/herdr/bin/hunk-pr-push"), *args, path]).returncode
+    script = Path.home() / ".config/herdr/bin/hunk-pr-push"
+    if not script.exists():
+        print(f"workshop: {script} is missing, so nothing was posted. Post the review on GitHub, or run ./install.sh from a clone of workshop.", file=sys.stderr)
+        return 1
+    code = subprocess.run([str(script), *args, path]).returncode
     if code == 0:
         refresh_soon()
         time.sleep(SHOWN_SECONDS)

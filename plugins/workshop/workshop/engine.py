@@ -31,7 +31,7 @@ from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, prompt_text, prompts_of
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
-from .review import decisions, proposed_places, read_agent_file, section
+from .review import decisions, proposed_places, read_agent_file, section, stat_of
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import Source, for_readers, owner, short_summary
@@ -141,11 +141,13 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                     if step["id"] == old.cut_report:  # the new run has no mark, so the cut report goes now
                         self._set_unfinished_aside(run, step, True)
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
-            run.old_reports = [path.stat().st_mtime_ns for path in self.store.files(run).glob("*") if path.is_file()]
+            run.old_reports = [at for path in self.store.files(run).glob("*") for at in {stat_of(path).st_mtime_ns, path.lstat().st_mtime_ns}]  # both, as the target of a link can go later
             run.bug = old.bug  # a redo from later on never reads the tasks
+            run.unlinked = old.unlinked
             if run.analysing:  # its cell has no risk, and its PR can still be open: features/second_check.md
                 run.risk = old.risk if old.analysing else old.risk or old.cell.partition("-")[2]
             run.hidden_laid = old.hidden_laid  # the copies are still in the worktree
+            run.edit_left = old.edit_left  # that file is still in the run folder
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
                 run.worktree, run.pane, run.agent = "", "", ""

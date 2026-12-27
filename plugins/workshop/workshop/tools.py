@@ -32,7 +32,7 @@ from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, p
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -207,6 +207,7 @@ PRINCIPAL_MERGES = (
     "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
 )
 HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
+WORKTREE_PATH = "~/.herdr/worktrees/{{ repo }}/{{ branch | sanitize }}"  # a template of wt. session_token.py knows a run worktree by this folder
 LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places principal-chat.md names
 HANDOVER_READ = "handover.read"  # in the Principal's folder: the time of the handover its last fresh chat began from
 HANDED_ON = "Read {} first, then carry on from it."  # typed into a fresh chat, so catch-up never takes it for the person's
@@ -1088,8 +1089,8 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
     return gh_login.without(os.environ) | (env or {})
 
 
-SESSION_HOOK = "workshop session-token"
-GUARD_HOOK = transcripts.GUARD_HOOK
+SESSION_HOOK = f"{COMMAND} session-token"
+GUARD_HOOK = f"{transcripts.GUARD_HOOK} || exit 2"  # only exit 2 stops a call
 PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
@@ -1110,7 +1111,7 @@ def with_session_hook(settings: dict[str, Any], on: bool) -> dict[str, Any]:
 def with_guard(settings: dict[str, Any], flag: Path) -> dict[str, Any]:
     """Settings with the guard on spacing, which reads the deny rules from `flag`, the file these settings go to."""
     hooks = settings.get("hooks", {})
-    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD_HOOK} {shlex.quote(str(flag))}"}]}
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{transcripts.GUARD_HOOK} {shlex.quote(str(flag))} || exit 2"}]}
     return settings | {"hooks": hooks | {"PreToolUse": [*hooks.get("PreToolUse", []), guard]}}
 
 
@@ -1340,12 +1341,16 @@ class Tools:
         # wt, not herdr's own worktree command, so the setup hooks run.
         known = subprocess.run(["git", "rev-parse", "--verify", "--quiet", branch], cwd=repo, capture_output=True)
         args = [branch] if known.returncode == 0 else ["--create", branch, "--base", base]
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        return self._wt_switch(repo, *args)
+
+    def _wt_switch(self, repo: Path, *args: str) -> Path:
+        env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
         run("git", "fetch", "origin", base, cwd=repo)
-        path = Path(run_json("wt", "switch", f"pr:{number}", "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        path = self._wt_switch(repo, f"pr:{number}")
         return path, run("git", "branch", "--show-current", cwd=path).strip()
 
     def checkout_at(self, repo: Path, path: Path, commit: str, base: str, branch: str) -> None:
@@ -2076,7 +2081,9 @@ class Tools:
 
     def load_threads(self, work: Path) -> None:
         # Best effort, and the same script as a key: without them the review still stands.
-        subprocess.run([f"{Path.home()}/.config/herdr/bin/hunk-pr-notes", "--quiet", str(work)], capture_output=True)
+        script = Path.home() / ".config/herdr/bin/hunk-pr-notes"
+        if script.exists():
+            subprocess.run([str(script), "--quiet", str(work)], capture_output=True)
 
     def replace_notes(self, work: Path, notes: list[dict[str, Any]]) -> None:
         # Your own notes stay: clear only takes agent notes without --include-user.

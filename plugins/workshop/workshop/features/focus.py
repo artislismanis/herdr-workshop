@@ -22,7 +22,7 @@ from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_landing
 from ..open_prs import FOCUS_AGE, shared
 from ..pipeline import whole
-from ..review import findings
+from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import needs_labels
@@ -399,7 +399,7 @@ def growing(look: Look) -> Iterator[str | ToolError]:
         earlier = look.engine._numbered(report)
         if earlier and (step_of(run)["id"] == by or not report.exists()):  # a new round is writing over it
             report = earlier[max(earlier)]
-        found = findings(report.read_text(encoding="utf-8", errors="replace")) if report.exists() else None
+        found = findings(report.read_text(encoding="utf-8", errors="replace")) if opens(report) else None
         if found is None:
             yield ToolError(f"{ref(run)}, as {report.name} has no findings to read")
         elif (count := sum(f["kind"] in ("blocking", "needs you") for f in found)) >= max(look.limits["growing"], 1):
@@ -457,7 +457,7 @@ def unreviewed(look: Look) -> Iterator[str | ToolError]:
 def not_installed(look: Look) -> Iterator[str]:
     if titles := updates.missing(updates.CHECKOUT, updates.since(look.engine.store, updates.CHECKOUT)):
         why = install.reason(look.engine.store, look.cfg)
-        yield f"{len(titles)} merged commits of workshop aren't installed: `workshop update`{f'. {why}' if why else ''}"
+        yield f"{len(titles)} merged commits of workshop aren't installed: `{updates.command(updates.CHECKOUT)}`{f'. {why}' if why else ''}"
 
 
 def version(text: Any) -> tuple[int, ...]:
