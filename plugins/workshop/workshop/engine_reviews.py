@@ -414,8 +414,8 @@ class Reviews:
                 raise Park("A merge is still in progress", "changed")
             self._park_off_branch(run, work)
             self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
-            if self._fix_checks(run, work) or self.tools.branch_secrets(work, run.base):
-                run.push_waits = "They change check config, or a commit looks like it holds a secret."
+            if self._push_adds(run, work) or self.tools.branch_secrets(work, run.base):
+                run.push_waits = "They change check config or weaken a test, or a commit looks like it holds a secret."
                 return
             self._hold_reply_approvals(run)
             if waits := self._reply_waits(run):  # again, as the commit's hooks can take minutes

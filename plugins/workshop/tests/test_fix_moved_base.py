@@ -21,7 +21,7 @@ REPLY = "## Decision\nAsk: post them?\nWhy now: It matters.\nOption 1: Yes. Fine
 
 
 class FixTools(PushTools):
-    check_edits, test_edits, file_at = Tools.check_edits, Tools.test_edits, Tools.file_at
+    check_edits, test_edits, file_at, merge_in = Tools.check_edits, Tools.test_edits, Tools.file_at, Tools.merge_in
 
 
 class FixMovedBase(dropping.Case):
@@ -247,6 +247,102 @@ class FixMovedBase(dropping.Case):
                 self.main_gets({"other.py": "later\n"})
                 self.teammate_pushes({}, rebase=True)
                 self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
+
+    def test_a_fix_that_undoes_a_teammates_correction_is_seen_after_their_rebase_and_next_push(self):
+        ours, theirs = {WORKFLOW: "ours\n", TESTS: f"import unittest\n{SKIP}"}, {WORKFLOW: "corrected\n", TESTS: "import unittest\n"}
+        for start, how in itertools.product((self.start_ci_fix, self.start), ("keeps its side", "puts it back")):
+            with self.subTest(start=start.__name__, how=how):
+                self.setUp()
+                self.branch_gets(ours)
+                run = start()
+                self.commit(self.work, {"app.py": "fixed\n"})
+                self.main_gets({"other.py": "later\n"})
+                self.teammate_pushes(theirs, rebase=True)
+                git(self.work, "fetch", "-q", "origin")
+                git(self.work, "merge", "-q", "--no-edit", *(("-s", "ours") if how == "keeps its side" else ("-X", "theirs")), "origin/workshop/7")
+                self.commit(self.work, ours)
+                self.commit(self.root / "theirs", {"b.py": "more\n"})
+                git(self.root / "theirs", "push", "-q", "origin", "workshop/7")
+                self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
+                run = self.finish(run)
+                self.assertEqual((run.current["id"], run.flagged_tests), (load("fix-conflict" if run.resolving else "fix-ci")["steps"][0]["id"], [f"{TESTS}: {SKIP.strip()}"]))
+
+    def take_out(self, before):
+        """A teammate drops all that came after a commit, by force push, on top of the newest `main`."""
+        theirs = self.root / "theirs"
+        git(self.root, "clone", "-q", "-b", "workshop/7", "origin.git", "theirs")
+        for name, value in (("user.name", "s"), ("user.email", "s@example.test")):
+            git(theirs, "config", name, value)
+        git(theirs, "reset", "-q", "--hard", before)
+        git(theirs, "rebase", "-q", "origin/main")
+        self.commit(theirs, {"b.py": "theirs\n"})
+        git(theirs, "push", "-q", "--force", "origin", "workshop/7")
+
+    def dropped_by_a_teammate(self, start, files, main):
+        """A fix that stopped as a teammate took a commit out of the PR, after your retry, and the branch as they left it."""
+        self.setUp()
+        before = git(self.work, "rev-parse", "HEAD")
+        self.branch_gets(files)
+        run = start()
+        self.commit(self.work, {"fix.py": "fixed\n"})
+        self.main_gets(main)
+        self.take_out(before)
+        tip, run = self.on_github(), self.finish(run)
+        self.assertEqual((run.stands, run.current["id"], self.on_github()), ("stop", "ci", tip), run.reason)
+        self.assertIn("someone else has pushed", run.reason)
+        return self.engine.retry(run), tip
+
+    def test_a_retry_waits_for_your_go_where_it_puts_back_what_a_teammate_took_out(self):
+        rows = ({WORKFLOW: "bad\n"}, f"changes check config: {WORKFLOW}"), ({TESTS: f"import unittest\n{SKIP}"}, f"weakens tests: {TESTS}: skip added")
+        for start, (files, said) in itertools.product((self.start_ci_fix, self.start), rows):
+            with self.subTest(start=start.__name__, said=said):
+                run, tip = self.dropped_by_a_teammate(start, files, {"other.py": "later\n"})
+                self.assertEqual((run.stands, run.phase, self.on_github()), ("wait", "", tip), run.reason)
+                self.assertIn(said, run.reason)
+                self.assert_pushed(self.engine.approve(run))
+
+    def test_your_go_covers_only_what_the_gate_named(self):
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                self.setUp()
+                self.tools.pr = {"isDraft": draft}
+                run, was = self.start_ci_fix(), self.on_github()
+                self.commit(self.work, {"tox.ini": "mine\n"} if draft else {"app.py": "fixed\n"})
+                self.assertEqual(self.finish(run).stands, "wait")
+                self.commit(self.work, {WORKFLOW: "mine\n"})
+                run = self.engine.approve(run)
+                self.assertEqual((run.stands, self.on_github()), ("wait", was), run.reason)
+                self.assertIn(WORKFLOW, run.reason)
+                self.assert_pushed(self.engine.approve(run))
+
+    def test_a_retry_pushes_at_once_where_a_teammate_brought_in_a_newer_main(self):
+        for start in (self.start_ci_fix, self.start):
+            with self.subTest(start=start.__name__):
+                run, _ = self.dropped_by_a_teammate(start, {"c.py": "dropped\n"}, {WORKFLOW: "later\n", TESTS: f"import unittest\n{SKIP}"})
+                self.assert_pushed(run)
+
+    def test_a_reply_waits_for_your_go_where_a_merge_puts_back_a_skip_a_teammate_took_out(self):
+        before = git(self.work, "rev-parse", "HEAD")
+        self.branch_gets({TESTS: f"import unittest\n{SKIP}"})
+        run = self.engine.start("r", "reply-7", self.repo, "main", load("reply"), self.source, pr=dropping.PR, replying=True)
+        self.commit(self.work, {"fix.py": "fixed\n"})
+        self.take_out(before)
+        git(self.work, "fetch", "-q", "origin")
+        git(self.work, "merge", "-q", "--no-edit", "origin/workshop/7")
+        tip = self.on_github()
+        self.engine._push_reply(run, self.work)
+        self.assertIn("weaken a test", run.push_waits)
+        self.assertEqual(self.on_github(), tip)
+
+    def test_a_ci_fix_that_met_a_clash_is_held_against_github_at_its_push(self):
+        before = git(self.work, "rev-parse", "HEAD")
+        self.branch_gets({TESTS: f"import unittest\n{SKIP}"})
+        run = self.start_ci_fix()
+        run.base_tip, run.clash_head = git(self.repo, "rev-parse", "HEAD"), git(self.work, "rev-parse", "HEAD")
+        self.take_out(before)
+        git(self.work, "fetch", "-q", "origin")
+        git(self.work, "merge", "-q", "--no-edit", "origin/workshop/7")
+        self.assertIn(f"weakens tests: {TESTS}", self.engine._push_adds(run, self.work))
 
     def test_only_config_that_differs_from_both_sides_opens_the_gate(self):
         """One file for each way the branch, the merged base and the fix can hold it, None where they don't."""
