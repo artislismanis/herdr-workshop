@@ -4,20 +4,70 @@ import unittest
 from pathlib import Path
 
 from workshop.__main__ import COMMANDS
+from workshop.review import FENCE
 
 DOCS = Path(__file__).resolve().parents[3] / "docs"
 PAGE = (DOCS / "tutorials/getting-started.md").read_text(encoding="utf-8")
-FENCE = re.compile(r"^ *(`{3,}|~{3,})[^\n]*\n(.*?)^ *\1", re.MULTILINE | re.DOTALL)
-SPAN = re.compile(r"(`+)(.+?)\1", re.DOTALL)
-INDENTED = re.compile(r"^(?: {4}| {0,3}\t).*", re.MULTILINE)
+QUOTE = re.compile(r" {0,3}> ?")
+ITEM = re.compile(r" {0,3}(?:[-+*]|\d{1,9}[.)])(?= |$)")
+BREAKS_IN = re.compile(r" {0,3}(?:[-+*]|0*1[.)])(?= +\S)")  # the list items that can end a paragraph
+ALONE = re.compile(r" {0,3}(?:#{1,6}(?: |$)|([-*_])(?: *\1){2,} *$)")  # a heading or a ruled line
+UNDERLINE = re.compile(r" {0,3}(?:=+|-+) *$")
+SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 CALL = re.compile(r"(?<![\w./-])workshop(?![\w./-])[ \t]*(\S*)")
+
+
+def blocks(text):
+    """The code lines and the other blocks of a Markdown text, each line read past the quotes and list items around it."""
+    code, prose, around, fence, paragraph = [], [], [], "", False
+    for line in text.expandtabs(4).splitlines():
+        kept = 0
+        for width in around:  # the indent of a list item, or 0 for a quote
+            quote = None if width else QUOTE.match(line)
+            if not (quote or width and (not line.strip() or line.startswith(" " * width))):
+                break
+            line = line[quote.end() if quote else width:]
+            kept += 1
+        if kept < len(around):
+            fence = ""
+        while not fence and not ALONE.match(line):
+            start = QUOTE.match(line) or (BREAKS_IN if paragraph and kept == len(around) else ITEM).match(line)
+            if not start:
+                break
+            line, width = line[start.end():], 0
+            if ">" not in start[0]:
+                pad = len(line) - len(line.lstrip())
+                pad = pad if line.strip() and pad < 5 else 1
+                line, width = line[pad:], start.end() + pad
+            around[kept:], paragraph = [width], False
+            kept += 1
+        deep = line.startswith("    ")
+        mark = None if deep else FENCE.match(line)
+        if mark and mark[1][0] == "`" and "`" in mark[2]:
+            mark = None
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+            else:
+                code.append(line)
+        elif paragraph and line.strip() and not ALONE.match(line) and not mark:
+            prose[-1] += f"\n{line}"
+            paragraph = kept < len(around) or not UNDERLINE.match(line)
+        else:
+            del around[kept:]
+            if mark:
+                fence = mark[1]
+            else:
+                (code if deep else prose).append(line)
+            paragraph = bool(line.strip()) and not (deep or fence or ALONE.match(line))
+    return code, prose
 
 
 def commands(text):
     """The word after each `workshop` in a code block or in backticks, empty where there is none."""
-    rest = FENCE.sub("", text)
-    code = [block for _, block in FENCE.findall(text)] + [span for _, span in SPAN.findall(rest)] + INDENTED.findall(SPAN.sub("", rest))
-    return [word for part in code for word in CALL.findall(part)]
+    code, prose = blocks(text)
+    spans = [span for block in prose for _, span in SPAN.findall(block)]
+    return [word for part in code + spans for word in CALL.findall(part)]
 
 
 def steps(text):
@@ -63,6 +113,11 @@ class Tutorial(unittest.TestCase):
     def test_an_indented_line_is_read_once_with_tabs_or_backticks(self):
         self.assertEqual(commands("Run this:\n\n\tworkshop nope\n"), ["nope"])
         self.assertEqual(commands("- Look:\n    - Run `workshop list`.\n"), ["list"])
+
+    def test_a_block_ends_where_markdown_ends_it(self):
+        self.assertEqual(commands("- Run:\n\n  ```\n  workshop nope\n\nOpen workshop now.\n"), ["nope"])
+        self.assertEqual(commands("Look at `this.\n\nOpen workshop now` or later.\n"), [])
+        self.assertEqual(commands("Wait for step\n10. Then run:\n\n    workshop nope\n"), ["nope"])
 
     def test_tutorials_come_first_in_the_docs(self):
         index = (DOCS / "index.md").read_text(encoding="utf-8")
