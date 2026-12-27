@@ -81,6 +81,7 @@ UNTRACED = {
 UNFOLLOWED = {
     ("__main__.py", "added[command].run(engine, cfg, [*argv, '--json'] if as_json", ()),  # each command calls the config `cfg`
     ("features/question_guard.py", "(check_work_item if kind == 'work_item' else check_gate)(eng", ()),  # `check_work_item` and `check_gate` call it `cfg` too
+    ("launch.py", "token(cfg)", ()),  # each function `token` can be calls it `cfg` too
     ("tick.py", "begin_it(engine, cfg, run.pr)", ()),  # each function `begin_it` can be calls it `cfg` too
     ("sources.py", "{_prefix(entry): shared | entry | {'source': entry['provider", (*REPO, "sources")),  # read the same way as the table of a repo
     ("profiles.py", "(name, mine.get(name, shipped()[name]), name in mine)", CELL),  # the code refuses a cell with a key outside `CELL_KEYS`
