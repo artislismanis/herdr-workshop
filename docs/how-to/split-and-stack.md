@@ -42,6 +42,8 @@ Your yes keeps PR 1 on this work item. It files a work item for each of the rest
 
 A talk queues a new split whole or not at all. [Your queue setting](prepare-a-work-item.md#how-to-do-it) must allow the size and risk of each part.
 
+A later design can have fewer PRs. Your yes then lists each filed part with no PR in a sign-off comment. Workshop leaves those work items as they are, so choose what to do with each. If you queue the first work item, they can be queued too.
+
 ## Fix a refused split
 
 Two PRs that can run at once can't own the same file. Workshop then refuses your yes and writes nothing to the work item.

@@ -251,7 +251,7 @@ def _scalar(raw: str) -> str:
         return ""
     if re.match(r"""[\[\]{},&*!|>%@`"'#]|[-?:](?:\s|$)""", text) or re.search(r":(?:\s|$)", text):
         raise ValueError(f"{text!r} needs quotes")
-    return " ".join(text.split())
+    return re.sub(r"\s*\n\s*", " ", text)
 
 
 def _list(raw: str) -> list[str]:

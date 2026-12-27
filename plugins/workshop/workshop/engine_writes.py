@@ -15,10 +15,11 @@ class Writes:
     store: Store
     source_for: Callable[[Run], Source]
     clock: Callable[[], float]
+    save: Callable[[Run], None]
     _notify: Callable[[Run, str, str], None]
 
-    def _send(self, run: Run, kind: str, payload: str) -> None:
-        """Written down before it's sent. The work item's earlier writes go first, and one that fails holds this one back."""
+    def _send(self, run: Run, kind: str, payload: str, on_pr: bool = False) -> None:
+        """Written down before it's sent. With `on_pr` it goes on the PR of a reply run: features/late_findings.md. The work item's earlier writes go first, and one that fails holds this one back."""
         # The same move asked again, by a caller that never saved the run, keeps its count, so it still gives up.
         if kind == "move" and any((e["repo"], e["key"], e.get("move")) == (run.repo, run.key, payload) for e in self._pending()):
             return
@@ -27,6 +28,8 @@ class Writes:
         if kind == "comment":
             entry["text"] = f"{payload}\n\n<!-- workshop:{ident} -->"
             entry["said"] = engine_base.SAID
+            if on_pr:
+                entry["round"] = run.begun  # still a `comment`, which an older workshop drops in peace
         else:
             entry["move"] = payload
         # A newer move replaces a pending one, which would otherwise take the work item backwards.
@@ -68,7 +71,10 @@ class Writes:
                     text = entry["text"]
                     for old, new in zip(entry.get("said", ()), engine_base.SAID):  # a retry can run in a later process, with other marks
                         text = text.replace(old, new)
-                    source.report(run.key, text)
+                    if "round" in entry:
+                        source.reply(run.key, None, text)
+                    else:
+                        source.report(run.key, text)
                 else:
                     source.move(run.key, entry["move"])
         except Limited:  # no try is counted, or a long wait would give the write up
@@ -76,12 +82,15 @@ class Writes:
         except STOPS as failed:
             self._missed(run, entry, str(failed))
             return False
+        self._told(run, entry, "up")  # first, as a kill between the two leads to a look for the mark
         self._settled(entry)
         if entry["tries"]:
             self.store.event(run, "write_retried", write=entry["kind"], tries=entry["tries"])
         return True
 
     def _sent_already(self, source: Source, entry: dict[str, Any]) -> bool:
+        if "round" in entry:
+            return source.posted(entry["key"], entry["id"])
         if entry["kind"] == "comment":
             # Five minutes of slack for the source's clock. Only your own comments count, as anyone can quote one.
             return any(c.mine and entry["id"] in c.text for c in source.comments(entry["key"], entry["first_at"] - 300))
@@ -102,7 +111,23 @@ class Writes:
         if tell:
             self.store.event(run, "write_gave_up", write=entry["kind"], tries=tries, reason=reason)
             what = "a comment" if entry["kind"] == "comment" else f"the move to {entry['move']}"
+            if "round" in entry:
+                self._told(run, entry, "gave up")
+                self._notify(run, "couldn't comment on the PR", f"Gave up on the comment about late findings on {run.pr} after {tries} tries: {reason}")
+                return
             self._notify(run, "couldn't update the work item", f"Gave up on {what} after {tries} tries: {reason}")
+
+    def _told(self, run: Run, entry: dict[str, Any], how: str) -> None:
+        """Saves how the comment on late findings went, unless the run has started again since."""
+        if entry.get("round") == run.begun:
+            run.findings_told = how
+            self.save(run)
+
+    def record_again(self, run: Run) -> None:
+        """Your go also gives a comment on the PR that was given up on its tries back."""
+        if run.findings_told == "gave up":
+            self._keep_pending([e | {"gave_up": False, "told": False, "tries": 0, "next_at": 0} if e.get("round") == run.begun and (e["repo"], e["key"]) == (run.repo, run.key) else e for e in self._pending()])
+            run.findings_told = "owed"
 
     def _settled(self, entry: dict[str, Any]) -> None:
         self._keep_pending([e for e in self._pending() if e["id"] != entry["id"]])

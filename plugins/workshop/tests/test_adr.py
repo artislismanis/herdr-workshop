@@ -173,6 +173,27 @@ class HashAfterABracketOrComma(unittest.TestCase):
                 )
 
 
+class PlainSpaces(unittest.TestCase):
+    def test_a_plain_value_on_one_line_keeps_its_inner_spaces(self):
+        rand = random.Random(1407)
+        pieces = ["a", "b/", " ", "  ", "\t", "#", "'", '"', "-", ":c"]
+        ends = ["", " ", "  ", "\t"]
+
+        def word():
+            return "x" + "".join(rand.choice(pieces) for _ in range(rand.randint(1, 8))).replace(" #", " a").replace("\t#", "\ta") + "y"
+
+        for _ in range(500):
+            title, said, path = word(), word(), word().replace("'", "q").replace('"', "q")
+            held = [rand.choice(ends) + value + rand.choice(ends) for value in (title, said, path)]
+            with self.subTest(held=held):
+                got = adr.read(f"---\ntitle: {held[0]}\ndescription: {held[1]}\nx-workshop-paths:\n  - {held[2]}\n---\n")
+                self.assertEqual((got["title"], got["description"], got["paths"], got["unread"]), (title, said, [path], False))
+
+    def test_a_plain_value_over_two_lines_reads_with_one_space_at_the_break(self):
+        got = adr.read("---\ntitle: a  b \n  c  d\ndescription: e  # f\n  g\n---\n")
+        self.assertEqual((got["title"], got["description"], got["unread"]), ("a  b c  d", "e g", False))
+
+
 class Index(unittest.TestCase):
     FILES = {"docs/adr/0001-a.md": ADR, "docs/adr/0002-b.md": "# B\nPaths: `lib/`\n"}
 
