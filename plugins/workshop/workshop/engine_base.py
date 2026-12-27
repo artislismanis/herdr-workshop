@@ -501,8 +501,8 @@ RESTACKS = 3  # conflicts an agent resolves for one run before it waits on you
 ENVIRONMENTS = {"main": "prod", "master": "prod", "dev": "preprod", "preprod": "preprod"}  # a repo can name its own
 NO_STEPS = {"none", "n/a", "nothing", "no"}
 COMMENT = re.compile(r"<!--(?:-?>|.*?-->)|(<!--.*)")  # the group takes an open one whole, so a long line is read once
-# empty bullets, a rule or both. `*+` never steps back, so a long line is read once
-NO_TEXT = re.compile(r"(?:\d[.)](?:\s+|$))?(?:[-*+](?:\s+|$))*+(?:([-*_])(?:\s*\1){2,})?")
+RULE_AT_END = re.compile(r"^([-*_])(?:\s*\1){2,}(?=\s|$)")  # for a line read backwards, as bullets first would take marks of `- --`
+BULLETS = re.compile(r"(?:\d[.)](?:\s+|$))?(?:[-*+](?:\s+|$))*+")  # `*+` never steps back, so a long line is read once
 
 
 def is_step(text: str) -> bool:
@@ -510,7 +510,7 @@ def is_step(text: str) -> bool:
     left = text.strip()
     if not text.expandtabs(4).startswith("    "):  # an indented line can be code, which shows its marks
         left = COMMENT.sub(lambda found: found[1] or "", left).strip()
-        if NO_TEXT.fullmatch(left):
+        if BULLETS.fullmatch(RULE_AT_END.sub("", left[::-1])[::-1]):
             return False
     return bool(left) and left.strip(" -*+.").lower() not in NO_STEPS
 

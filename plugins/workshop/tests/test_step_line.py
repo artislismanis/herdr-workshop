@@ -4,7 +4,9 @@ import isolation  # noqa: F401
 import random
 import sys
 import tempfile
+import time
 import unittest
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +16,7 @@ from workshop.engine_base import NO_STEPS, is_step  # noqa: E402
 from workshop.engine_landing import _steps_by_heading  # noqa: E402
 from workshop.gate_background import release_steps  # noqa: E402
 
-NOTHING = ("---", "***", "___", "- - -", "-", "*", "+", "<!-- none -->", "- <!-- none -->", "1.", "2)", "- ---", "None. <!-- why -->", "<!-- a --> <!-- b -->", "<!-->", "<!--->", "    None.")
+NOTHING = ("---", "***", "___", "- - -", "-", "*", "+", "<!-- none -->", "- <!-- none -->", "1.", "2)", "- ---", "- --", "* - --", "1. - --", "None. <!-- why -->", "<!-- a --> <!-- b -->", "<!-->", "<!--->", "    None.")
 STEPS = ("- Restart it. <!-- once -->", "<!-- a --> Restart it. <!-- b -->", "Restart it.", "1. Restart it.", "...", "--")
 STEPS += ("- 2024.", "- 5.", "90.", "    <!-- analytics -->", "\t<!-- analytics -->", "    ---", "<!-- left open", "<!---> Restart it. <!-- x -->")
 
@@ -62,6 +64,25 @@ class StepLine(unittest.TestCase):
             self.assertTrue(is_step(line), line)
             self.assertEqual(landing(line), [line])
         self.assertFalse({word for word in NO_STEPS if is_step(f"<!-- a --> {word}. <!-- b -->")})
+
+    def test_every_short_mix_of_marks_is_read_as_markdown_reads_it(self):
+        def blank(line):
+            marks = "".join(line.split())
+            if not marks or len(marks) > 2 and marks in (len(marks) * mark for mark in "-*_"):
+                return True
+            return line[0] in "-*+" and line[1:2] in ("", " ") and blank(line[1:].strip())
+
+        for size in range(1, 8):
+            for marks in product("-*_+ ", repeat=size):
+                line = "".join(marks).strip()
+                self.assertEqual(is_step(line), not blank(line), line)
+                self.assertEqual(is_step(f"1. {line}"), not blank(line), f"1. {line}")
+
+    def test_a_long_line_of_marks_is_judged_in_under_a_second(self):
+        for line in ("- " * 32_000, "- " * 32_000 + "x", "x" + "- " * 32_000, "* " * 32_000 + "- --", "-" + " " * 64_000 + "x", "x" + " " * 64_000 + "-"):
+            start = time.process_time()
+            is_step(line)
+            self.assertLess(time.process_time() - start, 1, line[:8])
 
     def test_the_gate_brief_lists_a_step_among_generated_comments(self):
         pick = random.Random(1421)
