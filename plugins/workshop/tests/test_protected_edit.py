@@ -380,6 +380,17 @@ class Stop(Edits):
         self.assertEqual(self.engine.accept(run).current["id"], "polish")
         self.assertNotIn("It holds no diff", self.told())
 
+    def test_a_folder_in_place_of_a_diff_goes_back_with_its_reason_each_time(self):
+        self.ask("no")
+        for _ in range(2):
+            (self.kept() / "protected-edit.md").mkdir()
+            run = self.now_run()
+            run.edit_rounds = 9
+            self.tools.statuses[run.step_agent or run.agent] = "idle"
+            self.assertEqual(self.engine.advance(run).stands, "working")
+            self.assertIn("was not applied", self.told())
+            self.assertTrue((self.kept() / "refused-edit.md").is_dir())
+
     def test_a_step_that_changes_nothing_may_not_ask(self):
         run = self.now_run()
         run.current["read_only"] = True
@@ -632,6 +643,52 @@ class CutOff(Edits):
                 run = self.now_run()
                 self.assertEqual(self.finish_agent(run, run.agent, "build").current["id"], "polish")
 
+    def stray(self, name, kind):
+        """Something in the run folder that workshop didn't write. Each folder holds a file, so nothing can take its place."""
+        path = self.kept() / name
+        if kind != "same":
+            path.unlink(missing_ok=True)
+        if kind == "folder":
+            path.mkdir()
+            (path / "inside").write_text(name)
+        elif kind in ("changed", "no leave"):
+            path.write_text(GOOD)
+            path.chmod(0 if kind == "no leave" else 0o644)
+        elif kind == "dead link":
+            path.symlink_to(self.root / "nowhere")
+        elif kind == "locked link":
+            locked = self.root / "locked"
+            locked.mkdir(0)
+            self.addCleanup(locked.chmod, 0o700)
+            path.symlink_to(locked / "x")
+        return [name] * (kind == "folder")
+
+    def test_a_second_yes_finishes_whatever_is_in_the_run_folder(self):
+        files, asides = ("same", "gone", "changed", "folder", "no leave", "dead link", "locked link"), ("gone", "changed", "folder")
+        kept = ((), ("protected-edit-2.md", "folder"), ("protected-edit-1.md", "no leave"))
+        for file, aside, copy, logged in itertools.product(files, asides, kept, (False, True)):
+            with self.subTest(file=file, aside=aside, copy=copy, logged=logged):
+                self.setUp()
+                agreed = (self.kept() / "protected-edit.md").read_text()
+                if logged:
+                    with mock.patch.object(protected_edit, "_keep_applied", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                        self.command(self.digest)
+                folders = self.stray("protected-edit.md", file) + self.stray("refused-edit.md", aside) + (self.stray(*copy) if copy else [])
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual(self.now_run().stands, "working")
+                plain = [path for path in self.kept().glob("protected-edit*") if path.is_file() and os.access(path, os.R_OK)]
+                self.assertEqual([path.read_text() for path in plain], [agreed])
+                self.assertEqual(sorted(path.read_text() for path in self.kept().rglob("inside")), sorted(folders))
+                self.assertFalse(os.path.lexists(self.kept() / "protected-edit.md") or (self.root / "nowhere").exists())
+
+    def test_a_kept_copy_never_takes_the_place_of_another(self):
+        (self.kept() / "protected-edit-2.md").write_text("an earlier one")
+        self.assertEqual(self.command(self.digest)[0], 0)
+        self.applied_whole()
+        self.assertEqual((self.kept() / "protected-edit-2.md").read_text(), "an earlier one")
+        self.assertTrue((self.kept() / "protected-edit-3.md").exists())
+
     def older(self):
         """The run as code from before `edit_text` saved it, with a record of that shape."""
         path = self.engine.store.path("repo", "DE-1")
@@ -762,7 +819,7 @@ class Always(Edits):
                 file = self.kept() / "protected-edit.md"
                 digest = self.ask(text).edit_digest
                 self.assertTrue(digest)
-                stops = {"before the write": (protected_edit, "_write"), "before the copy": (self.engine, "_keep_earlier"), "after the log": (protected_edit, "_clear")}
+                stops = {"before the write": (protected_edit, "_write"), "before the copy": (self.engine, "_numbered"), "after the log": (protected_edit, "_clear")}
                 if cut != "no":
                     with mock.patch.object(*stops[cut], side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
                         self.command(digest)

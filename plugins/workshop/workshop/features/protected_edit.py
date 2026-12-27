@@ -221,7 +221,12 @@ def _show(engine: Engine, run: Run, step: dict[str, Any], record: dict[str, Any]
 
 def _set_aside(engine: Engine, run: Run) -> Path:
     path = engine._edit_file(run)
-    return path.replace(path.with_name(REFUSED_EDIT)) if path.exists() else path.with_name(REFUSED_EDIT)
+    aside = path.with_name(REFUSED_EDIT)
+    if not os.path.lexists(path):
+        return aside
+    if os.path.isdir(path) or os.path.isdir(aside):  # neither can take the place of the other
+        engine._to_stale(path.parent, [aside])
+    return path.replace(aside)
 
 
 def _contents(file: Path) -> list[Any]:
@@ -324,15 +329,24 @@ def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
 def _keep_applied(engine: Engine, run: Run, again: bool) -> None:
     """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there."""
     path, digest = engine._edit_file(run), run.edit_shown["diff"]
-    if path.exists() and digest_of(path.read_bytes()) != digest:
+    if not _has(path, digest):
         _set_aside(engine, run)
     copies = engine._numbered(path)
-    if again and copies and digest_of(copies[max(copies)].read_bytes()) == digest:
+    if again and any(_has(copy, digest) for copy in copies.values()):
         path.unlink(missing_ok=True)
         return
     if not path.exists() and digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
         write_whole(path, run.edit_text)
-    engine._keep_earlier(path)
+    if path.exists():
+        path.rename(path.with_stem(f"{path.stem}-{max(copies, default=0) + 1}"))
+
+
+def _has(file: Path, digest: str) -> bool:
+    """Whether this is a file with the bytes of that hash. One that can't be read isn't."""
+    try:
+        return file.is_file() and digest_of(file.read_bytes()) == digest
+    except OSError:
+        return False
 
 
 def _clear(run: Run, told: str) -> None:
