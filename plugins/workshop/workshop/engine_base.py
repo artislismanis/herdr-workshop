@@ -1,5 +1,6 @@
 """Constants and helpers the engine and its parts share."""
 
+import difflib
 import json
 import math
 import re
@@ -493,6 +494,21 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
     return title, body, "\n".join(problems)
 
 
+THEIRS = "## Added by hand"
+
+
+def with_theirs(text: str, sent: str, found: str) -> str:
+    """The text with what others wrote into the description since workshop sent `sent`, at its end. What the text says already isn't added again."""
+    if not sent:
+        return text
+    was, now = ([line.rstrip() for line in one.strip().splitlines()] for one in (sent, found))
+    known = {line.strip() for line in text.splitlines() if re.search(r"\w", line)} | {THEIRS}
+    changes = difflib.SequenceMatcher(None, was, now, autojunk=False).get_opcodes()
+    blocks = ("\n".join(line for line in now[start:end] if line.strip() not in known).strip("\n") for kind, _, _, start, end in changes if kind in ("insert", "replace"))
+    theirs = "\n\n".join(block for block in blocks if block.strip())
+    return f"{text.rstrip()}\n\n{THEIRS}\n\n{theirs}\n" if theirs else text
+
+
 AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed."}}}
 DAILY = 24 * 3600  # the wait after the merge from the `max`th `LATER` on, as these checks never run out of tries: docs/how-to/deploy.md, Deploy
 FOLLOW_UP = "Follow-up after release"  # heads the stop of a check after the merge that failed
@@ -520,6 +536,7 @@ CI_SETTLE = 90  # seconds after a push or rerun before the checks count, so ones
 READY_POLL = 10  # seconds between looks for a check that marking a draft ready starts, for up to CI_SETTLE
 PROD_CHECK = 30 * 60  # seconds between looks for a preprod merge in prod, as each look fetches and diffs
 CI_MINUTES = 60
+BESIDE = "checks"  # the phase of a review that has ended with findings, while the checks beside it finish
 COPILOT_MINUTES = 20
 CI_NONE = 600  # seconds with no checks at all before a delivery counts the repo as having no CI
 PASSED_CHECKS = ("SUCCESS", "NEUTRAL", "SKIPPED")
@@ -681,8 +698,8 @@ def planned(run: Run) -> bool:
 
 
 def holding(store: Store, repo: str, until: str, tools: Any) -> list[Run]:
-    """The started deliveries in a repo whose files others wait for: not ended or merged, and with `pr`, no PR yet. One at a gate with a plan from tasks and no code yet is left out."""
-    return [r for r in store.all() if r.repo == repo and delivers(r) and not (r.over or r.merged_by or (until == "pr" and r.pr) or (r.stands == "wait" and r.current and r.current["kind"] == "gate" and planned(r) and unbuilt(tools, r)))]
+    """The started deliveries in a repo whose files others wait for: not ended or merged, and with `pr`, no PR yet whose reviews are over. One at a gate with a plan from tasks and no code yet is left out."""
+    return [r for r in store.all() if r.repo == repo and delivers(r) and not (r.over or r.merged_by or (until == "pr" and r.pr_settled) or (r.stands == "wait" and r.current and r.current["kind"] == "gate" and planned(r) and unbuilt(tools, r)))]
 
 
 def awaits_files(run: Run) -> bool:

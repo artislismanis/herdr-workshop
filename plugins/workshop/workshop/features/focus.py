@@ -16,7 +16,7 @@ from ..backlog import github_repo, slug_of
 from ..basewatch import BASE_RED
 from ..boardview import change_of, moved_at
 from ..engine import Engine
-from ..engine_base import STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
+from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
 from ..events import came_back
 from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_landing
@@ -334,7 +334,7 @@ def working(look: Look) -> Iterator[Run]:
 def quiet(look: Look) -> Iterator[str | ToolError]:
     for run in working(look):
         step = step_of(run)
-        if step["kind"] != "agent" or step.get("interactive") or run.your_turn or not (run.phase and run.worktree and look.past(run.started_at, "quiet")):
+        if step["kind"] != "agent" or step.get("interactive") or run.your_turn or run.phase == BESIDE or not (run.phase and run.worktree and look.past(run.started_at, "quiet")):
             continue
         folder = transcripts.transcripts(Path(run.worktree))
         logs = list(folder.rglob("*.jsonl"))  # rglob: helpers write under subagents/

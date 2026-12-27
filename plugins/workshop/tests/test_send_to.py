@@ -13,7 +13,7 @@ from workshop.pipeline import blocks, load
 from workshop.shell import ToolError
 from workshop.sources import Comment
 from workshop.stopcards import cards
-from fakes import Case
+from fakes import Case, old_order
 from test_retry_hooks_person import BOARD, TERMINAL
 
 CARD = "Ask: Is {0} right?\nWhy now: The review can't tell.\nOption 1: Fix {0} now.\nOption 2: Keep {0}, look again.\n{1}Recommendation: 1, as it is wrong.\n"
@@ -32,7 +32,7 @@ class Sends(Case):
 
     def at(self, step, stands="stop", pipeline="delivery", **fields):
         """A run that stands at this step, or past the last one with none named."""
-        run = self.engine.start("repo", "DE-1", self.root, "main", load(pipeline), self.source)
+        run = self.engine.start("repo", "DE-1", self.root, "main", old_order(load(pipeline)), self.source)  # each step to send past, before any PR
         ids = [one["id"] for one in run.pipeline["steps"]]
         run.step, run.stands, run.phase, run.reason = ids.index(step) if step else len(ids), stands, "", fields.pop("reason", "It failed.")
         for name, value in fields.items():

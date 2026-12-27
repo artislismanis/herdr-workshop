@@ -11,13 +11,13 @@ A pipeline is a list of steps, and `steps.toml` says what each step does. Set on
 
 ```toml
 work_item_stage = "Plan and Design"
-steps = ["tasks", "build", "qa", "proof", "ai-review", "open-pr", "ci", "copilot"]
+steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci", "copilot"]
 ```
 
 | Pipeline | Steps |
 |---|---|
-| `delivery` | `tasks`, `build` by a fresh agent, `qa`, `proof`, `ai-review` by another, `pr-text`, `open-pr`, then `ci`, which waits for the checks on the draft and sends red back to `build` ([not every red](#a-red-check-the-base-doesnt-require)), and `copilot` when `[review] copilot` is on |
-| `gated` | The same, with your approval after `tasks` |
+| `delivery` | `tasks`, `build` by a fresh agent, `qa`, `open-pr`, which [opens the draft before the reviews](#the-draft-pr-opens-before-the-reviews), `proof`, `ai-review` by another, `pr-text`, then `ci`, which waits for the checks on the draft and sends red back to `build` ([not every red](#a-red-check-the-base-doesnt-require)), and `copilot` when `[review] copilot` is on |
+| `gated` | `tasks`, your approval, `build`, `qa`, `proof`, `ai-review`, then `open-pr` as the last step |
 | `delivery-solo` | A trial for small work items: `delivery`'s steps, with one Opus agent for `tasks` and `build`, so nothing is lost between planning and building, and fixes go back to it. Both run at `medium` effort. A repo opts in. There's no plan gate, so `gated` has no solo twin |
 | `review` | `qa`, then `ai-review` of a PR by a fresh agent, into hunk with the reviewer beside it. Posting removes the workspace and checkout |
 | `reply` | `reply`, then `qa` for a small fix, or for rework your yes, `build` by a fresh agent, `qa` and `ai-review`: an agent answers comments on your own PR. On a low-risk work item, workshop [can build the rework with no yes](../../plugins/workshop/workshop/features/own_rework.md) |
@@ -70,6 +70,24 @@ A second reviewer, `security`, can come straight after `ai-review`. The two then
 - A round that both sent back is one failed fix. It counts until both have passed.
 - `workshop rethink` and the Operator list the findings of both.
 - A run already under way at an update of workshop keeps its order of steps.
+
+### The draft PR opens before the reviews
+
+In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then run beside `proof` and the reviews. The first description is short. It names the work item and says the reviews are still running.
+
+- **One trip:** as the reviews end, workshop reads the checks. A failed check goes back to `build` with the findings. That uses one round of `ci` and one of each review that sent work back.
+- **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
+- **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.
+- **Red beside a pass:** the run goes back before `pr-text` starts.
+- **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
+
+#### The final description goes up after the reviews
+
+The text from `pr-text` replaces the first description before `ci` starts. A refused text goes back to `pr-text` once. Words that a person added to the description stay, under `## Added by hand`. The run stops where the PR has been closed or merged.
+
+A run that waits for the PR of another waits for its final description. That holds for shared files, a stacked work item and `max_open_prs`.
+
+A pipeline with `open-pr` after the reviews has none of this. Its PR opens with the final description.
 
 `security` is a second reviewer, run after `ai-review` in every medium and high cell, on `opus` at `high`. It looks for security faults alone, marks each finding `blocking`, `note` or `pre-existing`, and sends the work back to `build` for a `blocking` one. Its findings are handled like [`ai-review`'s](#pipelines): a new `blocking` one is checked, each gets its outcome in `findings.json`, hunk shows its notes marked `security:`, and the handover lists its `pre-existing` and `note` findings. Its report is `security.md` in the run's folder. Its later rounds read `git diff {since} {now}` through `security-re-review.md`, as `ai-review` does through `ai-re-review.md`. In the high cells, it and `ai-review` are also held to the [high-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works), and `ai-review` runs on `opus`: elsewhere it runs on `sonnet`, which found as much as `opus` in the `ai-review` evals at a third of the cost, though those evals can't yet tell them apart on harder bugs.
 
@@ -129,7 +147,7 @@ step.build = { model = "sonnet", effort = "high" }
 
 Every run folder holds a `where.md`, which only workshop writes. It lists the pipeline's steps in order, says which step the run is at and whether it is not started, working, waiting, held or finished, names the last step's result, and says where each result of the current step goes next, with the rounds a send-back has used. A fresh agent reads it to tell what runs next, and every step's prompt points to it. Workshop rewrites it on each save where its text has changed, so a hand edit doesn't last. A failed write is logged as a `check_failed` event and the run carries on. The board leaves it out of a run's reports. A run that has never saved since this was added has none.
 
-`pr-text` writes the PR title and description to `pr.md` in the run folder. A fresh agent fills the repo's PR template from the work item, the builder's report and the review. It uses your own prose style skill, or the repo's where you have none. `open-pr` checks that the title starts with the work item key and that every `##` heading of the template is there. It sends the text back once with what's missing, and stops the run if it's still wrong. The commit takes the same title, and a later round rewrites the open PR's text. When a design splits a work item, the work item takes the name of PR 1, the only PR it builds.
+`pr-text` writes the PR title and description to `pr.md` in the run folder. A fresh agent fills the repo's PR template from the work item, the builder's report and the review. It uses your own prose style skill, or the repo's where you have none. Workshop checks that the title starts with the work item key and that every `##` heading of the template is there. It sends the text back once with what's missing, and stops the run if it's still wrong. A later round rewrites the open PR's text. The commit takes the title of the work item, or the title from `pr-text` where `open-pr` comes after it. When a design splits a work item, the work item takes the name of PR 1, the only PR it builds.
 
 A `command` step runs what the repo sets for that step id under `[repos.<name>.commands]`, with no agent and no tokens. Its output is the report, and a failed `qa` goes back to `build`. If `build` then leaves the files as `qa` failed on them, the run stops before `qa` runs again. Fix the cause, then `retry`. A command is a string, or a list of them: each item runs in its own shell from the worktree root, a failure doesn't stop the ones after it, and the step fails at the end, naming each item that failed. A repo without the command skips the step, shown as `SKIPPED`, and `ai-review` runs the repo's checks itself. With [`touched`](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches) set, `qa` runs its own commands, then tests picked for the change. CI runs the full suite. Commands run as you, with your access, so only set them on repos you trust. A `ci` command starts CI on a draft, for a repo whose CI skips drafts, such as `az pipelines run --id 12 --branch "$BRANCH"`, and is one string, not a list. The `ci` step runs it after each push, so the draft reaches you with green checks. A `ci_by_hand` command runs only on `workshop ci`, so a draft stays quiet until you want CI. A `ci_status` command prints the CI runs for `$BRANCH` that GitHub doesn't show, such as Azure runs started by hand, and `workshop pr-context` adds its output. A repo with no checks at all goes on after 10 minutes. With `touched` set, the run stops instead. Where a round of rework moves the branch onto the base, `open-pr` replaces the branch on GitHub. It does that only while the branch still holds the commit workshop pushed last, or one this worktree has been on, such as an agent's own push. A push by anyone else stops the run.
 

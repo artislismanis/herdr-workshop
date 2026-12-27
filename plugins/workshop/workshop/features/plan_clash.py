@@ -315,7 +315,7 @@ def pass_on(engine: Any, run: Run, other: Run, clash: dict[str, Any]) -> None:
     """Leaves the other run a note of the rule it has to follow, once."""
     if any(clash["id"] in one["text"] for one in other.guidance):
         return
-    if other.pr:
+    if other.pr_settled:
         raise ToolError("its PR is open")
     rule = clash["ruling"]
     text = f"The Principal weighed a clash between this plan and the plan of {run.key}. The rule of {run.key} holds: {clash['ours']} It replaces this rule: {clash['theirs']} Why: {rule['why']} (clash {clash['id']})"

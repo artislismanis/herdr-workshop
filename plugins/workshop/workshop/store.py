@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterator
 
 from . import old_names
 from .events import STOPS, check, logged_as
-from .pipeline import moves_branch, read_together
+from .pipeline import moves_branch, read_together, reviewed_at
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
 from .review import read_agent_file
 from .shell import ToolError
@@ -162,6 +162,10 @@ class Run:
     fix_read: bool = False  # both reviewers have read this conflict fix, so the run skips its steps
     below: str = ""  # the work item whose open PR this branch sits on, until that PR merges
     below_head: str = ""  # the commit of that PR this branch last moved onto
+    checks_at: float = 0.0  # when the push for an early PR went out, which its reviews' wait for the checks counts from
+    checks_started: str = ""  # the commit whose checks the repo's `ci` command started, on an early PR
+    text_up: str = ""  # on an early PR, its URL and a digest of the final text that went up once the reviews were over
+    text_sent: str = ""  # the description workshop last put on an early PR, to tell a person's words from
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
@@ -505,6 +509,25 @@ class Run:
 
     def index_of(self, step_id: str) -> int:
         return [s["id"] for s in self.pipeline["steps"]].index(step_id)
+
+    @property
+    def opens_early(self) -> bool:
+        """Its PR opens before its reviews."""
+        return not self.on_a_pr and reviewed_at(self.pipeline["steps"]) >= 0
+
+    @property
+    def pr_settled(self) -> bool:
+        """It has a PR whose reviews have been over once, so other runs no longer wait for it."""
+        return bool(self.pr) and bool(self.text_up or not self.opens_early)
+
+    def ci_beside(self, step: dict[str, Any]) -> dict[str, Any] | None:
+        """The `ci` step whose checks run beside this review, where both send work back to one step."""
+        steps = self.pipeline["steps"]
+        if not (self.pr and self.opens_early) or step["id"] not in ("ai-review", "security") or moves_branch(step):
+            return None
+        ci = next((one for one in steps if one["kind"] == "ci" and not moves_branch(one)), None)
+        backs = [one.get("then", {}).get(verdict, {}).get("goto") for one, verdict in ((step, "CHANGES_NEEDED"), (ci or {}, "FAILED"))]
+        return ci if backs[0] and backs[0] == backs[1] else None
 
     def reviewers(self) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """The two reviewers this run sends back as one, where it does."""

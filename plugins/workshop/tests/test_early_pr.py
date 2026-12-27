@@ -1,0 +1,515 @@
+"""A delivery opens its draft PR before its reviews: docs/reference/pipelines.md, The draft PR opens before the reviews."""
+
+import isolation  # noqa: F401
+import json
+import os
+import random
+import unittest
+from unittest import mock
+
+from fakes import Case, old_order
+from workshop import launch, profiles
+from workshop.engine_base import CI_MINUTES, CI_SETTLE, holding, with_theirs
+from workshop.pipeline import load
+from workshop.shell import ToolError
+from workshop.store import Run
+
+URL = "https://example.test/pr/1"
+RED = [{"name": "test", "state": "FAILURE", "link": "https://ci.test/1"}, {"name": "lint", "state": "SUCCESS", "link": "https://ci.test/2"}]
+GREEN = [{"name": "test", "state": "SUCCESS", "link": "https://ci.test/1"}]
+RUNNING = [{"name": "test", "state": "PENDING", "link": "https://ci.test/1"}]
+HALF = [RED[0], RUNNING[0] | {"name": "lint"}]
+READY, PASS = "VERDICT: READY\n", "## Findings\n\nVERDICT: PASS\n"
+BLOCKS = "## Findings\n\n### F1 blocking: Lines are lost\n\nIn a.py:3.\n\nVERDICT: CHANGES_NEEDED\n"
+ROWS = "| Criterion | Status | Evidence |\n|---|---|---|\n| It works | pass | `a.py:1` |\n"
+BUILT = f"## Acceptance criteria\n\n{ROWS}\n## How to revert\n\nRevert the squash commit.\n"
+TEXT = f"DE-1 Move the facts\n\nWhy it moved.\n\n## Testing\n\n{ROWS}\n## How to revert\n\nRevert the squash commit.\n"
+
+
+class Early(Case):
+    writes_notes = True
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")})  # the shipped pipeline, not yours
+        env.start()
+        self.addCleanup(env.stop)
+        self.tools.touched = lambda work, before, after: [] if before == after else ["a.py"]
+        self.engine._same_premise = lambda *_: False  # each fix here is on a premise of its own
+        self.builds = 0
+
+    def pipeline(self, security=False, name="delivery"):
+        pipeline = load(name)
+        steps = [s for s in pipeline["steps"] if s["id"] != "copilot"]
+        if security:
+            steps.insert([s["id"] for s in steps].index("ai-review") + 1, next(s for s in profiles.build("M-medium", profiles.shipped()["M-medium"])["steps"] if s["id"] == "security"))
+        return pipeline | {"steps": steps}
+
+    def begin(self, security=False, commands=None, pipeline=None):
+        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", pipeline or self.pipeline(security), self.source, commands=commands)
+        self.says("tasks", READY)
+
+    def at(self):
+        return self.run_.current["id"] if self.run_.current else ""
+
+    def says(self, step, text=BUILT):
+        self.assertEqual(self.at(), step, self.run_.reason)
+        if step == "build":
+            self.builds += 1
+            self.tools.heads, self.tools.tree = [f"head{self.builds}"], f"tree{self.builds}"
+        if step == "pr-text":
+            (self.kept() / "pr.md").write_text(TEXT, encoding="utf-8")
+        self.run_ = self.finish_agent(self.run_, self.run_.step_agent or self.run_.agent, step, text)
+
+    def later(self, seconds=CI_SETTLE + 1):
+        self.now += seconds
+        self.run_ = self.engine.advance(self.run_)
+
+    def to_review(self, security=False, commands=None, checks=()):
+        self.begin(security, commands)
+        self.tools.ci = list(checks)
+        self.says("build")
+        self.now += CI_SETTLE + 1
+        self.assertEqual(self.at(), "ai-review", self.run_.reason)
+
+    def steps(self, state="done"):
+        return [e["step"] for e in self.engine.store.events(self.run_) if e["type"] == "step" and e["state"] == state]
+
+    def prompts(self, step):
+        return sorted(self.kept().glob(f"prompt-{step}-*.md"))
+
+    def told(self):
+        return self.prompts("build")[-1].read_text(encoding="utf-8")
+
+    def logged(self, kind):
+        return [e for e in self.engine.store.events(self.run_) if e["type"] == kind]
+
+
+class Order(Early):
+    def test_the_draft_opens_before_proof_and_the_reviews(self):
+        for name in ("delivery", "delivery-solo"):
+            for security in (False, True):
+                with self.subTest(name=name, security=security):
+                    self.setUp()
+                    self.begin(pipeline=self.pipeline(security, name))
+                    self.assertEqual((self.tools.pushes, self.tools.created), (0, 0))
+                    self.says("build")
+                    self.assertEqual((self.at(), self.tools.pushes, self.tools.created, self.run_.pr), ("ai-review", 1, 1, URL))
+                    self.says("ai-review", PASS)
+                    if security:
+                        self.says("security", PASS)
+                    self.says("pr-text", READY)
+                    self.tools.ci = GREEN
+                    self.later()
+                    self.assertEqual(self.run_.stands, "finished", self.run_.reason)
+                    self.assertEqual(self.steps(), ["tasks", "build", "qa", "open-pr", "proof", "ai-review", *["security"] * security, "pr-text", "ci"])
+
+    def test_the_first_text_is_short_and_says_the_reviews_run(self):
+        self.to_review()
+        title, body = self.tools.created_with
+        self.assertEqual(title, "DE-1: Title")
+        self.assertIn("DE-1", body)
+        self.assertIn("reviews of this change are still running", body)
+        self.assertLess(len(body.split()), 40)
+
+    def test_a_secret_in_a_commit_stops_the_run_before_any_push(self):
+        self.begin()
+        self.tools.secrets = [".env"]
+        self.says("build")
+        self.assertEqual((self.run_.stands, self.at(), self.tools.pushes, self.tools.created), ("stop", "build", 0, 0))
+        self.assertIn("looks like a secret", self.run_.reason)
+
+    def test_proof_sends_work_back_with_no_wait_for_the_checks(self):
+        self.tools.ci = RUNNING
+        self.begin()
+        with mock.patch.object(type(self.engine), "_proof", lambda engine, run, step: engine._step_done(run, step, engine._fail_step(run, step, "The test failed."), "FAILED")):
+            self.says("build")
+        self.assertEqual((self.at(), self.run_.loops.get("proof"), self.now), ("build", 1, 1000.0))
+
+
+class Together(Early):
+    def test_a_red_check_goes_back_with_the_findings_of_ai_review_alone(self):
+        self.to_review(checks=RED)
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.at(), self.run_.loops["ai-review"], self.run_.loops["ci"]), ("build", 1, 1))
+        self.assertIn(str(self.kept() / "ai-review.md"), self.told())
+        self.assertIn(str(self.kept() / "ci.md"), self.told())
+        self.assertIn("https://ci.test/1", self.told())
+        self.assertNotIn("https://ci.test/2", self.told())
+        self.assertIn("VERDICT: FAILED", (self.kept() / "ci.md").read_text(encoding="utf-8"))
+
+    def test_a_red_check_goes_back_with_the_findings_of_both_reviews(self):
+        for first, second in ((BLOCKS, BLOCKS), (BLOCKS, PASS), (PASS, BLOCKS)):
+            with self.subTest(first=first[-10:], second=second[-10:]):
+                self.setUp()
+                self.to_review(security=True, checks=RED)
+                self.says("ai-review", first)
+                self.assertEqual(self.at(), "security")
+                self.says("security", second)
+                self.assertEqual(self.at(), "build")
+                self.assertEqual({name: self.run_.loops.get(name, 0) for name in ("ai-review", "security", "ci")}, {"ai-review": int(first == BLOCKS), "security": int(second == BLOCKS), "ci": 1})
+                for step, said in (("ai-review", first), ("security", second), ("ci", BLOCKS)):
+                    self.assertEqual(str(self.kept() / f"{step}.md") in self.told(), said == BLOCKS, step)
+                self.assertIn("https://ci.test/1", self.told())
+
+    def test_a_check_that_fails_mid_review_leaves_the_reviewer_reading(self):
+        self.to_review(checks=RUNNING)
+        self.tools.ci = RED
+        self.later()
+        self.assertEqual((self.at(), self.run_.phase, self.steps().count("ci")), ("ai-review", "prompted", 0))
+
+    def test_reviews_that_pass_beside_a_red_check_go_back_before_pr_text(self):
+        for security in (False, True):
+            with self.subTest(security=security):
+                self.setUp()
+                self.to_review(security, checks=RED)
+                self.says("ai-review", PASS)
+                if security:
+                    self.says("security", PASS)
+                self.assertEqual((self.at(), self.run_.loops["ci"], self.prompts("pr-text")), ("build", 1, []))
+                self.assertIn("CI is failing on", self.told())
+
+    def test_reviews_that_pass_wait_for_no_check(self):
+        self.to_review(checks=RUNNING)
+        self.says("ai-review", PASS)
+        self.assertEqual(self.at(), "pr-text")
+
+    def test_findings_wait_for_the_checks_then_all_go_back(self):
+        for security in (False, True):
+            for unfinished in (RUNNING, HALF):
+                with self.subTest(security=security, unfinished=len(unfinished)):
+                    self.setUp()
+                    self.to_review(security, checks=unfinished)
+                    self.says("ai-review", BLOCKS)
+                    if security:
+                        self.says("security", BLOCKS)
+                    self.later()
+                    self.assertEqual((self.at(), len(self.prompts("ai-review")), self.run_.stands), ("ai-review", 1, "working"))
+                    self.assertIn("wait for the checks", self.engine.explain(self.run_))
+                    self.assertIn("wait for the checks", (self.kept() / "where.md").read_text(encoding="utf-8"))
+                    self.tools.ci = RED
+                    self.later()
+                    self.assertEqual((self.at(), self.run_.loops["ci"]), ("build", 1))
+
+    def test_findings_go_alone_once_the_checks_pass_or_the_time_limit_ends(self):
+        for checks, wait in ((GREEN, 60), (RUNNING, CI_MINUTES * 60 + 1)):
+            with self.subTest(wait=wait):
+                self.setUp()
+                self.to_review(checks=RUNNING)
+                self.says("ai-review", BLOCKS)
+                self.assertEqual(self.at(), "ai-review")
+                self.tools.ci = checks
+                self.later(wait)
+                self.assertEqual((self.at(), self.run_.loops.get("ci", 0)), ("build", 0))
+                self.assertNotIn("ci.md", self.told())
+
+    def test_the_time_limit_counts_from_the_push(self):
+        self.to_review(checks=RUNNING)
+        self.now += CI_MINUTES * 60
+        self.says("ai-review", BLOCKS)
+        self.assertEqual(self.at(), "build")
+
+    def test_at_the_cap_of_ci_the_run_stops_and_a_retry_sends_the_findings(self):
+        self.to_review(checks=RED)
+        self.run_.loops["ci"] = 2
+        self.engine.save(self.run_)
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.run_.stands, self.at()), ("stop", "ai-review"))
+        self.assertIn("ci still says FAILED after 2 rounds", self.run_.reason)
+        self.run_ = self.engine.retry(self.run_)
+        self.assertEqual((self.run_.stands, self.at(), len(self.prompts("ai-review"))), ("working", "build", 1), self.run_.reason)
+        self.assertIn("ai-review.md", self.told())
+
+    def test_at_the_cap_of_a_review_the_run_stops_with_no_wait(self):
+        self.to_review(checks=RUNNING)
+        self.run_.loops["ai-review"] = 2
+        self.engine.save(self.run_)
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.run_.stands, self.at()), ("stop", "ai-review"))
+        self.assertIn("ai-review still says CHANGES_NEEDED after 2 rounds", self.run_.reason)
+
+    def test_no_answer_from_github_lets_the_findings_go(self):
+        self.to_review(checks=RED)
+        self.tools.health = mock.Mock(side_effect=ToolError("gh pr view failed: HTTP 502"))
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.at(), self.run_.loops.get("ci", 0)), ("build", 0))
+        self.assertIn("checks beside the reviews: gh pr view failed: HTTP 502", [e["reason"] for e in self.logged("check_failed")])
+
+    def test_checks_of_another_commit_say_nothing(self):
+        self.to_review(checks=RED)
+        self.tools.ci_head = "older"
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.at(), self.run_.loops.get("ci", 0)), ("build", 0))
+        self.assertIn("GitHub has older on the PR", self.logged("check_failed")[-1]["reason"])
+
+    def test_no_checks_and_a_clash_with_the_base_hold_nothing(self):
+        for clash in ("MERGEABLE", "CONFLICTING"):
+            with self.subTest(clash=clash):
+                self.setUp()
+                self.to_review()
+                self.tools.mergeable = clash
+                self.says("ai-review", BLOCKS)
+                self.assertEqual(self.at(), "build")
+
+    def test_a_clash_is_still_settled_at_ci(self):
+        self.to_review()
+        self.tools.mergeable, self.tools.tips, self.tools.absent = "CONFLICTING", {"main": "newbase"}, frozenset({"newbase"})
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        self.later()
+        self.assertEqual(self.at(), "fix-conflict", self.run_.reason)
+
+    def test_a_pr_that_ended_stops_the_run_and_says_which(self):
+        for state in ("CLOSED", "MERGED"):
+            for text in (PASS, BLOCKS):
+                with self.subTest(state=state, text=text[-10:]):
+                    self.setUp()
+                    self.to_review(checks=GREEN)
+                    self.tools.pr = {"state": state}
+                    self.says("ai-review", text)
+                    self.assertEqual((self.run_.stands, self.run_.reason_code, hasattr(self.tools, "edited")), ("stop", "changed", False))
+                    self.assertIn(f"The PR is {state.lower()}", self.run_.reason)
+
+    def test_the_log_marks_a_red_check_found_beside_the_reviews(self):
+        self.to_review(checks=RED)
+        self.says("ai-review", PASS)
+        self.tools.ci = GREEN
+        self.says("build")
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        self.tools.ci = RED
+        self.later()
+        self.assertEqual([e.get("beside", False) for e in self.logged("step") if e["step"] == "ci" and e.get("verdict") == "FAILED"], [True, False])
+
+
+class LastCommit(Early):
+    def to_ci(self, commands=None, checks=RUNNING):
+        self.to_review(commands=commands, checks=checks)
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        self.assertEqual((self.run_.stands, self.at()), ("working", "ci"), self.run_.reason)
+
+    def test_a_commit_after_the_reviews_waits_for_its_own_checks(self):
+        self.to_ci()
+        self.tools.heads, self.tools.ci_head, self.tools.ci = ["head2"], "head1", GREEN
+        self.tools.tips = {self.run_.branch: "head2"}  # pushed, and GitHub doesn't have it yet
+        self.later()
+        self.assertNotEqual(self.run_.stands, "finished")
+        self.tools.ci_head, self.tools.ci = "head2", RUNNING
+        self.later()
+        self.assertEqual((self.run_.stands, self.at()), ("working", "ci"))
+        self.tools.ci = GREEN
+        self.later()
+        self.assertEqual(self.run_.stands, "finished", self.run_.reason)
+
+    def test_a_second_pass_opens_no_pr_and_starts_no_checks(self):
+        self.to_ci(commands={"ci": "start it"})
+        self.assertEqual((self.tools.created, len(self.tools.ci_started)), (1, 1))
+        for step in ("open-pr", "ci"):
+            with self.subTest(step=step):
+                self.run_.step, self.run_.phase = self.run_.index_of(step), ""
+                self.engine._draft_pr(self.run_) if step == "open-pr" else self.engine._ci(self.run_, self.run_.current)
+                self.assertEqual((self.tools.created, len(self.tools.ci_started)), (1, 1))
+
+    def test_a_retry_at_ci_starts_the_checks_again(self):
+        self.to_ci(commands={"ci": "start it"})
+        self.later(CI_MINUTES * 60 + 1)
+        self.later(CI_MINUTES * 60 + 1)  # past the one longer wait a rule gives it
+        self.assertEqual((self.run_.stands, self.at()), ("stop", "ci"))
+        self.run_ = self.engine.retry(self.run_)
+        self.assertEqual((self.run_.stands, len(self.tools.ci_started)), ("working", 2))
+
+    def test_no_run_ends_on_a_commit_whose_checks_did_not_pass(self):
+        pick, ended = random.Random(1468), 0
+        for number in range(60):
+            self.setUp()
+            security, final, passed = pick.random() < 0.5, {}, set()
+            health = self.tools.health
+
+            def read(url, fresh=False, health=health, passed=passed):
+                found = health(url)
+                if self.at() == "ci" and found["checks"] == GREEN:
+                    passed.add(found["head"])
+                return found
+
+            self.tools.health = read
+            self.begin(security, commands={"ci": "start it"})
+            for _ in range(40):
+                if self.run_.stands != "working":
+                    break
+                head = self.tools.heads[0]
+                self.tools.ci = pick.choice([RUNNING, final.setdefault(head, pick.choice([GREEN, GREEN, RED]))])
+                step = self.at()
+                if step == "ci" or self.run_.phase == "checks":
+                    self.later()
+                else:
+                    self.says(step, {"build": BUILT, "pr-text": READY}.get(step) or pick.choice([PASS, PASS, BLOCKS]))
+                    self.now += CI_SETTLE + 1
+            with self.subTest(number=number):
+                self.assertNotEqual(self.run_.stands, "working")
+                self.assertEqual(self.tools.created, 1)
+                self.assertEqual(len(self.tools.ci_started), self.builds)
+                if self.run_.stands == "finished":
+                    ended += 1
+                    self.assertIn(self.tools.heads[0], passed)
+                    self.assertEqual(self.tools.edited_with[0], "DE-1 Move the facts")
+        self.assertGreater(ended, 10)
+
+
+class FinalText(Early):
+    def reviewed(self):
+        self.to_review(checks=GREEN)
+        self.says("ai-review", PASS)
+        self.assertEqual(self.at(), "pr-text")
+
+    def test_the_final_text_replaces_the_first_before_the_end(self):
+        self.reviewed()
+        self.assertFalse(hasattr(self.tools, "edited"))
+        self.says("pr-text", READY)
+        self.later()
+        self.assertEqual((self.run_.stands, self.tools.edited), ("finished", [(URL, "DE-1 Move the facts")]))
+        self.assertIn("Why it moved.", self.tools.body)
+        self.assertNotIn("still running", self.tools.body)
+
+    def test_a_refused_text_goes_back_to_pr_text_once(self):
+        self.reviewed()
+        for stands, at in (("working", "pr-text"), ("stop", "ci")):
+            (self.kept() / "pr.md").write_text(TEXT.replace("## How to revert", "## Undo"), encoding="utf-8")
+            self.run_ = self.finish_agent(self.run_, self.run_.step_agent, "pr-text", READY)
+            self.assertEqual((self.run_.stands, self.at(), hasattr(self.tools, "edited")), (stands, at, False), self.run_.reason)
+        self.assertIn("no `## How to revert` section", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
+
+    def test_what_a_person_wrote_stays_through_each_new_text(self):
+        self.reviewed()
+        self.tools.body = self.tools.body.replace("\n", "\r\n") + "\r\n\r\nAsk Kim before the merge.\r\n- [ ] Kim said yes"
+        self.says("pr-text", READY)
+        self.tools.ci = RED
+        self.later()
+        self.assertIn("Why it moved.", self.tools.body)
+        self.tools.ci = GREEN
+        self.says("build")
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", PASS)
+        with mock.patch(f"{__name__}.TEXT", TEXT.replace("Why it moved.", "Why it moved twice.")):
+            self.says("pr-text", READY)
+        self.assertEqual(self.tools.body, f"{TEXT.partition(chr(10) * 2)[2].replace('it moved.', 'it moved twice.').rstrip()}\n\n## Added by hand\n\nAsk Kim before the merge.\n- [ ] Kim said yes\n")
+
+    def test_any_line_a_person_adds_is_in_the_next_text(self):
+        pick = random.Random(14680)
+        for _ in range(300):
+            sent = "\n".join(pick.choices(["one", "two", "", "## Why", "- three"], k=pick.randint(1, 8))) or "one"
+            lines, theirs = sent.splitlines(), [f"mine {n}" for n in range(pick.randint(0, 4))]
+            for line in theirs:
+                lines.insert(pick.randint(0, len(lines)), line)
+            found = "\n".join(lines)
+            with self.subTest(sent=sent, found=found):
+                once = with_theirs("New.\n", sent, found)
+                self.assertEqual(sorted(line for line in once.splitlines() if line.startswith("mine")), theirs)
+                self.assertEqual(with_theirs("New.\n", "New.\n", once), once)
+                if not theirs:
+                    self.assertEqual(once, "New.\n")
+
+    def test_a_pr_closed_after_the_reviews_gets_no_final_text(self):
+        self.reviewed()
+        self.tools.pr = {"state": "CLOSED"}
+        self.says("pr-text", READY)
+        self.assertEqual((self.run_.stands, hasattr(self.tools, "edited")), ("stop", False))
+        self.assertIn("The PR is closed", self.run_.reason)
+
+
+class OthersWait(Early):
+    """What waits for the PR of a delivery lets go once its reviews are over and its final text is up."""
+
+    def holds(self):
+        store = self.engine.store
+        with mock.patch.object(launch, "STACK_DEPTH", 3):
+            stacked = launch.stack_on(self.engine, {"stack": True}, "repo", "blocked by #DE-1.")
+        return (
+            [r.key for r in holding(store, "repo", "pr", self.tools)] == ["DE-1"],
+            stacked is None,
+            launch.open_prs_held(self.engine, {"repos": {"repo": {"max_open_prs": 1}}}, "repo") == "",
+        )
+
+    def test_all_three_let_go_at_the_final_text(self):
+        self.to_review(checks=GREEN)
+        self.assertEqual((bool(self.run_.pr), self.holds()), (True, (True, True, True)))
+        self.says("ai-review", PASS)
+        self.assertEqual(self.holds(), (True, True, True))
+        self.says("pr-text", READY)
+        self.assertEqual((self.at(), self.holds()), ("ci", (False, False, False)))
+
+    def test_a_pr_opened_after_the_reviews_lets_go_as_it_opens(self):
+        run = Run(repo="repo", key="DE-1", repo_path="/", base="main", pipeline=old_order(self.pipeline()), pr=URL)
+        self.engine.store.save(run)
+        self.assertEqual(self.holds(), (False, False, False))
+
+
+def old_walk(reviews, checks):
+    """The steps of the order before this one, as its code took them: findings go back alone, and a red check goes back from `ci`."""
+    done, rounds = ["tasks"], {"ai-review": 0, "ci": 0}
+    while True:
+        done += ["build", "qa", "proof", "ai-review"]
+        if reviews.pop(0) == BLOCKS:
+            sender = "ai-review"
+        else:
+            done += ["pr-text", "open-pr", "ci"]
+            if checks.pop(0) == GREEN:
+                return done, "finished"
+            sender = "ci"
+        if rounds[sender] == 2:
+            return done, "stop"
+        rounds[sender] += 1
+
+
+class OldOrder(Early):
+    def walk(self, reviews, checks):
+        """Drives the run by the script, and gives its steps and end."""
+        self.tools.ci = []
+        for _ in range(60):
+            step = self.at()
+            if self.run_.stands != "working" or not step:
+                break
+            if step == "ci":
+                self.tools.ci = checks.pop(0)
+                self.later()
+            else:
+                self.says(step, {"build": BUILT, "pr-text": READY}.get(step) or reviews.pop(0))
+        return self.steps(), self.run_.stands
+
+    def test_a_pipeline_or_saved_run_in_the_old_order_walks_as_before(self):
+        pick = random.Random(468)
+        for number in range(40):
+            reviews, checks = pick.choices([PASS, PASS, BLOCKS], k=12), pick.choices([GREEN, RED], k=12)
+            for saved in (False, True):
+                with self.subTest(number=number, saved=saved):
+                    self.setUp()
+                    self.begin(pipeline=old_order(self.pipeline()))
+                    if saved:  # a file from before the new fields
+                        path = self.engine.store.path("repo", "DE-1")
+                        kept = json.loads(path.read_text(encoding="utf-8"))
+                        for name in ("checks_at", "checks_started", "text_up", "text_sent"):
+                            del kept[name]
+                        path.write_text(json.dumps(kept), encoding="utf-8")
+                        self.run_ = self.engine.store.load("repo", "DE-1")
+                    self.assertEqual(self.walk(list(reviews), list(checks)), old_walk(list(reviews), list(checks)))
+                    self.assertNotIn("still running", getattr(self.tools, "created_with", ("", ""))[1])
+
+    def test_a_repo_with_a_command_for_ci_starts_it_at_each_pass_as_before(self):
+        self.begin(pipeline=old_order(self.pipeline()), commands={"ci": "start it"})
+        self.says("build")
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        self.assertEqual((self.at(), len(self.tools.ci_started)), ("ci", 1))
+        self.run_.phase = ""
+        self.engine._ci(self.run_, self.run_.current)
+        self.assertEqual(len(self.tools.ci_started), 2)
+
+    def test_gated_keeps_its_order(self):
+        steps = [s["id"] for s in load("gated")["steps"]]
+        self.assertGreater(steps.index("open-pr"), steps.index("ai-review"))
+        self.assertFalse(Run(repo="r", key="1", repo_path="/", base="main", pipeline=load("gated")).opens_early)
+
+
+if __name__ == "__main__":
+    unittest.main()

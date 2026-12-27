@@ -134,9 +134,10 @@ class Opening(Case):
 
     def test_a_record_that_cant_be_read_still_opens_the_pr_and_says_why(self):
         bad = self.engine.store.root / workstreams.FOLDER / "other"
-        run = self.to_verify()
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         bad.mkdir(parents=True)
         (bad / "record.json").write_text("{not json", encoding="utf-8")
+        run = self.finish_agent(run, run.step_agent, "build")
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         failed = [e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed" and e["reason"].startswith("files")]
         self.assertEqual((run.stands, self.tools.created, self.counts(), len(failed)), ("finished", 1, [], 1))
@@ -163,7 +164,7 @@ class Editing(Case):
         (Path(run.worktree) / ".github/pull_request_template.md").write_text(TEMPLATE, encoding="utf-8")
         return run
 
-    def test_a_failed_pr_edit_on_a_found_pr_is_still_counted_on_the_retry(self):
+    def test_a_failed_pr_edit_on_a_found_pr_leaves_it_counted_once(self):
         self.plan(["a.py"])
         self.tools.diff = [("b.py", 1, 0)]
         self.tools.pr = "https://example.test/pr/9"
@@ -172,7 +173,7 @@ class Editing(Case):
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         (self.kept() / "pr.md").write_text("DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.", encoding="utf-8")
         run = self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
-        self.assertEqual((run.stands, self.counts()), ("stop", []))
+        self.assertEqual((run.stands, self.counts()), ("stop", [1]))
         self.tools.edit_pr = edit
         run = self.engine.retry(run)
         self.assertEqual((run.stands, self.counts()), ("finished", [1]))

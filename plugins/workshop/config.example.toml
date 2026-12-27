@@ -363,4 +363,4 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # max_usd = 5                     # the run's budget, which a max_usd above beats
 # ladder = ["medium", "high", "opus"]  # what a build or CI fix climbs as it comes back: workshop/features/ladder.md
 # step.build = { model = "sonnet", effort = "medium" }
-# steps = ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci"]
+# steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci"]

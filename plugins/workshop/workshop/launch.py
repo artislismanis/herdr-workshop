@@ -677,7 +677,7 @@ def being_prepared(engine: Engine, name: str, key: str) -> bool:
     return engine.store.exists(name, prep) and not engine.store.load(name, prep).over
 
 def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: str = "") -> Run | None:
-    """The run a blocked work item can start on top of: its one blocker's, with a PR open, in a repo that stacks."""
+    """The run a blocked work item can start on top of: its one blocker's, with a PR open and its reviews over, in a repo that stacks."""
     blocker = re.fullmatch(r"blocked by #?([\w.-]+)\.", reason)
     if not repo.get("stack") or not blocker:
         return None
@@ -686,7 +686,7 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
     if not engine.store.exists(name, found):
         return None
     below = engine.store.load(name, found)
-    if not below.pr or below.over or below.merged_by or below.on_a_pr:
+    if not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
@@ -738,7 +738,7 @@ def open_prs_held(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     """Why the repo starts no new work item, if its open PRs are at max_open_prs. From the run files, so it costs no calls."""
     if not (limit := cfg["repos"][name].get("max_open_prs", 0)):
         return ""
-    count = sum(bool(r.repo == name and r.pr and not r.on_a_pr and not r.over and not r.merged_by) for r in engine.store.all())
+    count = sum(bool(r.repo == name and r.pr_settled and not r.on_a_pr and not r.over and not r.merged_by) for r in engine.store.all())
     return f"{count} open PRs, at max_open_prs" if count >= limit else ""
 
 def overlap_held(engine: Engine, cfg: dict[str, Any], name: str, key: str, below: Run | None, left_out: list[dict[str, str]] | None = None) -> str:

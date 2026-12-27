@@ -130,14 +130,13 @@ class Resume(Case):
     def test_a_failed_commit_stops_and_resume_finishes_without_rerunning_agents(self):
         self.tools.commit_fails = True
         run = self.to_verify()
-        run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertEqual(run.stands, "stop")
         self.assertIn("empty ident name", run.reason)
         prompts = len(self.tools.prompts)
         self.tools.commit_fails = False
         run = self.engine.resume(run)
-        self.assertEqual(run.stands, "finished")
-        self.assertEqual(len([p for p in self.tools.prompts if "your-review" not in p[1]]), prompts)
+        self.assertEqual((run.stands, run.current["id"]), ("working", "ai-review"))
+        self.assertEqual(len(self.tools.prompts), prompts + 1)  # the review alone
 
     def test_a_resume_moves_the_work_item_back_from_blocked(self):
         self.tools.commit_fails = True

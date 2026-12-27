@@ -1,6 +1,7 @@
 """Moves runs through their pipelines. It holds no state between calls: every decision
 reads the run's file and an outside fact, so any process can take over from any point."""
 
+import hashlib
 import re
 import sys
 import time
@@ -13,7 +14,7 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, scrubbed, with_theirs, spoken, template_headings, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
@@ -28,7 +29,7 @@ from .engine_steps import Steps
 from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
-from .pipeline import PipelineError, prompt_text, prompts_of
+from .pipeline import PipelineError, moves_branch, prompt_text, prompts_of, reviewed_at
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
@@ -147,6 +148,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.analysing:  # its cell has no risk, and its PR can still be open: features/second_check.md
                 run.risk = old.risk if old.analysing else old.risk or old.cell.partition("-")[2]
             run.hidden_laid = old.hidden_laid  # the copies are still in the worktree
+            run.text_sent = old.text_sent  # its PR can still be open, with words of a person
             run.edit_left = old.edit_left  # that file is still in the run folder
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
@@ -233,7 +235,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             step = run.current
             if step is None:
                 try:
-                    if self._reviews_hold(run, step) or guidance.back_to_build(self, run, step):
+                    if self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step):
                         self.save(run)
                         continue
                     self._finish(run)
@@ -273,8 +275,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
-                if run.phase == "" and (self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step)):
-                    pass  # the run is at a proof, a review or a build again, or stopped on one
+                if run.phase == "" and (self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step)):
+                    pass  # the run is at a proof, a review, `pr-text` or a build again, or stopped on one
                 elif step["kind"] == "agent":
                     self._agent(run, step)
                 elif step["kind"] == "command":
@@ -499,8 +501,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             raise Stop("This run works on a PR that exists, so it never opens one, whatever its pipeline says.", "broken")
         work = Path(run.worktree)
         work_item, _ = self._work_item(run)
-        title, body = f"{work_item.key}: {work_item.title}", ""
-        if "pr-text" in [s["id"] for s in run.pipeline["steps"]]:
+        title, body, first = f"{work_item.key}: {work_item.title}", "", ""
+        early = run.opens_early
+        if early and "pr-text" in [s["id"] for s in run.pipeline["steps"]]:
+            first = f"Delivers {title}.\n\nThe reviews of this change are still running. Workshop writes the full description once they are over."
+        elif "pr-text" in [s["id"] for s in run.pipeline["steps"]]:
             title, body, problem = pr_text(self.store.files(run) / PR_TEXT, work_item.key, template_headings(work), self._built(run), self._gaps(run))
             if problem:
                 step = run.current
@@ -536,15 +541,51 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             protected_edit.list_files(self, run)
         else:
             reports = [self._report(run, s) for s in run.pipeline["steps"] if s.get("publish") == "pr"]
-            body = body or (reports[0].read_text(encoding="utf-8") if reports and reports[0].exists() else f"Delivers {work_item.key}.")
-            run.pr = self.tools.create_pr(work, run.branch, run.base, title, second_check.with_notes(self, run, protected_edit.with_files(self, run, body)))
+            body = body or first or (reports[0].read_text(encoding="utf-8") if reports and reports[0].exists() else f"Delivers {work_item.key}.")
+            sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body))
+            run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
+            run.text_sent = scrubbed(sent, self.tools.denied_commands(work)) if early else ""
         if run.pr != run.counted_pr:  # a round of rework keeps its PR, a closed one is replaced by a new one
             self._count_outside_plan(run, work)
             for name, module in features.having("pr_opened").items():
                 self._feature_hook(run, name, "pr_opened", partial(module.pr_opened, self, run, work))
             run.counted_pr = run.pr
+        if early:
+            run.checks_at = self.clock()
+            if any(s["kind"] == "ci" for s in run.pipeline["steps"]):
+                self._start_draft_ci(run, work)
+                if run.ci_owed:  # the limit held the command, so this step runs again after the wait
+                    return
         self.store.event(run, "step", step=run.current["id"], state="done", pr=run.pr)
         run.step, run.phase = run.step + 1, ""
+
+    def _final_text(self, run: Run, step: dict[str, Any] | None) -> bool:
+        """Once the reviews of an early PR are over, puts the text of `pr-text` on it. Whether that text was refused, which sends the run back."""
+        steps = run.pipeline["steps"]
+        last = reviewed_at(steps)
+        if not run.pr or not run.opens_early or run.step <= last or run.base_tip or run.operating or step and moves_branch(step):
+            return False
+        if "pr-text" not in [s["id"] for s in steps]:
+            run.text_up = run.pr
+            return False
+        path, work = self.store.files(run) / PR_TEXT, Path(run.worktree)
+        mark = f"{run.pr} {hashlib.sha256(path.read_bytes() if path.exists() else b'').hexdigest()}"
+        if run.text_up == mark:
+            return False
+        if (pr := self.tools.pr_state(run.pr, fresh=True))["state"] != "OPEN":
+            raise Stop(f"The PR is {pr['state'].lower()}, so workshop won't put the final text on it.", "changed")
+        title, body, problem = pr_text(path, self._work_item(run)[0].key, template_headings(work), self._built(run), self._gaps(run))
+        if problem:
+            opener = next(s for s in steps if s["kind"] == "draft_pr")
+            report = self._fail_step(run, opener, problem)
+            self._follow(run, opener, {"goto": "pr-text", "max": 1, "prompt": "fix-pr-text.md"}, "FAILED", f"See {report}.")
+            return True
+        from .features import protected_edit, second_check  # here, as `workshop update` loads no feature file
+
+        sent, found = (second_check.with_notes(self, run, protected_edit.with_files(self, run, text)) for text in (body, pr.get("body") or ""))
+        self.tools.edit_pr(work, run.pr, title, with_theirs(sent, run.text_sent, found))
+        run.text_sent, run.text_up = scrubbed(sent, self.tools.denied_commands(work)), mark  # as it went out
+        return False
 
     def _count_outside_plan(self, run: Run, work: Path) -> None:
         """For a split's part, how many files its PR changes beyond the ones its design talk gave it. Only a measure, so a failure never stops the PR."""
