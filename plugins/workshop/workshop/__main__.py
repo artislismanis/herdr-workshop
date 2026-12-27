@@ -325,7 +325,7 @@ def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
 def go_back_from_cut_off(root: Path) -> int:
     """The tick, where the saved files are older than the code. Puts back the version that reads them, where an install was cut off."""
     try:
-        if not locked(root, lambda: print(updates.out_of_cut_off(root) or "No install was cut off, so nothing was put back."), TICK_WAIT, "tick"):
+        if not locked(root, lambda: print(updates.out_of_cut_off(root, updates.CHECKOUT, updates.LINK) or "No install was cut off, so nothing was put back."), TICK_WAIT, "tick"):
             print("workshop: didn't get a turn, so the next tick goes back")
     except STOPS as failed:
         print(f"workshop: {failed}", file=sys.stderr)

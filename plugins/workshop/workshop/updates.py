@@ -174,7 +174,7 @@ def go_back(checkout: Path, old: str, new: str, why: str) -> str:
     return f"{why} Went back to {old[:7]} and installed it."
 
 
-def out_of_cut_off(root: Path, checkout: Path = CHECKOUT, link: Path = LINK) -> str:
+def out_of_cut_off(root: Path, checkout: Path, link: Path) -> str:
     """Goes back from a commit whose install was cut off, for the tick, where that commit can't read the saved files. Returns what to say, and nothing where no install was cut off. Needs the lock held, as an install that still runs has the same record."""
     record = Store(root, make=False).read(INSTALLED_STATE)
     old, new = record.get("commit"), record.get("trying")
