@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+Added [getting started](tutorials/getting-started.md), the first tutorial. It takes one small issue to a draft PR.
+
 Added [workshop alone](reference/install.md#workshop-alone). It says how to install, update and remove the plugin with no workbench. A table lists what you go without.
 
 Added [config keys](reference/config.md), a page with each key of `config.toml` and its default. A test keeps it complete.
