@@ -130,7 +130,7 @@ def start(engine: Engine) -> None:
 def green_pr(engine: Engine, run: Run) -> str:
     """The delivered PR whose merge can have waited for the end of this run alone, or a blank."""
     if run.independent:
-        good = [e["verdict"] for e in engine.store.events(run) if e["type"] == "independent_verdict"][-1:] == ["PASS"]
+        good = [e["verdict"] for e in engine.store.events(run) if e["type"] == "second_ai_verdict"][-1:] == ["PASS"]
     else:
         good = run.fixing or delivers(run)
     runs = engine.store.all() if good else []

@@ -73,7 +73,7 @@ class ReadOnlyStop(test_principal_words.Sent):
         return err
 
     def number(self):
-        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "lead"))]):
+        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))]):
             [one] = asks.listing(self.engine, {"repos": {}})
         return str(one.number)
 
@@ -162,7 +162,7 @@ class Refused(ReadOnlyStop):
 
     def test_one_the_run_reached_while_the_command_waited_for_the_lock(self):
         self.build(self.to_build(PLAIN))
-        self.park()
+        self.stop_it()
 
         def late(root, work, what=""):
             self.reworded(STOP)
@@ -207,7 +207,7 @@ class StillWorks(ReadOnlyStop):
 
     def test_decide_of_the_principal_at_another_stop_sends_the_word_of_the_person(self):
         self.build(self.to_build(PLAIN))
-        self.park()
+        self.stop_it()
         self.send("decide", self.number(), SAID)
         self.assertEqual(self.load().stands, "working")
         self.assertIn(SAID, self.text("answers.md"))
@@ -229,7 +229,7 @@ class StillWorks(ReadOnlyStop):
 
     def test_the_principal_resumes_and_restarts_at_other_stops(self):
         self.build(self.to_build(PLAIN))
-        self.park()
+        self.stop_it()
         with cli_patch("begin", side_effect=lambda *_, **__: self.load()) as begin:
             self.send(*COMMANDS["start --restart"])
         begin.assert_called_once()

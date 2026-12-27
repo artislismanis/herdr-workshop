@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop import engine_steps, profiles, scoring  # noqa: E402
 from workshop.doctor import models  # noqa: E402
-from workshop.engine_base import STOPS, Park  # noqa: E402
+from workshop.engine_base import STOPS, Stop  # noqa: E402
 from workshop.features import ladder, trial  # noqa: E402
 from workshop.pipeline import EFFORT, EFFORTS, PipelineError, expand, validate  # noqa: E402
 from workshop.store import Run  # noqa: E402
@@ -154,7 +154,7 @@ class Running(Case):
                     run = self.engine.start("repo", "DE-1", self.root, "main", built(later, "ai-review", model="opus", effort="high"), self.source)
                     run = self.build(run)
                     self.assertEqual((self.on(run), run.arms), (("opus", "high"), {}))
-                    run = self.engine.retry(self.park_gone(run))  # still the first round, as it never ended
+                    run = self.engine.retry(self.stop_gone(run))  # still the first round, as it never ended
                     self.assertEqual((self.on(run), run.arms), (("opus", "high"), {}))
                     self.assertEqual(trial.rows(self.engine.store.history()), [])
                     run = self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: CHANGES_NEEDED\n")
@@ -170,7 +170,7 @@ class Running(Case):
                 self.setUp()
                 run = self.begin(arm, {**CLIMBING, "later": True}, effort="medium")
                 with drawing(arm):
-                    run = self.engine.retry(self.park_gone(run))
+                    run = self.engine.retry(self.stop_gone(run))
                     self.assertEqual((self.on(run), run.arms), (("sonnet", "high"), {}))
                     run = self.again(run)
                 self.assertEqual(self.on(run), wanted)
@@ -221,7 +221,7 @@ def old_fresh(engine, run, step):
                 return engine._new_agent(run, step)
             except Unanswered:
                 raise
-            except (Park, *STOPS) as failed:
+            except (Stop, *STOPS) as failed:
                 reason = str(failed)
         old_leave(engine, run, step, reason)
     engine._new_agent(run, step)

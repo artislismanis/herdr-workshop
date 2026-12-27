@@ -4,6 +4,7 @@
 * [Connect chat](connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
 * [Copy a config for your setup](config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.
+* [Move the saved files to format 3](move-saved-files.md) - Move the saved files and the config to the names of format 3, once on each machine, and how to undo it.
 * [Prepare a work item](prepare-a-work-item.md) - Agree what to build before a run starts.
 * [Review a PR](review-a-pr.md) - Review a PR with the reviewer's notes in hunk, answer comments on your PR, and fix its CI.
 * [Run an experiment](run-an-experiment.md) - Say what a change to workshop should improve, then test it.

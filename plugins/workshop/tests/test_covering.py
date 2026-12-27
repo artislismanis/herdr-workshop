@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.covering import MOST, commands  # noqa: E402
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.engine_base import FULL_SUITE  # noqa: E402
 from workshop.launch import bad_commands  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
@@ -145,7 +145,7 @@ class Runs(Case):
         self.assertEqual(self.tools.stopped, [4242])  # the limit counts from the start
 
     def test_a_work_item_whose_pipeline_never_watches_ci_is_refused(self):
-        with self.assertRaisesRegex(Park, "no `ci` step after `qa`"):
+        with self.assertRaisesRegex(Stop, "no `ci` step after `qa`"):
             self.at("qa", load("gated"))
         self.commands.pop("touched")
         self.at("qa", load("gated"))

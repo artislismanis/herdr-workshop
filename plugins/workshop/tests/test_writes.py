@@ -44,7 +44,7 @@ class Pending(Case):
         self.assertEqual(self.waiting(), [])
         self.assertEqual(len(self.logged("write_retried")), 1)
 
-    def test_a_comment_that_landed_but_timed_out_is_not_posted_twice(self):
+    def test_a_comment_that_got_through_but_timed_out_is_not_posted_twice(self):
         run = self.run_of()
 
         def lands_then_times_out(key, text):
@@ -144,7 +144,7 @@ class Pending(Case):
         self.assertEqual(self.waiting(), [])
         self.assertEqual(len(self.logged("write_dropped")), 1)
 
-    def test_a_move_that_landed_is_not_sent_again(self):
+    def test_a_move_that_got_through_is_not_sent_again(self):
         run = self.run_of()
         self.source.move_fails = True
         self.engine._move(run, "review")

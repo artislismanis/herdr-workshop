@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+Added [move the saved files](how-to/move-saved-files.md), the steps of the one move to format 3. [Run files](reference/run-files.md) says how the files are after it.
+
 Added [workshop alone](reference/install.md#workshop-alone). It says how to install, update and remove the plugin with no workbench. A table lists what you go without.
 
 Added [config keys](reference/config.md), a page with each key of `config.toml` and its default. A test keeps it complete.
@@ -10,7 +12,7 @@ Rewrote [See delivery over time](how-to/see-delivery-over-time.md) for a dashboa
 
 Added [prepare a work item](how-to/prepare-a-work-item.md). Added [split and stack work](how-to/split-and-stack.md) too.
 
-Added two diagrams. One is of [how the tools fit together](reference/workflow.md#how-the-tools-fit-together). The other is in the root README, and follows a ticket from pick to merge.
+Added two diagrams. One is of [how the tools fit together](reference/workflow.md#how-the-tools-fit-together). The other is in the root README, and follows a work item from pick to merge.
 
 ## 2026-12-26
 

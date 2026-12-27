@@ -28,7 +28,7 @@ WAITS = [
     ("It has spent $1 of its $1 budget: 1.", "budget"),
     ("qa asks: Which API?", "question"),
     ("qa asks: Which API?" + refused_note(["git push"], "/w"), "denied"),
-    ("The report needs your go: r.md\nTicket: u", "gate"),
+    ("The report needs your go: r.md\nWork item: u", "gate"),
     ("The report needs your go: r.md\nWork item: u", "gate"),
     ("tasks needs your approval.", "gate"),
     ("Ask: Approve and merge u at abc?", "gate"),
@@ -53,7 +53,7 @@ def codes_at() -> dict[str, list[str]]:
 
 
 def carried(text: str, given: list[str]) -> list[str]:
-    """A code found as it runs is any an error has, for a raw error. Other text comes from a `Park` with one of its own."""
+    """A code found as it runs is any an error has, for a raw error. Other text comes from a `Stop` with one of its own."""
     return given or list(ERRORS if re.match(RAW_ERROR, text) else ("broken", "changed", UNKNOWN))
 
 
@@ -191,7 +191,7 @@ class Figures(unittest.TestCase):
             {"round cap": 2, "question": 1, "budget": 1, "rejected": 1, "tool error": 1},
             [5],
             {"1": {"taken": 1, "fixed": 0, "open": 0}},
-            {"with_note": {"rounds": 1, "sent_back_again": 1}, "without_note": {"rounds": 0, "sent_back_again": 0}},
+            {"with_note": {"rounds": 1, "came_back_again": 1}, "without_note": {"rounds": 0, "came_back_again": 0}},
         )
         for coded in (True, False):
             with self.subTest(coded=coded):
@@ -201,7 +201,7 @@ class Figures(unittest.TestCase):
         for cap in ("Said another way.", "ai-review had its last round."):
             with self.subTest(cap):
                 log = a_log(cap, True)
-                self.assertEqual((ladder.figures(log)["1"], design_note.figures(log)["with_note"]["sent_back_again"]), ({"taken": 1, "fixed": 0, "open": 0}, 1))
+                self.assertEqual((ladder.figures(log)["1"], design_note.figures(log)["with_note"]["came_back_again"]), ({"taken": 1, "fixed": 0, "open": 0}, 1))
         log = [step("qa"), step("ai-review"), event("stop", "qa is out of rounds.", "rounds"), event("stop", "DE-1 is out of rounds.", "rounds")]
         self.assertEqual(caps(log), {2: "qa", 3: "ai-review"})
 
@@ -217,7 +217,7 @@ class HiddenReason(Case):
         self.setUp()
         self.tools.denied_text, self.tools.denials = {"a": "git push --force"}, [("a", "Bash", "bash_rule")]
         run = self.start()
-        self.engine._park(run, text, "rounds")
+        self.engine._stop_run(run, text, "rounds")
         found = [e for e in self.engine.store.events(run) if e.get("held_as") == "stop"][-1]
         self.assertTrue(found["reason"].startswith(ON_BOARD))
         return found | {"repo": "r", "key": "1", "at": "2026-12-10T00:00:00Z"}

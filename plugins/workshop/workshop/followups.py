@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from . import findings as ledger, operator, leaks, saved_names
+from . import findings as ledger, operator, leaks
 from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER, delivers
 from .pipeline import RISKS, SIZES, role_settings
@@ -230,11 +230,11 @@ def old_faults(engine: Engine, run: Run) -> list[dict[str, Any]]:
 
 def _filings(engine: Engine, run: Run) -> list[dict[str, Any]]:
     path = engine.store.files(run) / ledger.OLD_FAULTS
-    return saved_names.reader(saved_names.OLD_FAULTS)(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else []
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
 def _save_filings(engine: Engine, run: Run, filings: list[dict[str, Any]]) -> None:
-    ledger.save(engine.store.files(run) / ledger.OLD_FAULTS, saved_names.writer(saved_names.OLD_FAULTS)(filings))
+    ledger.save(engine.store.files(run) / ledger.OLD_FAULTS, filings)
 
 
 def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], place: str, said: str, test: str, files: dict[str, str]) -> dict[str, Any]:

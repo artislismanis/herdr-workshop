@@ -25,7 +25,7 @@ class Ends(test_land_soon.Process):
 
     def setUp(self):
         super().setUp()
-        self.behind, self.tip, self.acts = 0, GREEN, ("land", "merge")
+        self.behind, self.tip, self.acts = 0, GREEN, ("merge-finished", "merge")
         self.at_its_end(self.run_)
 
     def at_its_end(self, run):
@@ -130,7 +130,7 @@ class Ends(test_land_soon.Process):
             cfg["repos"]["repo"]["without_me"] = {}
             self.cfg = lambda act=(): cfg
 
-        for why, change in (("no merge-finished", lambda: setattr(self, "acts", ("merge",))), ("no merge", lambda: setattr(self, "acts", ("land",))), ("the repo", allows_nothing)):
+        for why, change in (("no merge-finished", lambda: setattr(self, "acts", ("merge",))), ("no merge", lambda: setattr(self, "acts", ("merge-finished",))), ("the repo", allows_nothing)):
             with self.subTest(why):
                 self.setUp()
                 change()
@@ -146,7 +146,7 @@ class Ends(test_land_soon.Process):
         self.assertEqual([e for e in self.logged("check_failed") if "land_soon" in e["reason"]], [])
 
     def test_it_merges_nothing_where_the_schedule_or_the_config_stops_it_at_the_lock(self):
-        for why, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("land",))), ("config", self.mistyped)):
+        for why, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("merge-finished",))), ("config", self.mistyped)):
             for late in (False, True):
                 with self.subTest(why, late=late):
                     self.setUp()
@@ -157,7 +157,7 @@ class Ends(test_land_soon.Process):
                         change()
                         self.process()
                     else:
-                        self.process(**({"schedule": "off"} if why == "schedule" else {"act": ("land",)}))
+                        self.process(**({"schedule": "off"} if why == "schedule" else {"act": ("merge-finished",)}))
                     self.assertEqual((self.merged, self.tools.pr["isDraft"]), ([], True))
                     vars(self).pop("cfg", None)
 

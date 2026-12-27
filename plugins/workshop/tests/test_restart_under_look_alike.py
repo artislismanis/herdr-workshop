@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fakes import Case, to_draft  # noqa: E402
-from workshop.engine_base import Park  # noqa: E402
+from workshop.engine_base import Stop  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
@@ -49,7 +49,7 @@ class RestartUnderALookAlike(Case):
     def restart(self):
         try:
             return self.engine.start("repo", "DE-1", self.work, "workshop/de-0", to_draft(), self.source, below="DE-0", restart=True).reason
-        except (Park, ToolError) as stopped:
+        except (Stop, ToolError) as stopped:
             return str(stopped)
 
     def test_a_tag_on_the_head_does_not_cost_the_branch_its_commit(self):

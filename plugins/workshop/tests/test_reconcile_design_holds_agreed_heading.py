@@ -17,8 +17,8 @@ AFTER = f"### Approach\n\nThe brief then reads:\n\n{SHOWN}\n\n{OLD}\n"
 
 
 class DesignHoldsAgreedHeading(Reconcile):
-    def check(self, sibling, landed, quote, cards):
-        self.merge(landed)
+    def check(self, sibling, merged, quote, cards):
+        self.merge(merged)
         self.look({"entries": [{"kind": "interface", "text": "`Table.load` is now `Table.read`."}], "proposals": [{"sibling": sibling, "quote": quote, "change": "Call `Table.read`.", "entry": 1}]})
         self.assertEqual(len(self.tools.asked), 1)  # the look ran
         self.assertEqual([c["sibling"] for c in self.cards()], cards)
@@ -48,12 +48,12 @@ class DesignHoldsAgreedHeading(Reconcile):
         self.tracker.bodies["DE-1"] = prepared("Add a table.", "Design", BEFORE, "h2. ", wiki)
         self.check("repo/DE-1", "DE-3", wiki(OLD), [])
 
-    def test_a_part_that_doesnt_build_on_the_landed_one_loses_the_whole_design_in_its_brief(self):
+    def test_a_part_that_doesnt_build_on_the_merged_one_loses_the_whole_design_in_its_brief(self):
         self.split(BEFORE)
         self.brief("DE-3", BEFORE)
         self.check("repo/DE-3", "DE-1", OLD, [])
 
-    def test_a_part_that_builds_on_the_landed_one_keeps_the_whole_design_in_its_brief(self):
+    def test_a_part_that_builds_on_the_merged_one_keeps_the_whole_design_in_its_brief(self):
         self.split(AFTER)
         self.brief("DE-2", AFTER)
         self.check("repo/DE-2", "DE-1", OLD, ["repo/DE-2"])

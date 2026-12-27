@@ -12,18 +12,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
-from . import autoapprove, work_item_copy, workstreams
+from . import autoapprove, old_names, work_item_copy, workstreams
 from .backlog import SNAPSHOT, github_repo
 from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
 from .checkouts import bad_setting
-from .engine import PREFIX, STOPS, SWEEPS, Engine, Park
+from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
-from .pipeline import RISKS, PipelineError, config, config_path, load, new_word, role_settings, state_root, whole
+from .pipeline import RISKS, PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
-from .saved_names import OLD_TABLE
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store
@@ -257,26 +256,24 @@ def bad_watch(cfg: dict[str, Any]) -> str:
     return ""
 
 def bad_roles(cfg: dict[str, Any]) -> str:
-    """Checked at startup, as bad_commands is. The old `[lead]` holds the keys of both."""
-    for table in ("lead", *OLD_TABLE):
-        found = cfg.get(table, {})
-        if not isinstance(found, dict):
+    """Checked at startup, as bad_commands is."""
+    for table in ("operator", "principal"):
+        if not isinstance(cfg.get(table, {}), dict):
             return f"{table} must be a table"
-        found = {key: found[key] for key in OLD_TABLE.get(table, sum(OLD_TABLE.values(), ())) if key in found}
-        name = found.get("name", "Principal")
-        if not (isinstance(name, str) and name.strip()):
-            return f"{table}.name must be text, and not blank"
-        act = found.get("act", [])
-        if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or {new_word("act", word) for word in act} - set(ACTS):
-            return f"{table}.act must be a list of words from {', '.join(ACTS)}"
-        for key in ("block_questions", "remote_control"):
-            if not isinstance(found.get(key, False), bool):
-                return f"{table}.{key} must be true or false"
+    act, principal = role_settings(cfg, "operator").get("act", []), role_settings(cfg, "principal")
+    if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or set(act) - set(ACTS):
+        return f"operator.act must be a list of words from {', '.join(ACTS)}"
+    name = principal.get("name", "Principal")
+    if not (isinstance(name, str) and name.strip()):
+        return "principal.name must be text, and not blank"
+    for key in ("block_questions", "remote_control"):
+        if not isinstance(principal.get(key, False), bool):
+            return f"principal.{key} must be true or false"
     return ""
 
 def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
     """The chores the tick and the Principal do on their own, from `[operator] act`."""
-    return frozenset(new_word("act", word) for word in role_settings(cfg, "operator").get("act", []))
+    return frozenset(role_settings(cfg, "operator").get("act", []))
 
 def bad_repo_sources(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""
@@ -285,6 +282,8 @@ def bad_repo_sources(cfg: dict[str, Any]) -> str:
 def bad_config(cfg: dict[str, Any]) -> str:
     """The first thing wrong with the config, with its path. Every command stops on it, and so does a process that reads the config again. features.bad_settings has the checks of the feature files."""
     path = config_path()
+    if old := old_names.in_config(cfg):
+        return old_names.refusal(path, old)
     if not str(cfg.get("comment_prefix", PREFIX)).strip():
         # Without one, workshop's comments would read as yours and nothing could tell them apart.
         return f"comment_prefix in {path} can't be empty"
@@ -311,7 +310,7 @@ def bad_config(cfg: dict[str, Any]) -> str:
 def work_item_pipeline(name: str, repo: dict[str, Any]) -> dict[str, Any]:
     return load(repo.get("pipeline", "delivery"), Path(repo["path"]).expanduser(), name)
 
-class BadFloor(Park):
+class BadFloor(Stop):
     """A work item's profile floor can't be used, so the work item is held unclaimed."""
 
 def floor_of(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> str:
@@ -366,12 +365,12 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
     path = Path(repo["path"]).expanduser()
     risk, rated_by = "", ""  # an analysis changes no code, so it has none
     if needs_labels(repo, key) and (why := prepare_source(cfg, name).lacks(f"prep-{key}")):  # before anything is made, and `override` doesn't skip it
-        raise Park(f"{key} {why}")
+        raise Stop(f"{key} {why}")
     analysing = prepare_source(cfg, name).analysis(f"prep-{key}")  # the label wins over the repo's own pipeline, as no delivery pipeline ends in a report
     try:
         floor = "" if analysing else floor_of(engine, cfg, name, key) if floor is None else floor
     except BadFloor as bad:
-        raise Park(f"{key}: {bad}") from bad
+        raise Stop(f"{key}: {bad}") from bad
     size, by = size_of(engine, cfg, name, key)
     if not analysing:
         risk, rated_by = risk_of(engine, cfg, name, key)
@@ -382,10 +381,10 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str, key: str, override: bo
     base = below.branch if below else repo.get("base", "main")
     try:
         run = engine.start(name, key, path, base, pipeline, source, override, restart, repo.get("commands"), environments=repo.get("environments"), below=below.key if below else "", budget=budget, cell=cell, settings=settings, ladder=settings.get("ladder"), room=room)
-    except Park as held:
+    except Stop as held:
         if not (cell and isinstance(held.__cause__, PipelineError)):
             raise
-        raise Park(f"{where_of(cell)}: {held}") from held.__cause__  # a missing prompt may be in a step the cell put in
+        raise Stop(f"{where_of(cell)}: {held}") from held.__cause__  # a missing prompt may be in a step the cell put in
     if wants_review or "rounds" in settings:
         run.wants_review, run.edit_rounds = wants_review, settings.get("rounds", run.edit_rounds)
         engine.save(run)
@@ -489,7 +488,7 @@ def begin_check(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -
     path = Path(repo["path"]).expanduser()
     key = f"check-{delivery.key}"
     if engine.store.exists(name, key) and not engine.store.load(name, key).check_of:
-        raise Park(f"The second check of {delivery.key} needs the run name {key}, which another run has.")
+        raise Stop(f"The second check of {delivery.key} needs the run name {key}, which another run has.")
     source = CheckSource(path, lambda: _work_item_of(engine.store, cfg, delivery))
     pipeline = load("second-check", path, name)
     run = engine.start(name, key, path, delivery.base, pipeline, source, restart=engine.store.exists(name, key), commands=repo.get("commands"), independent=True, check_of=delivery.key, commit=head)
@@ -554,7 +553,7 @@ def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: 
             key = found
         elif not (isinstance(work_items, MarkdownSource) and work_items.has(key)):
             if not create and needs_labels(cfg["repos"][name]):  # or each try would file another work item, only to hold it
-                raise Park("A new work item needs a size and a risk, such as --small --low-risk.")
+                raise Stop("A new work item needs a size and a risk, such as --small --low-risk.")
             title = re.split(r"(?<=[.!?])\s|\n", key, maxsplit=1)[0].rstrip(".!?")[:TITLE]
             key = work_items.create(title, key)
     if engine.store.exists(name, key):
@@ -603,18 +602,18 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
     if (size or risk) and not new:
         flag = {"S": "--small", "M": "--medium", "L": "--large"}[size] if size else f"--{risk}-risk"
         if queued:
-            raise Park(f"{key} is already queued, so {flag} changes nothing. Take it out of the queue first, or start it with `workshop start`.")
-        raise Park(f"{key} is already past new, so {flag} changes nothing. Prepare it with no size or risk to go on from its stage.")
+            raise Stop(f"{key} is already queued, so {flag} changes nothing. Take it out of the queue first, or start it with `workshop start`.")
+        raise Stop(f"{key} is already past new, so {flag} changes nothing. Prepare it with no size or risk to go on from its stage.")
     if needs_labels(repo, key) and (why := source.lacks(prep, size, risk)):
-        raise Park(f"{key} {why}" + (" Give it a size and a risk, such as --small --low-risk." if new else ""))
+        raise Stop(f"{key} {why}" + (" Give it a size and a risk, such as --small --low-risk." if new else ""))
     chosen, by, rated, rated_by = "", "", "", ""
     talks = stand_in(repo, "large", path, name)  # past new, whatever its size
     if new:
         # All before any label changes, so a refusal writes nothing.
         if being_prepared(engine, name, key):
-            raise Park(f"{key} is already being prepared.")
+            raise Stop(f"{key} is already being prepared.")
         if reason := source.guard(prep):
-            raise Park(f"{key} can't be prepared: {reason}")
+            raise Stop(f"{key} can't be prepared: {reason}")
         held = "" if size else source.size(prep)
         chosen, by = size or held or "L", "you" if size else "label" if held else "default"
         held = "" if risk else source.risk(prep)
@@ -629,7 +628,7 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
         from .without_me import queue_refusal  # it imports this file
 
         if why := queue_refusal(engine, cfg, name, key, size, risk):
-            raise Park(why)
+            raise Stop(why)
     if new:
         source.set_size(prep, chosen)
         source.set_risk(prep, rated)
@@ -663,7 +662,7 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
 def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> Run:
     repo = cfg["repos"][name]
     if going := next((r for r in engine.store.all() if r.repo == name and r.sweeping == sweep and not r.over), None):
-        raise Park(f"The {sweep} sweep on {name} is still going, as {going.key}.")
+        raise Stop(f"The {sweep} sweep on {name} is still going, as {going.key}.")
     seen = engine.store.read(SWEEPS)
     entry = seen.setdefault(f"{name}/{sweep}", {})
     source = SweepSource(make_source(name, repo, cfg.get("jira", {})), sweep, [], repo.get("sweep_into", ""), cfg.get("backlog", {}))

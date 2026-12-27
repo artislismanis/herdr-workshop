@@ -118,8 +118,8 @@ def _settles(up: dict[str, Any], e: dict[str, Any], capped: str | None) -> bool 
         if kind == "step" and e["step"] == up["step"] and e["state"] == "done":
             return True
         return False if kind in ("stepped_up", "overridden") and e["step"] == up["step"] else None
-    if by == SECOND_CHECK and kind in ("finished", "independent_verdict"):  # it judges after the run finishes
-        return e["verdict"] == "PASS" if kind == "independent_verdict" else None
+    if by == SECOND_CHECK and kind in ("finished", "second_ai_verdict"):  # it judges after the run finishes
+        return e["verdict"] == "PASS" if kind == "second_ai_verdict" else None
     if kind == "finished" or kind == "step" and e["step"] == by and e["state"] == "done" and e.get("verdict", "PASS") in PASSED:
         return True
     if (back := came_back(e)) and back["by"] == by or kind == "overridden" and e["step"] == by:

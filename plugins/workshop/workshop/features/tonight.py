@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..boardview import Standing, name
-from ..engine import STOPS, Engine, Park
+from ..engine import STOPS, Engine, Stop
 from ..engine_base import at_gate, delivers
 from ..launch import being_prepared, pipeline_for, prepare_source
 from ..merging import landing_on, saved_landing
@@ -94,7 +94,7 @@ def queued(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
             rated = engine.store.rated(repo, key) or risk or RISK
             cell, _, pipeline, _ = pipeline_for(cfg, repo, key, engine.store.sized(repo, key) or size, rated, analysing=item.get("analysis", False))
             merges = landing_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             cant(f"{repo}/{key}", failed)
             continue
         run = Run(repo, key, str(Path(settings["path"]).expanduser()), settings.get("base", "main"), pipeline, cell=cell)  # never saved

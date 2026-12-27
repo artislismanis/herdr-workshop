@@ -24,7 +24,7 @@ class EngineCommands(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        home = Path(folder.name) / "lead"
+        home = Path(folder.name) / "principal"
         with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, MADE]), mock.patch("workshop.tools.run"):
             Tools().open_workstream_lead(home, "Brief.", [], [], "Lead x")
         self.denies = [json.loads((home / ".claude" / name).read_text())["permissions"]["deny"] for name in ("settings.local.json", "settings.flag.json")]

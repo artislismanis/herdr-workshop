@@ -7,7 +7,7 @@ from unittest import mock
 
 import test_reply_landing as landing
 from test_land import URL
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.shell import ToolError
 
 
@@ -17,7 +17,7 @@ class PushNotReadBack(landing.Replied):
         self.at_head("b2")
         self.tools.behind = 1
         run.stands, run.began_level = "working", True
-        with mock.patch.object(self.tools, "remote_tip", side_effect=ToolError("GitHub didn't answer")), self.assertRaises(Park):
+        with mock.patch.object(self.tools, "remote_tip", side_effect=ToolError("GitHub didn't answer")), self.assertRaises(Stop):
             self.engine._push_reply(run, Path(run.worktree))
         self.tools.behind = 0
         self.engine._push_reply(run, Path(run.worktree))  # the retry

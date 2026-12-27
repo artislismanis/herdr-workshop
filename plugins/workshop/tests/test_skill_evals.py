@@ -6,6 +6,7 @@ trace, and a focus on a written file, see all of it.
 import isolation  # noqa: F401
 import itertools
 import json
+import os
 import random
 import re
 import subprocess
@@ -13,6 +14,8 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+
+from workshop.events import EVENTS
 
 REPO = Path(__file__).resolve().parents[3]
 CASES = REPO / "claude/skills/workshop-config/evals"
@@ -144,6 +147,18 @@ class SkillEvalGraders(unittest.TestCase):
         self.assertFalse(wanted)
         self.assertTrue(found.search(seeded))
         self.assertFalse(found.search(shipped))
+
+    def test_workshop_reads_the_run_that_the_stopped_run_case_saves(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            subprocess.run(["bash", REPO / "claude/skills/use-workshop/evals/stopped-run/place-files.sh"], cwd=cwd, check=True, capture_output=True)
+            env = os.environ | {"WORKSHOP_CONFIG": f"{cwd}/config/config.toml", "XDG_STATE_HOME": f"{cwd}/state"}
+            done = subprocess.run([f"{cwd}/cli/bin/workshop", "explain", "ledger/7", "--json"], cwd=cwd, env=env, capture_output=True, text=True)
+            events = [json.loads(line) for line in (Path(cwd) / "state/workshop/events.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = json.loads(done.stdout)
+        self.assertEqual((found["held_as"], found["step"], [one["command"] for one in found["choices"]["options"]]), ("stop", "qa", ["retry"]))
+        for event in events:
+            self.assertLessEqual(set(EVENTS[event["type"]].required), set(event), event["type"])
 
     def test_a_grader_about_what_a_file_says_reads_that_file(self):
         config, workflow = "config/config.toml", "config/repos/ledger/workflow.md"

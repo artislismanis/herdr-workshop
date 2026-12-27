@@ -13,7 +13,7 @@ from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
-from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
+from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
@@ -53,7 +53,7 @@ def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
             print(f"{name}: starting the {sweep} sweep")
             try:
                 begin_sweep(engine, cfg, name, sweep)
-            except (Park, PipelineError, *STOPS) as failed:
+            except (Stop, PipelineError, *STOPS) as failed:
                 print(f"{name}: {sweep} sweep didn't start: {failed}")
 
 def check_chat(engine: Engine, cfg: dict[str, Any], root: Path | None = None) -> None:
@@ -519,7 +519,7 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
             print(f"{run.repo}: starting the {what} on {run.pr}")
             try:
                 begin_it(engine, cfg, run.pr)
-            except (Park, PipelineError, *STOPS) as failed:
+            except (Stop, PipelineError, *STOPS) as failed:
                 if limited_by(failed):
                     engine.keep_watched(run.pr, unmarked)
                     print(f"{run.repo}: the {what} on {run.pr} waits for GitHub's hourly limit")
@@ -566,7 +566,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         print(f"{run.repo}: starting the second AI review of {run.pr}")
         try:
             begin_independent(engine, cfg, run, head)
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             engine.store.event(run, "check_failed", reason=f"The second AI review didn't start: {failed}")
             engine.tools.notify(f"Workshop: the second AI review of {run.key} didn't start", f"{failed} {run.pr}")
     merged_prs = {pr["url"] for pr in engine.store.read(SNAPSHOT).get("prs", {}).get("items", []) if pr["state"] == "merged"}
@@ -602,7 +602,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         try:
             begin_reply(engine, cfg, run.pr, found)
             engine.store.event(run, "independent_reply", pr=run.pr, findings=blocking)
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             if limited_by(failed):
                 run = engine.store.load(run.repo, run.key)  # the start can have saved it too
                 run.handed = False
@@ -766,7 +766,7 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, st
 def why_unstarted(pipeline: str, failed: Exception) -> str:
     """The error, after the pipeline's name where the fault is the pipeline's and its text doesn't name it or a profile cell."""
     said = str(failed)
-    faulty = isinstance(failed, PipelineError) or isinstance(failed.__cause__, PipelineError)  # a missing prompt arrives as a Park
+    faulty = isinstance(failed, PipelineError) or isinstance(failed.__cause__, PipelineError)  # a missing prompt arrives as a Stop
     named = said.startswith((f"{pipeline}:", f"{pipeline}.", "profiles.", "profiles ")) or f"{pipeline}.toml" in said or said.endswith(f" {pipeline}")
     return f"{pipeline} pipeline: {said}" if faulty and not named else said
 
@@ -861,7 +861,7 @@ def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
                 if left_out:
                     run.left_out += [one for one in left_out if one not in run.left_out]
                     engine.save(run)
-            except (Park, PipelineError, *STOPS) as failed:  # it stops no other work item, and the next tick tries again
+            except (Stop, PipelineError, *STOPS) as failed:  # it stops no other work item, and the next tick tries again
                 skipped[work_item] = failing[work_item] = why_unstarted(pipeline, failed)
                 if said.get(work_item) != failing[work_item]:
                     print(f"{name}: {key} didn't start, {failing[work_item]}")

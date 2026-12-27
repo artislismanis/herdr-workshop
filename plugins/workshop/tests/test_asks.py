@@ -570,7 +570,7 @@ class Listed(unittest.TestCase):
 
     def test_an_odd_state_file_counts_as_empty(self):
         self.stop("1")
-        files = ("asks.json", "landed.json", "merging.json", "dropped-merges.json", "base-merges.json", "board.json", "snoozed.json", "settled.json", "follow-ups.json")
+        files = ("asks.json", "merged-prs.json", "merging.json", "dropped-merges.json", "base-merges.json", "board.json", "snoozed.json", "settled.json", "follow-ups.json")
         for file, text in [("asks.json", '{"rows": [1], "next": "x"}'), *((file, text) for file in files for text in ("{", "[]"))]:
             with self.subTest(file, text=text):
                 (cli.state_root() / file).write_text(text, encoding="utf-8")
@@ -590,9 +590,9 @@ class Listed(unittest.TestCase):
         self.assertIn("workshop drop r/1", err)
         self.assertNotIn("workshop retry", err)
 
-    def test_a_broken_landed_file_does_not_crash_a_merge(self):
+    def test_a_broken_merged_file_does_not_crash_a_merge(self):
         self.pr()
-        (cli.state_root() / "landed.json").write_text("{", encoding="utf-8")
+        (cli.state_root() / "merged-prs.json").write_text("{", encoding="utf-8")
         number = str(self.only()["number"])
         github = FakeTools(self.tmp)
         with cli_patch("Tools", return_value=github), mock.patch.object(github, "pr_state", return_value={"state": "OPEN", "isDraft": False, "baseRefName": "main", "reviewDecision": "APPROVED"}), mock.patch.object(github, "look_alikes"), mock.patch.object(github, "checks", return_value=("abc1234", [{"name": "build", "state": "SUCCESS", "link": ""}])), mock.patch.object(github, "open_threads", create=True, return_value=0), mock.patch.object(github, "stale_below", create=True, return_value=None), mock.patch.object(github, "against_base", create=True, return_value={"branch": "main", "base": "b1", "behind": 0, "files": []}), mock.patch.object(github, "merge", create=True), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("repo_of", return_value=("r", "9")):

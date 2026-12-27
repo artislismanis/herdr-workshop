@@ -1,0 +1,7 @@
+# The folder of the Principal and each Lead, in the state folder. Run this table by itself. `lead-handover` and `lead-bin` keep their names, as an open session has them.
+[code]
+'/ "lead"' = '/ "principal"'
+'/.local/state/workshop/lead/' = '/.local/state/workshop/principal/'
+
+[skip]
+paths = ["plugins/workshop/tests/test_principal_token.py", "plugins/workshop/tests/test_moved_state_counts.py", "plugins/workshop/tests/test_own_folders.py"]

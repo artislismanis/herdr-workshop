@@ -124,7 +124,7 @@ class LineForm(Case):
         self.assert_started(self.ticks(f"What to do\n\n## Release steps\n\n{check_line()}\n\n## Other\n\nx\n"))
 
     def test_a_line_under_a_lower_release_heading_in_the_description_starts_a_check(self):
-        self.assert_started(self.ticks(f"## Design\n\n### Release steps\n\n{check_line()}\n\n## Original ticket\n"))
+        self.assert_started(self.ticks(f"## Design\n\n### Release steps\n\n{check_line()}\n\n## Original work item\n"))
 
     def test_a_line_with_an_overlay_starts_a_check(self):
         self.assert_started(self.ticks(f"## Release steps\n\n{check_line(overlay='`stack = true`')}\n"))

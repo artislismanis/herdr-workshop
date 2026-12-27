@@ -34,7 +34,7 @@ A case is a folder under `free/` with two files. It has no `case.yaml` or `promp
   - `{"start": "DE-1", "agent": {...}}` starts a run and lets it go until it stops. `agent` gives each step's stand-in a list of rounds: each prompt of that step writes the next round's files into the run folder, and `null` leaves it working. `pipeline` names another pipeline than `delivery`, `steps` keeps only those of it, and `fix` starts a CI fix on that PR's link. `commands` sets the repo's commands, and `exits` lists the exit code each run of one ends with, in turn. A round's file named `checkout/<path>` is written into the worktree, not the run folder.
   - `{"prepare": "DE-1", "agent": {...}}` holds the design talk about a work item, as `prep-DE-1`. A later `start` of `DE-1` reads the same work item. `{"decisions": true}` sets the repo's `decisions` key from then on.
   - `{"answer": "DE-1", "text": "..."}`, `{"merge_listed": "DE-1"}` and `{"tick": true}`, which lands finished runs.
-  - `{"expect": {...}}`: under `runs`, by key, any of `stands`, `outcome`, `left_as`, `step`, `reason`, `ask`, `steps`, `moves`, `said` (work item comments), `prompted`, `unprompted` (in no prompt), `ticket` (the text of a talk's work item), `committed` (workshop's commit messages), `files` (in the run folder) and `worktree` (in the stand-in checkout). `gh` lists calls by how they start, with how many `times` each was made. `gh_order` lists calls that must come in that order.
+  - `{"expect": {...}}`: under `runs`, by key, any of `stands`, `outcome`, `left_as`, `step`, `reason`, `ask`, `steps`, `moves`, `said` (work item comments), `prompted`, `unprompted` (in no prompt), `work_item` (the text of a talk's work item), `committed` (workshop's commit messages), `files` (in the run folder) and `worktree` (in the stand-in checkout). `gh` lists calls by how they start, with how many `times` each was made. `gh_order` lists calls that must come in that order.
 - `gh.json`: `calls`, each with `argv`, `stdout` (text or JSON) and, where needed, `stderr` and `code`. Several answers to one call are given in order, and the last repeats. An argument over 200 characters is kept as its `sha256:`.
 
 Write the calls by hand: run the case, and each missing one is named with its `argv`, ready to paste. So when a GraphQL query changes, the case names the new hash.
@@ -144,7 +144,7 @@ The draft holds the change the run handed over. It also holds the work item with
 - `--fault "<sentence>"` puts your own words in `graders/found-fault.md` instead.
 - `--by` takes the commit of the revert or the link of the follow-up. Pass it where the list has more than one for the PR.
 - The tool needs the commits of the PR and the `work-item.md` of its run. Where one is gone, it says which and writes nothing. To get a commit back, run `git fetch origin <commit>` in the checkout the tool names. The tool also stops where the work item was run again after the merge, as that run replaces `work-item.md`.
-- The tool leaves the work item out where it can't tell where the work item ends. That happens where the run has no `ticket.json`, or one that doesn't match `work-item.md`. The tool then writes a line in `run/work-item.md` that says so, and prints it. Replace that line with the work item from the `work-item.md` of the run. Leave out its comments.
+- The tool leaves the work item out where it can't tell where the work item ends. That happens where the run has no `work-item.json`, or one that doesn't match `work-item.md`. The tool then writes a line in `run/work-item.md` that says so, and prints it. Replace that line with the work item from the `work-item.md` of the run. Leave out its comments.
 
 ### Check a draft and add it to the set
 
@@ -247,9 +247,9 @@ Each gives a talk the `tasks` fixture's repo and a work item whose done lines ar
 
 ### Numbers
 
-The figures below come from the `grill-plan` prompt. Its case sits under `interview-work-item`.
+The figures below come from an older form of the `interview-work-item` prompt.
 
-2026-12-16, `grill-plan/dated-id`'s `behaviour` rubric as of #560, Claude Code 2.1.348 (CI pins 2.1.332), our judge (Haiku at `low`, 3 votes a text). The commit is `a74ece5` on #560's branch. The fixed texts are the plan that failed in run 49791991328, and the same plan with its done lines swapped for "Add a function that strips the date" and "All tests pass". They were judged by calling `score.vote` on each, with no committed case.
+2026-12-16, `interview-work-item/dated-id`'s `behaviour` rubric as of #560, Claude Code 2.1.348 (CI pins 2.1.332), our judge (Haiku at `low`, 3 votes a text). The commit is `a74ece5` on #560's branch. The fixed texts are the plan that failed in run 49791991328, and the same plan with its done lines swapped for "Add a function that strips the date" and "All tests pass". They were judged by calling `score.vote` on each, with no committed case.
 
 | Text | Rubric | Votes | Cost |
 | --- | --- | --- | --- |
@@ -259,7 +259,7 @@ The figures below come from the `grill-plan` prompt. Its case sits under `interv
 
 - **The cause.** Each failing vote quoted the Summary, Approach or Testing sections telling the builder what to write, and counted that as a done statement.
 - **One wording was dropped.** A first rewrite passed the recorded plan 2 to 1, the FAIL still judging Testing, and failed the swapped lines 3 to 0. It cost $0.008.
-- **Real runs.** `run.sh --step grill-plan --runs 3`, Sonnet at `medium`: `behaviour` passed in 3 of 3 runs, 3 PASS votes each, as did `queued` and `verdict`. $0.19 a run, $0.60 in all with the judges.
+- **Real runs.** `run.sh --step interview-work-item --runs 3`, Sonnet at `medium`: `behaviour` passed in 3 of 3 runs, 3 PASS votes each, as did `queued` and `verdict`. $0.19 a run, $0.60 in all with the judges.
 
 ## The build case
 

@@ -227,7 +227,7 @@ class Side(World):
     def test_the_question_your_answer_goes_to_comes_under_the_options(self):
         reason = "tasks asks: " + GOOD
         run = self.add("1", stands="wait", reason=reason)
-        (self.store.files(run) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": PRINCIPAL.replace("Holds up: r/1 waits.\n", "").replace("Recommendation: 2,", "Recommendation: 1,")}), encoding="utf-8")
+        (self.store.files(run) / "operator.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": PRINCIPAL.replace("Holds up: r/1 waits.\n", "").replace("Recommendation: 2,", "Recommendation: 1,")}), encoding="utf-8")
         text = " ".join(self.question(self.board(), ("r", "1")).split())
         self.assertIn("Which table holds widgets?", text)
         self.assertLess(text.index("2. Add a new table."), text.index("Your answer goes to: Store widgets in the existing table?"))

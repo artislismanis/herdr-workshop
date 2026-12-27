@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workshop import __main__ as cli  # noqa: E402
 from workshop.backlog import poll  # noqa: E402
 from workshop.doctor import source_checks  # noqa: E402
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.launch import queue_held  # noqa: E402
 from workshop import sources  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -182,7 +182,7 @@ class Several(unittest.TestCase):
         with mock.patch.object(GitHubSource, "hand_on", create=True) as hand_on:
             self.engine._hand_on(runs["gh:7"], source, ["gh:9 | Do the rest."])
         hand_on.assert_called_once_with("7", "9", "Do the rest.")
-        with self.assertRaisesRegex(Park, "neither a work item key nor new"):
+        with self.assertRaisesRegex(Stop, "neither a work item key nor new"):
             self.engine._hand_on(runs["gh:7"], PrepareSource(mock.Mock(), {}), ["abc:12 | Do it."])
 
     def test_a_handoff_from_a_folder_names_a_file_there(self):
@@ -191,7 +191,7 @@ class Several(unittest.TestCase):
         source = PrepareSource(make_source("r", self.repo, {}), {})
         self.engine._hand_on(runs["md:dark-mode"], source, ["md:other | Do the rest."])
         self.assertIn("Do the rest.", (self.intents / "other.md").read_text())
-        with self.assertRaisesRegex(Park, "neither a work item key nor new"):
+        with self.assertRaisesRegex(Stop, "neither a work item key nor new"):
             self.engine._hand_on(runs["md:dark-mode"], source, ["md:absent | Do it."])
 
     def test_list_shows_what_it_can_read_and_says_which_source_failed(self):

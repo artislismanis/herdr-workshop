@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.__main__ import advance_all  # noqa: E402
-from workshop.engine import Engine, Park, commit_rules, hooks_of  # noqa: E402
+from workshop.engine import Engine, Stop, commit_rules, hooks_of  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
@@ -496,7 +496,7 @@ class RealCommit(unittest.TestCase):
         theirs = Tools().remote_tip(self.work, "work")
         self.assertFalse(Tools().made_here(self.work, theirs))
         engine, run = Engine(Tools(), mock.Mock(**{"stacked_on.return_value": []}), None, None), Run(repo="r", key="1", repo_path=str(self.work), base="main", pipeline={}, branch="work")
-        with self.assertRaisesRegex(Park, "Someone else pushed"):
+        with self.assertRaisesRegex(Stop, "Someone else pushed"):
             engine._push(run, self.work)
 
     def test_discard_puts_back_only_the_files_named(self):
@@ -544,7 +544,7 @@ class RealCommit(unittest.TestCase):
         self.write(".gitignore", ".claude/\n")
         self.write(".claude/settings.json", self.hooked("x"))
         self.assertEqual(self.git("status", "--porcelain", ".claude"), "")
-        with self.assertRaisesRegex(Park, ".claude/settings.json adds or changes hooks"):
+        with self.assertRaisesRegex(Stop, ".claude/settings.json adds or changes hooks"):
             self.guard()
 
     def test_committed_hooks_stop_though_the_file_was_put_back(self):
@@ -553,7 +553,7 @@ class RealCommit(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "hooks")
         (self.work / ".claude" / "settings.json").unlink()
-        with self.assertRaisesRegex(Park, "settings.json in HEAD adds or changes hooks"):
+        with self.assertRaisesRegex(Stop, "settings.json in HEAD adds or changes hooks"):
             self.guard()
 
     def test_two_places_each_give_their_own_hash(self):
@@ -562,13 +562,13 @@ class RealCommit(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "hooks")
         self.write(".claude/settings.json", self.hooked("y"))
-        with self.assertRaises(Park) as stop:
+        with self.assertRaises(Stop) as stop:
             self.guard()
         self.assertIn(f"Short hash: {short(self.hooked('y'))} for .claude/settings.json; {short(self.hooked('x'))} for .claude/settings.json in HEAD.", str(stop.exception))
 
     def test_a_file_that_cant_be_read_stops(self):
         self.write(".claude/settings.json", "{half")
-        with self.assertRaisesRegex(Park, "adds or changes hooks"):
+        with self.assertRaisesRegex(Stop, "adds or changes hooks"):
             self.guard()
 
     def test_settings_without_hooks_dont_stop(self):
@@ -584,7 +584,7 @@ class RealCommit(unittest.TestCase):
         self.write(".claude/settings.json", json.dumps(json.loads(self.hooked("x")) | {"model": "opus"}, indent=4))
         self.guard()
         self.write(".claude/settings.json", self.hooked("y"))
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.guard()
 
     def test_hooks_the_base_has_gained_since_the_branch_dont_stop(self):
@@ -611,7 +611,7 @@ class RealCommit(unittest.TestCase):
         self.git("commit", "-qm", "the PR's")
         self.git("push", "-q", "origin", "work")
         self.guard(replying=True)
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.guard()
 
     def test_restoring_never_writes_through_a_link(self):
@@ -868,7 +868,7 @@ class HooksGuard(Case):
 
     def test_a_talk_goes_to_the_worktree_once_theyre_accepted(self):
         run = self.engine.retry(self.held(), accept_hooks=True)
-        self.engine._park(run, "Stopped for something else", "broken")
+        self.engine._stop_run(run, "Stopped for something else", "broken")
         self.tools.split = mock.Mock(return_value="p2")
         self.engine.talk(run)
         self.assertEqual(self.tools.split.call_args.args[1], self.tools.work)
@@ -905,14 +905,14 @@ class AgentCommits(Case):
         self.assertEqual((run.stands, run.current["id"], len(self.tools.secret_checks)), ("working", "ai-review", 1))
 
     def test_a_step_that_stopped_partway_is_checked_from_where_it_began(self):
-        run = self.park_gone(self.to_build())
+        run = self.stop_gone(self.to_build())
         self.tools.heads = ["later"]
         run = self.engine.retry(run)
         run = self.finish_agent(run, run.step_agent, "build")
         self.assertEqual(self.tools.secret_checks, [("one", "main")])
 
     def test_passing_a_stopped_step_still_checks_what_it_committed(self):
-        run = self.park_gone(self.to_build())
+        run = self.stop_gone(self.to_build())
         self.tools.secrets = ["id_rsa"]
         run = self.engine.accept(run)
         self.assertEqual((run.stands, run.current["id"]), ("stop", "build"))
@@ -1045,10 +1045,10 @@ class Quarantine(Case):
     def fail(self, restart=True):
         steps = [{"id": "tasks", "kind": "agent", "prompt": "tasks.md"}]
         run = self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source, restart=restart)
-        return self.park_gone(run)
+        return self.stop_gone(run)
 
-    def park_again(self, run):
-        return self.park_gone(self.engine.resume(run))
+    def stop_again(self, run):
+        return self.stop_gone(self.engine.resume(run))
 
     def events(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
@@ -1065,7 +1065,7 @@ class Quarantine(Case):
         [event] = self.events("quarantined")
         self.assertEqual((event["runs"], len(event["reasons"])), (3, 3))
         self.assertIn("Remove the ai-quarantined label", self.tools.bodies[self.tools.notes.index("Workshop: DE-1 quarantined")])
-        self.park_again(run)
+        self.stop_again(run)
         self.assertEqual((len(self.events("quarantined")), self.notices()), (1, 1))
 
     def test_dropping_the_run_that_tripped_it_lifts_it_and_the_earlier_failures_still_count(self):
@@ -1115,7 +1115,7 @@ class Quarantine(Case):
         self.limit = 1
         steps = [{"id": "tasks", "kind": "agent", "prompt": "tasks.md"}, {"id": "approve", "kind": "gate", "report": "approve"}]
         run = self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source)
-        run = self.engine.resume(self.park_gone(run))
+        run = self.engine.resume(self.stop_gone(run))
         run = self.engine.reject(self.finish_agent(run, run.step_agent or run.agent, "tasks"), "no")
         self.assertEqual((run.stands, self.source.tags, self.events("released")), ("stop", ["ai-quarantined"], []))
 
@@ -1125,7 +1125,7 @@ class Quarantine(Case):
             run = self.fail(restart=False)
         self.assertEqual((run.stands, self.events("quarantined"), self.notices()), ("stop", [], 0))
         self.assertEqual([e["reason"] for e in self.events("check_failed")], ["quarantine: no answer"])
-        self.park_again(run)
+        self.stop_again(run)
         self.assertEqual(self.source.tags, ["ai-quarantined"])
 
     def test_0_never_quarantines(self):

@@ -58,7 +58,7 @@ class Soon(test_land.Lands):
         self.assertEqual(self.tick(), [])
         self.assertEqual(self.tools.updated, [(URL, "a1")])
         self.assertTrue(self.tools.pr["isDraft"])
-        self.assertEqual({key: self.saved()[key] for key in ("from", "tick", "draft", "lead")}, {"from": "a1", "tick": True, "draft": True, "lead": True})
+        self.assertEqual({key: self.saved()[key] for key in ("from", "tick", "draft", "no_go")}, {"from": "a1", "tick": True, "draft": True, "no_go": True})
 
     def test_a_pr_that_another_rule_stops_gets_no_early_update(self):
         for why, stop in (
@@ -78,7 +78,7 @@ class Soon(test_land.Lands):
         self.tools.pr.update(reviewDecision="REVIEW_REQUIRED")
         cfg = self.cfg()
         cfg["repos"]["repo"]["without_me"].pop("admin")  # an admin merge needs none
-        self.cfg = lambda act=("land", "merge"): cfg
+        self.cfg = lambda act=("merge-finished", "merge"): cfg
 
     def test_a_pr_that_needs_nothing_from_the_base_gets_no_update_and_is_first_in_line(self):
         self.behind = 0
@@ -365,7 +365,7 @@ class Soon(test_land.Lands):
 class Process(Soon):
     """`workshop land-soon`, with the clock moved by its own waits."""
 
-    def process(self, at=None, schedule="on, every 5min", commit=None, act=("land", "merge"), locked=lambda work: work()):
+    def process(self, at=None, schedule="on, every 5min", commit=None, act=("merge-finished", "merge"), locked=lambda work: work()):
         at, waits = dict(at or {}), []
         self.shown, self.acts = schedule, act
 
@@ -500,7 +500,7 @@ class Process(Soon):
             self.assertEqual(self.process(), [])
 
     def test_it_starts_no_merge_once_the_schedule_is_off_or_merge_has_left_act(self):
-        for how in ({"schedule": "off"}, {"act": ("land",)}):
+        for how in ({"schedule": "off"}, {"act": ("merge-finished",)}):
             with self.subTest(how=how):
                 self.setUp()
                 self.waiting_for_the_base()
@@ -511,10 +511,10 @@ class Process(Soon):
     def mistyped(self):
         cfg = self.cfg()
         cfg["repos"]["repo"]["second_check"] = ["Medium"]  # the word is `medium`
-        self.cfg = lambda act=("land", "merge"): cfg
+        self.cfg = lambda act=("merge-finished", "merge"): cfg
 
     def test_it_starts_no_merge_where_you_turn_merging_off_while_it_waits_for_the_lock(self):
-        for how, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("land",))), ("config", self.mistyped)):
+        for how, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("merge-finished",))), ("config", self.mistyped)):
             with self.subTest(how):
                 self.setUp()
                 self.waiting_for_the_base()
@@ -523,8 +523,8 @@ class Process(Soon):
                 self.assertEqual((self.saved() is not None, self.tools.pr["isDraft"]), (True, True))
 
     def test_it_starts_no_merge_on_a_config_that_other_commands_refuse_and_logs_why(self):
-        wrong = {"lead": {"act": ["land", "merge"], "name": ""}}
-        for bad, why in ((lambda: setattr(self, "cfg", lambda act=None: tomllib.loads("a = ") if act else Process.cfg(self)), "Invalid value"), (self.mistyped, "second_check"), (lambda: setattr(self, "cfg", lambda act=(): {**Process.cfg(self), **wrong}), "lead.name")):
+        wrong = {"operator": {"act": ["merge-finished", "merge"]}, "principal": {"name": ""}}
+        for bad, why in ((lambda: setattr(self, "cfg", lambda act=None: tomllib.loads("a = ") if act else Process.cfg(self)), "Invalid value"), (self.mistyped, "second_check"), (lambda: setattr(self, "cfg", lambda act=(): {**Process.cfg(self), **wrong}), "principal.name")):
             with self.subTest(why):
                 self.setUp()
                 self.waiting_for_the_base()
@@ -601,7 +601,7 @@ class Process(Soon):
                 self.assertIn("broken trial", " ".join(e["reason"] for e in self.logged("check_failed")))
 
     def test_it_starts_no_merge_where_you_turn_merging_off_during_the_trial_merges(self):
-        changes = (("none", lambda: None), ("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("land",))), ("config", self.mistyped))
+        changes = (("none", lambda: None), ("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("merge-finished",))), ("config", self.mistyped))
         for how, change in changes:
             with self.subTest(how):
                 self.setUp()
@@ -618,7 +618,7 @@ class Process(Soon):
         self.tick()
         with mock.patch.object(land_soon, "on_its_own") as started:
             land_soon.tick_ended(self.engine, self.cfg())
-            land_soon.tick_ended(self.engine, self.cfg(act=("land",)))
+            land_soon.tick_ended(self.engine, self.cfg(act=("merge-finished",)))
         started.assert_called_once_with("land-soon")
 
     def test_a_merge_by_a_command_starts_the_process(self):
