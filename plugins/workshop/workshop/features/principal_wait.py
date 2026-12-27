@@ -72,12 +72,12 @@ def concerns(text: str, ours: set[str]) -> bool:
     return any(re.search(rf"(?<![\w/.-]){re.escape(name)}(?![\w/-])", text) for name in ours)
 
 
-def person_only(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bool:
-    """Whether the line is on a checked and green PR that only the person can merge. False where that can't be read, so the line comes back."""
+def person_only(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bool | None:
+    """Whether the line is on a checked and green PR that only the person can merge, or None where that can't be read."""
     try:
         return line["check"] == "ready" and not line["unread"] and left_to_person(engine, cfg, line["text"].split()[0])
     except focus.BROKEN:
-        return False
+        return None
 
 
 def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]) -> Iterator[tuple[str, str]]:
@@ -92,10 +92,11 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]
         text = line["text"]
         if not name or (any(cannot in text for cannot in unread) if line["unread"] else concerns(text, ours)):
             what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
-            if what not in state["told"] and person_only(engine, cfg, line):
+            if what not in state["told"] and (only := person_only(engine, cfg, line)) is not False:
                 if text in state["once"]:  # the text holds the PR and its head
                     continue
-                state["once"].append(text)
+                if only:
+                    state["once"].append(text)
             yield what, text
 
 

@@ -54,9 +54,19 @@ Some PRs only the person can merge. `workshop merge` refuses them to the Princip
 - The PR, or one below it in its stack, has no size or no risk
 - [`without_me.merge`](without_me.md) leaves out the size and risk of one of them
 - `[operator] act` leaves out `merge`
-- A review is missing or asks for changes. This counts only where the repo has `merge = "admin"`, as the merge of the person then skips the review
+- The [second check](second_check.md#what-it-does-to-the-merge) holds the PR, or one below it. The line comes back once that check says `safe`
+- Workshop can't read which checks the base needs. A rule that names whole workflows has this effect. It doesn't count in a repo with `commands.touched`, as it stops the person there too
 
-Any other `ready` line comes back after 30 minutes. An open thread alone doesn't change that. A PR comes back too where the go of the person is saved, unless a conflict fix came after it. So does a PR where workshop can't tell whether one of these cases holds.
+An admin merge of the person skips more. Where the repo has `merge = "admin"`, these leave the merge to the person too:
+
+- A review is missing or asks for changes
+- Workshop can't read whether the base asks for a review
+- A PR below it in its stack has an open thread
+- A PR below it has a failed check. In a repo with `commands.touched` this doesn't count
+
+Any other `ready` line comes back after 30 minutes. An open thread on the PR itself doesn't change that. A PR comes back too where the go of the person is saved, unless a conflict fix came after it.
+
+A read of GitHub can fail for a while. Workshop then can't tell who may merge. A head it has told under this rule stays quiet. Any other line comes back after 30 minutes.
 
 ### A fresh chat past 300,000 tokens
 

@@ -112,11 +112,11 @@ def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str,
     return ""
 
 
-def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str) -> str:
-    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below."""
+def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, carried: str = "") -> str:
+    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below. carried is as in refusal()."""
     if not listed(cfg, name):
         return ""
-    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head)
+    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head, carried)
 
 
 def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "") -> str:

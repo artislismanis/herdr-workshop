@@ -26,7 +26,7 @@ from .pipeline import RISKS, SIZES
 from .shell import Offline, ToolError, passes
 from .store import Run, Store, read_state
 from .tools import owner_repo, sets_checks
-from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
+from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, landing, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 
@@ -99,13 +99,33 @@ def end_ticks(engine: Engine, named: dict[str, str | None]) -> None:
 def left_to_person(engine: Engine, cfg: dict[str, Any], url: str) -> bool:
     """Whether the Principal is refused this merge where the go of the person gets past that: "A PR that only the person can merge" in features/principal_wait.md."""
     name = repo_of(cfg, url)[0]
-    if not alone(engine, engine.store.read(MERGING).get(saved_under(engine, url))):
+    pending = engine.store.read(MERGING).get(saved_under(engine, url))
+    if not alone(engine, pending):
         return False
     why, cells = merge_check(engine, cfg, name, url)
     if why:
         return True
-    why = not_ready(engine, url, set(cells) <= set(allowed(cfg, name, "admin")))
-    return cfg["repos"][name].get("merge") == "admin" and why.endswith(("has changes requested", "isn't approved"))
+    from .features import second_check
+
+    checked = (pending.get("fixed") or pending["approved"]) if pending else ""
+    if second_check.listed(cfg, name) and any(second_check.bars(engine, cfg, name, layer, engine.tools.health(layer)["head"], checked if layer == url else "") for layer in landing(engine, url)):
+        return True
+    table = cfg["repos"][name]
+    touched = table.get("commands", {}).get("touched")
+    if table.get("merge") == "admin":
+        why = not_ready(engine, url, set(cells) <= set(allowed(cfg, name, "admin")))
+        if why and not why.endswith(("is a draft", "has checks failed") if touched else "is a draft"):
+            return True
+    if touched:  # it stops the person too where the required checks can't be read
+        return False
+    base = proving(engine, cfg, name, url, engine.tools.pr_state(url)["baseRefName"], pending)
+    try:
+        engine.tools.required_checks(url, base)
+    except STOPS as failed:
+        if passes(failed):
+            raise
+        return True
+    return False
 
 
 def read_by_name(engine: Engine, cfg: dict[str, Any], url: str, pr: dict[str, Any]) -> tuple[Any, ...]:
