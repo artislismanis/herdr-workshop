@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import itertools
 import json
 import os
 import re
@@ -1287,7 +1288,7 @@ class Prepare(unittest.TestCase):
         self.assertIn('Part 2 of 3 of 7, Title. Build only PR 2, "Pin the libraries"', filed[0][3])
         self.assertEqual(sized, [("prep-7", "Small (3 Days)"), ("8", "X-Small (1 Day)")])
         self.assertNotIn("PR:", self.work_item.text)
-        self.assertIn(f'{PREFIX} Split into one work item per PR. This work item builds PR 1 only, "Tests on each runtime". PR 2 is 8, PR 3 is 9. Each is blocked by the one before.', self.work_item.reports)
+        self.assertIn(f'{PREFIX} Split into one work item per PR. This work item builds PR 1 only, "Tests on each runtime". PR 2 is 8 and waits for PR 1. PR 3 is 9 and waits for PR 2.', self.work_item.reports)
         self.assertEqual(run.label, "queued")
         self.assertEqual(self.work_item.tags.count("ai"), 3)
         self.assertEqual(self.engine.in_order("r", ["3", "7", "8", "9"]), ["7", "8", "9", "3"])
@@ -1298,7 +1299,24 @@ class Prepare(unittest.TestCase):
         self.assertEqual([(blocker, title) for _, blocker, title, _ in filed], [("", "Docs"), ("7", "Pins")])
         self.assertIn("starts from the base branch", filed[0][3])
         self.assertEqual(sized, [("8", "Small (3 Days)"), ("9", "X-Small (1 Day)")])
-        self.assertIn("8 needs none of the others, so it starts at once.", self.work_item.reports[-1])
+        self.assertIn("PR 2 is 8 and waits for none, so it starts at once. PR 3 is 9 and waits for PR 1.", self.work_item.reports[-1])
+
+    def test_the_split_comment_names_the_blocker_each_part_was_filed_with(self):
+        for alone in (flags for count in range(2, 6) for flags in itertools.product((False, True), repeat=count - 1)):
+            with self.subTest(alone=alone):
+                case = Prepare("test_a_split_work_item_takes_the_name_of_the_pr_it_builds")
+                case.setUp()
+                try:
+                    filed, _ = case.splitting()
+                    lines = "".join(f"PR: Part {n}{' | alone' if by_itself else ''}\n" for n, by_itself in enumerate((False, *alone), 1))
+                    case.design(f"### How\n\nSplit.\n\n{lines}QUEUE: hold\nVERDICT: READY\n")
+                    said = re.findall(r"PR (\d+) is (\w+) and waits for (?:PR (\d+)|none)", case.work_item.reports[-1])
+                    keys = {"1": "7", **{n: key for n, key, _ in said}}
+                    self.assertEqual([keys.get(before, "") for _, _, before in said], [blocker for _, blocker, _, _ in filed])
+                    self.assertEqual(len(said), len(alone))
+                finally:
+                    case.tearDown()
+                    case.doCleanups()
 
     def test_a_write_that_fails_part_way_resumes_without_filing_twice(self):
         filed, _ = self.splitting(fail_on=2)

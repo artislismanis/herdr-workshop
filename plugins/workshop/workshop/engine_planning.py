@@ -262,10 +262,8 @@ class Planning:
         if kind := workstreams.split(self.store, run.repo, list(zip(keys, blockers, strict=False)), design, {key: owned[n] for n, key in enumerate(keys, 1) if n in owned}):
             self.store.event(run, "check_failed", reason=f"workstream record: the design holds what looks like {kind}, so the record leaves it out")
         getattr(source, "retitle", lambda key, title: None)(run.key, parts[0][0])  # the work item now builds PR 1 alone, so it takes that name
-        rest = ", ".join(f"PR {n} is {key}" for n, key in enumerate(keys[1:], 2))
-        alone = [key for key, (_, _, by_itself) in zip(keys[1:], parts[1:]) if by_itself]
-        free = f" {', '.join(alone)} {'needs' if len(alone) == 1 else 'need'} none of the others, so {'it starts' if len(alone) == 1 else 'they start'} at once." if alone else ""
-        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}. Each is blocked by the one before.{free}")
+        rest = " ".join(f"PR {n} is {key} and waits for {f'PR {before}' if (before := blocked_by(parts, n)) else 'none, so it starts at once'}." for n, key in enumerate(keys[1 : len(parts)], 2))
+        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}")
         self.store.event(run, "split", parts=keys[1:])
 
     def _size_part(self, source: Source, n: int, key: str, size: str, offered: bool) -> None:
