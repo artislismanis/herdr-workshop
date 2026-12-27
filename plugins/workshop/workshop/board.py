@@ -111,6 +111,7 @@ class Frame(NamedTuple):
     edge: int = 0
     right: int = 0
     rows: int = 0
+    story: tuple[str, str] | None = None  # the row whose story was open on it
 
 
 class Target(NamedTuple):
@@ -399,6 +400,13 @@ class Board:
         about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
         self.unfolded = ref if self.unfolded == ref else None
         return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
+
+    def told(self, ref: tuple[str, str] | None, width: int) -> tuple[str, str] | None:
+        """The row, where its story shows: you opened it, or it has no decision to fold it under."""
+        from .features import question_first  # here, as `workshop update` loads no feature file
+
+        shows = (self.open or self.panelled(width)) and (self.unfolded == ref or question_first.asked(self.standing(), ref) is None)
+        return ref if shows else None
 
     def question_keys(self, ref: tuple[str, str] | None, one: Any) -> list[tuple[str, int]]:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
@@ -1628,7 +1636,7 @@ class Board:
                 pass  # its row has left the list
             elif self.panelled(width):
                 self.peek(action, frame.ref)
-                self.unfolded = self.unfolded if action == self.selected(self.lines(width)) else None
+                self.unfolded = action if action == frame.story else None
                 self.picked, self.viewing, self.side, self.earlier = action, "", 0, False  # the panel shows it, so there's nothing to open
             elif self.asking is frame.card:
                 self.enter(action)
@@ -1650,17 +1658,18 @@ class Board:
             return any(LINK_KEYS[kind][0] == key for kind, _ in self.asking.links)
         if key in ANYWHERE:
             return True
-        lines, was = self.lines(width), (self.picked, self.side, self.earlier)
+        lines, was = self.lines(width), (self.picked, self.side, self.earlier, self.unfolded)
         if frame.ref != (self.open or self.selected(lines)):
             if frame.ref not in self.choices(lines):
                 return False
             self.picked, self.side, self.earlier = frame.ref, 0, False
+        self.unfolded = frame.story
         if not key:
             return True
         offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
         if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
             return True
-        self.picked, self.side, self.earlier = was
+        self.picked, self.side, self.earlier, self.unfolded = was
         return False
 
     def peek(self, ref: tuple[str, str], shown: tuple[str, str] | None) -> None:
@@ -1856,7 +1865,7 @@ class Board:
             self.lit = True
             for y, left, right in self.selection(self.grab, self.reach):
                 screen.chgat(y, left, max(right - left, 0), curses.A_REVERSE)
-        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows)
+        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows, self.told(self.open or chosen, width - 1))
         screen.refresh()
 
     def colours(self) -> dict[str, int]:

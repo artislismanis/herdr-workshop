@@ -11,6 +11,7 @@ from unittest import mock
 
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
+from workshop.boardview import FOLD  # noqa: E402
 from workshop.board import ANSWER, BACKLOG, DELIVERY, DROP, FIND, NOW, RELEASE_WAIT, Ask, Board  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from board_fakes import PIPELINE, pr, run  # noqa: E402
@@ -323,6 +324,87 @@ class Links(Case):
         self.board.picked = self.board.unfolded = ("r", "3")
         self.held_over(("#file", str(report)), lambda: setattr(self.board, "picked", ("r", "2")))
         self.assertEqual((self.board.viewing, self.board.picked), (str(report), ("r", "3")))
+
+
+class Stories(Case):
+    """The story of a run folds under its decision when another row is selected."""
+
+    def setUp(self):
+        super().setUp()
+        for key in self.keys:
+            for name in ("plan.md", "plan-1.md"):
+                (self.store.files(run(key)) / name).write_text("The plan\n", encoding="utf-8")
+
+    def test_a_click_in_an_open_story_acts_through_random_moves_while_its_row_is_listed(self):
+        """The rule always holds, whatever moves between the press and the release."""
+        chance = random.Random(1452)
+        landed = collections.Counter()
+        for turn in range(150):
+            for run_file in filter(Path.exists, (self.store.path("r", key) for key in ("0", "5"))):
+                run_file.unlink()  # from the turn before
+            for key in self.keys:
+                self.stop(key, chance.choice(("stop", "working")))
+            self.reread()
+            self.board.picked, self.board.viewing, self.board.earlier, self.board.asking = None, "", False, None
+            self.draw()
+            drawn_for = self.shown()
+            self.board.picked, self.board.unfolded = chance.choice((None, drawn_for)), drawn_for
+            self.draw()
+            wanted = chance.choice([f"key:{ord('e')}", ("#file", str(self.store.files(run(drawn_for[1])) / "plan.md")), drawn_for])
+            at = self.press(wanted)
+            for key in chance.sample([*self.keys, "0", "5"], 3):
+                if chance.random() < 0.3 and self.store.exists("r", key):
+                    self.store.path("r", key).unlink()
+                else:
+                    self.stop(key, chance.choice(("stop", "working")))
+            self.board.picked = chance.choice((self.board.picked, None))
+            self.reread()
+            self.draw()
+            listed = drawn_for in self.rows()
+            before = self.board.picked, self.board.unfolded
+            self.release(at)
+            after = self.board.picked, self.board.unfolded
+            self.draw()
+            with self.subTest(turn=turn, wanted=wanted, drawn_for=drawn_for, listed=listed):
+                if listed:
+                    self.assertEqual((self.shown(), self.board.frame.story), (drawn_for, drawn_for))
+                else:
+                    self.assertEqual(after, before)
+                self.assertEqual(self.board.earlier, listed and wanted == f"key:{ord('e')}")
+                self.assertEqual(bool(self.board.viewing), listed and wanted[0] == "#file")
+                landed[wanted if isinstance(wanted, str) else wanted[0], listed] += 1
+        self.assertGreater(min(landed.values()), 3)
+        self.assertEqual(len(landed), 6)
+
+    def test_a_click_in_the_story_of_a_working_run_acts_though_the_run_stops_first(self):
+        """With no decision the story shows at once. The stop folds it under the pointer."""
+        for key in self.keys:
+            self.stop(key, "working")
+        self.reread()
+        self.board.picked = ("r", "2")
+        self.held_over(f"key:{ord('e')}", lambda: self.stop("2"))
+        self.assertEqual((self.board.earlier, self.board.unfolded), (True, ("r", "2")))
+
+    def test_the_line_that_opens_a_story_opens_the_one_it_was_drawn_for(self):
+        self.draw()
+        first = self.shown()
+        self.held_over(f"key:{FOLD}", lambda: self.stop("0"))
+        self.assertEqual((self.board.picked, self.board.unfolded), (first, first))
+
+    def test_a_story_stays_folded_when_the_list_moves_with_no_click(self):
+        self.draw()
+        self.board.unfolded = self.shown()
+        self.stop("0")
+        self.reread()
+        self.draw()
+        self.assertIsNone(self.board.unfolded)
+
+    def test_a_key_that_has_gone_leaves_the_fold_as_it_was(self):
+        self.draw()
+        first = self.shown()
+        self.board.unfolded = first
+        self.held_over(f"key:{ord('e')}", lambda: (self.stop("0"), (self.store.files(run(first[1])) / "plan-1.md").unlink()))
+        self.assertEqual((self.board.earlier, self.board.picked, self.board.unfolded), (False, None, None))
 
 
 class TabsAndChips(Case):
