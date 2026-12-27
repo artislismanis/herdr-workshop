@@ -27,6 +27,7 @@ REFUSED_PAUSE = 5  # seconds. A refusal for the limit can be a one-off, so it ge
 GH_TRIES = 3  # a few seconds in all, as a tick holds the lock while it waits
 GITHUB_HOST = "api.github.com"
 RESOLV = Path("/etc/resolv.conf")
+COMMAND = "~/.local/bin/workshop"  # for the hooks of an agent, whose PATH can lack that folder: docs/reference/safety.md, "What an agent is kept from"
 
 
 class ToolError(RuntimeError):

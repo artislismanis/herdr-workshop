@@ -212,7 +212,7 @@ class Settings(unittest.TestCase):
         flag, *_ = started(Tools(), work, False, before=json.dumps({"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "mine"}]}]}}))
         local = json.loads((work / ".claude" / "settings.local.json").read_text())
         for settings in (agent_settings(), json.loads(flag.read_text()), local):
-            self.assertEqual(self.held(settings), ["workshop hide-tokens"] * 2)
+            self.assertEqual(self.held(settings), ["~/.local/bin/workshop hide-tokens"] * 2)
             self.assertNotIn("matcher", settings["hooks"]["PostToolUse"][-1])
         self.assertEqual(local["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "mine")
 
@@ -220,4 +220,4 @@ class Settings(unittest.TestCase):
         for tool in ("Read", "mcp__jira__get"):
             with reading() as (_, found):
                 Tools().claude("hi", "haiku", [tool])
-            self.assertEqual(self.held(found[-1]), ["workshop hide-tokens"] * 2)
+            self.assertEqual(self.held(found[-1]), ["~/.local/bin/workshop hide-tokens"] * 2)

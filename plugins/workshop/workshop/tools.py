@@ -32,7 +32,7 @@ from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, p
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -1079,8 +1079,8 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
     return gh_login.without(os.environ) | (env or {})
 
 
-SESSION_HOOK = "workshop session-token"
-GUARD_HOOK = transcripts.GUARD_HOOK
+SESSION_HOOK = f"{COMMAND} session-token"
+GUARD_HOOK = f"{transcripts.GUARD_HOOK} || exit 2"  # only exit 2 stops a call
 PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
@@ -1101,7 +1101,7 @@ def with_session_hook(settings: dict[str, Any], on: bool) -> dict[str, Any]:
 def with_guard(settings: dict[str, Any], flag: Path) -> dict[str, Any]:
     """Settings with the guard on spacing, which reads the deny rules from `flag`, the file these settings go to."""
     hooks = settings.get("hooks", {})
-    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD_HOOK} {shlex.quote(str(flag))}"}]}
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{transcripts.GUARD_HOOK} {shlex.quote(str(flag))} || exit 2"}]}
     return settings | {"hooks": hooks | {"PreToolUse": [*hooks.get("PreToolUse", []), guard]}}
 
 

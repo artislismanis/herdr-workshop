@@ -1010,7 +1010,7 @@ class OpenPrincipal(unittest.TestCase):
                 Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
         self.assertEqual(kept["env"]["OTEL_RESOURCE_ATTRIBUTES"], "host=dev,role=principal")
-        self.assertEqual(kept["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "workshop hide-tokens")
+        self.assertEqual(kept["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "~/.local/bin/workshop hide-tokens")
 
     def test_the_tab_takes_the_connectors_named_for_it(self):
         tabs = {"result": {"tabs": []}}

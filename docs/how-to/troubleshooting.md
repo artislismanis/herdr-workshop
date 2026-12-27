@@ -187,7 +187,7 @@ A tool is missing or too old. A run would fail part way. Install the version the
 
 ### `tool workshop`
 
-The link at `~/.local/bin/workshop` is missing or broken. The guard hooks of the agents run it. The line has two ways to install again. In a clone, run `./install.sh`. For the plugin alone, run the `herdr` command. Then run `workshop doctor --no-launch`.
+The link at `~/.local/bin/workshop` is missing or broken. The guard hooks of the agents run it. Without it, they refuse each Bash call. The line has two ways to install again. In a clone, run `./install.sh`. For the plugin alone, run the `herdr` command. Then run `workshop doctor --no-launch`.
 
 ### `config`
 

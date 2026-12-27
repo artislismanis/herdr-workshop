@@ -48,7 +48,9 @@ herdr plugin update workshop
 herdr plugin uninstall workshop && rm ~/.local/bin/workshop
 ```
 
-The install links `~/.local/bin/workshop`. Open a new shell where that folder isn't on your `PATH` yet. An uninstall leaves that link. The last command removes it.
+The install links `~/.local/bin/workshop`. Where that folder isn't on your `PATH` yet, add it and open a new shell. A running herdr server keeps its old `PATH`, and its agents call `workshop` by name. Once no agent is at work, run `herdr server stop` and start herdr again.
+
+An uninstall leaves `~/.local/bin/workshop`. The `rm` above removes it. Uninstall once no agent is at work. Without the link, the guards refuse each Bash call of an agent.
 
 The install stops where `~/.local/bin/workshop` is a file. It also stops at a link to a copy herdr didn't install. It says what is in the way. It stops too where Python is missing or too old.
 

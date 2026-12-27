@@ -214,14 +214,17 @@ class Sessions(unittest.TestCase):
     """Runs the hook that each start writes, as Claude Code does."""
 
     def assert_guarded(self, settings: dict, project: Path = Path("/")):
-        env = os.environ | {"CLAUDE_PROJECT_DIR": str(project), "WORKSHOP_CONFIG": str(self.config), "PATH": f"{PLUGIN / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+        env = os.environ | {"CLAUDE_PROJECT_DIR": str(project), "WORKSHOP_CONFIG": str(self.config), "HOME": str(self.home)}
         for command, wanted in (("git  push --force", 2), ("git push \\\n--force", 2), ("git  status", 0)):
             codes = [subprocess.run(["sh", "-c", hook], input=call(command), env=env, capture_output=True, text=True).returncode for hook in hooks(settings)]
             self.assertEqual(max(codes), wanted, command)
 
     def setUp(self):
-        self.config = Path(tempfile.mkdtemp()) / "config.toml"
+        self.home = Path(tempfile.mkdtemp())
+        self.config = self.home / "config.toml"
         self.config.write_text("[repos]\n")
+        (self.home / ".local/bin").mkdir(parents=True)
+        (self.home / ".local/bin/workshop").symlink_to(PLUGIN / "bin/workshop")
 
     def test_a_run_agent_at_launch_and_on_a_resume(self):
         work = repo()
