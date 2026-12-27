@@ -180,7 +180,7 @@ class Board:
         self.grab: tuple[int, int] | None = None  # where a press was, until its release
         self.reach: tuple[int, int] | None = None  # how far the drag has got
         self.lit = False  # whether a redraw has shown that drag
-        self.held: Target | None = None  # what was drawn under that press
+        self.pressed: Target | None = None  # what was drawn under that press
         self.frame = Frame()
         self.before: Frame | None = None  # the screen that queued input was aimed at, or None once the queue is empty
         self.painted: dict[int, list[tuple[int, str]]] = {}  # what's on each row, since a drag selects what's drawn
@@ -1672,11 +1672,11 @@ class Board:
             target = self.aimed(x, y)
             if target and isinstance(target.action, str) and target.action.startswith("tab:"):  # a tab switches on the press, so a hand that moves before the release still lands
                 return self.act(target, width)
-            self.grab, self.reach, self.held, self.lit = (x, y), None, target, False
+            self.grab, self.reach, self.pressed, self.lit = (x, y), None, target, False
         elif state & curses.REPORT_MOUSE_POSITION and self.grab:
             self.reach = (x, y)
         elif state & curses.BUTTON1_RELEASED and self.grab:
-            start, target, self.grab, self.reach, self.held = self.grab, self.held, None, None, None
+            start, target, self.grab, self.reach, self.pressed = self.grab, self.pressed, None, None, None
             if y == start[1] and abs(x - start[0]) < JITTER:
                 return self.act(target, width)
             self.copy_selection(start, (x, y))
