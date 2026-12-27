@@ -57,7 +57,7 @@ class Box(unittest.TestCase):
     def setUp(self):
         test_asks.Listed.setUp(self)
         self.source, self.calls, self.call, self.now = Source("size-l", "risk-high"), 0, None, 1000.0
-        self.sessions = [("lead", str(self.store.root / "lead"))]
+        self.sessions = [("lead", str(self.store.root / "principal"))]
         real = question_guard.Engine
 
         def engine(*args, **kwargs):
@@ -731,12 +731,12 @@ class Outside(unittest.TestCase):
             proof = root / "agent-settings" / "sessions" / "s1.gh-check"
             proof.parent.mkdir(parents=True)
             proof.touch()
-            for session, known in ((("s1", "/x"), True), (("s2", str(root / "lead")), True), (("s2", str(root / "lead" / "work")), False), (("", ""), False)):
+            for session, known in ((("s1", "/x"), True), (("s2", str(root / "principal")), True), (("s2", str(root / "principal" / "work")), False), (("", ""), False)):
                 with self.subTest(session=session), mock.patch.object(acting, "sessions", return_value=[session]):
                     self.assertEqual(acting.in_principal_tab(root), known)
-            (root / "lead").mkdir()
+            (root / "principal").mkdir()
             self.addCleanup(os.chdir, os.getcwd())
-            os.chdir(root / "lead")
+            os.chdir(root / "principal")
             for sessions, known in (([("", "")], True), ([("s2", "")], True), ([("s2", "/x")], False), ([], False)):
                 with self.subTest(sessions=sessions), mock.patch.object(acting, "sessions", return_value=sessions):
                     self.assertEqual(acting.in_principal_tab(root), known)

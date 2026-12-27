@@ -55,7 +55,7 @@ class Sent(Noted):
         self.assertEqual(code, 0, err)
 
     def tried(self, *argv, by="principal", after=None):
-        lead = str(self.engine.store.root / "lead")
+        lead = str(self.engine.store.root / "principal")
         self.sessions = {"principal": [("lead", lead)], "unread": [("", "")], "other": [("mine", "/somewhere")]}.get(by, [])
         env = {"WORKSHOP_VIA": "board"} if by == "board" else {}
         out, err = io.StringIO(), io.StringIO()
@@ -333,7 +333,7 @@ class AsThePerson(Sent):
     def test_decide_from_the_principal_reads_as_the_person(self):
         self.to_build(PLAIN)
         self.ask()
-        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "lead"))]):
+        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))]):
             [one] = asks.listing(self.engine, {"repos": {}})
         self.send("decide", str(one.number), SAID)
         self.assertIn(f"A: {SAID}", self.text("answers.md"))

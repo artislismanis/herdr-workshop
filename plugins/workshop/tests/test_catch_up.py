@@ -55,7 +55,7 @@ class Caught(unittest.TestCase):
         self.chat([typed("hello", SPOKE), replied(SPOKE)])
 
     def chat(self, lines, file="one"):
-        folder = transcripts.transcripts(self.store.root / "lead")
+        folder = transcripts.transcripts(self.store.root / "principal")
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{file}.jsonl").write_text("".join(f"{line if isinstance(line, str) else json.dumps(line)}\n" for line in lines), encoding="utf-8")
 

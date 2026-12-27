@@ -26,7 +26,7 @@ def opened(open_tab, tabs: bool = True) -> tuple[list[dict], str]:
     """The flag settings and the local settings of a new tab, and its brief."""
     made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
     with tempfile.TemporaryDirectory() as folder:
-        home = Path(folder) / "lead"
+        home = Path(folder) / "principal"
         with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, *([{"result": {"tabs": []}}] if tabs else []), made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
             open_tab(Tools(), home)
         local = json.loads((home / ".claude" / "settings.local.json").read_text())

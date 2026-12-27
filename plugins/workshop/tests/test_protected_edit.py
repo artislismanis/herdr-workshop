@@ -429,7 +429,7 @@ class Yes(Edits):
         tools, wrote = Tools.__new__(Tools), {}
         tools.lead_token = ""
         with mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value={"result": {"root_pane": {"pane_id": "p"}}}), mock.patch("workshop.tools.settings_file", side_effect=lambda path, settings: wrote.update(settings)):
-            tools._lead_tab("s", self.root / "lead", "", None, ["workshop"], PRINCIPAL_TAB, PRINCIPAL_TAB, resume=True)
+            tools._lead_tab("s", self.root / "principal", "", None, ["workshop"], PRINCIPAL_TAB, PRINCIPAL_TAB, resume=True)
         self.assertTrue(refused(wrote["permissions"]["deny"], "Bash", "workshop apply-edit repo/DE-1 abc"))
 
     def test_a_terminal_shows_it_whole_and_waits_for_the_word_outside_the_lock(self):

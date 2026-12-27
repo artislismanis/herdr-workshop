@@ -67,7 +67,7 @@ class Collected(Case):
         patch.start()
         self.addCleanup(patch.stop)
         self.now = 1_800_000_000.0
-        self.folder = transcripts.transcripts(self.engine.store.root / "lead")
+        self.folder = transcripts.transcripts(self.engine.store.root / "principal")
 
     def turn(self, name, file="s.jsonl"):
         path = self.folder / file

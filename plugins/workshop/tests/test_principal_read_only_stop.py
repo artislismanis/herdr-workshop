@@ -73,7 +73,7 @@ class ReadOnlyStop(test_principal_words.Sent):
         return err
 
     def number(self):
-        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "lead"))]):
+        with mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))]):
             [one] = asks.listing(self.engine, {"repos": {}})
         return str(one.number)
 

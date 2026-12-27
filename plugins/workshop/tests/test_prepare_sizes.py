@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from workshop import __main__ as cli  # noqa: E402
+from workshop import __main__ as cli, old_names  # noqa: E402
 from workshop.doctor import Result, _repo  # noqa: E402
 from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.pipeline import PipelineError, load  # noqa: E402
@@ -37,23 +37,21 @@ TODAY = (
     ({"prepare_pipeline": "prepare-staged"}, (None, None, ONE, ONE, ONE, STAGED, STAGED, STAGED, STAGED)),
 )
 
-def old_stand_in(repo, name, mine):
-    """`stand_in` while each old name shipped a file of its own, for the test that compares the two. `mine` holds the names you have a file of."""
-    for new, old, key in (("medium", "prepare-medium", "medium_pipeline"), ("large", "prepare", "prepare_pipeline")):
-        if name in (new, old) and key in repo:
+def old_stand_in(repo, name):
+    """`stand_in` as it went for a new name, for the test that compares the two."""
+    for new, key in (("medium", "medium_pipeline"), ("large", "prepare_pipeline")):
+        if name == new and key in repo:
             return repo[key]
-        if name == new and new not in mine and old in mine:
-            return old
     return name
 
 
-def old_preparing(repo, size, risk, mine):
+def old_preparing(repo, size, risk):
     """`preparing` as it went with `old_stand_in`."""
     name = shipped()[cell_for(size)]["prepare"]
     if "pipeline" not in repo:
         cell = cell_for(size, risk)
         name = repo.get("profiles", {}).get(cell, {}).get("prepare", shipped()[cell]["prepare"])
-    return old_stand_in(repo, name, mine)
+    return old_stand_in(repo, name)
 
 
 def own_folder(case):
@@ -111,10 +109,8 @@ class BySize(Sized):
 
     def test_old_and_new_code_agree_on_generated_configs(self):
         pick = random.Random(1209)
-        names = ("none", "medium", "large", "prepare", "prepare-medium", "prepare-draft", "prepare-staged")
+        names = ("none", "medium", "large", "prepare-draft", "prepare-staged")
         files = {
-            "prepare": 'steps = ["write-work-item", "queue"]\n',
-            "prepare-medium": 'steps = ["interview-work-item", "queue"]\n\n[step.queue]\nminutes = 7\n',
             "large": 'steps = ["outline", "join", "queue"]\n',
             "medium": 'steps = ["write-work-item", "queue"]\n\n[step.queue]\nminutes = 8\n',
         }
@@ -130,9 +126,7 @@ class BySize(Sized):
             past = pick.choice([(), (), (), ("planned",), ("planned", "designed")])
             size, risk = ("", "") if past else (pick.choice(("", "S", "M", "L")), pick.choice(("", "low", "medium", "high")))
             with self.subTest(mine=mine, repo=repo, size=size, risk=risk, past=past):
-                name = old_stand_in(repo, "large", mine) if past else old_preparing(repo, size or "L", risk or "low", mine)
-                if name not in mine:
-                    name = NEW.get(name, name)  # an old name with no file of yours loads its new one, yours first
+                name = old_stand_in(repo, "large") if past else old_preparing(repo, size or "L", risk or "low")
                 found = self.begun(repo, size, risk, past)
                 if name in ("none", "small"):
                     self.assertIsNone(found)
@@ -142,50 +136,33 @@ class BySize(Sized):
     def test_every_shipped_cell_names_one_of_the_three(self):
         self.assertEqual({cell: settings["prepare"] for cell, settings in shipped().items()}, dict(zip(CELLS, ["small"] * 2 + ["medium"] * 3 + ["large"] * 4, strict=True)))
 
-    def test_an_old_name_in_the_config_starts_a_run_saved_under_the_new_one(self):
+    def test_an_old_name_in_the_config_is_refused_with_the_new_one_before_any_label(self):
         for old, new in NEW.items():
             for repo, size in (({"prepare_pipeline": old}, "L"), ({"medium_pipeline": old}, "M"), ({"profiles": {"M-low": {"prepare": old}}}, "M")):
                 with self.subTest(repo=repo):
-                    pipeline = self.begun(repo, size)[0]
-                    self.assertEqual((pipeline["name"], pipeline), (new, load(new)))
-
-    def test_an_old_name_as_a_cells_delivery_pipeline_loads_the_new_one(self):
-        for old, new in NEW.items():
-            with self.subTest(old):
-                built = build("S-low", {"pipeline": old})
-                self.assertEqual((built["name"], built["steps"]), (new, load(new)["steps"]))
-
-    def test_your_own_file_under_the_new_name_runs_where_the_config_has_the_old_one(self):
-        for old, new in NEW.items():
-            with self.subTest(old):
-                (self.own / f"{new}.toml").write_text('steps = ["outline", "join", "queue"]\n')
-                self.assertEqual(listed(self.begun({"profiles": {"M-low": {"prepare": old}}}, "M")[1]), STAGED)
-
-    def test_your_own_delivery_pipeline_reached_by_an_old_name_is_refused_before_any_label(self):
-        for old, new in NEW.items():
-            for repo in ({"medium_pipeline": old}, {"profiles": {"M-low": {"prepare": old}}}):
-                with self.subTest(repo=repo):
-                    (self.own / f"{new}.toml").write_text(DELIVERY)
-                    with self.assertRaisesRegex(PipelineError, f"^{new}.toml from yours for this repo can't prepare a work item"):
-                        self.begun(repo, "M")
+                    with self.assertRaisesRegex(PipelineError, f"{old} is the old name of the pipeline {new}, so name {new}"):
+                        self.begun(repo, size)
                     self.assertEqual(self.tagged(), [])
                     self.engine.start.assert_not_called()
 
-    def test_a_cell_gives_way_to_the_repos_key_under_either_name(self):
-        for key, names in (("medium_pipeline", ("medium", "prepare-medium")), ("prepare_pipeline", ("large", "prepare"))):
-            for name in names:
-                with self.subTest(name):
-                    self.assertEqual(self.begun({key: "prepare-draft", "profiles": {"S-low": {"prepare": name}}}, "S")[0]["name"], "prepare-draft")
+    def test_an_old_name_as_a_cells_delivery_pipeline_is_refused(self):
+        for old, new in NEW.items():
+            with self.subTest(old), self.assertRaisesRegex(PipelineError, f"so name {new}"):
+                build("S-low", {"pipeline": old})
 
-    def test_your_own_file_under_an_older_name_runs_until_one_has_the_new_name(self):
-        for new, old, size in (("medium", "prepare-medium", "M"), ("large", "prepare", "L")):
+    def test_a_cell_gives_way_to_the_repos_key(self):
+        for key, name in (("medium_pipeline", "medium"), ("prepare_pipeline", "large")):
+            with self.subTest(name):
+                self.assertEqual(self.begun({key: "prepare-draft", "profiles": {"S-low": {"prepare": name}}}, "S")[0]["name"], "prepare-draft")
+
+    def test_your_own_file_under_an_older_name_is_refused_and_never_skipped(self):
+        for old, new, size in (("prepare-medium", "medium", "M"), ("prepare", "large", "L")):
             with self.subTest(new):
                 (self.own / f"{old}.toml").write_text('steps = ["write-work-item", "queue"]\n')
+                with self.assertRaisesRegex(PipelineError, f"{old}.toml has an old name. Rename it to {new}.toml"):
+                    self.begun({}, size)
+                (self.own / f"{old}.toml").rename(self.own / f"{new}.toml")
                 self.assertEqual(listed(self.begun({}, size)[1]), DRAFT)
-                (self.own / f"{new}.toml").write_text('steps = ["outline", "join", "queue"]\n')
-                self.assertEqual(listed(self.begun({}, size)[1]), STAGED)
-        (self.own / "large.toml").unlink()
-        self.assertEqual(listed(self.begun({}, labels=["planned"])[1]), DRAFT)
 
     def test_a_small_of_your_own_with_a_talk_runs_it(self):
         (self.own / "small.toml").write_text('steps = ["interview-work-item", "queue"]\n')
@@ -227,8 +204,6 @@ class Doctor(unittest.TestCase):
             return {result.name: result for result in _repo("r", {"path": str(self.path)} | repo, {}, [])}
 
     def test_it_lists_your_own_file_in_use(self):
-        (self.own / "prepare-medium.toml").write_text('steps = ["write-work-item", "queue"]\n')
-        self.assertEqual(self.found()["r pipelines"].note, "prepare-medium from yours for this repo")
         (self.own / "medium.toml").write_text('steps = ["write-work-item", "queue"]\nskips = ["interview-work-item"]\n')
         found = self.found()
         self.assertEqual((found["r pipelines"].note, found["r pipeline steps"].note), ("medium from yours for this repo", ""))
@@ -249,38 +224,34 @@ class Doctor(unittest.TestCase):
         found = self.found(profiles={"S-low": {"prepare": "smal"}})["r profiles"]
         self.assertEqual((found.ok, found.detail), (False, "profiles.S-low: no pipeline called smal"))
 
-    def test_it_warns_of_each_setting_that_names_an_old_pipeline(self):
+    def test_the_config_check_names_each_setting_that_has_an_old_pipeline(self):
         for old, new in NEW.items():
             with self.subTest(old):
-                found = self.found(prepare_pipeline=old, medium_pipeline=old, review_pipeline=old, profiles={"M-low": {"prepare": old}, "S-low": {"pipeline": old}}, sources=[{"provider": "github", "pipeline": old}])["r old pipeline names"]
-                self.assertTrue(found.ok)
-                self.assertTrue(found.note.startswith("warning: "), found.note)
-                for place in ("prepare_pipeline", "medium_pipeline", "review_pipeline", "profiles.M-low.prepare", "profiles.S-low.pipeline", "sources[0].pipeline"):
-                    self.assertIn(f"`repos.r.{place}` from `{old}` to `{new}`", found.note)
+                repo = {"prepare_pipeline": old, "medium_pipeline": old, "review_pipeline": old, "profiles": {"M-low": {"prepare": old}, "S-low": {"pipeline": old}}, "sources": [{"provider": "github", "pipeline": old}]}
+                said = cli.bad_config({"repos": {"r": repo}})
+                for place in ("prepare_pipeline", "medium_pipeline", "review_pipeline", "profiles.M-low.prepare", "profiles.S-low.pipeline", "sources.pipeline"):
+                    self.assertIn(f"`repos.r.{place}` from `{old}` to `{new}`", said)
 
     def test_it_says_nothing_where_no_setting_or_file_has_an_old_name(self):
-        self.assertNotIn("r old pipeline names", self.found(medium_pipeline="prepare-draft", prepare_pipeline="large", commands={"qa": "prepare"}))
+        repo = {"medium_pipeline": "prepare-draft", "prepare_pipeline": "large", "commands": {"qa": "prepare"}}
+        self.assertNotIn("r old names", self.found(**repo))
+        self.assertEqual(old_names.in_config({"repos": {"r": repo}}), [])
 
-    def test_it_warns_of_your_own_file_under_an_old_name_with_the_new_file_name(self):
+    def test_it_fails_your_own_file_under_an_old_name_with_the_new_file_name(self):
         for old, new in NEW.items():
             with self.subTest(old):
                 file = self.own / f"{old}.toml"
                 file.write_text('steps = ["write-work-item", "queue"]\n')
-                note = self.found()["r old pipeline names"].note
-                self.assertTrue(note.startswith("warning: "), note)
-                self.assertIn(f"`{file}` to `{new}.toml`", note)
+                found = self.found()["r old names"]
+                self.assertEqual((found.ok, found.detail), (False, f"{file} has an old name. Rename it to {new}.toml."))
                 file.unlink()
-
-    def test_it_lists_your_own_file_that_an_old_name_reaches(self):
-        (self.own / "large.toml").write_text('steps = ["outline", "join", "queue"]\n')
-        self.assertEqual(self.found(conflict_pipeline="prepare")["r pipelines"].note, "large from yours for this repo")
 
     def test_a_profiles_or_sources_of_the_wrong_type_is_still_reported(self):
         for repo, said in (({"profiles": "prepare"}, "profiles is a table"), ({"profiles": {"S-low": ["prepare"]}}, "a cell takes only"), ({"sources": "prepare"}, "must be a list of tables")):
             with self.subTest(repo=repo):
                 found = self.found(**repo)
                 self.assertTrue(any(not result.ok and said in result.detail for result in found.values()), found)
-                self.assertNotIn("r old pipeline names", found)
+                self.assertNotIn("r old names", found)
 
 
 class WorkItems(FakeWorkItems):
