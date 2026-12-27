@@ -75,6 +75,25 @@ class Headings(unittest.TestCase):
             found = placed(listed(*texts))
             self.assertEqual(sorted(found), sorted(set(wanted)), texts)
 
+    def test_any_two_texts_with_code_blocks_keep_each_block_whole_under_its_own_headings(self):
+        blocks = {"- block 1": "```sh\n# A\nx\n```", "- block 2": "```\nx\nx\n```", "- block 3": "~~~\nNone.\n```\n~~~", "- block 4": "```\ny\n```"}
+        dice = random.Random(1379)
+        for _ in range(2000):
+            texts, wanted = [], []
+            for _ in range(2):
+                lines = [dice.choice([f"{'#' * dice.randint(3, 6)} {dice.choice('AB')}", "- step", *blocks]) for _ in range(dice.randint(0, 12))]
+                texts.append("\n".join(["## Release steps", *(blocks.get(line, line) for line in lines)]))
+                wanted += placed(lines)
+            found = "\n".join(listed(*texts))
+            for name, block in blocks.items():
+                found = found.replace(block, name)
+            self.assertEqual(sorted(placed(found.split("\n"))), sorted(set(wanted)), texts)
+
+    def test_a_block_a_text_never_closes_takes_in_no_step_of_the_other_text(self):
+        for fence in ("```", "~~~~"):
+            found = listed("## Release steps\n### On prod\n- Restart it.\n", f"## Release steps\n{fence}sh\nx\n")
+            self.assertEqual(found, [f"{fence}sh", "x", fence, "### On prod", "- Restart it."])
+
 
 class LiveCheck(unittest.TestCase):
     URL = base.Release.URL

@@ -11,7 +11,7 @@ from typing import Any
 from . import cost, livecheck
 from .checkouts import mark_merged
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
-from .review import HEADING, fenced, section, sections
+from .review import FENCE, HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
 
@@ -33,12 +33,17 @@ def _steps_by_heading(parts: list[list[str]]) -> list[str]:
         code = fenced(part)
         path: list[tuple[int, str]] = []
         for number, line in enumerate(part):
+            if code.get(number - 1):  # a block is one step, as dropping a line of it could leave it open
+                said[-1] = (said[-1][0], f"{said[-1][1]}\n{line}")
+                continue
             if number not in code and (mark := HEADING.match(line)):
                 path = [above for above in path if above[0] < len(mark[1])] + [(len(mark[1]), mark[2] or "")]
                 line = ""
             elif line.strip(" -*+.").lower() in NO_STEPS:  # agents write "None." under the heading, which isn't a step for anyone
                 continue
             said.append((tuple(words for _, words in path), line))
+        if code.get(len(part) - 1) and (fence := FENCE.match(said[-1][1].split("\n")[0])):
+            said[-1] = (said[-1][0], f"{said[-1][1]}\n{fence[1]}")
     said.sort(key=lambda one: bool(one[0]))
     top = min(3, 7 - max((len(under) for under, _ in said), default=0))  # so the deepest heading has six marks at most
     steps: list[str] = []
@@ -49,7 +54,7 @@ def _steps_by_heading(parts: list[list[str]]) -> list[str]:
             steps += [f"{'#' * (top + depth)} {under[depth]}".rstrip() for depth in range(shared, len(under))]
             above = under
         if line:
-            steps.append(line)
+            steps += line.split("\n")
     return steps
 
 
