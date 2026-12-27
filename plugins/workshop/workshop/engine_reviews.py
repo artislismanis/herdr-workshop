@@ -1,6 +1,7 @@
 """Reviews: of other people's PRs, your review of a delivery and its handover, replies to comments, and the shadow verdict."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Park, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .store import Run
 from .tools import LOCAL_SETTINGS, sets_checks
@@ -186,10 +187,10 @@ class Reviews:
             run.queued_at, run.queued_prompt, run.wake_at = 0.0, "", 0.0
             report = self._report(run, run.pipeline["steps"][-1])
             text, why = "", ""
-            if report.exists():
-                if report.stat().st_mtime_ns not in run.old_reports:
-                    text, why = self.reviewer_report(run)
-            elif kept := sorted((path for path in [*self._numbered(report).values(), *report.parent.glob(f"stale-*.{report.name}")] if opens(path) and path.stat().st_mtime_ns not in run.old_reports), key=lambda path: path.stat().st_mtime_ns):
+            if os.path.exists(report):  # `Path.exists` raises on a link into a locked folder
+                if stat_of(report).st_mtime_ns not in run.old_reports:
+                    text, why = self.reviewer_report(run) if opens(report) else ("", "workshop can't open its report.")
+            elif kept := sorted((path for path in [*self._numbered(report).values(), *report.parent.glob(f"stale-*.{report.name}")] if stat_of(path).st_mtime_ns not in run.old_reports), key=lambda path: stat_of(path).st_mtime_ns):
                 report, why = kept[-1], "workshop set it aside and no new one came."
             blocking = blocking_ids(text)
             # `folder_ino` is noted as an agent gets work. One that got some and gave no verdict is never silent.
@@ -228,7 +229,7 @@ class Reviews:
         self.ask_again(run, "\n".join([
             f"Ask: {run.pr} merged, and its review gives no verdict. Will you check it?" if why else f"Ask: {run.pr} merged with a fault its review found. Will you fix it?",
             f"Why now: No verdict, as {why}" if why else f"Why now: {'; '.join(found) or 'The review asks for changes'}.",
-            f"Why now: {f'The full report is in {report}. ' if report.exists() else ''}No reply can start on a merged PR.",
+            f"Why now: {f'The full report is in {report}. ' if os.path.exists(report) else ''}No reply can start on a merged PR.",
             "Option 1: Yes. You read what merged, as workshop can't judge it." if why else "Option 1: Yes. You open a work item for the fix, as workshop opens none.",
             "Option 2: No. The code stays as it merged.",
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",

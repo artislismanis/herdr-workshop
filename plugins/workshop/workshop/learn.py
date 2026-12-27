@@ -14,7 +14,7 @@ from . import leaks
 from .events import ended_as, said_no
 from .pipeline import prompt_dirs, prompt_source, workflow_files
 from .reason_codes import kind_of
-from .review import finding_blocks, findings, load_notes, opens, verdicts
+from .review import finding_blocks, findings, load_notes, opens, stat_of, verdicts
 from .said import said_by
 from .shell import ToolError, passes
 from .store import Run, Store, stamp
@@ -184,10 +184,10 @@ def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Ro
                     continue
             yield Round(path.name, path.stat().st_mtime, text, not comments, path, part)
     # qa writes no verdict, and its exit file holds only the last one, so the log says which outputs failed.
-    outputs = sorted(((path.stat().st_mtime, path) for path in folder.glob("qa*.md") if opens(path)), reverse=True)
+    outputs = sorted(((stat_of(path).st_mtime, path) for path in folder.glob("qa*.md")), reverse=True)
     for event in events:
         if event["type"] == "step" and event.get("step") == "qa" and event.get("verdict") == "FAILED":
-            if found_at := next(((at, path) for at, path in outputs if at <= stamp(event["at"]) + 1), None):
+            if (found_at := next(((at, path) for at, path in outputs if at <= stamp(event["at"]) + 1), None)) and opens(found_at[1]):
                 yield Round(f"{found_at[1].name}, qa failed", found_at[0], _read(found_at[1])[-QA_TAIL:], True, found_at[1])
         elif (no := said_no(event)) or event["type"] == "overridden":
             who = said_by(event.get("who") or event.get("by"), "you")

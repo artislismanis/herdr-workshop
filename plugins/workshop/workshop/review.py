@@ -299,6 +299,14 @@ def opens(path: Path) -> bool:
     return os.path.isfile(path) and os.access(path, os.R_OK)  # `Path.is_file` raises on a link into a locked folder
 
 
+def stat_of(path: Path) -> os.stat_result:
+    """The times of a saved report that is there, whether it opens or not. A link that leads nowhere has its own."""
+    try:
+        return path.stat()
+    except OSError:
+        return path.lstat()
+
+
 def load_notes(path: Path) -> list[dict[str, Any]]:
     """The reviewer's notes. It writes this file by hand, so a bad one means no notes, not a stop."""
     try:

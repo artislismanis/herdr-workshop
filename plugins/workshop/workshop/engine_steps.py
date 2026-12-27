@@ -1816,8 +1816,13 @@ class Steps:
         asked = f"{step['id']}%"
         if run.loops.get(asked):
             return []
+        rounds = self._numbered(report).values()
+        if (shut := [path.name for path in rounds if not opens(path)]) and any(f["kind"] == "blocking" for f in found):
+            run.loops[asked] = 1
+            self.store.event(run, "check_failed", reason=f"finding check: {', '.join(shut)} can't be opened, so every finding stays")
+            return []
         # One raised before was checked then, or is a person's call, so it isn't second-guessed. A `pre-existing` one never was.
-        earlier = {(f["id"], f["summary"]) for path in self._numbered(report).values() if opens(path) for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
+        earlier = {(f["id"], f["summary"]) for path in rounds if opens(path) for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
         new = [f for f in found if f["kind"] == "blocking" and (f["id"], f["summary"]) not in earlier]
         if not new:
             return []

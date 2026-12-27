@@ -1,5 +1,6 @@
 """Grades a sampled share of deliveries against a rubric, with a cheap model, so drift in real work shows in `stats`. It only records a score: nothing here acts on a run."""
 
+import os
 import random
 import re
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER
 from .launch import PATIENCE, config_path, locked
 from .pipeline import contract_text, standards
-from .review import opens
+from .review import opens, stat_of
 from .shadow import claims
 from .shell import ToolError
 from .store import Run, stamp
@@ -150,9 +151,10 @@ def _reports(engine: Engine, run: Run, target: str, delivery: Delivery) -> str:
             continue
         report = engine.store.files(run) / step.get("output", f"{step['id']}.md")
         aside = [p for p in report.parent.glob("stale-*") if re.fullmatch(rf"stale-\d+\.{re.escape(report.stem)}(-\d+)?{re.escape(report.suffix)}", p.name)]  # a later `send-to` renamed them
-        rounds = [p for p in (report, *engine._numbered(report).values(), *aside) if opens(p) and claimed - 1 <= p.stat().st_mtime <= handed + 1]
+        rounds = [p for p in (report, *engine._numbered(report).values(), *aside) if os.path.lexists(p) and claimed - 1 <= stat_of(p).st_mtime <= handed + 1]
         if rounds:
-            found[report.name] = max(rounds, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
+            last = max(rounds, key=lambda p: stat_of(p).st_mtime)
+            found[report.name] = last.read_text(encoding="utf-8", errors="replace") if opens(last) else "[Workshop can't open this report.]"
     return "\n\n".join(f"### {name}\n\n{_cut(text, REPORTS_ROOM // len(found))}" for name, text in found.items())
 
 
