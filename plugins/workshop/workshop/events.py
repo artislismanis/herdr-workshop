@@ -216,6 +216,7 @@ EVENTS = {
     "noticed": Event("2026-11-01", "Someone else acted on a PR you're reviewing.", {"what": Field("a list of what they did")}),
     "offline": Event("2026-12-01", "gh couldn't reach GitHub after a few tries, so the step stays where it was for the next tick.", {"step": STEP, "reason": REASON}),
     "part_filed": Event("2026-12-23", "A sign-off filed one of the work items a split needs.", {"part": Field("its key", mark=ID)}),
+    "part_linked": Event("2026-12-27", "A sign-off gave a split's work item its blocker, which the comment on a split names.", {"part": Field("its key", mark=ID), "blocker": Field("the key of the work item it waits for, or empty for none", mark=ID)}),
     "stalled": Event("2026-12-21", "A working agent made no commit for `stall_minutes`, so the board marks the run. It logs once for each stall and never stops the run.", {"step": STEP, "minutes": Field("the `stall_minutes` setting", mark=NUMBER)}),
     "unanswered": Event("2026-12-17", "herdr gave no answer about an agent or its pane, which is not a death, so the step stays where it was for the next tick.", {"step": STEP, "reason": REASON}),
     "overridden": Event("2026-10-31", "A step was taken as good enough by hand: the one the run stopped at, or one that `send-to` went past.", {"step": STEP, "note": NOTE}, BY),

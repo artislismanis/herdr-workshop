@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from test_learn import DAY, FINDING, a_run, failed_rounds, found, log, put  # noqa: E402
-from workshop import lead, learn, workstreams  # noqa: E402
+from workshop import lead, learn, sources, workstreams  # noqa: E402
 from workshop.engine import PREFIX, STEP_TIMEOUT, Engine, Park  # noqa: E402
 from workshop.without_me import off_list  # noqa: E402
 from workshop.engine_base import blocked_by, check_overlap, estimating, owned_files, part, size_named  # noqa: E402
@@ -1317,6 +1317,26 @@ class Prepare(unittest.TestCase):
                 finally:
                     case.tearDown()
                     case.doCleanups()
+
+    def test_the_split_comment_guesses_no_blocker_for_a_part_with_no_link_on_record(self):
+        self.splitting()
+        self.engine.store.note("r", "prep-7", "part_filed", part="5")
+        self.design(self.SPLIT)
+        self.assertIn("PR 2 is 5 and keeps the blocker it already has. PR 3 is 8 and waits for PR 2.", self.work_item.reports[-1])
+
+    def test_the_split_comment_names_the_blocker_a_rerun_linked(self):
+        filed, _ = self.splitting()
+
+        def add_part(original, blocker, title, body):
+            filed.append((original, blocker, title, body))
+            sources.FILED("8")
+            raise ToolError("Jira down")
+
+        add, self.work_item.add_part, self.work_item.link_part = self.work_item.add_part, add_part, lambda *args: None
+        run = self.design(self.SPLIT)
+        self.work_item.add_part = add
+        self.engine.resume(run)
+        self.assertIn("PR 2 is 8 and waits for PR 1.", self.work_item.reports[-1])
 
     def test_a_write_that_fails_part_way_resumes_without_filing_twice(self):
         filed, _ = self.splitting(fail_on=2)
