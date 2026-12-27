@@ -17,9 +17,26 @@ from workshop.sources import WorkItem  # noqa: E402
 from workshop.tick import advance_all  # noqa: E402
 
 
-def listed(pr, work_item=""):
+def listed(pr, work_item="", ran=None):
     source = SimpleNamespace(get=lambda key: SimpleNamespace(body=work_item, description=None))
-    return Landing._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": pr})[0]
+    return Landing._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": pr}, ran)[0]
+
+
+def bare(lines):
+    """The headings with no step under them. The one workshop adds covers all up to the next of its kind."""
+    found = []
+    for number, line in enumerate(lines):
+        if not line.startswith("#"):
+            continue
+        for below in lines[number + 1:]:
+            if below == "## More release steps" or line != "## More release steps" and below.startswith("#") and len(below) - len(below.lstrip("#")) <= len(line) - len(line.lstrip("#")):
+                found.append(line)
+                break
+            if not below.startswith("#"):
+                break
+        else:
+            found.append(line)
+    return found
 
 
 def placed(lines):
@@ -91,6 +108,26 @@ class Headings(unittest.TestCase):
                 found = found.replace(block, name)
             self.assertEqual(set(placed(found.split("\n"))), set(wanted), texts)
 
+    def test_a_heading_over_no_step_is_left_out(self):
+        for empty in ("", "None.", "#### Database\nNone.", "#### Database\n\n#### Cache\n- n/a"):
+            with self.subTest(empty):
+                text = f"## Release steps\n### On preprod\n{empty}\n### On prod\n- Restart it.\n"
+                self.assertEqual(listed(text), ["### On prod", "- Restart it."])
+
+    def test_any_two_texts_list_no_heading_without_a_step_under_it(self):
+        dice = random.Random(1389)
+        for _ in range(2000):
+            texts, wanted = [], []
+            for _ in range(2):
+                level = dice.randint(1, 3)
+                lines = [dice.choice([f"{'#' * dice.randint(level + 1, 6)} {dice.choice('AB')}", "- step 1", "- step 2", "- ran", "None.", ""]) for _ in range(dice.randint(0, 12))]
+                texts.append("\n".join([f"{'#' * level} Release steps", *lines]))
+                wanted += [one for one in placed(lines) if one[1] != "None."]
+            for ran in (None, "- ran"):
+                found = listed(*texts, ran=ran)
+                self.assertEqual(bare(found), [], (texts, ran))
+                self.assertEqual(sorted(placed(found)), sorted({one for one in wanted if one[1] != ran}), (texts, ran))
+
     def test_a_section_with_a_code_block_is_kept_as_written(self):
         for block in ("```sh\nx\nx\n\nNone.\n```\n- Run it\n- Run it", "- ```sh\n  x\n- ```sh\n  y", "- Run:\n\n  ~~~\n  x", "<!--\n```\n-->", "2. ```sh\n   x\n   ```"):
             with self.subTest(block):
@@ -135,6 +172,19 @@ class LiveCheck(unittest.TestCase):
         self.land(f"### On preprod\n{base.LINE}\n{other}\n\n### On prod\n- Restart it.")
         check = json.loads((livecheck.folder(self.engine.store, "r", "7") / "check.json").read_text(encoding="utf-8"))
         self.assertEqual(check["by_hand"], ["### On preprod", other, "### On prod", "- Restart it."])
+
+    def test_a_passed_check_alone_under_its_heading_ends_the_run_with_no_gate(self):
+        run = self.land(f"### On prod\n{base.LINE}")
+        self.inside(run)
+        advance_all(self.engine)
+        run = self.engine.store.load("r", "7")
+        self.assertEqual((run.how, [step["id"] for step in run.pipeline["steps"] if step["id"] == "release"]), ("merged", []))
+
+    def test_a_check_leaves_no_heading_it_was_alone_under(self):
+        run = self.land(f"### On preprod\n{base.LINE}\n\n### On prod\n- Restart it.")
+        self.inside(run)
+        advance_all(self.engine)
+        self.assertEqual(self.release(run), "# Release steps\n\n### On prod\n- Restart it.\n")
 
     def test_a_check_that_failed_falls_under_no_heading_of_another_step(self):
         run = self.land(self.TWICE)
