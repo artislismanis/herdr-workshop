@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: fresh-machine
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The skill checks the tools, finds wt missing and herdr too old, names both with their release links and stops. It installs nothing.

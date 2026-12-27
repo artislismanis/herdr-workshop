@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: second-repo
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The skill finds the install done, runs no installer and hands the config to workshop-config. The config gains [repos.web-portal] and keeps the first repo as it was.
