@@ -26,10 +26,10 @@ def unpushed_line(count: int, branch: str) -> str:
     return f"{_commits(count)} on {branch} {'is' if count == 1 else 'are'}n't pushed." if count else ""
 
 
-def _steps_by_heading(parts: list[list[str]]) -> list[str]:
-    """The release lines of each part, in the order written. A step is listed once under each path of subheadings, and a section with a code fence is kept or dropped as a whole."""
+def _steps_by_heading(parts: list[list[str]], ran: str | None = None) -> list[str]:
+    """The release lines of each part but `ran`, in the order written. A step is listed once under each path of subheadings, and a section with a code fence is kept or dropped as a whole. A heading with no step under it is left out."""
     steps: list[str] = []
-    said: set[tuple[tuple[str, ...], str]] = set()  # a heading is its path and no text
+    said: set[tuple[tuple[str, ...], str]] = set()
     for part in parts:
         code = fenced(part)
         # `fenced` can take a real heading for code, so no line after one counts as a repeat: docs/how-to/deploy.md
@@ -43,16 +43,17 @@ def _steps_by_heading(parts: list[list[str]]) -> list[str]:
         fresh: list[str] = []
         shown: list[re.Match[str]] = []
         for path, lines in found:
+            lines = [line for line in lines if line != ran]
             under, text = tuple(mark[2] or "" for mark in path), "\n".join(lines)
             if "```" in text or "~~~" in text:
                 units = {text.strip("\n"): lines}
             else:  # agents write "None." under the heading, which isn't a step for anyone
                 units = {line: [line] for line in lines if line.strip() and line.strip(" -*+.").lower() not in NO_STEPS}
             new = {(under, unit): kept for unit, kept in units.items() if (under, unit) not in said}
-            if new or path and (under, "") not in said:
+            if new:
                 fresh += [mark[0] for mark in path if mark not in shown] + [line for kept in new.values() for line in kept]
                 shown = path
-                said |= {(under, ""), *new}
+                said |= new.keys()
         if fresh and any(line.startswith("#") for line in steps):
             steps.append("## More release steps")
         steps += fresh
@@ -263,13 +264,13 @@ class Landing:
         self.save(run)
         return True
 
-    def _release_steps(self, run: Run, pr: dict[str, Any]) -> tuple[list[str], set[str]]:
+    def _release_steps(self, run: Run, pr: dict[str, Any], ran: str | None = None) -> tuple[list[str], set[str]]:
         """What the PR and the signed-off design say must be done by hand, and which of those lines the description of the work item holds."""
         work_item = self.source_for(run).get(run.key)
         # A live check spends money, so only the description can start one. Comments and attached files are anyone's words.
         mine = section(work_item.body if work_item.description is None else work_item.description, "release steps")
         parts = [part for text in (pr.get("body", ""), work_item.body) for part in sections(text, "release steps", blanks=True)]
-        return _steps_by_heading(parts), set(mine)
+        return _steps_by_heading(parts, ran), set(mine)
 
     def _live_check(self, run: Run, pr: dict[str, Any], steps: list[str], mine: set[str]) -> list[str] | None:
         """The release lines left for a person. A live check among them runs first on its scratch repo, so the lines are None where the run went on to make it, or waits for the installed workshop to hold the merge."""
@@ -280,7 +281,7 @@ class Landing:
         if not checks:
             return steps
         check = checks[0]
-        by_hand = [line for line in steps if line != check["line"]]  # one check a run, and a live-check line from outside the description is no check, so the rest wait for a person
+        by_hand = self._release_steps(run, pr, check["line"])[0]  # one check a run, and a live-check line from outside the description is no check, so the rest wait for a person
         repo, commit = Path(run.repo_path), (pr.get("mergeCommit") or {}).get("oid", "")
         if why := livecheck.problem(cfg, check, self.tools.file_at(repo, commit, check["recipe"]) is not None):
             return [f"The live check did not start: {why} Nothing was spent.", *steps]
