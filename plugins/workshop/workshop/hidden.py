@@ -27,6 +27,7 @@ CELLS = r"(?<!\\)\|"
 CODE_LINE = 20  # characters. A shorter line, such as an import, can be in a report by chance
 SHORT_LINE = 8  # characters. For a reason from a model, which loses little where it's held back by chance
 ARGS = r"\([^()]*(?:\((?:[^()]|\([^()]*\))*\)[^()]*)*\)"  # over several lines too, with brackets in them two deep
+GENERIC = r"<(?:[^()<>\n]|<(?:[^()<>\n]|<[^()<>\n]*>)*>)*>"  # each closes at its own bracket, or a line of many tags takes minutes
 NO_NAME = r"(?!(?:if|else|elif|for|foreach|while|until|unless|switch|case|catch|with|when|match|return|throw|new|try|using|do|it|func|function)(?![\w-]))"
 # A function, a class or a titled test, each at the start of its line, so prose in a comment gives no name. The rest is a look ahead, so a match over many lines hides no other name.
 DEFINED = re.compile(
@@ -36,7 +37,7 @@ DEFINED = re.compile(
         |(?:export[ \t]+)?(?:(?:const|let|var)[ \t]+)?(\w+)[ \t]*(?::(?:=>|[^=\n])*)?=\s*(?:lambda\b|(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?{ARGS}(?:[ \t]*:[^=\n]*)?\s*=>|\w+\s*=>))
         |(?:(?:public|private|protected|static|final|void)[ \t]+)+(?:[\w<>\[\],.]+[ \t]+)*(\w+)[ \t]*\(
         |(?:@test|\w+\.Run|(?:it|test|describe|context)(?:\.\w+)*(?:(?<=\.each)[\s\S]*?[)`](?=\s*\())?)[ \t]*(?:\(\s*)?(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`)
-        |(?:<[^()\n]*>[ \t]+)?(?:{NO_NAME}[\w.]+(?:<[^()\n]*>)?(?:\[\])*[ \t]+){{0,3}}{NO_NAME}([\w-]+)[ \t]*(?:<[^()\n]*>)?{ARGS}\s*(?::[^;\n]*|throws\b[^{{;]*)?\{{
+        |(?:{GENERIC}[ \t]+)?(?:{NO_NAME}[\w.]+(?:{GENERIC})?(?:\[\])*[ \t]+){{0,3}}{NO_NAME}([\w-]+)[ \t]*(?:{GENERIC})?{ARGS}\s*(?::[^;\n]*|throws\b[^{{;]*)?\{{
     ))""",
     re.MULTILINE | re.VERBOSE,
 )

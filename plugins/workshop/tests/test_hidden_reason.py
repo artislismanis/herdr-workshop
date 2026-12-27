@@ -279,6 +279,12 @@ class TheGuard(Reasons):
             hidden.DEFINED.findall(text)
             self.assertLess(time.monotonic() - began, 5, text[:20])
 
+    def test_a_line_of_many_tags_is_read_in_good_time(self):
+        for text in ("a<x> " * 300, "text<b>x</b> and<i>y</i> " * 1000, "Map<string, Set<number>> " * 1000, "a<" * 5000):
+            began = time.monotonic()
+            hidden.DEFINED.findall(text)
+            self.assertLess(time.monotonic() - began, 5, text[:20])
+
     def test_prose_in_a_test_and_a_word_the_builder_reads_give_no_name(self):
         self.to_build()
         folder = self.lay(text='"""\nclass of login that\n"""\ndef a():\n    pass\n\ndef login():\n    pass\n')
