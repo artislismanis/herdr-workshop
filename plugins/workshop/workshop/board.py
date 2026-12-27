@@ -270,12 +270,9 @@ class Board:
         self.reload()
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
 
-    def mtime(self, name: str) -> int:
-        path = self.store.state_path(name)
-        return path.stat().st_mtime_ns if path.exists() else 0
-
-    def stamp(self) -> tuple[int, ...]:
-        return tuple(map(self.mtime, STAMPED))
+    def stamp(self, names: tuple[str, ...] = STAMPED) -> tuple[int, ...]:
+        paths = map(self.store.state_path, names)
+        return tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in paths)
 
     def reload(self) -> bool:
         """Whether a file had changed. The new state is in place once it returns. `look` hands it a read made beside the keys."""
@@ -330,17 +327,17 @@ class Board:
                     "merging": self.store.read(MERGING),
                     "bases": self.store.read(BASES),
                     "hold": settle.load(self.store),
-                    "landing": saved_landing(self.store, self.cfg, events=events),
+                    "landing": saved_landing(self.store, self.cfg, logged=by_run),
                 }
                 standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
-                folders = self.mtime("runs")
+                folders = self.stamp(("runs",))
                 wrote: list[int] = []
                 fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote))
                 # What the list writes itself, a new number or a run's folder, is no change to read again
                 if wrote:
                     stamp = (*stamp[:ASKED], wrote[0], *stamp[ASKED + 1 :])
-                if folders == stamp[0] != (made := self.mtime("runs")) and self.store.all(self.parsed) == runs:
-                    stamp = (made, *stamp[1:])
+                if folders == stamp[:1] != (made := self.stamp(("runs",))) and self.store.all(self.parsed) == runs:
+                    stamp = (*made, *stamp[1:])
             return Read(stamp, events, by_run, restarts, fields, standing, time.perf_counter() - started)
 
     def show(self, found: Read) -> None:
@@ -349,14 +346,15 @@ class Board:
             self.seen, self.events, self.by_run = found.seen, found.events, found.by_run
             return
         self.news += self.logged_more(self.was(), found.events, found.restarts)
-        waiting = self.picked and self.picked in self.your_pile()
+        assert found.standing
+        standing = found.standing.take(found.fields["decisions"])
+        dealt_with = self.picked and self.picked not in {one.ref for one in standing.waiting()} and self.picked in self.your_pile()
         self.seen, self.events, self.by_run, self.restarts = found.seen, found.events, found.by_run, found.restarts
         vars(self).update(found.fields)
-        assert found.standing
         self.framed = {}  # one standing for all that follows
         try:
-            self.keep(found.standing.take(self.decisions))
-            if waiting and self.picked not in self.your_pile():  # dealt with, so the next one is ready
+            self.keep(standing)
+            if dealt_with:  # so the next one is ready
                 self.picked, self.viewing, self.side, self.earlier = None, "", 0, False
             self.focus()
             pile = self.your_pile()

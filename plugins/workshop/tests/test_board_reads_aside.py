@@ -15,7 +15,7 @@ from unittest import mock
 from workshop import board as boards, merging  # noqa: E402
 from workshop.board import Ask, Board  # noqa: E402
 from workshop.features import asks, second_check  # noqa: E402
-from workshop.store import FOCUS, Log, Run, Store, UnknownFormat, run_from  # noqa: E402
+from workshop.store import FOCUS, Log, Run, Store, UnknownFormat, by_run, run_from  # noqa: E402
 from board_fakes import PIPELINE, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
 from test_board_scale import fake_engine  # noqa: E402
@@ -167,6 +167,31 @@ class Loop(World):
         self.loop(lambda: self.save("4"), lambda: ord("q"))
         self.assertFalse(held.release.is_set())
 
+    def test_quitting_halfway_through_a_write_leaves_each_file_whole(self):
+        reached, release, real = threading.Event(), threading.Event(), os.replace
+        self.addCleanup(release.set)
+
+        def replace(made, path):
+            if threading.current_thread() is not threading.main_thread():
+                reached.set()
+                release.wait(20)
+            real(made, path)
+
+        def leave():
+            self.assertTrue(reached.wait(20))
+            return ord("q")
+
+        before = self.store.read(asks.STATE)
+        with mock.patch("workshop.store.os.replace", replace):
+            self.loop(lambda: self.save("4"), leave)
+            for path in self.store.root.rglob("*.json"):
+                json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(self.store.read(asks.STATE), before)
+            aside = self.board.aside
+            release.set()
+            self.assertTrue(aside.done.wait(20))
+        self.assertNotEqual(self.store.read(asks.STATE), before)
+
     def test_a_run_file_that_cannot_be_read_ends_the_board_as_it_would_in_line(self):
         for text, error in (("{", json.JSONDecodeError), ('{"format": 99, "key": "9"}', UnknownFormat)):
             with self.subTest(text=text):
@@ -263,6 +288,14 @@ class OneWholeRead(World):
         self.looked()
         self.assertEqual(self.board.picked, ("r", "2"))
 
+    def test_a_read_that_lands_under_a_card_leaves_the_picked_option(self):
+        card = Ask("r/1", "Which?", (), (("One", "answer", "1"), ("Two", "answer", "2"), ("Three", "answer", "3")), "Your answer", "answer", counted=True)
+        self.board.begin_note(card)
+        self.board.press(curses.KEY_DOWN)
+        self.save("4")
+        self.looked()
+        self.assertEqual((self.board.asking, self.board.choice, len(self.board.runs)), (card, 1, 4))
+
     def test_the_next_question_waits_for_a_read_begun_after_the_command(self):
         held = Held(self, asks, "listing")
         self.save("4")
@@ -288,6 +321,15 @@ class Cheap(World):
         with mock.patch("workshop.store.run_from", wraps=run_from) as parsed:
             self.assertTrue(self.board.reload())
         self.assertEqual(parsed.call_count, 1)
+
+    def test_the_table_is_built_once_where_the_picked_row_still_waits(self):
+        self.board.picked = ("r", "1")
+        for change, picked, builds in ((lambda: self.save("2", "working"), ("r", "1"), 1), (lambda: self.save("1", "working"), None, 2)):
+            with self.subTest(picked=picked):
+                change()
+                with mock.patch.object(self.board, "standing_of", wraps=self.board.standing_of) as built:
+                    self.board.reload()
+                self.assertEqual((self.board.picked, built.call_count), (picked, builds))
 
     def test_a_deleted_run_leaves_the_board_and_the_kept_runs(self):
         self.store.path("r", "2").unlink()
@@ -357,6 +399,24 @@ class Kept(unittest.TestCase):
                 given.append((events, list(events), log.by_run, {key: list(found) for key, found in log.by_run.items()}))
                 for events, was, index, then in given[-5:]:
                     self.assertEqual((events, index), (was, then), turn)
+
+    def test_the_log_by_run_allows_the_merges_the_whole_log_does(self):
+        """Old and new code agree: the tick reads the whole log, and the board hands over its own by run."""
+        chance = random.Random(1353)
+        kinds = {"sized": {"size": ("S", "M", "")}, "rated": {"risk": ("low", "high", "")}, "profiled": {"size": ("S", "M"), "risk": ("low", "high"), "sized_by": ("label", "default"), "rated_by": ("prepare", "default")}, "step": {}}
+        cfg = LANDING | {"repos": {"r": {"without_me": {"merge": ["S-low", "M-low"]}}}}
+        runs = [Run("r", key, "/x", "main", PIPELINE, stands="finished", pr=f"{URL}{key}", cell=cell) for key in "123" for cell in ("", "S-low", "M-high")]
+        said = set()
+        for case in range(300):
+            events = []
+            for _ in range(chance.randrange(12)):
+                kind = chance.choice(list(kinds))
+                events.append({"type": kind, "repo": chance.choice("rq"), "key": chance.choice(("", "prep-")) + chance.choice("123")} | {name: chance.choice(values) for name, values in kinds[kind].items()})
+            whole, held = (merging.saved_landing(mock.Mock(history=lambda: events), cfg, lambda file: {}, logged) for logged in (None, by_run(events)))
+            for run in runs:
+                said.add(whole.allows(run))
+                self.assertEqual(held.allows(run), whole.allows(run), (case, run.key, run.cell))
+        self.assertEqual(said, {True, False})
 
     def test_what_waits_on_a_run_is_what_a_scan_of_every_run_found(self):
         """Old and new code agree. The copy of the old code is here on purpose."""
