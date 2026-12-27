@@ -20,7 +20,13 @@ from workshop.store import FORMAT, Run, Store, read_jsonl
 
 PLUGIN = Path(__file__).resolve().parents[1]
 ROUNDS = 200
-OLD_VALUE = re.compile(r"""(publish[ \t]*=[ \t]*["']ticket["'])|(\bact[ \t]*=.*["']tickets["'])|(auto_approve[ \t]*=.*["']ticket["'])|(\bpark[ \t]*=)""")
+STILL_SAY_LANDED = {  # each file that keeps the word, and why
+    "docs/reference/commands.md": "what a saved name held",
+    "docs/reference/run-files.md": "the table of saved names",
+    "plugins/workshop/workshop/saved_names.py": "the rows of the saved names",
+    "plugins/workshop/workshop/store.py": "comments on the saved field of a run",
+}
+OLD_VALUE = re.compile(r"""(publish[ \t]*=[ \t]*["']ticket["'])|(\bact[ \t]*=.*["'](?:tickets|land)["'])|(auto_approve[ \t]*=.*["']ticket["'])|(\bpark[ \t]*=)""")
 
 
 def folder(case):
@@ -73,8 +79,8 @@ class OldAndNew(unittest.TestCase):
     def test_the_principal_gets_the_same_chores(self):
         rand = random.Random(1)
         for _ in range(ROUNDS):
-            old = rand.choices(("fix", "merge", "resume", "tickets", "work_items"), k=rand.randint(0, 6))
-            new = ["work_items" if word == "tickets" else word for word in old]
+            old = rand.choices(("fix", "merge", "resume", "tickets", "work_items", "land", "merge-finished"), k=rand.randint(0, 8))
+            new = [{"tickets": "work_items", "land": "merge-finished"}.get(word, word) for word in old]
             with self.subTest(act=old):
                 self.assertEqual((launch.bad_roles({"operator": {"act": old}}), launch.acts_of({"operator": {"act": old}})), ("", frozenset(new)))
                 self.assertEqual(launch.acts_of({"operator": {"act": new}}), frozenset(new))
@@ -99,7 +105,8 @@ class OldAndNew(unittest.TestCase):
             with self.subTest(act=value):
                 said = launch.bad_roles({"operator": {"act": value}})
                 self.assertIn("work_items", said)
-                self.assertNotRegex(said, r"\btickets\b")
+                self.assertIn("merge-finished", said)
+                self.assertNotRegex(said, r"\btickets\b|\bland\b")
         for value in ("ticket", ["made-up"], ["ticket", 1], True, [["ticket"]]):
             with self.subTest(auto_approve=value):
                 said = autoapprove.bad("r", {"auto_approve": value})
@@ -123,6 +130,11 @@ class OldAndNew(unittest.TestCase):
             with self.subTest(file=path.name):
                 self.assertEqual(OLD_VALUE.findall(path.read_text(encoding="utf-8")), [])
 
+    def test_only_the_saved_names_still_say_landed(self):
+        repo = PLUGIN.parents[1]
+        files = [path for top in (PLUGIN / "workshop", repo / "docs") for path in top.rglob("*") if path.is_file() and "__pycache__" not in path.parts]
+        self.assertEqual({str(path.relative_to(repo)) for path in files if b"landed" in path.read_bytes().lower()}, set(STILL_SAY_LANDED))
+
     def test_the_move_script_knows_each_old_word_the_code_reads(self):
         saved = tomllib.loads((PLUGIN.parents[1] / "scripts" / "rename" / "843-format-3.toml").read_text(encoding="utf-8"))["saved"]
         for key, words in pipeline.OLD_WORDS.items():
@@ -141,23 +153,25 @@ class Traced(unittest.TestCase):
 
 class Doctor(unittest.TestCase):
     CFG = {
-        "operator": {"act": ["fix", "tickets"]},
+        "operator": {"act": ["fix", "tickets", "land"]},
         "repos": {"a": {"auto_approve": ["ticket"], "profiles": {"S-low": {"step": {"tasks": {"publish": "ticket", "then": {"BLOCKED": {"park": "s3cret"}}}}}}}},
     }
     PLACES = (
         "`operator.act` from `tickets` to `work_items`",
+        "`operator.act` from `land` to `merge-finished`",
         "`repos.a.auto_approve` from `ticket` to `work_item`",
         "`repos.a.profiles.S-low.step.tasks.publish` from `ticket` to `work_item`",
         "`repos.a.profiles.S-low.step.tasks.then.BLOCKED.park` to `stop`",
     )
     NEW = {
-        "operator": {"act": ["work_items"]},
+        "operator": {"act": ["work_items", "merge-finished"]},
         "repos": {"a": {"auto_approve": ["work_item"], "pipeline": "delivery", "profiles": {"S-low": {"step": {"tasks": {"publish": "work_item", "then": {"BLOCKED": {"stop": "park"}}}}}}}},
     }
 
     def test_each_old_value_in_the_config_has_its_place_and_new_word_and_no_other_text(self):
         self.assertEqual(list(doctor.old_words(self.CFG)), list(self.PLACES))
         self.assertEqual(list(doctor.old_words(self.NEW)), [])
+        self.assertEqual(list(doctor.old_words({"operator": {"act": ["land", "merge-finished"]}})), ["`operator.act` from `land` to `merge-finished`"])
 
     def test_doctor_warns_of_the_config_and_stays_green(self):
         def check(cfg):

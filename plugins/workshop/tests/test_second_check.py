@@ -44,7 +44,7 @@ class Checks(Case):
         self.full = False
         self.cfg = {
             "max_active": 5,
-            "operator": {"act": ["land", "merge"]},
+            "operator": {"act": ["merge-finished", "merge"]},
             "repos": {"repo": {"path": str(self.root), "second_check": ["medium", "high"], "without_me": {"merge": ["S-medium"], "admin": ["S-medium"]}}},
         }
         for patch in (

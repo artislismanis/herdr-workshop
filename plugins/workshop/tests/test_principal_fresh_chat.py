@@ -231,7 +231,7 @@ class Briefs(Lead):
         for said, wanted in (
             (opens, ("Start `workshop wait` in the background",)),
             (wake, ("start `workshop wait` again in the background", "Set no schedule for looks", "Set the one for the hourly review again if it is gone")),
-            (hour, ("do the hourly review", "check that `workshop wait` still runs", "`workshop wait --running`", "Start it again in the background", "review your own work", "what landed")),
+            (hour, ("do the hourly review", "check that `workshop wait` still runs", "`workshop wait --running`", "Start it again in the background", "review your own work", "what merged")),
             (job, ("a schedule that runs every hour", "even when nothing is building")),
         ):
             for words in wanted:

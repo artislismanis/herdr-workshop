@@ -318,7 +318,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     for layer, at in heads.items():
         record_merge(engine, repo, layer, at, target, files)
         if tick:  # only here, as a merge another made during the wait is not the tick's
-            left += landed_by_tick(engine, repo, layer)
+            left += merged_by_tick(engine, repo, layer)
     tell_left(engine, left)
     if going:
         engine.store.note(repo, key_of(engine, url), "merged_early", pr=url, checks=going)
@@ -361,7 +361,7 @@ CANCEL_SAID = "it waits for a new go from you, as you cancelled its merge"
 
 
 def landing_on(cfg: dict[str, Any]) -> bool:
-    return {"land", "merge"} <= acts_of(cfg)
+    return {"merge-finished", "merge"} <= acts_of(cfg)
 
 
 def saved_landing(store: Store, cfg: dict[str, Any], read: Callable[[str], dict[str, Any]] | None = None) -> Landing:
@@ -508,7 +508,7 @@ def worked_since(engine: Engine, run: Run) -> bool:
 def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]:
     """The first conditions of hold(), which call nothing."""
     if not landing_on(cfg):
-        return "leave", "`[operator] act` leaves out " + " and ".join(sorted({"land", "merge"} - acts_of(cfg)))
+        return "leave", "`[operator] act` leaves out " + " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     if cancelled := engine.store.read(CANCELLED).get(url):
         return "held", cancelled
     if not (run := delivered(engine.store.all(), repo_of(cfg, url)[0], url)):
@@ -667,20 +667,20 @@ def settle_sent(engine: Engine, cfg: dict[str, Any]) -> None:
             continue
         if state == "MERGED":
             record_merge(engine, repo, url, **sent)
-            left += landed_by_tick(engine, repo, url)
+            left += merged_by_tick(engine, repo, url)
             land_now(engine, url)
         else:
             mark_landing(engine, url, sent=None)
     tell_left(engine, left)
 
 
-def landed_by_tick(engine: Engine, repo: str, url: str) -> list[str]:
+def merged_by_tick(engine: Engine, repo: str, url: str) -> list[str]:
     """Logs a merge of the tick. Gives the PRs it leaves in need of a conflict fix, for `tell_left`."""
     from .features import merge_clash  # here, as features load this module
 
     key = next((r.key for r in engine.store.all() if r.repo == repo and r.pr == url and not (r.on_a_pr or r.independent)), key_of(engine, url))
     left = merge_clash.left_by(engine, url)
-    engine.store.note(repo, key, "landed_by_tick", pr=url, needs_fix=left)
+    engine.store.note(repo, key, "merged_by_tick", pr=url, needs_fix=left)
     note_landing(engine, url, None)
     return left
 

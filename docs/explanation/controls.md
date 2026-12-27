@@ -27,7 +27,7 @@ status: draft
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
 | [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
-| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `landed_by_tick`, `lead_acted` |
+| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `lead_acted` |
 | [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `independent_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
@@ -79,7 +79,7 @@ status: draft
 | [Agent time limits](../reference/operator.md#what-it-keeps-and-what-it-proposes) | Hung agents | `engine_steps.py` | Quiet 20, prompt 10 minutes | `quiet_minutes`, `prompt_minutes` | `held`, `rule_retried` |
 | [Preflight](../how-to/write-a-qa-command.md#writing-a-qa-command) | An expired login | `engine_steps.py` | None | `commands.preflight` | `held` |
 | [Operator](../reference/operator.md#the-operator) | Answers and retries | `operator.py` | On | `[operator] enabled`, standing decisions | `lead_answered`, `lead_retried`, `lead_left` |
-| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, merges, retries, installs, closes by the Principal | `operator.py`, `merging.py`, `tools.py` | None | `[operator] act` | `lead_acted`, `landed_by_tick`, nothing for closes |
+| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, merges, retries, installs, closes by the Principal | `operator.py`, `merging.py`, `tools.py` | None | `[operator] act` | `lead_acted`, `merged_by_tick`, nothing for closes |
 | [Event log](../reference/events.md#events) | What happened | `store.py` | On | No setting | each event |
 | [Run folders](../reference/run-files.md#run-files) | Reports and notes | `store.py` | On | No setting | nothing |
 | [Decision log](../../plugins/workshop/workshop/features/audit.md#the-decision-log) | Who approved what | `features/audit.py` | On | No setting | `audit.jsonl` |

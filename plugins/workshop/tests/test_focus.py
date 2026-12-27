@@ -475,7 +475,7 @@ class Top(World):
                 self.assertIn(NO_LIVE_RUN, self.said("top"))
 
     def test_a_draft_the_tick_has_yet_to_judge_is_workshops_to_merge(self):
-        self.cfg["operator"] = {"act": ["land", "merge"]}
+        self.cfg["operator"] = {"act": ["merge-finished", "merge"]}
         self.cfg["repos"]["r"]["without_me"] = {"merge": ["S-low"]}
         self.store.write(VERDICTS, {"at": NOW, "prs": {PR: {"kind": "wait", "why": "a review runs"}}})
         self.green()
@@ -566,7 +566,7 @@ class Top(World):
                 self.top(pr=PR, stands="finished", step=CI, **dice.choice(({"left_as": "merged"}, {"merged_by": "someone"})))
                 for key in dice.sample(list(HELPERS), dice.randrange(len(HELPERS) + 1)):
                     self.helper(key, stands=dice.choice(("working", "wait", "stop", "finished")))
-                self.assertIn("Top item r/1 has landed", self.said("top"))
+                self.assertIn("Top item r/1 has merged. Set the next: `workshop focus --top <repo>/<key>`", self.said("top"))
 
     def test_property_a_failed_read_never_leaves_top_silent(self):
         def fail(url):
@@ -872,7 +872,7 @@ class Settings(unittest.TestCase):
 class Brief(unittest.TestCase):
     def test_the_principal_sets_both_schedules_and_acts_on_each_line(self):
         job = section(principal_brief(""), "Drive delivery", "##")
-        for wanted in ("as the chat opens", "again after a restart", "`workshop wait`", "`workshop focus`", "every hour", "what landed", "did the top item move", "what was missed", "follow-up work item", "in the same look", "merged, installed and measured", "`workshop ask` until it is cleared", "second fault of one kind", "while the last small fix", "evidence is enough", "a run can finish"):
+        for wanted in ("as the chat opens", "again after a restart", "`workshop wait`", "`workshop focus`", "every hour", "what merged","did the top item move", "what was missed", "follow-up work item", "in the same look", "merged, installed and measured", "`workshop ask` until it is cleared", "second fault of one kind", "while the last small fix", "evidence is enough", "a run can finish"):
             with self.subTest(wanted):
                 self.assertIn(wanted, job)
 

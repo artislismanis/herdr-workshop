@@ -1,6 +1,6 @@
 ## Landing from the tick
 
-The tick merges the draft of a finished run, so it doesn't wait for you or the Principal. It needs `land` and `merge` in `[operator] act`, and the size and risk in [`without_me.merge`](without_me.md). Without both words, the tick lands nothing and asks GitHub nothing for this. `workshop doctor` says whether it is on. Your own waiting merges still finish.
+The tick merges the draft of a finished run, so it doesn't wait for you or the Principal. It needs `merge-finished` and `merge` in `[operator] act`, and the size and risk in [`without_me.merge`](without_me.md). Without both words, the tick merges nothing and asks GitHub nothing for this. `workshop doctor` says whether it is on. Your own waiting merges still finish.
 
 Each merge goes through [the rules for a merge without you](without_me.md). The tick also needs these:
 
@@ -22,7 +22,7 @@ Last, the tick reads the events of the PR on GitHub. It waits where it can't rea
 
 A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
 
-One PR merges at a time in each repo. The next waits until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `landed_by_tick`.
+One PR merges at a time in each repo. The next waits until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`.
 
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
@@ -82,7 +82,7 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 - GitHub is offline.
 - Git can't compare the files of an update in your clone. The event log says why. A merge still waiting after 60 minutes is given up, and you're told.
 
-Where the checks on a held PR have passed, `workshop status` says why in one `unlanded` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
+Where the checks on a held PR have passed, `workshop status` says why in one `unmerged` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
 
 These are left to the Principal, also without a notice:
 
@@ -106,7 +106,7 @@ An open thread, asked changes or a missing approval on GitHub is a failed merge.
 
 Once the tick has marked a PR ready, you are told of a failed check. You are also told if checks it waits for run too long. The tick then gives up, after the same time as any waiting merge.
 
-Where GitHub reads a PR as merged, the tick counts its merge as landed. That holds even after an error. Where GitHub can't be read then, the tick records the merge once it can.
+Where GitHub reads a PR as merged, the tick counts its merge as done. That holds even after an error. Where GitHub can't be read then, the tick records the merge once it can.
 
 ### Where the board lists it
 
@@ -121,7 +121,7 @@ The tick rates finished PRs where it can merge, held ones too. It counts prepare
 
 With no saved cell, the board rates the PR from the log. It counts prepare, the labels at the start and a higher run cell. With no size or risk there, the row goes to Needs you.
 
-A work item that finished since the last tick is under Merging by itself. That needs `land` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
+A work item that finished since the last tick is under Merging by itself. That needs `merge-finished` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
 
 ### Your own go
 

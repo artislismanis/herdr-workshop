@@ -289,7 +289,7 @@ def count_watch(engine: Engine, watched: list[Run], calls: Counter[str], failed:
     engine.store.write(WATCH_CALLS, state)
 
 def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
-    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that landed."""
+    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that merged."""
     runs = {(r.repo, r.key): r for r in engine.store.all()}
     entries = engine.store.read(WATCH)
     changed = False

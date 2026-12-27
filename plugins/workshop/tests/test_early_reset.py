@@ -497,7 +497,7 @@ class Properties(EarlyReset):
     def test_without_resume_in_act_a_stopped_run_stays_with_you(self):
         for seed in range(40):
             rng = random.Random(seed)
-            act = rng.sample(["fix", "land", "merge", "tickets"], rng.randint(0, 4))
+            act = rng.sample(["fix", "merge-finished", "merge", "tickets"], rng.randint(0, 4))
             with self.subTest(seed=seed, act=act):
                 self.setUp()
                 status = rng.choice(["idle", "blocked"])

@@ -88,8 +88,8 @@ class Corrections(unittest.TestCase):
         events = [at("correction", "sweep-learn-1", 9, 10, correction=key, state=state, **fields) for key, state, fields in (("stop:ci", "proposed", {}), ("qa:a.py", "approved", {"work_item": "42"}), ("qa:b.py", "approved", {"work_item": "43"}), ("qa:c.py", "rejected", {}), ("qa:d.py", "approved", {"work_item": "44"}))]
         events.append(at("ended", "43", 10, 10, state="merged"))
         events.append(at("dropped", "44", 10, 11, reason="Not now"))
-        self.assertEqual(stats_data(events)["corrections"], {"a": {"open": {"qa:a.py": "approved as 42, not landed", "stop:ci": "waiting for you"}, "landed": 1, "rejected": 1, "released": 1}})
-        self.assertIn("Corrections:\n  a: 1 landed, 1 rejected, 1 released\n    qa:a.py: approved as 42, not landed\n    stop:ci: waiting for you", stats([*events, spent("1", "build")]))
+        self.assertEqual(stats_data(events)["corrections"], {"a": {"open": {"qa:a.py": "approved as 42, not ended", "stop:ci": "waiting for you"}, "merged": 1, "rejected": 1, "released": 1}})
+        self.assertIn("Corrections:\n  a: 1 merged, 1 rejected, 1 released\n    qa:a.py: approved as 42, not ended\n    stop:ci: waiting for you", stats([*events, spent("1", "build")]))
 
 
 class WatchCalls(unittest.TestCase):

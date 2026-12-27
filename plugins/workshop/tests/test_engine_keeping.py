@@ -2675,7 +2675,7 @@ class Stacked(Case):
             run = self.finish_agent(run, run.step_agent or run.agent, run.current["id"], verdicts.get(run.current["id"], "done"))
         self.assertEqual((run.stands, run.reason, run.current and run.current["id"]), ("finished", "", None))
         self.assertEqual(self.tools.prompts[-1][0], "ws-fd420d-de-1")
-        self.assertIn("Rework round 1 has landed: build done", self.tools.prompts[-1][1])
+        self.assertIn("Rework round 1 has ended: build done", self.tools.prompts[-1][1])
         self.assertFalse(self.engine.store.load("repo", "DE-1").reworked)
 
     def test_a_rework_that_ends_in_a_restack_is_handed_over_again(self):

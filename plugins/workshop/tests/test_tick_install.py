@@ -61,7 +61,7 @@ class TickInstall(Ticking):
 
     def test_without_the_word_it_neither_fetches_nor_installs(self):
         self.merge()
-        for act in ((), ("land", "merge")):
+        for act in ((), ("merge-finished", "merge")):
             self.tick(act)
         self.assertEqual(self.git(self.clone, "rev-parse", "origin/main"), self.first)
         self.assertEqual(self.lines(), [])

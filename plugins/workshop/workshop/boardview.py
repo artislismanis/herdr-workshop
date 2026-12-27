@@ -694,7 +694,7 @@ class Landing:
     dropped: dict[str, Any] = field(default_factory=dict)
     cancelled: dict[str, Any] = field(default_factory=dict)
     marks: dict[str, Any] = field(default_factory=dict)
-    landed: dict[str, Any] = field(default_factory=dict)
+    merged: dict[str, Any] = field(default_factory=dict)
     verdicts: dict[str, Any] = field(default_factory=dict)
     repos: Collection[str] = ()
     allows: Callable[[Run], bool] = lambda run: False
@@ -720,7 +720,7 @@ class Landing:
             return why if entry.get("tick") else ""
         if url in self.dropped:
             return self.dropped[url]["why"]
-        return "" if url in self.landed else self.cancelled.get(url, "") or why
+        return "" if url in self.merged else self.cancelled.get(url, "") or why
 
     def waits_for(self, url: str, work_item: Run | None, since: str, now: float) -> str:
         """What the merge of a PR waits for where workshop makes it, or nothing where it's a person's to make."""
@@ -915,7 +915,7 @@ class Standing:
                 named, why = MERGES_ITSELF, waits or f"the merge of #{number_of(given)}"
             elif self.landing.left(url) and (url in self.landing.dropped or saved.get("move") != "done" and not any(r.merged_by for r in group)):
                 named, word = "Needs you", word if named == "Needs you" else "merge"
-            elif url in self.landing.landed and named == "Needs you" and pr:  # merged since the last refresh
+            elif url in self.landing.merged and named == "Needs you" and pr:  # merged since the last refresh
                 named, word, at = DONE, "merged", stamp(pr["updated"])
         if named == "Needs you" and key in self.hold.snoozed:
             if asleep(self.hold.snoozed[key], change, self.now):

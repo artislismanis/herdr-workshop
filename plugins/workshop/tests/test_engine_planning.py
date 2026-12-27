@@ -477,7 +477,7 @@ class Learning(unittest.TestCase):
         history = self.engine.store.history()
         self.assertEqual([e["reason"] for e in history if e["type"] == "check_failed"], ["no network"])
         self.assertEqual(self.corrections()[-1], (self.SAME["key"], "approved", "9"))
-        self.assertEqual([e["why"] for e in history if e["type"] == "not_asked" and e["key"] == "sweep-learn-3"], ["it's approved as 9, which hasn't landed"])
+        self.assertEqual([e["why"] for e in history if e["type"] == "not_asked" and e["key"] == "sweep-learn-3"], ["it's approved as 9, which hasn't ended"])
 
     def test_your_no_is_in_the_ledger(self):
         self.engine.reject(self.swept(self.SAME), "n")

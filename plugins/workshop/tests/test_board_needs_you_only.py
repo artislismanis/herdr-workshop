@@ -10,7 +10,7 @@ from board_acceptance_world import DELIVERY, HOUR, NOW, OPERATE, REVIEW, WIDTH, 
 from test_board_needs_you_acceptance import Everything
 from workshop.engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGING, VERDICTS, commit_key, pr_key
 
-LANDS = '[operator]\nact = ["land", "merge"]\n[repos.r.without_me]\nmerge = ["S-low"]\n'
+LANDS = '[operator]\nact = ["merge-finished", "merge"]\n[repos.r.without_me]\nmerge = ["S-low"]\n'
 LISTS = {"Now": NOW, "Delivery": DELIVERY, "Review": REVIEW, "Operate": OPERATE}
 
 
