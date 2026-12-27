@@ -177,7 +177,8 @@ class Names:
     def __init__(self, root, tables):
         self.tables, self.steps, self.rows = tables, tables["steps"], [(*row.split(" ", 1), new) for row, new in tables["format_3"].items()]
         self.others, self.states, self.folders = tables["format_3_files"], tables["state_files"], tables["folders"]
-        self.owned = {}  # by repo and key, the old names of agent steps that its run keeps
+        self.old_steps = self.steps | tables["agent_steps"]
+        self.owned = {}  # by repo and key, the old names of steps that its run keeps
         stems = self.stems = self.steps | tables["files"]
         shape = rf"((?:stale-\d+\.)?(?:prompt-|premise-|held-)?)({either(stems)})((?:-(?:\d+|\*))?\.md)"
         self.file = re.compile(shape)
@@ -197,7 +198,7 @@ class Names:
             with contextlib.suppress(OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):  # the plan names a run it can't read
                 run = json.loads(path.read_bytes())
                 steps = {step["id"]: step.get("kind") for step in run["pipeline"]["steps"]}
-                self.owned[run["repo"], run["key"]] = {old for old, new in self.tables["agent_steps"].items() if old in steps and (steps[old] != "agent" or new in steps)}
+                self.owned[run["repo"], run["key"]] = {old for old, new in self.old_steps.items() if old in steps and (steps[old] != "agent" or new in steps or old not in self.tables["agent_steps"])}
 
     def agent_steps(self, run):
         """A run with each agent step under an old name moved to the step that does its work, and in each field that names it. Beside that step it keeps its id."""
@@ -234,10 +235,11 @@ class Names:
         return moved | {"pipeline": run["pipeline"] | {"steps": new_steps}}
 
     def agent_event(self, event):
-        """An event that names the new step for an old agent step, unless its run keeps the old one."""
+        """An event that names the new step for an old one, whatever the format of the log, unless its run keeps the old one."""
         kept = self.owned.get((event.get("repo"), event.get("key")), ()) if all(isinstance(event.get(key), str) for key in ("repo", "key")) else ()
-        news = {old: new for old, new in self.tables["agent_steps"].items() if old not in kept}
-        return {key: news.get(value, value) if isinstance(value, str) and "step" in event and key in WITH_STEP else value for key, value in event.items()}
+        news = {old: new for old, new in self.old_steps.items() if old not in kept}
+        sources = {old: new for old, new in news.items() if old in self.steps}  # a source can be a sweep of yours, such as `design`
+        return {key: (news if key == "target" or key in WITH_STEP and "step" in event else sources if key == "source" else {}).get(value, value) if isinstance(value, str) else value for key, value in event.items()}
 
     def paths(self, text):
         return self.path.sub(lambda found: found[1] + found[2] + self.stems[found[3]] + found[4], text)

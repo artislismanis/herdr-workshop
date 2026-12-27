@@ -132,6 +132,31 @@ class Meaning(Roles):
         drop = lambda found: json.loads(json.dumps(found, default=str))
         self.assertEqual(drop(stats_data(moved, {})), drop(stats_data(new, {})))
 
+    def test_a_log_in_either_format_ends_with_each_step_under_its_new_name(self):
+        """An older workshop in format 2 can hold the step names of format 1 in its log."""
+        tables = base.move_state.load(base.move_state.TABLES)
+        steps = tables["steps"] | tables["agent_steps"]
+        old = [base.event("step", step=name, state="done", seconds=60.0, minutes=1.0) | {"at": f"2026-12-01T10:00:{at:02}Z"} for at, name in enumerate(steps)]
+        old += [base.event("scored", target=name, scorer="s", label="ok", score=1.0, passed=True, step_model="m", week="2026-W49") for name in steps]
+        old += [base.event("spent", step=name, model="m", usd=1.0, seconds=1.0, tokens_in=1, tokens_out=1, minutes=1.0) for name in steps]
+        new = [one | {key: steps[one[key]] for key in ("step", "target") if key in one} for one in old]
+        for number in (1, 2):
+            with self.subTest(number):
+                moved = base.moved_log(old, number)
+                self.assertEqual([(one.get("step"), one.get("target")) for one in moved], [(one.get("step"), one.get("target")) for one in new])
+                self.assertEqual(json.dumps(stats_data(moved, {}), default=str), json.dumps(stats_data(new, {}), default=str))
+
+    def test_the_test_time_of_an_old_step_is_under_its_new_name(self):
+        moved = base.moved_log([base.event("tested", step="implement", minutes=2.0, calls=3)])
+        self.assertEqual(stats_data(moved, {})["test_minutes_by_step"], {"build": {"minutes": 2.0, "calls": 3}})
+
+    def test_a_step_of_your_own_under_an_old_name_keeps_it_in_the_log(self):
+        self.write("runs/shop--K-1.json", {"format": 2, "repo": "shop", "key": "K-1", "state": "working", "pipeline": {"name": "mine", "steps": [{"id": "implement", "kind": "agent", "prompt": "mine.md"}]}})
+        self.write("events.jsonl", [base.event("step", step="implement", state="done"), base.event("step", step="implement", state="done") | {"key": "K-2"}])
+        self.write("moved.json", {"at": "2025-12-25T03:00:00Z", "backup": "before-move-20251225-030000"})
+        self.apply()
+        self.assertEqual([one["step"] for one in self.read("events.jsonl")], ["implement", "build"])
+
 
 class Refused(unittest.TestCase):
     """An old name in a setting stops workshop with the new one. A rule that nobody reads would let a run go on where it had to stop."""

@@ -162,6 +162,8 @@ An agent can resume with settings from before the move. The script gives those a
 
 The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get [their new names](../how-to/change-a-pipeline.md#old-names) in runs and events. A gate or a command under such a name is yours, and stays. An agent step keeps its old id where the run has the new step too.
 
+A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
+
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
 Files in format 1 first go through the step to format 2. The rest of this section is about that step. It renames reports and prompts in the folder of each run, and each path to them. A stop with no reason code gets `unknown`. Its event does too. The reason of a drop is what a person typed, so only the paths in it change. This step drops no line of `events.jsonl`.
