@@ -22,7 +22,37 @@ Last, the tick reads the events of the PR on GitHub. It waits where it can't rea
 
 A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
 
-One PR merges at a time in each repo. The next waits until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`.
+One PR merges at a time in each repo. None merges until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`.
+
+After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
+
+After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, [`land-soon`](land_soon.md) picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
+
+### The next PR catches up early
+
+The next in line can catch up while the checks on the base still run. Where it [has to catch up](../../../../docs/how-to/deploy.md#deploy), the tick brings its branch up to date. The PR stays a draft until those checks and its own have passed.
+
+A PR that needs nothing from the base gets no update. It waits for the base alone, and no later PR goes past it.
+
+Only a PR that passes every other rule on this page gets this. One with an open thread, asked changes or a missing approval gets no update. Nor does a stack, or any PR where a check on the base failed.
+
+Some required checks start only when a PR leaves draft. They don't stop the tick from marking it ready. It then waits for them.
+
+A push by someone else ends the wait, and the next PR gets the turn. [What is left to the Principal](#what-waits-and-what-is-left-to-the-principal) then applies. A push that only merges the base in cleanly keeps the wait.
+
+### An update whose checks fail
+
+The checks of a PR can fail after the tick updates it. The tick then looks at the checks on the base commit that came in:
+
+- They passed: the failure belongs to the PR. The tick gives the merge up and tells you.
+- They failed: the merge waits, and `workshop status` says why. Once the base is green, the tick updates the PR again. That update doesn't count towards [the limit of three](../../../../docs/how-to/deploy.md#deploy).
+- They are running, missing or cancelled: the merge waits for a green base too. The next update counts.
+
+The base can also turn green after a rerun of its own check. The PR isn't blamed for that where one tick saw both red. Otherwise the failure belongs to the PR.
+
+Where the base has a new commit, the tick updates the PR. That update doesn't count. Without a new commit, it reruns the failed checks of the PR. It does so once for each head, after the other checks end.
+
+A second failure belongs to the PR. Some checks [can't be rerun](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require). The tick then gives the merge up and says why.
 
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
@@ -83,6 +113,8 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 - Git can't compare the files of an update in your clone. The event log says why. A merge still waiting after 60 minutes is given up, and you're told.
 
 Where the checks on a held PR have passed, `workshop status` says why in one `unmerged` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
+
+Where a check on the base failed, the line says which: `main is red: ci failed`. For one that is running, missing or cancelled, it says `the checks on main haven't all passed`.
 
 These are left to the Principal, also without a notice:
 

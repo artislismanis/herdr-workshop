@@ -102,7 +102,12 @@ def advance_talks(engine: Engine) -> None:
             engine.advance(run)
     note_herdr(engine)
 
-def advance_all(engine: Engine) -> None:
+def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
+    """What can't wait for a long tick to end: features/land_soon.md."""
+    for name, module in features.having("between_runs").items():
+        hooked(engine, name, "between_runs", partial(module.between_runs, engine, cfg))
+
+def advance_all(engine: Engine, between: Callable[[], None] = lambda: None) -> None:
     """An error in one run costs that run alone: it stays as it was last saved, and the next tick tries it again."""
     from .features.hide_tokens import hide  # here, as features load this module
 
@@ -118,6 +123,7 @@ def advance_all(engine: Engine) -> None:
             log_change(engine, name, why, found.repo, found.key)
         except Exception as unlogged:
             print(hide(f"{name}: can't log how its turn went: {type(unlogged).__name__}: {unlogged}").encode(errors="backslashreplace").decode())
+        between()
     note_herdr(engine)
 
 def _advance_one(engine: Engine, found: Run) -> None:
@@ -163,8 +169,9 @@ def warm_work_items(engine: Engine) -> None:
         except STOPS:
             pass  # check_work_items reads it live and reports what failed
 
-def check_work_items(engine: Engine) -> None:
+def check_work_items(engine: Engine, between: Callable[[], None] = lambda: None) -> None:
     for found in engine.store.all():
+        between()
         run = engine.store.load(found.repo, found.key)  # landing a delivery ends its fix runs, which an older copy would undo
         if run.found_late:
             continue
@@ -318,14 +325,19 @@ class Look:
     fixes: list[str] = field(default_factory=list)
     closed: bool | None = None
 
-def look_outcomes(engine: Engine, cfg: dict[str, Any]) -> list[Look]:
-    """The reads check_outcomes needs, at most every 6 hours. They change nothing, so a tick makes them before the lock."""
-    now, state = engine.clock(), engine.store.read(outcomes.STATE)
-    if now - state.get("looked", 0) < outcomes.EVERY:
+def outcomes_waiting(engine: Engine, cfg: dict[str, Any]) -> list[outcomes.Merged]:
+    """The merged PRs a look is due for. None for 6 hours after the last one."""
+    now = engine.clock()
+    if now - engine.store.read(outcomes.STATE).get("looked", 0) < outcomes.EVERY:
         return []
-    waiting = [m for m in outcomes.due(engine.store.history(), now) if m.repo in cfg.get("repos", {})]
+    return [m for m in outcomes.due(engine.store.history(), now) if m.repo in cfg.get("repos", {})]
+
+def look_outcomes(engine: Engine, cfg: dict[str, Any]) -> list[Look]:
+    """The reads check_outcomes needs. They change nothing, and are slow, so they run with no lock: features/outcome_look.md."""
+    waiting = outcomes_waiting(engine, cfg)
     if not waiting:
         return []
+    now, state = engine.clock(), engine.store.read(outcomes.STATE)
     engine.store.write(outcomes.STATE, state | {"looked": now})  # first, so a failure isn't tried again every tick
     logs: dict[str, list[tuple[str, float, str]] | Exception] = {}
     found = []
@@ -389,7 +401,7 @@ def check_outcomes(engine: Engine, cfg: dict[str, Any], looked: list[Look] | Non
     engine.store.write(outcomes.STATE, state | {"closed": {pr: at for pr, at in closed.items() if pr in seen}})
 
 def look_again(engine: Engine, before: float, looked: list[Look]) -> None:
-    """For a look no tick could log, so the next one makes it again rather than in 6 hours."""
+    """For a look that couldn't be logged, so a later tick starts it again rather than in 6 hours."""
     state = engine.store.read(outcomes.STATE)
     if looked and state.get("looked") == looked[0].at:  # not where another has looked since
         engine.store.write(outcomes.STATE, state | {"looked": before})
@@ -690,8 +702,6 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         before = Counter(engine.tools.reads)
         failed = warm_watched(engine, cfg)
         batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
-        looked_before = engine.store.read(outcomes.STATE).get("looked", 0)
-        looked = look_outcomes(engine, cfg)
         consulted = consult_operator(engine, cfg)
         check_chat(engine, cfg, root)
         started, waited = time.monotonic(), []
@@ -699,13 +709,11 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         def turn() -> None:
             if waited:
                 engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
-            tick(engine, cfg, consulted, looked, batch)
+            tick(engine, cfg, consulted, batch)
             workstream_lead.collect(engine)
 
         if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
             print(f"Held the lock for {time.monotonic() - started:.1f}s")
-        else:
-            look_again(engine, looked_before, looked)
         poll(cfg, engine.store)
         sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
         score(engine, cfg, root)  # this late, as its model calls delay only the install
@@ -716,18 +724,19 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
     last()
 
-def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None, looked: list[Look] | None = None, batch: Batch | None = None) -> None:
+def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None, batch: Batch | None = None) -> None:
     """Move every run on, then start ready work items while there's room. Polling costs no tokens, except the Operator's look at a new question or stop. Given what the Operator found outside the lock, the chat check ran there too."""
     engine.github_meter().probes = True  # one read a tick: features/github_limit.md
     engine.acts = acts_of(cfg)
     set_room(engine, cfg)
     engine.retry_writes()
-    advance_all(engine)
+    between = partial(between_runs, engine, cfg)
+    advance_all(engine, between)
     resume_answers(engine)
     for run in engine.store.all():
         operator.resume(engine, run)
     ask_operator(engine, cfg, consulted)
-    check_work_items(engine)
+    check_work_items(engine, between)
     before = Counter(engine.tools.reads)
     check_approvals(engine)
     approvals = Counter(engine.tools.reads) - before
@@ -735,7 +744,6 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, st
     forget_updates(engine)
     restack_all(engine)
     watch_prs(engine, cfg, batch, approvals)
-    check_outcomes(engine, cfg, looked)
     start_reviews(engine, cfg)
     if consulted is None:
         check_chat(engine, cfg)
@@ -791,6 +799,7 @@ def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
     for name, source, keys in turns:
         repo, checked = cfg["repos"][name], looked[name]
         for key in keys:
+            between_runs(engine, cfg)  # a start is slow
             if engine.store.exists(name, key) or being_prepared(engine, name, key):
                 continue
             if held := open_prs_held(engine, cfg, name):

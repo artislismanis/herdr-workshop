@@ -121,7 +121,7 @@ class TickInstall(Ticking):
         self.assertEqual(self.head(self.clone), new)
 
     def test_an_error_ahead_of_the_lock_still_installs_and_still_raises(self):
-        for step in ("read_limits", "warm_work_items", "warm_watched", "look_outcomes", "consult_operator", "check_chat"):
+        for step in ("read_limits", "warm_work_items", "warm_watched", "consult_operator", "check_chat"):
             with self.subTest(step):
                 new = self.merge(step)
                 with mock.patch.object(tick, step, side_effect=ToolError(f"{step} broke")), self.assertRaisesRegex(ToolError, f"{step} broke"):
