@@ -121,13 +121,14 @@ def unread_before(engine: Engine, url: str, branch: str, at: float) -> bool:
     return any((e["slug"], e["branch"]) == (owner_repo(url), branch) and not e["commit"] and e["at"] <= at and engine.clock() - e["at"] < LAG for e in engine.store.read(BASES).values())
 
 
-def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str, checks: list[dict[str, str]] | None) -> str:
-    """Why a red base stops this merge, or nothing. checks are those of head, or None while they run, as holding the red commit is then enough to wait."""
+def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str, checks: list[dict[str, str]] | None, fresh: bool = True) -> str:
+    """Why a red base stops this merge, or nothing. checks are those of head, or None while they run, as holding the red commit is then enough to wait. Without fresh it goes by the last look at the base, and writes nothing."""
     slug = "/".join(url.split("/")[-4:-2])
     if not any(e["slug"] == slug for e in engine.store.read(BASES).values()):
         return ""
     branch = base_of(engine, url, pr.get("baseRefName") or engine.tools.against_base(url, head)["branch"], usual)
-    look(engine, (slug, branch))
+    if fresh:
+        look(engine, (slug, branch))
     reds = [(u, e) for u, e in engine.store.read(BASES).items() if (e["slug"], e["branch"]) == (slug, branch) and e["red"]]
     if not (stops := [(u, e) for u, e in reds if not (holds(engine, url, e["commit"], head) and (checks is None or lifts(checks, e["red"])))]):
         return ""

@@ -51,21 +51,9 @@ Some PRs only the person can merge. The wait prints the `ready` line of such a P
 
 A new head commit gets a new line when it is checked and green. `workshop focus` prints the line at each call.
 
-`workshop merge` stops the Principal on such a PR where:
+The wait makes the checks of `workshop merge` twice, once as the Principal and once as the person. It merges nothing and writes nothing. The PR is left to the person where the Principal is refused and the person is not. The rules for the Principal are in [without_me.md](without_me.md#the-rules-for-a-merge-without-you).
 
-- The PR, or one below it in its stack, has no size or no risk
-- [`without_me.merge`](without_me.md) leaves out the size and risk of one of them
-- `[operator] act` leaves out `merge`
-- The [second check](second_check.md#what-it-does-to-the-merge) holds the PR, or one below it
-- Workshop can't read which checks the base needs, such as where a rule names whole workflows. In a repo with `commands.touched` this doesn't count. The person can't merge there either
-
-With `merge = "admin"` in the repo, these also leave the merge to the person:
-
-- A review asks for changes
-- A needed review is missing, or workshop can't tell if one is needed. This takes a size and risk that [`without_me.admin`](without_me.md#the-rules-for-a-merge-without-you) leaves out
-- A PR below it has an open thread or a failed check. With `commands.touched`, a failed check doesn't count
-
-Any other `ready` line comes back after 30 minutes. So does one where none of these reasons is left. So does one the person has told workshop to merge, unless a conflict fix came later.
+Any other `ready` line comes back after 30 minutes. An open thread on the PR stops the person too, for one. A draft below the PR in its stack stops nobody, as the tick marks it ready.
 
 Sometimes a read fails, so workshop can't tell who may merge. The wait then doesn't repeat a line it has printed under this rule.
 
