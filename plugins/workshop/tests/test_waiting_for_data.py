@@ -19,6 +19,7 @@ from board_fakes import WIDE, joined  # noqa: E402
 from workshop import stops, where  # noqa: E402
 from workshop.board import DROP, LOOK, NOW, OPERATE  # noqa: E402
 from workshop.boardview import FOR_DATA, Standing, data_line, full_pile, heading, now_view, operations  # noqa: E402
+from workshop.engine import REPORT_LINE  # noqa: E402
 from workshop.engine_base import AFTER_MERGE_STEP, DAILY  # noqa: E402
 from workshop.features import catch_up, page, status  # noqa: E402
 from workshop.launch import running  # noqa: E402
@@ -70,7 +71,7 @@ class Waiting(unittest.TestCase):
         for folded, opened in zip(self.view(run, False), self.view(run, True)):
             self.assertIn(f"  {FOR_DATA} 1", folded)
             self.assertNotIn("Title", folded)
-            self.assertIn("(waits for runs that say LATER, 3 of 10 runs, next look in 6h0m) Title", opened)
+            self.assertIn("(look in 6h0m, 3 of 10 runs, for runs that say LATER) Title", opened)
             for other in ("With agents", "─ Needs you"):
                 self.assertNotIn(other, folded + opened)
 
@@ -112,6 +113,20 @@ class Waiting(unittest.TestCase):
                 self.assertEqual((run.stands, heading(run)), ("stop", "Needs you"))
                 self.assertTrue(run.reason.startswith(f"Follow-up after release: {found}. A check after the merge failed."), run.reason)
                 self.assertEqual(stops.kind(run), stops.FAILURE)
+
+    def test_a_secret_across_the_cut_of_the_line_is_hidden(self):
+        token = "ghp_" + "a1B2c3D4e5F6" * 3  # joined here, so no line of this file looks like one
+        for name, secret, part in (("token", token, token[:12]), ("password", "postgres://app:" + "hunter2horse" + "@host/db", "hunter2")):
+            for before in range(REPORT_LINE - len(secret), REPORT_LINE, 3):
+                text = ("x " * REPORT_LINE)[:before - 1] + " " + secret
+                with self.subTest(name=name, before=before):
+                    self.setUp()
+                    run = self.look(self.after_merge(), said=f"WAITS: {text}")
+                    self.assertNotIn(part, run.data_wait)
+                    self.assertLessEqual(len(run.data_wait), REPORT_LINE)
+                    run = self.look(run, "FAILED", f"FOUND: {text}")
+                    self.assertIn("Follow-up after release: x x", run.reason)
+                    self.assertNotIn(part, run.reason + "".join(self.source.sent))
 
     def test_a_look_under_way_is_with_agents_and_a_second_one_is_refused(self):
         run = self.look(self.after_merge())

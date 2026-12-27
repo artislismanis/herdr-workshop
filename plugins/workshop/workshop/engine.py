@@ -483,7 +483,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
         text = read_agent_file(self._report(run, step)) or ""
         found = re.findall(rf"^{word}:(.*)$", text, re.MULTILINE)[-1:] or ([line.lstrip("-* ") for line in section(text, "handover") or body(text)][:1] if otherwise_first else [])
-        return self._scrub(run, " ".join(clean("".join(found)).split())[:REPORT_LINE])
+        return self._scrub(run, " ".join(clean("".join(found)).split()))[:REPORT_LINE]
 
     def _draft_pr(self, run: Run) -> None:
         if run.on_a_pr:

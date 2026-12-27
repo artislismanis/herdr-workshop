@@ -499,14 +499,16 @@ def rank(word: str, run: Run | None = None) -> int:
     return 2 * (NEXT_UP.index(word) if word in NEXT_UP else len(NEXT_UP)) + (word == "held" and run is not None and run.stands != "stop")
 
 
-def data_line(run: Run, now: float) -> str:
-    """What a run that waits for data waits for, how far it is and when it looks next, as one row."""
+def data_line(run: Run, now: float, on_row: bool = False) -> str:
+    """What a run that waits for data waits for, how far it is and when it looks next, as one line. On a row of the board the end can be cut, so the longest part goes last."""
     if run.waits_for_prod:
         return "waits for prod"
     facts = run.data_facts()
     left = facts["next_look"] - now
-    when = f"next look in {to_go(left)}" if left > 0 else "the look is due"
-    return ", ".join(filter(None, [f"waits for {cell(facts['waiting_for'], 40).rstrip()}", cell(facts["progress"], 30).rstrip(), when]))
+    when = f"look in {to_go(left)}" if left > 0 else "the look is due"
+    what, far = cell(facts["waiting_for"], 40).rstrip(), cell(facts["progress"], 30).rstrip()
+    parts = [when, far, f"for {what}"] if on_row else [f"waits for {what}", far, f"next {when}" if left > 0 else when]
+    return ", ".join(filter(None, parts))
 
 
 def heading(run: Run) -> str:
@@ -944,7 +946,7 @@ class Standing:
                 self.woke.add(key)
         held = self.holds(saved, group) if named not in (DONE, FOR_DATA) else ""
         if named == FOR_DATA:
-            why = data_line(focus, self.now)
+            why = data_line(focus, self.now, on_row=True)
         if named == MERGES_ITSELF:
             said = [*(["checks red"] if saved.get("checks") in FAILING else []), *order_of(group)]
             held, why = "", ", ".join(said) or why
