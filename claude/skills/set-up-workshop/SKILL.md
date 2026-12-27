@@ -113,6 +113,7 @@ This adds the `workshop` command and the skills. It leaves the user's own setup 
 - No `hunk-pr-notes` or `hunk-pr-push`. The user can't review a PR or post a review of it.
 - No timer files, so `workshop schedule` has nothing to turn on.
 - No herdr keyboard shortcuts, `wt-open`, hunk settings or rule for Claude.
+- No `annotate` plugin for herdr. A draft ticket doesn't open beside the chat. Claude gives its path instead.
 
 Tell them not to run `workshop update`, as it installs the full workbench. They update with `git pull` in the clone, then run the first block below again. Give them that block, as the pull alone doesn't update the skills.
 

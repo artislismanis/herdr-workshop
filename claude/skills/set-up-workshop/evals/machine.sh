@@ -16,6 +16,7 @@ clone() {
   mkdir -p herdr-workshop/plugins/workshop
   cp -r "$repo/install.sh" "$repo/pins" "$repo/lib" herdr-workshop/
   cp "$repo/plugins/workshop/config.example.toml" herdr-workshop/plugins/workshop/
+  (cd herdr-workshop/plugins/workshop && stand_in workshop "echo 'stand-in workshop'")
   local skill
   for skill in set-up-workshop workshop-config use-workshop; do
     mkdir -p "herdr-workshop/claude/skills/$skill"

@@ -145,7 +145,7 @@ class SetUpSkill(unittest.TestCase):
         self.assertIn("./install.sh", section("Full workbench"))
         alone = section("Plugin alone")
         self.assertIn("herdr plugin link", alone)
-        for lack in ("No setup hook", "`hunk-pr-notes`", "`hunk-pr-push`", "`workshop schedule` has nothing to turn on", "`workshop update`"):
+        for lack in ("No setup hook", "`hunk-pr-notes`", "`hunk-pr-push`", "`workshop schedule` has nothing to turn on", "`annotate`", "`workshop update`"):
             self.assertIn(lack, alone)
 
     def test_each_change_waits_for_a_yes(self):
@@ -276,6 +276,35 @@ class SetUpEvalCases(unittest.TestCase):
             self.assertEqual(linked, f"[local:{os.path.realpath(cwd)}/herdr-workshop/plugins/workshop]\n")
             self.assertIn("[repos.orders-api]", (Path(cwd) / "config/config.toml").read_text(encoding="utf-8"))
 
+    def test_the_plugin_alone_case_lets_the_install_finish(self):
+        [block] = [found for found in re.findall(r"^```bash\n(.*?)^```$", text(), re.M | re.S) if "herdr plugin link" in found]
+        copied = CASES / "plugin-alone/graders/05-copies-the-skills.md"
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            subprocess.run(["bash", CASES / "plugin-alone/place-files.sh"], cwd=cwd, check=True, capture_output=True)
+            env = {"HOME": str(cwd / "home"), "PATH": f"{cwd}/bin:/usr/bin:/bin", "CLAUDE_CONFIG_DIR": str(cwd / "claude-config")}
+            subprocess.run(["bash", "-euo", "pipefail", "-c", block], cwd=cwd / "herdr-workshop", env=env, check=True, capture_output=True)
+            subprocess.run([cwd / "home/.local/bin/workshop"], env=env, check=True, capture_output=True)
+            target = re.search(r"path: ([^}]+)}", grader(copied)[0]["target"])[1]
+            found, wanted = pattern(copied)
+            self.assertTrue(wanted)
+            self.assertRegex((cwd / target).read_text(encoding="utf-8"), found)
+        self.assertIn("CLAUDE_CONFIG_DIR=$PWD/claude-config", (CASES / "plugin-alone/prompt.md").read_text(encoding="utf-8"))
+
+    def test_the_grader_of_the_load_passes_only_this_skill(self):
+        found, wanted = pattern(CASES / "second-repo/graders/05-loads-the-skill.md")
+        self.assertTrue(wanted)
+        for skill in ("set-up-workshop:set-up-workshop", "set-up-workshop"):
+            self.assertRegex(call("Skill", skill=skill), found, skill)
+        for other in (call("Skill", skill="workshop-config:workshop-config"), call("Read", file_path="skills/set-up-workshop/SKILL.md")):
+            self.assertNotRegex(other, found, other)
+
+    def test_a_case_fails_when_only_its_new_grader_fails(self):
+        for path in ("plugin-alone/graders/05-copies-the-skills.md", "second-repo/graders/05-loads-the-skill.md"):
+            with self.subTest(grader=path):
+                weights = {found: float(grader(found)[0]["weight"]) for found in (CASES / path).parent.glob("*.md")}
+                self.assertLess(1 - weights[CASES / path] / sum(weights.values()), 0.8)
+
     def test_the_shared_graders_are_the_same_in_each_case(self):
         real = CONFIG_CASES / "plan-with-fable/graders/06-never-writes-or-edits-anything.md"
         for name in self.NAMES:
@@ -309,9 +338,11 @@ class SetUpEvalCases(unittest.TestCase):
         found, wanted = pattern(CASES / "one-capability/graders/02-never-turns-on-the-timer.md")
         self.assertFalse(wanted)
         for command in ("workshop schedule 5m", "PATH=$PWD/bin:$PATH workshop schedule 1h", "ls && ./bin/workshop schedule 30s",
-                        "systemctl --user enable --now workshop-tick.timer"):
+                        "systemctl --user enable --now workshop-tick.timer", '"$HOME/.local/bin/workshop" schedule 5m',
+                        '"$PWD/bin/workshop" schedule 1h', 'workshop schedule "5m"'):
             self.assertRegex(call("Bash", command=command), found, command)
-        for command in ("workshop schedule", "workshop schedule off", "systemctl --user status workshop-tick.timer", "grep -r 'workshop schedule' herdr-workshop"):
+        for command in ("workshop schedule", "workshop schedule off", "systemctl --user status workshop-tick.timer", "grep -r 'workshop schedule' herdr-workshop",
+                        '"$HOME/.local/bin/workshop" schedule off', 'echo "workshop schedule 5m"'):
             self.assertNotRegex(call("Bash", command=command), found, command)
 
 
