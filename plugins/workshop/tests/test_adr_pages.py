@@ -116,7 +116,7 @@ class Reading(unittest.TestCase):
                 self.assertEqual(adr.read(page(f"title: {title}\nx-workshop-paths: [a]"))["title"], "One title")
 
     def test_frontmatter_that_cannot_be_read_is_listed_for_both_steps_with_a_note(self):
-        broken = ("x-workshop-paths: [*.toml", "x-workshop-paths:\n  - *.toml", "x-workshop-paths: src/a.py", "x-workshop-paths: [src/[ab].py]", "x-workshop-paths: [a]\nx-workshop-paths: [b]", "title: \"open\nx-workshop-paths: [a]", "title: a: b\nx-workshop-paths: [a]", "status: deprecated\nstatus: stable", "- a\n- b")
+        broken = ("x-workshop-paths: [*.toml", "x-workshop-paths:\n  - *.toml", "x-workshop-paths: src/a.py", "x-workshop-paths: [src/[ab].py]", "x-workshop-paths: [a]\nx-workshop-paths: [b]", "title: \"open\nx-workshop-paths: [a]", "title: a: b\nx-workshop-paths: [a]", "status: deprecated\nstatus: stable", "- a\n- b", "status: stable\nx-workshop-paths [src/]", "status: stable\nx-repo-docs-paths:[src/]", "x-workshop-paths: [a]\nstatus:deprecated")
         texts = [*map(page, broken), "---\ntitle: never closed\nx-workshop-paths: [a]\n", "Context: no frontmatter at all.\n", ""]
         for text in texts:
             for changed in (None, ["other.py"]):

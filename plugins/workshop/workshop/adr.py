@@ -281,10 +281,10 @@ def read(text: str) -> dict[str, Any]:
     for line in (front[1] or "").split("\n"):
         if key := KEY.match(line):
             entries.append([key[2], key[3]])
+        elif _bare(line) and not (entries and re.match(r"\s|-(?:\s|$)|\]", line)):
+            adr["unread"] = True
         elif entries:
             entries[-1][1] += f"\n{line}"
-        elif _bare(line):
-            adr["unread"] = True
     keys = [key for key, _ in entries]
     own = [key for key in PATHS if key in keys]
     if own:
