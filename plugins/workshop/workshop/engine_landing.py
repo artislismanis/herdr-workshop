@@ -10,7 +10,7 @@ from typing import Any
 
 from . import cost, livecheck
 from .checkouts import mark_merged
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step
 from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
@@ -48,7 +48,7 @@ def _steps_by_heading(parts: list[list[str]], ran: str | None = None) -> list[st
             if "```" in text or "~~~" in text:
                 units = {text.strip("\n"): lines}
             else:  # agents write "None." under the heading, which isn't a step for anyone
-                units = {line: [line] for line in lines if line.strip() and line.strip(" -*+.").lower() not in NO_STEPS}
+                units = {line: [line] for line in lines if is_step(line)}
             new = {(under, unit): kept for unit, kept in units.items() if (under, unit) not in said}
             if new:
                 fresh += [mark[0] for mark in path if mark not in shown] + [line for kept in new.values() for line in kept]

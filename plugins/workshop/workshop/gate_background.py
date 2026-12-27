@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .boardview import BLANK, clean
-from .engine_base import NO_STEPS
+from .engine_base import NO_STEPS, is_step
 from .hidden import _rule
 from .livecheck import LINE as LIVE_CHECK
 from .review import HEADING, VERDICT, fenced, read_agent_file, sections
@@ -115,8 +115,10 @@ def step_text(lines: list[str]) -> str:
 
 def step_body(group: list[str]) -> str:
     """What a group says below any heading, and nothing where that is no step."""
-    said = step_text(group[1:] if HEADING.match(group[0]) else group)
-    return said if said.strip(" -*+.").lower() not in {"", *NO_STEPS} else ""
+    body = group[1:] if HEADING.match(group[0]) else group
+    said = step_text(body)
+    shows = fenced(body) or any(map(is_step, body))  # a code block shows its comments
+    return said if shows and said.strip(" -*+.").lower() not in NO_STEPS else ""
 
 
 def stepped(groups: list[list[str]]) -> list[list[str]]:
@@ -134,7 +136,7 @@ def stepped(groups: list[list[str]]) -> list[list[str]]:
 def steps_in(text: str) -> tuple[list[str], bool]:
     """The lines of the steps, and whether a key with no end hides some of them."""
     # the bare `#` stops a heading of one section taking the steps of the next: features/question_guard.md
-    found = "\n#\n".join("\n".join(part) for part in sections(text, STEPS, blanks=True) if part)
+    found = "\n#\n".join("\n".join(part) for part in sections(text, STEPS, blanks=True) if part).expandtabs(4)  # as `plain` turns a tab into one space
     return [line for line in shown(found).splitlines() if not STOCK.match(line)], open_key(found)
 
 
