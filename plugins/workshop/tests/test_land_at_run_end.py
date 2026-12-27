@@ -468,6 +468,26 @@ class Watched(Ends):
                 self.engine.keep_watched(URL, self.engine.watched(URL) | {"seen": [1]})
                 self.merges_after_it()
 
+    def test_a_merge_takes_its_turn_back_once_the_hold_clears(self):
+        self.updated()
+        self.say()
+        self.engine.keep_watched(TOP, self.engine.watched(TOP) | {"seen": [1]})
+        self.assertEqual(self.finish(), [])
+        self.engine.keep_watched(URL, self.engine.watched(URL) | {"seen": [1]})
+        self.tip = RUNNING
+        self.assertEqual(self.finish(), [])
+        self.assertEqual(self.tick(), [])
+        self.assertIn("unmerged repo/DE-2 another merge in this repo goes first", self.status())
+
+    def test_the_pick_leaves_a_saved_merge_alone(self):
+        self.updated()
+        self.say()
+        self.engine.keep_watched(TOP, self.engine.watched(TOP) | {"seen": [1]})
+        self.assertEqual(self.finish(), [])
+        with mock.patch.object(land, "land", wraps=land.land) as looked:
+            land.tick_ended(self.engine, self.cfg())
+        self.assertEqual([call.args[2] for call in looked.call_args_list], [[TOP]])
+
 
 class AfterACheck(test_second_check.Checks):
     """The second check of a delivered PR ends."""
