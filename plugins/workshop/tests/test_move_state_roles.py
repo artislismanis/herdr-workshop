@@ -277,8 +277,11 @@ class OldTable(Roles):
         for text in ('lead.name = "s3cret"\n', 'lead = { name = "s3cret" }\n', '["lead"]\n"name" = "s3cret"\n'):
             self.assertEqual(self.said(text), ["`lead.name` becomes `principal.name`"], text)
 
-    def test_the_new_tables_another_key_and_a_broken_file_print_nothing(self):
-        for text in ('[operator]\nmodel = "s3cret"\n[principal]\nname = "s3cret"\n', '[lead]\nother = "s3cret"\n', "lead = 1\n", '# [lead]\n# name = "s3cret"\n', '[lead\nname = "s3cret"\n', '[[publishers]]\nname = "s3cret"\nlead = true\n'):
+    def test_an_old_table_with_no_known_key_is_printed_with_both_new_ones(self):
+        self.assertEqual(self.said('[lead]\nother = "s3cret"\n'), ["`[lead]` becomes `[operator]` or `[principal]`"])
+
+    def test_the_new_tables_and_a_broken_file_print_nothing(self):
+        for text in ('[operator]\nmodel = "s3cret"\n[principal]\nname = "s3cret"\n', "lead = 1\n", '# [lead]\n# name = "s3cret"\n', '[lead\nname = "s3cret"\n', '[[publishers]]\nname = "s3cret"\nlead = true\n'):
             self.assertEqual(self.said(text), [], text)
 
 

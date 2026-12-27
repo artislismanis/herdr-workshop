@@ -222,7 +222,7 @@ class Moves(Format3):
         name = file.replace("*", "x")
         found = {last: value if is_value else "text"}
         for key in reversed(above):
-            found = {key: found}
+            found = {key: [*found.values()] if key == "steps" else found}  # the steps of a run are a list
         self.write(name, [event("ready") | found] if name == LOG else ({"format": 2} if file == RUNS else {}) | found)
         if name == LOG:
             self.write(LOG, [event("ready") | found])

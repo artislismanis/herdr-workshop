@@ -31,6 +31,9 @@ class Settings(unittest.TestCase):
                         self.assertTrue(launch.bad_roles(cfg).startswith(f"{holder}.{next(iter(one))} must be "), launch.bad_roles(cfg))
         self.assertIn("operator.act must be", launch.bad_roles({"operator": {"act": ["tickets"]}}))
 
+    def test_a_key_of_the_other_role_is_not_read(self):
+        self.assertEqual(launch.bad_roles({"operator": {"name": 1, "block_questions": 1, "remote_control": 1}, "principal": {"act": ["nope"]}}), "")
+
 
 class Readers(unittest.TestCase):
     """Each place that reads the settings gets the table of its role."""

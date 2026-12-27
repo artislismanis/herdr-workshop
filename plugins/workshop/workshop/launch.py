@@ -258,18 +258,17 @@ def bad_watch(cfg: dict[str, Any]) -> str:
 def bad_roles(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""
     for table in ("operator", "principal"):
-        found = cfg.get(table, {})
-        if not isinstance(found, dict):
+        if not isinstance(cfg.get(table, {}), dict):
             return f"{table} must be a table"
-        name = found.get("name", "Principal")
-        if not (isinstance(name, str) and name.strip()):
-            return f"{table}.name must be text, and not blank"
-        act = found.get("act", [])
-        if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or set(act) - set(ACTS):
-            return f"{table}.act must be a list of words from {', '.join(ACTS)}"
-        for key in ("block_questions", "remote_control"):
-            if not isinstance(found.get(key, False), bool):
-                return f"{table}.{key} must be true or false"
+    act, principal = role_settings(cfg, "operator").get("act", []), role_settings(cfg, "principal")
+    if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or set(act) - set(ACTS):
+        return f"operator.act must be a list of words from {', '.join(ACTS)}"
+    name = principal.get("name", "Principal")
+    if not (isinstance(name, str) and name.strip()):
+        return "principal.name must be text, and not blank"
+    for key in ("block_questions", "remote_control"):
+        if not isinstance(principal.get(key, False), bool):
+            return f"principal.{key} must be true or false"
     return ""
 
 def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
