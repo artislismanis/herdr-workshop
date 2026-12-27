@@ -3,7 +3,7 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_box
+import test_principal_box
 import test_send_to
 from test_retry_hooks_person import TERMINAL
 
@@ -20,19 +20,19 @@ class ByNote(test_send_to.Sends):
         self.assertEqual(self.engine.store.find("repo/DE-1").reason, "Rejected at approve: Database")
 
 
-class ByBox(test_lead_box.Gates):
+class ByBox(test_principal_box.Gates):
     def test_a_yes_that_two_options_start_with_saves_neither(self):
         for built in ("Built on: 1\n", ""):
             with self.subTest(built):
                 self.gate()
-                self.report(test_lead_box.TWO.replace("Use the old one. Quick, but mixed.", "Yes: merge both.").replace("Add a table. Clean, but slower.", "Yes: merge one.").replace("Recommendation: 2", f"{built}Recommendation: 1"))
+                self.report(test_principal_box.TWO.replace("Use the old one. Quick, but mixed.", "Yes: merge both.").replace("Add a table. Clean, but slower.", "Yes: merge one.").replace("Recommendation: 2", f"{built}Recommendation: 1"))
                 self.assertIn("Nothing was saved", self.click(self.told("r/1", "Go"), "yes"))
 
 
 for name in [name for name in dir(test_send_to.Sends) if name.startswith("test_")]:
     setattr(ByNote, name, None)  # its tests run in test_send_to.py
-for name in [name for name in dir(test_lead_box.Gates) if name.startswith("test_")]:
-    setattr(ByBox, name, None)  # its tests run in test_lead_box.py
+for name in [name for name in dir(test_principal_box.Gates) if name.startswith("test_")]:
+    setattr(ByBox, name, None)  # its tests run in test_principal_box.py
 
 
 if __name__ == "__main__":

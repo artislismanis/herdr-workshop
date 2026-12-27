@@ -76,7 +76,7 @@ class Tick(unittest.TestCase):
         self.engine.store.event(run, "step", step="ai-review", state="done", verdict="PASS")
         self.case.change(passed=run.passed | {"ai-review": ["tree", head]})
 
-    def test_a_restack_an_agent_resolved_after_the_review_is_left_to_the_lead(self):
+    def test_a_restack_an_agent_resolved_after_the_review_is_left_to_the_principal(self):
         self.draft()
         run = self.restack()
         self.assert_left()

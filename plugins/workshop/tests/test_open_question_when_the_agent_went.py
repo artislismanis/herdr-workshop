@@ -3,13 +3,13 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop.engine_base import RETRY_AFTER
 
 ASK = "Ask: May I drop the table?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n"
 
 
-class OpenQuestionWhenTheAgentWent(test_lead_act_done.Limited):
+class OpenQuestionWhenTheAgentWent(test_operator_act_done.Limited):
     def test_a_question_left_by_an_agent_that_went_stays_open_after_the_reset(self):
         for name in ("ask.md", "protected-edit.md"):
             with self.subTest(name=name):

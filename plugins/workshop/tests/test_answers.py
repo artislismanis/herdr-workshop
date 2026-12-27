@@ -14,13 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, acted, to_draft  # noqa: E402
 
-from workshop import answers, lead  # noqa: E402
+from workshop import answers, operator  # noqa: E402
 from workshop.__main__ import main  # noqa: E402
 from workshop.engine_base import RETRY_AFTER  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
-from workshop.tick import ask_lead  # noqa: E402
+from workshop.tick import ask_operator  # noqa: E402
 from workshop.tools import UsageLimit  # noqa: E402
 
 LINE = "Name migrations by date."
@@ -89,12 +89,12 @@ class Recording(Case):
 
     def test_what_nobody_typed_is_not_kept(self):
         run = self.asked()
-        lead.settle(self.engine, run, {"question": run.reason, "answer": "x", "rule": "r", "suggest": ""})
+        operator.settle(self.engine, run, {"question": run.reason, "answer": "x", "rule": "r", "suggest": ""})
         self.assertEqual(self.said(), [])
         self.setUp()
         run = self.held()  # getting here took a rule's retry
         self.assertTrue([e for e in self.engine.store.history() if e["type"] == "rule_retried"])
-        lead.settle_stopped(self.engine, run, {"seen": {"suggest": "Gone."}, "retry": True, "note": "", "step": "tasks"})
+        operator.settle_stopped(self.engine, run, {"seen": {"suggest": "Gone."}, "retry": True, "note": "", "step": "tasks"})
         self.assertEqual(self.said(), [])
         self.setUp()
         self.engine.answer(self.asked(), "Merged: #1.", who="Workshop, on the person's go,", where="with merge-listed")
@@ -131,7 +131,7 @@ class Proposals(Case):
 
     def look(self, *proposals):
         self.tools.replies = [json.dumps({"proposals": list(proposals)})]
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
 
     def proposal(self, cites, **more):
         return {"line": LINE, "why": "Asked twice.", "answers": cites, **more}
@@ -149,15 +149,15 @@ class Proposals(Case):
     def test_recurring_answers_are_proposed_once(self):
         self.twice()
         self.look(self.proposal([1, 2]))
-        ask_lead(self.engine, {})  # nothing new since
+        ask_operator(self.engine, {})  # nothing new since
         self.assertEqual(len(self.looks()), 1)
         self.assertEqual(self.looks()[0]["tags"], {"role": "operator", "step": "operator"})
         self.answered("vault", "9")
         self.look(self.proposal([1, 2, 3], line="Date the migrations."))
-        self.assertEqual([p["line"] for p in lead.pending(self.engine)], [LINE])
+        self.assertEqual([p["line"] for p in operator.pending(self.engine)], [LINE])
         self.assertEqual(len(self.tools.notes), 1)
         self.assertEqual(len(self.events("spent")), 2)
-        card = lead.cards(self.engine)
+        card = operator.cards(self.engine)
         for part in (f"Add the standing decision: {LINE}", "etl/DE-1", "sync/7", "A: By date.", f"Into: {self.shared}, which every repo reads (a new file)"):
             self.assertIn(part, card)
         self.assertFalse(self.shared.exists())
@@ -166,27 +166,27 @@ class Proposals(Case):
         self.twice()
         with mock.patch.object(self.tools, "notify", side_effect=OSError("no herdr")), self.assertRaises(OSError):
             self.look(self.proposal([1, 2]))
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
         self.assertEqual(len(self.looks()), 1)
-        self.assertEqual([p["line"] for p in lead.pending(self.engine)], [LINE])
+        self.assertEqual([p["line"] for p in operator.pending(self.engine)], [LINE])
 
     def test_what_the_answers_dont_back_is_never_asked(self):
         self.answered()
         self.look(self.proposal([]), self.proposal([9]), self.proposal([1]), self.proposal([1], line="Two\nlines", beyond="x"), self.proposal("1"))
-        self.assertEqual(lead.pending(self.engine), [])
+        self.assertEqual(operator.pending(self.engine), [])
         self.answered()
         self.look()  # a ticket-specific answer, and a model that proposes nothing
-        self.assertEqual(lead.pending(self.engine), [])
+        self.assertEqual(operator.pending(self.engine), [])
         self.answered()
         self.look(self.proposal([1], beyond="It's how the team names every one."))
-        self.assertEqual(len(lead.pending(self.engine)), 1)
+        self.assertEqual(len(operator.pending(self.engine)), 1)
 
     def test_a_line_already_decided_is_not_asked(self):
         self.shared.parent.mkdir(parents=True)
         self.shared.write_text(f"## Standing decisions\n\n- {LINE}\n", encoding="utf-8")
         self.twice()
         self.look(self.proposal([1, 2]))
-        self.assertEqual(lead.pending(self.engine), [])
+        self.assertEqual(operator.pending(self.engine), [])
 
     def own_file(self, repo, text="- Stacks: git-spice.\n"):
         file = self.root / "repos" / repo / "workflow.md"
@@ -198,9 +198,9 @@ class Proposals(Case):
         own = self.own_file("sync")
         self.twice()
         self.look(self.proposal([1, 2]))
-        card = lead.cards(self.engine)
+        card = operator.cards(self.engine)
         self.assertIn(f"Into: {self.shared}, which every repo reads (a new file), as the answers come from more than one repo", card)
-        self.assertEqual(lead.decide(self.engine, "go", "1"), f"Written to {self.shared}.")
+        self.assertEqual(operator.decide(self.engine, "go", "1"), f"Written to {self.shared}.")
         self.assertIn(LINE, self.shared.read_text(encoding="utf-8"))
         self.assertNotIn(LINE, own.read_text(encoding="utf-8"))
 
@@ -209,10 +209,10 @@ class Proposals(Case):
         self.answered()
         self.answered(key="DE-2")
         self.look(self.proposal([1, 2]))
-        card = lead.cards(self.engine)
+        card = operator.cards(self.engine)
         self.assertIn(f"Into: {own}\n", card)
         self.assertNotIn("more than one repo", card)
-        lead.decide(self.engine, "go", "1")
+        operator.decide(self.engine, "go", "1")
         self.assertIn(LINE, own.read_text(encoding="utf-8"))
         self.assertFalse(self.shared.exists())
 
@@ -222,35 +222,35 @@ class Proposals(Case):
         self.shared.write_text(f"## Standing decisions\n\n- {LINE}\n", encoding="utf-8")
         self.twice()
         self.look(self.proposal([1, 2]))
-        self.assertEqual(lead.pending(self.engine), [])
+        self.assertEqual(operator.pending(self.engine), [])
 
     def test_a_go_writes_the_line(self):
         self.twice()
         self.look(self.proposal([1, 2]))
-        self.assertEqual(lead.decide(self.engine, "go", "1"), f"Written to {self.shared}.")
+        self.assertEqual(operator.decide(self.engine, "go", "1"), f"Written to {self.shared}.")
         self.assertIn(f"## Standing decisions\n- {LINE}\n", self.shared.read_text(encoding="utf-8").replace("\n\n-", "\n-"))
-        self.assertEqual((len(self.events("decision_kept")), lead.pending(self.engine)), (1, []))
+        self.assertEqual((len(self.events("decision_kept")), operator.pending(self.engine)), (1, []))
         with self.assertRaises(ToolError):
-            lead.decide(self.engine, "go", "1")
+            operator.decide(self.engine, "go", "1")
 
     def test_a_no_writes_nothing_and_holds_for_every_repo(self):
         self.twice()
         self.look(self.proposal([1, 2]))
-        lead.decide(self.engine, "no", "1")
+        operator.decide(self.engine, "no", "1")
         self.answered("vault", "8")
         self.answered("vault", "9")
         self.look(self.proposal([3, 4], line=f"- {LINE.upper()}"), self.proposal([2, 3], line="Reworded."))
-        self.assertEqual((lead.pending(self.engine), self.shared.exists()), ([], False))
+        self.assertEqual((operator.pending(self.engine), self.shared.exists()), ([], False))
 
     def test_a_secret_is_neither_shown_nor_written(self):
         token = "ghp_" + "a1B2c3D4e5F6" * 3
         self.answered(answer=f"Use {token}.")
         self.answered("sync", "7")
         self.look(self.proposal([1, 2], line=f"Use {token}."))
-        card = lead.cards(self.engine)
+        card = operator.cards(self.engine)
         self.assertNotIn(token, card)
         with self.assertRaisesRegex(ToolError, "looks like a GitHub token"):
-            lead.decide(self.engine, "go", "1")
+            operator.decide(self.engine, "go", "1")
         self.assertFalse(self.shared.exists())
 
     def test_the_commands_show_the_log_and_take_your_go(self):
@@ -272,32 +272,32 @@ class Proposals(Case):
         self.assertIn(f"Written to {self.shared}.", said("decisions", "go", "1"))
         self.assertEqual(said("decisions"), "No standing decisions are proposed.\n")
 
-    def test_it_is_off_with_the_lead_and_stops_at_the_cap(self):
+    def test_it_is_off_with_the_operator_and_stops_at_the_cap(self):
         self.answered()
-        self.assertIsNone(lead.consult_proposals(self.engine, {"enabled": False}))
-        self.assertIsNone(lead.consult_proposals(self.engine, {"daily_usd": 0}))
+        self.assertIsNone(operator.consult_proposals(self.engine, {"enabled": False}))
+        self.assertIsNone(operator.consult_proposals(self.engine, {"daily_usd": 0}))
         self.assertEqual(self.looks(), [])
 
     def test_a_look_the_usage_limit_refused_waits_for_the_reset(self):
         self.twice()
         resets = self.now + 3600
         self.tools.replies = [UsageLimit("limit", resets)]
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
         self.now = resets
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
         self.assertEqual(len(self.looks()), 1)
         self.now = resets + RETRY_AFTER
         self.look(self.proposal([1, 2]))
-        self.assertEqual((len(self.looks()), len(lead.pending(self.engine))), (2, 1))
+        self.assertEqual((len(self.looks()), len(operator.pending(self.engine))), (2, 1))
 
     def test_a_failed_look_is_not_repeated_until_a_new_answer(self):
         self.twice()
         self.tools.replies = ["not JSON"]
-        ask_lead(self.engine, {})
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
+        ask_operator(self.engine, {})
         self.assertEqual((len(self.looks()), len(self.events("check_failed"))), (1, 1))
         self.answered("vault", "9")
-        ask_lead(self.engine, {})
+        ask_operator(self.engine, {})
         self.assertEqual(len(self.looks()), 2)
 
     def test_a_go_never_makes_a_repos_own_file_again(self):
@@ -307,18 +307,18 @@ class Proposals(Case):
         self.look(self.proposal([1, 2]))
         own.unlink()
         with self.assertRaisesRegex(ToolError, "has gone"):
-            lead.decide(self.engine, "go", "1")
-        self.assertEqual((own.exists(), self.shared.exists(), len(lead.pending(self.engine))), (False, False, 1))
+            operator.decide(self.engine, "go", "1")
+        self.assertEqual((own.exists(), self.shared.exists(), len(operator.pending(self.engine))), (False, False, 1))
 
     def test_after_a_go_another_repos_question_is_answered_from_it(self):
         self.twice()
         self.look(self.proposal([1, 2]))
-        lead.decide(self.engine, "go", "1")
+        operator.decide(self.engine, "go", "1")
         run = self.engine.start("vault", "V-1", self.root, "main", to_draft(), self.source)  # neither of the repos it came from
         (self.engine.store.files(run) / "ask.md").write_text("Ask: How are migrations named?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
         self.tools.statuses[run.step_agent or run.agent] = "idle"
         self.tools.replies = [json.dumps({"answer": "By date.", "rule": f"- {LINE}", "suggest": ""})]
-        run = lead.look(self.engine, self.engine.advance(run), {})
+        run = operator.look(self.engine, self.engine.advance(run), {})
         self.assertIn(f"- {LINE}", self.tools.asked[-1]["prompt"])
         answered = self.events("lead_answered")[0]
         self.assertEqual((run.stands, answered["repo"], answered["rule"]), ("working", "vault", f"- {LINE}"))
@@ -329,7 +329,7 @@ class Proposals(Case):
         (self.kept() / "ask.md").write_text("Ask: How are migrations named?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
         self.tools.statuses[run.step_agent or run.agent] = "idle"
         run = self.engine.advance(run)
-        lead.look(self.engine, run, {})
+        operator.look(self.engine, run, {})
         self.assertNotIn("SENTINEL-ANSWER", self.tools.asked[-1]["prompt"])
         self.assertIn("How are migrations named?", self.tools.asked[-1]["prompt"])
 

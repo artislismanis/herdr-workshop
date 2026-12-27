@@ -44,7 +44,7 @@ class WaitsItsTurn(Clone):
 
         out = io.StringIO()
         with mock.patch.object(tick, "score", take), contextlib.redirect_stdout(out):
-            tick.timed_tick(self.engine, {"repos": {}, "lead": {"act": ["install"]}}, self.store.root)
+            tick.timed_tick(self.engine, {"repos": {}, "operator": {"act": ["install"]}}, self.store.root)
         return out.getvalue()
 
     def test_a_lock_held_for_a_short_while_is_waited_for(self):

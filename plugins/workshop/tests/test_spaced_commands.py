@@ -47,7 +47,7 @@ def lead(workstream: bool, work_items: str = "") -> Path:
     """The folder of a lead that has started, with both its settings files."""
     home = Path(tempfile.mkdtemp()) / "lead"
     with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, *([] if workstream else [{"result": {"tabs": []}}]), MADE]), mock.patch("workshop.tools.run"):
-        Tools().open_workstream_lead(home, "Brief.", [], [], "Lead x") if workstream else Tools().open_lead(home, work_items=work_items)
+        Tools().open_workstream_lead(home, "Brief.", [], [], "Lead x") if workstream else Tools().open_principal(home, work_items=work_items)
     return home
 
 
@@ -236,7 +236,7 @@ class Sessions(unittest.TestCase):
             Tools().talk("p1", files, "hello")
         self.assert_guarded(json.loads((files / "talk-settings.json").read_text()))
 
-    def test_both_kinds_of_lead_in_both_files(self):
+    def test_both_kinds_of_chat_in_both_files(self):
         for workstream in (True, False):
             home = lead(workstream)
             flagged, local = (json.loads((home / name).read_text()) for name in (LEAD_FLAG, LOCAL_SETTINGS))

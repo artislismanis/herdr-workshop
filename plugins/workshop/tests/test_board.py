@@ -22,10 +22,10 @@ from workshop.tools import Tools  # noqa: E402
 from board_fakes import PIPELINE, WIDE, event, joined, pr, run, texts  # noqa: E402
 
 
-class LeadOnUsage(unittest.TestCase):
+class OperatorOnUsage(unittest.TestCase):
     NOW = datetime(2026, 11, 23, 12, tzinfo=UTC).timestamp()
 
-    def test_the_usage_tab_shows_what_the_lead_agent_did_this_week(self):
+    def test_the_usage_tab_shows_what_the_operator_did_this_week(self):
         events = [
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.25, "key": "1"},
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.5, "key": "1"},
@@ -962,13 +962,13 @@ class Colours(unittest.TestCase):
         self.assertEqual(pairs[styles["red"]], (1, -1))
         self.assertEqual(pairs[styles["row-"]], (-1, 0))
 
-class OpenLead(unittest.TestCase):
+class OpenPrincipal(unittest.TestCase):
     SPACES = {"result": {"workspaces": [{"workspace_id": "w2", "label": "workshop"}]}}
 
-    def test_goes_back_to_an_open_lead_tab(self):
+    def test_goes_back_to_an_open_principal_tab(self):
         tabs = {"result": {"tabs": [{"tab_id": "w2:t1", "label": "Dashboard"}, {"tab_id": "w2:t2", "label": "Principal"}]}}
         with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs]), mock.patch("workshop.tools.run") as called:
-            Tools().open_lead(Path("/nowhere"))
+            Tools().open_principal(Path("/nowhere"))
         called.assert_called_once_with("herdr", "tab", "focus", "w2:t2")
 
     def test_opens_a_tab_that_keeps_its_model_and_picks_up_the_last_talk(self):
@@ -979,7 +979,7 @@ class OpenLead(unittest.TestCase):
             (home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(lead))).mkdir(parents=True)
             (home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(lead)) / "a.jsonl").write_text("{}")
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]) as asked, mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=home), mock.patch("workshop.tools.permission_mode", return_value="auto"):
-                Tools().open_lead(lead)
+                Tools().open_principal(lead)
             self.assertIn("lead engineer", (lead / "CLAUDE.md").read_text())
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
             typed = shlex.split(called.call_args.args[4])
@@ -994,13 +994,13 @@ class OpenLead(unittest.TestCase):
         self.assertEqual((typed[:2], typed[3:]), (["claude", "--settings"], ["--name", "Principal", "--continue"]))
         self.assertIn("Bash(git push --force*)", flag["permissions"]["deny"])
 
-    def test_the_tab_tags_its_telemetry_as_lead_after_your_own_tags(self):
+    def test_the_tab_tags_its_telemetry_as_principal_after_your_own_tags(self):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run"), mock.patch("workshop.tools.Path.home", return_value=Path(folder)), mock.patch("workshop.tools.claude_settings", return_value={"env": {"OTEL_RESOURCE_ATTRIBUTES": "host=dev"}}):
-                Tools().open_lead(lead)
+                Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
         self.assertEqual(kept["env"]["OTEL_RESOURCE_ATTRIBUTES"], "host=dev,role=principal")
         self.assertEqual(kept["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "workshop hide-tokens")
@@ -1011,7 +1011,7 @@ class OpenLead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_lead(lead, ["https://api.slite.com/mcp", "slack"])
+                Tools().open_principal(lead, ["https://api.slite.com/mcp", "slack"])
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
             flag = json.loads(Path(shlex.split(called.call_args.args[4])[2]).read_text())
         for settings in (kept, flag):
@@ -1025,7 +1025,7 @@ class OpenLead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_lead(lead, [], ["gh pr merge", "restore"])
+                Tools().open_principal(lead, [], ["gh pr merge", "restore"])
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
             flag = json.loads(Path(shlex.split(called.call_args.args[4])[2]).read_text())
         for settings in (kept, flag):
@@ -1040,7 +1040,7 @@ class OpenLead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools("agent-token-for-tests").open_lead(lead)
+                Tools("agent-token-for-tests").open_principal(lead)
             written = [(lead / ".claude" / "settings.local.json").read_text(), Path(shlex.split(called.call_args.args[4])[2]).read_text()]
         for text in written:
             self.assertEqual(list(json.loads(text).get("env", {})), ["OTEL_RESOURCE_ATTRIBUTES"])
@@ -1051,17 +1051,17 @@ class OpenLead(unittest.TestCase):
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_lead(Path(folder) / "lead")
+                Tools().open_principal(Path(folder) / "lead")
         self.assertNotIn("--continue", called.call_args.args[4])
         self.assertEqual(shlex.split(called.call_args.args[4])[3:], ["--name", "Principal"])
 
-    def test_the_session_takes_the_name_you_give_and_the_tab_stays_lead(self):
+    def test_the_session_takes_the_name_you_give_and_the_tab_stays_principal(self):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]) as asked, mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_lead(lead, name="Team lead; it's me")
+                Tools().open_principal(lead, name="Team lead; it's me")
         self.assertEqual(shlex.split(called.call_args.args[4])[3:], ["--name", "Team lead; it's me"])
         asked.assert_called_with("herdr", "tab", "create", "--workspace", "w2", "--cwd", str(lead), "--label", "Principal", "--focus")
 

@@ -52,7 +52,7 @@ class Kills(unittest.TestCase):
         for command in ("FOO=1 sudo pkill -f x", "FOO=1 exec pkill -f x", "FOO=1 setsid killall python3"):
             self.assertTrue(refused(self.deny(), "Bash", command), command)
 
-    def test_the_lead_tab_is_spared_them(self):
+    def test_the_principal_is_spared_them(self):
         self.assertFalse(refused(agent_settings(Path("/w"), kills=False)["permissions"]["deny"], "Bash", "pkill -f x"))
 
     def test_every_start_holds_them(self):

@@ -550,7 +550,7 @@ class Page(unittest.TestCase):
 
     def timed_tick(self, at, poll):
         engine = self.engine(at)
-        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_lead", "check_chat", "advance_all", "ask_lead", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts", "score")
+        quiet = ("read_limits", "warm_work_items", "warm_watched", "consult_operator", "check_chat", "advance_all", "ask_operator", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts", "score")
         with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("poll", side_effect=poll), cli_patch("name_check", return_value=False), contextlib.redirect_stdout(io.StringIO()):
             cli.timed_tick(engine, self.cfg(), self.store.root)
 
@@ -567,13 +567,13 @@ class Page(unittest.TestCase):
 
     def test_a_run_agent_is_refused_the_page_commands_and_the_principal_is_not(self):
         run = agent_settings(Path("/w"), base="main")["permissions"]["deny"]
-        lead = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
+        principal = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         for command in ("workshop page", "workshop page add now x", "workshop page drop 1"):
             self.assertTrue(refused(run, "Bash", command), command)
-            self.assertEqual(refused(lead, "Bash", command), [], command)
+            self.assertEqual(refused(principal, "Bash", command), [], command)
 
     def test_the_principal_is_told_to_read_the_page_before_it_says_nothing_waits(self):
-        text = (Path(__file__).resolve().parents[1] / "lead-chat.md").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")
         told = next(line for line in text.splitlines() if "`workshop page`" in line)
         for part in ("Before you say nothing waits on the person", "run `workshop page` and read the file", "workshop page add", "no page of your own", "needs no go"):
             self.assertIn(part, told)

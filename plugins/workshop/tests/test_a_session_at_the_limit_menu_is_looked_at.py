@@ -4,15 +4,15 @@ import isolation  # noqa: F401
 import unittest
 from unittest import mock
 
-import test_lead_act_done
-from workshop import lead
+import test_operator_act_done
+from workshop import operator
 from workshop.shell import ToolError, Unanswered
 
 MONDAY = 3 * 86400.0
 OPERATOR = {"person": False, "who": "The Operator"}
 
 
-class SessionAtTheLimitMenu(test_lead_act_done.Limited):
+class SessionAtTheLimitMenu(test_operator_act_done.Limited):
     def at_menu(self, half=False):
         """At `ai-review`, whose agent sits at the menu. With `half`, the step has no verdict line and has begun its report."""
         self.setUp()
@@ -43,7 +43,7 @@ class SessionAtTheLimitMenu(test_lead_act_done.Limited):
         """The stop is the person's, and names the change."""
         self.assertEqual((run.current["id"], run.stands, run.reason_code), ("ai-review", "stop", "rule"), run.reason)
         self.assertTrue(run.reason.startswith("ai-review is read-only but changed files."), run.reason)
-        self.assertFalse(lead.stopped(run))
+        self.assertFalse(operator.stopped(run))
 
     def test_the_end_of_the_wait_puts_clean_files_back_and_starts_again(self):
         run = self.waited(self.at_menu())
@@ -70,7 +70,7 @@ class SessionAtTheLimitMenu(test_lead_act_done.Limited):
                 self.commit()
                 with mock.patch.object(self.engine, "_changed_unseen", side_effect=failed):
                     run = self.engine.advance(run)
-                if lead.stopped(run):
+                if operator.stopped(run):
                     run = self.engine.retry(run, "", **OPERATOR)
                 elif run.stands == "working":
                     run = self.engine.advance(run)

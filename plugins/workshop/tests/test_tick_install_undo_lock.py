@@ -50,7 +50,7 @@ class UndoMeetsAPassingLock(Clone):
                 raise
 
         with mock.patch.object(updates, "run", run), contextlib.redirect_stdout(io.StringIO()):
-            tick.timed_tick(self.engine, {"repos": {}, "lead": {"act": ["install"]}}, self.store.root)
+            tick.timed_tick(self.engine, {"repos": {}, "operator": {"act": ["install"]}}, self.store.root)
         self.assertEqual((self.fake.notes, self.store.read(install.STATE)), ([], {}))
         self.assertEqual((self.head(self.clone), self.git(self.clone, "status", "--porcelain")), (self.first, ""))
         self.assertNotEqual(self.head(self.clone), new)

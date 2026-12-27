@@ -302,7 +302,7 @@ class Answers(Planning):
         board, sent = Board(self.engine, self.cfg, lambda: self.clock), []
         [row] = [row for row in board.standing().rows if row.ref[0] == "#ask"]
         self.assertEqual([one.name for one in board.standing().waiting()], ["r/7"])
-        board.begin_note(board.lead_ask(row))
+        board.begin_note(board.principal_ask(row))
         self.assertEqual([label for label, _, _ in board.asking.options], ["Queue it", "Leave it designed"])
         board.send = lambda *args, **more: sent.append((args, more["stop"]))
         board.press(10)

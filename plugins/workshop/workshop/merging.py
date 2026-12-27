@@ -508,7 +508,7 @@ def worked_since(engine: Engine, run: Run) -> bool:
 def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]:
     """The first conditions of hold(), which call nothing."""
     if not landing_on(cfg):
-        return "leave", "`[lead] act` leaves out " + " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
+        return "leave", "`[operator] act` leaves out " + " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     if cancelled := engine.store.read(CANCELLED).get(url):
         return "held", cancelled
     if not (run := delivered(engine.store.all(), repo_of(cfg, url)[0], url)):
@@ -808,7 +808,7 @@ def settled(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, An
 
 
 def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any], pending: dict[str, Any] | None, run: str, cfg: dict[str, Any] | None = None) -> Updating:
-    """Merges the base into the PR's branch on GitHub, never rebasing, and leaves the merge for later. Given cfg with `fix` and `merge` in `[lead] act`, a conflict starts workshop's fix where the repo's `without_me` allows the merge."""
+    """Merges the base into the PR's branch on GitHub, never rebasing, and leaves the merge for later. Given cfg with `fix` and `merge` in `[operator] act`, a conflict starts workshop's fix where the repo's `without_me` allows the merge."""
     branch = gap["branch"]
 
     def fixes() -> bool:
@@ -845,7 +845,7 @@ def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str
 
 
 def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any], pending: dict[str, Any] | None, run: str) -> Updating:
-    """With `fix` and `merge` in `[lead] act`, a conflict starts workshop's own fix, and your go waits for it."""
+    """With `fix` and `merge` in `[operator] act`, a conflict starts workshop's own fix, and your go waits for it."""
     name, number = repo_of(cfg, url)
     key = f"conflict-{number}"
     before, cancelled = engine.store.read(MERGING).get(url), engine.store.read(CANCELLED)
@@ -1188,7 +1188,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
     elif elsewhere:
         give_up(engine, cfg, url, pending, elsewhere)
     elif pending.get("fixing") and "merge" not in acts_of(cfg):
-        give_up(engine, cfg, url, pending, "Your go ended, as `[lead] act` leaves out merge.")
+        give_up(engine, cfg, url, pending, "Your go ended, as `[operator] act` leaves out merge.")
     elif pending.get("fixing") and (held := merge_refusal(engine, cfg, repo_of(cfg, url)[0], url)):
         give_up(engine, cfg, url, pending, f"Your go ended, as the conflict fix is code you haven't seen: {held}.")
     elif back := went_back(engine, pr, url, listed, pending.get("fixing", "")):

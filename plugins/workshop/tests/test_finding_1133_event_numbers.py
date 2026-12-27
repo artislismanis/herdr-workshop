@@ -1,4 +1,4 @@
-"""Two events that differ in a number a person or an agent wrote are two things, so a lead is told of both."""
+"""Two events that differ in a number a person or an agent wrote are two things, so the Principal is told of both."""
 
 import isolation  # noqa: F401
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from test_lead_wait import Wait  # noqa: E402
+from test_principal_wait import Wait  # noqa: E402
 
 
 class EventNumbers(Wait):

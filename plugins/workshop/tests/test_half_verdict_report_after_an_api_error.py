@@ -5,10 +5,10 @@ import json
 import time
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 
-class HalfVerdictReportAfterAnApiError(test_lead_act_done.Limited):
+class HalfVerdictReportAfterAnApiError(test_operator_act_done.Limited):
     def test_a_half_report_is_not_asked_for_its_verdict_alone(self):
         run = self.start()
         self.assertEqual(run.current["id"], "tasks", run.reason)

@@ -20,8 +20,9 @@ from .engine import STOPS, SWEEPS, Engine, Park
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
-from .pipeline import RISKS, PipelineError, config, config_path, load, new_word, state_root, whole
+from .pipeline import RISKS, PipelineError, config, config_path, load, new_word, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
+from .saved_names import OLD_TABLE
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store
@@ -37,7 +38,7 @@ TITLE = 72
 
 OVERLAP_WAITS = ("merge", "pr")  # what a work item waits for when a started run plans to change one of its files
 STACK_DEPTH = 5  # layers at most: more needs a new plan, not another layer
-ACTS = ("fix", "install", "merge", "merge-finished", "resume", "work_items")  # the chores `[lead] act` may hand the lead
+ACTS = ("fix", "install", "merge", "merge-finished", "resume", "work_items")  # the chores `[operator] act` may hand over
 
 def review_settings(cfg: dict[str, Any], repo: dict[str, Any]) -> dict[str, str]:
     """Yours, and a repo's can differ. The defaults assume nothing about how a team claims reviews."""
@@ -254,26 +255,27 @@ def bad_watch(cfg: dict[str, Any]) -> str:
             return f"repos.{name}.bots must be a list of logins"
     return ""
 
-def bad_lead(cfg: dict[str, Any]) -> str:
-    """Checked at startup, as bad_commands is."""
-    lead = cfg.get("lead", {})
-    if not isinstance(lead, dict):
-        return "lead must be a table"
-    name = lead.get("name", "Principal")
-    if not (isinstance(name, str) and name.strip()):
-        return "lead.name must be text, and not blank"
-    act = lead.get("act", [])
-    if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or {new_word("act", word) for word in act} - set(ACTS):
-        return f"lead.act must be a list of words from {', '.join(ACTS)}"
-    if not isinstance(lead.get("block_questions", True), bool):
-        return "lead.block_questions must be true or false"
-    if not isinstance(lead.get("remote_control", False), bool):
-        return "lead.remote_control must be true or false"
+def bad_roles(cfg: dict[str, Any]) -> str:
+    """Checked at startup, as bad_commands is. The old `[lead]` holds the keys of both."""
+    for table in ("lead", *OLD_TABLE):
+        found = cfg.get(table, {})
+        if not isinstance(found, dict):
+            return f"{table} must be a table"
+        found = {key: found[key] for key in OLD_TABLE.get(table, sum(OLD_TABLE.values(), ())) if key in found}
+        name = found.get("name", "Principal")
+        if not (isinstance(name, str) and name.strip()):
+            return f"{table}.name must be text, and not blank"
+        act = found.get("act", [])
+        if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or {new_word("act", word) for word in act} - set(ACTS):
+            return f"{table}.act must be a list of words from {', '.join(ACTS)}"
+        for key in ("block_questions", "remote_control"):
+            if not isinstance(found.get(key, False), bool):
+                return f"{table}.{key} must be true or false"
     return ""
 
 def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
-    """The chores the lead does on its own, from `[lead] act`."""
-    return frozenset(new_word("act", word) for word in cfg.get("lead", {}).get("act", []))
+    """The chores the tick and the Principal do on their own, from `[operator] act`."""
+    return frozenset(new_word("act", word) for word in role_settings(cfg, "operator").get("act", []))
 
 def bad_repo_sources(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""

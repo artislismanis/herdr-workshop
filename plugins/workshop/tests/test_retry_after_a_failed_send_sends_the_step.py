@@ -4,11 +4,11 @@ import isolation  # noqa: F401
 import unittest
 from unittest import mock
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop.shell import ToolError
 
 
-class FailedSend(test_lead_act_done.Case):
+class FailedSend(test_operator_act_done.Case):
     def test_the_agent_at_work_has_read_its_step(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         send = self.tools.prompt

@@ -45,7 +45,7 @@ class StagedAfterTheMove(Clone):
                 raise
 
         with mock.patch.object(updates, "run", run), contextlib.redirect_stdout(io.StringIO()):
-            tick.timed_tick(self.engine, {"repos": {}, "lead": {"act": ["install"]}}, self.store.root)
+            tick.timed_tick(self.engine, {"repos": {}, "operator": {"act": ["install"]}}, self.store.root)
         self.assertEqual((self.clone / "theirs").read_text(), "edited by a person")
         put_back = not (self.clone / "added").exists()
         told = any("The files are at" in body for body in getattr(self.fake, "bodies", []))

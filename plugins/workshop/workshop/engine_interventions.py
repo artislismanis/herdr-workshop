@@ -13,7 +13,7 @@ from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLIN
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
-from .publishers import PAGE, for_lead, forget_lead_links, name_of
+from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import code_of, leaked, moved, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PRINCIPAL, marked
@@ -144,9 +144,10 @@ class Interventions:
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
-        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run))  # a step waiting to try again, or on shared files, which a person can call off
+        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data)  # a step waiting to try again, or on shared files, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
-        if run.stands not in ("stop", "wait") and not timed and not queued and not (word == "drop" and run.your_turn):
+        looks = word == "retry" and run.waits_for_data  # it looks at once
+        if run.stands not in ("stop", "wait") and not (timed or looks or queued) and not (word == "drop" and run.your_turn):
             if run.how == "dropped" and run.reason == WORK_ITEM_CLOSED and not (run.on_a_pr or run.preparing):  # those start by other commands
                 raise KeyError(f"{run.key} ended as its work item was closed. Open the work item again, then run `workshop start {run.repo} {run.key} --restart`")
             raise stops.Refused(f"{run.key} isn't stopped")
@@ -201,7 +202,7 @@ class Interventions:
         return gate_pick.question_of(self, run) if gate_pick.asks_person(run) else ""
 
     def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "", picks: list[tuple[str, str]] | None = None, settles: str | None = None) -> None:
-        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the lead's proposals and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
+        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the proposals of the Operator and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
         if said is not None:
             from .features import gate_pick  # here, as `workshop update` loads no feature file
 
@@ -263,11 +264,12 @@ class Interventions:
         self._leave_edit(old)
         for step in run.pipeline["steps"]:
             report = self._report(run, step)
+            self._set_unfinished_aside(run, step, old.cut_report == step["id"])
             self._keep_earlier(report)
             for suffix in (".exit", ".preflight"):
                 report.with_suffix(suffix).unlink(missing_ok=True)
         self._keep_earlier(files / PAGE)
-        forget_lead_links(files, self.publishers)
+        forget_principal_links(files, self.publishers)
         hidden.set_aside(files / hidden.FOLDER)
 
     def _end_attempt(self, run: Run) -> None:
@@ -306,6 +308,9 @@ class Interventions:
         self._check(run, "retry")
         if run.check_of:
             return self._check_again(run, "retry" if person else "")
+        waiting = run.waits_for_data
+        if waiting and to:
+            raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
         agreed = not note and not run.queued_at and run.phase == "finished" and not run.over_budget and run.current is not None and self._talk_agreed(run, run.current)  # only the write to the work item failed
         settles = self._settles(run)
         if run.queued_at:  # the answer is in answers.md, and the step starts again below
@@ -332,6 +337,11 @@ class Interventions:
         if not noted:
             self._post(run, f"Retrying {run.current['id'] if run.current else 'the run'}. {self._said(theirs) if posted is None else posted}".strip())
         self.store.event(run, "retried", note=theirs, by=self._by() if person else "")
+        if waiting:  # a look at once keeps its tries, so a run on daily looks stays on them
+            self._keep_guidance(run, note)
+            run.wake_at = 0.0
+            self.save(run)
+            return self.advance(run)
         self._fresh_rounds(run)
         if note and person:
             self._new_guidance(run)
@@ -598,7 +608,7 @@ class Interventions:
         except Unanswered:  # no answer isn't a death: the step goes on from where it was, and advance asks again
             status = ""
         alive, step = status != "gone", run.current
-        if person and status in ("blocked", "") and step and step.get("read_only") and not self._asks(run) and self._on_limit(run):  # another wait would put your files back: docs/reference/operator.md, "Changes left by a read-only step"
+        if person and status in ("blocked", "") and step and step.get("read_only") and not step.get("interactive") and not self._asks(run) and self._on_limit(run):  # another wait would put your files back: docs/reference/operator.md, "Changes left by a read-only step"
             run.limit_cut["replace"], alive = step["id"], False
         if not (person or alive) and self._stops_unseen(run):
             return run
@@ -609,7 +619,7 @@ class Interventions:
         if blocked:  # stopping moved the work item to blocked, so it goes back as the work does
             self._move(run, "working")
         if alive and run.current and "answered" in run.current:  # an answer that waited for the prompt in its pane
-            return self._send_answer(run, person=person)
+            return self._send_answer(run, person=person, keep=bool(run.current.get("interactive")))
         self.save(run)
         return self.advance(run)
 
@@ -666,7 +676,7 @@ class Interventions:
                 named = ", ".join(self.publishers) or "none"
                 raise KeyError(f"No publisher is set up for {'; '.join(unknown)}. The publishers are: {named}. Type `{PLACES_ANSWER}` with places that start with one, or `{PLACES_ANSWER} none` for the work item alone")
             page = self.store.files(run) / PAGE / "index.html"
-            if (theirs := for_lead(chosen, self.publishers)) and not page.is_file():
+            if (theirs := for_principal(chosen, self.publishers)) and not page.is_file():
                 raise KeyError(f"{'; '.join(theirs)} needs a page to publish, and {page} is missing. Send the report back with a note that asks for the page, or type `{PLACES_ANSWER}` with other places")
         self._log_answer(run, "approved")
         if run.analysing:
@@ -937,7 +947,7 @@ class Interventions:
     def _set_aside(self, run: Run, at: int, *more: Path, keep: bool = True) -> None:
         """Makes what the steps from `at` on wrote stale, earlier rounds too."""
         folder = self.store.files(run)
-        forget_lead_links(folder, self.publishers)
+        forget_principal_links(folder, self.publishers)
         steps = run.pipeline["steps"]
         names = [*more, *(folder / name for name in YOUR_REVIEW_FILES)]
         # A chosen agent step keeps its report, which it starts from. A reviewer starts over, and any other step writes its own again or leaves none.
@@ -955,12 +965,10 @@ class Interventions:
                 names += [folder / name for name in _review_files(step)]
         self._to_stale(folder, [path for name in dict.fromkeys(names) for path in [*self._numbered(name).values(), name]])
 
-    def _to_stale(self, folder: Path, paths: list[Path]) -> None:
+    def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
         """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
         nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
-        for path in paths:
-            if path.exists():
-                path.rename(path.with_name(f"stale-{nth}.{path.name}"))
+        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if path.exists()}
 
     def _is_question(self, run: Run) -> bool:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""
@@ -1032,15 +1040,15 @@ class Interventions:
             return run
         return self._send_answer(run, prompt)
 
-    def _send_answer(self, run: Run, prompt: str = "", person: bool = True) -> Run:
-        """The step itself keeps your answer until its agent has it, as another step can run first. Without `person`, a read-only step that has to start again is looked at first."""
+    def _send_answer(self, run: Run, prompt: str = "", person: bool = True, keep: bool = False) -> Run:
+        """The step itself keeps your answer until its agent has it, as another step can run first. Without `person`, a read-only step that has to start again is looked at first. With `keep`, a live agent is never replaced: your answer waits for it."""
         step = run.current
         step["answered"] = "\n\n".join(filter(None, [step.get("answered"), prompt]))
         agent = run.step_agent or run.agent
         menu = run.phase == "prompted" and self._at_limit_menu(run, agent)
-        if menu:
+        if menu and not keep:
             run.limit_cut["replace"] = step["id"]
-        elif run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
+        elif menu or run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
             self._park(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
             self.save(run)
             return run
@@ -1058,6 +1066,8 @@ class Interventions:
                     step.pop("answered")
                     run.started_at = self.clock()
             except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers
+                if keep:
+                    raise
                 again = True
             if again and (person or not self._stops_unseen(run)):
                 run.phase = ""  # the step starts again, with the answer in its prompt
@@ -1185,6 +1195,10 @@ class Interventions:
 
     def next_action(self, run: Run) -> str:
         """What a person does now, for a run that's waiting on one."""
+        if run.waits_for_data:
+            from .boardview import data_line  # it imports the engine, which loads this file
+
+            return f"It {data_line(run, self.clock())}. `workshop retry {run.repo}/{run.key}` looks at once, and `workshop drop {run.repo}/{run.key}` closes it"
         if run.your_turn:  # an interactive step is still running, so there's nothing to answer
             return f"It's waiting for you in herdr workspace {run.key}"
         if run.deployed == "preprod":
@@ -1211,7 +1225,7 @@ class Interventions:
         return run_fields(run) | {
             "files": {"folder": str(files), "work_item": str(files / "work-item.md"), "reports": {s["id"]: str(path) for s in steps if s["kind"] in ("agent", "command", "proof") and (path := self._report(run, s)).exists()}},
             "why": run.reason if stopped else "",
-            "next": self.next_action(run) if stopped else "",
+            "next": self.next_action(run) if stopped or run.waits_for_data else "",
             "report": str(self._report(run, steps[run.index_of(run.current["report"])])) if at_gate else "",
             "choices": self.choices_data(run),
             "left_alone": list(run.left_alone),
@@ -1258,6 +1272,8 @@ class Interventions:
             lines.append(f"Your turn: it's waiting for you in herdr workspace {run.key}.")
         elif run.on_hold:
             lines.append(f"Held: {run.reason}")
+        elif run.waits_for_data:
+            lines.append(f"Waiting for data. {facts['next']}")
         elif run.held:
             lines.append(f"Held: {run.held} The next tick after it clears carries on.")
         elif run.phase == "prompted":

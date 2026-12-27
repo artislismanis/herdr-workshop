@@ -140,7 +140,7 @@ def closing(step: dict[str, Any]) -> str:
 
 
 WORK_ITEM_CLOSED = "The work item was closed."  # why a run ended with nobody asking for it
-LEFTOVERS = "Clear up your own leftovers in the same look, and don't ask."  # lead-chat.md and claude/rules/workbench.md say it too, and a test holds them to it
+LEFTOVERS = "Clear up your own leftovers in the same look, and don't ask."  # principal-chat.md and claude/rules/workbench.md say it too, and a test holds them to it
 TEST_COPY = (
     "To try a merge or another commit, make a test copy with `workshop test-copy <repo>/<key> <commit> <your name>`. Take `<repo>` and `<key>` from the last folder of `{run}`, which is named `<repo>--<key>`. The command prints the folder of the copy. Merge there with `git merge --no-commit`, as a commit found nowhere else keeps the folder. Edits and new files with no such merge keep it too. Save what you want to keep outside the copy. "
     "Once done, run `git worktree remove --force <folder>`. If that is refused, leave the folder and go on, as workshop clears it later."
@@ -485,6 +485,8 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
 
 
 AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed."}}}
+DAILY = 24 * 3600  # the wait after the merge from the `max`th `LATER` on, as these checks never run out of tries: docs/how-to/deploy.md, Deploy
+FOLLOW_UP = "Follow-up after release"  # heads the stop of a check after the merge that failed
 RESTACK_STEP = {"id": "restack", "stage": "Build", "kind": "agent", "prompt": "restack.md", "fresh": True, "model": "sonnet", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "The branch couldn't move onto the PR below it."}}}
 STOPPED_HOLDS = 60 * 60  # seconds stopped for the person, after which a run holds no other on shared files
 RESTACKS = 3  # conflicts an agent resolves for one run before it waits on you

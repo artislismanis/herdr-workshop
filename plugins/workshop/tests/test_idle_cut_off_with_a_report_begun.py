@@ -3,10 +3,10 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 
-class IdleCutOffWithAReportBegun(test_lead_act_done.Limited):
+class IdleCutOffWithAReportBegun(test_operator_act_done.Limited):
     def test_a_build_cut_off_with_half_a_report_is_not_done(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertEqual(run.current["id"], "build", run.reason)

@@ -1,6 +1,7 @@
 """Moves runs through their pipelines. It holds no state between calls: every decision
 reads the run's file and an outside fact, so any process can take over from any point."""
 
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import PREFIX, PR_TEXT, Park, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Park, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
@@ -28,9 +29,9 @@ from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, prompt_text, prompts_of
-from .publishers import PAGE, add_link, for_lead, links_of, name_of, publish, unposted
+from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
-from .review import decisions, proposed_places
+from .review import decisions, proposed_places, read_agent_file, section
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import Source, for_readers, owner, short_summary
@@ -41,6 +42,7 @@ from .tools import CommitRefused, Shadowed, Tools, slug, tracking_ref
 
 
 REPORT_ROOM = 60000  # of an analysis report folded into a comment, as GitHub refuses one over 65,536 characters
+REPORT_LINE = 200  # of a line taken from a report into the run file
 
 # Each part of the engine is a module of its own, engine_<part>.py. This one holds a run's core moves: start, advance, finish and stop.
 class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
@@ -78,7 +80,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.deciding = False  # `decide` runs another command, which holds what the person said
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
-        self.acts: frozenset[str] = frozenset()  # `[lead] act`, set from the config by the command line and the tick
+        self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
@@ -130,6 +132,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self._cut_off_attempt(old, run)
                 run.guidance = [one | {"planned": False} for one in old.guidance if not one["read"]]
                 run.replan = True
+            else:
+                for step in old.pipeline["steps"]:
+                    if step["id"] == old.cut_report:  # the new run has no mark, so the cut report goes now
+                        self._set_unfinished_aside(run, step, True)
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
             run.old_reports = [path.stat().st_mtime_ns for path in self.store.files(run).glob("*") if path.is_file()]
             run.bug = old.bug  # a redo from later on never reads the tasks
@@ -414,7 +420,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _follow(self, run: Run, step: dict[str, Any], rule: dict[str, Any], verdict: str, where: str, also: list[str] | None = None, owed: list[str] | None = None) -> None:
         """Takes the route of a verdict. `owed` holds the words of a no at a gate, taken out by the `sent_to` that logs them."""
+        after_merge = step["id"] == AFTER_MERGE_STEP["id"]
         if "stop" in rule:
+            if after_merge:  # the row of the board starts with this line
+                found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
+                raise Park(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict))
             raise Park(f"{rule['stop']} {where}", route_code(step, verdict))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
@@ -423,9 +433,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             return
         if "wait" in rule:
             run.loops[step["id"]] = used = run.loops.get(step["id"], 0) + 1
-            if used > rule["max"]:
+            wait = rule["wait"]
+            if after_merge:
+                run.ended(step["id"], verdict)  # what says the run waits for data
+                run.data_wait = self._from_report(run, step, "WAITS")
+                if used >= rule["max"] and run.deployed != "preprod":  # preprod goes on to look for prod instead
+                    wait = DAILY
+            elif used > rule["max"]:
                 raise Park(f"{step['id']} still says {verdict} after {rule['max']} tries. {where}", "rounds")
-            run.wake_at, run.phase = self.clock() + rule["wait"], ""
+            run.wake_at, run.phase = self.clock() + wait, ""
             self.store.event(run, "later", step=step["id"], until=run.wake_at)
             self._tidy(run)  # the wait can last until a release to prod
             return
@@ -463,6 +479,14 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._take_back(run, self._by(), rule["goto"], self.answered_by(), step["id"], note=owed.pop())
         # Sent back, the step is told who sent it and where its findings are, unless the rule names its own prompt.
         run.next_prompt, run.sent_back = rule.get("prompt") or ("fix.md" if back else ""), step["id"] if back else ""
+
+    def _from_report(self, run: Run, step: dict[str, Any], word: str, otherwise_first: bool = False) -> str:
+        """The last `word:` line of the step's report as one clean line. Where asked, a report with none gives its first handover bullet or line of text."""
+        from .boardview import body, clean  # it imports the engine, which loads this file
+
+        text = read_agent_file(self._report(run, step)) or ""
+        found = re.findall(rf"^{word}:(.*)$", text, re.MULTILINE)[-1:] or ([line.lstrip("-* ") for line in section(text, "handover") or body(text)][:1] if otherwise_first else [])
+        return self._scrub(run, " ".join(clean("".join(found)).split()))[:REPORT_LINE]
 
     def _draft_pr(self, run: Run) -> None:
         if run.on_a_pr:
@@ -696,7 +720,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         text = for_readers(self._scrub(run, report.read_text(encoding="utf-8")))
         summary = short_summary(text)
         links, missed = self._publish(run, text)
-        if left := for_lead(unposted(self.store.files(run)), self.publishers):
+        if left := for_principal(unposted(self.store.files(run)), self.publishers):
             page, command = self.store.files(run) / PAGE / "index.html", f'workshop published {run.repo}/{run.key} {name_of(left[0])} "<link>"'
             self._wait(run, f"Publish `{left[0]}` from the Principal?\nOn your go, the Principal publishes {page} and the files beside it as a private artifact.\nIt then runs `{command}`, and the run goes on. If you drop the run, the work item never gets the report.", "gate")
             return False

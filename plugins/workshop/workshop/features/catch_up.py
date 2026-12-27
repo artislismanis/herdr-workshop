@@ -11,18 +11,18 @@ from .. import saved_names, settle, transcripts
 from ..backlog import SNAPSHOT
 from ..boardview import DONE_HOURS, Standing, heading, name, stamp
 from ..engine import Engine
-from ..lead import suggestion
+from ..operator import suggestion
 from ..said import said_by
 from ..store import Run, read_state, run_from, utc
 from ..tools import HANDED_ON, handover
 from . import Command
 from .asks import FOLLOW_ASK, dated
-from .lead_wait import quoted
+from .principal_wait import quoted
 
 WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
-BY_LEAD, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or lead", "unknown"
-LEAD_NOTE = "The Operator: "
+BY_OPERATOR, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or Principal", "unknown"
+OPERATOR_NOTE = "The Operator: "
 NAMES_PR = ("finished", "merged_by_tick", "merged_early", "second_ai_review", "independent_reply")
 FILED = {"file": "filed", "File it": "filed", "skip": "skipped", "Skip it": "skipped"}
 
@@ -117,20 +117,20 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
         elif kind == "guided" and event.get("comments"):
             answer(event, "work item comment")
         elif kind == "lead_answered":
-            answer(event, BY_LEAD, choice=str(event.get("rule") or ""))
+            answer(event, BY_OPERATOR, choice=str(event.get("rule") or ""))
         elif kind == "rule_retried":  # its own entry, so it leaves an open act as it is
             retried.append({"ref": ref, "at": event["at"], "by": BY_RULE, "why": str(event.get("reason") or "")})
         elif kind == "lead_retried":
-            retry(event, BY_LEAD, str(event.get("why") or ""), awaited=True)
+            retry(event, BY_OPERATOR, str(event.get("why") or ""), awaited=True)
         elif kind == "lead_acted" and event.get("act") == "resume":
             retry(event, BY_RULE, "", awaited=True)
         elif kind == "retried":
-            if one and one.awaited and not one.stopped and (one.entry["by"] == BY_RULE or note.startswith(LEAD_NOTE)):
+            if one and one.awaited and not one.stopped and (one.entry["by"] == BY_RULE or note.startswith(OPERATOR_NOTE)):
                 one.awaited = False
                 if one.entry["by"] == BY_RULE:
                     one.entry["why"] = note
-            elif note.startswith(LEAD_NOTE):
-                retry(event, BY_LEAD, note.removeprefix(LEAD_NOTE))
+            elif note.startswith(OPERATOR_NOTE):
+                retry(event, BY_OPERATOR, note.removeprefix(OPERATOR_NOTE))
             else:
                 retry(event, said_by(event.get("by"), BY_HAND).rstrip(",") or UNKNOWN, note, takes=True, by_hand=ref in by_hand)
         elif kind == "answered" and (not one or one.stopped) and not (ref in covered and near(covered[ref], event)):
@@ -173,16 +173,23 @@ def stuck(engine: Engine, cfg: dict[str, Any], events: list[dict[str, Any]], run
 
 
 def report(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
-    spoke = transcripts.spoke_at(transcripts.transcripts(engine.store.root / "lead"), HANDED_ON.format(handover()))
+    spoke = transcripts.spoke_at(transcripts.transcripts(engine.store.state_path("principal")), HANDED_ON.format(handover()))
     since = utc(spoke or engine.clock() - WITHOUT_A_MESSAGE)
     events, runs = logged(engine), runs_of(engine)
     retried, answered = retries_and_answers(events)
     new = {part: sorted((one for one in found if one["at"] >= since), key=lambda one: one["at"]) for part, found in (("merged", merges(events, runs)), ("retried", retried), ("answered", answered))}
-    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs)}
+    waiting = [{"ref": name(run)} | run.data_facts() | {"next_look": utc(run.wake_at or engine.clock())} for run in runs if run.waits_for_data and not run.cleared]
+    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs), "waiting": waiting}
 
 
 def part(title: str, lines: list[str]) -> list[str]:
     return [f"{title}:", *(f"  {line}" for line in lines)] if lines else [f"{title}: none."]
+
+
+def waits(one: dict[str, Any]) -> str:
+    far = f", {quoted(one['progress'])}" if one["progress"] else ""
+    when = "" if one["waiting_for"] == "prod" else f", next look from {one['next_look']}"
+    return f"{one['ref']} waits for {quoted(one['waiting_for'])}{far}{when}"
 
 
 def text_of(found: dict[str, Any]) -> str:
@@ -199,6 +206,7 @@ def text_of(found: dict[str, Any]) -> str:
             *part("Retried", [f"{one['ref']} at {one['at']} by {one['by']}: {quoted(one['why'])}" for one in found["retried"]]),
             *part("Answered", answers),
             *part("Still stuck", [f"{one['ref']} since {one['at']}: {quoted(one['why'])}" + (f" Operator: {quoted(one['suggest'])}" if "suggest" in one else "") for one in found["stuck"]]),
+            *part("Waiting for data", [waits(one) for one in found["waiting"]]),
         ]
     )
 

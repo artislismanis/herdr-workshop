@@ -191,7 +191,7 @@ class BySize(Sized):
         (self.own / "small.toml").write_text('steps = ["interview-work-item", "queue"]\n')
         self.assertEqual(listed(self.begun({}, "S")[1]), ONE)
 
-    def test_a_small_work_item_the_lead_cant_queue_is_refused_before_any_label(self):
+    def test_a_small_work_item_the_principal_cant_queue_is_refused_before_any_label(self):
         self.engine.person = False
         with self.assertRaisesRegex(Park, "waits for you"):
             self.begun({"without_me": {"queue": ["M-low"]}}, "S", "low")
