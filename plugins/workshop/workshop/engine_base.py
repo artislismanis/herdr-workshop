@@ -254,7 +254,7 @@ def estimating(choices: list[str]) -> str:
     parts = (
         "\n\nOne work item builds one PR. Where the design needs more than one, agree the split with them, and write each PR in build order "
         "as a line that is exactly `PR:` and its title" + ", then ` | ` and its size" + (" from the choices below" if choices else ", S, M or L") + ", just before the `QUEUE:` line. "
-        "This work item builds the first, and workshop files a work item for each of the rest, each blocked by the one before. A design of one PR needs no `PR:` line. "
+        "This work item builds the first, and workshop files a work item for each of the rest, each one not marked `alone` blocked by the nearest earlier PR that isn't, or else by the first. A design of one PR needs no `PR:` line. "
         "Where a PR needs none of the code of the PRs before it, end its line with ` | alone`: its work item has no blocker, so it starts at once, beside the rest."
         "\n\nAlso agree which files each PR owns, and write one line per PR before the `QUEUE:` line, a design of one PR too: exactly `OWNS:`, the PR's number, "
         "then its files, or folders ending in `/`, separated by spaces, such as `OWNS: 2 src/board.py tests/board/`, or `OWNS: 1 src/board.py` for one PR. No globs. "
