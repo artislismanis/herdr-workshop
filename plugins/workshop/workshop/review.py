@@ -37,6 +37,7 @@ TAG = re.compile(r"<(/?)details\b", re.IGNORECASE)
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 ITEM = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])\s+\S")
 COUNTED = {"departures", "known gaps", "old faults", "protected files"}  # sections whose fold gives a count, even with a line of prose above the list
+TESTS = "Tests and acceptance criteria"  # what the fold of the section with that table is called
 LONGEST_TITLE = 60  # characters of a first line in the title of a fold
 BRIEF_LINE = re.compile(r"^(?:[-*\s]*|\S+ asks: )\**(Overview|What|Why|Background|Bottom line|Ask):\*{0,2}\s*(.+)$")
 
@@ -87,7 +88,9 @@ def folds(lines: list[str]) -> list[tuple[int, int]]:
     code, found = fenced(lines), []
     for start, line in enumerate(lines):
         first = next((n for n in range(start + 1, len(lines)) if lines[n].strip()), start)
-        if start in code or first in code or not FOLD.match(line) or not (mark := HEADING.match(lines[first])) or len(mark[1]) > 2:
+        if start in code or first in code or not (opened := FOLD.match(line)) or not (mark := HEADING.match(lines[first])):
+            continue
+        if len(mark[1]) > 2 and not opened[1].startswith((f"{html.escape(mark[2] or '', quote=False)}:", f"{TESTS}:")):  # a person's own
             continue
         depth = 0
         for end in range(start, len(lines)):
@@ -130,7 +133,7 @@ def retitled(text: str, wanted: Callable[[str, str], bool], title_of: Callable[[
     for start, end in folds(lines):
         first = next(n for n in range(start + 1, end) if lines[n].strip())
         part = lines[first:end]
-        if len([1 for _, level, _ in marked(part) if level <= 2]) == 1 and wanted((HEADING.match(part[0]) or [""] * 3)[2] or "", lines[start]):
+        if len(starts(part)) == 1 and wanted((HEADING.match(part[0]) or [""] * 3)[2] or "", lines[start]):
             new = folded(title_of(part))
             if new.partition(":")[0] == lines[start].partition(":")[0]:
                 lines[start] = new
@@ -183,6 +186,16 @@ def marked(lines: list[str]) -> list[tuple[int, int, str]]:
     """Those of `headings`, up to any block left open."""
     code = fenced(lines)
     return [(number, len(heading[1]), heading[2] or "") for number, line in enumerate(lines) if number not in code and (heading := HEADING.match(line))]
+
+
+def starts(lines: list[str]) -> list[int]:
+    """The line each section of a PR starts on. A smaller heading than `##` starts one where it isn't inside another, as in a template that has only those."""
+    found, depth = [], 0
+    for number, level, _ in marked(lines):
+        if not depth or level <= max(depth, 2):
+            found.append(number)
+            depth = level
+    return found
 
 
 def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | None:
@@ -337,7 +350,7 @@ def _above_open_block(text: str) -> tuple[str, str]:
     lines = text.split("\n")
     if headings(lines) is not None:
         return text, ""
-    start = max((number for number, level, _ in marked(lines) if level <= 2), default=0)
+    start = max(starts(lines), default=0)
     start = next((first for first, last in folds(lines) if first < start < last), start)
     return "\n".join(lines[:start]), "\n".join(lines[start:])
 

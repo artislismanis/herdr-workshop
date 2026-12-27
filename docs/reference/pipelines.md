@@ -279,12 +279,19 @@ The first step that isn't `fresh` sets the model your-review talks to, such as `
 - `open-pr` also sends back `Nothing` under `Check before you merge` where there is a release step or such a criterion.
 - `## Release steps` and `## After merge` stay in the open. Each other section gets a fold, in the order of the text. The title of the fold gives a count or the first line.
 - A section stays open where it leaves a code block open. So does one with a `<details>` tag outside code.
+- A `###` heading above the first `##` starts a section too, as some templates have small headings alone. Any other `###` heading is part of the section above it.
 
 The headings stay inside the folds, so workshop reads a folded text as it reads a plain one. A pipeline with no `pr-text` step sends the report of the builder as it is.
 
 ## Your edits to a PR description
 
-A later round of `open-pr` keeps each line you added or changed on GitHub. A line you took out stays out. Where you and the new text both changed a line, yours stays. Workshop finds your edits by [the copy of what it sent last](run-files.md#run-files). With no copy it can read, it replaces the whole text and logs a `check_failed` event.
+A later round of `open-pr` keeps each line you added or changed on GitHub. Workshop finds your edits by [the copy of what it sent last](run-files.md#run-files). With no copy it can read, it replaces the whole text and logs a `check_failed` event.
+
+- A line you took out stays out while the new text has the same words. Where the words differ, the new line goes in.
+- Where you and the new text both changed a line of plain words, yours stays.
+- If you and the new text change the same list item, table row or code block, the PR gets both versions. That also holds for any line under `## Release steps` or `## After merge`.
+- If you reword or remove [the line for a protected file](../../plugins/workshop/workshop/features/protected_edit.md#the-pr-text-names-each-file-a-yes-changed), workshop puts its own back. It does the same for an old fault.
+- Workshop removes the marks of a fold with no end. It also removes them where a section workshop wrote is in a fold below another section.
 
 A PR from before the folds has no such copy, so its next round of `open-pr` replaces the whole text. Until then it keeps its text. Workshop adds each new line to the section that is there. Only a new section gets a fold.
 

@@ -534,7 +534,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
         if run.pr and body:  # a round after rework rewrites the text too, bar what a person changed in it
             sent = fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, body)))
-            self.tools.edit_pr(work, run.pr, title, keeping_edits(self, run, sent))
+            self.tools.edit_pr(work, run.pr, title, protected_edit.with_files(self, run, keeping_edits(self, run, sent)))  # those lines are never a person's to change
             keep_sent(self, run, sent)
         elif run.pr:
             protected_edit.list_files(self, run)

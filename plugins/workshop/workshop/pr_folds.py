@@ -4,13 +4,13 @@ import html
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .proof import criteria
-from .review import fenced, fold_title, folded, folds, marked, retitled, sections, tagless, tags
+from .review import FENCE, TESTS, fenced, fold_title, folded, folds, marked, retitled, sections, starts, tagless, tags
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -28,14 +28,15 @@ REVERTS = re.compile(r"\bThis reverts commit [0-9a-f]{7,}|\bReverts [\w.-]+/[\w.
 CO_AUTHOR = re.compile(r"^co-authored-by: .+$", re.IGNORECASE | re.MULTILINE)
 HTML = re.compile(r"<!--.*?-->|</?[a-z][\w-]*(?:\s[^<>]*)?/?>", re.IGNORECASE | re.DOTALL)
 CODE_OR_HTML = re.compile(rf"(`[^`\n]+`)|{HTML.pattern}", re.IGNORECASE | re.DOTALL)
+KEPT = re.compile(r"\n|^\s*(?:[-*+]|\d{1,9}[.)])\s|^\s*\|")  # a code block, an item or a row: both stay where a person and workshop changed one
 ALIKE = 0.6  # how much of a line stays where a rewrite of it is still the same line
 
 
 def _parts(lines: list[str]) -> list[tuple[int, int]]:
     """Where each section starts and ends, those in a fold included."""
-    starts = [number for number, level, _ in marked(lines) if level <= 2]
-    stops = sorted([*starts, *(number for fold in folds(lines) for number in fold), len(lines)])
-    return [(start, next(stop for stop in stops if stop > start)) for start in starts]
+    begins = starts(lines)
+    stops = sorted([*begins, *(number for fold in folds(lines) for number in fold), len(lines)])
+    return [(start, next(stop for stop in stops if stop > start)) for start in begins]
 
 
 def _by_hand(part: list[str]) -> bool:
@@ -59,7 +60,7 @@ def title(part: list[str]) -> str:
     if not (rows := _rows(part)):
         return fold_title(part)
     found = Counter(STATUS.get(row["status"], "with another status") for row in rows)
-    return "Tests and acceptance criteria: " + ", ".join(f"{found[said]} {said}" for said in [*STATUS.values(), "with another status"] if found[said])
+    return f"{TESTS}: " + ", ".join(f"{found[said]} {said}" for said in [*STATUS.values(), "with another status"] if found[said])
 
 
 def _not_passed(lines: list[str]) -> list[str]:
@@ -145,13 +146,22 @@ def faults(text: str, release: bool) -> list[str]:
     return problems
 
 
+def _summary_lines(lines: list[str]) -> list[str]:
+    """The summary for a commit, from its `What` line to the next section or fold. A person may have put a line or a heading above it."""
+    held, begins, code = folds(lines), starts(lines), fenced(lines)
+    top = min((first for first, _ in held), default=len(lines))
+    first = next((number for number in range(top) if number not in code and (label := LABEL.match(lines[number])) and label[1] == LABELS[0]), None)
+    if first is None or not held and any(start < first for start in begins):  # with no fold, it's a line of an older text
+        return []
+    return lines[first : min((stop for stop in [*begins, top] if stop > first), default=len(lines))]
+
+
 def squash_message(text: str, commits: list[str]) -> str:
     """The summary of a description as plain text, with the lines that credit an author or name a revert. Nothing where it has no summary."""
-    if not what(text):
-        return ""
     plain = lambda said: html.unescape(CODE_OR_HTML.sub(lambda found: found[1] or "", said)).strip()  # noqa: E731
     lines = text.splitlines()
-    top = plain("\n".join(_above(text)))
+    if not (top := plain("\n".join(_summary_lines(lines)))):
+        return ""
     marks = {number for fold in folds(lines) for number in fold}
     reverts = [said for number, line in enumerate(lines) if number not in marks and REVERTS.search(line) and (said := plain(line)) not in top]
     authors: dict[str, str] = {}
@@ -160,14 +170,63 @@ def squash_message(text: str, commits: list[str]) -> str:
     return "\n\n".join(filter(None, [top, "\n".join(dict.fromkeys(reverts)), "\n".join(authors.values())]))
 
 
+class Block(NamedTuple):
+    """A section of a description with the marks of its fold, and any text between that fold and the next section."""
+
+    opened: list[str] = []
+    heading: list[str] = []
+    body: list[str] = []
+    closed: list[str] = []
+    after: list[str] = []
+
+
+def _without_broken_folds(text: str, known: set[str]) -> str:
+    """The text less the marks of each fold with no end, or with a second section of ours in it. They would close over what's below."""
+    lines = text.splitlines()
+    begins, gone = set(starts(lines)), set()
+    names = {number: words.lower() for number, _, words in marked(lines) if number in begins}
+    for first, last in folds(lines):
+        if last == len(lines) or any(name in known for name in [names[number] for number in names if first < number < last][1:]):
+            gone |= {first, last}
+    return "\n".join(line for number, line in enumerate(lines) if number not in gone)
+
+
+def _blocks(text: str) -> dict[tuple[str, int], Block]:
+    """The text above the first section, then each section by its name and how many of that name came before."""
+    lines = text.splitlines()
+    held: list[tuple[int, int]] = []
+    for fold in folds(lines):
+        if not held or fold[0] > held[-1][1]:
+            held.append(fold)
+    begins = sorted([*held, *((start, start) for start in starts(lines) if not any(first < start < last for first, last in held))])
+    stops = [first for first, _ in begins] + [len(lines)]
+    found = {("", -1): Block(body=lines[: stops[0]])}
+    for (first, last), stop in zip(begins, stops[1:]):
+        head = first if first == last else next(number for number in range(first + 1, last) if lines[number].strip())
+        name = marked(lines[head : head + 1])[0][2].lower()
+        end = stop if first == last else last
+        found[name, sum(name == other for other, _ in found)] = Block(lines[first:head], [lines[head]], lines[head + 1 : end], lines[end : end + 1] if end < stop else [], lines[end + 1 : stop])
+    return found
+
+
+def _units(lines: list[str]) -> list[str]:
+    """The lines, with each code block as one, so that no merge leaves half of one behind."""
+    code, found, inside = fenced(lines), [], False
+    for number, line in enumerate(lines):
+        if inside:
+            found[-1] += f"\n{line}"
+        else:
+            found.append(line)
+        inside = code.get(number, False)
+    return found
+
+
 def _same_lines(old: list[str], new: list[str]) -> dict[int, int]:
     """Where each line of the old text is in the new one, as it was or rewritten."""
     found: dict[int, int] = {}
     for tag, start, end, to, last in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
         if tag == "equal":
             found |= dict(zip(range(start, end), range(to, last)))
-        elif tag == "replace" and (end - start, last - to) == (1, 1):
-            found[start] = to
         elif tag == "replace":
             for number in range(start, end):
                 near = {at: _likeness(old[number], new[at]) for at in range(to, last)}
@@ -181,23 +240,69 @@ def _likeness(one: str, other: str) -> float:
     return float(labels[0] == labels[-1]) if len(labels) == 2 else SequenceMatcher(None, one, other, autojunk=False).ratio()
 
 
-def with_edits(sent: str, theirs: str, ours: str) -> str:
-    """Our new text with what a person changed in the one we sent last. Where both changed a line, theirs stays."""
-    old, edited, lines = sent.splitlines(), theirs.splitlines(), ours.splitlines()
-    if old == edited:
-        return ours
-    at = _same_lines(old, lines)
-    new = {line for number, line in enumerate(lines) if line.strip() and number not in at.values()}
+def _merged(sent: list[str], theirs: list[str], ours: list[str], by_hand: bool) -> list[str]:
+    """The lines of one section. A line of ours goes only where the person changed the one it still is, or rewrote plain words that we rewrote too."""
+    old, edited, lines = _units(sent), _units(theirs), _units(ours)
+    at, rewritten = _same_lines(old, lines), _same_lines(old, edited)
+    changed = set(range(len(lines))) - {to for number, to in at.items() if old[number] == lines[to]}
     gone: set[int] = set()
     put: dict[int, list[str]] = {}
     for tag, start, end, to, last in SequenceMatcher(None, old, edited, autojunk=False).get_opcodes():
-        if tag != "equal":
-            gone |= {at[number] for number in range(start, end) if number in at}
-            after = next((at[number] for number in range(start if end > start else start - 1, -1, -1) if number in at), -1)
-            put.setdefault(after, []).extend(line for line in edited[to:last] if line not in new)
-    merged = put.get(-1, [])
+        if tag == "equal":
+            continue
+        for number in (number for number in range(start, end) if number in at):
+            line = lines[at[number]]
+            both = number in rewritten or (end - start, last - to) == (1, 1)
+            if at[number] not in changed or both and line not in edited and not (by_hand or KEPT.search(line)):
+                gone.add(at[number])
+        after = next((at[number] for number in range(start if end > start else start - 1, -1, -1) if number in at), -1)
+        put.setdefault(after, []).extend(edited[to:last])
+    has = {lines[number] for number in changed - gone if lines[number].strip()}
+    merged = [line for line in put.get(-1, []) if line not in has]
     for number, line in enumerate(lines):
-        merged += [*([] if number in gone else [line]), *put.get(number, [])]
+        merged += [*([] if number in gone else [line]), *(said for said in put.get(number, []) if said not in has)]
+    return "\n".join(merged).split("\n") if merged else []
+
+
+def _merged_block(sent: Block | None, theirs: Block | None, ours: Block | None) -> list[str]:
+    """One section as it goes out. One that either side took out stays only for what the other put in it."""
+    old, edited, new = sent or Block(), theirs or Block(), ours or Block()
+    body = _merged(old.body, edited.body, new.body, _by_hand([*new.heading, *new.body]))
+    marked_by_hand = bool(theirs) and (edited.opened[:1], edited.closed) != (old.opened[:1], old.closed)
+    marks = edited if marked_by_hand or not ours else new
+    heading = edited.heading if theirs and edited.heading != old.heading else new.heading or edited.heading
+    kept = not sent or theirs and ours or any(line.strip() for line in body) or marked_by_hand and edited.opened
+    gap = [""] if heading and body and body[0].strip() and not (theirs and ours) else []
+    after = _merged(old.after, edited.after, new.after, False)
+    return [*([*marks.opened, *heading, *gap, *body, *marks.closed] if kept else []), *(after if kept or any(line.strip() for line in after) else [])]
+
+
+def _in_order(first: Iterable[tuple[str, int]], other: Iterable[tuple[str, int]]) -> list[tuple[str, int]]:
+    """The sections of both texts in the order of the first, each one it lacks below the section that it follows in the other."""
+    order, above = list(first), None
+    for key in other:
+        if key not in order:
+            order.insert(order.index(above) + 1, key)
+        above = key
+    return order
+
+
+def with_edits(sent: str, theirs: str, ours: str) -> str:
+    """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks."""
+    if sent.splitlines() == theirs.splitlines():
+        return ours
+    if sent == ours:
+        return "\n".join(theirs.splitlines())
+    old, new = _blocks(sent), _blocks(ours)
+    edited = _blocks(_without_broken_folds(theirs, {name for name, _ in [*old, *new]}))
+    moved = [key for key in edited if key in old] != [key for key in old if key in edited]
+    merged: list[str] = []
+    for key in _in_order(edited, new) if moved else _in_order(new, edited):
+        block = _merged_block(old.get(key), edited.get(key), new.get(key))
+        if block and fenced(merged).get(len(merged) - 1) and (mark := FENCE.match(_units(merged)[-1].splitlines()[0])):
+            merged.append(mark[1])  # a code block left open would take in this section
+        merged += [*([""] if block and merged and block[0].strip() and merged[-1].strip() else []), *block]
+    lines = {*sent.splitlines(), *ours.splitlines()}
     return retitled("\n".join(merged), lambda _, line: line in lines, title)
 
 

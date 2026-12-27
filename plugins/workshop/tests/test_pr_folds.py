@@ -18,7 +18,7 @@ from workshop.features import protected_edit, second_check  # noqa: E402
 from workshop.gate_background import first_paragraph  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
 from workshop.pr_folds import SENT, fold, fold_new, squash_message, with_edits  # noqa: E402
-from workshop.review import folds, section, sections, with_gaps, with_own_lines  # noqa: E402
+from workshop.review import fenced, folds, section,sections, with_gaps, with_own_lines  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 
 URL = "https://github.com/o/r/pull/9"
@@ -150,6 +150,121 @@ class Properties(unittest.TestCase):
             kept = with_edits(sent, f"{sent}\nAdded by hand.", ours).splitlines()
             with self.subTest(sent=sent, ours=ours):
                 self.assertTrue(set(line for line in ours.splitlines() if not line.startswith("<details>")) <= set(kept))
+
+
+class SmallHeadings(unittest.TestCase):
+    """A template whose sections start with `###`, ahead of the first `##`."""
+
+    TEXT = described("### Changes\n\n" + "word " * 120 + "\n\n#### Detail\n\nx\n", "### Release steps\n\n- run it\n")
+
+    def test_they_fold_and_do_not_count_as_the_summary(self):
+        self.assertEqual(pr_text(mock.Mock(**{"exists.return_value": True, "read_text.return_value": f"1 Title\n\n{self.TEXT.replace('Nothing', 'Run it')}"}), "1", [])[2], "")
+        text = fold(self.TEXT)
+        self.assertEqual([said.partition(":")[0] for said in titles(text)], ["Changes", "How to revert"])
+        self.assertEqual(fold(text), text)
+        for name in ("changes", "detail", "release steps", "how to revert"):
+            self.assertEqual(section(text, name), section(self.TEXT, name))
+
+    def test_one_under_a_bigger_heading_stays_in_its_section(self):
+        text = fold(described("## Notes\n\nx\n\n### Below\n\ny\n"))
+        self.assertEqual(titles(text), ["Notes: x", "How to revert: Revert the squash commit."])
+
+    def test_a_fold_a_person_made_round_one_is_theirs(self):
+        text = "## Release steps\n\n- run\n\n<details><summary>SQL</summary>\n\n### Query\n\nselect 1\n\n</details>\n"
+        self.assertEqual(folds(text.splitlines()), [])
+
+    def test_a_line_added_above_a_block_left_open_stays_below_the_summary(self):
+        text = with_gaps(f"{SUMMARY}\n### Odd\n\n```\nopen\n", ["- new"])
+        self.assertTrue(text.startswith("**What:**"))
+        self.assertLess(text.index("- new"), text.index("### Odd"))
+
+
+class Merged(unittest.TestCase):
+    """What a person changed on GitHub, merged with the text of the next round."""
+
+    def merged(self, sent, change, ours):
+        sent, ours = fold(described(*sent)), fold(described(*ours))
+        theirs = change(sent)
+        self.assertNotEqual(theirs, sent)
+        text = with_edits(sent, theirs, ours)
+        self.assertEqual(text.count("<details>"), text.count("</details>"), text)
+        return text
+
+    def test_a_new_departure_keeps_its_fold_where_a_failed_line_went(self):
+        failed, passed = (f"## Testing\n\n{table(('It is fast', status))}" for status in ("fail", "pass"))
+        for name, to in (("taken out", ""), ("noted", "- Failed: It is fast, and I know\n")):
+            with self.subTest(name):
+                text = self.merged([failed], lambda sent: sent.replace("- Failed: It is fast\n", to), [failed.replace("fail", "pass"), "## Departures\n\n- two\n"])
+                self.assertEqual(titles(text), ["Tests and acceptance criteria: 1 pass", "Departures: 1", "How to revert: Revert the squash commit."])
+                self.assertEqual("and I know" in text, bool(to))
+
+    def test_a_new_line_stays_where_the_person_took_out_the_old_one(self):
+        for heading, old, new in (
+            ("Departures", "- S3: the test file is long", "- S3: the test file is short"),
+            ("Departures", "- one", "- another thing"),
+            ("Known gaps", "- 2 notes on security were left out", "- 3 notes on security were left out"),
+            ("Release steps", "- Run `migrate 12` on prod", "- Run `migrate 13` on prod"),
+            ("Release steps", "Run `migrate 12` on prod", "Run `migrate 13` on prod"),
+            ("After merge", "Read log 1", "Read log 2"),
+            ("Notes", "- [ ] After merge: read log 1", "- [ ] After merge: read log 2"),
+            ("Notes", "```\nrun 1\n```", "```\nrun 2\n```"),
+        ):
+            for name, cut in (("the line", old), ("the section", f"## {heading}\n\n{old}")):
+                with self.subTest(old, cut=name):
+                    text = self.merged([f"## {heading}\n\n{old}\n"], lambda sent: sent.replace(cut, ""), [f"## {heading}\n\n{new}\n"])
+                    self.assertEqual([line for line in section(text, heading.lower())], new.splitlines())
+                    self.assertNotIn(old, text)
+
+    def test_both_lines_stay_where_both_changed_a_step_a_check_or_an_item(self):
+        for heading, old, theirs, new in (
+            ("Release steps", "- Run `migrate 12` on prod", "- Run `migrate 12` on prod (done)", "- Run `migrate 13` on prod"),
+            ("After merge", "Read log 1", "Read log 1 at noon", "Read log 2"),
+            ("Known gaps", "- 2 notes on security were left out", "- 2 notes on security were left out!", "- 3 notes on security were left out"),
+        ):
+            with self.subTest(old):
+                text = self.merged([f"## {heading}\n\n{old}\n"], lambda sent: sent.replace(old, theirs), [f"## {heading}\n\n{new}\n"])
+                self.assertEqual(sorted(section(text, heading.lower())), sorted([theirs, new]))
+
+    def test_a_new_failed_line_on_top_stays(self):
+        one, two = (f"## Testing\n\n{table((name, 'fail'))}" for name in ("Loads in 1 second", "Loads in 2 seconds"))
+        text = self.merged([one], lambda sent: sent.replace("- Failed: Loads in 1 second\n", ""), [two])
+        self.assertIn("- Failed: Loads in 2 seconds\n", on_top(text))
+
+    def test_theirs_stays_alone_where_both_changed_plain_words(self):
+        text = self.merged(["## Notes\n\nIt reads the old log.\n"], lambda sent: sent.replace("the old log.", "the old log, by hand."), ["## Notes\n\nIt reads the new log.\n"])
+        self.assertEqual(section(text, "notes"), ["It reads the old log, by hand."])
+
+    def test_a_section_or_line_taken_out_stays_out_where_ours_is_the_same(self):
+        parts = ["## Departures\n\n- one\n- two\n", "## Notes\n\nx\n"]
+        self.assertEqual(section(self.merged(parts, lambda sent: sent.replace("- one\n", ""), parts), "departures"), ["- two"])
+        gone = "<details><summary>Notes: x</summary>\n\n## Notes\n\nx\n\n</details>\n\n"
+        self.assertEqual(titles(self.merged(parts, lambda sent: sent.replace(gone, ""), parts)), ["Departures: 2", "How to revert: Revert the squash commit."])
+
+    def test_a_section_they_moved_renamed_or_unfolded_stays_so(self):
+        parts = ["## Departures\n\n- one\n", "## Notes\n\nx\n"]
+        ours = [*parts, "## Known gaps\n\n- new\n"]
+        gone = "<details><summary>Notes: x</summary>\n\n## Notes\n\nx\n\n</details>\n\n"
+        moved = self.merged(parts, lambda sent: sent.replace(gone, "").replace("<details>", f"{gone}<details>", 1), ours)
+        self.assertEqual([said.partition(":")[0] for said in titles(moved)], ["Notes", "Known gaps", "Departures", "How to revert"])
+        renamed = self.merged(parts, lambda sent: sent.replace("## Notes", "## Remarks"), ours)
+        self.assertEqual((section(renamed, "remarks"), "## Notes" in renamed), (["x"], False))
+        opened = self.merged(parts, lambda sent: sent.replace(gone, "## Notes\n\nx\n\n"), ours)
+        self.assertEqual([said.partition(":")[0] for said in titles(opened)], ["Departures", "Known gaps", "How to revert"])
+
+    def test_no_new_line_of_ours_and_no_line_of_theirs_is_ever_lost(self):
+        pick = random.Random(1453)
+        texts = [fold(text.replace("\n# ", "\n## ")) for text in Properties().texts()]  # a `#` section would hold the `##` ones below it
+        for sent, ours in zip(texts, texts[1:]):
+            lines = sent.splitlines()
+            code = fenced(lines)
+            cut, end = sorted(pick.choices([n for n in range(len(lines)) if n not in code], k=2))  # half a code block would take in the sections below it
+            theirs = "\n".join([*lines[:cut], *(["- by hand"] if pick.random() < 0.5 else []), *lines[end:]])
+            kept = with_edits(sent, theirs, ours)
+            with self.subTest(sent=sent, theirs=theirs, ours=ours):
+                self.assertEqual("- by hand" in theirs, "- by hand" in kept)
+                for name in Properties.NAMES:
+                    new = set(section(ours, name.lower())) - set(lines)
+                    self.assertEqual(new - set(section(kept, name.lower())), set(), kept)
 
 
 class Checked(unittest.TestCase):
@@ -343,6 +458,26 @@ class Rounds(Case):
         self.assertIn("- added by hand", self.body)
         self.assertEqual(self.failed(), [])
 
+    def test_the_line_of_a_protected_file_or_an_old_fault_comes_back(self):
+        moved, other, fault = "- `.mcp.json`: it moved", "- `.claude/settings.json`: a new right", "- `7`: an old one"
+        found = lambda *lines: {"work_items": {"- `7`:": fault}, "lines": dict(zip((".mcp.json", ".claude/settings.json"), lines)), "branch": [".mcp.json", ".claude/settings.json"][: len(lines)]}  # noqa: E731
+        for name, change in (
+            ("taken out", lambda text: text.replace(f"{moved}\n", "").replace(f"{fault}\n", "")),
+            ("reworded", lambda text: text.replace("it moved", "a typo fix").replace("an old one", "nothing")),
+        ):
+            for lines in ([moved], [moved, other]):
+                with self.subTest(name, lines=lines):
+                    self.body, self.tools.pr = "", ""
+                    self.run_.pr = ""
+                    with mock.patch.object(protected_edit, "_lines", return_value=found(moved)):
+                        self.draft(described())
+                    self.body = change(self.body)
+                    self.assertNotIn(moved, self.body)
+                    with mock.patch.object(protected_edit, "_lines", return_value=found(*lines)):
+                        self.draft(described())
+                    self.assertEqual((section(self.body, "protected files"), section(self.body, "old faults")), (lines, [fault]))
+                    self.assertIn(f"Protected files: {len(lines)}", titles(self.body))
+
     def test_a_line_workshop_added_since_is_not_taken_for_theirs(self):
         self.draft(described())
         self.engine.store.write(second_check.SECOND_VERDICTS, {second_check.verdict_key(self.run_): {"notes": "a slow start", "url": URL}})
@@ -383,6 +518,13 @@ class Squash(unittest.TestCase):
         for body, allowed, flag in (("Old.\n\n## Testing\n\nx\n", "squashMergeAllowed", "--squash"), ("", "squashMergeAllowed", "--squash"), (fold(described()), "mergeCommitAllowed", "--merge")):
             with self.subTest(body=body, allowed=allowed):
                 self.assertEqual(self.merge(body, allowed=allowed), ("gh", "pr", "merge", URL, flag, "--match-head-commit", "abc1234"))
+
+    def test_the_message_is_the_summary_where_a_person_put_something_above_it(self):
+        text = fold(described("## Testing\n\nx\n"))
+        for above in ("Read this first.", "<!-- mine -->", "### Summary", "## Summary\n\nMine."):
+            with self.subTest(above):
+                self.assertEqual(squash_message(f"{above}\n\n{text}", []), SUMMARY.strip())
+        self.assertEqual(squash_message("## Description\n\n**What:** x\n\n## Testing\n\ny\n", []), "")
 
     def test_the_credit_of_each_author_and_a_revert_line_stay(self):
         a, b = "Co-authored-by: A <a@x.test>", "Co-Authored-By: B <b@x.test>"
