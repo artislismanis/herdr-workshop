@@ -45,7 +45,7 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
             note_landing(engine, url, None)
         return False
     fault = (entry or {}).get("fault")
-    if fault is not None and seen[url].draft:  # timed afresh, unless this look meets it again
+    if fault is not None and all(at.draft for at in seen.values()):  # timed afresh, unless this look meets it again
         note_landing(engine, url, None)
         entry = None
     marks = {layer: at.ready for layer, at in seen.items() if not at.draft}
@@ -116,7 +116,7 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = T
         if isinstance(failed, ReadyFault):
             note_landing(engine, url, "", fault=since)
         now = engine.tools.pr_state(url, fresh=True)
-        if isinstance(failed, ReadyFault) and (not now["isDraft"] or engine.clock() - since < CI_MINUTES * 60):
+        if isinstance(failed, ReadyFault) and (engine.clock() - since < CI_MINUTES * 60 or not any(engine.tools.pr_state(layer, fresh=True)["isDraft"] for layer in layers)):
             judge(engine, layers, "wait", str(failed))
             hold_green(engine, {layer: at.checks for layer, at in seen.items()}, str(failed))
             return True

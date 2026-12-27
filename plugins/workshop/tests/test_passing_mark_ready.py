@@ -125,6 +125,28 @@ class Passing(test_land.Lands):
         self.now += 60
         self.assertEqual((self.tick(), self.told()), ([(URL, "a1")], []))
 
+    def test_a_draft_that_met_the_fault_waits_for_its_checks_with_no_notice(self):
+        self.answers = [(BAD, False)] * GH_TRIES
+        self.tick()
+        self.tools.ci = test_land.RUNNING
+        for _ in range(3):
+            self.now += CI_MINUTES * 60
+            self.tick()
+        self.assertEqual((self.told(), self.merged), ([], []))
+
+    def leaves_unseen(self):
+        """Every try meets the fault, no read after one answers, and the last try marks the PR."""
+        self.answers, self.unread = [(BAD, False)] * (GH_TRIES - 1) + [(BAD, True)], GH_TRIES
+
+    def test_a_pr_that_left_draft_unseen_as_the_time_ran_out_merges_at_the_next_tick(self):
+        self.answers = [(BAD, False)] * GH_TRIES
+        self.tick()
+        self.now += CI_MINUTES * 60
+        self.leaves_unseen()
+        self.assertEqual((self.tick(), self.told()), ([], []))
+        self.now += 60
+        self.assertEqual((self.tick(), self.told()), ([(URL, "a1")], []))
+
     def saved(self):
         """A merge of the tick that waits as a draft, with its branch up to date and its checks passed."""
         self.engine.store.write(MERGING, {URL: {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now - 600, "rounds": 1, "run": "", "tick": True, "draft": True, "level": True}})
@@ -153,6 +175,26 @@ class Passing(test_land.Lands):
         self.tick()
         self.assertEqual((len(self.told()), self.merged), (1, []))
 
+    def test_a_saved_merge_that_meets_no_fault_starts_the_time_afresh(self):
+        self.saved()
+        self.answers = [(BAD, False)] * GH_TRIES
+        self.finish()
+        self.now += CI_MINUTES * 60
+        self.tip = test_land.RUNNING
+        self.finish()
+        self.assertEqual(len(self.calls), GH_TRIES)  # it waited on the base, so it tried nothing
+        self.tip, self.answers = GREEN, [(BAD, False)] * GH_TRIES
+        self.finish()
+        self.assertEqual((len(self.calls), self.told()), (2 * GH_TRIES, []))
+        self.assertIn(URL, self.engine.store.read(MERGING))
+
+    def test_a_saved_merge_of_a_pr_that_left_draft_unseen_lands_at_the_next_look(self):
+        self.saved()
+        self.leaves_unseen()
+        self.assertEqual(self.finish(), [])
+        self.now += 60
+        self.assertEqual((self.finish(), self.told()), ([(URL, "a1")], []))
+
     def go(self):
         self.engine.person = True
         return merge(self.engine, self.cfg(), URL)
@@ -170,7 +212,7 @@ class Passing(test_land.Lands):
         self.assertEqual((self.engine.store.read(MERGING), self.tools.pr["isDraft"]), ({}, True))
 
     def test_your_go_puts_back_a_pr_that_left_draft_unseen(self):
-        self.answers, self.unread = [(BAD, False)] * (GH_TRIES - 1) + [(BAD, True)], GH_TRIES
+        self.leaves_unseen()
         self.tools.mark_draft = mock.Mock()
         with self.assertRaisesRegex(ToolError, "HTTP 502"):
             self.go()
@@ -211,6 +253,25 @@ class PassingStack(test_land_stack.Stack):
         self.assertEqual((self.readied, self.told(), self.engine.store.read(LANDING)[URL]["ready"]), ([URL], [], "a1"))
         self.later()
         self.assertEqual(self.readied, [URL, TOP])
+        self.assertEqual((self.later(), self.told()), ([(TOP, "b1")], []))
+
+    def test_a_stack_whose_last_draft_left_unseen_as_the_time_ran_out_still_merges(self):
+        def mark_ready(work, url):
+            if url != TOP:
+                return self.mark_ready(work, url)
+            self.prs[TOP]["isDraft"] = self.now < end
+            unread.append(BAD)
+            raise BAD
+
+        def pr_state(url, fresh=False):
+            if unread:
+                raise unread.pop()
+            return read(url, fresh)
+
+        unread, read, end = [], self.tools.pr_state, self.now + CI_MINUTES * 60
+        self.tools.mark_ready, self.tools.pr_state = mark_ready, pr_state
+        self.tick()
+        self.assertEqual((self.later(CI_MINUTES * 60), self.told()), ([], []))
         self.assertEqual((self.later(), self.told()), ([(TOP, "b1")], []))
 
 
