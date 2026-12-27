@@ -123,7 +123,7 @@ class Ends(Wait):
                 self.fake = []
                 self.later(1, lambda kind=kind, fields=fields: self.event(kind, 0, **fields))
                 self.ends()
-                self.store.write("wait-lead.json", {})
+                self.store.write("wait-principal.json", {})
                 self.assertEqual(self.wait(), "The end")
 
     def test_a_question_answered_before_the_next_wait_is_not_told(self):
@@ -148,7 +148,7 @@ class Stops(Wait):
     def test_a_stop_retried_by_the_tick_a_rule_or_the_operator_does_not_end_it(self):
         for kind, fields in (("resumed", {}), ("rule_retried", {"rule": "lint"}), ("lead_acted", {"what": "retry"})):
             with self.subTest(kind):
-                self.store.write("wait-lead.json", {})
+                self.store.write("wait-principal.json", {})
                 self.later(1, lambda: (self.run_(stands="stop"), self.event("stop", (NOW - self.now) / 60, reason="CI failed", step="ci")))
                 self.later(8, lambda kind=kind, fields=fields: (self.run_(stands="working"), self.event(kind, (NOW - self.now) / 60, **fields)))
                 self.later(30, lambda: self.waiting("3"))
@@ -202,7 +202,7 @@ class Once(Wait):
             ("r/DE-1 is held", "r/DE-2 is held", True),
         ):
             with self.subTest(then):
-                self.store.write("wait-lead.json", {})
+                self.store.write("wait-principal.json", {})
                 self.fake = [("x", first, False)]
                 self.assertEqual(self.wait(), first)
                 self.fake = [("x", then, False)]
@@ -221,7 +221,7 @@ class Once(Wait):
         self.assertEqual(self.wait(), "The end")
 
     def test_a_newer_wait_takes_over(self):
-        self.later(1, lambda: self.store.write("wait-lead.json", self.store.read("wait-lead.json") | {"pid": 1}))
+        self.later(1, lambda: self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"pid": 1}))
         self.assertIn("taken over", self.wait())
 
     def test_running_says_whether_one_runs(self):
@@ -231,7 +231,7 @@ class Once(Wait):
         self.ends()
         self.wait()
         self.assertEqual(said, ["The wait runs."])
-        self.store.write("wait-lead.json", self.store.read("wait-lead.json") | {"began": "0"})  # the pid is another program's now
+        self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"began": "0"})  # the pid is another program's now
         self.assertEqual(self.wait("--running"), "No wait runs.")
 
     def test_a_new_install_starts_the_same_wait_again_and_tells_nothing(self):
@@ -317,7 +317,7 @@ class Size(Wait):
         home = self.store.root / "lead"
         for size, told in ((principal_wait.FULL, False), (principal_wait.FULL + 1, True)):
             with self.subTest(size):
-                self.store.write("wait-lead.json", {})
+                self.store.write("wait-principal.json", {})
                 self.fake = [("held", "r/1 is held", False)]
                 self.chat(home, 400_000, size)  # the last turn counts, as a chat made shorter holds less
                 self.chat(home, 900_000, name="another")
@@ -379,7 +379,7 @@ class Holds(Wait):
             chat.write(json.dumps(line) + "\n")
 
     def told(self, *argv):
-        self.store.write("wait-lead.json", {})
+        self.store.write("wait-principal.json", {})
         self.store.write(f"wait-{WORKSTREAM}.json", {})
         self.fake = [("held", "r/1 is held", False)]
         return "\n".join(self.wait(*argv).splitlines()[1:])

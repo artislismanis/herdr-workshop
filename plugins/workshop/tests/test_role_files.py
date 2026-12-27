@@ -33,6 +33,11 @@ class Table(unittest.TestCase):
         found = [f"{path.relative_to(PACKAGE)}: {line.strip()}" for path in PACKAGE.rglob("*.py") if path.name != "saved_names.py" for line in path.read_text(encoding="utf-8").splitlines() if old.search(line)]
         self.assertEqual(found, [])
 
+    def test_no_test_gives_the_code_an_old_one(self):
+        old = re.compile(rf"""(?i:store)(?:\(.*?\))?\.(?:read|write|state_path)\(["'](?:{"|".join(map(re.escape, NAMES.values()))})["']""")
+        found = [f"{path.name}: {line.strip()}" for path in Path(__file__).parent.glob("*.py") for line in path.read_text(encoding="utf-8").splitlines() if old.search(line)]
+        self.assertEqual(found, [])
+
 
 class Folder(unittest.TestCase):
     def setUp(self):
