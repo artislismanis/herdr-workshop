@@ -29,6 +29,10 @@ def _listed(paths: list[str]) -> str:
     return ", ".join(f"`{path}`" for path in paths)
 
 
+def _dropped(keys: list[str]) -> str:
+    return f" Dropped from this design, with no PR now: {', '.join(keys)}. Choose what to do with each." if keys else ""
+
+
 class Planning:
     """The part of the engine that prepares and queues work."""
 
@@ -117,7 +121,8 @@ class Planning:
         names = [step["id"], *(old for old, (new, _, _) in OLD_STEPS.items() if new == step["id"])]  # docs/reference/run-files.md, An old step in a saved run
         said, *before = [hashlib.sha256(f"{name}{report.read_text(encoding='utf-8')}".encode()).hexdigest() for name in names]
         if run.signed not in (said, *before):  # a wait part way through this signs off again
-            source.signed(run.key, f"{self.mark}Signed off the {step['section'].lower()}.")
+            gone = self.store.parts(run.repo, run.key.removeprefix("prep-")) if step.get("queues") and len(parts) <= 1 else []  # `_split` names them for a longer design
+            source.signed(run.key, f"{self.mark}Signed off the {step['section'].lower()}.{_dropped(gone)}")
             run.signed = said
         self.store.event(run, "signed_off", step=step["id"], section=step["section"])
         if records:
@@ -267,7 +272,7 @@ class Planning:
         linked = {e["part"]: e["blocker"] for e in self.store.history() if e["type"] == "part_linked" and e["repo"] == run.repo and e["key"] == run.key}
         waits = {key: f"waits for PR {keys.index(blocker) + 1}" if blocker else "waits for none, so it starts at once" for key, blocker in linked.items()}
         rest = " ".join(f"PR {n} is {key} and {waits.get(key, 'keeps the blocker it already has')}." for n, key in enumerate(keys[1 : len(parts)], 2))
-        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}")
+        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}{_dropped(keys[len(parts):])}")
         self.store.event(run, "split", parts=keys[1:])
 
     def _size_part(self, source: Source, n: int, key: str, size: str, offered: bool) -> None:
