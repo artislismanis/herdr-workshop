@@ -9,12 +9,14 @@ DOCS = Path(__file__).resolve().parents[3] / "docs"
 PAGE = (DOCS / "tutorials/getting-started.md").read_text(encoding="utf-8")
 FENCE = re.compile(r"^ *(`{3,}|~{3,})[^\n]*\n(.*?)^ *\1", re.MULTILINE | re.DOTALL)
 SPAN = re.compile(r"(`+)(.+?)\1", re.DOTALL)
+INDENTED = re.compile(r"^(?: {4}| {0,3}\t).*", re.MULTILINE)
 CALL = re.compile(r"(?<![\w./-])workshop(?![\w./-])[ \t]*(\S*)")
 
 
 def commands(text):
     """The word after each `workshop` in a code block or in backticks, empty where there is none."""
-    code = [block for _, block in FENCE.findall(text)] + [span for _, span in SPAN.findall(FENCE.sub("", text))]
+    rest = FENCE.sub("", text)
+    code = [block for _, block in FENCE.findall(text)] + [span for _, span in SPAN.findall(rest)] + INDENTED.findall(SPAN.sub("", rest))
     return [word for part in code for word in CALL.findall(part)]
 
 
@@ -57,6 +59,10 @@ class Tutorial(unittest.TestCase):
         self.assertEqual(commands("Open workshop now, in `~/x/workshop` or `workshop/42`."), [])
         self.assertEqual(commands("Run `workshop`, `workshop --json list` or ``workshop nope``."), ["", "--json", "nope"])
         self.assertEqual(commands("```bash\ncd x && workshop start a 1\nworkshop\n```\n\n~~~\nworkshop tick\n~~~\n"), ["start", "", "tick"])
+
+    def test_an_indented_line_is_read_once_with_tabs_or_backticks(self):
+        self.assertEqual(commands("Run this:\n\n\tworkshop nope\n"), ["nope"])
+        self.assertEqual(commands("- Look:\n    - Run `workshop list`.\n"), ["list"])
 
     def test_tutorials_come_first_in_the_docs(self):
         index = (DOCS / "index.md").read_text(encoding="utf-8")
