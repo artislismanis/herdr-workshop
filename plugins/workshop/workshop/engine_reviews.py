@@ -380,7 +380,7 @@ class Reviews:
         return load_replies(self.store.files(run) / "replies.json")
 
     def _level(self, run: Run) -> bool:
-        """Whether a reply starts from a worktree that holds only what GitHub has, so all it ends with is its own."""
+        """Whether a reply or fix starts from a worktree that holds only what GitHub has, so all it ends with is its own."""
         work = Path(run.worktree)
         try:
             return not self.tools.changes(work) and self.tools.head(work) == self.tools.remote_tip(work, run.branch)

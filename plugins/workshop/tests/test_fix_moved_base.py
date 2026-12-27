@@ -68,14 +68,16 @@ class FixMovedBase(dropping.Case):
         git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
         git(self.work, "merge", "-q", "--no-edit", *how, "refs/remotes/origin/main")
 
-    def teammate_pushes(self, files):
+    def teammate_pushes(self, files, rebase=False):
         """From a clone of their own, so the worktree has never been on the commit."""
         theirs = self.root / "theirs"
         git(self.root, "clone", "-q", "-b", "workshop/7", "origin.git", "theirs")
         for name, value in (("user.name", "s"), ("user.email", "s@example.test")):
             git(theirs, "config", name, value)
+        if rebase:
+            git(theirs, "rebase", "-q", "origin/main")
         self.commit(theirs, files)
-        git(theirs, "push", "-q", "origin", "workshop/7")
+        git(theirs, "push", "-q", "--force", "origin", "workshop/7")
         return self.on_github()
 
     def finish(self, run, report="Merged.\n\nVERDICT: FIXED\n"):
@@ -177,13 +179,14 @@ class FixMovedBase(dropping.Case):
                     self.assertIn("someone else has pushed", run.reason)
 
     def test_a_teammates_push_during_a_reply_is_not_the_replys(self):
-        for theirs in ({TESTS: "import unittest\n"}, {WORKFLOW: "theirs\n"}):
-            with self.subTest(theirs=theirs):
+        for theirs, rebase in itertools.product(({TESTS: "import unittest\n"}, {WORKFLOW: "theirs\n"}), (False, True)):
+            with self.subTest(theirs=theirs, rebase=rebase):
                 self.setUp()
                 self.branch_gets({TESTS: f"import unittest\n{SKIP}"})
                 run = self.engine.start("r", "reply-7", self.repo, "main", load("reply"), self.source, pr=dropping.PR, replying=True)
                 self.commit(self.work, {"app.py": "fixed\n"})
-                tip = self.teammate_pushes(theirs)
+                self.main_gets({"other.py": "later\n"})
+                tip = self.teammate_pushes(theirs, rebase)
                 (self.engine.store.files(run) / "replies.json").write_text('[{"comment": 12, "reply": "Fixed", "fixed": true}]')
                 run = self.finish(run, REPLY)
                 self.assertEqual((run.stands, run.flagged_tests, run.push_waits, self.on_github()), ("stop", [], "", tip), run.reason)
@@ -196,6 +199,54 @@ class FixMovedBase(dropping.Case):
         self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
         run = self.finish(run)
         self.assertEqual((run.current["id"], run.flagged_tests), ("fix-ci", [f"{TESTS}: {SKIP.strip()}"]))
+
+    def test_a_teammates_push_that_the_fix_merged_is_not_the_fixs_after_their_next_one(self):
+        run = self.start_ci_fix()
+        self.teammate_pushes({WORKFLOW: "theirs\n"})
+        git(self.work, "pull", "-q", "--no-rebase", "origin", "workshop/7")
+        self.commit(self.work, {"app.py": "fixed\n"})
+        self.commit(self.root / "theirs", {"b.py": "more\n"})
+        git(self.root / "theirs", "push", "-q", "origin", "workshop/7")
+        self.assertEqual(self.engine._fix_checks(run, self.work), [])
+
+    def test_the_prs_own_edits_are_not_the_fixs_after_a_rebase_onto_the_main_the_fix_merged(self):
+        self.branch_gets({TESTS: f"import unittest\n{SKIP}", WORKFLOW: "ours\n"})
+        run = self.start()
+        self.main_gets({"other.py": "later\n"})
+        self.merge()
+        tip = self.teammate_pushes({}, rebase=True)
+        run = self.finish(run)
+        self.assertEqual((run.stands, run.current["id"], run.flagged_tests, self.on_github()), ("stop", "ci", [], tip), run.reason)
+        self.assertIn("someone else has pushed", run.reason)
+
+    def test_what_a_fix_adds_is_seen_after_a_teammate_rebases_the_pr(self):
+        mine = {WORKFLOW: "mine\n", TESTS: f"import unittest\n{SKIP}"}
+        for start in (self.start_ci_fix, self.start):
+            for how in ("a local commit", "a moved copy", "its own push"):
+                with self.subTest(start=start.__name__, how=how):
+                    self.setUp()
+                    run = start()
+                    made = self.commit(self.work, mine)
+                    if how == "a moved copy":
+                        git(self.work, "update-ref", "refs/remotes/origin/workshop/7", made)
+                    elif how == "its own push":
+                        git(self.work, "push", "-q", "origin", "workshop/7")
+                    self.main_gets({"other.py": "later\n"})
+                    self.teammate_pushes({WORKFLOW: "first\n", TESTS: "import unittest\n"}, rebase=True)
+                    self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
+                    self.engine._block_weakened(run, next(s for s in run.pipeline["steps"] if s["id"] == "qa"))
+                    self.assertEqual(run.flagged_tests, [f"{TESTS}: {SKIP.strip()}"])
+
+    def test_an_edit_left_unpushed_before_a_fix_began_is_seen_after_a_teammate_rebases_the_pr(self):
+        for start in (self.start_ci_fix, self.start):
+            with self.subTest(start=start.__name__):
+                self.setUp()
+                self.commit(self.work, {WORKFLOW: "left over\n"})
+                run = start()
+                self.commit(self.work, {"app.py": "fixed\n"})
+                self.main_gets({"other.py": "later\n"})
+                self.teammate_pushes({}, rebase=True)
+                self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
 
     def test_only_config_that_differs_from_both_sides_opens_the_gate(self):
         """One file for each way the branch, the merged base and the fix can hold it, None where they don't."""

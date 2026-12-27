@@ -278,9 +278,12 @@ class Keeping:
         return found
 
     def _on_github(self, run: Run, work: Path) -> str:
-        """What a fix is compared with to see what it adds: the branch on GitHub. The agent can write the local copy of the branch, so it's fetched on each look."""
+        """What a fix is compared with to see what it adds: the branch on GitHub. The agent can write the local copy of the branch, so it's fetched on each look. It can write the log of that copy too, so a rewritten branch is told from the commits the run recorded."""
         tip = self.tools.tip(work, run.branch)
         if not self.tools.contains(work, tip) and (self._workshops_update(run, tip, partial(self.tools.contains, work)) or not self.tools.made_here(work, tip)):
+            ours = run.pushed or (run.start if run.began_level else "")
+            if ours and self.tools.contains(work, ours) and self.tools.fork_point(work, run.branch, ours) != ours:
+                return ours  # someone else rewrote the branch, and the merge base is older than the PR's own work
             return self.tools.fork_point(work, run.branch)  # else what someone else pushed counts as the fix's
         return tracking_ref(run.branch)
 
