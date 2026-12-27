@@ -834,6 +834,85 @@ class CutOff(Edits):
         self.applied_whole()
 
 
+class Leftover(Edits):
+    """A yes applied the diff, but nothing can move or remove `protected-edit.md`. The diff fits twice, so a second ask would show."""
+
+    TWICE = edit(f"--- a/{SETTINGS}\n+++ b/{SETTINGS}\n@@ -1,6 +1,7 @@\n x\n x\n x\n+x\n x\n x\n x\n", SETTINGS)
+
+    def setUp(self):
+        super().setUp()
+        self.put(SETTINGS, "x\n" * 8)
+        self.file = self.kept() / "protected-edit.md"
+        self.stuck = contextlib.ExitStack()
+        self.addCleanup(self.stuck.close)
+        for name in ("rename", "replace", "unlink"):
+            self.stuck.enter_context(mock.patch.object(Path, name, self.fails(getattr(Path, name))))
+        self.ask(self.TWICE)
+        self.assertEqual(self.yes()[0], 0)
+        self.assertEqual((self.now_run().stands, self.file.read_text()), ("working", self.TWICE))
+
+    def fails(self, real):
+        def call(path, *args, **kwargs):
+            if path == self.file:
+                raise OSError("no leave")
+            return real(path, *args, **kwargs)
+        return call
+
+    def applied_once(self):
+        self.assertEqual((self.text(), len(self.events("protected_edit_applied"))), ("x\n" * 9, 1))
+        self.assertFalse((self.kept() / "refused-edit.md").exists())
+        self.assertNotIn("was not applied", "\n".join(path.read_text() for path in self.kept().glob("prompt-*.md")) + self.told())
+
+    def test_each_turn_goes_on_while_it_cannot_be_moved_and_keeps_it_once_it_can(self):
+        run = self.now_run()
+        run = self.finish_agent(run, run.agent, "build")
+        self.assertEqual((run.stands, run.current["id"], self.file.exists()), ("working", "polish", True))
+        self.assertEqual(len(self.events("check_failed")), 2)  # the yes, then the turn
+        self.stuck.close()
+        self.finish_agent(run, run.agent, "polish")
+        self.assertEqual([path.name for path in self.kept().glob("protected-edit*")], ["protected-edit-1.md"])
+        self.assertEqual(((self.kept() / "protected-edit-1.md").read_text(), self.now_run().edit_left), (self.TWICE, []))
+        self.applied_once()
+
+    def test_one_whose_copy_is_there_already_leaves_no_second_copy(self):
+        (self.kept() / "protected-edit-1.md").write_text(self.TWICE)
+        self.stuck.close()
+        run = self.now_run()
+        self.finish_agent(run, run.agent, "build")
+        self.assertEqual([path.name for path in self.kept().glob("protected-edit*")], ["protected-edit-1.md"])
+        self.applied_once()
+
+    def test_a_diff_the_agent_writes_over_it_is_asked_even_where_it_is_the_same(self):
+        for text in (self.TWICE, edit(added(".mcp.json", "{}"), ".mcp.json")):
+            with self.subTest(text):
+                self.setUp()
+                self.file.write_text(text)
+                os.utime(self.file, ns=(0, self.now_run().edit_left[1] + 1))  # a coarse clock can give both writes one time
+                run = self.now_run()
+                self.tools.statuses[run.agent] = "idle"
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, bool(run.edit_digest), run.edit_left), ("wait", True, []))
+
+    def test_it_never_counts_as_an_open_question(self):
+        run = self.now_run()
+        self.tools.statuses[run.agent] = "unknown"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.phase), ("working", "prompted"))
+        self.tools.statuses[run.agent] = "gone"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, len(run.ruled)), ("working", 1))
+        self.finish_agent(run, run.step_agent or run.agent, "build")
+        self.assertEqual([event["asked"] for event in self.events("spent")][-1], False)
+        self.applied_once()
+
+    def test_a_restart_still_knows_it(self):
+        run = self.engine.start("repo", "DE-1", self.root, "main", self.now_run().pipeline, self.source, restart=True)
+        self.assertTrue(self.file.exists())
+        run = self.finish_agent(run, run.step_agent or run.agent, "build")
+        self.assertEqual((run.stands, run.edit_digest, run.current["id"]), ("working", "", "polish"))
+        self.applied_once()
+
+
 class Always(Edits):
     """Each rule on inputs made from a fixed seed."""
 

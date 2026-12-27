@@ -1310,7 +1310,9 @@ class Interventions:
         return self.store.files(run) / EDIT_FILE
 
     def _asks(self, run: Run) -> bool:
-        return self._ask_file(run).exists() or self._edit_file(run).exists()
+        from .features import protected_edit  # here, as workshop update loads no feature file
+
+        return self._ask_file(run).exists() or protected_edit.sent(self, run)
 
     def _leave_edit(self, run: Run) -> str:
         from .features import protected_edit  # here, as workshop update loads no feature file

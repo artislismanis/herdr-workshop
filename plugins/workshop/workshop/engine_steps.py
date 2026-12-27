@@ -1353,7 +1353,7 @@ class Steps:
 
     def _agent_done(self, run: Run, step: dict[str, Any], counted: bool = False) -> bool | None:
         """Whether a call was denied in the round, once it has ended. Where `run.phase` is still set, it goes on."""
-        from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
+        from .features import note as guidance, plan_clash, pre_existing, protected_edit  # here, as `workshop update` loads no feature file
 
         if not (counted or plan_clash.released(run)):  # its last turn is logged already
             self._log_spent(run, step)
@@ -1361,9 +1361,8 @@ class Steps:
         if _can_refuse(run, step) and not self._report(run, step).exists() and (said := self.tools.model_refused(Path(run.worktree), run.started_at)):
             run.model_refused[step["id"]] = said  # read when the step next starts
         # The agent going quiet only triggers the check. The report decides.
-        if self._edit_file(run).exists():
-            from .features import protected_edit  # here, as workshop update loads no feature file
-
+        protected_edit.put_by(self, run)
+        if protected_edit.sent(self, run):
             protected_edit.asked(self, run, step)
             return
         ask = self._ask_file(run)

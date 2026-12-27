@@ -327,29 +327,62 @@ def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
 
 
 def _keep_applied(engine: Engine, run: Run, again: bool) -> None:
-    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there. The edit is in place and logged by now, so a fault here goes in the log and never stops the yes."""
+    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there."""
     path, digest = engine._edit_file(run), run.edit_shown["diff"]
-
-    def keep() -> None:
-        copies = engine._numbered(path)
-        copy = path.with_stem(f"{path.stem}-{next_number(copies)}")
-        if again and any(_has(kept, digest) for kept in copies.values()):
-            if _has(path, digest):
-                path.unlink()
-        elif _has(path, digest):
-            path.rename(copy)
-        elif digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
-            write_whole(copy, run.edit_text)
 
     def clear() -> None:
         if not _has(path, digest):  # one that still has it couldn't be moved, and wasn't turned down
             _set_aside(engine, run)
 
-    for tidy in (keep, clear):
+    _tidy(engine, run, lambda: _keep(engine, run, digest, again), clear)
+    run.edit_left = _mark(path, digest)
+
+
+def _keep(engine: Engine, run: Run, digest: str, again: bool) -> None:
+    path = engine._edit_file(run)
+    copies = engine._numbered(path)
+    copy = path.with_stem(f"{path.stem}-{next_number(copies)}")
+    if again and any(_has(kept, digest) for kept in copies.values()):
+        if _has(path, digest):
+            path.unlink()
+    elif _has(path, digest):
+        path.rename(copy)
+    elif digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
+        write_whole(copy, run.edit_text)
+
+
+def _tidy(engine: Engine, run: Run, *parts: Callable[[], None]) -> None:
+    """The edit is in place and logged by now, so a fault here goes in the log and never stops the run."""
+    for part in parts:
         try:
-            tidy()
+            part()
         except OSError as failed:
             engine.store.event(run, "check_failed", reason=f"Workshop applied the diff in `protected-edit.md`, but couldn't tidy the run folder after it: {failed}")
+
+
+def _mark(file: Path, digest: str) -> list[Any]:
+    """What tells this file from the same diff sent again later, or nothing where it doesn't hold that diff."""
+    try:
+        return [digest, file.stat().st_mtime_ns] if _has(file, digest) else []
+    except OSError:
+        return []
+
+
+def _lingers(engine: Engine, run: Run) -> bool:
+    return bool(run.edit_left) and _mark(engine._edit_file(run), run.edit_left[0]) == run.edit_left
+
+
+def sent(engine: Engine, run: Run) -> bool:
+    """Whether an agent left a diff to deal with. One that a yes applied and couldn't move isn't."""
+    return engine._edit_file(run).exists() and not _lingers(engine, run)
+
+
+def put_by(engine: Engine, run: Run) -> None:
+    """Tries again to keep the applied diff that a yes couldn't move."""
+    if _lingers(engine, run):
+        _tidy(engine, run, lambda: _keep(engine, run, run.edit_left[0], True))
+    if not _lingers(engine, run):
+        run.edit_left = []
 
 
 def _has(file: Path, digest: str) -> bool:
@@ -381,7 +414,8 @@ def _left(run: Run) -> str:
 
 def leave(engine: Engine, run: Run) -> str:
     """The run moves on without a yes to its diff, and no file of the diff is written. Returns what the next agent is told, or nothing where there was no diff."""
-    if not run.edit_digest and not engine._edit_file(run).exists():
+    put_by(engine, run)
+    if not run.edit_digest and not sent(engine, run):
         return ""
     left = _left(run) if run.edit_digest and run.edit_write else ""
     _clear(run, (PARTLY if left else NOT_APPLIED).format(left=left, path=_set_aside(engine, run)))

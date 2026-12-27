@@ -103,6 +103,7 @@ If workshop stops partway through the write, the run still waits. The card says 
 - The second yes works from the bytes you saw. The terminal prints the diff of those bytes, even if `protected-edit.md` has gone. Each file must hold its old or its new bytes.
 - The run folder keeps the agent's file as it was at your first yes. If `protected-edit.md` holds another diff at the second yes, workshop moves it to `refused-edit.md`. It also moves a `protected-edit.md` that it can't open.
 - Once the edit is in place, a fault in the run folder can't stop your yes. If workshop can't keep or move the agent's file there, the log has a `check_failed` event with the reason.
+- An applied `protected-edit.md` that workshop couldn't move is no new ask. Workshop tries the move again when the agent ends its turn. If the agent writes the file again, you get a new stop.
 - A note, `retry`, `override` or a drop writes nothing. The log says which files may hold part of the change. Unless you drop the run, the agent hears it too.
 - Workshop refuses a restart at this point. Finish the edit, send a note or drop the run first.
 - Workshop writes each file as `.<name>.workshop` first, then swaps it in. It removes any such copy that a stop left. The log has the name of any copy it can't remove.

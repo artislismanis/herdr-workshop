@@ -138,6 +138,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.analysing:  # its cell has no risk, and its PR can still be open: features/second_check.md
                 run.risk = old.risk if old.analysing else old.risk or old.cell.partition("-")[2]
             run.hidden_laid = old.hidden_laid  # the copies are still in the worktree
+            run.edit_left = old.edit_left  # that file is still in the run folder
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
                 run.worktree, run.pane, run.agent = "", "", ""
