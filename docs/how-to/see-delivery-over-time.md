@@ -1,11 +1,13 @@
 ---
 type: How-to
 title: "See delivery over time"
-description: "Import the Delivery over time dashboard in Grafana, to see speed, waits, review quality and spend by day."
+description: "Import the Delivery over time dashboard in Grafana, to see speed, waits, spend by step, review results and what changed."
 tags: ["telemetry", "delivery", "cost"]
 status: draft
 ---
-The **Delivery over time** dashboard shows how workshop does, day by day. It sets the events of workshop beside the spend from Claude Code.
+The **Delivery over time** dashboard asks five questions, from top to bottom. All its figures come from the events of workshop.
+
+![The five parts of the page, with a week of real figures](see-delivery-over-time.png)
 
 ## Import it
 
@@ -13,71 +15,71 @@ The **Delivery over time** dashboard shows how workshop does, day by day. It set
 2. In Grafana, pick **Dashboards** → **New** → **Import**.
 3. Upload `telemetry/delivery-dashboard.json`. Upload it again after each change. Grafana doesn't read the repo.
 
-Pick machines with `host`, as on the spend dashboard. Days are in UTC. The first day of the range is a part day.
+Pick machines with `host`, as on the **Claude Code usage** dashboard. Days are in UTC. The first day of the range is a part day.
 
-## Marks on the charts
+## Are we faster this week?
 
-Each chart over time has two sorts of mark. You can turn each off at the top.
+Each figure is for the last 7 whole days. Beside it is the change from the 7 days before. Green is better and orange is worse. The figures match the [Six questions dashboard](see-what-to-fix-next.md). [Week figures](../../plugins/workshop/workshop/features/week_figures.md) has the rules.
 
-- A merge to `herdr-workshop`, at the time workshop saw it. It needs the repo to have that name in your config.
-- [A model new to a step](../../plugins/workshop/workshop/features/model_mark.md). Past rounds logged no event for it, so they have no mark.
+- **Work items merged** counts each work item once.
+- **Median hours from start to merge** counts from the first time a run took the work item.
+- **Times sent back per merged item** takes every time a step sent work back in the week. It divides that by the work items merged. It leaves out your own rejections.
+- **Spend per merged item** leaves out runs that you dropped or that are still going.
 
-The panels **Merges to herdr-workshop** and **New models** list the same marks.
+### When it says No figure
 
-## Are we faster?
+Workshop logs these figures once a day. A longer range, such as 30 days, doesn't change them. The change is blank where the week before has no figure.
 
-**Hours from start to merge** is a median, on the day of the merge. Start is the first time a run took the work item. **Merges** counts the work items merged each day.
+You see `No figure` in these cases:
 
-- The hours chart drops a work item that started too long ago. It looks back 30 days.
-- Both charts skip a merge with no time from GitHub.
+- No figures came in the last 2 days.
+- You picked fixed dates that end before the newest figures.
+- More than one machine sent figures. Medians don't add up, so pick one `host`.
+- Nothing merged in the week.
 
-## Where does the time go?
+## Where do the hours go?
 
-**Median minutes by step** is the middle time of a round, for each agent step. **Agent rounds by step** counts the rounds behind it.
+**Hours of all runs by day** has four parts. An hour of one run counts once. An hour that fits two parts goes to the first of them in this list:
 
-- Command steps such as `qa`, `proof` and `ci` log no rounds.
-- Neither chart counts your review.
+- `Waiting on you`: from a stop until the run goes on or ends.
+- `Waiting on another run`: from the first `files_held` event until the run goes on.
+- `Waiting to merge`: from the last pass of `ci` to the merge.
+- `Agents at work`: the rounds of agent steps.
 
-**Minutes held or stopped** adds up the waits, on the day each began. A stop lasts until the run next moves or ends. An open wait runs to the last event in the range.
+### How the chart counts a wait
 
-- The chart misses a stop that began before the range.
-- It leaves out `files_held`, a wait on the files of another run. That event has no end.
-- It pairs the `held` events of a run in order. A new plan can end a hold with no event. Later pairs are then wrong.
+A wait or a round that runs over midnight counts on the day it began. A wait with no end yet runs to the last event in the range.
 
-## Is the quality holding?
+- The chart leaves out a wait that began before the range.
+- It leaves out time under a usage limit, and the time `qa`, `proof` and `ci` take.
+- `Waiting to merge` leaves out a pass of `ci` that led to no merge. It also leaves out a run that skipped `ci`.
+- The time of your review counts as a wait, never as `Agents at work`.
 
-**Reviews that sent work back** gives the share of review rounds, by step and model. A review is a round of a step that gives a verdict such as `PASS`. It sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_SHOWN`.
+## Which step costs us most?
 
-**Rounds per merged work item** counts the times any step sent work back. It is the mean for that day of merges.
+**Steps by spend** has a row for each step, dearest first. The `Spend` column adds up to all the spend in the range. The `Rounds` column adds up to all the agent rounds. `Change in spend` compares with the same length of time before the range. At 7 days, that is the week before. It is blank for a step with no spend then.
 
-- A second look at review findings is no new review.
-- Your own rejections don't count in either chart.
-- The rounds chart reads the 30 days before the end of the range.
+- `Total hours`, `Median minutes` and `Rounds` count agent rounds alone. Your review, the Principal and the Operator have spend and no hours.
+- A second look at the findings of a review adds to the spend of its step. It is no round.
+- `other` holds the spend of `chat-find`, `score`, `panel` and anything with no step name.
+- A round with no price counts as $0, so the real spend is higher.
+- [Claude Code usage](track-claude-code-spend.md) adds up what Claude Code reports. Its totals differ from these.
 
-## What does it cost?
+## Do reviews find real faults?
 
-**Spend per merged work item** and **Spend per review** add up the `cost_usd` of each request. The first falls on the day of the merge. The second divides the spend of a step in a day by its rounds.
+**Share of reviews that sent work back** has one line, for all review steps together. Each round counts on the day it began. **Reviews by step and model** splits the same rounds. The review steps are `ai-review`, `security`, `second-check` and `second-ai-review`.
 
-The spend of a review counts that second look. It also counts a look by the Operator at a stop of that step. It leaves out the Principal and the Leads.
+A review sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_SHOWN`. That is a sign of a fault and no proof of one. Your own rejections don't count.
 
-- **Spend per merged work item** leaves out the Principal and the Leads. It counts each time the Operator looks at the work item.
-- It skips the talk that prepared the work item.
-- It skips runs on its PR, such as `ci-12`.
-- It reads the 30 days before the end of the range.
-- It skips a work item with no requests.
+## What changed?
 
-## Slowest and dearest steps
+Each chart over time has two sorts of mark. **The marks on the charts** is a short key to them. You can turn each sort off at the top.
 
-**Slowest and dearest steps** lists ten of each. Each slow row is one round, without your review. Dear rows add up a step in one session. They leave out the Principal, the Leads and the Operator.
-
-To read a row, run its `Resume` line on the machine under `host`. Claude Code may need you to be in the folder the session ran in. Workshop removes a worktree after its merge.
-
-- The session log stays under `~/.claude/projects/`, in a file named for the `session_id`.
-- A `-` for `session_id` means the round logged none, so there is nothing to resume.
-- The table skips a row whose `session_id` is neither blank nor a UUID. Anything else can hold a command, so it never reaches `Resume`.
+- Pale blue is a merge to `herdr-workshop`, at the time workshop saw it. Your config must give the repo that name.
+- Red is [a model new to a step](../../plugins/workshop/workshop/features/model_mark.md). Workshop marks a new model from its `new_model` event, so older rounds have no mark.
 
 ## Long ranges
 
-The default range of 7 days works as it is. Over longer ones, Loki can refuse a chart past `max_query_series`. **Minutes held or stopped** and **Reviews that sent work back** hit that limit first.
+The default range of 7 days works as it is. Over longer ones, a query can need more series than `max_query_series` allows. Loki then refuses it. **Hours of all runs by day** hits that limit first.
 
 To raise it, edit `telemetry/loki-config.yaml` and copy it to the telemetry machine. Run `docker compose restart lgtm` there.
