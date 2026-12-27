@@ -8,6 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from . import saved_names
 from .engine_base import PLACES
 from .pipeline import contract_text, state_root
 from .shell import ToolError, run
@@ -66,7 +67,7 @@ def _wrong(raw: dict[str, Any]) -> str:
 def warnings(publisher: dict[str, Any], state: Path | None = None) -> str:
     """What doctor says of a publisher set up right: a command it can't run, an agent with tools that can delete, or no Principal to publish from."""
     if "lead" in publisher:
-        ready = ((state or state_root()) / "lead" / "CLAUDE.md").exists()  # written as the tab opens
+        ready = ((state or state_root()) / saved_names.on_disk("principal") / "CLAUDE.md").exists()  # written as the tab opens
         return "" if ready else f"warning: {publisher['name']} publishes from the Principal, which has never been opened here. Run `workshop lead`"
     if "command" in publisher:
         path = Path(publisher["command"][0]).expanduser()

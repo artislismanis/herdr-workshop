@@ -1,0 +1,212 @@
+"""The files of the Operator and the Principal in a move to format 3, and the `[lead]` table it names. docs/reference/run-files.md, How a file gets its row."""
+
+import isolation  # noqa: F401
+import json
+import os
+import re
+import unittest
+from unittest import mock
+
+import test_move_state_format_3 as three
+from workshop import saved_names
+from workshop.saved_names import OLD_TABLE
+
+move_state = three.move_state
+RUN = "runs/shop--K-1"
+FILES = {f"{RUN}/lead.json": f"{RUN}/operator.json", "lead-proposals.json": "operator-proposals.json", "lead-cost.json": "principal-cost.json", "wait-lead.json": "wait-principal.json"}
+FOLDER = ("lead/CLAUDE.md", "lead/.claude/settings.flag.json", "lead/r--7/CLAUDE.md")
+MOVES = FILES | {name: name.replace("lead", "principal", 1) for name in FOLDER}
+
+
+class Roles(three.Format3):
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(saved_names, "ROWS", three.SHIPPED), *(mock.patch.object(os, name, lambda *_: None) for name in ("sync", "fsync"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def roles(self):
+        """A state in format 2 with each of the files, and gives it as it is."""
+        self.fresh()
+        self.run_2()
+        self.write(three.LOG, [three.NO, three.SENT, three.event("ran")])
+        self.write(f"{RUN}/answers.md", f"See {self.at('lead.json')} and lead.json\n")
+        self.write(f"{RUN}/lead.json", {"question": "Why?", "retried": []})
+        self.write("lead-proposals.json", {"looked": 1.0, "proposals": []})
+        self.write("lead-cost.json", {"at": 1.0, "seen": ["a"]})
+        self.write("wait-lead.json", {"read": 2, "told": {}})
+        for name in FOLDER:
+            self.write(name, f"{name}\n")
+        return self.snap()
+
+    def left(self):
+        """The state with no half-written file, as a cut-off can leave one."""
+        return {name: one for name, one in self.snap().items() if not name.endswith(move_state.SPARE)}
+
+
+class Moves(Roles):
+    def test_with_no_flag_it_lists_each_one_and_writes_nothing(self):
+        before = self.roles()
+        code, out = self.main()
+        self.assertEqual(code, 0, out)
+        for old, new in (*FILES.items(), ("lead/", "principal/")):
+            self.assertIn(f"\n{old} -> {new}\n", out)
+        self.assertEqual(self.snap(), before)
+
+    def test_apply_moves_each_one_a_second_apply_changes_nothing_and_an_undo_gives_all_back(self):
+        before = self.roles()
+        said = int(re.search(r"Would change (\d+) files", self.main()[1])[1])
+        self.assertIn(f"Moved {said} files", self.apply())
+        moved = self.snap()
+        self.assertEqual({name for name in (*MOVES, "lead") if (self.root / name).exists()}, set())
+        for old, new in MOVES.items():
+            if old != "wait-lead.json":
+                self.assertEqual(moved[new][0], before[old][0], new)
+        self.assertEqual(self.read("wait-principal.json"), {"read": 1, "told": {}})  # the two lines of a no became one
+        self.assertEqual((self.root / RUN / "answers.md").read_text(), f"See {self.at('operator.json')} and lead.json\n")
+        self.apply()
+        self.assertEqual(self.snap(), moved)
+        self.assertIn("Put back: principal/ -> lead/", self.undo())
+        self.assertEqual(self.snap(), before)
+
+    def test_a_state_with_none_of_them_moves_and_undoes(self):
+        self.run_2()
+        before = self.snap()
+        self.assertNotIn("principal", self.main()[1])
+        self.apply()
+        self.assertFalse((self.root / "principal").exists())
+        self.undo()
+        self.assertEqual(self.snap(), before)
+
+    def test_a_new_name_that_is_there_already_stops_it(self):
+        for old, new in FILES.items():
+            self.roles()
+            self.write(new, {"read": 0})
+            self.refused(f"{old} -> {new}: {new} is already there", "Nothing is written.")
+        for has_old in (True, False):
+            self.roles()
+            if not has_old:
+                (self.root / "lead").rename(self.root / "elsewhere")
+            self.write("principal/CLAUDE.md", "mine\n")
+            self.refused("lead/ -> principal/: principal is already there", "Nothing is written.")
+
+    def test_a_link_or_a_file_in_place_of_the_folder_stops_it(self):
+        self.roles()
+        (self.root / "lead").rename(self.temp / "away")
+        (self.root / "lead").symlink_to(self.temp / "away")
+        self.refused("lead: can't be moved: it's no plain folder")
+        (self.root / "lead").unlink()
+        self.write("lead", "text")
+        self.refused("lead: can't be moved: it's no plain folder")
+
+    def test_one_cut_off_at_any_change_of_a_name_can_be_finished_or_undone(self):
+        self.roles()
+        writes = self.cut(None, "--apply")
+        self.assertIn(self.root / "principal", writes)
+        whole = {name: re.sub(rb"/state\d+/", b"/", data) for name, data in self.moved_tree().items()}
+        for stop in range(len(writes)):
+            for finish in (True, False):
+                before = self.roles()
+                self.assertIsNone(self.cut(stop, "--apply"))
+                (backup,) = self.root.glob("before-move-*")
+                if finish:
+                    self.apply()
+                    self.assertEqual({name: re.sub(rb"/state\d+/", b"/", data) for name, data in self.moved_tree().items()}, whole, stop)
+                self.undo(backup)
+                self.assertEqual(self.left(), before, (stop, finish))
+
+
+class Undoes(Roles):
+    def test_one_cut_off_at_any_change_of_a_name_can_be_finished(self):
+        self.roles()
+        self.apply()
+        for stop in range(len(self.cut(None, "--undo", str(self.last()), "--apply"))):
+            before = self.roles()
+            self.apply()
+            backup = self.last()
+            self.assertIsNone(self.cut(stop, "--undo", str(backup), "--apply"))
+            self.undo(backup)
+            self.assertEqual(self.left(), before, stop)
+
+    def test_what_came_into_the_folder_since_goes_back_with_it(self):
+        self.roles()
+        self.apply()
+        self.write("principal/new.md", "since\n")
+        self.undo()
+        self.assertEqual((self.root / "lead/new.md").read_text(), "since\n")
+        self.assertFalse((self.root / "principal").exists())
+
+    def test_a_folder_under_both_names_or_a_link_stops_it(self):
+        self.roles()
+        self.apply()
+        self.write("lead/CLAUDE.md", "an older workshop wrote it\n")
+        self.stops("principal/ -> lead/: both are there", "Nothing is written.")
+        (self.root / "lead/CLAUDE.md").unlink()
+        (self.root / "lead").rmdir()
+        (self.root / "principal").rename(self.temp / "away")
+        (self.root / "principal").symlink_to(self.temp / "away")
+        self.stops("principal/ -> lead/: principal is a link", "Nothing is written.")
+
+    def test_a_count_used_since_and_one_under_the_old_name_are_both_kept(self):
+        self.roles()
+        self.apply()
+        self.write("wait-principal.json", {"read": 2, "told": {"x": 1}})
+        self.write("wait-lead.json", {"read": 9})
+        self.undo()
+        self.assertEqual(self.read("wait-lead.json"), {"read": 3, "told": {"x": 1}})
+        self.assertFalse((self.root / "wait-principal.json").exists())
+        self.assertEqual({name: json.loads(data) for name, data in self.split()[1].items()}, {"wait-principal.json": {"read": 2, "told": {"x": 1}}, "wait-lead.json": {"read": 9}})
+
+    def test_a_file_made_since_under_a_new_name_is_saved_and_goes_so_a_later_move_can_run(self):
+        for old, new in FILES.items():
+            self.roles()
+            (self.root / old).unlink()
+            before = self.snap()
+            self.apply()
+            self.write(new, {"read": 2})
+            self.undo()
+            found, saved = self.split()
+            self.assertEqual((found, saved), (before, {new: json.dumps({"read": 2}, indent=2).encode()}), new)
+
+    def test_a_wait_with_no_log_beside_it_moves_and_undoes(self):
+        self.write("wait-lead.json", {"read": 4})
+        before = self.snap()
+        self.apply()
+        self.assertEqual(self.read("wait-principal.json"), {"read": 4})
+        self.undo()
+        self.assertEqual(self.snap(), before)
+
+    def test_a_list_that_moves_another_folder_is_refused(self):
+        self.roles()
+        self.apply()
+        at = self.last() / move_state.LIST
+        listed = json.loads(at.read_text())
+        for folders in ({"runs": "principal"}, {"lead": "../principal"}, {"lead": 1}, {"lead": ""}):
+            at.write_text(json.dumps(listed | {"folders": folders}))
+            self.stops("`folders` holds what no move writes", "Nothing is written.")
+
+
+class OldTable(Roles):
+    def said(self, text):
+        path = self.temp / "home/.config/workshop/config.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        out = self.main()[1]
+        self.assertNotIn("s3cret", out)
+        self.assertNotIn("\n\n", out)
+        return re.findall(rf"^Change by hand: {re.escape(str(path))}: (.*)$", out, re.MULTILINE)
+
+    def test_each_key_is_printed_with_its_new_table_and_no_value(self):
+        for table, keys in OLD_TABLE.items():
+            for key in keys:
+                self.assertEqual(self.said(f'[lead]\n{key} = "s3cret"\n'), [f"`lead.{key}` becomes `{table}.{key}`"])
+        for text in ('lead.name = "s3cret"\n', 'lead = { name = "s3cret" }\n', '["lead"]\n"name" = "s3cret"\n'):
+            self.assertEqual(self.said(text), ["`lead.name` becomes `principal.name`"], text)
+
+    def test_the_new_tables_another_key_and_a_broken_file_print_nothing(self):
+        for text in ('[operator]\nmodel = "s3cret"\n[principal]\nname = "s3cret"\n', '[lead]\nother = "s3cret"\n', "lead = 1\n", '# [lead]\n# name = "s3cret"\n', '[lead\nname = "s3cret"\n', '[[publishers]]\nname = "s3cret"\nlead = true\n'):
+            self.assertEqual(self.said(text), [], text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -747,10 +747,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 if sorted(argv[1:]) not in ([], ["--fresh"], ["--fresh", "--now"]):
                     print(usage, file=sys.stderr)
                     return 2
-                if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, root / "lead")):
+                if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
                 chat = role_settings(cfg, "principal")
-                engine.tools.open_principal(root / "lead", chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
+                engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0

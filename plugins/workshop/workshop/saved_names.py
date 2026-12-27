@@ -59,12 +59,18 @@ ROWS: tuple[Row, ...] = (
     Row(CLICKS, "boxes.*.kind=ticket", "work_item"),
     Row(COPY_NOTES, "ticket", "work_item"),
     Row("landed.json", "", "merged-prs.json"),
+    # The Operator and the Principal. One with no `.json` is a folder.
+    Row("lead", "", "principal"),
+    Row("runs/*/lead.json", "", "operator.json"),
+    Row("lead-proposals.json", "", "operator-proposals.json"),
+    Row("lead-cost.json", "", "principal-cost.json"),
+    Row("wait-lead.json", "", "wait-principal.json"),
 )
 
 
 def on_disk(name: str) -> str:
-    """The name on disk of a file in the state folder, from its name in the code."""
-    return next((row.file for row in ROWS if not row.saved and row.code == name), name)
+    """The name on disk of a file or folder in the state folder or in the folder of a run, from its name in the code."""
+    return next((row.file.rpartition("/")[2] for row in ROWS if not row.saved and row.code == name), name)
 
 
 class _Node:

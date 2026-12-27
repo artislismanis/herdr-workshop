@@ -162,7 +162,7 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
         if due or new:
             store.write(file, state)
         if new:
-            print("\n".join([*new.values(), *full(engine, store.root / "lead" / name, name)]))
+            print("\n".join([*new.values(), *full(engine, store.state_path("principal") / name, name)]))
             return
         time.sleep(PAUSE)
     print("A newer `workshop wait` has taken over from this one.")
@@ -175,7 +175,7 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     name = ""
     if words and not (name := workstreams.find(engine.store, ref := workstream_lead._ref(cfg, words[0]))[0]):
         raise ToolError(f"{ref} is in no workstream.")
-    file = f"wait-{name or 'lead'}.json"
+    file = f"wait-{name or 'principal'}.json"
     if "--running" not in argv:
         return wait(engine, cfg, name, file)
     state = engine.store.read(file)

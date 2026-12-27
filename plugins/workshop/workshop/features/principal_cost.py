@@ -11,7 +11,7 @@ from ..stats import _send_back_figures, _week
 from ..usage import spent_at
 
 STEP = "principal"  # apart from `lead`, whose spend counts toward the daily cap of the Operator
-STATE, LOCK = "lead-cost.json", "lead-cost.lock"
+STATE = "principal-cost.json"
 EVERY = 60 * 60  # seconds between reads, as one reads every transcript of the Principal whole
 
 
@@ -21,7 +21,7 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
 
 def collect(engine: Engine) -> None:
     """Logs each turn of the Principal and its helpers once, by its message id. The first read logs nothing, as those turns are older than the figure."""
-    with (engine.store.root / LOCK).open("a") as held:
+    with engine.store.state_path(STATE).with_suffix(".lock").open("a") as held:
         try:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -30,7 +30,7 @@ def collect(engine: Engine) -> None:
         if before and 0 <= now - before["at"] < EVERY:
             return
         seen = set(before.get("seen", []))
-        found = cost.spent(engine.store.root / "lead", before.get("at", 0), now, skip=seen)
+        found = cost.spent(engine.store.state_path("principal"),before.get("at", 0), now, skip=seen)
         ids = found.pop("ids")
         if before and found["turns"]:
             engine.store.note("workshop", "lead", "spent", step=STEP, **found)

@@ -198,9 +198,10 @@ class Moves(Format3):
         """Whether the script leaves the name of this row in a file it fits."""
         self.fresh()
         if not row.saved:
-            self.write(row.file, {})
+            old = self.root / row.file.replace("*", "x")
+            self.write(f"{old.relative_to(self.root)}{'' if old.suffix else '/notes.md'}", {"read": 0})
             self.apply()
-            return (self.root / row.file).exists() or not (self.root / row.code).exists()
+            return old.exists() or not old.with_name(row.code).exists()
         path, is_value, value = row.saved.partition("=")
         *above, last = path.replace("*", "any").split(".")
         name = row.file.replace("*", "x")
@@ -585,7 +586,7 @@ class Config(Format3):
 
     def test_it_prints_each_old_word_of_a_value_and_the_rule_key_park(self):
         text = '[lead]\nact = ["tickets"]\n[repos.shop]\nauto_approve = ["ticket"]\n[repos.shop.profiles.S-low.step.tasks]\npublish = "ticket"\nthen.BLOCKED = { park = "s3cret" }\n'
-        self.assertEqual(self.edits(text), ["2: `tickets` under `act` becomes `work_items`", "4: `ticket` under `auto_approve` becomes `work_item`", "6: `ticket` under `publish` becomes `work_item`", "7: `park` becomes `stop`"])
+        self.assertEqual(self.edits(text), [" `lead.act` becomes `operator.act`", "2: `tickets` under `act` becomes `work_items`", "4: `ticket` under `auto_approve` becomes `work_item`", "6: `ticket` under `publish` becomes `work_item`", "7: `park` becomes `stop`"])
 
     def test_it_prints_each_old_name_that_doctor_does(self):
         for old, new in doctor.OLD_KEYS.items():

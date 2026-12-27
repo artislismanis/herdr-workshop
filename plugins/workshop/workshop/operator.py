@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import answers, leaks, learn
+from . import answers, leaks, learn, saved_names
 from .engine import STOPS, Engine
 from .learn import add_decision
 from .pipeline import workflow_files, workflow_source
@@ -20,7 +20,7 @@ from .shell import ToolError
 from .store import Run, write_json
 from .tools import UsageLimit
 
-SAID = "lead.json"  # the question the Operator looked at, and what it said
+SAID = saved_names.on_disk("operator.json")  # the question the Operator looked at, and what it said
 MODEL = "claude-opus-5-5"
 DAILY_USD = 5.0
 STOPS_USD = 5.0  # looks at stops have their own, so drafts and questions never use it up
@@ -28,7 +28,7 @@ AGAIN = "The Operator retried {step} once, and it stopped again for the same rea
 AGAIN_UNSORTED = "The Operator retried {step} once, and it stopped again."
 GUIDANCE = 20_000  # characters of each of the repo's AGENTS.md and CLAUDE.md, enough for its rules
 TAIL = 8_000  # characters from the end of a stopped step's report, where the failure is
-PROPOSED = "lead-proposals.json"  # the standing decisions it proposed, and how you answered them
+PROPOSED = "operator-proposals.json"  # the standing decisions it proposed, and how you answered them
 RECENT, PART = 50, 600  # the answers a proposing look reads, and the characters of each question or answer
 CAP_RETRIES = 2  # a run, as each retry hands out a fresh set of rounds
 

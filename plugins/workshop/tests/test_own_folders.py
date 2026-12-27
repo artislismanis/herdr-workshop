@@ -104,6 +104,18 @@ class Rules(Folders):
                 self.assert_allowed(deny, f"cat {path}", f"tail -n 5 {path} > /tmp/x")
             self.assert_allowed(deny, "workshop audit verify")
 
+    def test_nothing_writes_the_folder_of_the_principal_under_either_name(self):
+        for deny in (self.deny(), own_folder_rules(whole_state=True, principal=True)):
+            for folder in (self.state / "lead", self.state / "principal"):
+                for path in (folder / "CLAUDE.md", folder / ".claude" / "settings.flag.json", folder / "r--7" / "CLAUDE.md"):
+                    self.assertTrue(refused(deny, "Write", str(path)), path)
+                    for spelled in (path, f"~/{path.relative_to(self.home)}", f'"$HOME/{path.relative_to(self.home)}"'):
+                        self.assert_refused(deny, *(command.format(spelled) for command in (
+                            "echo x > {}", "echo x >>{}", "echo x | tee -a {}", "sed -i s/a/b/ {}", "rm {}", "mv /tmp/x {}", "cp /tmp/x {}", "rsync -a /tmp/x {}", "ln -s /tmp/x {}", "install /tmp/x {}", "truncate -s 0 {}", "dd if=/tmp/x of={}")))
+                    self.assert_allowed(deny, f"cat {path}", f"tail -n 5 {path} > /tmp/x")
+                self.assert_refused(deny, f"mv /tmp/x {folder}", f"cp -r /tmp/x {folder}", f'cp -r /tmp/x "{folder}"', f"ln -s /tmp/x {folder}", f"rm -rf {folder}", f"rm -rf {folder}/")
+            self.assert_allowed(deny, "sed -i s/a/b/ plugins/workshop/principal-chat.md", "git add plugins/workshop/principal-chat.md", "rm plugins/workshop/workshop/features/principal_wait.md")
+
     def test_no_command_writes_a_workstream_record(self):
         deny = self.deny()
         record = self.state / "workstreams" / "r--7" / "record.json"

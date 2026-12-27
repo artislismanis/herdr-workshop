@@ -173,7 +173,7 @@ def stuck(engine: Engine, cfg: dict[str, Any], events: list[dict[str, Any]], run
 
 
 def report(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
-    spoke = transcripts.spoke_at(transcripts.transcripts(engine.store.root / "lead"), HANDED_ON.format(handover()))
+    spoke = transcripts.spoke_at(transcripts.transcripts(engine.store.state_path("principal")), HANDED_ON.format(handover()))
     since = utc(spoke or engine.clock() - WITHOUT_A_MESSAGE)
     events, runs = logged(engine), runs_of(engine)
     retried, answered = retries_and_answers(events)

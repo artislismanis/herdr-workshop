@@ -53,7 +53,7 @@ def logged(engine: Engine, record: dict[str, Any]) -> float:
 
 
 def _home(engine: Engine, name: str) -> Path:
-    return engine.store.root / "lead" / name
+    return engine.store.state_path("principal") / name
 
 
 def collect(engine: Engine) -> None:

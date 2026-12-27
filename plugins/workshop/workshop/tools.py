@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, saved_names, scanners, spacing, system, transcripts, workstreams
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
@@ -742,7 +742,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
                 folders.append(folder)
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
-        folders += [state / "agent-settings", state / "lead", state / workstreams.FOLDER]
+        folders += [state / "agent-settings", state / saved_names.on_disk("principal"), state / workstreams.FOLDER]
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -751,7 +751,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             here = Path(os.path.abspath(state_root())).parent.parent
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
-            folders += [other / "agent-settings", other / "lead", other / workstreams.FOLDER]
+            folders += [other / "agent-settings", other / saved_names.on_disk("principal"), other / workstreams.FOLDER]
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -765,6 +765,10 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", *(f"runs/*/{copy}" for copy in work_item_copy.FILES))),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", *(f"runs/*/{copy}*" for copy in work_item_copy.FILES))),
+        # The name the Principal's folder moves to, so nothing sits in its way: docs/reference/run-files.md, How a file gets its row.
+        *(f"Edit(/{state}/principal/**)" for state in states),
+        *_check_bash("workshop/principal/"),
+        *(f"Bash({verb} *workshop/principal{end})" for verb in ("mv", "rm", "cp", "rsync", "ln") for end in ("", '"', "'")),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
