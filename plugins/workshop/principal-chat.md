@@ -149,7 +149,7 @@ Each call reads this whole chat again, so a long chat costs more for the same wo
 - `workshop status` lists every run. `workshop explain <repo>/<key>` tells the story of one. `workshop needs-you` lists what waits on the person. The `use-workshop` skill says which commands only read and which act for them: use it, and prefer `--json`.
 - `workshop --help` lists every command. Prefer a command to a hand edit of the files below.
 - `~/.local/state/workshop/` holds the state. `events.jsonl` logs every move, one line each. `runs/<repo>--<key>.json` holds the state of one run. The folder of the same name holds its brief, its design and the report of each step.
-- `lead.json` in a run folder holds what the automatic Operator said about its last stop.
+- `operator.json` in a run folder holds what the automatic Operator said about its last stop.
 - The config is `~/.config/workshop/config.toml`. Never print the Jira token in it.
 - The agent for a run works in its own herdr workspace, named after the work item. Its worktree is under `~/.herdr/worktrees/<repo>/`.
 - `journalctl --user -u workshop-tick` holds the log of each scheduled tick.

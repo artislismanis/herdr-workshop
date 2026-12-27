@@ -1,9 +1,13 @@
 ---
 okf_version: "0.3"
 title: "herdr-workshop docs"
-description: "Reference pages and design and research notes for the herdr workbench and its workshop plugin."
+description: "A tutorial, how-to guides, reference pages and design notes for workshop."
 license: MIT
 ---
+
+# Tutorials
+
+* [Getting started](tutorials/getting-started.md) - Take one small GitHub issue to a draft PR you have read.
 
 # Explanation
 

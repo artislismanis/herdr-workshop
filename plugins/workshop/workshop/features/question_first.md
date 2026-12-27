@@ -51,7 +51,7 @@ An option has the `(recommended)` mark only with a reason. A sweep proposal gets
 
 What a pick sends comes from the full card. So does the check that [holds a merge](question_guard.md#the-background-of-a-gate).
 
-A row under `Parked` or `Merging by itself` asks nothing. Its detail has no question.
+A row under `On hold` or `Merging by itself` asks nothing. Its detail has no question.
 
 ## Two runs on one PR
 

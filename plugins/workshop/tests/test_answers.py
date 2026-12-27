@@ -36,7 +36,7 @@ class Recording(Case):
         return self.engine.advance(run)
 
     def held(self):
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def gate(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", load("gated"), self.source)
@@ -175,7 +175,7 @@ class Proposals(Case):
         self.look(self.proposal([]), self.proposal([9]), self.proposal([1]), self.proposal([1], line="Two\nlines", beyond="x"), self.proposal("1"))
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
-        self.look()  # a ticket-specific answer, and a model that proposes nothing
+        self.look()  # an answer for one work item, and a model that proposes nothing
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
         self.look(self.proposal([1], beyond="It's how the team names every one."))
@@ -334,7 +334,7 @@ class Proposals(Case):
         self.tools.replies = [json.dumps({"answer": "By date.", "rule": f"- {LINE}", "suggest": ""})]
         run = operator.look(self.engine, self.engine.advance(run), {})
         self.assertIn(f"- {LINE}", self.tools.asked[-1]["prompt"])
-        answered = self.events("lead_answered")[0]
+        answered = self.events("operator_answered")[0]
         self.assertEqual((run.stands, answered["repo"], answered["rule"]), ("working", "vault", f"- {LINE}"))
 
     def test_the_question_look_never_reads_the_log(self):

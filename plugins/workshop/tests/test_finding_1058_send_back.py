@@ -23,7 +23,7 @@ class SendBack(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 run = engine.start("r", "1", root, "main", load("delivery"), source, commands=COMMANDS, restart=True)
                 run.step, run.phase = run.index_of("build"), ""
-                run.next_prompt, run.sent_back = prompt, sender
+                run.next_prompt, run.sender = prompt, sender
                 run = engine.advance(run)
                 sent = max(engine.store.files(run).glob("prompt-build-*.md"), key=lambda path: path.stat().st_mtime_ns).read_text(encoding="utf-8")
                 self.assertIn(OWN_TESTS, sent)

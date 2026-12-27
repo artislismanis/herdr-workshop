@@ -19,7 +19,7 @@ class AttachedFiles(unittest.TestCase):
             source.base = "https://jira"
             read = source.get("7")
         (self.folder / "work-item.md").write_text(f"# 7: Count\n\n{read.body}\n\n## Changes below it\n\nbob: a\n")
-        (self.folder / "ticket.json").write_text(json.dumps({"ticket": vars(read), "decided": []}))
+        (self.folder / "work-item.json").write_text(json.dumps({"work_item": vars(read), "decided": []}))
         with mock.patch.object(test_escaped.escaped, "make_source", side_effect=AssertionError("the source was asked")):
             return (self.made() / "run" / "work-item.md").read_text()
 
@@ -36,5 +36,5 @@ class AttachedFiles(unittest.TestCase):
 
     def test_a_copy_whose_body_does_not_start_with_its_description_is_left_out(self):
         (self.folder / "work-item.md").write_text("# 7: Count\n\nWhy.\n\nann: secret\n")
-        (self.folder / "ticket.json").write_text(json.dumps({"ticket": {"key": "7", "title": "Count", "body": "Why.\n\nann: secret", "description": "Why not."}, "decided": []}))
+        (self.folder / "work-item.json").write_text(json.dumps({"work_item": {"key": "7", "title": "Count", "body": "Why.\n\nann: secret", "description": "Why not."}, "decided": []}))
         self.assertEqual((self.made() / "run" / "work-item.md").read_text(), test_escaped.escaped.LEFT_OUT)

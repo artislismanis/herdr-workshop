@@ -16,7 +16,7 @@ from cli_patch import cli_patch  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop import events  # noqa: E402
-from workshop.engine import Engine, Park  # noqa: E402
+from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.features import otel, versions  # noqa: E402
 from workshop.pipeline import expand, load, validate  # noqa: E402
 from workshop.store import Store  # noqa: E402
@@ -143,7 +143,7 @@ class Claimed(Folders):
         found = pipeline()
         found["steps"][0]["prompt"] = "gone.md"
         self.source.claim = mock.Mock()
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine.start("r", "1", self.repo, "main", found, self.source)
         self.source.claim.assert_not_called()
 
@@ -198,7 +198,7 @@ class Rows(unittest.TestCase):
         self.assertEqual((second["version"], second["runs"], second["pass_rate"], second["usd"]), ("bbbbbbbbbbbb", 1, 1.0, 0.5))
 
     def test_an_overturned_verdict_is_a_false_approval_of_its_own_runs_version(self):
-        shadow = ev("shadow", 2, "1", step="handover", verdict="passes", source="ticket", head="h")
+        shadow = ev("shadow", 2, "1", step="handover", verdict="passes", source="work_item", head="h")
         log = [*run(2, "1", "aaaaaaaaaaaa", [], 0), shadow, ev("merged", 3, "1", head="changed"), *run(4, "3", "bbbbbbbbbbbb", [], 0)]
         found = [(row["judged"], row["matched"], row["false_approvals"], row["missed_savings"]) for row in versions.rows(log)]
         self.assertEqual(found, [(1, 0, 1, 0), (0, 0, 0, 0)])

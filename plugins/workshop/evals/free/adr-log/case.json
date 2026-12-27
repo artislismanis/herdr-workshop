@@ -1,5 +1,5 @@
 {
-  "about": "The glossary and ADRs from a design talk to a later ticket: the talk is asked for them, its delivery commits what you agreed, and the next tasks step is pointed at the ADR. The stand-in checkout is also what its base has, as after a merge. The stand-ins say only what they're scripted to, so this shows what workshop gives an agent, not what a model does with it.",
+  "about": "The glossary and ADRs from a design talk to a later work item: the talk is asked for them, its delivery commits what you agreed, and the next tasks step is pointed at the ADR. The stand-in checkout is also what its base has, as after a merge. The stand-ins say only what they're scripted to, so this shows what workshop gives an agent, not what a model does with it.",
   "actions": [
     {
       "decisions": true
@@ -23,7 +23,7 @@
               "```glossary",
               "```adr short-name"
             ],
-            "ticket": [
+            "work_item": [
               "## Design",
               "- **Widget**: a thing on the list.",
               "# Keep the widget list in one file\nPaths: src/widgets.py\nContext: two copies drifted.\nDecision: one file holds the list.\nAlternatives: a database, which is more to run.\nConsequences: edits to it can collide."

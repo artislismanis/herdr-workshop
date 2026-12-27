@@ -13,6 +13,6 @@ A turn on a model with no price counts at the dearest rate.
 
 ### The log of the Principal
 
-The tick reads the transcripts of the Principal once an hour, outside the lock. It logs new turns as one `spent` event under `workshop/lead`, with the step `principal`. The first read logs nothing, as those turns are older than the figure. `lead-cost.json` in the state folder keeps the id of each turn it has seen.
+The tick reads the transcripts of the Principal once an hour, outside the lock. It logs new turns as one `spent` event under `workshop/lead`, with the step `principal`. The first read logs nothing, as those turns are older than the figure. `principal-cost.json` in the state folder keeps the id of each turn it has seen.
 
 The other figures per work item leave this spend out, and so do the caps. The total on the board takes it in.

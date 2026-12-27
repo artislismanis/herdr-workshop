@@ -79,7 +79,7 @@ class TheBuilderIsTold(Reasons):
     def test_a_build_another_step_sent_back_gets_no_stale_sentence(self):
         run = self.first(f"1 | {WHY}")
         for sender, told in (("proof", True), ("ai-review", False)):
-            run.sent_back = sender
+            run.sender = sender
             self.assertEqual(WHY in hidden_check.prompt_added(self.engine, run, run.current), told)
 
 

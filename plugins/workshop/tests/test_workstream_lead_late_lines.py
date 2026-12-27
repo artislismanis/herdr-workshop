@@ -26,7 +26,7 @@ class LateLines(Case):
         workstreams.split(store, "repo", [("DE-1", ""), ("DE-2", "DE-1")], "The design.")
         self.now = 500.0
         workstream_lead.switch(self.engine, CFG, "repo/DE-1", True, None)
-        folder = transcripts.transcripts(store.root / "lead" / "repo--DE-1")
+        folder = transcripts.transcripts(store.root / "principal" / "repo--DE-1")
         folder.mkdir(parents=True)
 
         def lines(message, *times):

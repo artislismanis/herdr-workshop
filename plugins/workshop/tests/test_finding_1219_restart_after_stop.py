@@ -8,7 +8,7 @@ from fakes import HOOKS, Case, to_draft
 from workshop.shell import ToolError
 
 
-class RestartAfterPark(Case):
+class RestartAfterStop(Case):
     def held_mid_restart(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, commands={"qa": "x"})
         run = self.finish_agent(run, run.agent, "tasks", "VERDICT: READY\n")

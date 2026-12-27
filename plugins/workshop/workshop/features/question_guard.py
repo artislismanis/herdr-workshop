@@ -51,8 +51,7 @@ def unmarked(label: object) -> str:
 
 def file_of(kind: str, ref: str) -> str:
     """One file for each work item or gate, so a new click takes the place of the last."""
-    named = "ticket" if kind == "work_item" else kind  # the name on disk, which a click saved before still has
-    return f"{GOES}/{named}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
+    return f"{GOES}/{kind}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
 
 
 def noted(call: object) -> str:

@@ -23,8 +23,8 @@ class RepeatStopCard(Case):
         self.reply = {"retry": True, "note": "", "why": "Gone."}
 
     def test_a_report_with_its_own_card_still_says_it_was_retried(self):
-        run = operator.look_stopped(self.engine, self.park_gone(self.start()), {})
-        self.engine._park(run, "Agent ws-a-de-1 has gone, so tasks didn't finish.", "broken")
+        run = operator.look_stopped(self.engine, self.stop_gone(self.start()), {})
+        self.engine._stop_run(run, "Agent ws-a-de-1 has gone, so tasks didn't finish.", "broken")
         (self.engine.store.files(run) / "tasks.md").write_text(CARD, encoding="utf-8")
         card = stopcards.cards(self.engine, run)[0]
         self.assertIn(operator.AGAIN.format(step="tasks"), " ".join(card.context))

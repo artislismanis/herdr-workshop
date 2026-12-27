@@ -200,7 +200,7 @@ class FollowUps(unittest.TestCase):
         for step in ("ai-review", "security"):
             listed = "\n".join(f"### {e['id']} (workshop/thing.py:12) {e['kind']}: {e['summary']}\n\n{e['summary']} More on it here.\n" for e in ledger.values() if e["step"] == step)
             (folder / f"{step}.md").write_text(f"## Findings\n\n{listed}\nVERDICT: PASS\n", encoding="utf-8")
-        lines = [{"at": stamp(at), "type": "merged", "repo": self.NAME, "key": key, "by": "someone", "approved": True, "head": "abc", "merged_at": at, "ready_at": at - 600, "commit": "def", "changed": 10}, {"at": stamp(at), "type": "landed", "repo": self.NAME, "key": key, "state": "merged"}]
+        lines = [{"at": stamp(at), "type": "merged", "repo": self.NAME, "key": key, "by": "someone", "approved": True, "head": "abc", "merged_at": at, "ready_at": at - 600, "commit": "def", "changed": 10}, {"at": stamp(at), "type": "ended", "repo": self.NAME, "key": key, "state": "merged"}]
         with (self.engine.store.root / "events.jsonl").open("a", encoding="utf-8") as log:
             log.writelines(json.dumps(line) + "\n" for line in lines)
         return run
@@ -348,7 +348,7 @@ class Duplicates(FollowUps):
         self.assertEqual([d["finding"] for d in self.waiting()], ["security:F1"])
 
     def test_a_draft_naming_a_work_item_that_isnt_open_is_still_offered(self):
-        self.drafted(draft("F1", "Back off the retry loop", duplicate="no-such-ticket"), TWO[1])
+        self.drafted(draft("F1", "Back off the retry loop", duplicate="no-such-work-item"), TWO[1])
         self.assertEqual(sorted(d["finding"] for d in self.waiting()), ["F1", "security:F1"])
 
 

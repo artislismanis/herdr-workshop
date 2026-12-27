@@ -21,7 +21,7 @@ class RebuiltPr(unittest.TestCase):
             ev("claimed"), ev("step", step="ai-review", state="done", verdict="PASS", **drawn), ev("step", step="open-pr", state="done", pr=PR),
             # Restarted as high risk, so no arm: this run built what the second check reads.
             ev("claimed", day=11), ev("step", day=11, step="ai-review", state="done", verdict="PASS"), ev("step", day=11, step="open-pr", state="done", pr=PR),
-            ev("independent_verdict", "rev-7", 12, blocking=["F1"], head="b"),
+            ev("second_ai_verdict", "rev-7", 12, blocking=["F1"], head="b"),
         ]
         row = trial.rows(log)[0]
         self.assertEqual((row["second_checks"], row["second_check_bugs"]), (0, 0))

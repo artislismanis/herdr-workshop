@@ -99,7 +99,7 @@ class FindingTests(Case):
         self.assertIn("VERDICT: PASS", self.report())
 
     def test_a_test_that_passes_at_the_reviewed_code_holds_nothing(self):
-        run = self.ran(self.rework(self.review()), 0)  # not landed, and no green run
+        run = self.ran(self.rework(self.review()), 0)  # not merged, and no green run
         self.assertEqual(run.current["id"], "ai-review")
         self.assertIn("didn't fail at the code the review read", self.report())
         self.assertEqual(len(self.tools.commands), 1)
@@ -120,12 +120,12 @@ class FindingTests(Case):
         self.assertEqual((run.stands, run.current["id"]), ("stop", "qa"))
         self.assertIn("after 2 rounds", run.reason)
 
-    def test_a_test_that_isnt_landed_goes_back(self):
+    def test_a_test_that_isnt_merged_goes_back(self):
         run = self.ran(self.ran(self.rework(self.review()), 1), 0)
         self.assertEqual(run.current["id"], "build")
         self.assertIn(f"F1: the test isn't at `{PATH}`.", self.report())
 
-    def test_a_weaker_landed_copy_is_shown_to_the_re_review(self):
+    def test_a_weaker_merged_copy_is_shown_to_the_re_review(self):
         self.land("def test_lines(): pass\n")
         run = self.ran(self.ran(self.rework(self.review()), 1), 0)
         self.assertEqual(run.current["id"], "ai-review")

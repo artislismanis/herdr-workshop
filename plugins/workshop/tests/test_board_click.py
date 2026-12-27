@@ -191,7 +191,7 @@ class Rows(Case):
     def test_clicks_through_random_moves_act_on_what_was_drawn_there_or_nothing(self):
         """The rule always holds, whatever moves between the press and the release."""
         chance = random.Random(1348)
-        landed = collections.Counter()
+        hits = collections.Counter()
         for turn in range(200):
             self.board.asking = None
             self.draw()
@@ -212,12 +212,12 @@ class Rows(Case):
                 if drawn == f"key:{DROP}":
                     stopped = any((r.repo, r.key) == drawn_for and r.stands in ("stop", "wait") for r in self.board.runs)
                     self.assertEqual(self.board.asking and self.board.asking.key, "/".join(drawn_for) if stopped else None)
-                    landed["key"] += stopped
+                    hits["key"] += stopped
                 else:
                     listed = drawn in self.rows()
                     self.assertEqual((self.board.picked, self.board.asking), (drawn if listed else settled, None))
-                    landed["row"] += listed
-        self.assertGreater(min(landed["key"], landed["row"]), 10)
+                    hits["row"] += listed
+        self.assertGreater(min(hits["key"], hits["row"]), 10)
 
 
 class KeysDrawn(Case):
@@ -338,7 +338,7 @@ class Stories(Case):
     def test_a_click_in_an_open_story_acts_through_random_moves_while_its_row_is_listed(self):
         """The rule always holds, whatever moves between the press and the release."""
         chance = random.Random(1452)
-        landed = collections.Counter()
+        clicks = collections.Counter()
         for turn in range(150):
             for run_file in filter(Path.exists, (self.store.path("r", key) for key in ("0", "5"))):
                 run_file.unlink()  # from the turn before
@@ -372,9 +372,9 @@ class Stories(Case):
                     self.assertEqual(after, before)
                 self.assertEqual(self.board.earlier, listed and wanted == f"key:{ord('e')}")
                 self.assertEqual(bool(self.board.viewing), listed and wanted[0] == "#file")
-                landed[wanted if isinstance(wanted, str) else wanted[0], listed] += 1
-        self.assertGreater(min(landed.values()), 3)
-        self.assertEqual(len(landed), 6)
+                clicks[wanted if isinstance(wanted, str) else wanted[0], listed] += 1
+        self.assertGreater(min(clicks.values()), 3)
+        self.assertEqual(len(clicks), 6)
 
     def test_a_click_in_the_story_of_a_working_run_acts_though_the_run_stops_first(self):
         """With no decision the story shows at once. The stop folds it under the pointer."""
@@ -388,7 +388,7 @@ class Stories(Case):
     def test_any_button_or_link_in_the_full_page_acts_if_a_reload_leaves_it_there(self):
         """The rule always holds, at any width, for a story open or folded at the press."""
         chance = random.Random(18)
-        landed = collections.Counter()
+        clicks = collections.Counter()
         older, report = f"key:{ord('e')}", ("#file", str(self.store.files(run("2")) / "plan.md"))
         for turn in range(150):
             width, wanted, before, after = chance.choice((NARROW, BROAD)), chance.choice((older, report, f"key:{FOLD}")), *(chance.choice(("stop", "working")) for _ in range(2))
@@ -404,9 +404,9 @@ class Stories(Case):
                 self.assertEqual((self.board.open, self.board.earlier, self.board.viewing), (("r", "2"), wanted == older, report[1] if wanted == report else ""))
                 if after == "stop":
                     self.assertEqual(self.board.unfolded == ("r", "2"), not opened if wanted == f"key:{FOLD}" else True)
-                landed[wanted, before, after] += 1
-        self.assertGreater(min(landed.values()), 3)
-        self.assertEqual(len(landed), 10)
+                clicks[wanted, before, after] += 1
+        self.assertGreater(min(clicks.values()), 3)
+        self.assertEqual(len(clicks), 10)
 
     def test_a_button_that_has_gone_from_the_full_page_leaves_the_fold_as_it_was(self):
         self.stop("2", "working")

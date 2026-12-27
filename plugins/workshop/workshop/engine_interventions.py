@@ -10,7 +10,7 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Park, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -55,7 +55,7 @@ class Interventions:
                 return run
         except Unanswered:  # no answer isn't a finished agent, so it waits for the next tick
             return run
-        self.store.event(run, "unparked", step=run.current["id"] if run.current else "", reason=run.reason)
+        self.store.event(run, "went_on", step=run.current["id"] if run.current else "", reason=run.reason)
         return self.resume(run)
 
     def unblock(self, run: Run) -> Run:
@@ -228,7 +228,7 @@ class Interventions:
 
     def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED", note: str | None = None) -> None:
         """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself. `note` is for a no at a gate alone, which is logged even with no step `to` go to: features/note.md."""
-        run.sent_back_by = who
+        run.sender_who = who
         if to or note is not None:
             self.store.event(run, "sent_to", step=to, by=by, who=who, sender=sender, verdict=verdict, **({} if note is None else {"note": note}))
 
@@ -452,8 +452,8 @@ class Interventions:
         try:
             for one in taken:
                 self._may_pass(run, one)
-        except (Park, *STOPS) as stop:
-            self._park(run, str(stop), code_of(stop))
+        except (Stop, *STOPS) as stop:
+            self._stop_run(run, str(stop), code_of(stop))
             self.save(run)
             return run
         for one in taken[1:]:  # only now, as a stop above passes none of them
@@ -478,8 +478,8 @@ class Interventions:
                     self._check_passed(run, name)  # or its failed fixes hold back the next one
                 if not to:
                     self._route_reviews(run)  # the other's findings still go back, so the next step isn't always next
-            except (Park, *STOPS) as stop:
-                self._park(run, str(stop), code_of(stop))
+            except (Stop, *STOPS) as stop:
+                self._stop_run(run, str(stop), code_of(stop))
                 self.save(run)
                 return run
         if to:
@@ -499,8 +499,8 @@ class Interventions:
             if step["id"] == OUTLINE and self._agreed(run, step):  # its sub-topics still need their steps
                 try:
                     self._add_topics(run)
-                except Park as stop:
-                    self._park(run, str(stop), code_of(stop))
+                except Stop as stop:
+                    self._stop_run(run, str(stop), code_of(stop))
                     self.save(run)
                     return run
             run.step, run.phase = run.step + 1, ""
@@ -651,9 +651,9 @@ class Interventions:
             self._log_answer(run, "approved")
             try:
                 pushed = self._push_ci(run, approved=True)
-            except Park as stop:  # nothing around a go catches it, as advance does for a step
+            except Stop as stop:  # nothing around a go catches it, as advance does for a step
                 self._intervened(run, "approve", said="approve")
-                self._park(run, str(stop), code_of(stop))
+                self._stop_run(run, str(stop), code_of(stop))
                 self.save(run)
                 return run
             self._intervened(run, "approve", said="approve")
@@ -759,7 +759,7 @@ class Interventions:
                 raise KeyError(f"{name} can't skip ahead from {one['id']}, as what was agreed there says what comes next. `workshop override {name}` takes it, once the run is there")
             try:
                 self._may_pass(look, one, quiet=True)
-            except (Park, *STOPS) as stop:
+            except (Stop, *STOPS) as stop:
                 if one is step:  # `accept` stops the run again, as a pass does
                     break
                 raise KeyError(f"{name} can't go past {one['id']}, so nothing was done. {stop}") from stop
@@ -838,12 +838,12 @@ class Interventions:
                 if rule := no_rule(run, step):
                     self._follow(run, step, rule, "REJECTED", "See the work item.", owed=owed)
                 else:
-                    raise Park(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+                    raise Stop(f"Rejected at {step['id']}: {self._said(note)}", "gate")
             finally:  # a no that went to no step, logged ahead of the `held` of its stop
                 if owed:
                     self._take_back(run, self._by(), by=self.answered_by(), sender=step["id"], note=owed.pop())
-        except Park as stop:
-            self._park(run, str(stop), code_of(stop), yours=True)
+        except Stop as stop:
+            self._stop_run(run, str(stop), code_of(stop), yours=True)
         self.save(run)
         return self.advance(run)
 
@@ -921,14 +921,14 @@ class Interventions:
         # The prompt a gate's rejection sends that step, such as revise.md for tasks, though this pipeline may have no such gate.
         rules = (s.get("then", {}).get("REJECTED", {}) for s in (*run.pipeline["steps"], blocks()["approve"]))
         run.next_prompt = prompt or next((r["prompt"] for r in rules if r.get("goto") == to and "prompt" in r), "")
-        run.sent_back, run.heed_note, run.hidden_red, run.note = "", bool(note) or not afresh, [], {}
+        run.sender, run.heed_note, run.hidden_red, run.note = "", bool(note) or not afresh, [], {}
         run.hidden_rewriting, run.hidden_owed = [], False
         for one in run.pipeline["steps"] if afresh else [run.current or {}]:
             one.pop("answered", None)
         if hidden.in_pipeline(run.pipeline) and at <= run.index_of(hidden.STEP):
             run.hidden_failed_before = []  # its tests are written again at your word, so a red after this is the first
         if found:
-            run.sent_back, run.senders = found[0], found
+            run.sender, run.senders = found[0], found
             run.next_prompt = run.current["then"]["CHANGES_NEEDED"].get("prompt") or "fix.md"
             for one in {by, *found} - ({by} if moves_branch(run.current) else set()):  # a clash fix's own review keeps the record of the pipeline's
                 run.reads.pop(one, None)
@@ -1057,7 +1057,7 @@ class Interventions:
         if menu and not keep:
             run.limit_cut["replace"] = step["id"]
         elif menu or run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
-            self._park(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
+            self._stop_run(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
             self.save(run)
             return run
         self._move(run, "working")
@@ -1080,7 +1080,7 @@ class Interventions:
             if again and (person or not self._stops_unseen(run)):
                 run.phase = ""  # the step starts again, with the answer in its prompt
         except STOPS as stop:
-            self._park(run, self._prompt_failed(run, step, stop), code_of(stop))
+            self._stop_run(run, self._prompt_failed(run, step, stop), code_of(stop))
         self.save(run)
         return self.advance(run)
 
@@ -1097,12 +1097,12 @@ class Interventions:
             self._look_alikes(run)
             seen = self.tools.remote_tip(Path(run.worktree), run.branch)  # read first, as a refused call takes a while
             self._take_head(run)
-        except (Park, *STOPS) as stop:
+        except (Stop, *STOPS) as stop:
             if limit := limited_by(stop):
                 run.head_owed = seen
                 self._wait_for_github(run, limit)
             else:
-                self._park(run, str(stop), code_of(stop))
+                self._stop_run(run, str(stop), code_of(stop))
         self.save(run)
         return self.advance(run)
 
@@ -1112,7 +1112,7 @@ class Interventions:
         if seen := run.head_owed:  # the wait gave others time to push
             for sha in (head, self.tools.remote_tip(work, run.branch)):
                 if not self._workshops_update(run, sha, lambda found: found == seen):
-                    raise Park(f"The PR's head is {sha[:7]}, which wasn't there when you retried, so {MOVED}. Nothing was pushed. Look before going on.", "changed")
+                    raise Stop(f"The PR's head is {sha[:7]}, which wasn't there when you retried, so {MOVED}. Nothing was pushed. Look before going on.", "changed")
         if run.phase != "pushed" and self.tools.unpushed(work, run.branch):
             self._push_ci(run, theirs=True)
         else:
@@ -1126,7 +1126,7 @@ class Interventions:
     def talk(self, run: Run) -> str:
         """Opens Claude beside the stopped run, briefed on why it stopped, in a pane of its own: the run's agent pane is never borrowed. The run stays stopped, and you still answer it."""
         if run.stands not in ("stop", "wait") or run.current is None:
-            raise Park(f"{run.key} hasn't stopped, so there's nothing to talk through.")
+            raise Stop(f"{run.key} hasn't stopped, so there's nothing to talk through.")
         work = Path(run.worktree) if run.worktree and Path(run.worktree).exists() and not self._hooks_in_doubt(run) else Path(run.repo_path)
         pane = self.tools.split(run.pane, work) if run.pane and self.tools.pane_alive(run.pane) else self.tools.workspace(work, f"talk-{run.key}")
         files = self.store.files(run)

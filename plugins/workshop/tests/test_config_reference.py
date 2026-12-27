@@ -46,9 +46,6 @@ UNTRACED = {
     ("chat.py", "names[pick]", ("chat", "reactions")),
     ("chat.py", "pick in names", ("chat", "reactions")),
     ("chat.py", "self.settings[tool]", ("chat",)),
-    ("doctor.py", "cfg.items()", ()),
-    ("doctor.py", "table.items()", ()),
-    ("doctor.py", "table.items()", REPO),
     ("engine_steps.py", "run.commands.get(step['id'])", (*REPO, "commands")),
     ("engine_steps.py", "run.commands[step['id']]", (*REPO, "commands")),
     ("features/__init__.py", "cfg[name]", ()),  # each feature's check_settings gets the table named for its file
@@ -58,13 +55,12 @@ UNTRACED = {
     ("features/without_me.py", "table.items()", (*REPO, "without_me")),
     ("gh_login.py", "github[key]", ("github",)),
     ("gh_login.py", "key not in github", ("github",)),
-    ("launch.py", "cfg.get(table, {})", ()),
     ("launch.py", "commands.items()", (*REPO, "commands")),
     ("pipeline.py", "cfg.get(table, {})", ()),
-    ("pipeline.py", "old[key]", ("lead",)),
     ("livecheck.py", "(github or {}).items()", ("github",)),
     ("livecheck.py", "table.items()", REPO),
-    ("profiles.py", "repo[key]", REPO),
+    ("old_names.py", "table.items()", ()),  # it looks at each key for an old name, and uses none
+    ("profiles.py", "repo.get(REPO_KEYS.get(name, ''), name)", REPO),
     ("publishers.py", "way in raw", ("publishers",)),
     ("sources.py", "moves.items()", ("jira", "moves")),
     ("sources.py", "repo.items()", REPO),
@@ -98,6 +94,7 @@ UNFOLLOWED = {
     ("features/tonight.py", "json.dumps({'decisions': [one.entry() | {'prs': one.names} f", ("backlog",)),
     ("pack.py", "alias.name", ("backlog",)),
 }
+REFUSED_TABLES = {("lead",)}  # the code reads this old table only to refuse it, so the page leaves it out
 # The code reads a repo's table and a source's as one, so the scan can't tell these keys apart. Only the other table takes each.
 OTHER_TABLE = {(*REPO, key) for key in ("provider", "prefix", "command", "trusted")} | {(*REPO, "sources", "source")}
 
@@ -416,7 +413,7 @@ def page_tables(page):
 
 def needed(example, scan):
     held = {(*table, key) for table, keys in CONSTANTS.items() for key in keys}
-    return {starred(path) for path in known_keys(example) | scan.keys} | held - OTHER_TABLE
+    return {starred(path) for path in known_keys(example) | scan.keys - REFUSED_TABLES} | held - OTHER_TABLE
 
 
 def faults(page, wanted):
@@ -483,12 +480,12 @@ class Code(unittest.TestCase):
     def test_a_new_key_the_code_reads_is_named(self):
         code = """
 def check(cfg):
-    lead = cfg.get("lead", {})
+    operator = cfg.get("operator", {})
     for name, repo in cfg["repos"].items():
         print(repo.get("made_up"), repo["path"])
-    return cfg.get("brand_new") or lead["shiny"]
+    return cfg.get("brand_new") or operator["shiny"]
 """
-        self.assertEqual(self.reads(new=code), (["brand_new", "lead.shiny", "repos.*.made_up"], set()))
+        self.assertEqual(self.reads(new=code), (["brand_new", "operator.shiny", "repos.*.made_up"], set()))
 
     def test_a_table_is_followed_through_calls_returns_and_attributes(self):
         base = """
@@ -519,8 +516,8 @@ def told(desk: Desk):
         self.assertEqual(self.reads(new=code), (["brand_new"], set()))
 
     def test_a_key_in_a_variable_is_never_skipped(self):
-        code = "def check(cfg, key):\n    lead = cfg['lead']\n    for name, value in lead.items():\n        print(name)\n    return lead[key]\n"
-        self.assertEqual(self.reads(new=code), ([], {("lead[key]", "lead"), ("lead.items()", "lead")}))
+        code = "def check(cfg, key):\n    operator = cfg['operator']\n    for name, value in operator.items():\n        print(name)\n    return operator[key]\n"
+        self.assertEqual(self.reads(new=code), ([], {("operator[key]", "operator"), ("operator.items()", "operator")}))
 
     def test_a_table_is_followed_through_each_form_the_code_uses(self):
         for form in (

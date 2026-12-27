@@ -21,7 +21,7 @@ class UnreadSession(unittest.TestCase):
         self.addCleanup(box.doCleanups)
         box.setUp()
         box.gate()
-        home = box.store.root / "lead"
+        home = box.store.root / "principal"
         home.mkdir(parents=True)
         file = Path.home() / ".claude" / "sessions" / f"{os.getppid()}.json"
         file.parent.mkdir(parents=True, exist_ok=True)

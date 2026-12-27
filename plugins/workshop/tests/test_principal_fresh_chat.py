@@ -39,7 +39,7 @@ class Tab(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
-        self.lead = self.home / ".local" / "state" / "workshop" / "lead"
+        self.lead = self.home / ".local" / "state" / "workshop" / "principal"
         for patch in (mock.patch.dict("os.environ", {"HOME": str(self.home)}), mock.patch.object(Tools, "open_board")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -149,7 +149,7 @@ class Command(unittest.TestCase):
         for patch in (mock.patch.dict("os.environ", env), mock.patch("workshop.__main__.Engine", return_value=self.engine)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.folder = transcripts.transcripts(self.engine.store.root / "lead")
+        self.folder = transcripts.transcripts(self.engine.store.root / "principal")
 
     def given(self, minutes_ago=None, question=False):
         """The person's last message, so long ago, and whether a question is open."""

@@ -80,7 +80,7 @@ class Together:
 
     def _senders(self, run: Run) -> list[dict[str, Any]]:
         ids = [s["id"] for s in run.pipeline["steps"]]
-        return [run.pipeline["steps"][ids.index(name)] for name in run.sent_by(run.sent_back) if name in ids]  # a second check is no step
+        return [run.pipeline["steps"][ids.index(name)] for name in run.sent_by(run.sender) if name in ids]  # a second check is no step
 
     def _also_sent(self, run: Run) -> str:
         """What the builder is told of every sender but the first, which its prompt names."""

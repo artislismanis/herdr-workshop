@@ -33,7 +33,7 @@ class StaleParts(Case):
         first.worktree, first.ran = str(work), ["tasks", "build"]
         self.engine.store.save(first)
         self.assertEqual(built_parts(self.engine.store, self.tools, first), ["a.py#one"])
-        self.engine.drop(self.park_gone(first))
+        self.engine.drop(self.stop_gone(first))
         self.planned(self.begin("DE-1", "tasks", "build", "qa", restart=True), "b.py")
         other = self.planned(self.begin("DE-2", "tasks", "build"), "a.py#one")
         self.assertEqual(other.waits_on, "")

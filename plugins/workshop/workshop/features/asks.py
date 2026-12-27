@@ -17,7 +17,7 @@ from .. import followups, short, stops, workstreams
 from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
-from ..engine import Engine, Park
+from ..engine import Engine, Stop
 from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
@@ -40,7 +40,7 @@ NAMED = re.compile(r"[\w.-]+/[\w.:-]+")
 LINK = re.compile(r"https?://\S+")
 FOLLOW_ASK = "File a follow-up work item: "
 HOLDS = re.compile(r"^[-*\s]*\**Holds up:[ \t*]*([^\s*].*)$", re.MULTILINE)
-UNREADABLE = (Park, PipelineError, ToolError, AttributeError, KeyError, IndexError, OSError, TypeError, ValueError)
+UNREADABLE = (Stop, PipelineError, ToolError, AttributeError, KeyError, IndexError, OSError, TypeError, ValueError)
 CLEAR_YES = frozenset("accept accepted agree agreed approve approved confirm confirmed lgtm ok okay y yeah yep yes yup".split())  # one of these first is a yes, whatever follows
 YES_WORDS = frozenset("all accept accepted agree agreed ahead approve approved as confirm confirmed correct do fine for go good great is it lgtm looks ok okay option please proceed recommendation right ship sounds sure that the this with works y yeah yep yes yup".split())
 YES_PHRASES = frozenset(("go with your recommendation", "i'm happy with it", "let's do it", "looks good to me", "perfect", "sounds good to me", "start it", "that works for me", "that's fine"))

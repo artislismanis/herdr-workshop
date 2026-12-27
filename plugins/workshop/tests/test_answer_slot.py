@@ -195,7 +195,7 @@ class WaitingHoldsNoSlot(Case):
         self.assertEqual(self.started(), ["DE-2"])
 
     def test_a_held_run(self):
-        self.park_gone(self.start())
+        self.stop_gone(self.start())
         self.assertEqual(self.started(), ["DE-2"])
 
     def test_a_talk_step_that_waits_for_your_turn(self):

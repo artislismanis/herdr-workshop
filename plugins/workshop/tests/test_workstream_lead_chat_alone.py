@@ -30,7 +30,7 @@ class BriefAlone(Case):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=answer) as asked, mock.patch("workshop.tools.run"), mock.patch("workshop.tools.Path.home", return_value=Path(home)):
             self.engine.tools = Tools()
             self.engine.throttle.hold_new = lambda active: ""
-            self.engine.tools.open_principal(self.engine.store.root / "lead")  # the person has used the Principal
+            self.engine.tools.open_principal(self.engine.store.root / "principal")  # the person has used the Principal
             workstreams.split(self.engine.store, "repo", [("DE-1", ""), ("DE-2", "DE-1")], "The design.")
             workstream_lead.switch(self.engine, CFG, "repo/DE-1", True, None)
             workstream_lead.open_session(self.engine, CFG, "repo/DE-1")

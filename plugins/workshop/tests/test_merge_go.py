@@ -69,12 +69,12 @@ class GoEnds(Case):
         self.ended("DE-1 went back to work after your-review")
 
     def test_a_retry_takes_the_pr_out(self):
-        run = self.go(self.park_gone(self.to_verify()))
+        run = self.go(self.stop_gone(self.to_verify()))
         self.engine.retry(run)
         self.ended("DE-1 was retried")
 
     def test_a_resume_takes_the_pr_out(self):
-        run = self.go(self.park_gone(self.to_verify()))
+        run = self.go(self.stop_gone(self.to_verify()))
         self.engine.resume(run)
         self.ended("DE-1 was resumed")
 

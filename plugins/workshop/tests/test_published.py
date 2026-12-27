@@ -90,7 +90,7 @@ class Doctor(Paged):
         return next(r for r in found if r.name == "publisher artifact")
 
     def test_it_warns_until_the_principal_has_been_opened(self):
-        lead = self.root / "workshop" / "lead"
+        lead = self.root / "workshop" / "principal"
         (lead / "web").mkdir(parents=True)  # the lead of a workstream has its folder in there
         said = self.result()
         self.assertTrue(said.ok and said.note.startswith("warning: artifact"), said)

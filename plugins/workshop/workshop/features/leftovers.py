@@ -9,7 +9,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .. import saved_names
 from ..engine import STOPS, Engine
 from ..events import Event, Field
 from ..session_token import ID
@@ -56,7 +55,7 @@ def make(cfg: dict[str, Any], argv: list[str]) -> Path:
         here = main
     copy = folder() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
     copy.parent.mkdir(parents=True, exist_ok=True)
-    write_json(note_of(copy), saved_names.writer(saved_names.COPY_NOTES)(dict(zip(NOTE, (agent, session, repo, key)))))  # first, or a tick can take the copy for a person's
+    write_json(note_of(copy), dict(zip(NOTE, (agent, session, repo, key))))  # first, or a tick can take the copy for a person's
     try:
         shell("git", "worktree", "add", "-q", "--detach", str(copy), commit, cwd=here)
     except STOPS:
@@ -119,7 +118,7 @@ def settle(engine: Engine, found: dict[str, Any]) -> None:
 
 def _read_note(copy: Path) -> dict[str, str]:
     try:
-        note = saved_names.reader(saved_names.COPY_NOTES)(json.loads(note_of(copy).read_text(encoding="utf-8")))
+        note = json.loads(note_of(copy).read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise ToolError("a person made it, as no file beside it names an agent") from None
     except (OSError, ValueError) as bad:

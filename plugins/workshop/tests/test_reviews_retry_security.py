@@ -22,7 +22,7 @@ class RetryToSecurity(Case):
         self.tools.snapshot = lambda work: f"{self.tools.build}.same"
         self.through("Done\n", PASS, PASS)
         self.assertEqual(self.at(), "qa")
-        self.engine._park(self.run, "qa ran past its time limit.", "broken")
+        self.engine._stop_run(self.run, "qa ran past its time limit.", "broken")
         self.run = self.engine.retry(self.run, to="security")
         while self.run.stands == "working" and self.at() in SAW:
             self.finish(PASS)

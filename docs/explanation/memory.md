@@ -165,7 +165,7 @@ Neither check below was run as written. Prices use the recorded mean of $0.74 an
 For [OptMem's trial](#trial), put `memo` from commit `1fb164c` in a throwaway folder outside any repo, make it executable and set `MEMORY_DIR` on every call. Don't run its installer. `memo init` makes the store and prints the prompt block. Each session, in the throwaway repo, was:
 
 ```bash
-claude -p "$TICKET" --model sonnet --effort medium --safe-mode --setting-sources "" --strict-mcp-config \
+claude -p "$WORK_ITEM" --model sonnet --effort medium --safe-mode --setting-sources "" --strict-mcp-config \
   --settings "$SETTINGS" --tools Bash,Read,Edit,Write --permission-mode acceptEdits --allowedTools Bash \
   --no-session-persistence --max-budget-usd 1 --output-format stream-json --verbose \
   --append-system-prompt-file "$BLOCK"   # the OptMem arm only, which also sets MEMORY_DIR

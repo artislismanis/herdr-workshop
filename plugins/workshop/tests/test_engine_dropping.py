@@ -385,7 +385,7 @@ class Dropping(Case):
             else:
                 self.assertIn(f"kept     r/7 {why}", out.getvalue())
 
-    def test_status_lists_a_landed_run_that_kept_its_checkout(self):
+    def test_status_lists_a_ended_run_that_kept_its_checkout(self):
         run = self.stopped(stands="finished", left_as="merged")
         self.tools.remove_fails = True
         self.engine._tidy(run)
