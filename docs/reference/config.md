@@ -226,7 +226,7 @@ How your [reviews](../how-to/review-a-pr.md) look to others.
 | Key | What it does | Default |
 |---|---|---|
 | `agent_token_file` | The token of agents that build | your `gh` login |
-| `read_only_token_file` | The token of agents that read and never write | your `gh` login |
+| `read_only_token_file` | The token of agents that read and never write | the `agent_token_file` one, else your `gh` login |
 | `lead_token_file` | The token of the Principal and the Leads | your `gh` login |
 
 ## `[chat]`
