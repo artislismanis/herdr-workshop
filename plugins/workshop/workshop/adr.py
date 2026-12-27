@@ -240,9 +240,11 @@ def _bare(raw: str, in_list: bool = False) -> str:
 
 
 def _scalar(raw: str) -> str:
-    """One YAML string on one line, or a ValueError where it isn't one."""
-    if block := re.match(r"\s*[|>][-+\d]*[ \t]*\n(.*)", raw, re.DOTALL):
-        return " ".join(block[1].split())
+    """One YAML string, or a ValueError where it isn't one."""
+    if block := re.match(r"\s*([|>])[-+\d]*[ \t]*\n(.*)", raw, re.DOTALL):
+        first = re.search(r"^[ \t]*(?=\S)", block[2], re.MULTILINE)
+        lines = re.sub(rf"^[ \t]{{0,{len(first[0]) if first else 0}}}", "", block[2], flags=re.MULTILINE).split("\n")
+        return ("\n".join(lines) if block[1] == "|" else " ".join(line for line in lines if line.strip())).strip()
     text = _bare(raw)
     if re.fullmatch(QUOTED, text, re.DOTALL):
         text = re.sub(r"\s*\n\s*", " ", text)
@@ -324,7 +326,8 @@ def index(files: dict[str, str], changed: list[str] | None = None) -> list[str]:
         unread = adr["unread"] or (path.startswith(f"{ADRS}/") and not applies and not FRONT.match(text))
         if changed is None or unread or any(fnmatchcase(file, one) or file.startswith(f"{one.rstrip('/')}/") for file in changed for one in applies):
             note = ". Workshop can't read its frontmatter, so read the file to see whether it holds and what it applies to" if unread else ""
-            lines.append(f"- `{path}`: {adr['title'] or 'no title'}. Paths: {', '.join(applies) or 'none named'}{note}")
+            line = f"- `{path}`: {adr['title'] or 'no title'}. Paths: {', '.join(applies) or 'none named'}{note}"
+            lines.append(re.sub(r"\s*\n\s*", " ", line))
     return lines
 
 
