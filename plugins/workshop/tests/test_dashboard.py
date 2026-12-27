@@ -9,12 +9,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / "telemetry" / "claude-code-dashboard.json"
-LOKI = ROOT / "telemetry" / "loki-config.yaml"
 COMPOSE = ROOT / "telemetry" / "compose.yaml"
 DOC = ROOT / "docs" / "how-to" / "track-claude-code-spend.md"
 SELECTOR = '{service_name="claude-code"}'
 BARS = {5: "Spend by model", 6: "Spend by repo", 11: "Spend by round", 12: "Spend by step", 13: "Spend by host"}
 PR_RUN = "(ci|conflict|pr|reply|rev)-[0-9]+"  # the keys workshop/launch.py gives a run from a PR
+
+
+def loki_config():
+    return COMPOSE.read_text(encoding="utf-8").split("\n  loki:\n    content: |\n")[1]
 
 
 def panels():
@@ -138,7 +141,7 @@ class Dashboard(unittest.TestCase):
         self.assertTrue(work_items.startswith('count(count by (repo, work_item) (count_over_time({service_name="workshop"} | type="merged"'), work_items)
 
     def test_more_work_items_than_loki_allows_is_an_error_and_not_a_cut_list(self):
-        limit = int(re.search(r"(?m)^  max_query_series: (\d+)", LOKI.read_text(encoding="utf-8"))[1])
+        limit = int(re.search(r"(?m)^ +max_query_series: (\d+)", loki_config())[1])
         cap = int(re.match(r"topk\((\d+),", queries(panels()[10])[0])[1])
         self.assertGreater(limit, 500)
         self.assertGreater(cap, limit)
@@ -207,14 +210,14 @@ class HostPicker(unittest.TestCase):
         self.assertEqual(host["current"]["value"], ["$__all"])
 
     def test_loki_indexes_host_and_compose_mounts_the_config(self):
-        loki = LOKI.read_text(encoding="utf-8")
+        loki = loki_config()
         self.assertIn("action: index_label", loki)
         self.assertRegex(loki, r"attributes:\n\s+- host\n")
         self.assertNotIn("ignore_defaults", loki)
-        self.assertIn("./loki-config.yaml:/otel-lgtm/loki-config.yaml", COMPOSE.read_text(encoding="utf-8"))
+        self.assertIn("      - source: loki\n        target: /otel-lgtm/loki-config.yaml\n", COMPOSE.read_text(encoding="utf-8"))
 
     def test_loki_takes_records_as_old_as_the_first_event(self):
-        self.assertIn("reject_old_samples_max_age: 8760h", LOKI.read_text(encoding="utf-8"))
+        self.assertIn("reject_old_samples_max_age: 8760h", loki_config())
 
     def test_all_matches_a_request_with_no_host(self):
         host = json.loads(DASHBOARD.read_text(encoding="utf-8"))["templating"]["list"][0]
