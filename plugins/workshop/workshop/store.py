@@ -202,6 +202,7 @@ class Run:
     limit_cut: dict[str, Any] = field(default_factory=dict)  # that cut-off: its window and figure, to tell an early reset by. `wake` and `replace` mark a restart it owes
     signed: str = ""  # the sign-off last commented on the work item, so it isn't commented twice
     github_until: float = 0.0  # set while a step waits for GitHub's hourly limit: features/github_limit.md
+    data_wait: str = ""  # the `WAITS:` line of a check after the merge that said `LATER`: what it waits for, then `|` and how far it is
     unlinked: str = ""  # a part of a split whose issue exists and whose links aren't made yet
     head_owed: str = ""  # the PR's head at a retry the limit held, until it's carried out
     ci_owed: bool = False  # a push is out and its ci command waits for that limit
@@ -471,6 +472,24 @@ class Run:
         """Whether a comment on the work item can still act on it: stopped, in a timed wait, or with a queued answer."""
         return self.stands in ("stop", "wait") or self.stands == "working" and bool(self.wake_at or self.queued_at)
 
+    @property
+    def waits_for_data(self) -> bool:
+        """A merged run between two looks at its checks: docs/reference/board.md, What waits but not for you."""
+        step = self.current
+        return bool(step and step["id"] == "after-merge" and self.last == [step["id"], "LATER"] and self.stands == "working" and not (self.phase or self.queued_at or self.on_hold))
+
+    @property
+    def waits_for_prod(self) -> bool:
+        """Its tries in preprod are used, so no agent starts until the merge is in prod."""
+        return self.waits_for_data and self.deployed == "preprod" and self.loops.get("after-merge", 0) >= self.current["then"]["LATER"]["max"]
+
+    def data_facts(self) -> dict[str, Any]:
+        """What a run that waits for data waits for, how far it is and when workshop looks next. Empty for any other run."""
+        if not self.waits_for_data:
+            return {"waiting_for": "", "progress": "", "next_look": 0.0}
+        what, _, far = ("prod", "", "") if self.waits_for_prod else self.data_wait.partition("|")
+        return {"waiting_for": what.strip() or "its check after the merge", "progress": far.strip(), "next_look": self.wake_at}
+
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
 
@@ -547,7 +566,7 @@ RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr"
 
 def run_fields(run: Run) -> dict[str, Any]:
     """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. A field that goes or gets a new name is in docs/reference/commands.md, JSON output."""
-    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold else 0.0}
+    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold else 0.0} | run.data_facts()
 
 
 class UnknownFormat(ToolError):
