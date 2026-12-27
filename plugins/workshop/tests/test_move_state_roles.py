@@ -186,6 +186,19 @@ class Undoes(Roles):
             at.write_text(json.dumps(listed | {"folders": folders}))
             self.stops("`folders` holds what no move writes", "Nothing is written.")
 
+    def test_a_list_with_a_wrong_name_for_the_rules_of_agents_is_refused(self):
+        """An undo builds the deny rules of agents from these names."""
+        self.roles()
+        self.write("agent-settings/builder.json", {"permissions": {"deny": ["Edit(~/.local/state/workshop/lead/**)", "Edit(~/.local/state/workshop/runs/*/ticket.json)"]}})
+        self.apply()
+        at = self.last() / move_state.LIST
+        listed = json.loads(at.read_text())
+        self.assertEqual({"lead", "ticket.json"} - {*listed["guarded"]}, set())
+        for guarded in ({"../ticket.json": "work-item.json"}, {"": "principal"}, *({"lead": new} for new in ("../principal", "a/b", "*", "", 1, None))):
+            with self.subTest(guarded):
+                at.write_text(json.dumps(listed | {"guarded": guarded}))
+                self.stops("`guarded` holds what is no name of a file or folder", "Nothing is written.")
+
 
 class Rules(Roles):
     """Each rule on states made from a fixed seed, with the shipped rows."""
