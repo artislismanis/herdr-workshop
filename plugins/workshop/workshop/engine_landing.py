@@ -11,7 +11,7 @@ from typing import Any
 from . import cost, livecheck
 from .checkouts import mark_merged
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
-from .review import section
+from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
 
@@ -24,6 +24,33 @@ def unpushed_line(count: int, branch: str) -> str:
     if count < 0:
         return f"Workshop can't count the unpushed commits on {branch}."
     return f"{_commits(count)} on {branch} {'is' if count == 1 else 'are'}n't pushed." if count else ""
+
+
+def _steps_by_heading(parts: list[list[str]]) -> list[str]:
+    """The release lines of each part, once under each path of subheadings. Lines with no subheading come first, as nothing could end a heading above them."""
+    said: list[tuple[tuple[str, ...], str]] = []  # a heading is its path and no line
+    for part in parts:
+        code = fenced(part)
+        path: list[tuple[int, str]] = []
+        for number, line in enumerate(part):
+            if number not in code and (mark := HEADING.match(line)):
+                path = [above for above in path if above[0] < len(mark[1])] + [(len(mark[1]), mark[2] or "")]
+                line = ""
+            elif line.strip(" -*+.").lower() in NO_STEPS:  # agents write "None." under the heading, which isn't a step for anyone
+                continue
+            said.append((tuple(words for _, words in path), line))
+    said.sort(key=lambda one: bool(one[0]))
+    top = min(3, 7 - max((len(under) for under, _ in said), default=0))  # so the deepest heading has six marks at most
+    steps: list[str] = []
+    above: tuple[str, ...] = ()
+    for under, line in dict.fromkeys(said):
+        if under != above:
+            shared = min(len(os.path.commonprefix([under, above])), len(under) - 1)
+            steps += [f"{'#' * (top + depth)} {under[depth]}".rstrip() for depth in range(shared, len(under))]
+            above = under
+        if line:
+            steps.append(line)
+    return steps
 
 
 class Landing:
@@ -217,20 +244,18 @@ class Landing:
         work_item = self.source_for(run).get(run.key)
         # A live check spends money, so only the description can start one. Comments and attached files are anyone's words.
         mine = section(work_item.body if work_item.description is None else work_item.description, "release steps")
-        found = section(pr.get("body", ""), "release steps") + section(work_item.body, "release steps")
-        # Agents write "None." under the heading, which isn't a step for anyone.
-        return list(dict.fromkeys(line for line in found if line.strip(" -*+.").lower() not in NO_STEPS)), set(mine)
+        return _steps_by_heading(sections(pr.get("body", ""), "release steps") + sections(work_item.body, "release steps")), set(mine)
 
     def _live_check(self, run: Run, pr: dict[str, Any], steps: list[str], mine: set[str]) -> list[str] | None:
         """The release lines left for a person. A live check among them runs first on its scratch repo, so the lines are None where the run went on to make it, or waits for the installed workshop to hold the merge."""
         cfg = livecheck.person_config()
         if cfg.get("live_check", {}).get("inside") or any(s["id"] == LIVE_CHECK_STEP["id"] for s in run.pipeline["steps"]):
             return steps  # a run inside a check never starts one, and a check that ended keeps what it said
-        found, by_hand = livecheck.split(steps)
-        checks = [c for c in found if c["line"] in mine]
+        checks = [c for c in livecheck.split(steps)[0] if c["line"] in mine]
         if not checks:
             return steps
-        check, by_hand = checks[0], by_hand + [c["line"] for c in found if c is not checks[0]]  # one check a run, and a live-check line from outside the description is no check, so the rest wait for a person
+        check = checks[0]
+        by_hand = [line for line in steps if line != check["line"]]  # one check a run, and a live-check line from outside the description is no check, so the rest wait for a person
         repo, commit = Path(run.repo_path), (pr.get("mergeCommit") or {}).get("oid", "")
         if why := livecheck.problem(cfg, check, self.tools.file_at(repo, commit, check["recipe"]) is not None):
             return [f"The live check did not start: {why} Nothing was spent.", *steps]
@@ -330,7 +355,7 @@ class Landing:
             self._tidy(run)
             self._landed(run)
             return
-        lines = left if verdict == "PASS" else [f"The live check ended as {verdict}. {report} has the runs and the spend.", *left, check["line"]]
+        lines = left if verdict == "PASS" else [f"The live check ended as {verdict}. {report} has the runs and the spend.", check["line"], *left]
         (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *lines, ""]), encoding="utf-8")
         run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"})
         run.step = len(run.pipeline["steps"]) - 1
