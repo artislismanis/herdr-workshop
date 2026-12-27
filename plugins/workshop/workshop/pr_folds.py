@@ -130,15 +130,22 @@ def words_on_top(text: str) -> int:
     return sum(len(line.split()) for number, line in enumerate(lines[:first]) if number not in by_hand)
 
 
-def faults(text: str, release: bool) -> list[str]:
-    """What's wrong with the summary of a description. `release` says it has a step to do by hand."""
+def _has_steps(text: str) -> bool:
+    """Whether the `release` gate would find a step in the text."""
+    from .engine_landing import _steps_by_heading  # here, as `engine_base` imports this module
+
+    return bool(_steps_by_heading(sections(text, "release steps", blanks=True)))
+
+
+def faults(text: str) -> list[str]:
+    """What's wrong with the summary of a description."""
     found = summary(text)
     named = [label for label, _ in found]
     problems = [f"The description has no `**{label}:**` line in a summary on top." for label in LABELS if label not in named]
     problems += [f"The `**{label}:**` line on top is empty." for label, said in found if not said]
     if not problems and named != list(LABELS):
         problems.append(f"The summary must have these lines once each, in this order: {', '.join(f'`**{label}:**`' for label in LABELS)}.")
-    left = [why for why, true in (("a criterion that is not a pass", _not_passed(text.splitlines())), ("a release step", release)) if true]
+    left = [why for why, true in (("a criterion that is not a pass", _not_passed(text.splitlines())), ("a release step", _has_steps(text))) if true]
     if left and re.match(r"\W*(nothing|none)\b", dict(found).get(LABELS[-1], ""), re.IGNORECASE):
         problems.append(f"`{LABELS[-1]}` says there is nothing, but the description has {' and '.join(left)}.")
     if (count := words_on_top(text)) > MOST_WORDS:
@@ -220,14 +227,12 @@ def _ended(lines: list[str]) -> list[str]:
 
 def lines_on_top(ours: str) -> str:
     """The line of each protected file and each release step in our text, to go above all that a person wrote. Their text can hide only what's below it. No line here is a heading, as a reader of sections would take it for one."""
-    from .engine_base import NO_STEPS  # here, as that module imports this one
-
     files = [tagless(line) for line in section(ours, "protected files") if ITEM.match(line)]
     steps = [line for part in sections(ours, "release steps", blanks=True) for line in [*part, ""]]
     for number, _, words in marked(steps):
         steps[number] = f"**{words}**"
     said = [folded(f"Protected files: {len(files)}"), "", *files, "", "</details>", ""] if files else []
-    if any(line.strip(" -*+.").lower() not in {"", *NO_STEPS} for line in steps):
+    if _has_steps(ours):
         said += ["**Release steps:**", "", *_ended("\n".join(steps).strip("\n").split("\n")), ""]
     return "".join(f"{line}\n" for line in said)
 

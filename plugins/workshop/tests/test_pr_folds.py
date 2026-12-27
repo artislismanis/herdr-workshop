@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fakes import SUMMARY, Case, to_draft  # noqa: E402
 from workshop.engine_base import AFTER_MERGE, pr_text  # noqa: E402
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_landing import Landing, _steps_by_heading  # noqa: E402
 from workshop.features import protected_edit, second_check  # noqa: E402
 from workshop.gate_background import first_paragraph  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
@@ -64,8 +64,10 @@ class Folding(unittest.TestCase):
             ("timings", "| Case | Before | After |\n|---|---|---|\n| small | 2 s | 1 s |\n| large | 9 s | 3 s |\n"),
             ("a word of a status", "| Test | Base | Change |\n|:--|---|--:|\n| `test_lock` | fail | pass |\n"),
             ("a status column", "| Run | Status |\n|---|---|\n| first | unverified |\n"),
+            ("statuses for columns", "| Suite | Pass | Fail |\n|---|---|---|\n| unit | 40 | 0 |\n"),
+            ("a rule under a failed row", "| Test | Base | Change |\n|---|---|---|\n| `a` | fail | 1 |\n|---|---|---|\n| `b` | fail | 2 |\n"),
         ):
-            for place, tables in (("below", f"{rows}\n{other}"), ("above", f"{other}\n{rows}"), ("right below", f"{rows}{other}"), ("under a small heading", f"{rows}\n### More\n\n{other}")):
+            for place, tables in (("below", f"{rows}\n{other}"), ("above", f"{other}\n{rows}"), ("under a small heading", f"{rows}\n### More\n\n{other}")):
                 with self.subTest(name, place=place):
                     body = described(f"## Testing\n\n{tables}")
                     text = fold(body)
@@ -80,6 +82,20 @@ class Folding(unittest.TestCase):
                 text = fold(described(f"## Testing\n\n{table(('It adds up', 'pass'))}\n{more}"))
                 self.assertIn("\n- Failed: It is safe\n", on_top(text))
                 self.assertEqual(titles(text)[0], "Tests and acceptance criteria: 1 pass, 1 failed")
+
+    def test_a_rule_line_anywhere_hides_no_criterion(self):
+        rows = table(("a", "pass"), ("b", "fail"), ("c", "**unverified**")).splitlines(keepends=True)
+        for at in range(2, len(rows) + 1):
+            for more in (rows[1], rows[1] * 2, "|-|\n", "|:-:|\n"):
+                with self.subTest(at=at, more=more):
+                    text = fold(described("## Testing\n\n" + "".join([*rows[:at], more, *rows[at:]])))
+                    self.assertIn("\n- Failed: b\n- Not checked: c\n", on_top(text))
+                    self.assertEqual(titles(text)[0], "Tests and acceptance criteria: 1 pass, 1 failed, 1 not checked")
+
+    def test_a_header_with_no_gap_above_it_is_one_more_row(self):
+        text = fold(described(f"## Testing\n\n{table(('It adds up', 'pass'))}| Case | Before | After |\n|---|---|---|\n| small | fail | 1 s |\n"))
+        self.assertIn("\n- No valid status: Case\n- Failed: small\n", on_top(text))
+        self.assertEqual(titles(text)[0], "Tests and acceptance criteria: 1 pass, 1 failed, 1 with another status")
 
     def test_the_steps_to_do_by_hand_stay_in_the_open(self):
         text = fold(described("## Release steps\n\n- run it\n", "## After merge\n\n`look`\n", "## Known gaps\n\n- one\n"))
@@ -392,6 +408,20 @@ class Checked(unittest.TestCase):
                 self.assertIn(said, self.problem(described(part)))
                 self.assertEqual(self.problem(described(part, summary=SUMMARY.replace("Nothing.", "Run it first."))), "")
         self.assertEqual(self.problem(described(f"## Testing\n\n{table(('a', 'pass'))}", "## Release steps\n\nNone.\n")), "")
+
+    def test_the_text_has_a_release_step_only_where_the_gate_finds_one(self):
+        lines = ["", "None.", "n/a", "---", "___", "-", "1.", "2024.", "- run it", "    ---", "<!-- x -->", "<!-- x", "-->", "### Prod", "#### On call", "```", "~~~"]
+        rng = random.Random(1453)
+        found = set()
+        for _ in range(600):
+            steps = "\n".join(rng.choices(lines, k=rng.randint(1, 4)))
+            body = described("## Release steps\n\n" + steps + "\n")
+            gate = bool(_steps_by_heading(sections(body, "release steps", blanks=True)))
+            found.add(gate)
+            with self.subTest(steps):
+                self.assertEqual("a release step" in self.problem(body), gate)
+                self.assertEqual(bool(lines_on_top(body)), gate)
+        self.assertEqual(found, {True, False})
 
     def test_the_prompt_asks_for_the_summary_and_each_departure_to_weigh(self):
         said = contract_text("pr-text.md")

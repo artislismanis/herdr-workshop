@@ -46,18 +46,19 @@ DOC_LINE = re.compile(r"\*(\s|/|$)")  # not `*p = 1`, which is code
 def table(text: str, heading: str, columns: list[str], others: bool = True) -> list[tuple[str, list[str]]] | None:
     """The rows under this heading: each line as written, and its cells by `columns`, then any past its header. None where no header is `columns` exactly.
 
-    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell. With `others` off, a table whose header lacks a `HEADER` column is left out whole.
+    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell. With `others` off, a table whose header lacks a `HEADER` column is left out whole. Only the second line of a table is its separator, so a later line of dashes starts no table: docs/reference/pipelines.md, "The PR description".
     """
     lines = [line.strip() for line in section(text, heading, blanks=True)]
     cells = [[cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if line.startswith("|") else [] for line in lines]
     rows: list[tuple[str, list[str]]] = []
     header, found, left_out, other = columns, False, False, False
-    for line, row, below in zip(lines, cells, [*cells[1:], []]):
+    for line, above, row, below in zip(lines, [[], *cells], cells, [*cells[1:], []]):
         names = [cell.strip("*`: ").lower() for cell in row]
         known = HEADER <= set(names)
-        if not row or known or _rule(below):
+        starts = not above and _rule(below)
+        if not row or known or starts:
             left_out = "finding" in names and _rule(below)
-            other = not known and _rule(below)
+            other = starts and not known
         if known:
             header, found = names, found or names == columns
         if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(NOT_PASSED.fullmatch, row))):

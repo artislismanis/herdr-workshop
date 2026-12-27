@@ -495,7 +495,7 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
     if not re.search(r"^##\s+How to revert\s*$", body, re.MULTILINE | re.IGNORECASE):
         problems.append("The description has no `## How to revert` section.")
     problems += misplaced(body, built, template)
-    problems += faults(body, any(line.strip(" -*+.").lower() not in NO_STEPS for line in section(body, "release steps")))
+    problems += faults(body)
     return title, body, "\n".join(problems)
 
 
