@@ -29,7 +29,7 @@ from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, prompt_text, prompts_of
-from .pr_folds import fold, in_view, keep_sent, keeping_edits
+from .pr_folds import closed, fold, keep_sent, keeping_edits
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
@@ -536,7 +536,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if run.pr and body:  # a round after rework rewrites the text too, bar what a person changed in it
             sent = fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, body)))
             kept = protected_edit.with_files(self, run, keeping_edits(self, run, sent))  # those lines are never a person's to change
-            self.tools.edit_pr(work, run.pr, title, in_view(kept, sent))
+            self.tools.edit_pr(work, run.pr, title, kept if kept == sent else closed(kept))  # a reason in `with_files` can hold an open mark too
             keep_sent(self, run, sent)
         elif run.pr:
             protected_edit.list_files(self, run)

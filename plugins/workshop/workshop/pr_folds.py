@@ -28,7 +28,8 @@ REVERTS = re.compile(r"\bThis reverts commit [0-9a-f]{7,}|\bReverts [\w.-]+/[\w.
 CO_AUTHOR = re.compile(r"^co-authored-by: .+$", re.IGNORECASE | re.MULTILINE)
 HTML = re.compile(r"<!--.*?-->|</?[a-z][\w-]*(?:\s[^<>]*)?/?>", re.IGNORECASE | re.DOTALL)
 CODE_OR_HTML = re.compile(rf"(`[^`\n]+`)|{HTML.pattern}", re.IGNORECASE | re.DOTALL)
-CODE_OR_COMMENT = re.compile(r"^ {0,3}(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n.*?^ {0,3}(?P=fence)[`~]*[ \t]*$|.*)|(?<!`)(?P<span>`+)(?!`)[^\n]+?(?<!`)(?P=span)(?!`)|<!--(?P<hidden>.*?)(?P<end>-->|\Z)", re.DOTALL | re.MULTILINE)
+ENDS = {"<!--": "-->", "<![": "]]>", "<!": ">", "<?": "?>"}
+MARK = re.compile(r"""<!--|<!\[|<!|<\?|<(?=[a-z/])(?![a-z/][^<>"']*>|[a-z][\w-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|"[^"<]*"|'[^'<]*'))?)*\s*/?>)""", re.IGNORECASE | re.ASCII)  # one of `ENDS`, or the start of a tag with no end on its line
 KEPT = re.compile(r"\n|^\s*(?:[-*+]|\d{1,9}[.)])\s|^\s*\|")  # a code block, an item or a row: both stay where a person and workshop changed one
 ALIKE = 0.6  # how much of a line stays where a rewrite of it is still the same line
 
@@ -213,20 +214,14 @@ def _without_broken_folds(text: str, known: set[str]) -> str:
     return "\n".join(line for number, line in enumerate(lines) if number not in gone)
 
 
-def in_view(text: str, ours: str) -> str:
-    """The text with no line of ours in a comment, which GitHub hides. A comment over more than one line that has such a line loses its marks, and so does one with no end."""
-    mine = {line.strip() for line in ours.splitlines()} - {""}
+def closed(text: str) -> str:
+    """The text, where the start of each comment or tag with no end on its line shows as text. GitHub could hide what's below it. In code it shows as `&lt;`, as no parser here can tell what GitHub reads as code."""
 
-    def shown(found: re.Match[str]) -> str:
-        hidden, start, end = found["hidden"], *found.span()
-        if hidden is None or found[0] in ours or found["end"] and ("\n" not in hidden or not mine.intersection(map(str.strip, hidden.splitlines()))):
-            return found[0]
-        left, right = (" " if beside.strip() else "" for beside in (text[max(start - 1, 0) : start], text[end : end + 1]))  # with no space, the text on each side can make a new mark
-        return left + re.sub("(?<!`)<!--", " ", hidden).strip(" \t") + right
+    def shown(line: str) -> str:
+        last = {end: line.rfind(end) for end in ENDS.values()}
+        return MARK.sub(lambda found: found[0] if found[0] in ENDS and last[ENDS[found[0]]] >= found.end() else f"&lt;{found[0][1:]}", line)
 
-    while (done := CODE_OR_COMMENT.sub(shown, text)) != text:  # a block that was hidden can end one below it
-        text = done
-    return text
+    return "\n".join(map(shown, text.splitlines()))
 
 
 def _blocks(text: str) -> dict[tuple[str, int], Block]:
@@ -326,12 +321,13 @@ def _in_order(first: Iterable[tuple[str, int]], other: Iterable[tuple[str, int]]
 
 
 def with_edits(sent: str, theirs: str, ours: str) -> str:
-    """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks."""
-    theirs = in_view(theirs.replace("\r\n", "\n"), sent)
-    if sent.splitlines() == theirs.splitlines():
-        return ours
+    """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks. With an edit, our own open marks show as text too: a person can copy one, or take out its end."""
+    whole = ours
+    sent, theirs, ours = map(closed, (sent, theirs, ours))
+    if sent == theirs:
+        return whole
     if sent == ours:
-        return "\n".join(theirs.splitlines())
+        return theirs
     old, new = _blocks(sent), _blocks(ours)
     edited = _blocks(_without_broken_folds(theirs, {name for name, _ in [*old, *new]}))
     moved = [key for key in edited if key in old] != [key for key in old if key in edited]
