@@ -22,6 +22,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD}"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_EXPRESSIONS_SQL_EXPRESSION_CELL_LIMIT: "500000"  # docs/how-to/see-delivery-over-time.md#long-ranges
     volumes:
       - ./lgtm:/data
       - ./loki-config.yaml:/otel-lgtm/loki-config.yaml:ro

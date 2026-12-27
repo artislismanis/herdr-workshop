@@ -148,7 +148,7 @@ The `Middle work item` column is the median spend. One dear work item can sway a
 - A work item that began before the range counts in part. Pick a long range.
 - A work item that changed size or risk counts once in both rows.
 - **Spend outside a size and risk** has the cost of one-shot calls too. Add its total to that of **Spend by size and risk** to get **Spend**.
-- Loki gives an error past 5,000 work items. To fix it, raise `max_query_series` in `telemetry/loki-config.yaml`. Keep the `topk` in **Spend by size and risk** higher than the new value.
+- Loki gives an error past 9,000 work items. To fix it, raise `max_query_series` in `telemetry/loki-config.yaml`. Keep the `topk` in **Spend by size and risk** higher than the new value.
 - **Lead spend per merged work item** needs [the events of workshop](#workshops-events), and is blank where no work item merged. Each event has the `host` of the machine that runs workshop. Pick All or that machine.
 
 ## Workshop's events

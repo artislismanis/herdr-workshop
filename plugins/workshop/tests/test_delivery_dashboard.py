@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
 
-from test_dashboard import balanced, run_sql
+from test_dashboard import COMPOSE, balanced, run_sql
 from test_week_figures import MONDAY, ev, spent, work_item
 from workshop.boardview import WORK
 from workshop.events import logged_as, table
@@ -381,6 +381,14 @@ class Page(unittest.TestCase):
             self.assertIn(f"\n## {question}\n", page)
         for said in ("delivery-dashboard.json", "see-delivery-over-time.png", "files_held", "max_query_series", "counts as $0", "before the range", "day it began", "are off at first"):
             self.assertIn(said, page)
+
+    def test_grafana_takes_more_cells_into_sql_and_the_page_says_why(self):
+        service = COMPOSE.read_text(encoding="utf-8").split("\n  lgtm:\n")[1]
+        limit = int(re.search(r'(?m)^      GF_EXPRESSIONS_SQL_EXPRESSION_CELL_LIMIT: "(\d+)"', service)[1])
+        self.assertGreater(limit, 100_000)
+        said = DOC.read_text(encoding="utf-8").split("\n## Long ranges\n")[1]
+        for words in ("`GF_EXPRESSIONS_SQL_EXPRESSION_CELL_LIMIT`", f"{limit:,}", "100,000 cells", "another compose file, add the same line"):
+            self.assertIn(words, said)
 
 
 if __name__ == "__main__":
