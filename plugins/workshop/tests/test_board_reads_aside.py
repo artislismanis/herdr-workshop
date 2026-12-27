@@ -12,10 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from workshop import board as boards, merging  # noqa: E402
+from workshop import board as boards, merging, store as stores  # noqa: E402
 from workshop.board import Ask, Board  # noqa: E402
 from workshop.features import asks, second_check  # noqa: E402
-from workshop.store import FOCUS, Log, Run, Store, UnknownFormat, by_run, run_from  # noqa: E402
+from workshop.store import FOCUS, Log, Run, Store, UnknownFormat, run_from  # noqa: E402
 from board_fakes import PIPELINE, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
 from test_board_scale import fake_engine  # noqa: E402
@@ -412,10 +412,10 @@ class Kept(unittest.TestCase):
             for _ in range(chance.randrange(12)):
                 kind = chance.choice(list(kinds))
                 events.append({"type": kind, "repo": chance.choice("rq"), "key": chance.choice(("", "prep-")) + chance.choice("123")} | {name: chance.choice(values) for name, values in kinds[kind].items()})
-            whole, held = (merging.saved_landing(mock.Mock(history=lambda: events), cfg, lambda file: {}, logged) for logged in (None, by_run(events)))
-            for run in runs:
-                said.add(whole.allows(run))
-                self.assertEqual(held.allows(run), whole.allows(run), (case, run.key, run.cell))
+            whole, held = (merging.saved_landing(mock.Mock(history=lambda: events), cfg, lambda file: {}, logged) for logged in (None, stores.by_run(events)))
+            for one in runs:
+                said.add(whole.allows(one))
+                self.assertEqual(held.allows(one), whole.allows(one), (case, one.key, one.cell))
         self.assertEqual(said, {True, False})
 
     def test_what_waits_on_a_run_is_what_a_scan_of_every_run_found(self):
