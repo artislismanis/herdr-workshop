@@ -2,11 +2,13 @@
 
 import isolation  # noqa: F401
 import json
+import os
 import random
 import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -200,6 +202,76 @@ class SameText(Kinds):
         self.assertNotIn(test_asks.PR, str([one.shorts[0].ask, *one.shorts[0].below()]))
         self.assertIn(test_asks.PR, one.shorts[0].whole[-1])
         self.assertIn("The verify step failed.", open_decision(self.engine(), CFG, other, test_asks.PR, ""))
+
+
+class Rules(Kinds):
+    """A yes to a standing decision writes the line of its question to a file, so both are there whole."""
+
+    SHORT = "Ask before a new table."
+    RULE = f"When a run stops on a flaky browser test, retry it once and then ask. {LONG}. {LONG}. Never merge without my own yes"
+
+    def setUp(self):
+        super().setUp()
+        self.source.backlog = lambda: []
+
+    def rule(self, line, words=25, remove=False, **more):
+        env = mock.patch.dict(os.environ, {"WORKSHOP_PROMPTS": str(self.tmp / "prompts")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.workflow = self.tmp / "workflow.md"
+        self.workflow.write_text(f"# Workflow\n\n## Standing decisions\n\n- Keep it small.\n{f'- {line}' * remove}\n", encoding="utf-8")
+        found = {"action": "decision", "line": line, "why": f"{'why ' * words}it.", "background": f"{'back ' * words}it.", "bottom_line": f"{'bottom ' * words}it."} | more
+        self.proposal(reason=f"1 of 1: {'Remove' if remove else 'Add'} the standing decision: {line}?", **found, remove=remove)
+        self.into = f"Into: {self.workflow}, which every repo reads"
+
+    def test_the_line_and_its_file_are_whole_in_the_box_on_the_board_and_in_the_list(self):
+        for line in (self.SHORT, self.RULE):
+            for words in (1, 25, 90):
+                for remove in (False, True):
+                    with self.subTest(line=line, words=words, remove=remove):
+                        self.setUp()
+                        self.rule(line, words, remove)
+                        wanted = {f"{'Remove' if remove else 'Add'} the standing decision: {line}?", self.into}
+                        board = Board(self.engine(), CFG, lambda: self.now)
+                        board.reload()
+                        self.assertLessEqual(wanted, {*self.told("r/1", "Go")[0].splitlines()})
+                        self.assertLessEqual(wanted, {*self.on_the_board()})
+                        self.assertLessEqual(wanted, {*self.in_the_list()})
+                        [card] = board.answers(self.store.find("r/1"))
+                        self.assertLessEqual(wanted, {card.short.ask, *card.short.below()})
+                        self.assertLessEqual(wanted, {self.only()["ask"], *self.only()["background"]})
+
+    def test_the_rest_gives_way_so_a_line_with_room_keeps_the_limit(self):
+        for words in (1, 25, 90):
+            with self.subTest(words):
+                self.setUp()
+                self.rule(self.SHORT, words)
+                [lines, _] = self.told("r/1", "Go")
+                self.assertLessEqual(len(lines.split()), 60)
+
+    def test_a_yes_writes_the_line_that_the_box_gave(self):
+        self.rule(self.RULE)
+        box = self.told("r/1", "Go")
+        self.assertIn(f" {self.RULE}?\n", box[0])
+        self.assertNotIn(self.RULE, self.workflow.read_text(encoding="utf-8"))
+        self.click(box, box[1][0][0])
+        code, _, err = self.run_main("approve", "r/1")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"\n- {self.RULE}\n", self.workflow.read_text(encoding="utf-8"))
+
+    def test_words_of_the_agent_take_no_place_of_the_file(self):
+        """Neither a line that reads like the one of workshop, nor the start of a private key, which hides what comes after it."""
+        for background in ("It is new.\nInto: /x/other.md", "-----BEGIN RSA PRIVATE KEY-----"):
+            with self.subTest(background):
+                self.setUp()
+                self.rule(self.SHORT, background=background)
+                self.assertIn(self.into, self.told("r/1", "Go")[0].splitlines())
+
+    def test_the_question_of_any_other_proposal_still_gives_way(self):
+        self.proposal(reason=f"1 of 1: Create a work item: {'on ' * 90}it?", action="create", title=f"{'on ' * 90}it", body="x", size="S", risk="low", why=f"{LONG}.\nInto: {'x ' * 90}")
+        [one] = asks.listing(self.engine(), CFG)
+        self.assertTrue(one.shorts[0].ask.endswith("…"))
+        self.assertLessEqual(len(self.told("r/1", "Go")[0].split()), 60)
 
 
 class Facts(Kinds):

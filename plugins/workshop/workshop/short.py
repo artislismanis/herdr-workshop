@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from .card import RECOMMENDED
+from .engine_planning import WRITES
 from .gate_background import shown, tidy
 from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, SEND_BACK, TALK, Ask, advised, heads_in, numbered
 
@@ -18,6 +19,7 @@ FEWEST = 4  # a background line with less room than this is left out whole
 WAIT = " wait on this."
 PLACE = re.compile(r"(\d+ of \d+): ")
 STEP = "Release step "
+INTO = "Into: "  # the file a yes to a standing decision changes
 LABELLED = re.compile(r"[A-Z][a-z]+(?: [a-z]+){0,3}: ")
 NO_MERGE = "Merging the listed PRs is left out, as a click here merges nothing."  # a box says it before its options
 QUEUE_WHY = "No build starts until you queue it."
@@ -30,7 +32,7 @@ class Short(NamedTuple):
     why: tuple[str, ...] = ()  # the first says why it matters, and the rest what changed since, such as a go that was dropped
     holds: str = ""
     background: tuple[str, ...] = ()
-    steps: tuple[str, ...] = ()  # each release step in full, after the risk and any line on why a step can't be read. None of these gives way to other text
+    steps: tuple[str, ...] = ()  # each release step in full, after the risk, the file a yes changes and any line on why a step can't be read. None of these gives way to other text
     options: tuple[tuple[int, str], ...] = ()
     picked: int | None = None  # only with a reason
     reason: str = ""  # blank where `why` has it already
@@ -94,8 +96,8 @@ def _same(line: str) -> str:
     return LABELLED.sub("", line, count=1).casefold().strip(" .?!…")
 
 
-def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT) -> Short:
-    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words."""
+def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT, writes: bool = False) -> Short:
+    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts, but one that a yes `writes` stays whole, even past the limit. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words."""
     ask = ask or "This decision has no question."
     total = LIMIT - ABOUT - len(place.split()) - beside
     steps = [*steps]
@@ -114,7 +116,7 @@ def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", 
     told.add(_same(reason))
     rest = new(background)
     room = total - _words(notes)
-    asks = clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *rest]))))
+    asks = ask if writes else clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *rest]))))
     room -= _words([asks])
     waiting = clip(holds, min(HOLDS, room))
     reasons = _within(whys, room - _words([waiting]), 1)
@@ -150,6 +152,9 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
         said = card.says or tuple(label for label, _, _ in card.options)
         ask, *context = cleaned([card.question, *card.context[: len(card.context) - len(card.background)]])
         place = PLACE.match(ask)
+        writes = proposals and ask[place.end() if place else 0 :].startswith(WRITES)
+        into = [tidy(line) for line in card.context if line.startswith(INTO)][-1:] if writes else []  # the last, as workshop adds its own after the words of the agent
+        context = [line for line in context if line not in into]
         parts = _parts(context, heads_in(card) if any(command == "merge-listed" for _, command, _ in card.options) else [])
         pick, reason = numbers[0] if card.recommended and numbers else None, parts["Recommendation"]
         if not reason and parts["Bottom line"]:
@@ -167,12 +172,13 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
                 [*whys[:1], *(cleaned(noted) if first else [])],
                 holds if first else "",
                 [*whys[1:], *parts["Background"], *overview, *parts[""], *change],
-                [*[f"Risk: {risk}."] * bool(risk), *(line for line in card.background if line.startswith(STEP.strip()))] if first else [],
+                [*[f"Risk: {risk}."] * bool(risk), *into, *(line for line in card.background if line.startswith(STEP.strip()))] if first else [],
                 [(number, line) for number, line, (_, command, _) in zip(numbers, cleaned([*said]), card.options) if command not in BOARD_ONLY],
                 pick,
                 clip(reason[0], LIMIT if pick else UNPICKED) if reason else "",
                 parts["After"],
                 _words([*said_first, *parts["After"], *[NO_MERGE] * merges]),
+                writes=writes,
             )
         )
     return found

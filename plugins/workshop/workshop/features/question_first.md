@@ -37,6 +37,10 @@ Where the text is too long, these give way in this order:
 
 A cut ends at a whole word with `…`. No release step is ever cut, and neither is the risk.
 
+A sweep can ask to add or remove a standing decision. Its question holds the exact line that your yes adds or removes. Workshop never cuts that question, even where it takes the text past 60 words.
+
+The `Into:` line gives the path of the file that your yes changes. It says if every repo reads that file, or if there is no file to change. Workshop leaves out other facts before the question or this line.
+
 The labels `Why it matters:` and `Background:` are left off where they would take the text past 60 words.
 
 Workshop hides each token before it cuts a line. It leaves out a fact it can't read, unless you need to know that.
