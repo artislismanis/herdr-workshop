@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import json
 import os
+import random
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_focus import NOW, PR, World  # noqa: E402
 
 from workshop import transcripts, updates, workstreams  # noqa: E402
+from workshop.engine_base import pr_key  # noqa: E402
 from workshop.features import asks, focus, principal_wait  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.tools import HANDED_ON, handover  # noqa: E402
@@ -241,6 +243,263 @@ class Once(Wait):
             principal_wait.command(self.engine, self.cfg, ["wait"], self.locks.append)
         again.assert_called_once_with(sys.executable, [sys.executable, "/bin/workshop", "wait"])
         self.assertEqual(out.getvalue(), "")
+
+
+class Ready(Wait):
+    """A checked and green PR that isn't merged, through the real `ready` check and the real rules on who may merge."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake, self.rated, self.review, self.asked = None, ["S", "low"], "APPROVED", 0
+        self.engine.person = False
+        tools = self.engine.tools
+        tools.open_below, tools.blockers, tools.review_asked = lambda url: [], lambda url: [], lambda url, base: True
+        tools.pr_state = lambda url, fresh=False: {"reviewDecision": self.review, "isDraft": False, "baseRefName": "main"}
+        tools.required_checks = lambda url, branch: ["test"]
+        tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
+        tools.open_threads, tools.stale_below, tools.look_alikes = lambda url: 0, lambda url: None, lambda *named: None
+        for patch in (
+            mock.patch.object(focus, "CHECKS", [pair for pair in focus.CHECKS if pair[0].__name__ == "ready"]),
+            mock.patch("workshop.launch.github_repo", lambda path: "o/r"),
+            mock.patch("workshop.without_me.review_base", lambda *a: "main"),
+            mock.patch("workshop.without_me.prepare_source", lambda *a: SimpleNamespace(work_item=SimpleNamespace(labels=self.labels), held=lambda labels: {"size": {labels[0]}, "risk": {labels[1]}})),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.cfg["operator"] = {"act": ["merge"]}
+        self.pr_run()
+        self.green("abc")
+
+    def labels(self, key):
+        if not self.rated:
+            raise ToolError("GitHub gave no answer")
+        return self.rated
+
+    def green(self, head):
+        self.health |= {"head": head, "checks": [{"name": "test", "state": "SUCCESS"}]}
+        self.verdict(10, head=head)
+
+    def allow(self, *cells, **repo):
+        self.cfg["repos"]["r"] |= {"without_me": {"merge": list(cells), "admin": []}} | repo
+
+    def hear(self, minutes, *argv, end=""):
+        """The minute of each time the line is told in that span, with a new wait after each wake."""
+        self.asked += 1
+        end, said = end or f"end{self.asked}", []
+        self.later(minutes, lambda: self.waiting(end))
+        while True:
+            out = self.wait(*argv)
+            said += [int(self.now - NOW) // 60] * out.count("is checked and green but not merged")
+            if f"r/{end} waits" in out:
+                return said
+
+    def test_a_line_only_the_person_can_act_on_is_told_once_for_a_head(self):
+        self.assertEqual(self.hear(100), [0])
+        self.assertEqual(self.hear(40), [])  # a new wait for the same chat
+
+    def test_each_rule_that_leaves_the_merge_to_the_person(self):
+        cases = {
+            "the size and risk aren't listed": lambda: self.allow("S-medium"),
+            "act leaves out merge": lambda: (self.allow("S-low"), self.cfg.update(operator={"act": []})),
+            "a review is missing": lambda: (self.allow("S-low", merge="admin"), setattr(self, "review", "REVIEW_REQUIRED")),
+            "a review asks for changes": lambda: (self.allow("S-low", merge="admin"), self.cfg.update(operator={"act": ["merge"]}), setattr(self, "review", "CHANGES_REQUESTED")),
+        }
+        for n, (why, arrange) in enumerate(cases.items()):
+            with self.subTest(why):
+                self.cfg["operator"] = {"act": ["merge"]}
+                arrange()
+                self.green(f"head{'abcd'[n]}")
+                self.assertEqual(len(self.hear(45)), 1)
+
+    def test_a_line_the_principal_can_act_on_comes_back_after_30_minutes(self):
+        self.allow("S-low")
+        self.assertEqual(self.hear(65), [0, 30, 60])
+
+    def test_a_missing_review_that_stops_the_person_too_comes_back(self):
+        self.allow("S-low")
+        self.review = "REVIEW_REQUIRED"
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_merge_the_person_gave_a_go_for_comes_back_as_the_tick_makes_it(self):
+        self.store.write("merging.json", {PR: {"approved": "abc", "from": "abc"}})
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_line_comes_back_where_who_may_merge_cannot_be_read(self):
+        self.allow("S-medium")
+        self.rated = []
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def fails(self, said):
+        def read(*_):
+            raise ToolError(said)
+
+        return read
+
+    def below(self, **state):
+        """A PR below this one in its stack, with this state where it differs. The base of this one requires no check."""
+        tools, lower = self.engine.tools, f"{PR[:-1]}8"
+        tools.open_below = lambda url: [{"html_url": lower}] if url == PR else []
+        tools.closes = lambda url: {"8": ["S", "low"]}
+        tools.pr_state = lambda url, fresh=False: {"reviewDecision": "APPROVED", "isDraft": url == lower and "draft" in state, "baseRefName": "main" if url == lower else "layer1"}
+        tools.checks = lambda url: ("low", [{"name": "test", "state": "FAILURE" if "failed" in state else "SKIPPED" if "skipped" in state else "SUCCESS"}])
+        tools.open_threads = lambda url: int(url == lower and "thread" in state)
+        tools.in_stack, tools.stack_base = lambda url: True, lambda url: "main"
+        tools.required_checks = lambda url, branch: ["test"] if branch == "main" else []
+
+    def test_a_lower_layer_that_stops_the_principal_alone_leaves_the_merge_to_the_person(self):
+        touched = {"commands": {"touched": "pytest {files}"}}
+        cases = (
+            ("thread", {"merge": "admin"}, 1),
+            ("thread", {}, 1),
+            ("failed", {"merge": "admin"}, 1),
+            ("failed", {"merge": "admin"} | touched, 2),
+            ("skipped", {"merge": "admin"}, 1),
+            ("skipped", touched, 2),
+            ("draft", {"merge": "admin"}, 2),
+        )
+        for n, (what, repo, times) in enumerate(cases):
+            with self.subTest(what, repo=repo):
+                self.cfg["repos"]["r"] = {key: value for key, value in self.cfg["repos"]["r"].items() if key not in ("merge", "commands")}
+                self.allow("S-low", **repo)
+                self.below(**{what: True})
+                self.green(f"head{'abcdefg'[n]}")
+                self.now, self.after = NOW, {}
+                self.store.write("wait-principal.json", {})
+                self.assertEqual(len(self.hear(34)), times)
+
+    def waits_first(self, what):
+        """Makes the PR one that `merge` starts new checks on before it merges: a draft, or one behind its base."""
+        tools, state = self.engine.tools, self.engine.tools.pr_state
+        if what == "draft":
+            tools.pr_state = lambda url, fresh=False: state(url) | ({"isDraft": True} if url == PR else {})
+        else:
+            tools.against_base = lambda url, head: {"behind": 1, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
+
+    def test_a_required_check_that_has_not_started_stops_nobody_where_the_merge_starts_it(self):
+        self.engine.tools.required_checks = lambda url, branch: ["test", "e2e"]
+        tools = dict(vars(self.engine.tools))
+        cases = (("draft", "S-medium", [0]), ("behind", "S-medium", [0]), ("draft", "S-low", [0, 30, 60]), ("behind", "S-low", [0, 30, 60]), ("", "S-medium", [0, 30, 60]))
+        for n, (what, cell, told) in enumerate(cases):
+            with self.subTest(what, cell=cell):
+                vars(self.engine.tools).update(tools)
+                if what:
+                    self.waits_first(what)
+                self.allow(cell)
+                self.now, self.after = NOW, {}
+                self.store.write("wait-principal.json", {})
+                self.green(f"head{'abcde'[n]}")
+                self.assertEqual(self.hear(65), told)
+
+    def test_what_new_checks_cannot_lift_still_leaves_the_merge_to_the_person(self):
+        self.allow("S-low")
+        tools = dict(vars(self.engine.tools))
+        for n, (what, why) in enumerate((what, why) for what in ("draft", "behind") for why in ("skipped below", "rules unread")):
+            with self.subTest(what, why=why):
+                vars(self.engine.tools).update(tools)
+                if why == "skipped below":
+                    self.below(skipped=True)
+                else:
+                    self.engine.tools.required_checks = self.fails("main requires whole workflows")
+                self.waits_first(what)
+                self.now, self.after = NOW, {}
+                self.store.write("wait-principal.json", {})
+                self.green(f"head{'abcd'[n]}")
+                self.assertEqual(self.hear(65), [0])
+
+    def test_what_stops_the_person_too_brings_the_line_back_though_the_principal_may_not_merge(self):
+        self.allow("S-medium")
+        self.engine.tools.open_threads = lambda url: 1
+        self.assertEqual(self.hear(35), [0, 30])
+        self.engine.tools.open_threads = lambda url: 0
+        self.assertEqual(self.hear(65), [60])
+
+    def test_branch_rules_on_a_review_that_cannot_be_read_leave_an_admin_merge_to_the_person(self):
+        self.allow("S-low", merge="admin")
+        self.review = ""
+        self.engine.tools.review_asked = self.fails("gh: Not Found (HTTP 404)")
+        self.assertEqual(self.hear(65), [0])
+
+    def test_required_checks_that_stop_the_person_too_or_fail_for_now_come_back(self):
+        for n, (why, repo) in enumerate((("main requires whole workflows", {"commands": {"touched": "pytest {files}"}}), ("gh: HTTP 502", {"commands": {}}))):
+            with self.subTest(why):
+                self.allow("S-low", **repo)
+                self.engine.tools.required_checks = self.fails(why)
+                self.green(f"head{'ab'[n]}")
+                self.assertEqual(len(self.hear(34)), 2)
+
+    def test_a_second_check_that_turns_safe_brings_the_line_back(self):
+        self.allow("S-medium", second_check=["medium"])
+        self.rated = ["S", "medium"]
+        record = {"url": PR, "head": "abc", "verdict": "not safe"}
+        self.store.write("second-checks.json", {pr_key(PR): record})
+        self.assertEqual(self.hear(40), [0])
+        self.store.write("second-checks.json", {pr_key(PR): record | {"verdict": "safe"}})
+        self.assertEqual(self.hear(40), [45, 75])
+
+    def test_a_second_check_that_only_a_label_calls_for_is_told_once_and_marks_nothing(self):
+        self.allow("S-medium", second_check=["medium"])
+        self.rated = ["S", "medium"]
+        self.assertEqual(self.hear(65), [0])
+        self.assertFalse(self.store.load("r", "1").check_due)
+
+    def test_a_safe_second_check_still_counts_once_a_saved_merge_brought_the_base_in(self):
+        self.allow("S-medium", second_check=["medium"])
+        self.rated = ["S", "medium"]
+        self.store.write("second-checks.json", {pr_key(PR): {"url": PR, "head": "old", "verdict": "safe"}})
+        self.store.write("merging.json", {PR: {"approved": "old", "from": "old", "lead": True}})
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_new_head_is_told_once_it_is_green(self):
+        self.hear(10)
+        self.green("def")
+        self.health["checks"][0]["state"] = "IN_PROGRESS"
+        self.assertEqual(self.hear(10), [])
+        self.health["checks"][0]["state"] = "SUCCESS"
+        self.assertEqual(len(self.hear(50)), 1)
+
+    def test_a_check_that_runs_again_does_not_bring_the_line_back(self):
+        self.hear(10)
+        self.health["checks"][0]["state"] = "IN_PROGRESS"
+        self.assertEqual(self.hear(40), [])
+        self.health["checks"][0]["state"] = "SUCCESS"
+        self.assertEqual(self.hear(40), [])
+
+    def test_focus_gives_the_line_at_each_call_after_the_wait_told_it(self):
+        before = self.said("ready")
+        self.assertIn("is checked and green but not merged", before)
+        self.hear(40)
+        self.assertEqual([self.said("ready"), self.said("ready")], [before, before])
+
+    def test_a_record_from_before_the_rule_still_loads(self):
+        self.store.write("wait-principal.json", {"read": 0, "looked": NOW - 600, "told": {}, "pid": 1, "began": "0"})
+        self.assertEqual(self.hear(40), [0])
+
+    def test_a_lead_hears_it_once_too_with_a_record_of_its_own(self):
+        workstreams.split(self.store, "r", [("1", "")], "The design.")
+        self.assertEqual(self.hear(10), [0])
+        self.assertEqual(len(self.hear(40, "r/1", end="prep-1")), 1)
+        self.assertEqual(self.hear(40, "r/1", end="check-1"), [])
+
+    def test_a_person_only_line_is_told_at_most_once_for_each_head_whatever_changes(self):
+        line, heard = self.said("ready"), 0
+        for seed in range(60):
+            pick = random.Random(seed)
+            self.now, self.after, self.asked, told = NOW, {}, 0, {}
+            self.store.write("wait-principal.json", {})
+            with mock.patch.object(principal_wait, "PAUSE", principal_wait.EVERY):
+                for _ in range(pick.randint(3, 7)):
+                    who = pick.choice(("person", "person", "principal", "unread"))
+                    self.rated = [] if who == "unread" else ["S", "low"]
+                    self.allow("S-medium" if who == "person" else "S-low")
+                    head = pick.choice(("abc", "def", "fed"))
+                    self.fake = [("ready", line.replace("abc", head), False)] * pick.choice((1, 1, 0))
+                    count = len(self.hear(pick.choice((5, 20, 35))))
+                    if who == "person" or who == "unread" and told.get(head):
+                        told[head] = told.get(head, 0) + count
+            heard += sum(told.values())
+            with self.subTest(seed=seed):
+                self.assertLessEqual(max(told.values(), default=0), 1)
+        self.assertGreater(heard, 60)
 
 
 class Unread(Wait):
