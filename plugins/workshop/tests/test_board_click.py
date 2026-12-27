@@ -11,7 +11,7 @@ from unittest import mock
 
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
-from workshop.board import ANSWER, BACKLOG, DELIVERY, DROP, FIND, NOW, RELEASE_WAIT, Ask, Board, Frame  # noqa: E402
+from workshop.board import ANSWER, BACKLOG, DELIVERY, DROP, FIND, NOW, RELEASE_WAIT, Ask, Board  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from board_fakes import PIPELINE, pr, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
@@ -445,7 +445,7 @@ class Streams(Case):
         self.draw()
         self.board.mouse(0, 6, PRESS, BROAD - 1)
         self.board.mouse(4, 6, MOVE, BROAD - 1)
-        self.board.before = Frame()
+        self.board.before = boards.Frame()
         self.draw()
         self.board.painted[6] = [(0, "hello world")]
         self.release((4, 6))
