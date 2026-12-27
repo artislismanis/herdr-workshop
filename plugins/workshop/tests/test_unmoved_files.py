@@ -18,8 +18,9 @@ from workshop import old_names, updates
 from workshop.__main__ import main
 from workshop.doctor import saved_files
 from workshop.features import principal_wait
-from workshop.gh_login import record_new
+from workshop.gh_login import MADE_UP, NEW_SESSION, NO_LOGIN, agent_env, record_new
 from workshop.store import FORMAT, Run, Store, UnknownFormat
+from workshop.tools import Tools
 
 NEW_FILES = ("merged-prs.json", "operator-proposals.json", "principal-cost.json", "wait-principal.json")
 
@@ -43,8 +44,8 @@ class Folder(unittest.TestCase):
         return path
 
     def tree(self):
-        """Each file and folder, but for the lock and the queue for it, which every version takes under these names."""
-        return {str(path.relative_to(self.home)): path.read_bytes() if path.is_file() else None for path in self.home.rglob("*") if path.name not in ("lock", "queue") and path.parent.name != "queue"}
+        """Each file and folder, the lock and the queue for it too."""
+        return {str(path.relative_to(self.home)): path.read_bytes() if path.is_file() else None for path in self.home.rglob("*")}
 
     def looked(self):
         """What the doctor says of the saved files. It leaves the folder as it is."""
@@ -66,6 +67,25 @@ class Doctor(Folder):
             make()
             found = self.looked()
             self.assertEqual((found.ok, found.detail, found.note), (True, "", ""))
+
+    def test_the_checks_that_start_an_agent_leave_a_fresh_install_as_it_was(self):
+        """The whole command, with a real call to a stand-in for `claude`. A folder that was there, or that a run uses, stays."""
+        def checks(*_):
+            Tools("agent-token", "read-token").claude("hi", "opus", [])
+            return []
+
+        self.root.parent.mkdir()  # `~/.local/state`, which is not workshop's own
+        (self.home / "bin").mkdir()
+        claude =self.home / "bin" / "claude"
+        claude.write_text("""#!/bin/sh\ncat >/dev/null\necho '{"type": "result", "result": "ready", "is_error": false, "total_cost_usd": 0, "usage": {}, "modelUsage": {}}'\n""", encoding="utf-8")
+        claude.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{claude.parent}:{os.environ['PATH']}"}), mock.patch("workshop.__main__.doctor", side_effect=checks) as ran:
+            for make in (lambda: None, lambda: (self.root / "runs").mkdir(parents=True), lambda: self.put("agent-settings/sessions/s-1", "read"), lambda: (self.root / NO_LOGIN).mkdir()):
+                make()
+                before = self.tree()
+                self.assertEqual(self.main("doctor"), (0, "", ""))
+                self.assertEqual(self.tree(), before)
+            self.assertEqual(ran.call_count, 4)
 
     def test_files_of_this_version_pass(self):
         store = Store(self.root)
@@ -168,6 +188,17 @@ class NoWrites(Folder):
                 for argv in (("session-token",), ("label-check",), ("acting-guard",), ("acting-guard", "lead")):
                     self.main(*argv, stdin=said)
                 record_new("s-2", "lead")
+            self.assertEqual(self.tree(), before)
+
+    def test_the_hook_of_an_agent_with_a_token_makes_no_folder(self):
+        said = json.dumps({"session_id": "s-1", "hook_event_name": "SessionStart", "source": "startup", "cwd": str(self.home)})
+        for _ in self.old_states():
+            before = self.tree()
+            for kind in ("read", "lead"):
+                env = {"GH_TOKEN": MADE_UP, "GH_CONFIG_DIR": str(self.root / NO_LOGIN), NEW_SESSION: kind, "CLAUDE_ENV_FILE": str(self.home / "none" / "env")}
+                with mock.patch.dict(os.environ, env):
+                    self.main("session-token", stdin=said)
+                    self.assertEqual(agent_env()["GH_CONFIG_DIR"], str(self.root / NO_LOGIN))
             self.assertEqual(self.tree(), before)
 
     def test_a_wait_that_gets_past_the_command_writes_nothing(self):

@@ -36,7 +36,7 @@ from .scoring import scorers
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
 from .store import FORMAT, Store, read_jsonl
-from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
+from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, RECORDED, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
 
 REQUIRED, OPTIONAL = "required", "optional"
 PLUGIN_INSTALL = "herdr plugin install artislismanis/herdr-workshop/plugins/workshop"
@@ -612,6 +612,22 @@ def old_pipelines(name: str, path: Path) -> list[Result]:
         unread += [f"`{folder / old}` to `{new}`" for _, folder in prompt_dirs(path, name) if (folder / old).is_file()]
     found = [Result(f"{name} old names", False, " ".join(wrong))] if wrong else []
     return found + ([Result(f"{name} old prompt names", True, note=f"warning: workshop doesn't read these, so move what you want to keep from {', '.join(unread)}")] if unread else [])
+
+
+@contextlib.contextmanager
+def left_as_found(root: Path) -> Iterator[None]:
+    """Takes away what the checks that start an agent put in the state folder: the records of those sessions, and each folder they made that is empty after."""
+    folders = [root / "agent-settings" / "sessions", root / "agent-settings", root / gh_login.NO_LOGIN, root]
+    made = [folder for folder in folders if not folder.exists()]
+    try:
+        yield
+    finally:
+        for record in RECORDED:
+            record.unlink(missing_ok=True)
+        RECORDED.clear()
+        for folder in made:
+            with contextlib.suppress(OSError):  # it was never made, or a run uses it
+                folder.rmdir()
 
 
 def saved_files(root: Path) -> list[Result]:

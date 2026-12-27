@@ -512,6 +512,9 @@ def _strays(work: Path, tree: str, paths: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+RECORDED: list[Path] = []  # the records of the sessions this process started, which the doctor takes away
+
+
 def _session_records() -> Path:
     return gh_login.session_records(state_root())
 
@@ -1255,6 +1258,7 @@ class Tools:
         session = str(uuid.uuid4())
         folder = _session_records()
         folder.mkdir(parents=True, exist_ok=True)
+        RECORDED.extend(folder / f"{session}{end}" for end in ("", ".env", ".guard"))
         if kind:
             write_private(folder / session, kind)
         if own:

@@ -174,12 +174,18 @@ def go_back(checkout: Path, old: str, new: str, why: str) -> str:
     return f"{why} Went back to {old[:7]} and installed it."
 
 
-def out_of_cut_off(root: Path, checkout: Path, link: Path) -> str:
-    """Goes back from a commit whose install was cut off, for the tick, where that commit can't read the saved files. Returns what to say, and nothing where no install was cut off. Needs the lock held, as an install that still runs has the same record."""
+def cut_off(root: Path, checkout: Path) -> tuple[str, str] | None:
+    """The commit from before an install that was cut off, or that still runs, and the one it was at. It writes nothing."""
     record = Store(root, make=False).read(INSTALLED_STATE)
     old, new = record.get("commit"), record.get("trying")
-    if not (old and new) or old == new or git(checkout, "rev-parse", "HEAD") != new:
+    return (old, new) if old and new and old != new and git(checkout, "rev-parse", "HEAD") == new else None
+
+
+def out_of_cut_off(root: Path, checkout: Path, link: Path) -> str:
+    """Goes back from a commit whose install was cut off, for the tick, where that commit can't read the saved files. Returns what to say, and nothing where no install was cut off. Needs the lock held, as an install that still runs has the same record."""
+    if not (found := cut_off(root, checkout)):
         return ""
+    old, new = found
     guard_clone(checkout, link)
     return go_back(checkout, old, new, f"The install of {new[:7]} was cut off, and it can't read the saved files yet.")
 

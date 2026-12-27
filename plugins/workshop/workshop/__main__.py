@@ -22,7 +22,7 @@ from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
 from .chat import CHAT, Chat
-from .doctor import doctor, machine, no_config, saved_files, Result
+from .doctor import doctor, left_as_found, machine, no_config, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
@@ -318,14 +318,18 @@ def say_result(r: Result) -> None:
 
 
 def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
-    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
+    with left_as_found(state_root()):
+        results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
     return 0 if all(r.ok for r in results) else 1
 
 
 def go_back_from_cut_off(root: Path) -> int:
     """The tick, where the saved files are older than the code. Puts back the version that reads them, where an install was cut off."""
     try:
-        if not locked(root, lambda: print(updates.out_of_cut_off(root, updates.CHECKOUT, updates.LINK) or "No install was cut off, so nothing was put back."), TICK_WAIT, "tick"):
+        none = "No install was cut off, so nothing was put back."
+        if not updates.cut_off(root, updates.CHECKOUT):  # ahead of the lock, which is a file among the old ones
+            print(none)
+        elif not locked(root, lambda: print(updates.out_of_cut_off(root, updates.CHECKOUT, updates.LINK) or none), TICK_WAIT, "tick"):
             print("workshop: didn't get a turn, so the next tick goes back")
     except STOPS as failed:
         print(f"workshop: {failed}", file=sys.stderr)
