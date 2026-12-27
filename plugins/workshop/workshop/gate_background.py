@@ -5,10 +5,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .boardview import BLANK, clean
-from .engine_base import DATA_WAIT, NO_STEPS
+from .engine_base import DATA_WAIT, NO_STEPS, is_step
 from .hidden import _rule
 from .livecheck import LINE as LIVE_CHECK
-from .review import HEADING, VERDICT, decisions, fenced, read_agent_file, section
+from .review import HEADING, VERDICT, decisions, fenced, read_agent_file, sections
 from .store import Run
 from .tools import STOCK
 
@@ -127,9 +127,30 @@ def step_text(lines: list[str]) -> str:
     return tidy(BULLET.sub("", "\n".join(said), count=1) if said and BULLET.match(said[0]) else "\n".join(said))
 
 
+def step_body(group: list[str]) -> str:
+    """What a group says below any heading, and nothing where that is no step."""
+    body = group[1:] if HEADING.match(group[0]) else group
+    said = step_text(body)
+    shows = fenced(body) or any(map(is_step, body))  # a code block shows its comments
+    return said if shows and said.strip(" -*+.").lower() not in NO_STEPS else ""
+
+
+def stepped(groups: list[list[str]]) -> list[list[str]]:
+    """The groups that are steps, with each heading that has one below it."""
+    kept: set[int] = set()
+    above: list[tuple[int, int]] = []
+    for number, group in enumerate(groups):
+        if mark := HEADING.match(group[0]):
+            above = [one for one in above if one[0] < len(mark[1])] + [(len(mark[1]), number)]
+        if step_body(group):
+            kept.update([number, *(heading for _, heading in above)])
+    return [groups[number] for number in sorted(kept)]
+
+
 def steps_in(text: str) -> tuple[list[str], bool]:
     """The lines of the steps, and whether a key with no end hides some of them."""
-    found = "\n".join(section(text, STEPS, blanks=True))
+    # the bare `#` stops a heading of one section taking the steps of the next: features/question_guard.md
+    found = "\n#\n".join("\n".join(part) for part in sections(text, STEPS, blanks=True) if part).expandtabs(4)  # as `plain` turns a tab into one space
     return [line for line in shown(found).splitlines() if not STOCK.match(line)], open_key(found)
 
 
@@ -147,17 +168,19 @@ def release_steps(run: Run, folder: Path) -> list[str]:
             left += grouped(group[1:])
         else:
             left.append(group)
-    mine = [said for said in map(step_text, left) if said.strip(" -*+.").lower() not in {"", *NO_STEPS}]
-    told = set(mine)
-    more = [said for group in grouped(theirs, known) if not {line.strip() for line in group} <= known and (said := step_text(group)) and said not in told]
+    steps = stepped(left)
+    mine = [said for said in map(step_text, steps) if said]
+    headed = [{group[0].strip() for group in groups if HEADING.match(group[0])} for groups in (left, steps)]
+    told, dropped = set(mine), headed[0] - headed[1]  # a heading left out here can still have a step in the list
+    more = [said for group in stepped(grouped(theirs, known)) if (group[0].strip() in dropped or not {line.strip() for line in group} <= known) and (said := step_text(group)) and said not in told]
     if unknown:
         note = unknown
     elif mine:
         note = ""
     elif ran:
         note = "the report of the build lists a live check alone, and it passed"
-    elif left:
-        note = f"the report of the build says only `{step_text(left[0])}`"
+    elif only := next((said for group in left if (said := step_text(group[1:] if HEADING.match(group[0]) else group))), ""):
+        note = f"the report of the build says only `{only}`"
     elif any((found := HEADING.match(line)) and (found[2] or "").lower() == STEPS for line in built.splitlines()):
         note = "the report of the build has nothing under that heading"
     else:

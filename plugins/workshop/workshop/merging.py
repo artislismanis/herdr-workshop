@@ -673,7 +673,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
             continue
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
-        unsent = other.left_unpushed or other.on_a_pr and other.with_you
+        unsent = other.left_unpushed or other.owes_comment or other.on_a_pr and other.with_you
         if not other.over and (other.stands != "finished" or unsent) and not offers(engine, other, url, reviewed, run.pushed):
             why = review_hold(engine, name, url, pr_cell(engine, cfg, name, url)[1], reviewed, head, run.pushed) if other.key == run.reviewed_by else ""
             if why in (RUNNING, NO_VERDICT):
@@ -1078,7 +1078,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
 
 def go_of(engine: Engine, pending: dict[str, Any] | None) -> dict[str, Any]:
     """Marks a saved merge no person gave a go for, so the tick holds it to what the repo allows again before it merges. The target of a go stays too."""
-    return ({"lead": True} if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
+    return ({"no_go": True} if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
 
 
 def target_of(engine: Engine, url: str, branch: str, usual: str) -> dict[str, Any]:
@@ -1102,8 +1102,8 @@ def off_target(pending: dict[str, Any], now: dict[str, Any]) -> str:
 def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, target: dict[str, Any]) -> dict[str, Any]:
     """Makes a saved merge yours, for the target its PR has as you give your go."""
     taken = pending | {"target": target}
-    if pending.get("lead"):
-        taken["lead"] = False
+    if pending.get("no_go"):
+        taken["no_go"] = False
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
         taken["branch"] = target["base"]
     if taken != pending:
@@ -1112,7 +1112,7 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
 
 
 def wait_for(engine: Engine, url: str, entry: dict[str, Any]) -> None:
-    if not entry.get("lead") and url in (cancelled := engine.store.read(CANCELLED)):  # only here, as a refused go lifts nothing
+    if not entry.get("no_go") and url in (cancelled := engine.store.read(CANCELLED)):  # only here, as a refused go lifts nothing
         engine.store.write(CANCELLED, {other: why for other, why in cancelled.items() if other != url})
     engine.store.write(MERGING, engine.store.read(MERGING) | {url: entry})
 
@@ -1228,7 +1228,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     waiting.append(url)
                     continue
                 if pending and pending.get("fixed"):
-                    engine.store.note(run.repo, run.key, "lead_acted", act="merge", pr=url)
+                    engine.store.note(run.repo, run.key, "operator_acted", act="merge", pr=url)
             done.append(url)
             moved.pop(url, None)
         except tools.HeadMoved as refusal:
@@ -1495,7 +1495,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             if isinstance(failed, (Offline, StackChanged, tools.Shadowed)) or hold_stack(engine, cfg, stack or {url: head}, reviewed)[0] not in ("wait", "held"):
                 raise
     elif not isinstance(merge(engine, cfg, url, head), Updating) and pending.get("fixed"):
-        engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "lead_acted", act="merge", pr=url)
+        engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "operator_acted", act="merge", pr=url)
 
 
 def pushed_over(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str) -> None:

@@ -5,7 +5,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_move_state import moved_log  # noqa: E402
 from workshop.events import logged_as
 from workshop.stats import stats, stats_data  # noqa: E402
 
@@ -29,7 +31,7 @@ def rejected(key):
 
 # 1 is clean and prepared first, 2 to 5 the machine sent back, 6 you rejected twice, and you reworked 7.
 LOG = [
-    spent("prep-1", "design", usd=1.0),
+    spent("prep-1", "interview-work-item-design", usd=1.0),
     spent("1", "build"),
     done("1"),
     *(e for key, by, verdict in (("2", "ai-review", "CHANGES_NEEDED"), ("3", "qa", "FAILED"), ("4", "ci", "FAILED"), ("5", "copilot", "COMMENTS")) for e in (spent(key, "build"), back(key, by, verdict), spent(key, "build"), done(key))),
@@ -56,7 +58,7 @@ def acted(key, day, hour, minute=0, what="approve", step="tasks-ok"):
     return at("intervened", key, day, hour, minute, what=what, step=step)
 
 
-DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "sent_back", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
+DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "senders", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
 ROWS = {"rounds", "tokens_in", "tokens_out", "minutes", "usd", "unpriced"}
 
 
@@ -79,8 +81,8 @@ class Noes(unittest.TestCase):
         no = back("1", "approve", "REJECTED") | {"step": "", "note": ""}  # with no words and no step
         retry = back("2", "ci", "REJECTED")
         yours = (back("3", "your-review", "REJECTED"), {"type": "rework", "repo": "a", "key": "3"})
-        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["sent_back"], {"you": 3})
-        self.assertEqual(stats_data([retry])["sent_back"], {})
+        self.assertEqual(stats_data([no, back("1", "approve", "REJECTED") | {"note": "No"}, retry, *yours])["senders"], {"you": 3})
+        self.assertEqual(stats_data([retry])["senders"], {})
 
 
 class Corrections(unittest.TestCase):
@@ -125,7 +127,7 @@ class Data(unittest.TestCase):
         found = stats_data([])
         self.assertEqual(set(found), DATA)
         self.assertEqual((found["work_items_finished"], found["cost_per_work_item"], found["rounds_per_work_item"]), (0, None, None))
-        self.assertEqual((found["sent_back"], found["by_step"], found["stops"]), ({}, {}, {}))
+        self.assertEqual((found["senders"], found["by_step"], found["stops"]), ({}, {}, {}))
         self.assertEqual(found["interventions"], {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0})
         self.assertEqual((found["board"]["answers"], found["board"]["sessions"], found["board"]["median_seconds_to_answer"]), (0, 0, None))
 
@@ -137,9 +139,9 @@ class Data(unittest.TestCase):
         self.assertEqual(set(found["cost_per_work_item"]), {"total", "delivery", "prepare"})
         self.assertIn(f"${found['cost_per_work_item']['total']:.2f} ", text)
         self.assertIn(f"Rounds per work item: {found['rounds_per_work_item']:.2f}", text)
-        for who, n in found["sent_back"].items():
+        for who, n in found["senders"].items():
             self.assertIn(f"  {who}: {n}", text)
-        self.assertEqual(found["sent_back"]["you"], 3)
+        self.assertEqual(found["senders"]["you"], 3)
         build = found["by_step"]["build"]
         self.assertEqual(set(build), ROWS)
         self.assertIn(f"build: {build['rounds']} rounds, {build['tokens_in']:,} tokens in", text)
@@ -161,7 +163,7 @@ class Data(unittest.TestCase):
 class Interventions(unittest.TestCase):
     def test_per_work_item_and_where_with_the_top_five(self):
         kinds = [("approve", "tasks-ok")] * 6 + [("answer", "build")] * 5 + [("retry", "qa")] * 4 + [("your-review", "")] * 3 + [("talk", "ci")] * 2 + [("drop", "qa")]
-        events = [spent("1", "build"), *(acted("1", 9, 10, what=what, step=step) for what, step in kinds), spent("prep-1", "design"), spent("2", "build")]
+        events = [spent("1", "build"), *(acted("1", 9, 10, what=what, step=step) for what, step in kinds), spent("prep-1", "interview-work-item-design"), spent("2", "build")]
         text = stats(events)
         self.assertIn("Interventions per work item: 10.50 (21 in all)", text)
         self.assertIn("Where you stepped in:\n  6 x approve at tasks-ok\n  5 x answer at build\n  4 x retry at qa\n  3 x your-review\n  2 x talk at ci\nBy step:", text)
@@ -192,7 +194,7 @@ class Interventions(unittest.TestCase):
             at("finished", "3", 7, 10),
             acted("3", 7, 12),  # a Saturday
             at("stop", "4", 9, 9, reason="x"),
-            at("lead_retried", "4", 9, 9, 5),
+            at("operator_retried", "4", 9, 9, 5),
             acted("4", 9, 16),
             at("finished", "5", 9, 9),
             at("ended", "5", 9, 10),
@@ -228,7 +230,7 @@ class SkippedReviews(unittest.TestCase):
         self.assertNotIn("Reviews skipped", stats([spent("1", "qa")]))
 
 
-def shadow(key, verdict="passes", step="handover", source="ticket", head="h"):
+def shadow(key, verdict="passes", step="handover", source="work_item", head="h"):
     return {"type": "shadow", "repo": "a", "key": key, "step": step, "verdict": verdict, "source": source, "why": [], **({"head": head} if step == "handover" else {})}
 
 
@@ -263,12 +265,12 @@ class ShadowVerdicts(unittest.TestCase):
 
     def test_false_approvals_come_first_each_run_named(self):
         text = stats(self.LOG)
-        self.assertIn("Shadow false approvals, passed and then changed by you:\n  a/2 at handover (ticket)\n  a/5 at handover (ticket)\n  a/6 at handover (ticket)\n  a/11 at approve (ticket)\nShadow verdict", text)
+        self.assertIn("Shadow false approvals, passed and then changed by you:\n  a/2 at handover (work_item)\n  a/5 at handover (work_item)\n  a/6 at handover (work_item)\n  a/11 at approve (work_item)\nShadow verdict", text)
 
     def test_each_source_counts_its_handovers_and_gates_apart(self):
         text = stats(self.LOG)
-        self.assertIn("Shadow verdict on handovers, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  logs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  ticket: 5 judged, 1 matched, 3 false approvals, 1 missed savings\n", text)
-        self.assertIn("Shadow verdict on gates, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  ticket: 1 judged, 0 matched, 1 false approvals, 0 missed savings", text)
+        self.assertIn("Shadow verdict on handovers, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  logs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  work_item: 5 judged, 1 matched, 3 false approvals, 1 missed savings\n", text)
+        self.assertIn("Shadow verdict on gates, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  work_item: 1 judged, 0 matched, 1 false approvals, 0 missed savings", text)
         self.assertIn("Shadow handovers left out, as a restack moved the head: 1", text)
 
     def test_interventions_a_passing_verdict_would_have_saved(self):
@@ -280,7 +282,7 @@ class ShadowVerdicts(unittest.TestCase):
 
     def test_a_restart_is_judged_as_its_own_attempt(self):
         events = [spent("1", "build"), then("claimed", "1"), shadow("1"), then("dropped", "1"), then("claimed", "1"), shadow("1"), merged("1")]
-        self.assertIn("ticket: 2 judged, 1 matched, 1 false approvals", stats(events))
+        self.assertIn("work_item: 2 judged, 1 matched, 1 false approvals", stats(events))
 
     def test_none_false_says_so_and_a_log_without_any_shows_nothing(self):
         self.assertIn("Shadow false approvals: none", stats([spent("1", "build"), shadow("1"), merged("1")]))
@@ -296,7 +298,7 @@ def tasks(key, verdict):
 
 
 class OldSteps(unittest.TestCase):
-    """Old logs hold the four old step names. The text is what workshop printed for these events while it shipped those steps."""
+    """A log with the four old step names, once moved. The figures are what workshop printed for it while it shipped those steps."""
 
     TEXT = """Work items finished: 1
 First pass: 1 of 1
@@ -309,16 +311,16 @@ Sent back, by cause:
   your-review: unset 1
 Interventions per work item: 1.00 (4 in all)
 Where you stepped in:
-  1 x answer at requirements
-  1 x answer at design
-  1 x answer at grill-plan
-  1 x answer at draft-plan
+  1 x answer at interview-work-item-requirements
+  1 x answer at interview-work-item-design
+  1 x answer at interview-work-item
+  1 x answer at write-work-item
 By step:
   build: 1 rounds, 100 tokens in, 10 out, 1.0 min, $1.00
-  design: 1 rounds, 100 tokens in, 10 out, 1.0 min, $3.00
-  draft-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $2.50
-  grill-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.50
-  requirements: 1 rounds, 100 tokens in, 10 out, 1.0 min, $4.00
+  interview-work-item: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.50
+  interview-work-item-design: 1 rounds, 100 tokens in, 10 out, 1.0 min, $3.00
+  interview-work-item-requirements: 1 rounds, 100 tokens in, 10 out, 1.0 min, $4.00
+  write-work-item: 2 rounds, 200 tokens in, 20 out, 2.0 min, $2.50
 By model:
   not recorded: 7 rounds, 700 tokens in, 70 out, 7.0 min, $15.00
 By repo:
@@ -333,10 +335,10 @@ Prepare cost by size:
   L: 1 work items, $7.00 each, 0 with tasks BLOCKED
 Cost split by step, finished work items:
   build: 1.00 rounds per work item × 110 tokens per round × $9090.91 per million tokens
-  design: 1.00 rounds per work item × 110 tokens per round × $27272.73 per million tokens
-  requirements: 1.00 rounds per work item × 110 tokens per round × $36363.64 per million tokens"""
+  interview-work-item-design: 1.00 rounds per work item × 110 tokens per round × $27272.73 per million tokens
+  interview-work-item-requirements: 1.00 rounds per work item × 110 tokens per round × $36363.64 per million tokens"""
 
-    def test_old_events_read_as_they_did(self):
+    def test_moved_events_read_as_they_did(self):
         steps = ("requirements", "design", "grill-plan", "draft-plan")
         log = [
             sized("1", "L"), spent("prep-1", "requirements", 4.0), spent("prep-1", "design", 3.0),
@@ -348,7 +350,7 @@ Cost split by step, finished work items:
             {"type": "step", "repo": "a", "key": "4", "step": "tasks", "state": "done", "verdict": "BLOCKED"},
             spent("1", "build", 1.0), {"type": "rework", "repo": "a", "key": "1"}, done("1"),
         ]
-        self.assertEqual(stats([{"at": f"2026-12-01T10:{n:02d}:00Z"} | e for n, e in enumerate(log)]), self.TEXT)
+        self.assertEqual(stats(moved_log([{"at": f"2026-12-01T10:{n:02d}:00Z"} | e for n, e in enumerate(log)])), self.TEXT)
 
 
 class PrepareBySize(unittest.TestCase):
@@ -361,8 +363,8 @@ class PrepareBySize(unittest.TestCase):
         events = [
             sized("1", "S"), spent("1", "tasks", usd=9.0), tasks("1", "BLOCKED"), tasks("1", "BLOCKED"),
             sized("2", "S"), spent("prep-2", "size", usd=0.5),
-            sized("3", "L"), sized("3", "M"), spent("prep-3", "size", usd=0.5), spent("prep-3", "grill-plan", usd=3.5), tasks("3", "READY"),
-            spent("prep-4", "design", usd=2.0),
+            sized("3", "L"), sized("3", "M"), spent("prep-3", "size", usd=0.5), spent("prep-3", "interview-work-item", usd=3.5), tasks("3", "READY"),
+            spent("prep-4", "interview-work-item-design", usd=2.0),
         ]
         self.assertEqual(self.block(events), [
             "S: 2 work items, $0.25 each, 1 with tasks BLOCKED",
@@ -371,15 +373,15 @@ class PrepareBySize(unittest.TestCase):
         ])
 
     def test_drafted_work_items_are_shown_apart_from_talked_ones(self):
-        running = {"type": "step", "repo": "a", "key": "prep-3", "step": "draft-plan", "state": "running"}
-        events = [sized("1", "M"), spent("prep-1", "grill-plan", usd=4.0), sized("2", "M"), spent("prep-2", "draft-plan", usd=1.0), sized("3", "M"), running]
+        running = {"type": "step", "repo": "a", "key": "prep-3", "step": "write-work-item", "state": "running"}
+        events = [sized("1", "M"), spent("prep-1", "interview-work-item", usd=4.0), sized("2", "M"), spent("prep-2", "write-work-item", usd=1.0), sized("3", "M"), running]
         self.assertEqual(self.block(events), [
             "M: 1 work items, $4.00 each, 0 with tasks BLOCKED",
             "M, drafted: 2 work items, $0.50 each, 0 with tasks BLOCKED",
         ])
 
     def test_a_draft_that_became_a_talk_is_counted_on_its_own(self):
-        events = [sized("1", "M"), spent("prep-1", "draft-plan", usd=1.0), sized("2", "M"), spent("prep-2", "draft-plan", usd=1.0), spent("prep-2", "grill-plan", usd=3.0)]
+        events = [sized("1", "M"), spent("prep-1", "write-work-item", usd=1.0), sized("2", "M"), spent("prep-2", "write-work-item", usd=1.0), spent("prep-2", "interview-work-item", usd=3.0)]
         self.assertEqual(self.block(events), [
             "M, drafted: 1 work items, $1.00 each, 0 with tasks BLOCKED",
             "M, drafted then talked: 1 work items, $4.00 each, 0 with tasks BLOCKED",
@@ -392,14 +394,14 @@ class PrepareBySize(unittest.TestCase):
         both = (("draft-plan", "grill-plan"), ("draft-plan", "interview-work-item"), ("write-work-item", "interview-work-item-requirements"), ("write-work-item-design", "interview-work-item-design"))
         for key, steps in enumerate((*talks, *drafts, *both)):
             events += [sized(str(key), "M"), *(spent(f"prep-{key}", step, usd=2.0 / len(steps)) for step in steps)]
-        self.assertEqual(self.block(events), [
+        self.assertEqual(self.block(moved_log(events)), [
             "M: 4 work items, $2.00 each, 0 with tasks BLOCKED",
             "M, drafted: 3 work items, $2.00 each, 0 with tasks BLOCKED",
             "M, drafted then talked: 4 work items, $2.00 each, 0 with tasks BLOCKED",
         ])
 
     def test_staged_work_items_are_shown_apart_from_talked_ones(self):
-        events = [sized("1", "L"), spent("prep-1", "requirements", usd=4.0), spent("prep-1", "design", usd=4.0), sized("2", "L"), spent("prep-2", "outline", usd=1.0), spent("prep-2", "explore-2", usd=2.0), spent("prep-2", "join", usd=3.0)]
+        events = [sized("1", "L"), spent("prep-1", "interview-work-item-requirements", usd=4.0), spent("prep-1", "interview-work-item-design", usd=4.0), sized("2", "L"), spent("prep-2", "outline", usd=1.0), spent("prep-2", "explore-2", usd=2.0), spent("prep-2", "join", usd=3.0)]
         self.assertEqual(self.block(events), [
             "L: 1 work items, $8.00 each, 0 with tasks BLOCKED",
             "L, staged: 1 work items, $6.00 each, 0 with tasks BLOCKED",
@@ -411,10 +413,10 @@ class PrepareBySize(unittest.TestCase):
             "light: 2 sub-topics, $2.00 each, 1.0 min each",
             "explore: 1 sub-topics, $3.00 each, 2.0 min each",
         ])
-        self.assertNotIn("by sub-topic depth", stats([sized("1", "L"), spent("prep-1", "design")]))
+        self.assertNotIn("by sub-topic depth", stats([sized("1", "L"), spent("prep-1", "interview-work-item-design")]))
 
     def test_an_unpriced_round_is_said(self):
-        self.assertIn("plus unpriced", self.block([sized("1", "L"), spent("prep-1", "design", usd=None)])[0])
+        self.assertIn("plus unpriced", self.block([sized("1", "L"), spent("prep-1", "interview-work-item-design", usd=None)])[0])
 
     def test_a_log_with_no_preparing_says_nothing(self):
         self.assertNotIn("by size", stats([spent("1", "build")]))
@@ -636,7 +638,7 @@ class Stats(unittest.TestCase):
         self.assertIn("  not recorded: 1 rounds", text)
 
     def test_preparing_counts_towards_its_work_item(self):
-        events = [spent("prep-1", "design"), spent("1", "build"), {"type": "finished", "repo": "a", "key": "1"}, {"type": "prepared", "repo": "a", "key": "prep-1"}]
+        events = [spent("prep-1", "interview-work-item-design"), spent("1", "build"), {"type": "finished", "repo": "a", "key": "1"}, {"type": "prepared", "repo": "a", "key": "prep-1"}]
         text = stats(events)
         self.assertIn("  a/1: 2 rounds, 200 tokens in, 20 out, 2.0 min, $1.00", text)
         self.assertIn("Work items finished: 1", text)
@@ -679,7 +681,7 @@ class Stats(unittest.TestCase):
     def test_cost_splits_into_rounds_tokens_and_price(self):
         text = stats(LOG)
         self.assertIn("  build: 1.71 rounds per work item × 110 tokens per round × $4545.45 per million tokens\n", text)
-        self.assertIn("  design: 0.14 rounds per work item × 110 tokens per round × $9090.91 per million tokens", text)
+        self.assertIn("  interview-work-item-design: 0.14 rounds per work item × 110 tokens per round × $9090.91 per million tokens", text)
 
     def test_unpriced_and_empty_rounds_in_the_split(self):
         events = [spent("1", "plan"), spent("1", "plan", usd=None), spent("1", "build", usd=None), {**spent("1", "idle", usd=0), "tokens_in": 0, "tokens_out": 0}]

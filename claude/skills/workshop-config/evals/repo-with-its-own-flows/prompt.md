@@ -13,5 +13,5 @@ Facts the user knows:
 - Work items are GitHub issues on that repo. The label "ai" is fine. All their repos are in the GitHub org "acme".
 - They trust the repo and its tests.
 - They want to keep git-spice for stacks, as the repo says.
-- Reviews should go workshop's way, not the repo's pr-review skill. The ticket-to-pr plugin must not run under workshop.
+- Reviews should go workshop's way, not the repo's pr-review skill. The issue-to-pr plugin must not run under workshop.
 - No chat, sweeps or other extras.

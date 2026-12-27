@@ -1,6 +1,12 @@
 # herdr-workshop
 
-Config and glue for a terminal workbench, installed into `$HOME` by `install.sh`, plus the workshop plugin that takes work items to reviewed draft PRs. Start with `README.md`, and for the docs, with `docs/index.md`: `docs/how-to/` holds the tasks, `docs/reference/` what to look up and `docs/explanation/` the design and research notes. A new page goes in one of those folders with its frontmatter and a line in that folder's `index.md`, and `./lint.sh` fails without them. This file holds repo conventions only: how work moves is set elsewhere (`docs/reference/workflow.md`, "Whose rules apply").
+Config and glue for a terminal workbench, which `install.sh` puts into `$HOME`. The workshop plugin is here too. It takes work items to reviewed draft PRs.
+
+Start with `README.md`. For the docs, start with `docs/index.md`. `docs/tutorials/` holds lessons to follow and `docs/how-to/` holds the tasks. `docs/reference/` holds what to look up. `docs/explanation/` holds the design and research notes.
+
+A new page goes in one of those folders with its frontmatter. It needs a line in the `index.md` of that folder too. `./lint.sh` fails without them.
+
+This file holds the conventions of the repo. For how work moves, see "Whose rules apply" in `docs/reference/workflow.md`.
 
 ## Checks
 

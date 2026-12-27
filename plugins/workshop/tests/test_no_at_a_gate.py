@@ -14,8 +14,9 @@ from unittest import mock
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 from fakes import Case  # noqa: E402
+from test_move_state import moved_log  # noqa: E402
 from test_own_rework import PLAN, REPORT  # noqa: E402
-from workshop import learn, saved_names, share, stats as stats_module  # noqa: E402
+from workshop import learn, share, stats as stats_module  # noqa: E402
 from workshop.events import came_back  # noqa: E402
 from workshop.features import ladder, own_rework, week_figures  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
@@ -97,14 +98,14 @@ Where you stepped in:
 By step:
   build: 8 rounds, 800 tokens in, 80 out, 8.0 min, $4.00
   tasks: 5 rounds, 500 tokens in, 50 out, 5.0 min, $2.50"""
-DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_work_item": 2.0, "sent_back": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
+DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rounds_per_work_item": 2.0, "senders": {"you": 4, "ai-review": 1, "proof": 1}, "send_back_causes": {"ai-review": {"unset": 1}, "your-review": {"unset": 1}}, "stops": {"rejected": 1}}
 
 
 def read(events):
-    """The lines as workshop reads them from the log."""
+    """The lines as workshop reads them from the log, once the move is done."""
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / saved_names.EVENTS
-        path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+        path = Path(folder) / "events.jsonl"
+        path.write_text("".join(json.dumps(event) + "\n" for event in moved_log(events)), encoding="utf-8")
         return read_jsonl(path)
 
 
@@ -198,12 +199,12 @@ class Readers(unittest.TestCase):
     def test_an_old_no_is_no_send_back_of_a_check(self):
         [no] = read([self.OLD_NO])
         self.assertIsNone(came_back(no))
-        self.assertEqual(stats_data([no])["sent_back"], {"you": 1})
+        self.assertEqual(stats_data([no])["senders"], {"you": 1})
         self.assertIsNone(came_back(sent(0, "1", "approve", "REJECTED", "board", step="", note="No")))
 
     def test_learn_has_one_round_for_each_no_and_none_for_a_retry(self):
         new = sent(3, "1", "approve", "REJECTED", "board", step="", who="principal", note="Third")
-        events = read([OLD[1], OLD[2], self.OLD_NO, new, sent(4, "1", "ci", "REJECTED", "board", who="person")])
+        events = read([OLD[1], OLD[2], self.OLD_NO, line(2, "resumed", "1"), new, sent(4, "1", "ci", "REJECTED", "board", who="person")])
         with tempfile.TemporaryDirectory() as folder:
             found = learn._rounds(Path(folder), SimpleNamespace(replying=False, reviewing=False), events)
             self.assertEqual([(one.name, one.text) for one in found], [("you rejected it", "Wrong way"), ("it was rejected", "Why"), ("the Principal, an agent, rejected it", "Third")])

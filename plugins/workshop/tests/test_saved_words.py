@@ -36,7 +36,7 @@ WRITES = {
     "engine_interventions.py:_pass_step": "passed",
     "engine_interventions.py:_carry_on": "carried_on",
     "engine_interventions.py:reject": "rejected",
-    "engine_interventions.py:_send_back": "sent_back",
+    "engine_interventions.py:_send_back": "goes_back",
     "engine_interventions.py:answer": "answered",
     "engine_interventions.py:_watch_on": "watched_on",
     "engine_planning.py:_answer": "guided_proposal",
@@ -57,7 +57,7 @@ READS = [
     ("learn.py:_rounds", "swept", "you rejected it, you passed the stopped build step", "the Principal, an agent, rejected it, the Principal, an agent, passed the stopped build step", "it was rejected, the stopped build step was passed"),
     ("features/catch_up.py:retries_and_answers", "caught_up", "retried by person or Principal, answered by workshop", "retried by the Principal, an agent, answered by the Principal, an agent", "retried by unknown, answered by workshop"),
     ("features/own_rework.py:_plan_stops", "plan_rejected", "you sent a plan of this run back", "the Principal, an agent, sent a plan of this run back", "a plan of this run was sent back"),
-    ("features/own_rework.py:_plan_stops", "plan_sent_back", "you sent a plan of this run back", "the Principal, an agent, sent a plan of this run back", "a plan of this run was sent back"),
+    ("features/own_rework.py:_plan_stops", "plan_goes_back", "you sent a plan of this run back", "the Principal, an agent, sent a plan of this run back", "a plan of this run was sent back"),
     ("engine_proof.py:_hidden_failures", "failed_again", "You passed that line by hand, so", "The Principal, an agent, passed that line by hand, so", "That line was passed by hand, so"),
     ("engine_proof.py:_proof_done", "failed_again", "## Failed on lines you passed by hand", "## Failed on lines the Principal, an agent, passed by hand", "## Failed on lines passed by hand"),
     ("engine_base.py:step_prompt", "prompted", "A person rejected your task list.", "The Principal, an agent, rejected your task list.", "Your task list was sent back."),
@@ -92,6 +92,7 @@ NEEDS_NONE = {
     "engine_steps.py:_rules": "wording, which goes through `step_prompt`",
     "events.py:": "the table of events",
     "features/gate_pick.py:settled": "words a pick for `approve`",
+    "features/late_findings.py:by_hand_and_tests": "names who passed a step from its `by`, and leaves the words out",
     "features/note.py:_owed": "gives each note whole, with its `by`",
     "features/note.py:prompt_added": "words notes with `_worded`",
     "features/panel.py:": "copies files whole, and prompts with `step_prompt`",
@@ -135,7 +136,7 @@ def holds_words(node):
     return (
         any(file in one for file in FILES for one in text)
         or "feedback" in text
-        or bool({"guidance", "passed_lines", "sent_back_by"} & {one.attr for one in ast.walk(node) if isinstance(one, ast.Attribute)})
+        or bool({"guidance", "passed_lines", "sender_who"} & {one.attr for one in ast.walk(node) if isinstance(one, ast.Attribute)})
         or any(ast.unparse(one.func) in ("answers.entries", "answers.record", "answers.listing", "answers.not_principals") for one in calls)
         or any(one.func.attr == "event" and any(word.arg == "note" for word in one.keywords) for one in calls)
         or bool(KINDS & text and "type" in text)
@@ -150,7 +151,7 @@ class EachPlace(Sent):
             there.add(place)
             if holds_words(node):
                 found.add(place)
-            sets = any(isinstance(one, ast.Attribute) and one.attr == "sent_back_by" and isinstance(one.ctx, ast.Store) for one in ast.walk(node))
+            sets = any(isinstance(one, ast.Attribute) and one.attr == "sender_who" and isinstance(one.ctx, ast.Store) for one in ast.walk(node))
             self.assertEqual(sets, place == "engine_interventions.py:_take_back", f"{place}: `_take_back` alone saves who sent the work back")
             for call in (one for one in ast.walk(node) if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) and one.func.attr == "event"):
                 if "note" in (words := {word.arg for word in call.keywords}):
@@ -185,7 +186,7 @@ class EachPlace(Sent):
     def test_what_no_person_sent_saves_no_sender(self):
         def limit():
             self.to_build(PLAIN)
-            self.park()
+            self.stop_it()
             self.engine.acts = ["resume"]
             with mock.patch.object(operator, "resume_at", return_value=1.0):
                 operator.resume(self.engine, self.load())
@@ -215,13 +216,13 @@ class EachPlace(Sent):
                         backs[one]()
                         who = "person" if one == "your-review" else one
                         sent = [e for e in self.engine.store.history() if e["type"] == "sent_to"]
-                        self.assertEqual((self.load().sent_back_by, sent[-1]["who"], sent[-1]["step"]), (who, who, "build"))
+                        self.assertEqual((self.load().sender_who, sent[-1]["who"], sent[-1]["step"]), (who, who, "build"))
 
     # The ways a run goes back, each from a build at work.
 
     def no(self, by):
         self.build(self.load())
-        self.park()
+        self.stop_it()
         self.send("send-to", "DE-1", "build", SAID, by=by)
 
     def check(self):
@@ -252,7 +253,7 @@ class EachPlace(Sent):
 
     def watched_on(self, by):
         self.to_build(PLAIN)
-        self.park()
+        self.stop_it()
         self.engine.principal = by == "principal"
         self.engine._watch_on(self.load(), SAID)
         [logged] = [e for e in self.engine.store.history() if e["type"] == "retried"]
@@ -262,7 +263,7 @@ class EachPlace(Sent):
     def passed(self, by):
         return self.sends("override", by) - {""}  # `proof` then sends it back, and saves none
 
-    def sent_back(self, by):
+    def goes_back(self, by):
         return self.sends("send-to", by)
 
     def answered(self, by):
@@ -277,7 +278,7 @@ class EachPlace(Sent):
 
     def carried_on(self, by):
         self.to_build(PLAIN)
-        self.park()
+        self.stop_it()
         self.engine.principal = by == "principal"
         run = self.load()
         self.engine._carry_on(run, run.current, SAID)
@@ -288,7 +289,7 @@ class EachPlace(Sent):
         run = self.finish_agent(run, run.step_agent or run.agent, "tasks", "VERDICT: READY\n")
         self.engine.principal = by == "principal"
         self.engine.reject(run, SAID)
-        return self.saved() | {self.load().sent_back_by} | self.in_file("feedback.md")
+        return self.saved() | {self.load().sender_who} | self.in_file("feedback.md")
 
     def guided_proposal(self, by):
         self.engine.principal = by == "principal"
@@ -355,7 +356,7 @@ class EachPlace(Sent):
     def plan_rejected(self, by):
         return self.plan_stops({"type": "sent_to", "note": SAID, "by": by})  # an old `rejected`, as read
 
-    def plan_sent_back(self, by):
+    def plan_goes_back(self, by):
         return self.plan_stops({"type": "sent_to", "step": "reply", "by": "session", "who": by})
 
     def failed_again(self, by):
@@ -370,14 +371,14 @@ class EachPlace(Sent):
 
     def prompted(self, by):
         run = self.to_build(PLAIN)
-        run.sent_back_by, run.heed_note = by, True
+        run.sender_who, run.heed_note = by, True
         prompts = Path(cli.__file__).parent / "prompts"
         methods = ["Do it.", *((prompts / name).read_text(encoding="utf-8") for name in ("revise.md", "rethink.md", "reply-replan.md"))]
         return "\n".join(engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, method, {}) for method in methods)
 
     def caused(self, by):
         run = self.to_build(PLAIN)
-        run.sent_back_by = by
+        run.sender_who = by
         self.engine.save(run)
         (self.kept() / "feedback.md").write_text(SAID, encoding="utf-8")
         self.tools.replies = ["tests"]
@@ -396,7 +397,7 @@ class EachPlace(Sent):
 
     def pointed(self, by):
         run = self.to_build(PLAIN)
-        run.sent_back_by, run.heed_note = "person", True
+        run.sender_who, run.heed_note = "person", True
         (self.kept() / "feedback.md").write_text(said.marked(SAID, by), encoding="utf-8")
         return engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, "Do it.", {"{run}": str(self.kept())})
 
@@ -435,7 +436,7 @@ class Words(Sent):
     def test_a_sweep_cuts_a_denied_command_from_notes_of_the_principal_and_none_of_a_person_before_them(self):
         self.command("send-to", f"Mine. {DENIED}", "terminal")
         self.build(self.load())
-        self.park()
+        self.stop_it()
         self.send("send-to", "DE-1", "build", f"Its own. {DENIED}")
         _, notes = self.swept()
         self.assertIn(f"Mine. {DENIED}", notes)

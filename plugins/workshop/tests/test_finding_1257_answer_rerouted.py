@@ -12,7 +12,7 @@ class AnswerStays(Case):
     def test_a_review_that_reads_again_first_leaves_your_words_for_the_step_that_asked(self):
         self.through("Done\n", PASS, PASS)
         self.assertEqual(self.at(), "qa")
-        self.engine._park(self.run, "Claude Code asks you to trust the folder.", "question")
+        self.engine._stop_run(self.run, "Claude Code asks you to trust the folder.", "question")
         self.engine.save(self.run)
         self.tools.statuses[self.run.step_agent or self.run.agent] = "gone"
         self.tools.build, self.tools.fixed = self.tools.build + 1, ["a.py"]

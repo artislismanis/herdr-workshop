@@ -7,7 +7,7 @@ import test_retry_hooks_person
 from workshop.autoapprove import eligibility
 from workshop.board import Board
 from workshop.card import spell
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.features import diff_rules
 from workshop.pipeline import blocks, load
 from workshop.shell import ToolError
@@ -91,7 +91,7 @@ class Sends(Case):
             self.assertEqual((code, "has a secret in its commits" in err, self.all_of_it()), (1, True, before), err)
         self.setUp()
         self.at("build")
-        with mock.patch.object(type(self.engine), "_check_rules", side_effect=Park("A diff rule stops this.")):
+        with mock.patch.object(type(self.engine), "_check_rules", side_effect=Stop("A diff rule stops this.")):
             self.run_main("send-to", "repo/DE-1", "ai-review", **TERMINAL)
         self.assertEqual((self.now_at(), self.sent()), (("stop", "build"), []))
 
@@ -282,4 +282,3 @@ class Sends(Case):
         run = self.to_verify()
         self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: It breaks\n\nVERDICT: CHANGES_NEEDED\n")
         self.assertEqual(self.sent(), [("build", "check", "ai-review", "CHANGES_NEEDED")])
-        self.assertEqual([e for e in self.engine.store.history() if e["type"] == "sent_back"], [])

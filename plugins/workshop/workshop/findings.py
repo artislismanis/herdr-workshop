@@ -5,7 +5,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import saved_names
 
 FILE = "findings.json"
 OLD_FAULTS = "old-faults.json"  # each work item filed or linked for a `pre-existing` finding: features/pre_existing.md
@@ -24,12 +23,12 @@ def load(path: Path) -> Ledger:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return saved_names.reader(saved_names.FINDINGS)(found) if isinstance(found, dict) else {}
+    return found if isinstance(found, dict) else {}
 
 
 def save(path: Path, ledger: Ledger) -> None:
     partial = path.with_suffix(".tmp")
-    partial.write_text(json.dumps(saved_names.writer(saved_names.FINDINGS)(ledger), indent=2), encoding="utf-8")
+    partial.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
     partial.replace(path)
 
 

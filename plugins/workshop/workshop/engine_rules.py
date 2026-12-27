@@ -32,7 +32,7 @@ class Rules:
                 return
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=f"{rule.name} rule: {failed}")
-        self._park(run, reason, code)
+        self._stop_run(run, reason, code)
 
     def _rule_for(self, run: Run, step: dict[str, Any], reason: str, code: str) -> Rule | None:
         rule = match(reason, code)
@@ -119,7 +119,7 @@ class Rules:
         """Has the step prompted as it was before, or one sent back would lose the findings it was sent back with."""
         *saved, earlier = run.prompted_with
         if step["id"] != "restack":  # it was prompted with neither, and both still wait for the step after it
-            run.next_prompt, run.sent_back = saved
+            run.next_prompt, run.sender = saved
         if earlier and not (report := self._report(run, step)).exists():
             Path(earlier).rename(report)  # where the new prompt finds the round before, as the first one did
 

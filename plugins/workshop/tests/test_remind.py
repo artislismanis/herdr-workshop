@@ -113,7 +113,7 @@ class Notices(unittest.TestCase):
     def test_a_later_event_does_not_put_it_off(self):
         run, at = self.stop()
         with logged(at + 1200):
-            self.store.event(run, "lead_left", suggest="")
+            self.store.event(run, "operator_left", suggest="")
         self.look(at + 1800)
         self.assertEqual(len(self.sent), 1)
 

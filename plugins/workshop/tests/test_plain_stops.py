@@ -12,7 +12,7 @@ from test_stop_figures import WAITS, filled, held
 from test_stop_readers import NEW_RULES, OLD_RULES, RAW
 from workshop import operator, rules, stats
 from workshop.engine import STEP_TIMEOUT
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.reason_codes import CODES, RETRIES
 from workshop.shell import ToolError
 from workshop.store import Run

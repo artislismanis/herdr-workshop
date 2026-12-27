@@ -266,12 +266,12 @@ class Hours(unittest.TestCase):
 
     def test_what_ends_a_stop(self):
         ends = [("ended", {}), ("dropped", {}), ("posted", {"outcome": "reviewed"}), ("sent_to", {"outcome": "x"}), ("finding", {"outcome": "dropped"}), ("posted", {}), ("intervened", {"what": "talk"}), ("intervened", {"what": "your-review"})]
-        ends += [(kind, {}) for kind in ("answered", "resumed", "unparked", "overridden", "passed", "rejected", "landed")]
+        ends += [(kind, {}) for kind in ("answered", "resumed", "unparked", "went_on", "overridden", "passed", "rejected", "landed")]
         found = [by_kind([sent("stop", 1, 0), sent(kind, 1, HOUR, **more), sent("claimed", 2, 9 * HOUR)])["Waiting on you"] for kind, more in ends]
-        self.assertEqual(found, [1, 1, 1, 9, 9, 9, 9, 9] + [1] * 7)
+        self.assertEqual(found, [1, 1, 1, 9, 9, 9, 9, 9] + [1] * 8)
 
     def test_the_query_names_only_types_that_workshop_logs_or_logged(self):
-        before = {"parked", "waiting", "passed", "rejected", "landed"}  # the store still holds lines sent under these
+        before = {"parked", "waiting", "passed", "rejected", "landed", "unparked"}  # the store still holds lines sent under these
         names = set(re.search(r'type=~"([^"]*)"', panels()[HOURS]["targets"][0]["expr"])[1].split("|"))
         self.assertLessEqual(names - before, table().keys())
         self.assertLessEqual(before, names - table().keys())

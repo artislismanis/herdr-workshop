@@ -17,7 +17,7 @@ URL = "https://github.com/o/r/pull/9"
 class LateBase(Case):
     def setUp(self):
         super().setUp()
-        self.landed, self.refusals = [], []
+        self.merges, self.refusals = [], []
         self.tools.required, self.tools.open_threads = ("ci",), lambda url: 0
         self.tools.pr = {"isDraft": False, "baseRefName": "main", "reviewDecision": ""}
         self.tools.heads, self.tools.ci_head, self.tools.ci = ["a1"], "a1", [{"name": "ci", "state": "SUCCESS", "link": ""}]
@@ -31,7 +31,7 @@ class LateBase(Case):
     def land(self, url, admin, sha):
         if self.refusals:
             raise ToolError(self.refusals.pop())
-        self.landed.append(self.tools.pr["baseRefName"])
+        self.merges.append(self.tools.pr["baseRefName"])
 
     def release(self, *_):  # someone with write access changes the base on GitHub, with no push
         self.tools.pr["baseRefName"] = "release"
@@ -44,12 +44,12 @@ class LateBase(Case):
     def test_a_go_with_no_change_of_base_still_merges_after_a_refusal(self):
         self.refusals = ["Base branch was modified"]
         self.go()
-        self.assertEqual(self.landed, ["main"])
+        self.assertEqual(self.merges, ["main"])
 
     def test_a_base_changed_before_the_second_try_never_gets_the_go(self):
         self.refusals, self.engine.wait = ["Base branch was modified"], self.release
         self.go()
-        self.assertEqual((self.tools.pr["baseRefName"], self.landed), ("release", []))
+        self.assertEqual((self.tools.pr["baseRefName"], self.merges), ("release", []))
 
     def test_a_base_changed_after_it_was_read_never_gets_the_go(self):
         def read_then_changed(url, head):
@@ -59,7 +59,7 @@ class LateBase(Case):
 
         self.tools.against_base = read_then_changed
         self.go()
-        self.assertEqual((self.tools.pr["baseRefName"], self.landed), ("release", []))
+        self.assertEqual((self.tools.pr["baseRefName"], self.merges), ("release", []))
 
 
 if __name__ == "__main__":

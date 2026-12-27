@@ -72,7 +72,7 @@ class Ticks(Case):
         hold.hold(self.engine, ["hold", run.key, "Design is open"])
 
     def plain(self):
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def waiting(self):
         run = self.start()
@@ -148,14 +148,14 @@ class Ticks(Case):
 
     def test_a_held_run_is_not_carried_on_from_its_pane(self):
         run = self.start()
-        self.engine._park(run, f"Agent {run.agent} is waiting for an answer in its pane.", "question")
+        self.engine._stop_run(run, f"Agent {run.agent} is waiting for an answer in its pane.", "question")
         self.engine.save(run)
         self.held(run)
         self.tools.statuses[run.agent] = "idle"
         self.assertEqual(self.engine.answered_prompt(self.load(run)).stands, "stop")
         hold.hold(self.engine, ["hold", "off", run.key])
         self.engine.answered_prompt(self.load(run))
-        self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"] == "unparked"], ["unparked"])
+        self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"] == "went_on"], ["went_on"])
 
     def test_a_held_run_is_not_carried_on_once_its_question_goes(self):
         run = self.waiting()
@@ -173,7 +173,7 @@ class Ticks(Case):
         self.held(run)
         run = self.engine.retry(self.load(run))
         self.assertEqual(self.load(run).hold_reason, "")
-        run = self.park_gone(run)
+        run = self.stop_gone(run)
         tick.ask_operator(self.engine, {})
         self.assertEqual(len([prompt for prompt in self.calls if prompt.startswith(operator.STOPPED[:60])]), 1)
 

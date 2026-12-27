@@ -29,10 +29,10 @@ class OperatorOnUsage(unittest.TestCase):
         events = [
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.25, "key": "1"},
             {"at": "2026-11-23T10:00:00Z", "type": "spent", "step": "operator", "usd": 0.5, "key": "1"},
-            {"at": "2026-11-23T10:00:01Z", "type": "lead_left", "suggest": "Merge them yourself.", "key": "DE-1"},
-            {"at": "2026-11-22T09:00:00Z", "type": "lead_answered", "rule": "Profile: dev", "key": "DE-2"},
-            {"at": "2026-11-01T09:00:00Z", "type": "lead_answered", "rule": "Old", "key": "DE-3"},
-            {"at": "2026-11-23T11:00:00Z", "type": "lead_retried", "step": "qa", "why": "A test hung once.", "key": "DE-4"},
+            {"at": "2026-11-23T10:00:01Z", "type": "operator_left", "suggest": "Merge them yourself.", "key": "DE-1"},
+            {"at": "2026-11-22T09:00:00Z", "type": "operator_answered", "rule": "Profile: dev", "key": "DE-2"},
+            {"at": "2026-11-01T09:00:00Z", "type": "operator_answered", "rule": "Old", "key": "DE-3"},
+            {"at": "2026-11-23T11:00:00Z", "type": "operator_retried", "step": "qa", "why": "A test hung once.", "key": "DE-4"},
         ]
         text = joined(usage_view([], events, None, self.NOW))
         self.assertIn("This week 1 answered, 1 retried, 1 left for you   $0.75 today", text)
@@ -841,7 +841,7 @@ class PRs(unittest.TestCase):
 
     def test_files_written_while_delivering_stay_out_of_the_work_item_group(self):
         for staged in (True, False):
-            lines = self.delivered("feedback.md", "stale-1.review.md", "lead.json", "evidence.md", "tasks.md", "build.md", staged=staged)
+            lines = self.delivered("feedback.md", "stale-1.review.md", "operator.json", "evidence.md", "tasks.md", "build.md", staged=staged)
             work_item = lines[:next(i for i, text in enumerate(lines) if "● tasks" in text)]
             self.assertEqual([text for text in work_item if ".md" in text or ".json" in text and "brief" not in text], [text for text in work_item if "work-item.md" in text])
             self.assertTrue(any("evidence.md" in text for text in lines))
@@ -982,7 +982,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": [{"tab_id": "w2:t1", "label": "Dashboard"}]}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            home, lead = Path(folder), Path(folder) / "state" / "lead"
+            home, lead = Path(folder), Path(folder) / "state" / "principal"
             (home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(lead))).mkdir(parents=True)
             (home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(lead)) / "a.jsonl").write_text("{}")
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]) as asked, mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=home), mock.patch("workshop.tools.permission_mode", return_value="auto"):
@@ -1005,7 +1005,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run"), mock.patch("workshop.tools.Path.home", return_value=Path(folder)), mock.patch("workshop.tools.claude_settings", return_value={"env": {"OTEL_RESOURCE_ATTRIBUTES": "host=dev"}}):
                 Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
@@ -1016,7 +1016,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
                 Tools().open_principal(lead, ["https://api.slite.com/mcp", "slack"])
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
@@ -1030,7 +1030,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
                 Tools().open_principal(lead, [], ["gh pr merge", "restore"])
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
@@ -1045,7 +1045,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
                 Tools("agent-token-for-tests").open_principal(lead)
             written = [(lead / ".claude" / "settings.local.json").read_text(), Path(shlex.split(called.call_args.args[4])[2]).read_text()]
@@ -1058,7 +1058,7 @@ class OpenPrincipal(unittest.TestCase):
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_principal(Path(folder) / "lead")
+                Tools().open_principal(Path(folder) / "principal")
         self.assertNotIn("--continue", called.call_args.args[4])
         self.assertEqual(shlex.split(called.call_args.args[4])[3:], ["--name", "Principal"])
 
@@ -1066,7 +1066,7 @@ class OpenPrincipal(unittest.TestCase):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            lead = Path(folder) / "lead"
+            lead = Path(folder) / "principal"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]) as asked, mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
                 Tools().open_principal(lead, name="Team lead; it's me")
         self.assertEqual(shlex.split(called.call_args.args[4])[3:], ["--name", "Team lead; it's me"])

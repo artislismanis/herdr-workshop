@@ -301,7 +301,7 @@ class OffInConfig(Numbered):
         self.assertEqual(self.under(self.listing(self.board(), DELIVERY), "Merging by itself"), [("r", "7")])
 
 
-class Parked(Numbered):
+class OldHeading(Numbered):
     def test_a_hold_stops_a_stopped_run_and_a_finished_one_until_it_ends(self):
         self.add("838", stands="stop", reason="The tests fail.")
         self.add("926", stands="finished", pr=url(926))
@@ -340,7 +340,7 @@ class Parked(Numbered):
     def test_now_says_nothing_needs_you_with_only_a_held_run(self):
         shown = "\n".join(line.text for line in self.listing(self.board(), NOW))
         self.assertIn("Nothing needs you.", shown)
-        self.assertNotRegex(shown, "Merging by itself|Parked")
+        self.assertNotRegex(shown, "Merging by itself|Held")
         self.add("838", stands="stop", reason="x", hold_reason="later")
         shown = "\n".join(line.text for line in self.listing(self.board(), NOW, WIDTH))
         self.assertIn("Nothing needs you.", shown)

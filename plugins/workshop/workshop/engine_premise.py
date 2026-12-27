@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, Park, STOPS, own_tests
+from .engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, Stop, STOPS, own_tests
 from .pipeline import contract_text
 from .store import Run
 
@@ -47,7 +47,7 @@ class Premise:
     def _held_back(self, run: Run, step: dict[str, Any]) -> None:
         """A step owing a diagnostic starts as that same fix round again, or a retry would send its own prompt and try blind."""
         if run.diagnosis.get(step["id"]) == "asked":
-            run.next_prompt, run.sent_back = run.premise_round
+            run.next_prompt, run.sender = run.premise_round
 
     def _before_fix(self, run: Run, step: dict[str, Any], fix: str) -> str:
         """What a fix attempt is prompted with: its fix prompt, or only a diagnostic where the last two failed on one premise."""
@@ -56,7 +56,7 @@ class Premise:
         if run.diagnosis.get(key) != "asked":
             if key in run.diagnosis or len(failed) < 2 or not self._same_premise(run, step, failed[-2]["premise"], failed[-1]["premise"]):
                 return fix
-            run.diagnosis[key], run.premise_base, run.premise_round = "asked", [], [run.next_prompt, run.sent_back]
+            run.diagnosis[key], run.premise_base, run.premise_round = "asked", [], [run.next_prompt, run.sender]
         held = self.store.files(run) / f"held-{key}.md"  # for once the diagnostic holds
         held.write_text(fix.strip() + "\n", encoding="utf-8")
         if not run.premise_base:  # not retaken on a rule's retry, which would hide an edit made before it
@@ -128,7 +128,7 @@ class Premise:
         run.phase = ""
         if not run.reviewing:
             self._let_go_of_step(run)
-        raise Park(f"{key}'s fixes failed twice on one premise, and its diagnostic didn't support a different one. See {report}.", "rounds")
+        raise Stop(f"{key}'s fixes failed twice on one premise, and its diagnostic didn't support a different one. See {report}.", "rounds")
 
     def _record_attempt(self, run: Run, step: dict[str, Any]) -> None:
         """A finished fix, which counts as failed until the check that sent it passes."""

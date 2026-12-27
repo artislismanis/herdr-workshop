@@ -205,9 +205,17 @@ A run can't make its worktree or commit. Fix `path` or `base` in the table of th
 
 Claude Code would ask to trust the folder, which stops a run. Run the command on the line, accept, then `/exit`. Then run `workshop doctor --no-launch`.
 
-### `config keys`, `auto_approve`, `pipelines`, `profiles`, `prompts`
+### `auto_approve`, `pipelines`, `profiles`, `prompts`
 
 Workshop can't use a setting or a file of yours. A run would ignore it or stop. The line names it. Edit it, then run `workshop doctor --no-launch`. See [change a pipeline](change-a-pipeline.md).
+
+### `old names`
+
+A pipeline file of yours has old names, and workshop refuses it. The line has each old name with the new one. Change them in the file, or rename the file where the line says so. Old names in `config.toml` fail as `config`, with the same fix. Then run `workshop doctor --no-launch`. If `saved files` fails too, [move the saved files](move-saved-files.md).
+
+### `saved files`
+
+Workshop can't use a file in its state folder. Where the line says `The saved files have old names`, follow [move the saved files](move-saved-files.md). Where it says `can't be read`, mend that file or put back a copy of it. Then run `workshop doctor --no-launch`.
 
 ### `diff rules`, `feature`, `scorer`, `publisher`
 

@@ -15,10 +15,10 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import saved_names, settle
+from . import settle
 from .backlog import COLUMNS, SNAPSHOT
 from .edit_rights import NONE, counted, rights
-from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
+from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
 from .pipeline import shipped
 from .prs import FAILING
 from .review import section, stat_of
@@ -63,9 +63,9 @@ BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe
 WORK_ITEM_LINES = 8  # of the work item under Needs you. All of it is in work-item.md
 FINDINGS = 12  # lines of a stopped step's findings in the detail. The whole report is a click away
 BAD_VERDICTS = ("CHANGES_NEEDED", "BLOCKED", "FAILED")
-COMPANIONS = ("notes.json", "replies.json", "proposals.json")  # what the last agent writes beside its report, round by round
-LOOKED = saved_names.on_disk("operator.json")  # what the Operator said of the last stop
-FILE_NOTES = {"replies.json": "draft replies", "proposals.json": "proposals", "proposals-answered.json": "proposals as you answered them", "answers.md": "your answers", "context.md": "others' comments", "feedback.md": "your rejections", "notes.json": "line notes", "security-notes.json": "line notes", "design-note.md": "design note", "ask.md": "the open question", EDIT_FILE: "a protected file's diff", REFUSED_EDIT: "a diff not applied", "merge-heads.json": "heads to merge", LOOKED: "Operator's look", "pr.md": "PR text", "ci-live.json": "checks as seen", "copilot-replies-posted.json": "replies posted", "rework-plan.md": "your review's plan", "pr-context.md": "the PR as agents saw it", "onto.md": "the move onto the base"}
+COMPANIONS = ("notes.json", "replies.json", LATE_FINDINGS, "proposals.json")  # what the last agent writes beside its report, round by round
+LOOKED = "operator.json"  # what the Operator said of the last stop
+FILE_NOTES = {"replies.json": "draft replies", LATE_FINDINGS: "what became of each finding", "proposals.json": "proposals", "proposals-answered.json": "proposals as you answered them", "answers.md": "your answers", "context.md": "others' comments", "feedback.md": "your rejections", "notes.json": "line notes", "security-notes.json": "line notes", "design-note.md": "design note", "ask.md": "the open question", EDIT_FILE: "a protected file's diff", REFUSED_EDIT: "a diff not applied", "merge-heads.json": "heads to merge", LOOKED: "Operator's look", "pr.md": "PR text", "ci-live.json": "checks as seen", "copilot-replies-posted.json": "replies posted", "rework-plan.md": "your review's plan", "pr-context.md": "the PR as agents saw it", "onto.md": "the move onto the base"}
 LIMITED = "GitHub's hourly limit is used up, so this is from the last update. It clears within the hour."
 DONE_HOURS = 24  # how long finished work stays on Delivery and Review, unless the config's done_hours says otherwise
 OPERATE_HOURS = 72  # after the merge things move slower
@@ -465,14 +465,14 @@ def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine
 def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
-    week = [e for e in events if e["type"] in ("lead_answered", "lead_retried", "lead_left") and recent(e, 7)]
+    week = [e for e in events if e["type"] in ("operator_answered", "operator_retried", "operator_left") and recent(e, 7)]
     today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") == "operator" and recent(e, 1))
     if not week and not today:
         return []
-    answered, retried = (sum(e["type"] == kind for e in week) for kind in ("lead_answered", "lead_retried"))
+    answered, retried = (sum(e["type"] == kind for e in week) for kind in ("operator_answered", "operator_retried"))
     lines = [rule("Operator", width), plain(f"  This week {answered} answered, {retried} retried, {len(week) - answered - retried} left for you   ${today:.2f} today")]
     for e in reversed(week[-5:]):
-        what = {"lead_answered": f"answered from: {e.get('rule', '')}", "lead_retried": f"retried {e.get('step', '')}: {e.get('why', '')}"}.get(e["type"], f"left for you, suggests: {e.get('suggest', '')}")
+        what = {"operator_answered": f"answered from: {e.get('rule', '')}", "operator_retried": f"retried {e.get('step', '')}: {e.get('why', '')}"}.get(e["type"], f"left for you, suggests: {e.get('suggest', '')}")
         lines.append(plain(cell(f"  {e['key']}  {clean(what)}", width), "dim"))
     return lines
 
@@ -750,7 +750,7 @@ class Landing:
         verdict = self.verdicts.get("prs", {}).get(url)
         later = verdict["why"] if verdict and verdict["kind"] in ("wait", "held") else ""
         entry = self.entry(url)
-        if work_item and (entry is None or entry.get("tick") or entry.get("lead")) and not self.allows(work_item):  # no go of yours covers it
+        if work_item and (entry is None or entry.get("tick") or entry.get("no_go")) and not self.allows(work_item):  # no go of yours covers it
             return ""
         if entry:
             if entry.get("tick") and self.refused(url):
@@ -1386,7 +1386,7 @@ def stage_heading(run: Run, stage: str, indexes: list[int], events: list[dict[st
     return Line([Span(f" {stage} ", block(style) if style != "dim" else "bold"), Span(f"  {word}", style), Span(f"   {total}" if total else "", "dim")])
 
 
-def sent_back(seen: list[dict[str, Any]]) -> list[tuple[int, str]]:
+def rounds_back(seen: list[dict[str, Any]]) -> list[tuple[int, str]]:
     """Each round a later step sent back, and why."""
     found, rounds, why = [], 0, ""
     for e in seen:
@@ -1426,7 +1426,7 @@ RUN_FILES = (  # written mid-run: they sit with the step running at their last w
     "draft.md", "annotations.md", "talk-settings.json", "design-note.md",
 )
 NEXT_FILES = ("standards.md", "rubric.md", "glossary.md", "rounds.md", "rounds-earlier.md", "rounds.json", "departures.md", "disputed.md")  # written as a prompt is built, before its step logs `running`
-EVENT_FILES = {LOOKED: ("lead_left", "lead_answered", "lead_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
+EVENT_FILES = {LOOKED: ("operator_left", "operator_answered", "operator_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
 
 
 def home_step(path: str, run: Run, events: list[dict[str, Any]]) -> int | None:
@@ -1523,7 +1523,7 @@ def timeline(run: Run, events: list[dict[str, Any]], reports: tuple[str, ...], w
         if past and not earlier:
             row += [Span("  "), Span(f" +{len({number for number, _ in past})} older ", "button", f"key:{ord('e')}")]
         lines.append(Line(row, path=latest))
-        lines += [Line([Span(under, "dim"), Span(cell(f"round {number}", 10)), Span(f"← {why}", "dim")]) for number, why in sent_back(seen)]
+        lines += [Line([Span(under, "dim"), Span(cell(f"round {number}", 10)), Span(f"← {why}", "dim")]) for number, why in rounds_back(seen)]
         lines += [file_row([Span(under, "dim")], path, room) for path, _ in beside if path]
         lines += [file_row([Span(under, "dim")], path, room, FILE_NOTES.get(path.rsplit("/", 1)[-1], "")) for path in placed.get(index, []) if earlier or latest_name(path.rsplit("/", 1)[-1]) == path.rsplit("/", 1)[-1]]
         if earlier:

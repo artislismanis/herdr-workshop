@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from . import old_names
 from .pipeline import OUTER_STATE, config, state_root
 
 BIN = Path(__file__).resolve().parents[1] / "agent-bin"
@@ -31,10 +32,18 @@ def git_asks(helper: str) -> dict[str, str]:
     return {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": "", "GIT_CONFIG_KEY_1": key, "GIT_CONFIG_VALUE_1": helper}
 
 
+def _files_moved() -> bool:
+    """Whether the hooks can write in the state folder: docs/reference/run-files.md."""
+    from .store import FORMAT  # here, as the `gh` of an agent loads this file at each call
+
+    return not next(old_names.unmoved(state_root(), FORMAT), "")
+
+
 def agent_env() -> dict[str, str]:
     """What an agent with a token starts with. It holds no secret, and a call that misses the stand-in finds no login. The blank one keeps yours from its hooks and MCP servers."""
     empty = Path(os.path.abspath(state_root())) / NO_LOGIN
-    empty.mkdir(parents=True, exist_ok=True)
+    if _files_moved():
+        empty.mkdir(parents=True, exist_ok=True)
     return {"GH_TOKEN": MADE_UP, "GITHUB_TOKEN": "", "GH_CONFIG_DIR": str(empty)} | git_asks(f"!{shlex.quote(str(BIN / 'gh'))} auth git-credential")
 
 
@@ -66,6 +75,8 @@ def session_records(root: Path) -> Path:
 
 def record_new(session: str, kind: str) -> None:
     """Records a session that has no record, by its hook, as one after a `/clear` or a resumed Principal has an id workshop didn't give it. An agent that workshop started stays what it was, and is never made a Principal."""
+    if not _files_moved():
+        return
     record = session_records(state_root()) / session
     if not record.exists() and not (kind == "lead" and record.with_name(f"{session}.guard").exists()):
         record.parent.mkdir(parents=True, exist_ok=True)

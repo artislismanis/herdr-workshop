@@ -13,11 +13,11 @@ from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
-from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
+from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
-from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
+from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
@@ -53,7 +53,7 @@ def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
             print(f"{name}: starting the {sweep} sweep")
             try:
                 begin_sweep(engine, cfg, name, sweep)
-            except (Park, PipelineError, *STOPS) as failed:
+            except (Stop, PipelineError, *STOPS) as failed:
                 print(f"{name}: {sweep} sweep didn't start: {failed}")
 
 def check_chat(engine: Engine, cfg: dict[str, Any], root: Path | None = None) -> None:
@@ -519,7 +519,7 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
             print(f"{run.repo}: starting the {what} on {run.pr}")
             try:
                 begin_it(engine, cfg, run.pr)
-            except (Park, PipelineError, *STOPS) as failed:
+            except (Stop, PipelineError, *STOPS) as failed:
                 if limited_by(failed):
                     engine.keep_watched(run.pr, unmarked)
                     print(f"{run.repo}: the {what} on {run.pr} waits for GitHub's hourly limit")
@@ -531,8 +531,9 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
 
 def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     """The second checks, then one second AI review for each other drafted PR that's due one, then a reply run for each blocking verdict. All obey max_active and the usage limits, and none needs the watch."""
-    from .features import second_check
+    from .features import late_findings, second_check
 
+    hooked(engine, "late_findings", "tick_reviews", partial(late_findings.tick_reviews, engine, cfg))  # first, as a reply run it settles holds no review
     hooked(engine, "second_check", "tick_reviews", partial(second_check.tick_reviews, engine, cfg))
     landing = saved_landing(engine.store, cfg).repos
     history = engine.store.history() if landing else []
@@ -565,7 +566,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         print(f"{run.repo}: starting the second AI review of {run.pr}")
         try:
             begin_independent(engine, cfg, run, head)
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             engine.store.event(run, "check_failed", reason=f"The second AI review didn't start: {failed}")
             engine.tools.notify(f"Workshop: the second AI review of {run.key} didn't start", f"{failed} {run.pr}")
     merged_prs = {pr["url"] for pr in engine.store.read(SNAPSHOT).get("prs", {}).get("items", []) if pr["state"] == "merged"}
@@ -601,7 +602,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         try:
             begin_reply(engine, cfg, run.pr, found)
             engine.store.event(run, "independent_reply", pr=run.pr, findings=blocking)
-        except (Park, PipelineError, *STOPS) as failed:
+        except (Stop, PipelineError, *STOPS) as failed:
             if limited_by(failed):
                 run = engine.store.load(run.repo, run.key)  # the start can have saved it too
                 run.handed = False
@@ -711,16 +712,17 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
         consulted = consult_operator(engine, cfg)
         check_chat(engine, cfg, root)
-        started, waited = time.monotonic(), []
+        waited, turns = [], []
 
         def turn() -> None:
+            turns.append(HOLDING[-1])
             if waited:
                 engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
             tick(engine, cfg, consulted, batch)
             workstream_lead.collect(engine)
 
         if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-            print(f"Held the lock for {time.monotonic() - started:.1f}s")
+            print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
         poll(cfg, engine.store)
         sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
         score(engine, cfg, root)  # this late, as its model calls delay only the install
@@ -765,7 +767,7 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, st
 def why_unstarted(pipeline: str, failed: Exception) -> str:
     """The error, after the pipeline's name where the fault is the pipeline's and its text doesn't name it or a profile cell."""
     said = str(failed)
-    faulty = isinstance(failed, PipelineError) or isinstance(failed.__cause__, PipelineError)  # a missing prompt arrives as a Park
+    faulty = isinstance(failed, PipelineError) or isinstance(failed.__cause__, PipelineError)  # a missing prompt arrives as a Stop
     named = said.startswith((f"{pipeline}:", f"{pipeline}.", "profiles.", "profiles ")) or f"{pipeline}.toml" in said or said.endswith(f" {pipeline}")
     return f"{pipeline} pipeline: {said}" if faulty and not named else said
 
@@ -860,7 +862,7 @@ def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
                 if left_out:
                     run.left_out += [one for one in left_out if one not in run.left_out]
                     engine.save(run)
-            except (Park, PipelineError, *STOPS) as failed:  # it stops no other work item, and the next tick tries again
+            except (Stop, PipelineError, *STOPS) as failed:  # it stops no other work item, and the next tick tries again
                 skipped[work_item] = failing[work_item] = why_unstarted(pipeline, failed)
                 if said.get(work_item) != failing[work_item]:
                     print(f"{name}: {key} didn't start, {failing[work_item]}")

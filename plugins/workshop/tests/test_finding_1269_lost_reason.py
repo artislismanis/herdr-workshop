@@ -19,13 +19,13 @@ class LostReason(Waits):
         (folder / "merges.md").write_text(f"{URL}\n{LOWER}\n", encoding="utf-8")
         (folder / "merge-heads.json").write_text(json.dumps({URL: "a1", LOWER: "a1", "held": {URL: "you cancelled the merge"}}), encoding="utf-8")
         self.engine.answer, self.tools.approve = mock.Mock(), lambda url, body: None
-        self.tools.pr["isDraft"], landed = False, []
-        self.tools.merge = lambda url, admin, sha: (landed.append(url), self.land(url, admin, sha))
+        self.tools.pr["isDraft"], merges = False, []
+        self.tools.merge = lambda url, admin, sha: (merges.append(url), self.land(url, admin, sha))
         self.engine.store.write(MERGING, {LOWER: {"tick": True, "approved": "a1", "from": "a1", "branch": "main", "checks": [], "since": self.now, "rounds": 0, "run": ""}})
         with mock.patch.object(self.tools, "checks", side_effect=Offline("no network")), self.assertRaises(Offline):
             merge_listed(self.engine, self.cfg, lister)  # "your go isn't taken"
         merge_listed(self.engine, self.cfg, lister, old_go=True)  # as cancelling another listed PR does
-        self.assertNotIn(URL, landed)
+        self.assertNotIn(URL, merges)
 
 
 if __name__ == "__main__":

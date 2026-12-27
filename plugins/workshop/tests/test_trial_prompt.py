@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop import profiles, scoring  # noqa: E402
 from workshop.doctor import models  # noqa: E402
-from workshop.engine_base import RETHINK, RETHINK_OPEN, Park, pr_text  # noqa: E402
+from workshop.engine_base import RETHINK, RETHINK_OPEN, Stop, pr_text  # noqa: E402
 from workshop.pipeline import PipelineError, contract_text, expand, load, prompt_text, prompts_of, validate  # noqa: E402
 from workshop.tools import ToolError  # noqa: E402
 from fakes import Case  # noqa: E402
@@ -198,7 +198,7 @@ class Running(Case):
     def test_a_retry_on_the_trial_arm_keeps_the_light_prompt(self):
         run = self.to_review("trial")
         with drawing("main"):
-            run = self.engine.retry(self.park_gone(run))
+            run = self.engine.retry(self.stop_gone(run))
         self.assertEqual(run.current["id"], "ai-review")
         self.assertIn(LIGHT, self.sent(run, 1))
 
@@ -217,7 +217,7 @@ class Running(Case):
         self.assertEqual(texts[0], texts[1])
 
     def test_a_made_up_prompt_name_stops_the_start_before_the_work_item_is_claimed(self):
-        with self.assertRaisesRegex(Park, "made-up.md"):
+        with self.assertRaisesRegex(Stop, "made-up.md"):
             self.engine.start("repo", "DE-1", self.root, "main", reviewed({**TRIAL, "prompt": "made-up.md"}), self.source)
         self.assertNotIn("claimed", [e["type"] for e in self.engine.store.history()])
 
@@ -277,7 +277,7 @@ class Refused(Running):
     def test_a_retry_of_the_first_full_round_is_still_told_of_the_notes(self):
         run = self.review(self.to_review("trial"), ("F1", "blocking", "it breaks"))
         self.rate("high")
-        run = self.engine.retry(self.park_gone(self.second_round(run)))
+        run = self.engine.retry(self.stop_gone(self.second_round(run)))
         self.assertIn("Earlier rounds used a lighter rule", max(self.engine.store.files(run).glob("prompt-ai-review-*.md")).read_text(encoding="utf-8"))
 
     def at_review(self, pipeline):
@@ -412,10 +412,10 @@ class Refused(Running):
         run = self.review(run, ("F1", "blocking", "it breaks"), ("F2", "note", "the search box takes raw SQL"), ("F3", "blocking", "a leak"))
         with drawing("trial"):
             run = self.fixed(run)
-        run = self.engine.retry(self.park_gone(run))
+        run = self.engine.retry(self.stop_gone(run))
         run = self.review(run, ("F1", "note", "it breaks at night"), ("F3", "note", "Security: a leak"))
         self.assertEqual(run.current["id"], "pr-text")
-        run = self.engine.retry(self.park_gone(run))
+        run = self.engine.retry(self.stop_gone(run))
         self.assertEqual(self.engine._gaps(run), ["- it breaks at night", "- 1 note about a suspected security fault is left out here. The report of the review holds it."])
         for path in self.engine.store.files(run).glob("prompt-pr-text-*.md"):
             self.assertNotIn("raw SQL", path.read_text(encoding="utf-8"))
@@ -481,7 +481,7 @@ class OwnPrompt(Running):
                 self.assertEqual(self.engine._keeps_skills(run, step | {"fresh": True}), keeps)
 
     def test_a_rethink_gets_it_too(self):
-        run = self.park_gone(self.build())
+        run = self.stop_gone(self.build())
         (self.engine.store.files(run) / RETHINK_OPEN).write_text("None is left open.", encoding="utf-8")
         run.next_prompt = RETHINK
         self.engine.save(run)

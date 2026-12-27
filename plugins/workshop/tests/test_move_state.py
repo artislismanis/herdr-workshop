@@ -43,6 +43,12 @@ def event(kind, **more):
     return {"at": "2026-12-01T10:00:00Z", "type": kind, "repo": "shop", "key": "K-1", **more}
 
 
+def moved_log(events, number=2):
+    """These lines of a log in the old format, as the move leaves them."""
+    names, data = move_state.Names(Path("/no-state"), move_state.load(move_state.TABLES)), "".join(json.dumps(one) + "\n" for one in events).encode()
+    return [json.loads(line) for line in names.moved("events.jsonl", data, number, names.pairs(data, number, ())).splitlines()]
+
+
 class State(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -238,7 +244,7 @@ class Moves(State):
             (event("send_back_cause", source="self-review", causes=["tests"]), {"source": "your-review"}),
             (event("scored", target="implement", label="implement"), {"target": "build"}),
             (event("independent_review", delivery="K-1", pr="u"), {"type": "second_ai_review"}),
-            (event("independent_verdict", verdict="PASS"), {}),
+            (event("independent_verdict", verdict="PASS"), {"type": "second_ai_verdict"}),
             (event("dropped", reason="implement is not worth it"), {}),
             *((event("spent", step=old, usd=1.5), {"step": new}) for old, new in (("lead-chat", "principal"), ("workstream-lead", "lead"), ("lead", "operator"), ("lead-stops", "operator"), ("implement", "build"))),
             (event("later", step="lead"), {}),
@@ -251,7 +257,7 @@ class Moves(State):
         for changed in (True, False):
             self.fresh()
             found = self.one_run(brief_changed=changed, sent_back="implement", extra={"brief_changed": 1})
-            self.assertEqual(list(found.items())[-3:], [("work_item_changed", changed), ("sent_back", "build"), ("extra", {"brief_changed": 1})])
+            self.assertEqual(list(found.items())[-3:], [("work_item_changed", changed), ("sender", "build"), ("extra", {"brief_changed": 1})])
         self.fresh()
         pairs = [(event("created", ticket="K-2", title="ticket"), event("created", work_item="K-2", title="ticket")), (event("left_alone", ticket="", why="ticket"), event("left_alone", work_item="", why="ticket")),
                  (event("follow_up_filed", ticket="K-3"), event("follow_up_filed", work_item="K-3")), (event("board_ask", tickets=2, waited=1.5), event("board_ask", work_items=2, waited=1.5)),
@@ -328,7 +334,7 @@ class Writes(State):
         self.assertEqual(code, 0)
         self.assertEqual(self.tree(), before)
         self.assertFalse((self.root / "lock").exists())
-        for line in ('- status: "running"\n', '+ state: "working"\n', '+ sent_back: "build"\n', "runs/shop--K-1/implement-1.md -> runs/shop--K-1/build-1.md\n",
+        for line in ('- status: "running"\n', '+ state: "working"\n', '+ sender: "build"\n', "runs/shop--K-1/implement-1.md -> runs/shop--K-1/build-1.md\n",
                      f"- See {self.at('brief.md')}\n+ See {self.at('work-item.md')}\n", 'events.jsonl:2\n- step: "implement"\n+ step: "build"\n', "Would change 4 files.\n"):
             self.assertIn(line, out)
 

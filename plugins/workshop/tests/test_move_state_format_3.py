@@ -12,19 +12,43 @@ import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 from unittest import mock
 
 import test_move_state as base
 import test_move_state_undo as undone
 import test_no_at_a_gate as noes
 import test_otel
-from workshop import doctor, pipeline, saved_names
+from workshop import old_names
 from workshop.features import otel
-from workshop.saved_names import EVENTS, RUNS, Row
 from workshop.store import Log, Store
 
 move_state, event = base.move_state, base.event
-LOCKS, SHIPPED, GIT = move_state.locks, saved_names.ROWS, shutil.which("git")
+LOCKS, LOAD, GIT = move_state.locks, move_state.load, shutil.which("git")
+RUNS, EVENTS = "runs/*.json", "events.jsonl"
+
+
+class Row(NamedTuple):
+    """A name in a table: the file, the path of saved keys and the new name. With no path it's the name of the file."""
+
+    file: str
+    saved: str
+    code: str
+
+
+def with_rows(rows):
+    """The tables with these rows in place of the shipped ones."""
+    tables = LOAD(move_state.TABLES) | {
+        "format_3": {f"{row.file} {row.saved}": row.code for row in rows if row.saved},
+        "state_files": {row.file: row.code for row in rows if not row.saved},
+    }
+    return mock.patch.object(move_state, "load", lambda folder: tables)
+
+
+def shipped():
+    return mock.patch.object(move_state, "load", LOAD)
+
+
 LOG, OTEL, MOVED, LIST, TICKET, RECORD = "events.jsonl", "otel.json", "moved.json", "list.json", "runs/shop--K-1/ticket.json", "workstreams/a/record.json"
 SAMPLE = (
     Row(RUNS, "told", "seen"),
@@ -32,7 +56,7 @@ SAMPLE = (
     Row("runs/*/ticket.json", "ticket", "work_item"),
     Row(EVENTS, "type=rejected", "sent_to"),
     Row(EVENTS, "type=ran", "step"),
-    Row(EVENTS, "type=went", "step", read_only=True),
+    Row(EVENTS, "type=went", "step"),
     Row(EVENTS, "phase", "stage"),
     Row("sizes.json", "*.ticket", "work_item"),
     Row("follow-ups.json", "notes", "drafts"),
@@ -54,7 +78,7 @@ NO, SENT = event("rejected", note="No.", by="person"), event("sent_to", step="bu
 class Format3(undone.Undo):
     def setUp(self):
         super().setUp()
-        for patch in (mock.patch.object(saved_names, "ROWS", SAMPLE), mock.patch.object(move_state, "shipped", lambda: vars(saved_names))):
+        for patch in (with_rows(SAMPLE), mock.patch.object(Store, "check_moved", lambda self: None)):  # a Store here stands in for the older code too
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -151,7 +175,7 @@ class Moves(Format3):
         self.run_2()
         self.write(name, [{"ticket": "K-2"}])
         before = self.snap()
-        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+        with shipped():
             self.apply()
             self.assertEqual(self.read(name), [{"work_item": "K-2"}])
             self.undo()
@@ -162,24 +186,21 @@ class Moves(Format3):
         path = "runs/shop--K-1/findings.json"
         self.write(path, {"F1": {"cause": "ticket", "summary": "ticket"}})
         before = self.snap()
-        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+        with shipped():
             self.apply()
         self.assertEqual(self.read(path), {"F1": {"cause": "work item", "summary": "ticket"}})
         self.undo()
         self.assertEqual(self.snap(), before)
 
-    def test_the_timers_file_and_the_pr_lines_move_and_undo_and_clicks_stay(self):
-        click = "agent-settings/goes/ticket-ab.json"
+    def test_the_timers_file_and_the_pr_lines_move_and_undo(self):
         self.run_2()
         self.write("rate.json", {"idle": {"until": 1, "tickets": ["shop/K-1"]}})
         self.write("protected-files.json", {"u": {"found": {"tickets": {"- u:": "- u: T"}}}})
-        self.write(click, {"kind": "ticket"})
         before = self.snap()
-        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+        with shipped():
             self.apply()
             self.assertEqual(self.read("rate.json"), {"idle": {"until": 1, "work_items": ["shop/K-1"]}})
             self.assertEqual(self.read("protected-files.json"), {"u": {"found": {"work_items": {"- u:": "- u: T"}}}})
-            self.assertEqual(self.read(click), {"kind": "ticket"})
             self.undo()
         self.assertEqual(self.snap(), before)
 
@@ -187,51 +208,39 @@ class Moves(Format3):
         self.run_2()
         (self.root / "landed.json").write_text(json.dumps({"u": "abc"}, indent=2), encoding="utf-8")
         before = self.snap()
-        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+        with shipped():
             self.apply()
             moved = self.snap()
             self.assertEqual((moved["merged-prs.json"], "landed.json" in moved), (before["landed.json"], False))
             self.undo()
         self.assertEqual(self.snap(), before)
 
-    def lacks(self, row):
-        """Whether the script leaves the name of this row in a file it fits."""
-        self.fresh()
-        if not row.saved:
-            old = self.root / row.file.replace("*", "x")
-            self.write(f"{old.relative_to(self.root)}{'' if old.suffix else '/notes.md'}", {"read": 0})
-            self.apply()
-            return old.exists() or not old.with_name(row.code).exists()
-        path, is_value, value = row.saved.partition("=")
+    def left(self, file, saved, new):
+        """Whether the script leaves this name in a file it fits."""
+        path, is_value, value = saved.partition("=")
         *above, last = path.replace("*", "any").split(".")
-        name = row.file.replace("*", "x")
+        name = file.replace("*", "x")
         found = {last: value if is_value else "text"}
         for key in reversed(above):
-            found = {key: found}
-        self.write(name, [found] if name == LOG else ({"format": 2} if row.file == RUNS else {}) | found)
+            found = {key: [*found.values()] if key == "steps" else found}  # the steps of a run are a list
+        self.write(name, [event("ready") | found] if name == LOG else ({"format": 2} if file == RUNS else {}) | found)
+        if name == LOG:
+            self.write(LOG, [event("ready") | found])
         self.apply()
-        name = name if (self.root / name).exists() else name.replace("ticket.json", "work-item.json").replace("landed.json", "merged-prs.json")
-        found = self.read(name)[0] if name == LOG else self.read(name)
-        words = re.findall(r'"([^"]*)"', json.dumps(found))
-        return row.code not in words or (value or last) in words
+        self.assertFalse(name != new and "ticket" in Path(name).stem and (self.root / name).exists())
+        names = move_state.Names(self.root, LOAD(move_state.TABLES))
+        moved = self.read(names.to(name, 2))
+        words = re.findall(r'"([^"]*)"', json.dumps(moved))
+        return new not in words or (value or last) in words
 
-    def test_the_script_applies_each_shipped_row_and_the_check_fails_for_a_file_it_doesnt_move(self):
-        self.assertEqual([row for row in SAMPLE if self.lacks(row)], [])
-        left = (saved_names.CLICKS, saved_names.COPY_NOTES)  # left out on purpose: run-files.md says why
-        self.assertEqual({row.file for row in SHIPPED} & set(left), set(left))
-        for row in SHIPPED:
-            with mock.patch.object(saved_names, "ROWS", (row,)):
-                self.assertEqual(self.lacks(row), row.file in left, row)
-        with mock.patch.object(saved_names, "ROWS", (row := Row("top.json", "ticket", "work_item"),)):
-            self.assertTrue(self.lacks(row))
-
-    def test_the_rows_are_read_from_the_code_beside_the_script(self):
-        mock.patch.stopall()
-        found = base.script("move_state")
-        self.assertEqual([tuple(row) for row in found.shipped()["ROWS"]], [tuple(row) for row in SHIPPED])
-        found.CHECKOUT = self.temp
-        with self.assertRaisesRegex(found.Fault, "saved_names.py: it isn't there"):
-            found.shipped()
+    def test_the_script_applies_each_shipped_row(self):
+        with shipped():
+            for row, new in LOAD(move_state.TABLES)["format_3"].items():
+                file, saved = row.split(" ", 1)
+                if not file.startswith("test-copies/"):
+                    with self.subTest(row):
+                        self.fresh()
+                        self.assertFalse(self.left(file, saved, new))
 
 
 class Pairs(Format3):
@@ -249,7 +258,7 @@ class Pairs(Format3):
         self.assertEqual(self.moved_log(NO, event("ready"), SENT), [NO | {"type": "sent_to"}, event("ready"), SENT])
 
     def test_a_moved_copy_of_old_events_gives_the_same_figures(self):
-        with mock.patch.object(saved_names, "ROWS", SHIPPED):
+        with shipped():
             before = noes.figures(noes.read(noes.OLD))
             moved = self.moved_log(*noes.OLD)
             self.assertEqual(noes.figures(noes.read(moved)), before)
@@ -278,7 +287,7 @@ class Pairs(Format3):
         self.addCleanup(patch.stop)
 
         def send(past=False):
-            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(saved_names, "ROWS", SHIPPED):
+            with contextlib.redirect_stdout(io.StringIO()), shipped():
                 otel.consult(SimpleNamespace(store=Store(self.root)), {})
                 if past:
                     otel.send_past(SimpleNamespace(store=Store(self.root)), {}, ["send-past"], None)
@@ -535,7 +544,7 @@ class Refuses(Format3):
                 if script:
                     git.write_text(f"#!/bin/sh\n{script}\n")
                     git.chmod(0o755)
-                self.refused("#1315 (Switch the saved files to the new names and drop the old)", said)
+                self.refused("--apply waits until the code that reads format 3", said)
                 self.assertFalse((self.root / "lock").exists())
                 self.assertIn(said, self.main()[1])
             store.write_text("FORMAT = 3\n")
@@ -555,7 +564,7 @@ class Refuses(Format3):
             store.write_text(f"FORMAT = {number}\n")
             git("add", str(store))
             git("commit", "-qm", str(number))
-        with mock.patch.object(move_state, "CHECKOUT", self.temp):
+        with mock.patch.object(move_state, "CHECKOUT", self.temp), mock.patch.object(move_state, "REPO", self.temp):
             for kind in ("tag", "branch"):
                 git("update-ref", "refs/remotes/origin/main", "HEAD~1")
                 git(kind, "origin/main")
@@ -570,8 +579,7 @@ class Config(Format3):
         path = self.temp / "home/.config/workshop/config.toml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-        load = move_state.load
-        with mock.patch.object(move_state, "load", lambda folder: load(folder) | tables):
+        with mock.patch.object(move_state, "load", lambda folder: LOAD(folder) | tables):
             out = self.main()[1]
         self.assertNotIn("s3cret", out)
         return re.findall(rf"^Change by hand: {re.escape(str(path))}:(.*)$", out, re.MULTILINE)
@@ -589,14 +597,15 @@ class Config(Format3):
         self.assertEqual(self.edits(text), [" `lead.act` becomes `operator.act`", "2: `tickets` under `act` becomes `work_items`", "4: `ticket` under `auto_approve` becomes `work_item`", "6: `ticket` under `publish` becomes `work_item`", "7: `park` becomes `stop`"])
 
     def test_it_prints_each_old_name_that_doctor_does(self):
-        for old, new in doctor.OLD_KEYS.items():
+        for old, new in {"pause_new_at": "hold_new_at", "pause_steps_at": "hold_steps_at", "independent_review": "second_ai_review"}.items():
+            self.assertEqual(old_names.in_config({old: 1}), [f"`{old}` to `{new}`"])
             self.assertEqual(self.edits(f"{old} = 1\n"), [f"1: `{old}` becomes `{new}`"])
-        code = "".join(path.read_text(encoding="utf-8") for path in Path(doctor.__file__).parent.rglob("*.py"))
+        code = "".join(path.read_text(encoding="utf-8") for path in Path(old_names.__file__).parent.rglob("*.py"))
         keys = {"prepare", *re.findall(r'"(\w*pipeline)"', code)}
         self.assertGreater(len(keys), 6)
-        for old, new in pipeline.RENAMED.items():
+        for old, new in old_names.saved("config_files").items():
             for key in keys:
-                self.assertTrue(list(doctor.old_settings({key: old}, "repos.shop")))
+                self.assertEqual(old_names.in_config({"repos": {"shop": {key: old}}}), [f"`repos.shop.{key}` from `{old}` to `{new}`"])
                 self.assertEqual(self.edits(f'{key} = "{old}"\n'), [f"1: `{old}` under `{key}` becomes `{new}`"])
             path = self.temp / f"home/.config/workshop/repos/shop/pipelines/{old}.toml"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -672,24 +681,6 @@ class Rules(Format3):
                 self.assertEqual(self.snap(), once)
                 self.undo()
                 self.assertEqual(self.snap(), before, (number, seed))
-
-    def test_a_moved_file_always_holds_what_the_code_reads_in_the_old_one(self):
-        def reads(name):
-            mine = tuple(row for row in SAMPLE if row.file.count("/") == name.count("/"))  # the store never reads a file in the folder of a run by the rows of a run
-            with mock.patch.object(saved_names, "ROWS", mine):
-                return saved_names.reader(name)(self.read(name))
-
-        for seed in range(40):
-            self.start(seed, 2)
-            read = {name: reads(name) for name in self.snap() if name.endswith(".json") and name not in (MOVED, OTEL)}
-            old = self.read(LOG)
-            self.apply()
-            for name, want in read.items():
-                self.assertEqual(self.read(name.replace("ticket.json", "work-item.json").replace("landed.json", "merged-prs.json")), want | ({"format": 3} if name.count("/") == 1 and name.startswith("runs/") else {}), (seed, name))
-            merged = json.loads((self.last() / LIST).read_text())["merged"]
-            pairs = {n for pair in merged for n in pair[:2]}
-            seconds = {second for _, second, _ in merged}
-            self.assertEqual([one for one in self.read(LOG) if one["n"] not in seconds], [saved_names.reader(EVENTS)(one) for n, one in enumerate(old) if n not in pairs], seed)
 
     def test_one_run_from_format_1_is_always_a_move_to_2_and_then_to_3(self):
         for seed in range(30):

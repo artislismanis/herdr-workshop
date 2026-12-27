@@ -266,14 +266,14 @@ class Loops(Case):
             with self.subTest(person=person):
                 self.setUp()
                 self.tools.replies = ["SAME | the cache"]
-                run = self.park_gone(self.qa(self.engine.retry(self.capped())))
+                run = self.stop_gone(self.qa(self.engine.retry(self.capped())))
                 run = self.engine.retry(run, note, person=person)
                 self.assertIn(DIAGNOSE, self.sent())
                 self.assertNotIn("checks failed", self.sent())
 
     def test_your_note_after_its_agent_went_away_gets_the_fix_prompt(self):
         self.tools.replies = ["SAME | the cache"]
-        run = self.park_gone(self.qa(self.engine.retry(self.capped())))
+        run = self.stop_gone(self.qa(self.engine.retry(self.capped())))
         self.engine.retry(run, "Look at the lock")
         self.assertIn("checks failed", self.sent())
         self.assertNotIn(DIAGNOSE, self.sent())

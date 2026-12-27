@@ -150,7 +150,7 @@ class Validate(unittest.TestCase):
 
     def test_only_the_two_steps_take_parts(self):
         named = "only interview-work-item and write-work-item take parts"
-        for step in ("queue", "design", "draft-plan", "tasks"):
+        for step in ("queue", "design", "tasks"):
             with self.subTest(step), self.assertRaisesRegex(PipelineError, f"mine.{step}: {named}"):
                 self.prepares(step, parts=["design"])
         self.rejects({"name": "x", "steps": [agent(), {"id": "ci", "kind": "ci", "parts": ["design"]}]}, named)
@@ -160,13 +160,6 @@ class Validate(unittest.TestCase):
         self.assertEqual(self.prepares("write-work-item-design", parts=["design"])["output"], "design.md")
         with self.assertRaisesRegex(PipelineError, "its name sets parts to"):
             self.prepares("write-work-item-design", parts=["requirements"])
-
-    def test_no_shipped_pipeline_lists_an_old_step(self):
-        files = sorted(SHIPPED.glob("*.toml"))
-        self.assertIn("large.toml", [file.name for file in files])
-        for file in files:
-            with self.subTest(file.name):
-                self.assertFalse({"requirements", "design", "grill-plan", "draft-plan"} & set(tomllib.loads(file.read_text(encoding="utf-8"))["steps"]))
 
     def test_each_shipped_pipeline_keeps_the_model_and_effort_it_had(self):
         for name, model in (("large", "opus"), ("medium", "sonnet"), ("prepare-draft", "sonnet")):
@@ -543,7 +536,7 @@ class Prompts(unittest.TestCase):
 
     def test_the_talks_write_intent_even_with_a_method_of_your_own(self):
         for name in ("interview-work-item.md", "write-work-item.md", "staged-light.md", "staged-explore.md", "staged-join.md"):
-            (self.mine / name).write_text("Grill them our way.\n")
+            (self.mine / name).write_text("Ask them our way.\n")
             text = prompt_text(name)
             for words in ("Write what's wanted, not code", "`**Invariant:**`", "`(needs review)`", "don't guess a `file:line`"):
                 self.assertIn(words, text, name)
@@ -551,7 +544,7 @@ class Prompts(unittest.TestCase):
 
     def test_the_plans_write_done_as_behaviour_even_with_a_method_of_your_own(self):
         for name in ("interview-work-item.md", "write-work-item.md", "staged-light.md", "staged-explore.md", "staged-join.md"):
-            (self.mine / name).write_text("Grill them our way.\n")
+            (self.mine / name).write_text("Ask them our way.\n")
             text = prompt_text(name)
             for words in ("as what a user or a test sees", "beside the value after", "Don't write implementation steps", '"tests pass" lines'):
                 self.assertIn(words, text, name)

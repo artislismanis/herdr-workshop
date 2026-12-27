@@ -32,7 +32,7 @@ The Principal alone has this hook. The agents of a run keep their dialogs. So do
 Workshop writes these lines from the files in the folder of the run. The box, the board and `workshop needs-you --json` all get them. A card on the board cuts each line after a few rows. Where a box lacks one of these lines, the refusal gives every line.
 
 - `What it does` is the first paragraph of the PR text in `pr.md`. With no such file, it comes from `work-item.md`. A sweep proposal gives its `What:` line or its question.
-- `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
+- `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. Workshop gives a heading a line of its own only where a step sits under it. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
 - `Release steps` says why `build.md` gives no step, or why `release.md` can't be read. Steps can still be left to do.
 - `Picking option` says what a pick of that option does. A merge, a drop and a send back from the board get no line.
 

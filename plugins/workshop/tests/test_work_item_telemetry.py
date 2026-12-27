@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import random
-import re
 import sys
 import time
 import unittest
@@ -19,13 +18,11 @@ sys.path.insert(0, str(PLUGIN))
 from workshop import events as event_table  # noqa: E402
 from workshop.events import logged_as  # noqa: E402
 from workshop.features import otel  # noqa: E402
-from workshop.saved_names import EVENTS, reader  # noqa: E402
 from workshop.share import build  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
 
-# What the code at 550b3be4 gave for the generated logs, so a change to a figure moves it.
-BEFORE = "ba87232c1037df322a0ac961944ba8775804bac8c68380ae8bb213ffee285930"
-RENAMED = {"work_items_finished": "tickets_finished", "cost_per_work_item": "cost_per_ticket", "rounds_per_work_item": "rounds_per_ticket", "by_work_item": "by_ticket", "per_work_item": "per_ticket", "work_items": "tickets"}
+# What the code at b3fd6848 gave for the generated logs, with `sent_back` and `came_back_again` in its JSON as `senders` and `came_back_again`. A change to a figure moves it.
+BEFORE = "2dc2634fe74fe42a3384961009238debb942e7cda00e0ad2caa44725bc7fced9"
 SEEDS = range(200)
 
 
@@ -47,7 +44,7 @@ def log(seed):
     for number in range(rng.randint(3, 8)):
         repo, key = rng.choice(["alpha", "beta"]), str(number)
         add("sized", repo, f"prep-{key}", size=rng.choice("SML"), by="you")
-        spent(repo, f"prep-{key}", rng.choice(["design", "draft", "outline"]))
+        spent(repo, f"prep-{key}", rng.choice(["interview-work-item-design", "draft", "outline"]))
         add("signed_off", repo, f"prep-{key}")
         add("claimed", repo, key)
         add("rated", repo, key, risk=rng.choice(["low", "medium", "high"]), by=rng.choice(["you", "default"]))
@@ -64,7 +61,7 @@ def log(seed):
         if rng.random() < 0.5:
             add("stop", repo, key, reason="CI needs a look")
             add("intervened", repo, key, what=rng.choice(["approve", "answer", "your-review"]), step=rng.choice(["tasks-ok", ""]))
-        add("shadow", repo, key, step=rng.choice(["handover", "tasks-ok"]), verdict=rng.choice(["passes", "asks"]), source="ticket", head="abc", score=1, reviewer={"risk": rng.choice(["low", "medium", "high"])})
+        add("shadow", repo, key, step=rng.choice(["handover", "tasks-ok"]), verdict=rng.choice(["passes", "asks"]), source="work_item", head="abc", score=1, reviewer={"risk": rng.choice(["low", "medium", "high"])})
         add("finding", repo, key, step="ai-review", id=f"f{number}", outcome=rng.choice(["fixed", "disputed", "dropped"]), round=1, model="claude-opus-5-6", kind=rng.choice(["blocking", "note"]))
         add("step", repo, key, step="build", state="done", pr=f"https://x/pull/{number}", peak_context=rng.randint(100, 9000))
         if rng.random() < 0.2:
@@ -86,27 +83,11 @@ def log(seed):
     return events
 
 
-def old_names(found):
-    if isinstance(found, dict):
-        return {RENAMED.get(name, "ticket" if name == "work_item" else name): old_names(value) for name, value in found.items()}
-    if isinstance(found, list):
-        return [old_names(value) for value in found]
-    if isinstance(found, float):
-        return round(found, 6)
-    return "ticket" if found == "work_item" else found
-
-
 def figures(events):
-    """The text, `--json` and `--share`, under the old names. Only `schema` differs, so it's left out."""
-    events = [reader(EVENTS)(event) for event in events]
+    """The text, `--json` and `--share`. Only `schema` differs, so it's left out."""
     shared = build(events, "", "2026-12-26", None, None)
     del shared["schema"]
-    text = re.sub(r"(  \w+: \d+) merged(, \d+ rejected)", r"\1 landed\2", stats(events)).replace(", not ended", ", not landed")
-    data = stats_data(events)
-    for one in data["corrections"].values():
-        one["landed"] = one.pop("merged")
-        one["open"] = {key: what.replace(", not ended", ", not landed") for key, what in one["open"].items()}
-    return [text.replace("  work_item: ", "  ticket: ").replace("(work_item)", "(ticket)"), old_names(data), old_names(shared)]
+    return [stats(events), stats_data(events), shared]
 
 
 def keys(found):
@@ -127,7 +108,7 @@ def utc():
 
 
 class OldAndNewFigures(unittest.TestCase):
-    def test_old_logs_give_the_same_figures_under_the_new_names(self):
+    def test_the_logs_give_the_figures_they_gave(self):
         digest = hashlib.sha256()
         with utc():
             for seed in SEEDS:

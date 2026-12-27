@@ -27,7 +27,8 @@ from workshop.boardview import WORK_ITEM_LINES, plain, work_item_context, wrappe
 from workshop.features import hidden_check, protected_edit  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
 from workshop.store import FORMAT, SIZING, Run, Store, write_json  # noqa: E402
-from board_fakes import as_saved, run  # noqa: E402
+from board_fakes import run  # noqa: E402
+from test_move_state import move_state  # noqa: E402
 
 CODE = PLUGIN / "workshop"
 MODULES = ("board", "boardview", "card", "stopcards", "store", "engine", "sources", "tools", "operator", "learn", "merging", "tick", "where", "scoring", "hidden", "features/hidden_check", "features/protected_edit")
@@ -190,17 +191,20 @@ class Generated(unittest.TestCase):
 
     def test_a_workstream_adds_what_the_old_code_added(self):
         keys, added = ("7", "8", "9", "10"), 0
-        (self.store.root / workstreams.FOLDER / "r--7").mkdir(parents=True)
+        names, record, old = move_state.Names(self.store.root, move_state.load(move_state.TABLES)), f"{workstreams.FOLDER}/r--7/record.json", Store(self.store.root / "as-it-was")
+        for store in (self.store, old):
+            (store.root / record).parent.mkdir(parents=True)
         for _ in range(ROUNDS):
             design = self.random.choice(("", "The design.", "Two\nlines."))
             listed = self.random.sample(keys, self.random.randint(1, 4))
             entries = [{"ticket": f"r/{self.random.choice(keys)}", "kind": self.random.choice(workstreams.KINDS), "text": self.random.choice(("Renamed.", "Moved.")), "pr": self.random.choice(("", "https://example.test/pr/1"))} for _ in range(self.random.randint(0, 5))]
             chain = [{"ticket": f"r/{key}", "after": f"r/{self.random.choice(keys)}" if self.random.random() > 0.3 else ""} for key in listed]
-            write_json(self.store.root / workstreams.FOLDER / "r--7" / "record.json", {"design": design, "tickets": chain, "log": entries})
+            write_json(old.root / record, {"design": design, "tickets": chain, "log": entries})
+            (self.store.root / record).write_bytes(names.moved(record, (old.root / record).read_bytes(), 2))
             upstream = [(key, f"{self.random.choice(('Step one.', ''))}\n{design}") for key in self.random.sample(keys, 2)]
-            given = (self.store, "r", self.random.choice(keys), self.random.choice(("Body", f"Body\n{design}")), upstream)
-            new = workstreams.for_work_item(*given)
-            self.assertEqual(new, old_for_brief(*given))
+            given = ("r", self.random.choice(keys), self.random.choice(("Body", f"Body\n{design}")), upstream)
+            new = workstreams.for_work_item(self.store, *given)
+            self.assertEqual(new, old_for_brief(old, *given))
             added += bool(new[0])
         self.assertGreater(added, ROUNDS // 4)
 
@@ -212,20 +216,19 @@ class Generated(unittest.TestCase):
         settled = {"repo", "key", "state", "held_as", "reason_code", "code_before_hold", "outcome", "outcome_text", "folder"}  # a save works some of these out again
         plain_fields = [f for f in fields(Run) if f.type in (str, bool, int, float) and f.name not in settled]
         self.assertIn("work_item_changed", {f.name for f in plain_fields})
-        on_disk = as_saved({f.name: f for f in plain_fields})
         path = self.store.path("r", "1")
         for _ in range(ROUNDS):
-            saved = {"format": FORMAT} | as_saved(run().saved() | {f.name: self.value(f.type) for f in plain_fields})
+            saved = {"format": FORMAT} | run().saved() | {f.name: self.value(f.type) for f in plain_fields}
             write_json(path, saved)
             self.store.save(self.store.load("r", "1"))
             again = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(set(again), set(saved))
-            self.assertEqual({name: again[name] for name in on_disk}, {name: saved[name] for name in on_disk})
+            self.assertEqual({f.name: again[f.name] for f in plain_fields}, {f.name: saved[f.name] for f in plain_fields})
 
     def test_a_saved_size_starts_or_asks_about_its_work_item_and_stays_as_it_was(self):
         for _ in range(ROUNDS):
             ref, ask = f"r/{self.random.randint(1, 99)}", self.random.random() > 0.5
-            entry = {"ticket": ref, "size": self.random.choice(("", "S", "M", "L")), "why": "Why.", "label": self.random.random() > 0.5, "ask": ask}
+            entry = {"work_item": ref, "size": self.random.choice(("", "S", "M", "L")), "why": "Why.", "label": self.random.random() > 0.5, "ask": ask}
             self.store.write(SIZING, {ref: entry})
             before, board = (self.store.root / SIZING).read_bytes(), self.board()
             with mock.patch.object(board, "send") as send:
@@ -407,7 +410,7 @@ class Renamed(unittest.TestCase):
             body = self.text().replace("\t", " ")
             read = {"key": "7", "title": "T", "body": body} | self.random.choice(({}, {"description": body}))
             self.put(folder / "work-item.md", f"# 7: T\n\n{body}\n")
-            self.put(folder / "ticket.json", self.random.choice((None, "{", '{"ticket": {"key": "7"}}', json.dumps({"ticket": read}), json.dumps({"ticket": read | {"body": "Older."}}))))
+            self.put(folder / "work-item.json", self.random.choice((None, "{", '{"work_item": {"key": "7"}}', json.dumps({"work_item": read}), json.dumps({"work_item": read | {"body": "Older."}}))))
             shutil.rmtree(self.root / "held-drafts", ignore_errors=True)
             with mock.patch.object(escaped.promote, "held_out", return_value=self.root / "held"):
                 draft = escaped.make([], "https://example.test/pr/9", "", "A fault.")

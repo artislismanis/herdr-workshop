@@ -1,6 +1,6 @@
 # Workshop
 
-Turns a work item from GitHub, Jira or a Markdown intent into a self-reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
+Turns a work item from GitHub, Jira or a Markdown intent into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
 
 ## Set up
 
@@ -47,6 +47,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [The now and next page](workshop/features/page.md) | The five parts · What goes under which part · When it is written · Add a line · What it can't see |
 | [The wait of the Principal and the Leads](workshop/features/principal_wait.md) | `workshop wait` · What wakes the Principal or a Lead · A fresh chat |
 | [Rework that starts with no yes](workshop/features/own_rework.md) | Stops that need your yes · The rounds · Your pick on the card |
+| [Late findings on the PR](workshop/features/late_findings.md) | Text left out of the comment · When the reply run stops holding the merge · Which fixes count · A refused comment |
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |

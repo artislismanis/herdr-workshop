@@ -10,7 +10,7 @@ from unittest import mock
 import test_reviews_together
 import test_send_to
 from workshop import __main__ as cli
-from workshop.engine_base import MERGING, Park
+from workshop.engine_base import MERGING, Stop
 from workshop.features import asks
 from workshop.reason_codes import COMMITTED_SECRET
 from workshop.shell import ToolError
@@ -80,7 +80,7 @@ class Answers(test_send_to.Sends):
             with self.subTest(command=command):
                 run = self.ended("tasks")
                 self.tools.statuses[run.agent] = "gone"
-                with mock.patch.object(self.engine, "_prompt_agent", side_effect=Park("No pane.", "broken")):
+                with mock.patch.object(self.engine, "_prompt_agent", side_effect=Stop("No pane.", "broken")):
                     run = self.engine.answer(run, "Use v2")
                 self.assertEqual((run.stands, "Use v2" in run.current["answered"]), ("stop", True))
                 before = len(self.tools.prompts)
@@ -209,7 +209,7 @@ class PromptUp(test_send_to.Sends):
                 self.assertNotRegex(said, r"(workshop|/ai) answer")
                 self.tools.statuses[self.agent] = "idle"
                 advance_all(self.engine)
-                self.assertIn("unparked", [e["type"] for e in self.engine.store.events(run)])
+                self.assertIn("went_on", [e["type"] for e in self.engine.store.events(run)])
 
     def test_each_command_that_refusal_names_works_while_the_prompt_is_up(self):
         for step, names in (("tasks", {"override", "send-to"}), ("build", {"retry", "override", "send-to"})):
@@ -428,7 +428,7 @@ class AnotherStepFirst(test_reviews_together.Case):
         self.tools.build, self.tools.fixed = self.tools.build + 1, ["a.py"]
         self.run = self.engine.answer(self.run, WORDS)
         self.assertEqual(self.at(), "ai-review")
-        self.engine._park(self.run, "ai-review asks for your call.", "question")
+        self.engine._stop_run(self.run, "ai-review asks for your call.", "question")
         self.tools.statuses[self.run.step_agent] = "gone"
         self.run = self.engine.answer(self.run, "It is fine")
         self.assertIn("It is fine", self.sent("ai-review"))
