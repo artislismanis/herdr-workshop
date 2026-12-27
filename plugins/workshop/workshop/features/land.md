@@ -148,7 +148,7 @@ The tick remembers three kinds of PR and asks GitHub nothing more about them:
 - A PR from Dependabot.
 - A PR that has left draft with no mark from the tick.
 
-Such a PR keeps its reason, its `unmerged` line and its last cell. It never holds up another merge in its repo. It gets no review when a reply run pushes a new head. It still gets the first review that its cell needs. `M` and `workshop merge` still merge it.
+Such a PR keeps its last cell. It keeps its reason and its `unmerged` line until it merges. It never holds up another merge in its repo. It gets no review when a reply run pushes a new head. It still gets the first review that its cell needs. `M` and `workshop merge` still merge it.
 
 Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR or a base with over 100 checks gets a full read every tick.
 

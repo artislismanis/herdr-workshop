@@ -182,7 +182,7 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
             runs.remove(run)
         for run in [r for r in runs if r.pr in left]:  # nor does one left for good
             runs.remove(run)
-            if run.pr not in waiting:
+            if run.pr not in waiting and not run.merged_by:
                 judge(engine, [run.pr], "leave", left[run.pr]["why"])
                 if left[run.pr]["held"]:
                     engine.holds.setdefault(run.pr, left[run.pr]["held"])

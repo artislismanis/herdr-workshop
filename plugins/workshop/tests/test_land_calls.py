@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import contextlib
+import copy
 import io
 import json
 import random
@@ -13,6 +14,7 @@ from unittest import mock
 import test_land
 from fakes import FakeTools
 from test_land import TOP, URL
+from workshop import landing_reads
 from workshop.engine_base import CANCELLED, LANDING, LANDING_HELD, MERGING, VERDICTS
 from workshop.features import asks
 from workshop.shell import Offline, ToolError
@@ -331,6 +333,52 @@ class Calls(test_land.Lands):
         path.write_text(path.read_text().replace("PENDING", "SUCCESS"))
         self.tick()
         self.assertEqual((self.hub.merged, self.hub.prs["9"]["draft"], self.said()[0]["why"]), ([], True, "its checks haven't passed"))
+
+    def answers_that_merge(self):
+        """What the look would save if GitHub had no hold at the same commits, or nothing where the hold isn't one of GitHub's."""
+        found, hub = {}, (self.hub.prs, self.hub.base, self.hub.issues)
+        self.hub.prs = copy.deepcopy(self.hub.prs)
+        self.pr(checks=dict.fromkeys(self.hub.required, "SUCCESS"), threads=0, changes=False, files=["a.py"], mergeable="MERGEABLE", body="")
+        self.hub.base, self.hub.issues = dict.fromkeys(self.hub.required, "SUCCESS"), {"1": {**self.hub.issues["1"], "body": "Do it."}}
+
+        def acting(engine):
+            found.update(answers=engine.tools.answers, rules=engine.tools.rules, work_item=engine.tools.work_item)
+            raise ToolError("stopped before it acts")
+
+        with mock.patch("workshop.landing_reads.acting", acting):
+            self.tick()
+        self.hub.prs, self.hub.base, self.hub.issues = hub
+        return found
+
+    def test_the_tick_never_acts_on_saved_answers_that_say_merge(self):
+        """Each held PR gets saved answers that would merge it, under a look that still matches."""
+        pick, seen = random.Random(1044), Counter()
+        for number in range(60):
+            holds, ready = pick.sample(sorted(self.held()), pick.choice([1, 1, 2, 3])), pick.random() < 0.3
+            with self.subTest(number, holds=holds, ready=ready):
+                self.doCleanups()
+                self.setUp()
+                for why in holds:
+                    self.held()[why][0]()
+                if ready:
+                    self.engine.store.write(LANDING, {URL: {"head": "", "ready": self.hub.prs["9"]["head"]}})
+                    self.pr(draft=False)
+                self.settle()
+                saved, marks = self.engine.store.read(LANDING_READS), self.engine.store.read(LANDING)
+                first = self.said(), list(self.tools.notes), self.hub.prs["9"]["draft"]
+                merges = saved and self.answers_that_merge()
+                if not merges:
+                    seen["held by more than GitHub"] += 1
+                    continue
+                self.engine.store.write(LANDING_READS, {URL: {**saved[URL], **merges}})
+                began = []
+                with mock.patch("workshop.landing_reads.acting", side_effect=lambda engine, real=landing_reads.acting: (began.append(landing_reads.replaying(engine.tools)), real(engine))):
+                    self.tick()
+                self.assertEqual((self.hub.merged, self.engine.store.read(LANDING)), ([], marks))
+                self.assertEqual((self.said(), self.tools.notes, self.hub.prs["9"]["draft"]), first)
+                self.assertEqual(began, [True], "the saved answers led it to act, and the fresh ones did not")
+                seen["ready" if ready else "draft"] += 1
+        self.assertTrue(seen["ready"] and seen["draft"] > 9, seen)
 
     def test_a_head_that_waits_for_a_review_costs_few_calls_with_the_look_for_that_review(self):
         self.change(pushed="h0")
