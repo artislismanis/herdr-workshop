@@ -249,10 +249,10 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
 
     fix = fix_step(run) if stops.fits(engine, run, "send-to") else ""
     starts = gate_pick.effect(run, found) if agent else ""
-    asks, lead = [], operator_cards(engine, run, found) if agent and question(run) else []
+    asks, operators = [], operator_cards(engine, run, found) if agent and question(run) else []
     for n, card in enumerate(found, 1):
         first = card.picked()
-        shown = lead[n - 1] if lead else card
+        shown = operators[n - 1] if operators else card
         ordered = sorted(card.options, key=lambda one: one[0] != first)
         lines = [f"Why now: {line}" for line in shown.why_now]
         lines += [] if agent else [f"- {words}" for _, words in ordered]

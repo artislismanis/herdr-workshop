@@ -57,7 +57,7 @@ class PrincipalMerges(checks.Checks):
         root = self.engine.store.root
         return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
-    def lead(self, url=URL):
+    def by_principal(self, url=URL):
         self.github(draft=False)
         self.tools.merge = lambda url, admin, sha: self.landed.append(url)
         with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), contextlib.redirect_stdout(io.StringIO()):
@@ -65,12 +65,12 @@ class PrincipalMerges(checks.Checks):
 
     def refused(self, url=URL, why="pull/9 waits for you: it has no second check yet"):
         with self.assertRaisesRegex(ToolError, why) as said:
-            self.lead(url)
+            self.by_principal(url)
         self.assertEqual(self.landed, [])
         return str(said.exception)
 
     def merges(self, url=URL):
-        self.lead(url)
+        self.by_principal(url)
         self.assertEqual(self.landed, [url])
 
     def restarted(self):
@@ -299,11 +299,11 @@ class AnyOrder(PrincipalMerges):
         """A try by the Principal, and a second one where the first is refused, which must change nothing."""
         checks = self.checks()
         try:
-            self.lead()
+            self.by_principal()
         except ToolError as refused:
             before = self.saved()
             with self.assertRaises(ToolError) as again:
-                self.lead()
+                self.by_principal()
             self.assertEqual(str(again.exception), str(refused))
             self.assertEqual((self.saved(), self.checks()), (before, checks))
 

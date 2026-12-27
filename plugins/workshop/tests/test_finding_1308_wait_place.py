@@ -32,7 +32,7 @@ class WaitPlace(base.State):
             self.addCleanup(patch.stop)
 
     def red(self, n):
-        """An event that a wait tells the Lead, whatever state a run is in."""
+        """An event that a wait tells the Principal, whatever state a run is in."""
         return base.event("base_red", key=f"K-{n}", pr=f"pr-{n}", checks=["unit"])
 
     def log(self, *events):

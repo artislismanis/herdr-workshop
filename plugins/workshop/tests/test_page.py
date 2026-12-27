@@ -561,10 +561,10 @@ class Page(unittest.TestCase):
 
     def test_a_run_agent_is_refused_the_page_commands_and_the_principal_is_not(self):
         run = agent_settings(Path("/w"), base="main")["permissions"]["deny"]
-        lead = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
+        principal = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         for command in ("workshop page", "workshop page add now x", "workshop page drop 1"):
             self.assertTrue(refused(run, "Bash", command), command)
-            self.assertEqual(refused(lead, "Bash", command), [], command)
+            self.assertEqual(refused(principal, "Bash", command), [], command)
 
     def test_the_principal_is_told_to_read_the_page_before_it_says_nothing_waits(self):
         text = (Path(__file__).resolve().parents[1] / "principal-chat.md").read_text(encoding="utf-8")

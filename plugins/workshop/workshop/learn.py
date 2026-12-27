@@ -1,4 +1,4 @@
-"""The learn sweep's side of things: what failed lately, gathered into its folder, as its agent can't read other runs' folders. Imports only events, leaks, pipeline, reason_codes, review, said, shell and store, as lead imports the engine and the engine imports this."""
+"""The learn sweep's side of things: what failed lately, gathered into its folder, as its agent can't read other runs' folders. Imports only events, leaks, pipeline, reason_codes, review, said, shell and store, as operator imports the engine and the engine imports this."""
 
 import json
 import re

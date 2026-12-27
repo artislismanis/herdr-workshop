@@ -24,8 +24,8 @@ class Configured:
 
     def config_text(self, act):
         """No room for new work items, so the tick only moves on what's there."""
-        lead = f"[operator]\nact = {json.dumps(list(act))}\n" if act is not None else ""
-        return f'max_active = 0\n{lead}[repos.{self.repo_name}]\npath = "{self.root}"\nmerge = "admin"\nwithout_me = {{ merge = ["S-low"], admin = ["S-low"] }}\n{self.repo_extra}'
+        table = f"[operator]\nact = {json.dumps(list(act))}\n" if act is not None else ""
+        return f'max_active = 0\n{table}[repos.{self.repo_name}]\npath = "{self.root}"\nmerge = "admin"\nwithout_me = {{ merge = ["S-low"], admin = ["S-low"] }}\n{self.repo_extra}'
 
     def run_main(self, argv, act=None, text=None):
         path = self.root / "config.toml"

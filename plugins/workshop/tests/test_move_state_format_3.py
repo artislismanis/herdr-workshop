@@ -708,7 +708,7 @@ class Rules(Format3):
 
     def test_a_wait_always_tells_each_event_once_over_a_move_and_an_undo(self):
         def wait(end):
-            """Reads this far, or to the end, and tells what a Lead hears of. A no is in neither of its two forms."""
+            """Reads this far, or to the end, and tells what the Principal hears of. A no is in neither of its two forms."""
             state, events = self.read("wait-lead.json"), Log(self.root / LOG).read()
             end = min(max(end, state["read"]), len(events))
             told.extend(one["n"] for one in events[state["read"]:end] if one["type"] == "ready")

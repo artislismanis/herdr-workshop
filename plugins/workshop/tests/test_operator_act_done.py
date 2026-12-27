@@ -62,8 +62,8 @@ class Configured(Case):
         self.tools.pr = (self.tools.pr or {}) | {"state": "MERGED"}
 
     def config_text(self, act):
-        lead = f"[operator]\nact = {json.dumps(list(act))}\n" if act is not None else ""
-        return f'max_active = 0\n{lead}[repos.repo]\npath = "{self.root}"\nmerge = "admin"\n{self.repo_extra}without_me = {{ merge = ["S-low"], admin = ["S-low"] }}\n'
+        table = f"[operator]\nact = {json.dumps(list(act))}\n" if act is not None else ""
+        return f'max_active = 0\n{table}[repos.repo]\npath = "{self.root}"\nmerge = "admin"\n{self.repo_extra}without_me = {{ merge = ["S-low"], admin = ["S-low"] }}\n'
 
     def run_main(self, argv, act):
         path = self.root / "config.toml"

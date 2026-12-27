@@ -266,11 +266,11 @@ class Caught(unittest.TestCase):
 
     def acts(self, rand):
         """Random acts in the shapes the log has, some after a stop of their run, and what each should show."""
-        lead = [("lead_retried", {"step": "plan", "why": "why"}), ("lead_acted", {"act": "fix"}), ("retried", {"note": "The Operator: why"}), ("answered", {})]
+        operators = [("lead_retried", {"step": "plan", "why": "why"}), ("lead_acted", {"act": "fix"}), ("retried", {"note": "The Operator: why"}), ("answered", {})]
         shapes = {
             "retried": [
-                lead,
-                lead[:1],
+                operators,
+                operators[:1],
                 [("lead_acted", {"act": "resume"}), ("retried", {"note": "reset"}), ("answered", {})],
                 [("intervened", {"what": "retry"}), ("retried", {"note": "again"}), ("answered", {})],
                 [("rule_retried", {"step": "plan", "rule": "agent gone", "reason": "gone"})],

@@ -606,8 +606,8 @@ class Order(unittest.TestCase):
         engine.store.all.return_value = []
         engine.store.read.return_value = {}
         with (
-            mock.patch("workshop.operator.consult_proposals", step("consult lead", {"a": 1})),
-            mock.patch("workshop.operator.settle_proposals", step("settle lead", None)),
+            mock.patch("workshop.operator.consult_proposals", step("consult operator", {"a": 1})),
+            mock.patch("workshop.operator.settle_proposals", step("settle operator", None)),
             mock.patch("workshop.features.digest.consult", step("consult digest", {"b": 1})),
             mock.patch("workshop.features.digest.settle", step("settle digest", None)),
             mock.patch("workshop.reconcile.consult", step("consult reconcile", [{"c": 1}])),
@@ -616,7 +616,7 @@ class Order(unittest.TestCase):
             mock.patch("workshop.followups.settle", step("settle follow-ups", None)),
         ):
             cli.ask_operator(engine, {})
-        self.assertEqual(called, [f"{kind} {part}" for kind in ("consult", "settle") for part in ("lead", "digest", "reconcile", "follow-ups")])
+        self.assertEqual(called, [f"{kind} {part}" for kind in ("consult", "settle") for part in ("operator", "digest", "reconcile", "follow-ups")])
 
 
 class Filling(unittest.TestCase):

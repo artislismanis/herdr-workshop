@@ -437,11 +437,11 @@ class PrincipalsNote(Clashes):
         self.left()
         note.note(self.engine, ["note", "repo/DE-1", "Use the old parser.", "--no-done-line"])
         said = note.prompt_added(self.engine, self.load("DE-1"), self.STEPS[1])
-        yours, _, leads = said.partition("## Notes of the Principal on this run")
+        yours, _, principals = said.partition("## Notes of the Principal on this run")
         self.assertIn("## A person's notes on this run", yours)
         self.assertIn("Use the old parser.", yours)
         self.assertNotIn(OURS, yours)
-        self.assertIn(OURS, leads)
+        self.assertIn(OURS, principals)
 
 
 class Decided(Clashes):

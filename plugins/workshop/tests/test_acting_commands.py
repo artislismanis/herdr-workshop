@@ -64,10 +64,10 @@ class Wordings(unittest.TestCase):
             self.assertEqual(refused(deny(), "Bash", command), [], command)
 
     def test_a_run_agent_is_refused_the_commands_on_the_list_of_decisions_and_the_principal_is_not(self):
-        lead = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
+        principal = agent_settings(prepare=False, acting=False)["permissions"]["deny"]
         for command in ("workshop decide 3 yes", "workshop ask /w/card.md", "workshop ask drop 3", "workshop focus --top r/5", "workshop focus --json --top r/5"):
             self.assertTrue(refused(deny(), "Bash", command), command)
-            self.assertEqual(refused(lead, "Bash", command), [], command)
+            self.assertEqual(refused(principal, "Bash", command), [], command)
 
     def test_run_agents_and_workstream_leads_are_refused_a_note_and_the_principal_is_not(self):
         tab = agent_settings(prepare=False, acting=False)["permissions"]["deny"]

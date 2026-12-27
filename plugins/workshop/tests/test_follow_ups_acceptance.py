@@ -1,4 +1,4 @@
-"""The lead drafts follow-up work items from the non-blocking findings of a merged run, and files only the ones the person picks."""
+"""The Operator drafts follow-up work items from the non-blocking findings of a merged run, and files only the ones the person picks."""
 
 import isolation  # noqa: F401
 import contextlib
