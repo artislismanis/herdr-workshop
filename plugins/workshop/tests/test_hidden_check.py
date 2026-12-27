@@ -65,6 +65,7 @@ class TwiceRed(Checked):
     def test_one_failure_gets_no_check_and_goes_to_the_builder(self):
         run = self.red(self.to_proof(), 1, 0)
         self.assertEqual((run.current["id"], self.calls(), run.hidden_failed_before), ("build", [], ["A locked account is refused."]))
+        self.assertEqual((self.answers(), run.hidden_rewrites), ([], []))
 
     def test_the_check_is_given_the_done_line_the_test_and_its_output_in_one_call(self):
         self.twice("1 | code | no lock\n2 | code | no lock", first=(1, 1))
@@ -200,7 +201,7 @@ class TwiceRed(Checked):
             self.setUp()
             run = self.twice(reply)
             self.assertEqual((run.current["id"], self.answers()), ("build", [(1, "none")]), reply)
-            self.assertIn(f"- {PLAIN}\n", self.file("proof.md"))
+            self.assertIn(f"- {PLAIN} {hidden_check.NO_REASON}\n", self.file("proof.md"))
             self.assertNotIn("secret prompt", json.dumps(self.engine.store.history()))
 
     def test_the_round_cap_still_ends_a_run_with_no_clear_answer(self):
@@ -320,7 +321,7 @@ class NothingOfATestReachesTheBuilder(Checked):
         for secret in (CODE.strip(), LOG, "tests/test_lock.py::test_locks", "test_lock.py"):
             self.setUp()
             run = self.twice(f"1 | code | it says {secret}")
-            self.assertIn(f"- {PLAIN}\n", self.file("proof.md"), secret)
+            self.assertIn(f"- {PLAIN} {hidden_check.NO_REASON}\n", self.file("proof.md"), secret)
             texts = [self.file("proof.md"), *(path.read_text(encoding="utf-8") for path in self.kept().glob("prompt-*.md")), json.dumps(self.engine.store.history()), repr(self.source.__dict__)]
             for text in texts:
                 self.assertNotIn(secret, text)

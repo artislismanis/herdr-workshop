@@ -26,6 +26,18 @@ BULLET = re.compile(r"(?:[-*+]|\d+[.)])\s+")
 CELLS = r"(?<!\\)\|"
 CODE_LINE = 20  # characters. A shorter line, such as an import, can be in a report by chance
 SHORT_LINE = 8  # characters. For a reason from a model, which loses little where it's held back by chance
+# A function, a class or a titled test, each at the start of its line, so prose in a comment gives no name.
+DEFINED = re.compile(
+    r"""^[ \t]*(?:
+        (?:(?:export|default|async|public|private|protected|internal|static|final|abstract|override|suspend|open|data|pub(?:\([^)\n]*\))?)[ \t]+)*
+        (?:def|class|function|func|fun|fn|struct|object|interface|enum|trait|module)\b[ \t*]*(?:\([^)\n]*\)[ \t]*)?(?:self\.)?(\w+)[ \t]*(?=[(:<{\[;]|$|extends\b|implements\b)
+        |(?:export[ \t]+)?(?:(?:const|let|var)[ \t]+)?(\w+)[ \t]*=[ \t]*(?:lambda\b|(?:async[ \t]*)?(?:function\b|\([^)\n]*\)[^=\n]*=>|\w+[ \t]*=>))
+        |(?:(?:public|private|protected|static|final|void)[ \t]+)+(?:[\w<>\[\],.]+[ \t]+)*(\w+)[ \t]*\(
+        |([\w-]+)[ \t]*\(\)[ \t]*\{
+        |(?:@test|(?:it|test|describe|context)(?:\.\w+)*[ \t]*\(?)[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`)
+    )""",
+    re.MULTILINE | re.VERBOSE,
+)
 
 
 def in_pipeline(pipeline: dict[str, Any]) -> bool:
@@ -263,12 +275,30 @@ def _names(folder: Path, entries: list[dict[str, Any]]) -> set[str]:
     return {name for name in found if name.strip()}
 
 
+def _test_names(folder: Path, names: set[str], public: str) -> set[str]:
+    """Each file name with and without its ending, each end of an id, and each function, class and title in a test file, however short. Less the words the builder reads anyway."""
+    found = set()
+    for name in names:
+        last = name.rsplit("/", 1)[-1]
+        found |= {last, PurePosixPath(last).stem, name.rsplit("::", 1)[-1].split("[", 1)[0]}
+    for path in (path for tree in trees(folder) for path in tree.rglob("*") if path.is_file()):
+        found |= {" ".join(name.split()) for groups in DEFINED.findall(path.read_text(encoding="utf-8", errors="replace")) for name in groups}
+    words = set(re.findall(r"\w+", public))
+    return {name for name in found if len(name) > 1 and name not in words and not (" " in name and name in public)}
+
+
+def _says(text: str, name: str) -> bool:
+    """Whether this holds the name as a word of its own. A sentence can start with it, so a capital there counts too."""
+    whole = re.compile(rf"(?<!\w){re.escape(name if name.isidentifier() else name.lower())}(?!\w)")
+    return any(whole.search(said) for said in (text, text.lower()))
+
+
 def names_one(folder: Path, text: str, entries: list[dict[str, Any]]) -> bool:
     return any(name in text for name in _names(folder, entries))
 
 
 def quotes(folder: Path, text: str, entries: list[dict[str, Any]], public: str) -> bool:
-    """Whether this holds a line of a hidden test or of its output, a long piece of one, or a path, an id or a word of one. Spaces are evened out first."""
+    """Whether this holds a line of a hidden test or of its output, a long piece of one, or a path, an id, a name or a word of one. Spaces are evened out first."""
     names = _names(folder, entries)
     ends = {end for name in names for end in (name.rsplit("/", 1)[-1], name.rsplit("::", 1)[-1]) if len(end) >= SHORT_LINE}
     folders = {path.name for tree in trees(folder) for path in tree.rglob("*") if path.is_dir()}
@@ -276,6 +306,8 @@ def quotes(folder: Path, text: str, entries: list[dict[str, Any]], public: str) 
     if any(name in text for name in names | ends) or words & set(re.findall(r"\w+", text)):
         return True
     said, public = " ".join(text.split()), " ".join(public.split())
+    if any(_says(said, name) for name in _test_names(folder, names, public)):
+        return True
     pieces = {piece for at in range(len(said) - CODE_LINE + 1) if (piece := said[at : at + CODE_LINE]) not in public}
     files = [path for tree in trees(folder) for path in tree.rglob("*") if path.is_file()] + list((folder / "runs").glob("*.log"))
     for path in files:
