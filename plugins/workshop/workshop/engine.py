@@ -617,6 +617,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             return
         if run.pr and run.pipeline["steps"][-1]["id"] == "restack" and not run.reworked:  # a rework round is handed over as any other
             run.stands, run.turn_at = "finished", self.clock()  # delivered before, so it goes back to waiting on its PR
+            self.store.event(run, "restack_ended", pr=run.pr)  # not `finished`, which would remind you of the draft again
             self.save(run)
             try:
                 if not run.on_a_pr:

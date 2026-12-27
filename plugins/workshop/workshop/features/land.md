@@ -15,10 +15,11 @@ Each merge goes through [the rules for a merge without you](without_me.md). The 
 - The PR has no open thread.
 - Every other run on the PR has finished, with nothing unsent or unpushed. See [when a reply run has nothing to send](../../../../docs/how-to/review-a-pr.md#answering-comments-on-your-pr). One that a second AI review started also needs [its comment on the PR](late_findings.md).
 - No open gate, stop or question from the Principal names the work item or the PR. These are in the [list of decisions](asks.md). A work item key that is a bare number counts only as `#3` or `<repo>/3`. A plain `3` holds nothing. A follow-up work item holds nothing.
+- In a repo with `watch` on, the watch has looked at [each comment it answers](#a-comment-the-watch-hasnt-heard).
 
 The tick checks all of this before the PR leaves draft. It checks all of it again right before the merge. An open offer to merge after a clean second AI review of that commit holds nothing. Once the head moves on from the commit the run pushed, an older offer holds nothing. The offer to review the draft yourself holds nothing either.
 
-Last, the tick reads the events of the PR on GitHub. It waits where it can't read them.
+Last, the tick reads the events and the comments of the PR on GitHub. It waits where it can't read them. It reads the comments only in a repo with `watch` on.
 
 A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
 
@@ -27,6 +28,25 @@ One PR merges at a time in each repo. None merges until the checks on the base h
 After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
 
 As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `land-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
+
+### A comment the watch hasn't heard
+
+[The watch](../../../../docs/how-to/review-a-pr.md#keeping-a-pr-green) starts no reply while a fix or a review works on the PR. A comment can come in then.
+
+The PR waits until the watch has looked at that comment. `workshop status` says `the watch has yet to look at a comment on it`.
+
+The wait ends once the watch starts a reply run. That run holds the PR like any other. Where it fails to start, you are told and the wait ends too. The wait also ends where the watch leaves the comment to you, or stops for that PR.
+
+These hold nothing here, as the watch answers none of them:
+
+- A comment from your own login, which workshop posts under too
+- A comment from someone with no write access, or from a bot you didn't name
+- The text of an approval
+- A comment made before the watch began
+
+[Some things keep the watch from starting a reply](../../../../docs/how-to/review-a-pr.md#keeping-a-pr-green), such as a checkout that differs from the PR. The PR waits that long too.
+
+Your own go never waits for the watch. Workshop refuses a `workshop merge` by the Principal until the watch has looked. One that already waits for checks goes on waiting.
 
 ### The next PR catches up early
 
@@ -106,6 +126,7 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 - A check the base requires has not started on the PR, once it has left draft.
 - The PR sits on a lower layer or has a `merge-after` order.
 - Another run on the PR has not finished.
+- The watch has yet to look at [a comment on the PR](#a-comment-the-watch-hasnt-heard).
 - The review of [a head a reply run pushed](#a-head-a-reply-run-pushed) is due or running.
 - A gate, a stop or a question from the Principal names the work item or the PR.
 - You cancelled its merge with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
@@ -151,7 +172,7 @@ The tick remembers three kinds of PR and asks GitHub nothing more about them:
 
 Such a PR keeps its last cell. It keeps its reason and its `unmerged` line until it merges. It never holds up another merge in its repo. It gets no review when a reply run pushes a new head. It still gets the first review that its cell needs. `M` and `workshop merge` still merge it.
 
-Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR or a base with over 100 checks gets a full read every tick.
+Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR may wait only for [the watch to look at a comment](#a-comment-the-watch-hasnt-heard). It costs one call more, plus one for each person who commented. A PR or a base with over 100 checks gets a full read every tick.
 
 One call reads the PR, its base and its issue. The others read the labels, the stacks and the rules of the base. Where nothing in them changed, the tick uses the answers it saved last time. It never acts on a saved answer. It also keeps its record of the PR as it is, such as when a fault began. Before an act or a change to that record, it reads GitHub afresh. It also does so after a failed read.
 
@@ -173,7 +194,7 @@ Your own go gets the same tries. If each one fails, workshop refuses the go and 
 
 Each tick saves what it made of each finished PR in `landing-verdicts.json`, in the state folder. The board sorts by that file and asks GitHub nothing.
 
-- **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events of the PR counts the same.
+- **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events or comments of the PR counts the same.
 - **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR stays here while another in its repo merges first.
 
 Without your go, Merging by itself takes only what [`without_me.merge`](without_me.md) allows. That holds whatever verdict the last tick saved. The board goes by the cell each tick saves in `landing-verdicts.json`.

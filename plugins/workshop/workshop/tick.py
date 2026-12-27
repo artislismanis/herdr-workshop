@@ -16,16 +16,16 @@ from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
-from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
+from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
 from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
-from .merging import finish_merges, forget_updates, review_due, saved_landing
+from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
 from .shell import ToolError, dns_failure, hosts, limited_by
-from .sources import ReplySource, failures, for_key, left_queue, make_source, needs_labels
+from .sources import failures, for_key, left_queue, make_source, needs_labels
 from .store import HERDR, SNAPSHOT, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
 from .without_me import reply_pushes
@@ -445,8 +445,7 @@ def hear_comments(engine: Engine, cfg: dict[str, Any], run: Run, entry: dict[str
             entry = entry | {"seen": comment_ids(found)}
             engine.keep_watched(run.pr, entry)
             return entry, {}
-        trusted, _ = ReplySource(Path(run.repo_path), cfg["repos"][run.repo].get("bots", [])).said(run.key, found)
-        return entry, waiting(trusted, found["viewer"], entry)
+        return entry, unheard(cfg, run, found, entry)
     except STOPS as failed:
         engine.store.event(run, "check_failed", reason=f"comments: {failed}")
         return entry, {}

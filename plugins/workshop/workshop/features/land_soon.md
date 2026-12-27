@@ -57,8 +57,8 @@ The wait runs from `passed` in the first `merge_ready` for a commit to `merged_b
 
 `workshop stats` prints the middle and the slowest time, and how many merges they rest on. `--json` has the same as [`run_end_to_merge`](stats.md#figures-from-other-features).
 
-The time starts at the last `finished` of the delivery run before the merge. It ends at `merged_by_tick`. A PR that a rule held counts too. These merges don't count:
+The time starts when the delivery run last ended before the merge. That is its `finished` event, or `restack_ended` after a `restack` step. It ends at `merged_by_tick`. A PR that a rule held counts too. These merges don't count:
 
-- One with no such `finished` event
+- One with no such event before it
 - One where the clock moved back
 - One you make yourself

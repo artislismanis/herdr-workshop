@@ -12,11 +12,13 @@ import test_second_ai_review
 import test_second_check
 from test_land import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
-from workshop.engine_base import DROPPED, MERGING
+from workshop.engine_base import DROPPED, MERGING, WATCH
 from workshop.features import land, land_soon
 from workshop.launch import MOVED
-from workshop.merging import LANDING_LOCK, sole
+from workshop.merging import LANDING_LOCK, merge, sole
+from workshop.pipeline import load
 from workshop.shell import Offline, ToolError
+from workshop.sources import PERMISSIONS
 from workshop.stats import stats, stats_data
 
 
@@ -284,6 +286,145 @@ class Ends(test_land_soon.Process):
         self.assertEqual(made, [[(URL, "a1")]])
         self.assertIn("kept", self.engine.holds)
 
+    def test_a_run_that_ends_on_a_restack_is_timed_from_that_end(self):
+        self.engine.store.event(self.run_, "finished", pr=URL)
+        self.run_.pipeline["steps"].append({"id": "restack", "kind": "agent"})
+        self.at_its_end(self.run_)
+        self.assertEqual(self.end().stands, "finished")
+        self.assertEqual(([e["pr"] for e in self.logged("restack_ended")], len(self.logged("finished"))), ([URL], 1))
+
+
+class Watched(Ends):
+    """The same PR in a repo with `watch` on, whose watch has begun. `sam` can write to the repo and `eve` can't."""
+
+    def setUp(self):
+        super().setUp()
+        self.change(stands="finished", worktree="")
+        PERMISSIONS.clear()
+        self.addCleanup(PERMISSIONS.clear)
+        for patch in (mock.patch("workshop.sources.run", side_effect=lambda *argv, **how: "write" if "/sam/" in argv[2] else "read"), mock.patch.object(tick, "begin_reply", self.reply_starts)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.watch()
+
+    def cfg(self, act=("merge-finished", "merge")):
+        cfg = super().cfg(act)
+        cfg["repos"]["repo"]["watch"] = True
+        return cfg
+
+    def reply_starts(self, engine, cfg, url):
+        self.answering = self.other("reply-9", stands="working", replying=True)
+
+    def watch(self):
+        """The look of a tick at each watched PR. Gives the key of each run that isn't finished."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            tick.watch_prs(self.engine, self.cfg())
+        return [run.key for run in self.engine.store.all() if run.stands != "finished"]
+
+    def say(self, login="sam", number=1, **review):
+        said = {"databaseId": number, "body": "Please don't merge yet.", "author": {"login": login, "__typename": "User"}} | review
+        setattr(self.tools, "reviews_said" if review else "comments_said", [said])
+
+    def fix(self):
+        return self.at_its_end(self.other("ci-9", fixing=True, worktree=""))
+
+    def review(self):
+        """A second AI review of a1 that has passed and has yet to end."""
+        run = self.at_its_end(self.other("rev-9", independent=True, read_head="a1", worktree="", pipeline=load("second-ai-review")))
+        self.engine._report(run, run.pipeline["steps"][-1]).write_text(test_second_ai_review.CLEAN, encoding="utf-8")
+        self.change(reviewed_by="rev-9", wants_review=True)
+        return run
+
+    def holds_until_the_watch_has_dealt_with_it(self, run):
+        self.say()
+        self.assertEqual(self.watch(), [run.key])  # no reply starts beside it
+        with mock.patch.object(type(self.engine), "reviewer_report", return_value=(test_second_ai_review.CLEAN, "")):
+            self.end(run)
+        self.began.assert_called_once_with("land-soon")
+        self.assertEqual((self.process(), self.tools.pr["isDraft"]), ([], True))
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 the watch has yet to look at a comment on it"])
+        self.watch()
+        self.assertEqual(self.answering.key, "reply-9")
+        self.assertEqual(self.tick(), [])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 reply-9 isn't finished with it"])
+        self.answering.stands, self.answering.replied = "finished", True
+        self.engine.save(self.answering)
+        self.assertEqual(self.tick(), [(URL, "a1")])
+
+    def test_a_comment_made_while_a_ci_fix_runs_holds_the_merge_until_the_watch_has_dealt_with_it(self):
+        self.holds_until_the_watch_has_dealt_with_it(self.fix())
+
+    def test_a_comment_made_during_a_second_ai_review_holds_it_too(self):
+        self.holds_until_the_watch_has_dealt_with_it(self.review())
+
+    def test_a_tick_that_picks_between_two_runs_waits_too(self):
+        fix = self.fix()
+        self.say()
+        self.end(fix)
+        with contextlib.redirect_stdout(io.StringIO()):
+            tick.between_runs(self.engine, self.cfg())
+        self.assertEqual((self.merged, self.asked()), ([], False))
+
+    def test_what_the_watch_never_answers_holds_nothing(self):
+        def ended():
+            self.say()
+            self.engine.keep_watched(URL, self.engine.watched(URL) | {"ended": "days up"})
+
+        def left_to_you():
+            self.say()
+            self.engine.keep_watched(URL, self.engine.watched(URL) | {"held": {"pr": "three tries"}})
+
+        def not_begun():
+            self.say()
+            self.engine.store.write(WATCH, {})
+
+        def off():
+            self.say()
+            self.cfg = partial(Ends.cfg, self)
+
+        for why, said in (
+            ("workshop's own, under your login", lambda: self.say("me")),
+            ("one from a person who can't write", lambda: self.say("eve")),
+            ("the text of an approval", lambda: self.say(state="APPROVED")),
+            ("the watch has stopped", ended),
+            ("the watch left the thread to you", left_to_you),
+            ("made before the watch began", not_begun),
+            ("the watch is off", off),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                fix = self.fix()
+                said()
+                self.end(fix)
+                self.assertEqual(self.process(), [(URL, "a1")])
+                vars(self).pop("cfg", None)
+
+    def test_comments_that_cant_be_read_hold_it_until_they_can(self):
+        self.end(self.fix())
+        with mock.patch.object(self.tools, "conversation", side_effect=ToolError("HTTP 403")):
+            self.assertEqual(self.process(), [])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 GitHub's comments for it can't be read: HTTP 403"])
+        self.assertEqual(self.tick(), [(URL, "a1")])
+
+    def merge_by(self, person):
+        self.engine.person = person
+        return merge(self.engine, self.cfg(), URL)
+
+    def test_the_principals_own_merge_waits_for_the_watch_and_yours_does_not(self):
+        self.say()
+        with self.assertRaisesRegex(ToolError, "isn't merged: the watch has yet to look at a comment on it"):
+            self.merge_by(person=False)
+        self.assertEqual((self.merged, self.tools.pr["isDraft"]), ([], True))
+        self.merge_by(person=True)
+        self.assertFalse(self.tools.pr["isDraft"])
+
+    def test_a_merge_of_the_principal_that_waits_for_checks_is_kept_over_a_comment(self):
+        self.merge_by(person=False)
+        self.say()
+        self.assertEqual((self.finish(), list(self.engine.store.read(MERGING)), self.engine.store.read(DROPPED)), ([], [URL], {}))
+        self.engine.keep_watched(URL, self.engine.watched(URL) | {"seen": [1]})
+        self.assertEqual(self.finish(), [(URL, "a1")])
+
 
 class AfterACheck(test_second_check.Checks):
     """The second check of a delivered PR ends."""
@@ -371,8 +512,12 @@ class Figures(unittest.TestCase):
         events = [self.event("finished", 0), self.event("finished", 10), self.event("finished", 18, key="reply-9"), self.event("merged_by_tick", 20), self.event("finished", 25)]
         self.assertEqual(self.figure(events), {"median_minutes": 10.0, "slowest_minutes": 10.0, "merges": 1})
 
+    def test_the_end_of_a_restack_starts_the_time_afresh(self):
+        events = [self.event("finished", 0), self.event("restack_ended", 14), self.event("merged_by_tick", 20)]
+        self.assertEqual(self.figure(events), {"median_minutes": 6.0, "slowest_minutes": 6.0, "merges": 1})
 
-for base, made in ((test_land_soon.Process, Ends), (test_second_check.Checks, AfterACheck), (test_second_ai_review.Review, AfterAReview)):
+
+for base, made in ((Ends, Watched), (test_land_soon.Process, Ends),(test_second_check.Checks, AfterACheck), (test_second_ai_review.Review, AfterAReview)):
     for name in [name for name in dir(base) if name.startswith("test_")]:
         setattr(made, name, vars(made).get(name))  # its tests run in its own file
 del base, made  # pytest would collect both again

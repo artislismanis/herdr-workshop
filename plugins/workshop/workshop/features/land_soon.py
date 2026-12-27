@@ -24,6 +24,7 @@ from .land import tick_ended as pick_next
 USAGE = "land-soon"
 EVERY = 20  # seconds between two looks at the waiting merges
 ONLY = "land-soon.lock"  # held for as long as the one process runs
+ENDS = ("finished", "restack_ended")  # the events a delivery run ends with
 
 
 def waiting(engine: Engine) -> dict[str, dict[str, Any]]:
@@ -212,12 +213,12 @@ def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
 
 
 def run_end_to_merge(events: list[dict[str, Any]]) -> list[float]:
-    """The seconds from the last `finished` of a delivery run to each merge of its PR by the tick."""
+    """The seconds from the last end of a delivery run to each merge of its PR by the tick."""
     ended: dict[tuple[str, str, str], float] = {}
     found = []
-    for e in [e for e in events if e["type"] in ("finished", "merged_by_tick") and e.get("pr")]:
+    for e in [e for e in events if e["type"] in (*ENDS, "merged_by_tick") and e.get("pr")]:
         at = (e["repo"], e["key"], e["pr"])
-        if e["type"] == "finished":
+        if e["type"] in ENDS:
             ended[at] = stamp(e["at"])
         elif at in ended:
             found.append(stamp(e["at"]) - ended[at])
