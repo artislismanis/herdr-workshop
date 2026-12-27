@@ -608,7 +608,7 @@ class Interventions:
         except Unanswered:  # no answer isn't a death: the step goes on from where it was, and advance asks again
             status = ""
         alive, step = status != "gone", run.current
-        if person and status in ("blocked", "") and step and step.get("read_only") and not self._asks(run) and self._on_limit(run):  # another wait would put your files back: docs/reference/operator.md, "Changes left by a read-only step"
+        if person and status in ("blocked", "") and step and step.get("read_only") and not step.get("interactive") and not self._asks(run) and self._on_limit(run):  # another wait would put your files back: docs/reference/operator.md, "Changes left by a read-only step"
             run.limit_cut["replace"], alive = step["id"], False
         if not (person or alive) and self._stops_unseen(run):
             return run
@@ -619,7 +619,7 @@ class Interventions:
         if blocked:  # stopping moved the work item to blocked, so it goes back as the work does
             self._move(run, "working")
         if alive and run.current and "answered" in run.current:  # an answer that waited for the prompt in its pane
-            return self._send_answer(run, person=person)
+            return self._send_answer(run, person=person, keep=bool(run.current.get("interactive")))
         self.save(run)
         return self.advance(run)
 
@@ -1040,15 +1040,15 @@ class Interventions:
             return run
         return self._send_answer(run, prompt)
 
-    def _send_answer(self, run: Run, prompt: str = "", person: bool = True) -> Run:
-        """The step itself keeps your answer until its agent has it, as another step can run first. Without `person`, a read-only step that has to start again is looked at first."""
+    def _send_answer(self, run: Run, prompt: str = "", person: bool = True, keep: bool = False) -> Run:
+        """The step itself keeps your answer until its agent has it, as another step can run first. Without `person`, a read-only step that has to start again is looked at first. With `keep`, a live agent is never replaced: your answer waits for it."""
         step = run.current
         step["answered"] = "\n\n".join(filter(None, [step.get("answered"), prompt]))
         agent = run.step_agent or run.agent
         menu = run.phase == "prompted" and self._at_limit_menu(run, agent)
-        if menu:
+        if menu and not keep:
             run.limit_cut["replace"] = step["id"]
-        elif run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
+        elif menu or run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
             self._park(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
             self.save(run)
             return run
@@ -1066,6 +1066,8 @@ class Interventions:
                     step.pop("answered")
                     run.started_at = self.clock()
             except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers
+                if keep:
+                    raise
                 again = True
             if again and (person or not self._stops_unseen(run)):
                 run.phase = ""  # the step starts again, with the answer in its prompt

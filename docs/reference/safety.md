@@ -299,6 +299,12 @@ An early reset ends the wait too. Only a reading the tick takes itself counts, n
 
 Claude Code can show a menu at the limit, and herdr calls that pane blocked. Where the transcript ends on the limit, workshop waits there too. `prompt_minutes` does not stop this first wait. Nor does a report the agent has begun. An open question from the agent does stop it. Only you can answer that question. Workshop sends the menu no key and no text. When the wait ends, workshop first [looks at what a read-only step changed](operator.md#changes-left-by-a-read-only-step). Then it closes that session. It starts the step in a new one and tells the new agent why.
 
-A second cut-off can stop a read-only step with its agent still at that menu. If you then run `workshop resume`, workshop starts the step in a new session. It leaves the worktree as it is, your own changes included. With a question open, the step stays with its agent.
+A second cut-off can stop a read-only step with its agent still at that menu. Then `workshop resume` starts any step but a talk in a new session. Workshop leaves the worktree as it is, your own changes included. With a question open, the step stays with its agent.
+
+A `resume` keeps the session of a talk, even at the menu. There it is your turn to clear the menu in its pane. Any answer for the talk waits until you do.
+
+An answer can be due while herdr can't report on the agent. The run then stops, and your next `resume` tries again.
+
+At the menu, `retry` and `workshop answer` start a new session for a talk. A `retry` with no note always runs the step afresh. The menu takes no text, so a new session gets your note or answer.
 
 Workshop also waits out [GitHub's hourly limit](../../plugins/workshop/workshop/features/github_limit.md) by itself.
