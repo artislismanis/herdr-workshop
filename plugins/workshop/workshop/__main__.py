@@ -265,9 +265,11 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         decisions = [one.entry() for one in asks.listing(engine, cfg)]
         print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
+    found = asks.listing(engine, cfg)
+    listed = {(one.repo, one.key) for one in found if one.run}
     for run in runs:
-        why = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else run.reason
-        print(f"{run.label:9} {run.repo}/{run.key} {why}\n          {engine.next_action(run)}")
+        why = "" if (run.repo, run.key) in listed else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
+        print(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
     for url, notice in dropped.items():
         print(f"{'dropped':9} {url} {notice['why']}")
     for url, entry in red.items():
@@ -276,7 +278,7 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(f"{'clash':9} {merge_clash.said(clash)}")
     for pair in untested:
         print(f"{'untested':9} {merge_clash.said_untested(pair)}")
-    if found := asks.listing(engine, cfg):
+    if found:
         print("\n".join(["Decisions:", *map(asks.text_of, found)]))
 
 

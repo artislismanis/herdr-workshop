@@ -230,9 +230,9 @@ class Settles(Planning):
     def test_the_plain_list_holds_each_fact(self):
         self.picked()
         [one] = self.questions()
-        said = asks.text_of(one)
-        for fact in one.why_now:
-            self.assertIn(fact, said)
+        for fact in ("Size: M. Risk: low.", "Waits on: nothing.", "Workshop can't tell what it clashes with."):
+            self.assertIn(fact, asks.text_of(one))
+        self.assertNotIn("not known", asks.text_of(one))
 
     def test_a_run_that_asks_later_or_took_no_pick_gets_no_question(self):
         self.designs({"id": "queue", "kind": "agent", "prompt": "queue.md", "queues": True})

@@ -118,7 +118,8 @@ class Stops(Keys):
         self.board.reload()
         self.board.press(ord("a"))
         self.assertEqual(self.labels()[:3], ["Go on from the PR's head", "Pass it as it is", "Drop it"])
-        self.assertIn(f"Recommendation: none, as a guard made this stop. Going on {ACCEPTS_PUSH}.", self.board.asking.context)
+        self.assertIn(ACCEPTS_PUSH, self.board.asking.says[0])
+        self.assertFalse(self.board.asking.recommended)
 
     def test_the_reading_of_the_operator_is_a_why_now_line(self):
         found = self.stopped_at()
@@ -161,7 +162,7 @@ class GuardStops(unittest.TestCase):
         for found, reason, accepts in self.each():
             [card] = self.board.cards(found)
             self.assertEqual(card.question, reason)
-            self.assertEqual(card.context, ("Why now: It waits for you at verify.", f"Recommendation: none, as a guard made this stop. Going on {accepts}."))
+            self.assertEqual(card.context, ("Why now: It waits for you at verify.",))
             self.assertFalse(card.recommended)
             self.assertEqual([label for label, _, _ in card.options if "(recommended)" in label], [])
             self.assertEqual(card.options[0][0], f"Run it again: {accepts}")

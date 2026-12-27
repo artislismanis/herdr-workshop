@@ -1184,7 +1184,7 @@ def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) ->
     item, asked = plain_item(row, title, ci), row.asked
     if asked:
         item.number = asked.number
-        item.title = item.title if asked.kind == "draft" else before_title(row) + first_line(asked.ask)
+        item.title = item.title if asked.kind == "draft" else before_title(row) + asked.shorts[0].ask
     if row.group in (MERGES_ITSELF, HELD):
         item.status, item.who, item.why, item.waiting = ("", ""), row.why, row.why, False
     elif row.group == FOR_DATA:  # in the title, as the who column is too narrow for it

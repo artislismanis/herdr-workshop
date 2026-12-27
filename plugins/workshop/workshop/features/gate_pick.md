@@ -55,7 +55,7 @@ Workshop reads the facts once, when you settle the gate. The question keeps them
 
 To find the runs that share files, workshop takes the list from the design talk. With no such list, it reads the `FILES:` line in the report you approved at the gate. It compares that list with each build in the repo that hasn't merged or been dropped.
 
-A fact workshop can't read says `not known`, with the reason. The question still opens, with the other facts.
+Workshop saves a fact it can't read as `not known`, with the reason. The question still opens. It says in plain words where workshop can't tell what the work item waits on or clashes with. Any other fact that is `not known` is left out.
 
 - `nothing` for shared files means workshop read the list and no run matched it.
 - With no list, or a word such as `none` in its place, shared files are `not known`.

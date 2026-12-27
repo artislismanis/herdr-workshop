@@ -84,11 +84,14 @@ class Box(unittest.TestCase):
 
     def told(self, text, *options):
         """The box with the lines and options its own refusal gives."""
+        return self.all_told(text, *options)[0]
+
+    def all_told(self, text, *options):
+        """The same with a box for each question."""
         why = self.ask((text, [(one, "") for one in options]))
         self.assertTrue(why.startswith("Refused: the box must say"), why)
-        lines, _, rest = why.split("\n", 1)[1].partition("\nIts options:\n")
-        rows = (row[3:].partition("`") for row in rest.splitlines())
-        return lines, [(label, gain.removeprefix(", described as: ") if "described" in gain else "") for label, _, gain in rows]
+        parts = [part.split("\nIts options:\n") for part in re.split(r"\n(?=r/\S+ \[[0-9a-f]{8}\])", why)[1:]]
+        return [(lines, re.findall("^- `(.+?)`(?:, described as: (.*)|, where .*)?$", rest, re.M)) for lines, rest in parts]
 
     def answer(self, answers, **response):
         return self.hook("PostToolUse", **self.call, tool_response={"answers": answers, **response})[1]
@@ -136,11 +139,15 @@ class Queued(Box):
     def test_the_box_says_what_workshop_read(self):
         self.source.held, self.source.why = [], "blocked by #5, #6."
         lines, options = self.work_item()
-        self.assertEqual(lines.splitlines()[:4], ["r/7: Fix it", "Size: not rated. Risk: not rated.", "Waits on: #5, #6.", "Clashes with: not known, as it has no list of files."])
+        self.assertEqual(lines.splitlines()[1:], ["Queue r/7: Fix it?", "Why it matters: No build starts until you queue it.", "Size: not rated. Risk: not rated.", "Waits on: #5, #6.", "Workshop can't tell what it clashes with."])
         for wrong in ("Risk: low.", ""):
             self.assertIn("Risk: not rated.", self.ask((lines.replace("Risk: not rated.", wrong), options)))
+        said = "Changes: " + "word " * (60 - len(lines.partition("\n")[2].split()) - 1)
+        self.assertEqual(self.ask((f"{lines}\n{said}", options)), "")
+        for wrong in (f"{said} more", f"{said}\nChanges: it.", "It is safe."):
+            self.assertIn("You can add one line that starts `Changes:`", self.ask((f"{lines}\n{wrong}", options)), wrong)
         self.source.why = "opened by someone else."
-        self.assertIn("Waits on: not known: opened by someone else.", self.work_item()[0])
+        self.assertIn("It can't start yet: opened by someone else.", self.work_item()[0])
         hit = mock.Mock(path="a.py", left_out="", run=mock.Mock(key="3"))
         with mock.patch.multiple(question_guard, talked=lambda *_: ["a.py"], holding=lambda *_: [], sharing=lambda *_: [hit]):
             self.assertIn("Clashes with: r/3 over `a.py`.", self.work_item()[0])
@@ -316,8 +323,7 @@ class Gates(Box):
             self.assertEqual((sent, "Open a question box" in err), ([], True), (way, err))
         self.save("9", stands="working")
         box = self.told("Settle r/1?", "Go")
-        for line in ("r/1: Fix it", "Risk: high. Step: approve.", "Accept the plan?", "r/2 waits on this."):
-            self.assertIn(line, box[0].splitlines())
+        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: It waits for you at approve\. r/2 waits on this\.$")
         for way in (("approve", "1"), ("approve", "1", "Accept it"), ("decide", number, "yes")):
             self.assertIn("`workshop approve r/1`", self.click(box, "Accept it"))
             for other in (("send-to", "1", "no"), ("send-to", "1", "plan", "no")):
@@ -342,10 +348,8 @@ class Gates(Box):
                 ways = (("approve", key), ("send-to", key, "no"), ("send-to", key, "plan", "no"), ("approve", key, "Accept it"), ("approve", key, "Push it"), ("answer", key, "no"), *(("decide", number, said) for said in ("yes", "1", "2", "no", "approve the plan")))
                 for clicked in (False, True):
                     if clicked:
-                        why = self.ask((f"r/{key}", [("Go", "")]))
-                        options = [(label, "") for label in dict.fromkeys(re.findall("^- `(.+?)`", why, re.M))]
-                        boxes = [(f"{n}. r/{key}\n{why}", options) for n in range(questions)]
-                        self.assertEqual(self.ask(*boxes), "")
+                        boxes = self.all_told(f"r/{key}", "Go")
+                        self.assertEqual((len(boxes), self.ask(*boxes)), (questions, ""))
                         self.assertIn("is saved", self.answer({text: "change the name" for text, _ in boxes}))
                     for way in ways:
                         with self.subTest(what=what, clicked=clicked, way=way):
@@ -365,20 +369,19 @@ class Gates(Box):
     def test_the_options_and_every_question_of_the_card_are_in_the_box(self):
         self.gate(f"plan asks: {TWO}")
         box = self.told("r/1", "Go")
-        self.assertIn(("Add a table", "Clean, but slower."), box[1])
+        self.assertEqual(box[1][0], ("Add a table", "Clean, but slower. (the run stops, with your answer as the reason). Recommendation: it keeps them apart."))
         self.click(box, "Add a table (Recommended)")
         words = "Add a table. Clean, but slower."
         self.assertEqual(self.settle("send-to", "1", words)[0], [("reject", words)])
         self.gate(f"plan asks: {TWO}{TWO.replace('table?', 'name?')}")
-        both = self.ask(("r/1", [("Go", "")]))
-        self.assertEqual(both.count("\nr/1: Fix it\n"), 2, both)
+        self.assertEqual([text.splitlines()[0].partition("] ")[2] for text, _ in self.all_told("r/1", "Go")], ["1 of 2", "2 of 2"])
 
     def test_a_click_on_the_option_the_plan_is_built_on_starts_the_build(self):
         built = TWO.replace("Recommendation", "Built on: 2\nRecommendation")
         self.gate()
         self.report(built)
         box = self.told("r/1", "Go")
-        self.assertEqual(box[1][:2], [("Add a table", "Clean, but slower. (starts the build)"), ("Use the old one", "Quick, but mixed. (sends the plan back)")])
+        self.assertEqual(box[1][:2], [("Add a table", "Clean, but slower. (starts the build). Recommendation: it keeps them apart."), ("Use the old one", "Quick, but mixed. (sends the plan back)")])
         words = "Add a table. Clean, but slower."
         self.assertIn(f"`workshop approve r/1 '{words}'`", self.click(box, "Add a table (Recommended)"))
         for other in (("approve", "1"), ("approve", "1", "Use the old one. Quick, but mixed."), ("send-to", "1", "plan", words)):
@@ -447,19 +450,18 @@ class Gates(Box):
             with self.subTest(no):
                 self.gate()
                 self.report(TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
-                asked, options = self.told("r/1", "Go")
-                label = f"{no} (sends the plan back)"
-                whole, marked = ((asked, [(offered if one in (no, label) else one, gain) for one, gain in options]) for offered in (label, f"{label} (Recommended)"))  # the hook takes the whole text of an option too
-                self.assertIn(f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(whole, label))
-                self.assertIn("Nothing was saved for r/1: it names more than one option", self.click(marked, f"{label} (Recommended)"))
+                box = self.told("r/1", "Go")
+                label = f"{no} (sends the plan back)"  # the whole text of an option counts too, as typed
+                self.assertIn(f"`{shlex.join(['workshop', 'send-to', 'r/1', no])}`", self.click(box, label))
+                self.assertIn("Nothing was saved for r/1: it names more than one option", self.click(box, f"{label} (Recommended)"))
                 self.assertEqual(self.settle("approve", "1", yes)[0], [])
 
     def test_clicks_on_several_questions_start_the_build_only_where_each_is_the_built_on_one(self):
         built = TWO.replace("Recommendation", "Built on: 2\nRecommendation")
         self.gate()
         self.report(built + built.replace("table?", "name?"))
-        whys = self.ask(("r/1", [("Go", "")])).split("\nr/1: Fix it\n")[1:]
-        boxes = [(f"r/1: Fix it\n{why}", [("Add a table", "Clean, but slower. (starts the build if the other picks fit too)"), ("Use the old one", "Quick, but mixed. (sends the plan back)"), ("Agree", "")]) for why in whys]
+        boxes = self.all_told("r/1", "Go")
+        self.assertEqual([gain for _, gain in boxes[0][1][:2]], ["Clean, but slower. (starts the build if the other picks fit too). Recommendation: it keeps them apart.", "Quick, but mixed. (sends the plan back)"])
         for second, words, kind in (("Add a table", "Add a table. Clean, but slower.", "approve"), ("Agree", "Add a table. Clean, but slower.", "approve"), ("Use the old one", "Use the old one. Quick, but mixed.", "reject")):
             with self.subTest(second):
                 self.assertEqual(self.ask(*boxes), "")
@@ -468,21 +470,22 @@ class Gates(Box):
                 self.assertEqual(self.settle(*(("approve", "1", sent) if kind == "approve" else ("send-to", "1", sent)))[0], [(kind, sent)])
 
     def test_the_text_of_the_refusal_opens_the_box_once_it_is_in_the_question(self):
-        """The options keep their own descriptions, so the person reads each gain and cost in the question."""
-        for reason, labels in (("Accept the plan?", ["Accept it"]), (f"plan asks: {TWO}", ["Use the old one", "Add a table", "Accept it"])):
+        """No line can go, change or join, and each gain and cost stands beside its option."""
+        for reason in ("Accept the plan?", f"plan asks: {TWO}"):
             for live in ("stop", "working"):
                 with self.subTest(reason=reason, live=live):
                     self.gate(reason)
                     self.save("9", stands=live)
-                    options = [(label, "As the card has it") for label in (*labels, "Not now")]
-                    why = self.ask(("Settle r/1?", options))
-                    self.assertIn("described as: ", why)
-                    box = (f"Settle r/1?\n{why}", options)
+                    box = lines, options = self.told("Settle r/1?", "Go")
                     self.click(box, "Accept it")
                     self.assertEqual(self.settle("approve", "1")[0], [("approve", "")])
                     self.assertEqual(self.settle("approve", "1")[0], [])
-                    gain = next(line for line in why.splitlines() if "described as: " in line)
-                    self.assertIn("Refused: the box must say", self.ask((box[0].replace(gain, ""), options)))
+                    first, *others = lines.splitlines()
+                    wrong = [(lines.replace(line, other), options) for line in others for other in ("", f"{line} It is safe.")]
+                    wrong += [(lines.replace(first, other), options) for other in ("r/1", "r/1 [00000000]", f"{first} It is safe.")]
+                    wrong += [(f"{lines}\nThe Principal checked it.", options), (lines, [(label, "As the card has it") for label, _ in options]), (lines, [("Accept it", "") if label == "Accept it" else (label, gain) for label, gain in options]), (lines, options[1:]), (lines, [*options, ("Merge it", "")])]
+                    for other in wrong:
+                        self.assertIn("Refused: ", self.ask(other), other)
 
     def test_a_gate_that_moved_on_takes_no_click(self):
         self.gate()
@@ -507,9 +510,8 @@ class Gates(Box):
         self.gate()
         for what, (shown, later) in changes.items():
             self.report(shown)
-            why = self.ask(("r/1", [("Go", "")]))
-            options = [(label, "") for label in dict.fromkeys(re.findall("^- `(.+?)`", why, re.M))]
-            boxes = [(f"{n}. r/1\n{why}", options) for n in range(shown.count("Ask:"))]
+            boxes = self.all_told("r/1", "Go")
+            self.assertEqual(len(boxes), shown.count("Ask:"))
             picked = {text: "Use the old one" for text, _ in boxes}
             with self.subTest(what=what, when="while the box is open"):
                 self.assertEqual(self.ask(*boxes), "")
@@ -571,19 +573,20 @@ class Gates(Box):
                     self.assertEqual(event["choice"], " ".join(way).strip())
                     due = None
                     self.gate(reason)
+                    self.assertIn("Refused: ", self.ask(box))  # it is for the stop before
+                    box = self.told("r/1", "Go")
         self.assertGreater(min(seen.values()), 5, seen)
 
     def test_a_click_holds_the_step_and_one_from_before_send_to_settles_nothing(self):
         [plan, gate, *rest] = test_asks.PIPELINE["steps"]
         with mock.patch.dict(test_asks.PIPELINE, {"steps": [plan, gate | {"then": {"REJECTED": {"goto": "plan"}}}, {"id": "other", "kind": "agent"}, *rest]}):
             self.gate()
-            box = self.told("r/1", "Go")
             with mock.patch("workshop.engine_interventions.on_change", return_value="reject"):
-                self.assertEqual(self.ask(box), "")
+                self.assertEqual(self.ask(box := self.told("r/1", "Go")), "")
                 self.assertIn("is saved", self.answer({box[0]: "split it"}))
             sent, err = self.settle("send-to", "1", "plan", "split it")
             self.assertEqual((sent, "that click doesn't count. Open a question box" in err), ([], True), err)
-            self.assertIn("`workshop send-to r/1 plan 'split it'`", self.click(box, "split it"))
+            self.assertIn("`workshop send-to r/1 plan 'split it'`", self.click(self.told("r/1", "Go"), "split it"))
             for way in (("answer", "1", "split it"), ("retry", "1"), ("override", "1")):  # refused by the table, which leaves the click
                 sent, err = self.settle(*way)
                 self.assertEqual((sent, f"takes no `{way[0]}`" in err, "Open a question box" in err), ([], True, True), err)

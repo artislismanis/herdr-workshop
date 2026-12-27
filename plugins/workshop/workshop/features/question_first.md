@@ -6,13 +6,36 @@ On a window of 130 columns or more, the detail is on the right. It follows the r
 
 It has these parts, in this order:
 
-- The number of the decision and the question, then the work item.
-- `Why now`.
-- Each option in full, with the number it has on the card from `a`. The recommended one is first, with a mark.
-- The recommendation.
-- The keys, then a line marked `Steps, log and cost`. The rest of the detail is below.
+- [The short text](#the-short-text) of the decision.
+- A line with the rows that only the card on `a` has, such as `Drop it`. Then the work item.
+- The keys.
+- A line marked `Steps, log and cost`. The rest of the detail is folded under it.
+
+`f` opens and folds that part, and so does a click on its line. It folds again when you pick another row. Where the short text is cut, the whole text comes first in there.
 
 A stop can have more than one question. They come in order, each with its options. A red base or a draft has no options.
+
+## The short text
+
+`short.py` makes one short text for each question. The question box, the board and `workshop needs-you` all use it, so they say the same.
+
+It comes in this order:
+
+1. The question. A line by it has the `<repo>/<key>`, a reference in brackets and a place such as `2 of 3`.
+2. Why it matters, with what waits on it.
+3. The background, then each release step.
+4. The options. Each is one line that says what it does and what it costs.
+5. The recommendation, where there is a reason for one.
+
+All that comes before the options has 60 words at most. The place, the reference and the release steps don't count. Where the text is too long, the last background line goes first. Then the reasons are cut, and the question last. A cut ends at a whole word with `…`. No release step is ever cut.
+
+The labels `Why it matters:` and `Background:` go where they would pass the 60 words.
+
+Workshop hides each token before it cuts a line. It leaves out a fact it can't read, unless you need to know that.
+
+An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. With no mark, `yes` still takes the first option of a stop.
+
+What a pick sends comes from the full card. So does the check that [holds a merge](question_guard.md#the-background-of-a-gate).
 
 A row under `Parked` or `Merging by itself` asks nothing. Its detail has no question.
 
@@ -39,6 +62,7 @@ Each key works by a click too. `v` shows where there is a report. `ctrl+d` shows
 | `t` | Opens the card with the talk picked. `enter` starts it |
 | `v` | Opens the report of the stopped step. `esc` goes back |
 | `ctrl+d` | Opens the diff in hunk, as from the card |
+| `f` | Opens or folds the steps, the log and the cost |
 
 `d` drops the run.
 
@@ -50,14 +74,14 @@ A guard stops a run for one of three things. They are changed hooks, a committed
 
 To go on is to accept what the guard found. That has to be your own call.
 
-- No row has the `(recommended)` mark. The card says what you accept if you go on.
+- No row has the `(recommended)` mark. The option to go on says what you accept.
 - The question is the reason of the stop. The card leaves out what any agent wrote.
 - `workshop needs-you` gives no recommended option. `workshop decide <number> yes` is refused.
 - One stop accepts nothing: `Someone else pushed to` the branch. A retry there stops the run again until the worktree has their work. Merge their commits into it. Where the stop gives a command, run that instead.
 
 ## A card the board can't read
 
-You get the reason of the stop, then what went wrong. The board still draws. `a` gives the same message.
+You get the reason of the stop and a line that says the card can't be read. The board still draws. `a` says what went wrong.
 
 ## Clicks that count
 

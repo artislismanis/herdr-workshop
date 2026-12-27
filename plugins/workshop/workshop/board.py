@@ -23,7 +23,7 @@ from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
-from .card import joined, spell
+from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
@@ -32,7 +32,7 @@ from .review import read_agent_file
 from .prs import FAILING
 from . import settle
 from .settle import SETTLED, SNOOZED, Hold
-from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, USUAL, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
+from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
@@ -82,6 +82,7 @@ FIND = ord("/")
 PRINCIPAL = ord("L")
 UPDATE_KEY = ord("u")
 SNOOZE = ord("z")
+FOLD = ord("f")  # the story under a decision
 SHOW = ord("s")  # the list under Done lately, or under Snoozed on Now
 SIZE = "size"  # the command that reads a work item's size before it's asked
 CHOOSE_REPO = "choose-repo"  # stays on the board: its answer leads to the next question
@@ -156,6 +157,7 @@ class Board:
         self.viewing = ""
         self.side = 0  # how far the panel has scrolled
         self.earlier = False  # older rounds' reports showing
+        self.unfolded: tuple[str, str] | None = None  # the row whose story you opened under its decision. Any other row starts folded
         self.message, self.said, self.refreshing, self.seen, self.reopen = "", 0.0, False, None, False
         self.pending: list[tuple[str, ...]] = []  # commands in the order you gave them, the running one first
         self.sending = threading.Lock()
@@ -364,6 +366,7 @@ class Board:
 
         one = question_first.asked(self.standing(), ref)
         if one is None:
+            self.unfolded = None
             keys = question_first.key_line(self.question_keys(ref, None))
             return [*keys, *[plain()] * bool(keys), *self.story(ref, width)]
         rest: list[Line] = []
@@ -372,8 +375,9 @@ class Board:
                 rest = self.story(ref, width)
             except asks.UNREADABLE as failed:
                 rest = wrapped(f"The rest can't be read: {failed}", width, "yellow")
-        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else one.ref
-        return question_first.view(one, about, self.question_keys(ref, one), rest, width)
+        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
+        self.unfolded = ref if self.unfolded == ref else None
+        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
 
     def question_keys(self, ref: tuple[str, str] | None, one: Any) -> list[tuple[str, int]]:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
@@ -566,14 +570,14 @@ class Board:
         to = next((n for n, rows in enumerate(sections) if chosen in rows), 0) + by
         if 0 <= to < len(sections):
             self.picked = sections[to][0]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
 
     def move(self, by: int, lines: list[Line]) -> None:
         choices = self.choices(lines)
         if choices:
             index = choices.index(self.selected(lines)) + by
             self.picked = choices[max(0, min(index, len(choices) - 1))]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
             # The digest and repeated lines can't be picked, so a key past either end moves the window: shipped.md.
             if self.tab == SHIPPED and index >= len(choices):
                 self.offset += 1
@@ -689,6 +693,9 @@ class Board:
             self.back()
         elif key == ord("e"):
             self.earlier = not self.earlier
+        elif key == FOLD and (self.open or self.panelled(width)):
+            ref = self.open or self.selected(lines)
+            self.unfolded = None if self.unfolded == ref else ref
         elif key == PHONE:
             self.phone, self.offset, self.side = not self.phone, 0, 0
         elif key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
@@ -895,14 +902,23 @@ class Board:
         options = sorted(one.options, key=lambda option: option[0] != one.picked)
         rows = tuple((f"{text} (recommended)" if n == one.picked else text, DECIDE, str(n)) for n, text, _, _ in options)
         context = (*(f"Why now: {line}" for line in one.why_now), *([f"Recommendation: {one.why}"] if one.why else []))
-        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,))
+        [part], says = one.shorts, dict(one.shorts[0].options)
+        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,), says=tuple(says[n] for n, *_ in options), short=part)
 
     def drop_ask(self, run: Run) -> Ask:
         return Ask(named(run), f"Drop {run.key}?", (), (("Drop it", "drop", ""),), "Drop it, and say why", "drop", stop=self.stop_of(run))
 
     def answers(self, run: Run) -> list[Ask]:
         links, stop = self.links(run), self.stop_of(run)
-        return [with_talk(found)._replace(counted=True, links=links, stop=stop) for found in self.cards(run)]
+        found = self.cards(run)
+        return [with_talk(card)._replace(counted=True, links=links, stop=stop, short=part) for card, part in zip(found, self.shorts(run, found))]
+
+    def shorts(self, run: Run, found: list[Ask]) -> list[Any]:
+        """The short text of the cards of a run, as they are now, with what the list adds to them."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        listed = next((one for one in self.decisions if one.run and named(one.run) == named(run)), None)
+        return asks.Found("", "", "", run=run, cards=found, holds_up=listed.holds_up if listed else "", dropped=listed.dropped if listed else [], clash=listed.clash if listed else []).shorts
 
     def cards(self, run: Run) -> list[Ask]:
         return stopcards.cards(self.engine, run)
@@ -1509,13 +1525,19 @@ class Board:
         asking, room = self.asking, max(width - 4, 20)
         typing = self.choice == len(asking.options)
         keep = asking.command == "keep"
-        head = [rule(cell(f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", width - 6).rstrip(), width), *wrapped(asking.question, width - 1, "bold")]
+        part = asking.short
+        title = " ".join(filter(None, (f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", part.place if part else "")))
+        head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
-        for line in asking.context:
+        context = [*part.below(), *part.advice()] if part else asking.context
+        for line in context:
             if not line.startswith(ANSWERS):
                 ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
         ranked.append((6, plain()))
-        for i, (number, (label, _, _)) in enumerate(zip(numbered(asking), asking.options)):
+        said = [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])]
+        if part and part.picked is not None and said:
+            said[0] += RECOMMENDED
+        for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
                 parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
@@ -1561,6 +1583,7 @@ class Board:
             if isinstance(action, tuple):
                 if self.panelled(width) and action[0] != "#file":
                     self.peek(action, width)
+                    self.unfolded = self.unfolded if action == self.selected(self.lines(width)) else None
                     self.picked, self.viewing, self.side, self.earlier = action, "", 0, False  # the panel shows it, so there's nothing to open
                 else:
                     self.enter(action)
