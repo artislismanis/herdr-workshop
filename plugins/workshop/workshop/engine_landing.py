@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import cost, livecheck
+from . import cost, landing_reads, livecheck
 from .checkouts import mark_merged
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
 from .review import HEADING, fenced, section, sections
@@ -265,7 +265,7 @@ class Landing:
 
     def _release_steps(self, run: Run, pr: dict[str, Any]) -> tuple[list[str], set[str]]:
         """What the PR and the signed-off design say must be done by hand, and which of those lines the description of the work item holds."""
-        work_item = self.source_for(run).get(run.key)
+        work_item = landing_reads.work_item(self.tools, lambda: self.source_for(run).get(run.key))
         # A live check spends money, so only the description can start one. Comments and attached files are anyone's words.
         mine = section(work_item.body if work_item.description is None else work_item.description, "release steps")
         parts = [part for text in (pr.get("body", ""), work_item.body) for part in sections(text, "release steps", blanks=True)]

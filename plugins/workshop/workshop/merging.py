@@ -17,11 +17,11 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import basewatch, tools
+from . import basewatch, landing_reads, tools
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
 from .finishing import on_its_own
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
@@ -32,6 +32,7 @@ from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, m
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 UNPASSED = "its checks haven't passed"
+DEPENDABOT, TO_DRAFT = "it is from Dependabot", "it was put back to draft"  # neither ever clears
 LANDING_LOCK = "landing.lock"  # held by the one process at work on the tick's merges: features/land_soon.md
 
 
@@ -605,7 +606,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     if why:
         return "leave", why
     if "dependabot" in engine.tools.author(url):
-        return "leave", "it is from Dependabot"
+        return "leave", DEPENDABOT
     gap = engine.tools.against_base(url, head)
     files = gap.get("files")
     if files is None or gap["mergeable"] == "CONFLICTING" or any(sets_checks(path) or path.startswith(".github/") for path in files):
@@ -721,7 +722,7 @@ def last_rules(engine: Engine, cfg: dict[str, Any], url: str, cells: list[str], 
         for layer in layers or [url]:
             judge(engine, [layer], *unread(engine, layer, failed))
         return "wait", f"GitHub's events for it can't be read: {failed}"
-    return ("leave", "it was put back to draft") if any(e.get("event") == "convert_to_draft" for e in events) else ("", "")
+    return ("leave", TO_DRAFT) if any(e.get("event") == "convert_to_draft" for e in events) else ("", "")
 
 
 def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -> bool:
@@ -733,6 +734,7 @@ def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) ->
     layers = engine.tools.open_stack(url)
     if hold(engine, cfg, url, head, layers=layers) != ("wait", DUE):
         return False
+    landing_reads.acting(engine)
     return all(hold(engine, cfg, layer, engine.tools.checks(layer)[0], layers=layers)[0] not in ("leave", "refuse") for layer in layers if layer != url)
 
 
@@ -748,6 +750,11 @@ def mark_landing(engine: Engine, url: str, **marks: Any) -> None:
     """Sets a mark on the PR and leaves the head tried as it is."""
     found = engine.store.read(LANDING)
     engine.store.write(LANDING, found | {url: {"head": ""} | found.get(url, {}) | marks})
+
+
+def leave_for_good(engine: Engine, layer: str, why: str) -> None:
+    """Has each later tick leave this PR and ask GitHub nothing of it: features/land.md."""
+    engine.store.write(LANDING_LEFT, engine.store.read(LANDING_LEFT) | {layer: {"why": why, "held": engine.holds.get(layer, "")}})
 
 
 def look_again(engine: Engine, layers: Iterable[str]) -> None:

@@ -140,6 +140,20 @@ Once the tick has marked a PR ready, you are told of a failed check. You are als
 
 Where GitHub reads a PR as merged, the tick counts its merge as done. That holds even after an error. Where GitHub can't be read then, the tick records the merge once it can.
 
+### What a held PR costs
+
+The tick remembers three kinds of PR and asks GitHub nothing more about them:
+
+- A PR that was put back to draft.
+- A PR from Dependabot.
+- A PR that has left draft with no mark from the tick.
+
+Such a PR keeps its reason, its `unmerged` line and its last cell. It never holds up another merge in its repo. It gets no review when a reply run pushes a new head. It still gets the first review that its cell needs. `M` and `workshop merge` still merge it.
+
+Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR or a base with over 100 checks gets a full read every tick.
+
+One call reads the PR, its base and its issue. The others read the labels, the stacks and the rules of the base. Where nothing in them changed, the tick uses the answers it saved last time. It never acts on a saved answer. Before it acts, it reads GitHub afresh. It also does so after a failed read.
+
 ### Where the board lists it
 
 Each tick saves what it made of each finished PR in `landing-verdicts.json`, in the state folder. The board sorts by that file and asks GitHub nothing.
