@@ -4,15 +4,15 @@ import isolation  # noqa: F401
 import unittest
 from unittest import mock
 
-import test_lead_act_done
-from workshop import lead
+import test_operator_act_done
+from workshop import operator
 from workshop.shell import ToolError, Unanswered
 
 PASSED = "## Findings\n\n## Needs you\n\n## Handover\n\nVERDICT: PASS\n"
 OPERATOR = {"person": False, "who": "The Operator"}
 
 
-class PastAFault(test_lead_act_done.Case):
+class PastAFault(test_operator_act_done.Case):
     def reading(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build", "Done.\n")
@@ -44,7 +44,7 @@ class PastAFault(test_lead_act_done.Case):
         self.tools.statuses[run.step_agent] = "gone"
         with mock.patch.object(self.engine, "_untrusted_hooks", side_effect=ToolError("git timed out")):
             run = self.engine.advance(run)
-        if lead.stopped(run):
+        if operator.stopped(run):
             run = self.engine.retry(run, "", **OPERATOR)
         self.stays_at_the_review(run)
 
@@ -53,7 +53,7 @@ class PastAFault(test_lead_act_done.Case):
         self.tools.heads[0] = "c0mm1t"
         with mock.patch.object(self.tools, "head", side_effect=ToolError("git timed out")):
             run = self.finish_agent(run, run.step_agent, "ai-review", PASSED)
-        if lead.stopped(run):
+        if operator.stopped(run):
             run = self.engine.retry(run, "", **OPERATOR)
         self.stays_at_the_review(run)
 

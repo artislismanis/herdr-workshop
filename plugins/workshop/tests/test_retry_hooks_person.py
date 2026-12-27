@@ -9,7 +9,7 @@ from unittest import mock
 
 from workshop.__main__ import main
 from workshop.engine import hooks_of
-from workshop.tools import lead_brief
+from workshop.tools import principal_brief
 from cli_patch import cli_patch
 from fakes import HOOKS, Case
 
@@ -67,7 +67,7 @@ class Stopped(Case):
 
     WAYS = ((False, ("retry", "repo/DE-1")), (False, ("retry", "repo/DE-1", "They're", "fine")), (True, ("send-to", "repo/DE-1", "build")))
 
-    def test_the_leads_retry_accepts_nothing(self):
+    def test_the_principals_retry_accepts_nothing(self):
         for later, argv in self.WAYS:
             with self.subTest(argv=argv):
                 self.setUp()
@@ -104,7 +104,7 @@ class Stopped(Case):
                     self.assertEqual(code, 0, err)
                     self.assert_stopped_over_swapped_hooks()
 
-    def test_hooks_swapped_before_the_leads_retry_or_a_resume_give_a_stop_that_says_so(self):
+    def test_hooks_swapped_before_the_principals_retry_or_a_resume_give_a_stop_that_says_so(self):
         for command in ("retry", "resume"):
             with self.subTest(command=command):
                 self.setUp()
@@ -115,26 +115,26 @@ class Stopped(Case):
                     self.assertEqual(code, 0, err)
                     self.assert_stopped_over_swapped_hooks()
 
-    def test_the_leads_answer_accepts_nothing(self):
+    def test_the_principals_answer_accepts_nothing(self):
         self.stopped()
         code, _, err = self.run_main("answer", "repo/DE-1", "Run it again")
         self.assertEqual((code, "takes no `answer`" in err), (1, True), err)
         self.assert_nothing_accepted()
 
-    def test_the_leads_pass_accepts_nothing(self):
+    def test_the_principals_pass_accepts_nothing(self):
         self.stopped()
         code, _, err = self.run_main("override", "repo/DE-1")
         self.assertEqual(code, 0, err)
         self.assertEqual((self.now_at().stands, self.accepted(), self.tools.started), ("stop", [], []))
 
-    def test_the_leads_rethink_accepts_nothing(self):
+    def test_the_principals_rethink_accepts_nothing(self):
         self.stopped()
         code, _, err = self.run_main("rethink", "repo/DE-1")
         self.assertEqual(code, 1)
         self.assertIn("has no plan to make again", err)
         self.assert_nothing_accepted()
 
-    def test_the_leads_decide_runs_a_retry_that_accepts_nothing(self):
+    def test_the_principals_decide_runs_a_retry_that_accepts_nothing(self):
         self.stopped()
         code, _, err = self.run_main("decide", self.decision(), "1")
         self.assertEqual(code, 0, err)
@@ -149,10 +149,10 @@ class Stopped(Case):
 
 
 class Brief(unittest.TestCase):
-    def test_it_tells_the_lead_that_you_have_to_retry(self):
+    def test_it_tells_the_principal_that_you_have_to_retry(self):
         for work_items in ("", "[ai]"):
             with self.subTest(work_items=work_items):
-                self.assertIn("A `workshop retry` from this chat never accepts changed hooks, even after the person says yes. Ask them to retry on the board or in their own terminal.", lead_brief(work_items))
+                self.assertIn("A `workshop retry` from this chat never accepts changed hooks, even after the person says yes. Ask them to retry on the board or in their own terminal.", principal_brief(work_items))
 
 
 if __name__ == "__main__":

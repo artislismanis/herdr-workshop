@@ -56,16 +56,16 @@ class Agents(unittest.TestCase):
         self.assertTrue(refused(deny, "Bash", "gh issue comment 5"))
 
 
-class LeadTab(unittest.TestCase):
+class PrincipalTab(unittest.TestCase):
     SPACES = {"result": {"workspaces": [{"workspace_id": "w2", "label": "workshop"}]}}
 
-    def test_the_lead_tab_keeps_the_three_and_the_other_rules(self):
+    def test_the_principal_keeps_the_three_and_the_other_rules(self):
         tabs = {"result": {"tabs": []}}
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
             lead = Path(folder) / "lead"
             with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[self.SPACES, tabs, made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
-                Tools().open_lead(lead)
+                Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
             flag = json.loads(Path(shlex.split(called.call_args.args[4])[2]).read_text())
         for settings in (kept, flag):

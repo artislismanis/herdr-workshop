@@ -19,7 +19,7 @@ class MaskedHookError(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, added(bad=body), redirect_stdout(io.StringIO()):
             engine = SimpleNamespace(store=Store(Path(folder)))
             for _ in range(2):
-                tick.ask_lead(engine, {}, [("", "bad", "feature", [])])
+                tick.ask_operator(engine, {}, [("", "bad", "feature", [])])
             self.assertNotIn("q" * 36, Path(folder, tick.HOOKS).read_text(encoding="utf-8"))
             self.assertEqual([line["type"] for line in engine.store.history()], ["check_failed"])
 

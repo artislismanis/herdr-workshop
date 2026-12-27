@@ -30,6 +30,7 @@ toml() {
   cmp "$REPO_ROOT/claude/rules/workbench.md" "$HOME/.claude/rules/herdr-workshop/workbench.md"
   cmp "$REPO_ROOT/claude/skills/workshop-config/SKILL.md" "$HOME/.claude/skills/workshop-config/SKILL.md"
   cmp "$REPO_ROOT/claude/skills/use-workshop/SKILL.md" "$HOME/.claude/skills/use-workshop/SKILL.md"
+  cmp "$REPO_ROOT/claude/skills/set-up-workshop/SKILL.md" "$HOME/.claude/skills/set-up-workshop/SKILL.md"
 }
 
 @test "the installed rule caps a wait on a long job" {
@@ -259,6 +260,7 @@ assert set(c["projects"]["github.com/acme/app"]) == {"merge"}, c
   [ ! -e "$HOME/.config/worktrunk/hooks" ]
   [ ! -e "$HOME/.claude/skills/workshop-config" ]
   [ ! -e "$HOME/.claude/skills/use-workshop" ]
+  [ ! -e "$HOME/.claude/skills/set-up-workshop" ]
   ! grep -q herdr-workshop "$CONFIG"
   grep -qx 'squash = false' "$CONFIG"
 }

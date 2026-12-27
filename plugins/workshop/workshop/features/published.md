@@ -8,7 +8,7 @@ name = "artifact"
 lead = true
 ```
 
-It takes no `command` or `agent`. `workshop doctor` warns of it until you have opened the Principal on this machine with `workshop lead`. The tab also needs the connector for artifacts. Where it lacks one, add it to `[lead] mcp`.
+It takes no `command` or `agent`. `workshop doctor` warns of it until you have opened the Principal on this machine with `workshop lead`. The tab also needs the connector for artifacts. Where it lacks one, add it to `[principal] mcp`.
 
 ## What happens to a run
 

@@ -1558,7 +1558,7 @@ class NameResolution(unittest.TestCase):
         checked.assert_not_called()
         self.assert_skipped(next(r for r in results if r.name == "r token checks"), "api.github.com")
 
-    def test_the_lead_token_checks_are_skipped_without_github(self):
+    def test_the_principal_token_checks_are_skipped_without_github(self):
         with mock.patch("workshop.doctor.lead_token_checks") as checked:
             results = _repo("r", self.cfg["repos"]["github"], {}, [], missing=["api.github.com"], lead="lead-token-for-tests")
         checked.assert_not_called()

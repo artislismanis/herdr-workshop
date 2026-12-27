@@ -3,12 +3,12 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 MONDAY = 3 * 86400.0
 
 
-class ReaderAtTheLimitMenu(test_lead_act_done.Limited):
+class ReaderAtTheLimitMenu(test_operator_act_done.Limited):
     def test_a_commit_stops_the_run_at_once_and_says_so(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build", "Done.\n")

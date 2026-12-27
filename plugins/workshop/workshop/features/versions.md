@@ -21,7 +21,7 @@ The hash leaves these out:
 - The code of workshop and the version of Claude Code.
 - The `CLAUDE.md` and `REVIEW.md` of a repo.
 - The standards, and the list of what makes work high risk. `rubric.md` points a step at that list.
-- Prompts of the lead.
+- Prompts of the Principal.
 - Prompts of steps that workshop adds during a run, such as `restack`.
 
 ## The parts of a version

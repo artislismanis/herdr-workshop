@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import findings as ledger  # noqa: E402
-from workshop import lead, profiles  # noqa: E402
+from workshop import operator, profiles  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import note  # noqa: E402
 from workshop.proof import disputed  # noqa: E402
@@ -222,10 +222,10 @@ class Stops(Case):
         self.assertIn("- F1: A fault", self.sent("build"))
         self.assertIn("- F1 from security: An injection", self.sent("build"))
 
-    def test_the_leads_note_at_a_cap_lists_the_findings_of_security(self):
+    def test_the_operators_note_at_a_cap_lists_the_findings_of_security(self):
         self.cap()
-        with mock.patch.object(lead, "judge_stop", return_value={"retry": True, "why": "clear"}):
-            seen = lead.consult_capped(self.engine, self.run, {})
+        with mock.patch.object(operator, "judge_stop", return_value={"retry": True, "why": "clear"}):
+            seen = operator.consult_capped(self.engine, self.run, {})
         self.assertIn("- F1 from security: An injection", seen["note"])
 
 

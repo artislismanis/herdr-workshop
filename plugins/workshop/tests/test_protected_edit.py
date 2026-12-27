@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from board_fakes import WIDE  # noqa: E402
 from fakes import Case  # noqa: E402
 from test_own_folders import refused  # noqa: E402
-from workshop import launch, lead, profiles  # noqa: E402
+from workshop import launch, operator, profiles  # noqa: E402
 from workshop.__main__ import advance_all  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.boardview import columns, edit_card, visible  # noqa: E402
@@ -31,7 +31,7 @@ from workshop.features import asks, protected_edit  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
 from workshop.store import Run  # noqa: E402
-from workshop.tools import LEAD_TAB, Tools, agent_settings  # noqa: E402
+from workshop.tools import PRINCIPAL_TAB, Tools, agent_settings  # noqa: E402
 
 SETTINGS = ".claude/settings.json"
 ENTER = 10
@@ -233,14 +233,14 @@ class Checks(Edits):
 
 
 class Stop(Edits):
-    def test_a_good_diff_waits_for_you_and_no_tick_or_lead_answers_it(self):
+    def test_a_good_diff_waits_for_you_and_no_tick_or_operator_answers_it(self):
         run = self.ask()
         self.assertEqual((run.stands, run.reason), ("wait", f"build asks to change 1 protected file. Lines added: 1. Lines taken out: 1.\n- `{SETTINGS}`: the step needs it"))
         for _ in range(2):
             advance_all(self.engine)
         run = self.now_run()
         self.assertEqual((run.stands, self.text(), self.events("answered")), ("wait", "{}\n", []))
-        self.assertEqual((lead.question(run), lead.stopped(run)), ("", ""))
+        self.assertEqual((operator.question(run), operator.stopped(run)), ("", ""))
         said = "\n".join([*self.source.reports, *map(str, self.engine.store.events(run))])
         self.assertNotIn("@@", said)
 
@@ -349,7 +349,7 @@ class Stop(Edits):
             for _ in range(rounds):
                 self.assertEqual(self.ask("no").stands, "working")
             run = self.ask("no")
-            self.assertEqual((run.stands, lead.stopped(run)), ("stop", ""))
+            self.assertEqual((run.stands, operator.stopped(run)), ("stop", ""))
             self.assertIn("It holds no diff.", run.reason)
             with self.assertRaisesRegex(KeyError, "no diff waiting"):
                 self.command("x")
@@ -423,13 +423,13 @@ class Yes(Edits):
                 self.command(*args)
         self.assertEqual((self.text(), self.now_run().stands), ("{}\n", "wait"))
 
-    def test_run_agents_and_the_lead_tab_are_refused_the_command_but_not_your_session_after_the_handover(self):
+    def test_run_agents_and_the_principal_are_refused_the_command_but_not_your_session_after_the_handover(self):
         self.assertFalse(refused(agent_settings(self.work, base="main", acting=False)["permissions"]["deny"], "Bash", "workshop apply-edit repo/DE-1 abc"))
         self.assertTrue(refused(agent_settings(self.work, base="main")["permissions"]["deny"], "Bash", "workshop apply-edit repo/DE-1 abc"))
         tools, wrote = Tools.__new__(Tools), {}
         tools.lead_token = ""
         with mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value={"result": {"root_pane": {"pane_id": "p"}}}), mock.patch("workshop.tools.settings_file", side_effect=lambda path, settings: wrote.update(settings)):
-            tools._lead_tab("s", self.root / "lead", "", None, ["workshop"], LEAD_TAB, LEAD_TAB, resume=True)
+            tools._lead_tab("s", self.root / "lead", "", None, ["workshop"], PRINCIPAL_TAB, PRINCIPAL_TAB, resume=True)
         self.assertTrue(refused(wrote["permissions"]["deny"], "Bash", "workshop apply-edit repo/DE-1 abc"))
 
     def test_a_terminal_shows_it_whole_and_waits_for_the_word_outside_the_lock(self):

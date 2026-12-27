@@ -7,10 +7,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .. import answers, hidden, lead, learn
+from .. import answers, hidden, operator, learn
 from ..engine_base import HELD_CHECK, RETRY_AFTER, STOPS, delivers, files_of, planned, stack_of
 from ..events import ID, NAME, Event, Field, said_no
-from ..pipeline import contract_text, workflow_files
+from ..pipeline import contract_text, role_settings, workflow_files
 from ..review import section, verdicts
 from ..said import PERSON, said_by
 from ..shell import ToolError
@@ -26,7 +26,7 @@ PAIR = re.compile(r"###\s+#?(\S+)\s+and\s+#?(\S+)")
 LINE = re.compile(r"[-*]\s+\**(?:Rule of #?(?P<rule>\S+?)|(?P<name>Risk|Recommendation|Settled)):\**\s*(?P<said>.*)")
 # What a run logs with nobody deciding a rule. Any other kind of event asks the person: plan_clash.md, "What you have decided". `decided` repeats an act that has its own event.
 SETTLE_NOTHING = frozenset(
-    "board_ask budget check_failed checked claimed committed decided denied design_note discarded downgraded files_held files_outside_plan finding held hidden_checked hidden_touched later lead_left lead_retried move_failed "
+    "board_ask budget check_failed checked claimed committed decided denied design_note discarded downgraded files_held files_outside_plan finding held hidden_checked hidden_reasons hidden_touched later lead_left lead_retried move_failed "
     "new_model odd_cases offline overlap_found panel plan_checked plan_clash_found premise_checked premise_compared profiled proof rated refused report_failed resumed retried review_skipped rule_retried "
     "send_back_cause sent_to shadow size_flagged sized soft_limit spent stalled step stepped_up tested unanswered unparked worktree write_retried"
     .split()
@@ -72,13 +72,13 @@ def design_of(engine: Any, run: Run) -> Path | None:
     if engine.store.exists(run.repo, f"prep-{run.key}"):
         prep = engine.store.load(run.repo, f"prep-{run.key}")
         found += [engine._report(prep, step) for step in prep.pipeline["steps"] if step.get("section") == "Design"]
-    return next((path for path in found if lead.read(path).strip()), None)
+    return next((path for path in found if operator.read(path).strip()), None)
 
 
 def listed(engine: Any, run: Run) -> str:
     lines = [f"- {run.key}, {'whose PR has merged' if merged(run) else 'an open run'}"]
     brief = engine.store.files(run) / "work-item.md"
-    lines += [f"  - Work item: `{brief}`"] if lead.read(brief).strip() else []
+    lines += [f"  - Work item: `{brief}`"] if operator.read(brief).strip() else []
     lines += [f"  - Design: `{design}`"] if (design := design_of(engine, run)) else []
     lines += [f"  - Files: {' '.join(f'`{path}`' for path in files)}"] if (files := run.files_planned or files_of(engine.store, run)) else []
     return "\n".join(lines)
@@ -287,7 +287,7 @@ def decides(event: dict[str, Any]) -> bool:
     if event["type"] == "intervened":
         return event["what"] not in WORDLESS
     if event["type"] == "note_left":
-        return event.get("by") != note.LEAD
+        return event.get("by") != note.PICK
     if event["type"] == "plan_clash_settled":
         return event["by"] == "person"
     return event["type"] not in SETTLE_NOTHING or said_no(event)
@@ -320,7 +320,7 @@ def pass_on(engine: Any, run: Run, other: Run, clash: dict[str, Any]) -> None:
     rule = clash["ruling"]
     text = f"The Principal weighed a clash between this plan and the plan of {run.key}. The rule of {run.key} holds: {clash['ours']} It replaces this rule: {clash['theirs']} Why: {rule['why']} (clash {clash['id']})"
     line = ["--done-line", rule["line"], rule["new_line"]] if rule["line"] not in ("", "0") else ["--no-done-line"]
-    note.note(engine, ["note", f"{other.repo}/{other.key}", text, *line], note.LEAD)
+    note.note(engine, ["note", f"{other.repo}/{other.key}", text, *line], note.PICK)
 
 
 def settle_one(engine: Any, run: Run, clash: dict[str, Any]) -> None:
@@ -460,29 +460,29 @@ def ruling(engine: Any, run: Run, clash: dict[str, Any], found: dict[str, Any]) 
 
 def work_item_text(engine: Any, run: Run) -> str:
     files = engine.store.files(run)
-    done = "\n".join(f"{number}. {line}" for number, line in enumerate(hidden.done_lines(lead.read(files / "tasks.md")), 1))
-    design = lead.read(path, lead.GUIDANCE) if (path := design_of(engine, run)) else ""
-    return "\n\n".join([f"# Work item {run.key}", lead.read(files / "work-item.md", lead.GUIDANCE), *([f"# Design of {run.key}\n\n{design}"] if design else []), f"# Done lines of the plan of {run.key}\n\n{done or 'None.'}"])
+    done = "\n".join(f"{number}. {line}" for number, line in enumerate(hidden.done_lines(operator.read(files / "tasks.md")), 1))
+    design = operator.read(path, operator.GUIDANCE) if (path := design_of(engine, run)) else ""
+    return "\n\n".join([f"# Work item {run.key}", operator.read(files / "work-item.md", operator.GUIDANCE), *([f"# Design of {run.key}\n\n{design}"] if design else []), f"# Done lines of the plan of {run.key}\n\n{done or 'None.'}"])
 
 
 def weigh(engine: Any, run: Run, settings: dict[str, Any]) -> dict[str, Any] | None:
     """The look of the Principal at the clashes of one run, or why it made none. It changes no run."""
     state = run.plan_clash
-    if not waits(run) or all("ruling" in clash for clash in state["open"]) or state.get("after", 0) > engine.clock() or lead.set_aside(engine, run):
+    if not waits(run) or all("ruling" in clash for clash in state["open"]) or state.get("after", 0) > engine.clock() or operator.set_aside(engine, run):
         return None
     found: dict[str, Any] = {"repo": run.repo, "key": run.key, "ids": [clash["id"] for clash in state["open"]]}
     if settings.get("enabled") is False:
         return found | {"failed": "The Operator is off, so nobody weighed it"}
-    if lead.spent_today(engine) >= settings.get("daily_usd", lead.DAILY_USD):
+    if operator.spent_today(engine) >= settings.get("daily_usd", operator.DAILY_USD):
         return found | {"failed": "The Operator has spent its budget for today"}
     live = plans(engine, run)
     work_items = [run, *(live[clash["work_item"]] for clash in state["open"] if clash["work_item"] in live)]
     clashes = [{"work_item":one["work_item"], "its PR": "none" if (other := live.get(one["work_item"])) is None or not other.pr else "merged" if merged(other) else "open", f"rule of {run.key}": one["ours"], f"rule of {one['work_item']}": one["theirs"], "risk": one["risk"], "why": one["why"], "advice": f"{one['advice']} {one['advised']}"} for one in state["open"]]
     fills = {"key": run.key, "clashes": json.dumps(clashes, indent=1, ensure_ascii=False), "decisions": learn.standing(workflow_files(Path(run.repo_path), run.repo)) or "None yet.", "items": "\n\n".join(work_item_text(engine, one) for one in work_items)}
     try:
-        reply = engine.tools.claude(filled("weigh-clash.md", run.repo, fills), settings.get("model", lead.MODEL), ["Read"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"})
+        reply = engine.tools.claude(filled("weigh-clash.md", run.repo, fills), settings.get("model", operator.MODEL), ["Read"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})
-        return found | {"said": {one_line(one["work_item"]).lstrip("#"): one for one in lead.loads(reply["result"])["clashes"]}}
+        return found | {"said": {one_line(one["work_item"]).lstrip("#"): one for one in operator.loads(reply["result"])["clashes"]}}
     except UsageLimit as limited:
         engine.store.event(run, "check_failed", reason=f"plan clash: {limited}")
         return found | {"after": limited.resets + RETRY_AFTER}
@@ -492,14 +492,14 @@ def weigh(engine: Any, run: Run, settings: dict[str, Any]) -> dict[str, Any] | N
 
 
 def consult(engine: Any, cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    return [found for run in engine.store.all() if (found := weigh(engine, run, cfg.get("lead", {})))]
+    return [found for run in engine.store.all() if (found := weigh(engine, run, role_settings(cfg, "operator")))]
 
 
 def settle(engine: Any, looks: list[dict[str, Any]]) -> None:
     """Saves each ruling before anything acts on it, so a kill in between loses none."""
     for found in looks:
         run = engine.store.load(found["repo"], found["key"])
-        if not waits(run) or lead.set_aside(engine, run):
+        if not waits(run) or operator.set_aside(engine, run):
             continue
         if "after" in found:
             run.plan_clash["after"] = found["after"]

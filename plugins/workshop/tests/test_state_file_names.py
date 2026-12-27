@@ -17,7 +17,7 @@ from unittest import mock
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 import test_launch  # noqa: E402
-import test_lead_box  # noqa: E402
+import test_principal_box  # noqa: E402
 import test_leftovers  # noqa: E402
 from board_fakes import run as made  # noqa: E402
 from workshop import __main__ as cli, saved_names, work_item_copy  # noqa: E402
@@ -273,7 +273,7 @@ class Sizes(test_launch.Sized):
         self.assertEqual(board.asking.key, "r/7")
 
 
-class Clicks(test_lead_box.Box):
+class Clicks(test_principal_box.Box):
     def old_click(self):
         """The click on r/7 as the old code saved it, made from the one the box saves now."""
         self.click(self.work_item(), "Queue r/7")
@@ -286,7 +286,7 @@ class Clicks(test_lead_box.Box):
     def test_a_click_the_old_code_saved_queues_once(self):
         self.save("9", stands="working")
         path, data = self.old_click()
-        self.now += test_lead_box.DAY - 1
+        self.now += test_principal_box.DAY - 1
         self.assertEqual(self.queue(), "Queued r/7.")
         self.assertFalse(path.exists())
         self.source.held = ["size-l", "risk-high"]

@@ -19,7 +19,7 @@ class ReasonAfterUpdate(Case):
     """Your go on a PR nobody has to review is kept while its branch is brought up to date: features/land.md."""
 
     def why_dropped(self, **after):
-        cfg = {"lead": {"act": ["merge"]}, "repos": {"repo": {"path": str(self.root)}}}
+        cfg = {"operator": {"act": ["merge"]}, "repos": {"repo": {"path": str(self.root)}}}
         patch = cli_patch("repo_of", return_value=("repo", "9"))
         patch.start()
         self.addCleanup(patch.stop)

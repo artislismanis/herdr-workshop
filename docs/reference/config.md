@@ -130,7 +130,7 @@ What goes on [without you](../../plugins/workshop/workshop/features/without_me.m
 | Key | What it does | Default |
 |---|---|---|
 | `queue` | What talks and the Principal may queue | `[]` |
-| `merge` | What workshop merges. `[lead] act` needs `merge` and `merge-finished` too | `[]` |
+| `merge` | What workshop merges. `[operator] act` needs `merge` and `merge-finished` too | `[]` |
 | `admin` | Which of those skip the review by others | `[]` |
 
 ## `[repos.<name>.review]`
@@ -364,9 +364,9 @@ One table for each [scorer](cost-and-trust.md#scorers), which grades some of the
 | `max_usd` | What one grade may cost | `0.5` |
 | `model` | The model that grades | `"claude-haiku-5-5"` |
 
-## `[lead]`
+## `[operator]`
 
-Sets up the [Operator](operator.md), which looks at runs that stop for you. The [Principal](operator.md#talk-to-the-principal) is the one you talk to.
+Sets up the [Operator](operator.md), which looks at runs that stop for you.
 
 | Key | What it does | Default |
 |---|---|---|
@@ -374,12 +374,23 @@ Sets up the [Operator](operator.md), which looks at runs that stop for you. The 
 | `model` | The model of the Operator | `"claude-opus-5-5"` |
 | `daily_usd` | What its looks may cost in a day, bar those at stops | `5` |
 | `stops_usd` | What its looks at stops may cost in a day | `5` |
+| `act` | [Chores done alone](operator.md#chores-the-operator-does-alone): `fix`, `merge`, `resume`, `work_items`, `merge-finished` and `install` | `[]` |
+
+## `[principal]`
+
+Sets up the [Principal](operator.md#talk-to-the-principal), the one you talk to.
+
+| Key | What it does | Default |
+|---|---|---|
 | `name` | The name of the session of the Principal | `"Principal"` |
 | `mcp` | Connectors for the Principal | `[]` |
 | `allow` | Deny rules the Principal may skip | `[]` |
 | `block_questions` | `false` lets the Principal [open a question box](../../plugins/workshop/workshop/features/question_guard.md) while a run is live | `true` |
 | `remote_control` | `true` lets you reach the Principal from a phone | `false` |
-| `act` | [Chores done alone](operator.md#chores-the-operator-does-alone): `fix`, `merge`, `resume`, `work_items`, `merge-finished` and `install` | `[]` |
+
+## `[lead]`
+
+The old table with the keys of both `[operator]` and `[principal]`. Workshop reads it, and `workshop doctor` lists each key to move. A key in `[operator]` or `[principal]` overrides the same key here.
 
 ## `[reconcile]`
 

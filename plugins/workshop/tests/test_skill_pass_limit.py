@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from test_acting_commands import SKILL  # noqa: E402
-from test_lead_never_builds import section  # noqa: E402
+from test_principal_never_builds import section  # noqa: E402
 
 
 class PassLimit(unittest.TestCase):

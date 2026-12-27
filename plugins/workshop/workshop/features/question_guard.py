@@ -18,7 +18,7 @@ from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
 from ..engine_base import at_gate, holding, sharing
 from ..launch import never_holds
-from ..pipeline import ID
+from ..pipeline import ID, role_settings
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -210,7 +210,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     call = fields(event.get("tool_input"))
     given = call.get("questions")
     questions = [fields(one) for one in given] if isinstance(given, list) else []
-    blocks = cfg.get("lead", {}).get("block_questions", True)
+    blocks = role_settings(cfg, "principal").get("block_questions", True)
     if not blocks and not questions:
         return 0, ""
     try:
@@ -395,7 +395,7 @@ def to_the_box(ref: str) -> str:
 
 
 def needs_click(engine: Engine, run: Run) -> bool:
-    return not engine.person and at_gate(run) and acting.in_lead_tab(engine.store.root)
+    return not engine.person and at_gate(run) and acting.in_principal_tab(engine.store.root)
 
 
 def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: str, act: Callable[[Run], Run]) -> Run:

@@ -69,6 +69,41 @@ check() { (cd "$REPO" && uv run --script lib/docs_tool.py lint --root docs); }
   [[ "$output" == *"docs/reference/lost.md: missing from docs/reference/index.md"* ]]
 }
 
+# The lint has a real YAML parser, so it checks what adr.py writes and what adr.py reads back.
+@test "the glossary and ADRs that workshop writes pass, and read the same in YAML" {
+  cat >"$BATS_TEST_TMPDIR/adrs.py" <<'PY'
+import sys
+from pathlib import Path
+
+sys.path[:0] = [sys.argv[2], sys.argv[3]]
+import docs_tool
+from workshop import adr
+
+ODD = ['Plain', 'It\'s "one": a [list] # of {x}', 'Ķēde \\ данные 数据 🙂 \x7f\ufeff', '*.toml', '- a: b', 'null', '[x]']
+adrs = {
+    f"odd-{at}": f"# {odd}\nPaths: *.toml, [ab]*.py, {odd}, docs/\nContext: x.\nDecision: {odd}\n\n---\nmore: of it\nAlternatives: x.\nConsequences: x.\n"
+    for at, odd in enumerate(ODD)
+}
+work = Path(sys.argv[1])
+adr.write(work, {"terms": {"widget": "- **Widget**: a thing."}, "adrs": adrs, "was": {}})
+pages = [page for page in docs_tool.pages(work / "docs") if page.path.parent.name == "adr"]
+assert len(pages) == len(ODD), pages
+for page, odd in zip(pages, ODD):
+    ours = adr.read(page.path.read_text(encoding="utf-8"))
+    assert page.meta["title"] == ours["title"] == odd, page.meta
+    assert page.meta["description"] == ours["description"] == f"{odd} --- more: of it", page.meta
+    assert page.meta["x-workshop-paths"] == ours["paths"] == ["*.toml", "[ab]*.py", odd, "docs/"], page.meta
+PY
+  printf '\n* [Glossary](GLOSSARY.md) - Terms.\n' >>"$REPO/docs/index.md"
+  run uv run --no-project --with pyyaml==6.0.3 python "$BATS_TEST_TMPDIR/adrs.py" "$REPO" "$REPO_ROOT/plugins/workshop" "$REPO_ROOT/lib"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ -f "$REPO/docs/explanation/adr/0007-odd-6.md" ]
+  run check
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 # lint.sh needs git, for the files it checks, and a repo that has them tracked.
 tracked() {
   (cd "$REPO" && git init -q && git add -A && git commit -qm x)

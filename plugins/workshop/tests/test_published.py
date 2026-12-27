@@ -89,7 +89,7 @@ class Doctor(Paged):
             found = doctor({"repos": {}, "publishers": [{"name": "artifact", "lead": True}]}, launch=False, runs=self.root / "workshop" / "runs")
         return next(r for r in found if r.name == "publisher artifact")
 
-    def test_it_warns_until_the_lead_tab_has_been_opened(self):
+    def test_it_warns_until_the_principal_has_been_opened(self):
         lead = self.root / "workshop" / "lead"
         (lead / "web").mkdir(parents=True)  # the lead of a workstream has its folder in there
         said = self.result()
@@ -112,7 +112,7 @@ class Gate(Paged):
                 run = self.engine.store.find(key)
                 self.assertEqual((run.stands, run.current["id"], self.links(run), self.comments()), ("wait", "approve", [], []))
 
-    def test_a_report_with_no_place_for_the_lead_never_waits(self):
+    def test_a_report_with_no_place_for_the_principal_never_waits(self):
         for key, paged in (("DE-1", True), ("DE-2", False)):
             run = self.to_gate(self.start_as(key))
             if paged:
@@ -239,7 +239,7 @@ class Always(Paged):
             with self.subTest(number=number, places=places):
                 yield self.waiting(";".join(places), f"DE-{number}"), places
 
-    def test_the_work_item_hears_nothing_while_a_place_for_the_lead_has_no_link(self):
+    def test_the_work_item_hears_nothing_while_a_place_for_the_principal_has_no_link(self):
         for run, places in self.rounds():
             for _ in range(8):
                 run = self.act(run, self.random.choice(["tick", "retry", "approve", "accept", "resume", "bad link", LINK, LINK + "2"]))
@@ -316,10 +316,10 @@ class CommandLine(Paged):
 
 
 class Told(unittest.TestCase):
-    def test_a_run_agent_is_refused_the_command_and_the_lead_tab_is_not(self):
+    def test_a_run_agent_is_refused_the_command_and_the_principal_is_not(self):
         command = f'workshop published r/5 artifact "{LINK}"'
         self.assertTrue(refused(agent_settings(Path("/w"), base="main")["permissions"]["deny"], "Bash", command))
-        self.assertEqual(refused(agent_settings(prepare=False, acting=False, lead=True)["permissions"]["deny"], "Bash", command), [])
+        self.assertEqual(refused(agent_settings(prepare=False, acting=False, principal=True)["permissions"]["deny"], "Bash", command), [])
 
     def test_the_prompts_allow_the_page_and_its_reviewer_reads_it(self):
         for name in ("write-up.md", "revise-report.md"):
@@ -338,8 +338,8 @@ class Told(unittest.TestCase):
         case.step(run, "investigate", "VERDICT: DONE\n")
         self.assertIn("`slite`, `artifact` (needs a page)", case.tools.prompts[-1][1])
 
-    def test_the_lead_asks_then_publishes_then_runs_the_command(self):
-        text = (PLUGIN / "lead-chat.md").read_text(encoding="utf-8")
+    def test_the_principal_asks_then_publishes_then_runs_the_command(self):
+        text = (PLUGIN / "principal-chat.md").read_text(encoding="utf-8")
         line = next(line for line in text.splitlines() if "workshop published" in line)
         self.assertLess(line.index("Ask the person before you publish"), line.index("private artifact"))
         self.assertLess(line.index("private artifact"), line.index("workshop published"))

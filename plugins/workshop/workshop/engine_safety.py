@@ -101,7 +101,7 @@ class Safety:
         try:
             self._look_alikes(run)
         except Shadowed as found:
-            raise Park(str(found), found.reason_code) from found  # the bare reason, which the lead and learn read from its start
+            raise Park(str(found), found.reason_code) from found  # the bare reason, which the Operator and learn read from its start
 
     def _check_secrets(self, run: Run, step: dict[str, Any], told: str = "") -> None:
         """An agent's own commits get past what workshop leaves out of its own, so they're looked at as the step ends. A look that fails raises, unless you were `told` of that failure and passed the step again."""

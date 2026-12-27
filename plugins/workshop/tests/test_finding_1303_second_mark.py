@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import shlex
 import unittest
 
-import test_lead_box
+import test_principal_box
 import test_send_to
 from test_retry_hooks_person import TERMINAL
 
@@ -27,19 +27,19 @@ class ByCommand(test_send_to.Sends):
                     self.assertNotEqual(self.engine.store.find("repo/DE-1").current["id"], "build")
 
 
-class ByBox(test_lead_box.Gates):
+class ByBox(test_principal_box.Gates):
     def test_words_that_two_options_start_with_save_no_yes(self):
         for yes, no, said in PAIRS:
             with self.subTest(said):
                 self.gate()
-                self.report(test_lead_box.TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
+                self.report(test_principal_box.TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
                 self.assertIn(f"`workshop send-to r/1 {shlex.quote(said)}`", self.click(self.told("r/1", "Go"), said))
 
 
 for name in [name for name in dir(test_send_to.Sends) if name.startswith("test_")]:
     setattr(ByCommand, name, None)  # its tests run in test_send_to.py
-for name in [name for name in dir(test_lead_box.Gates) if name.startswith("test_")]:
-    setattr(ByBox, name, None)  # its tests run in test_lead_box.py
+for name in [name for name in dir(test_principal_box.Gates) if name.startswith("test_")]:
+    setattr(ByBox, name, None)  # its tests run in test_principal_box.py
 
 
 if __name__ == "__main__":

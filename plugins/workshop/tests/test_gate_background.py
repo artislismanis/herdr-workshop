@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_asks  # noqa: E402
-import test_lead_box  # noqa: E402
+import test_principal_box  # noqa: E402
 from workshop import stopcards  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks  # noqa: E402
@@ -24,8 +24,8 @@ LIVE = "- Live check: `docs/check.md` on `scratch`, $5"
 TOKEN = "ghp_" + "a1B2" * 9
 
 
-class Background(test_lead_box.Box):
-    settle, only = test_lead_box.Gates.settle, test_asks.Listed.only
+class Background(test_principal_box.Box):
+    settle, only = test_principal_box.Gates.settle, test_asks.Listed.only
 
     def gate(self, steps=RELEASE, step=1, reason=REASON, **fields):
         """A run at a gate, with each file by its name, such as `build_md`."""
@@ -236,7 +236,7 @@ class EachGate(Background):
                 self.assertEqual([line.partition("`: ")[2] for line in self.lines("Picking")], wanted)
                 self.assertEqual(len(self.lines("What it does: ")), 1)
         for route, back in (({"REJECTED": {"goto": "plan"}}, "the run goes back to `plan` with your answer."), ({}, "the run stops, with your answer as the reason.")):
-            self.gate([self.PLAN[0], gate | {"then": route}, self.PLAN[2]], reason=f"plan asks: {test_lead_box.TWO}")
+            self.gate([self.PLAN[0], gate | {"then": route}, self.PLAN[2]], reason=f"plan asks: {test_principal_box.TWO}")
             self.assertEqual([line.partition("`: ")[2] for line in self.lines("Picking")], [back, back, "the run goes on to `build`."])
 
     def test_a_stop_that_is_no_gate_has_no_background(self):
@@ -254,7 +254,7 @@ class EachGate(Background):
         for name, steps, reason, answer in (
             ("a plan", self.PLAN, "Accept the plan?", "Accept it"),
             ("a release", RELEASE, REASON, "They're done"),
-            ("two questions", self.PLAN, f"plan asks: {test_lead_box.TWO}{test_lead_box.TWO.replace('table?', 'name?')}", "Add a table"),
+            ("two questions", self.PLAN, f"plan asks: {test_principal_box.TWO}{test_principal_box.TWO.replace('table?', 'name?')}", "Add a table"),
         ):
             with self.subTest(name):
                 self.gate(steps, reason=reason, work_item_md=work_item, build_md="## Release steps\n\n- Upload it.\n")
@@ -269,7 +269,7 @@ class EachGate(Background):
 
     def test_a_name_in_the_background_holds_no_merge(self):
         other = self.save("77", stands="finished", pr=test_asks.PR, reason="")
-        for steps, reason in ((RELEASE, REASON), (self.PLAN, f"plan asks: {test_lead_box.TWO}{test_lead_box.TWO.replace('table?', 'name?')}")):
+        for steps, reason in ((RELEASE, REASON), (self.PLAN, f"plan asks: {test_principal_box.TWO}{test_principal_box.TWO.replace('table?', 'name?')}")):
             self.gate(steps, reason=reason, build_md=f"## Release steps\n\n- Merge {test_asks.PR} for r/77.\n", work_item_md=f"# 1: T\n\nPart of #77, r/77 and {test_asks.PR}.\n")
             engine = Engine(mock.Mock(), self.store, {}, mock.Mock(), budget_for=lambda run: 0.0)
             [one] = [one for one in asks.listing(engine, {"repos": {"r": {}}}) if one.kind == "gate"]

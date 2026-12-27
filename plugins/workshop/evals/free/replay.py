@@ -28,7 +28,7 @@ from workshop.pipeline import load  # noqa: E402
 from workshop.review import decisions  # noqa: E402
 from workshop.sources import PrepareSource, WorkItem, noted  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
-from workshop.tick import ask_lead, check_work_items  # noqa: E402
+from workshop.tick import ask_operator, check_work_items  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 
 SHIM = HERE / "bin"
@@ -214,7 +214,7 @@ class Case:
         with mock.patch.object(reconcile, "make_source", self.board):
             if "reply" in action:
                 self.tools.replies.append(json.dumps(action["reply"]))
-                ask_lead(self.engine, cfg)
+                ask_operator(self.engine, cfg)
             else:
                 reconcile.decide(self.engine, cfg, *action["answer"].split())
 

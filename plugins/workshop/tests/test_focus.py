@@ -21,7 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from test_lead_never_builds import section  # noqa: E402
+from test_principal_never_builds import section  # noqa: E402
 from workshop.events import logged_as
 from workshop import features, tools  # noqa: E402
 from github_fakes import CODEQL, DEPENDABOT, OWN, github, job  # noqa: E402
@@ -33,7 +33,7 @@ from workshop.features import focus  # noqa: E402
 from workshop.launch import running  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
-from workshop.tools import agent_settings, lead_brief  # noqa: E402
+from workshop.tools import agent_settings, principal_brief  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
 NOW = 1_800_000_000.0
@@ -475,7 +475,7 @@ class Top(World):
                 self.assertIn(NO_LIVE_RUN, self.said("top"))
 
     def test_a_draft_the_tick_has_yet_to_judge_is_workshops_to_merge(self):
-        self.cfg["lead"] = {"act": ["merge-finished", "merge"]}
+        self.cfg["operator"] = {"act": ["merge-finished", "merge"]}
         self.cfg["repos"]["r"]["without_me"] = {"merge": ["S-low"]}
         self.store.write(VERDICTS, {"at": NOW, "prs": {PR: {"kind": "wait", "why": "a review runs"}}})
         self.green()
@@ -647,12 +647,12 @@ class Command(World):
         for name, (state, reason) in states.items():
             with self.subTest(name), mock.patch.object(focus.updates, "behind", lambda checkout: "abc"):
                 self.store.write("workshop-install-failed.json", state)
-                self.cfg["lead"] = {"act": ["install"] if "waits" in state else []}  # a marked commit keeps its reason with the tick install off
+                self.cfg["operator"] = {"act": ["install"] if "waits" in state else []}  # a marked commit keeps its reason with the tick install off
                 self.assertEqual(self.said("not_installed"), f"{plain}. {reason}")
 
     def test_a_long_reason_for_commits_not_installed_is_cut_at_500_characters(self):
         self.missing.append("A fix")
-        self.cfg["lead"] = {"act": ["install"]}
+        self.cfg["operator"] = {"act": ["install"]}
         long = "bad " * 1000
         for name, state in {"marked": {"failed": "abc", "reason": long}, "waiting": {"waits": "abc", "faults": [long]}}.items():
             with self.subTest(name), mock.patch.object(focus.updates, "behind", lambda checkout: "abc"):
@@ -870,8 +870,8 @@ class Settings(unittest.TestCase):
 
 
 class Brief(unittest.TestCase):
-    def test_the_lead_sets_both_schedules_and_acts_on_each_line(self):
-        job = section(lead_brief(""), "Drive delivery", "##")
+    def test_the_principal_sets_both_schedules_and_acts_on_each_line(self):
+        job = section(principal_brief(""), "Drive delivery", "##")
         for wanted in ("as the chat opens", "again after a restart", "`workshop wait`", "`workshop focus`", "every hour", "what merged","did the top item move", "what was missed", "follow-up work item", "in the same look", "merged, installed and measured", "`workshop ask` until it is cleared", "second fault of one kind", "while the last small fix", "evidence is enough", "a run can finish"):
             with self.subTest(wanted):
                 self.assertIn(wanted, job)

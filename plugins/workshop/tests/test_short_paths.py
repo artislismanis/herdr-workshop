@@ -16,9 +16,9 @@ from unittest import mock
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN))
 
-from test_lead_never_builds import DOCS, section  # noqa: E402
+from test_principal_never_builds import DOCS, section  # noqa: E402
 from workshop import transcripts  # noqa: E402
-from workshop.tools import lead_brief  # noqa: E402
+from workshop.tools import principal_brief  # noqa: E402
 
 STOPPED = {
     "cd /w && sed -n '1,9p' tools.py": ["tools.py -> /w/tools.py"],
@@ -132,7 +132,7 @@ class Hook(unittest.TestCase):
 
     def test_the_brief_and_the_page_say_so(self):
         for work_items in ("", "[ai]"):
-            self.assertIn("A hook stops a Bash call with a short path after a `cd`. Send the same call again with the full paths it gives.", section(lead_brief(work_items), "How to help", "##"))
+            self.assertIn("A hook stops a Bash call with a short path after a `cd`. Send the same call again with the full paths it gives.", section(principal_brief(work_items), "How to help", "##"))
         self.assertIn("short path after a `cd`", section(DOCS.read_text(encoding="utf-8"), "Talk to the Principal", "###"))
 
 

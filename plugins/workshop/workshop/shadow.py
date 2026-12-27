@@ -67,7 +67,7 @@ BUILT_IN = (
     _never("billing", *_named("billing", "payment", "invoice")),
     _never("migrations", *_named("migration")),
     _never("secrets and crypto", *_named("security", "secret", "crypto", "jwt", "oauth", "token", "password", "credential")),
-    _never("workshop's own rules", "**/workshop/prompts/**", "**/lead-chat.md", "**/pipelines/**", "**/steps.toml"),
+    _never("workshop's own rules", "**/workshop/prompts/**", "**/principal-chat.md", "**/pipelines/**", "**/steps.toml"),
     Rule("everything else", ("**",), "approves"),
 )
 

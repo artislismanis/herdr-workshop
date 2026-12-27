@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_lead_box  # noqa: E402
+import test_principal_box  # noqa: E402
 from workshop import acting  # noqa: E402
 
 SESSIONS = acting.sessions  # the box tests replace it
@@ -17,7 +17,7 @@ SESSIONS = acting.sessions  # the box tests replace it
 
 class UnreadSession(unittest.TestCase):
     def test_a_gate_waits_for_the_click_where_the_session_file_cant_be_read(self):
-        box = test_lead_box.Gates()
+        box = test_principal_box.Gates()
         self.addCleanup(box.doCleanups)
         box.setUp()
         box.gate()

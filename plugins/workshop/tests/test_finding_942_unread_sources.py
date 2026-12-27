@@ -6,7 +6,7 @@ from unittest import mock
 
 from test_focus import NOW, PR, World, focus
 from workshop import backlog
-from workshop.tools import lead_brief
+from workshop.tools import principal_brief
 
 
 class UnreadSources(World):
@@ -64,7 +64,7 @@ class UnreadSources(World):
         self.assertEqual(self.said("clash"), "")
 
     def test_the_brief_has_one_rule_on_when_to_act(self):
-        brief = lead_brief("")
+        brief = principal_brief("")
         self.assertFalse("in the same look" in brief and "two looks in a row" in brief)
 
 

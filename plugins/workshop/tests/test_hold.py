@@ -14,10 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_asks  # noqa: E402
 import test_focus  # noqa: E402
-import test_lead  # noqa: E402
+import test_operator  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, stacked_on_a_conflict, to_draft  # noqa: E402
-from workshop import lead, tick  # noqa: E402
+from workshop import operator, tick  # noqa: E402
 from workshop.features import asks, hold  # noqa: E402
 from workshop.launch import set_room, state_root  # noqa: E402
 
@@ -57,7 +57,7 @@ class Commands(unittest.TestCase):
 
 
 class Ticks(Case):
-    claude = test_lead.Lead.claude
+    claude = test_operator.Operator.claude
 
     def setUp(self):
         super().setUp()
@@ -94,11 +94,11 @@ class Ticks(Case):
                     }[way]
                     run = getattr(self, stop)()
                     start(run)
-                    tick.ask_lead(self.engine, {})
+                    tick.ask_operator(self.engine, {})
                     self.assertEqual((self.load(run).stands, self.calls), (run.stands, []))
-                    self.assertFalse((self.engine.store.files(run) / lead.LEAD).exists())
+                    self.assertFalse((self.engine.store.files(run) / operator.SAID).exists())
                     end(run)
-                    tick.ask_lead(self.engine, {})
+                    tick.ask_operator(self.engine, {})
                     self.assertEqual(len(self.calls), 1)
 
     def test_one_that_comes_after_the_look_still_stops_it(self):
@@ -107,11 +107,11 @@ class Ticks(Case):
                 with self.subTest(way=way, stop=stop):
                     self.setUp()
                     run = getattr(self, stop)()
-                    found = tick.consult_lead(self.engine, {})
+                    found = tick.consult_operator(self.engine, {})
                     getattr(self, way)(run)
-                    tick.ask_lead(self.engine, {}, found)
+                    tick.ask_operator(self.engine, {}, found)
                     self.assertEqual(self.load(run).stands, run.stands)
-                    self.assertFalse((self.engine.store.files(run) / lead.LEAD).exists())
+                    self.assertFalse((self.engine.store.files(run) / operator.SAID).exists())
 
     def test_a_conflict_below_leaves_the_stop(self):
         for way in ("question_on", "held"):
@@ -141,10 +141,10 @@ class Ticks(Case):
                 self.setUp()
                 run = self.plain()
                 getattr(self, way)(run)
-                with mock.patch.object(lead, "resume_at", return_value=1.0):
-                    lead.resume(self.engine, self.load(run))
+                with mock.patch.object(operator, "resume_at", return_value=1.0):
+                    operator.resume(self.engine, self.load(run))
                 self.assertEqual(self.load(run).stands, "stop")
-                self.assertFalse((self.engine.store.files(run) / lead.LEAD).exists())
+                self.assertFalse((self.engine.store.files(run) / operator.SAID).exists())
 
     def test_a_held_run_is_not_carried_on_from_its_pane(self):
         run = self.start()
@@ -174,8 +174,8 @@ class Ticks(Case):
         run = self.engine.retry(self.load(run))
         self.assertEqual(self.load(run).hold_reason, "")
         run = self.park_gone(run)
-        tick.ask_lead(self.engine, {})
-        self.assertEqual(len([prompt for prompt in self.calls if prompt.startswith(lead.STOPPED[:60])]), 1)
+        tick.ask_operator(self.engine, {})
+        self.assertEqual(len([prompt for prompt in self.calls if prompt.startswith(operator.STOPPED[:60])]), 1)
 
     def test_a_held_run_takes_no_slot(self):
         run = self.plain()
@@ -190,7 +190,7 @@ class Ticks(Case):
 
 
 class Focus(test_focus.World):
-    def test_only_a_plain_stop_is_the_leads_to_retry(self):
+    def test_only_a_plain_stop_is_the_operators_to_retry(self):
         for key, reason in (("1", ""), ("2", "Design is open"), ("3", "")):
             self.run_(key, stands="stop", hold_reason=reason)
             self.event("stop", 60, key=key)

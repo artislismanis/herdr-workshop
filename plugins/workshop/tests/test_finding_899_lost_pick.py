@@ -12,7 +12,7 @@ THIRD = "Agents start themselves"
 
 
 class LostPick(Clashes):
-    def test_the_planner_hears_the_rule_the_lead_picked(self):
+    def test_the_planner_hears_the_rule_the_principal_picked(self):
         self.ends(self.begin("DE-1"), plan())
         third = self.ends(self.begin("DE-3"), plan())
         if third.current["id"] == "tasks":

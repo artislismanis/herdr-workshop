@@ -6,14 +6,14 @@ import random
 import time
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from fakes import to_draft
 
 HALF = "## What changed\n\nHalf of it.\n"
 BEGUN = "with its report begun, so build.md can be half done: "
 
 
-class BrokenOff(test_lead_act_done.Limited):
+class BrokenOff(test_operator_act_done.Limited):
     def building(self, pipeline=None):
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline or to_draft(), self.source)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
