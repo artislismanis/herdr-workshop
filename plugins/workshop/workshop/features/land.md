@@ -110,6 +110,7 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 - A gate, a stop or a question from the Principal names the work item or the PR.
 - You cancelled its merge with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - GitHub is offline.
+- GitHub keeps failing as the tick [marks the PR ready](#a-fault-as-the-tick-marks-a-pr-ready).
 - Git can't compare the files of an update in your clone. The event log says why. A merge still waiting after 60 minutes is given up, and you're told.
 
 Where the checks on a held PR have passed, `workshop status` says why in one `unmerged` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
@@ -139,6 +140,16 @@ An open thread, asked changes or a missing approval on GitHub is a failed merge.
 Once the tick has marked a PR ready, you are told of a failed check. You are also told if checks it waits for run too long. The tick then gives up, after the same time as any waiting merge.
 
 Where GitHub reads a PR as merged, the tick counts its merge as done. That holds even after an error. Where GitHub can't be read then, the tick records the merge once it can.
+
+### A fault as the tick marks a PR ready
+
+GitHub can answer with a short fault, such as HTTP 502. The tick then tries again, up to three tries within seconds. If each one fails, the next tick tries again. You get no notice, and `workshop status` has the fault as the reason.
+
+After 60 minutes of the same fault on each tick, you get one notice. The tick then gives the merge up. A tick without the fault starts the time afresh. A 4xx answer gives the notice at once.
+
+A PR can leave draft despite the fault. The tick reads the PR after each fault to find out. A PR that left draft then has the mark of the tick. If the read fails too, a later tick reads it again.
+
+Your own go gets the same tries. If each one fails, workshop refuses the go and says why.
 
 ### Where the board lists it
 
