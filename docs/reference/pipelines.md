@@ -81,6 +81,19 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 - **Red beside a pass:** the run goes back before `pr-text` starts.
 - **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
 
+#### `gitleaks` reads the commits before the first push
+
+Where the PR opens before the reviews, no reviewer has read the code at the push. Workshop first runs `gitleaks` over each line the commits of the branch add. That takes in a line that a later commit removed.
+
+- A hit stops the run at `open-pr`, before workshop pushes. The stop gives the rule and the place, never the secret.
+- Rewrite the commits without the secret, then retry. A retry with the secret still there pushes it.
+- A later round stops only for a new hit.
+- Where `gitleaks` is missing or fails, the log says so and the push goes ahead.
+
+#### The Principal can't merge the PR until its run finishes
+
+Only you can merge it before then. That holds too where the run stops in its reviews, or you drop it there. The other conditions are in [the rules for a merge without you](../../plugins/workshop/workshop/features/without_me.md#the-rules-for-a-merge-without-you).
+
 #### The final description goes up after the reviews
 
 The text from `pr-text` replaces the first description before `ci` starts. A refused text goes back to `pr-text` once. Words that a person added to the description stay, under `## Added by hand`. The run stops where the PR has been closed or merged.

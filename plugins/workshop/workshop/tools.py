@@ -600,13 +600,24 @@ def _from_merge(work: Path, path: str) -> bool:
     return bool(ids[0]) and ids[0] == ids[1]
 
 
+def _branch_log(since: str, base: str) -> list[str]:
+    """What `git log` takes for the files that commits after since add or change, without the base's own commits."""
+    return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
+
+
 def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
-    """The path, line number and text of each added line that looks like a secret, from a git diff or log. In a merge's combined diff a line counts only where no parent has it. Binary files have no lines."""
+    """The path, line number and text of each added line that looks like a secret, from a git diff or log."""
+    return [(path, number, text) for path, lines in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
+
+
+def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str]]]:
+    """The lines a git diff or log adds, by number, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. Binary files have no lines."""
     command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
     done = subprocess.run(command, cwd=work, capture_output=True)
     if done.returncode != 0:
         raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-    found, path, parents, number = [], "", 0, 0
+    found: list[tuple[str, dict[int, str]]] = []
+    parents, number = 0, 0
     for line in done.stdout.decode(errors="replace").split("\n"):
         if line.startswith("diff "):
             parents = 0  # in a file's header, up to its first hunk
@@ -614,11 +625,10 @@ def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
             parents, number = len(hunk[1]) - 1, int(hunk[2])
         elif not parents:
             if line.startswith("+++ "):
-                path = line[4:].rstrip("\t")
-                path = _unquoted(path).removeprefix("b/")
+                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}))
         elif line.startswith(("+", " ")) and "-" not in line[:parents]:
-            if line[:parents] == "+" * parents and leaks.kind_of(line[parents:]):
-                found.append((path, number, line[parents:]))
+            if line[:parents] == "+" * parents:
+                found[-1][1][number] = line[parents:]
             number += 1
     return found
 
@@ -2809,13 +2819,17 @@ class Tools:
 
     def secrets_committed(self, work: Path, since: str, base: str) -> list[str]:
         """Files that look like secrets, and lines that do as path:line, added or changed by a commit after since that isn't the base's. A merge counts only what differs from both its sides."""
-        commits = ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
+        commits = _branch_log(since, base)
         named = {path for path in _names(work, "log", "--name-only", "--no-renames", *commits) if self._secret(path)}
         return sorted(named | {f"{path}:{number}" for path, number, _ in _leaks(work, "log", *commits) if not self._secret(path)})
 
     def branch_secrets(self, work: Path, base: str) -> list[str]:
         """Files that look like secrets in any of the branch's own commits, as one removed later still ships in the history."""
         return self.secrets_committed(work, f"origin/{base}", base)
+
+    def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
+        """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look."""
+        return scanners.leaks(_added(work, "log", *_branch_log(f"origin/{base}", base)))
 
     def rule_changes(self, work: Path, base: str) -> list[str]:
         """The files that set rules which the branch changes, deletions included."""

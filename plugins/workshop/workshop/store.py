@@ -164,8 +164,9 @@ class Run:
     below_head: str = ""  # the commit of that PR this branch last moved onto
     checks_at: float = 0.0  # when the push for an early PR went out, which its reviews' wait for the checks counts from
     checks_started: str = ""  # the commit whose checks the repo's `ci` command started, on an early PR
-    text_up: str = ""  # on an early PR, its URL and a digest of the final text that went up once the reviews were over
+    text_up: str = ""  # on an early PR, its URL and a digest of the final text that went up once the reviews were over, with what it was checked against
     text_sent: str = ""  # the description workshop last put on an early PR, to tell a person's words from
+    leaks_told: list[str] = field(default_factory=list)  # the secrets the look before an early push found, each told once
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too

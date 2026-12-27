@@ -122,6 +122,20 @@ class Safety:
                 "If the agent already pushed it, workshop can only report it: rewriting here doesn't take it back, so change the secret.", "rule"
             )
 
+    def _hold_leaks(self, run: Run, work: Path) -> None:
+        """The last look before an early PR's push, which no reviewer has read: docs/reference/safety.md. Each secret is told once, so a retry goes on."""
+        found, unknown = self.tools.scan_commits(work, run.base)
+        if unknown:
+            self.store.event(run, "check_failed", reason=f"secrets before the push: {unknown}")
+        new = [one for one in found if one not in run.leaks_told]
+        run.leaks_told = found
+        if new:
+            raise Stop(
+                f"The branch {COMMITTED_SECRET}: {', '.join(new)}. Workshop hasn't pushed it. To take it out, rewrite the commits in {work}, "
+                f"such as with git reset --soft {self.tools.fork_point(work, run.base)}, then commit again without the secret. Then retry. A retry without that pushes it. "
+                "If an agent already pushed it, rewriting here doesn't take it back, so change the secret.", "rule"
+            )
+
     def _check_rules(self, run: Run, step: dict[str, Any], passing: bool = False, quiet: bool = False) -> bool:
         """Whether a rule of the repo now holds the run for your yes. A rule that refuses stops it, as does any new hit where you pass the step. `quiet` logs no hit."""
         from .features import diff_rules  # here, as `workshop update` loads no feature file

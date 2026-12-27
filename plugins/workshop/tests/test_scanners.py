@@ -136,6 +136,39 @@ class Scan(StandIns):
             self.assertEqual(Tools.scan(Tools.__new__(Tools), self.work, "HEAD~1"), "committed.py edited.py new.py")
         self.assertEqual(subprocess.run(["git", "status", "--porcelain", "--ignored"], cwd=self.work, capture_output=True, text=True).stdout, before)
 
+    def test_added_lines_are_scanned_by_file_and_number_and_a_missing_gitleaks_is_said(self):
+        added = [("src/a.py", {2: "x", 3: f"key = '{PLANTED}'"}), (".gitleaksignore", {1: "x"}), ("gone.py", {})]
+        self.assertEqual(scanners.leaks(added), (["`github-pat`: `src/a.py:3`"], ""))
+        self.assertEqual(scanners.leaks([("src/a.py", {1: "x"})]), ([], ""))
+        self.assertEqual(scanners.leaks([]), ([], ""))
+        self.stand_in("gitleaks", '#!/bin/sh\n[ -f tree/0/.gitleaksignore.scanned ] && [ ! -e tree/0/.gitleaksignore ] && echo "[]"\n')
+        self.assertEqual(scanners.leaks([(".gitleaksignore", {1: "x"})]), ([], ""))
+        self.stand_in("gitleaks", f"#!/bin/sh\necho {PLANTED} >&2; exit 1\n")
+        found, unknown = scanners.leaks(added)
+        self.assertEqual(found, [])
+        self.assertIn("`gitleaks` skipped, so nothing is known", unknown)
+        self.assertNotIn(PLANTED, unknown)
+        (self.bin / "gitleaks").unlink()
+        self.assertEqual(scanners.leaks(added), ([], "`gitleaks` skipped: `gitleaks` is not on PATH"))
+
+    def test_the_look_before_the_push_reads_each_commit_of_the_branch_and_no_other_file(self):
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.work, check=True, capture_output=True)
+
+        git("init", "-q")
+        self.write("old.py", f"key = '{PLANTED}'\n")
+        git("add", "-A")
+        git("commit", "-qm", "base")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("old.py", f"key = '{PLANTED}'\nx = 1\n")
+        self.write("new.py", f"x\nkey = '{PLANTED}'\n")
+        git("add", "-A")
+        git("commit", "-qm", "add")
+        self.write("new.py", "x\n")
+        git("commit", "-qam", "remove")
+        self.write("held.py", f"key = '{PLANTED}'\n")
+        self.assertEqual(Tools().scan_commits(self.work, "main"), (["`github-pat`: `new.py:2`"], ""))
+
     def test_doctor_lists_which_can_run_and_passes_without_one(self):
         (self.bin / "gitleaks").unlink()
         quiet = mock.patch.multiple(doctor, _tools=lambda: [], unresolved=lambda hosts: ["api.github.com"], settings_check=lambda *a: doctor.Result("s", True), temp_space=lambda f: doctor.Result("t", True))

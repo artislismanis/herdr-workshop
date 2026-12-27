@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -24,7 +25,7 @@ from workshop.sources import PrepareSource  # noqa: E402
 from workshop.tools import Tools, hide_hooks  # noqa: E402
 from workshop.without_me import adds_label, by_person, start_check  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
-from fakes import Case  # noqa: E402
+from fakes import Case, old_order  # noqa: E402
 from test_principal_work_items import opened  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 
@@ -163,6 +164,45 @@ class Merges(Case):
         self.tools.open_threads = lambda url: 0
         self.go()
         self.assertEqual(self.merged, [False])
+
+    def test_a_pr_open_before_its_reviews_waits_until_its_run_finishes(self):
+        for draft in (True, False):
+            self.tools.pr["isDraft"] = draft
+            for stands in ("working", "wait", "stop"):
+                with self.subTest(draft=draft, stands=stands):
+                    self.run_.stands = stands
+                    self.run_.text_up = URL  # the final text of an earlier round
+                    self.engine.save(self.run_)
+                    self.refuses("DE-1 opened .* before its reviews and hasn't finished")
+                    self.assertEqual((hasattr(self.tools, "readied"), self.engine.store.read(MERGING)), (False, {}))
+        self.tools.pr["isDraft"] = False
+        self.go(person=True)
+        self.assertEqual(self.merged, [True])
+
+    def test_a_run_dropped_in_its_reviews_leaves_its_pr_to_the_person(self):
+        self.assertEqual(self.run_.current["id"], "ai-review")
+        self.run_.conclude("dropped")
+        self.engine.save(self.run_)
+        self.refuses("hasn't finished")
+
+    def test_a_run_dropped_once_its_steps_were_done_merges_as_before(self):
+        self.run_.step = len(self.run_.pipeline["steps"])
+        self.run_.conclude("dropped")
+        self.engine.save(self.run_)
+        self.go()
+        self.assertEqual(self.merged, [True])
+
+    def test_an_unfinished_run_whose_pr_opened_after_its_reviews_merges_as_before(self):
+        self.run_.pipeline, self.run_.stands = old_order(self.run_.pipeline), "stop"
+        self.engine.save(self.run_)
+        self.go()
+        self.assertEqual(self.merged, [True])
+
+    def test_an_unfinished_layer_below_holds_the_stack(self):
+        lower = "https://github.com/o/r/pull/8"
+        self.stack(lower)
+        self.engine.store.save(replace(self.run_, key="DE-0", pr=lower, stands="working"))
+        self.refuses("DE-0 opened .*/8 before its reviews")
 
     def test_a_stack_whose_layers_are_all_in_admin_skips_the_review(self):
         self.stack("https://github.com/o/r/pull/8")

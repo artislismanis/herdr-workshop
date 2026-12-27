@@ -928,6 +928,11 @@ class FakeTools:
         self.secret_checks.append((since, base))
         return list(self.secrets)
 
+    leaked = ([], "")
+
+    def scan_commits(self, work, base):
+        return self.leaked
+
     def rule_changes(self, work, base):
         return list(self.rules)
 

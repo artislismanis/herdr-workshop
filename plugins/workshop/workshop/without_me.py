@@ -83,6 +83,8 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
         return "`[operator] act` leaves out merge", []
     cells = []
     for layer in landing(engine, url):
+        if going := next((run.key for run in engine.store.all() if run.pr == layer and run.opens_early and (run.stands != "finished" or run.over and run.current)), ""):
+            return f"{going} opened {layer} before its reviews and hasn't finished", []
         what, cell = pr_cell(engine, cfg, name, layer)
         if not cell:
             return f"{what} has no size or no risk", []

@@ -9,6 +9,8 @@ from unittest import mock
 
 from fakes import Case, old_order
 from workshop import launch, profiles
+from workshop.board import Board
+from workshop.features import note, plan_clash
 from workshop.engine_base import CI_MINUTES, CI_SETTLE, holding, with_theirs
 from workshop.pipeline import load
 from workshop.shell import ToolError
@@ -119,6 +121,37 @@ class Order(Early):
         self.assertEqual((self.run_.stands, self.at(), self.tools.pushes, self.tools.created), ("stop", "build", 0, 0))
         self.assertIn("looks like a secret", self.run_.reason)
 
+    def test_a_hit_of_gitleaks_stops_the_run_before_any_push_and_is_told_once(self):
+        self.begin()
+        self.tools.leaked = (["`stripe-access-token`: `a.py:3`"], "")
+        self.says("build")
+        self.assertEqual((self.run_.stands, self.at(), self.tools.pushes, self.tools.created), ("stop", "open-pr", 0, 0))
+        self.assertIn("committed what looks like a secret: `stripe-access-token`: `a.py:3`", self.run_.reason)
+        self.assertEqual(self.run_.reason_code, "rule")
+        self.run_ = self.engine.retry(self.run_)
+        self.assertEqual((self.at(), self.tools.pushes, self.tools.created), ("ai-review", 1, 1), self.run_.reason)
+
+    def test_a_later_round_stops_only_for_a_new_hit(self):
+        old, new = "`stripe-access-token`: `a.py:3`", "`npm-access-token`: `b.py:1`"
+        self.begin()
+        self.tools.leaked = ([old], "")
+        self.says("build")
+        self.run_ = self.engine.retry(self.run_)
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", BLOCKS)
+        self.tools.leaked = ([old, new], "")
+        self.says("build")
+        self.assertEqual((self.run_.stands, self.at(), self.tools.pushes), ("stop", "open-pr", 1))
+        self.assertIn(new, self.run_.reason)
+        self.assertNotIn(old, self.run_.reason)
+
+    def test_a_missing_gitleaks_is_logged_and_stops_nothing(self):
+        self.begin()
+        self.tools.leaked = ([], "`gitleaks` skipped: `gitleaks` is not on PATH")
+        self.says("build")
+        self.assertEqual((self.at(), self.tools.pushes), ("ai-review", 1))
+        self.assertIn("secrets before the push: `gitleaks` skipped: `gitleaks` is not on PATH", [e["reason"] for e in self.logged("check_failed")])
+
     def test_proof_sends_work_back_with_no_wait_for_the_checks(self):
         self.tools.ci = RUNNING
         self.begin()
@@ -190,6 +223,13 @@ class Together(Early):
                     self.tools.ci = RED
                     self.later()
                     self.assertEqual((self.at(), self.run_.loops["ci"]), ("build", 1))
+
+    def test_the_board_gives_the_checks_that_findings_wait_for(self):
+        self.to_review(checks=RUNNING)
+        self.says("ai-review", BLOCKS)
+        self.assertEqual((self.at(), self.run_.phase), ("ai-review", "checks"))
+        shown = Board(self.engine, {"repos": {}}, lambda: 0.0).alive(self.run_, 80)
+        self.assertIn("https://ci.test/1", " ".join(line.text for line in shown))
 
     def test_findings_go_alone_once_the_checks_pass_or_the_time_limit_ends(self):
         for checks, wait in ((GREEN, 60), (RUNNING, CI_MINUTES * 60 + 1)):
@@ -410,6 +450,28 @@ class FinalText(Early):
                 if not theirs:
                     self.assertEqual(once, "New.\n")
 
+    def test_a_restart_keeps_what_a_person_wrote_on_the_open_pr(self):
+        self.to_review(checks=GREEN)
+        self.tools.body += "\n\nAsk Kim before the merge."
+        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", self.pipeline(), self.source, restart=True)
+        self.says("tasks", READY)
+        self.says("build")
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        self.assertEqual(self.tools.created, 1)
+        self.assertIn("Why it moved.", self.tools.body)
+        self.assertIn("Ask Kim before the merge.", self.tools.body)
+
+    def test_a_new_known_gap_is_looked_for_in_an_unchanged_text(self):
+        self.reviewed()
+        self.says("pr-text", READY)
+        self.assertEqual(self.at(), "ci")
+        self.engine._gaps = lambda run: ["- Slow on a big repo"]
+        self.later()
+        self.assertEqual(self.at(), "pr-text")
+        self.assertIn("missing this line of `## Known gaps`: - Slow on a big repo", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
+
     def test_a_pr_closed_after_the_reviews_gets_no_final_text(self):
         self.reviewed()
         self.tools.pr = {"state": "CLOSED"}
@@ -438,6 +500,27 @@ class OthersWait(Early):
         self.assertEqual(self.holds(), (True, True, True))
         self.says("pr-text", READY)
         self.assertEqual((self.at(), self.holds()), ("ci", (False, False, False)))
+
+    def test_with_no_pr_text_all_three_let_go_as_the_reviews_end(self):
+        pipeline = self.pipeline()
+        self.begin(pipeline=pipeline | {"steps": [s for s in pipeline["steps"] if s["id"] != "pr-text"]})
+        self.tools.ci = GREEN
+        self.says("build")
+        self.assertEqual((self.at(), self.holds()), ("ai-review", (True, True, True)))
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", PASS)
+        self.assertEqual((self.at(), self.holds()), ("ci", (False, False, False)))
+
+    def test_a_note_on_a_plan_clash_still_reaches_a_run_in_review(self):
+        self.to_review(checks=GREEN)
+        clash = {"id": "c1", "ours": "Ours.", "theirs": "Theirs.", "ruling": {"why": "It is older", "line": "0", "new_line": ""}}
+        with mock.patch.object(note, "note") as left:
+            plan_clash.pass_on(self.engine, Run(repo="repo", key="DE-2", repo_path="/", base="main", pipeline={"steps": []}), self.run_, clash)
+        self.assertEqual(left.call_args.args[1][1], "repo/DE-1")
+        self.says("ai-review", PASS)
+        self.says("pr-text", READY)
+        with self.assertRaisesRegex(ToolError, "its PR is open"):
+            plan_clash.pass_on(self.engine, Run(repo="repo", key="DE-2", repo_path="/", base="main", pipeline={"steps": []}), self.run_, clash)
 
     def test_a_pr_opened_after_the_reviews_lets_go_as_it_opens(self):
         run = Run(repo="repo", key="DE-1", repo_path="/", base="main", pipeline=old_order(self.pipeline()), pr=URL)
@@ -488,7 +571,7 @@ class OldOrder(Early):
                     if saved:  # a file from before the new fields
                         path = self.engine.store.path("repo", "DE-1")
                         kept = json.loads(path.read_text(encoding="utf-8"))
-                        for name in ("checks_at", "checks_started", "text_up", "text_sent"):
+                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told"):
                             del kept[name]
                         path.write_text(json.dumps(kept), encoding="utf-8")
                         self.run_ = self.engine.store.load("repo", "DE-1")

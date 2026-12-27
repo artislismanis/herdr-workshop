@@ -528,6 +528,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 return
         if self.tools.ahead(work, run.base) == 0:
             raise Stop("The agents changed nothing, so there is no PR to open.", "failed")
+        if early:
+            self._hold_leaks(run, work)
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
@@ -543,8 +545,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             reports = [self._report(run, s) for s in run.pipeline["steps"] if s.get("publish") == "pr"]
             body = body or first or (reports[0].read_text(encoding="utf-8") if reports and reports[0].exists() else f"Delivers {work_item.key}.")
             sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body))
-            run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
             run.text_sent = scrubbed(sent, self.tools.denied_commands(work)) if early else ""
+            self.save(run)  # first, as a kill can come once the PR is open
+            run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
         if run.pr != run.counted_pr:  # a round of rework keeps its PR, a closed one is replaced by a new one
             self._count_outside_plan(run, work)
             for name, module in features.having("pr_opened").items():
@@ -569,12 +572,13 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.text_up = run.pr
             return False
         path, work = self.store.files(run) / PR_TEXT, Path(run.worktree)
-        mark = f"{run.pr} {hashlib.sha256(path.read_bytes() if path.exists() else b'').hexdigest()}"
+        built, gaps = self._built(run), self._gaps(run)
+        mark = f"{run.pr} {hashlib.sha256(repr((path.read_bytes() if path.exists() else b'', built, gaps)).encode()).hexdigest()}"
         if run.text_up == mark:
             return False
         if (pr := self.tools.pr_state(run.pr, fresh=True))["state"] != "OPEN":
             raise Stop(f"The PR is {pr['state'].lower()}, so workshop won't put the final text on it.", "changed")
-        title, body, problem = pr_text(path, self._work_item(run)[0].key, template_headings(work), self._built(run), self._gaps(run))
+        title, body, problem = pr_text(path, self._work_item(run)[0].key, template_headings(work), built, gaps)
         if problem:
             opener = next(s for s in steps if s["kind"] == "draft_pr")
             report = self._fail_step(run, opener, problem)

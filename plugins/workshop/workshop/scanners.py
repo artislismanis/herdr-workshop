@@ -16,6 +16,7 @@ SECONDS = 60  # each, as a tick holds the lock while it waits
 # No tokens: a scanner reads files an agent wrote.
 KEPT_ENV = {"PATH", "HOME", "TMPDIR", "LANG", "XDG_CACHE_HOME", "XDG_DATA_HOME", "UV_CACHE_DIR", "UV_OFFLINE", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 GITLEAKS_FILES = (".gitleaks.toml", ".gitleaksignore")  # gitleaks obeys these in the folder it scans
+CONFIG = "[extend]\nuseDefault = true\n"
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,10 @@ def safe_name(name: str) -> str:
     return "".join(c if c.isprintable() and c != "`" else "?" for c in name)  # someone else chose the name, and it goes in a report or a comment
 
 
+def _renamed(name: str) -> str:
+    return f"{name}.scanned" if name.rsplit("/", 1)[-1] in GITLEAKS_FILES else name
+
+
 def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
     """Copies the changed files out of the worktree, so scanners leave nothing in it. Gives each copy's path, and the name it has in the change."""
     copies = {}
@@ -75,7 +80,7 @@ def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
         source = work / name
         if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(work.resolve()):
             continue  # a link could lead to a file of yours
-        copy = f"{name}.scanned" if source.name in GITLEAKS_FILES else name
+        copy = _renamed(name)
         (tree / copy).parent.mkdir(parents=True, exist_ok=True)
         text = source.read_bytes()
         if _workflow(Path(name)):  # zizmor has no flag to report what these comments hide
@@ -120,10 +125,31 @@ def scan(work: Path, names: list[str]) -> str:
         return "- Every scanner skipped, so nothing is known: workshop couldn't copy the changed files"
 
 
+def leaks(added: list[tuple[str, dict[int, str]]]) -> tuple[list[str], str]:
+    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look."""
+    env = {key: value for key, value in os.environ.items() if key in KEPT_ENV}
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            tree, config, copies = Path(folder) / "tree", Path(folder) / "gitleaks.toml", {}
+            tree.mkdir()
+            config.write_text(CONFIG, encoding="utf-8")
+            for at, (name, lines) in enumerate(added):
+                if lines:
+                    copy = f"{at}/{_renamed(name)}"  # a folder each, as two commits can add to one file
+                    (tree / copy).parent.mkdir(parents=True)
+                    (tree / copy).write_text("\n".join(lines.get(number, "") for number in range(1, max(lines) + 1)), encoding="utf-8")
+                    copies[copy] = name
+            said = _one(SCANNERS[0], tree, config, copies, env)
+    except OSError:
+        return [], "workshop couldn't copy the lines for `gitleaks`"
+    found = [line.removeprefix("- `gitleaks` ") for line in said.splitlines() if line.startswith("- `gitleaks` `")]
+    return found, said.removeprefix("- ") if " skipped" in said and not found else ""
+
+
 def _scan(work: Path, names: list[str], env: dict[str, str]) -> str:
     with tempfile.TemporaryDirectory() as folder:
         tree, config = Path(folder) / "tree", Path(folder) / "gitleaks.toml"
         tree.mkdir()
-        config.write_text("[extend]\nuseDefault = true\n", encoding="utf-8")
+        config.write_text(CONFIG, encoding="utf-8")
         copies = _copy(work, tree, names)
         return "\n".join(_one(scanner, tree, config, copies, env) for scanner in SCANNERS)
