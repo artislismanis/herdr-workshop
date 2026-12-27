@@ -13,6 +13,18 @@ Commands that act on a run take the lock in the order they asked, `workshop adva
 
 `workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. It must be the first word after the command. `rerequest <url>` asks for a review again after changes or a lost approval. The notes below add what `help` does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
 
+### One advance waits at a time
+
+Herdr starts a `workshop advance` each time an agent changes status. A command that a step runs, such as its tests, starts one as it ends. Each `advance` looks at every run, so only one needs to wait.
+
+While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit. It lives on when workshop stops the command of a step that started it.
+
+A new `advance` can wait as soon as this one has the lock. This one has read no run yet, so no change is lost. The new one joins the end of the line.
+
+If the code of workshop changed during the wait, it starts again on the new code. It then waits at the end of the line. If it can't start again, it says so on stderr and exits with code 1. The next tick picks the runs up.
+
+The log of the tick has one entry on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held is only the time with the lock. It leaves out each pause where a merge lets go of the lock.
+
 ### Feature files
 
 A file in `features/` can hold any of these names:

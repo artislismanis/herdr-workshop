@@ -812,10 +812,12 @@ class Turn:
         self.lock: Any = None
         self.place: Path | None = None
         self.mine: Any = None
+        self.since = self.held = self.waited = 0.0  # when it got the lock, then the seconds it had it and waited for it, over every take
 
     def take(self, patience: float = 0, say: Callable[[str], None] | None = None, saving: bool = False, waiting: Callable[[], None] | None = None) -> bool:
         """Without patience it never goes ahead of one waiting. With it, it waits its turn, and says who holds the lock once. Where the code on disk changed since this started, it lets go and says no: a tick or an update ran meanwhile, and the next run picks the work up with the new code. A save of an act already done (`saving`) runs whatever the code. `waiting` is called at each look that finds the lock taken."""
-        deadline = time.monotonic() + patience
+        asked = time.monotonic()
+        deadline = asked + patience
         if patience:
             self._join()
         told = False
@@ -835,6 +837,7 @@ class Turn:
                     return False  # another tick has this, or this one waited long enough
                 time.sleep(0.2)
         finally:
+            self.waited += (self.since if self.lock else time.monotonic()) - asked
             self._leave()
 
     def release(self) -> None:
@@ -843,6 +846,7 @@ class Turn:
                 (self.root / HOLDER).unlink(missing_ok=True)
             self.lock.close()  # the flock goes with it
             self.lock = None
+            self.held += time.monotonic() - self.since
 
     def _join(self) -> None:
         queue = self.root / QUEUE
@@ -883,7 +887,7 @@ class Turn:
         except BlockingIOError:
             lock.close()
             return False
-        self.lock = lock
+        self.lock, self.since = lock, time.monotonic()
         (self.root / HOLDER).write_text(json.dumps({"pid": os.getpid(), "what": self.what, "since": time.time()}), encoding="utf-8")
         return True
 
