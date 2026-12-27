@@ -242,6 +242,7 @@ class Planning:
             if n <= len(keys):
                 if keys[n - 1] == run.unlinked:
                     getattr(source, "link_part", lambda *args: None)(run.key, blocker, run.unlinked)
+                    self.store.event(run, "part_linked", part=run.unlinked, blocker=blocker)
                     run.unlinked = ""
                 self._size_part(source, n, keys[n - 1], size, offered)
                 continue
@@ -255,6 +256,7 @@ class Planning:
             with filing(noted):
                 key = source.add_part(run.key, blocker, name, body)
             noted(key)  # for a source that doesn't say as it files
+            self.store.event(run, "part_linked", part=key, blocker=blocker)
             run.unlinked = ""
             keys.append(key)
             self._size_part(source, n, key, size, offered)
@@ -262,10 +264,10 @@ class Planning:
         if kind := workstreams.split(self.store, run.repo, list(zip(keys, blockers, strict=False)), design, {key: owned[n] for n, key in enumerate(keys, 1) if n in owned}):
             self.store.event(run, "check_failed", reason=f"workstream record: the design holds what looks like {kind}, so the record leaves it out")
         getattr(source, "retitle", lambda key, title: None)(run.key, parts[0][0])  # the work item now builds PR 1 alone, so it takes that name
-        rest = ", ".join(f"PR {n} is {key}" for n, key in enumerate(keys[1:], 2))
-        alone = [key for key, (_, _, by_itself) in zip(keys[1:], parts[1:]) if by_itself]
-        free = f" {', '.join(alone)} {'needs' if len(alone) == 1 else 'need'} none of the others, so {'it starts' if len(alone) == 1 else 'they start'} at once." if alone else ""
-        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}. Each is blocked by the one before.{free}")
+        linked = {e["part"]: e["blocker"] for e in self.store.history() if e["type"] == "part_linked" and e["repo"] == run.repo and e["key"] == run.key}
+        waits = {key: f"waits for PR {keys.index(blocker) + 1}" if blocker else "waits for none, so it starts at once" for key, blocker in linked.items()}
+        rest = " ".join(f"PR {n} is {key} and {waits.get(key, 'keeps the blocker it already has')}." for n, key in enumerate(keys[1 : len(parts)], 2))
+        source.signed(run.key, f"{self.mark}Split into one work item per PR. This work item builds PR 1 only, \"{parts[0][0]}\". {rest}")
         self.store.event(run, "split", parts=keys[1:])
 
     def _size_part(self, source: Source, n: int, key: str, size: str, offered: bool) -> None:
