@@ -10,6 +10,17 @@ The comment goes out on the first tick after the push. Workshop [pushes to a dra
 
 Each reply run gets its own comment, and no later run answers it.
 
+## Who passed a step
+
+The comment credits you with a pass that came in one of these ways:
+
+- A key on the board.
+- A terminal with no Claude session in it.
+- A comment on the work item.
+- An answer sent with `workshop decide`.
+
+Any other pass goes down as one by the Principal, whichever Claude session sent it. In `passed_by`, the `overridden` event has `person` or `principal`. Its `by` field says [whose words are in the note](note.md#workshop-saves-who-sent-the-words).
+
 ## Text left out of the comment
 
 A finding whose summary starts with `Security:` is one line. It says there was a security fault. The commit follows, or that there is no fix. The reviewer has to write that word. If a review forgets it, the fault goes in the comment.

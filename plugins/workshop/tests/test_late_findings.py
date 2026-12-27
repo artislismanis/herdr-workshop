@@ -5,6 +5,7 @@ import json
 import random
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
@@ -12,7 +13,7 @@ import test_land
 import test_principal_words
 import test_reply_landing as landing
 from test_reply_pushes import OnRealGit, git
-from workshop import launch
+from workshop import __main__ as cli, launch
 from workshop.engine_base import LATE_FINDINGS, PENDING, PR_BODY
 from workshop.features import late_findings
 from workshop.followups import private_in
@@ -160,7 +161,13 @@ class PassedByCommand(test_principal_words.Sent, Late):
                 run.step, run.stands = ids.index(step), "working"
                 self.engine._park(run, "It broke.", "broken")
                 self.engine.save(run)
-                self.send("override", "repo/reply-9", "a private word", by=by)
+                if by == "comment":
+                    self.engine._act(run, "override", "a private word")
+                elif by == "decide":  # the Principal sends the answer the person gave
+                    with mock.patch.object(cli, "dispatch", partial(cli.dispatch, decided=True)):
+                        self.send("override", "repo/reply-9", "a private word")
+                else:
+                    self.send("override", "repo/reply-9", "a private word", by=by)
                 run = self.now_()
             run.step, run.stands = len(ids), "working"
             self.engine.save(run)
@@ -169,12 +176,25 @@ class PassedByCommand(test_principal_words.Sent, Late):
         return passes
 
     def test_the_comment_credits_the_one_who_ran_the_command(self):
-        for by, who in (("principal", "Principal"), ("unread", "Principal"), ("terminal", "person"), ("board", "person"), ("other", "person")):
+        for by, who in (("principal", "Principal"), ("unread", "Principal"), ("other", "Principal"), ("terminal", "person"), ("board", "person"), ("comment", "person"), ("decide", "person")):
             other, them = ("terminal", "person") if who == "Principal" else ("principal", "Principal")
             with self.subTest(by=by):
                 text = self.said(passes=self.by(("qa", by), ("ai-review", other)))
                 self.assertIn(f"- The {who} passed `qa` by hand.\n- The {them} passed `ai-review` by hand.\n\nNo test run passed, as the {who} passed `qa` by hand.", text)
                 self.assertNotIn("private word", text)
+
+    def test_each_step_a_send_to_goes_past_is_credited_too(self):
+        def passes(run):
+            run.step, run.stands = [step["id"] for step in run.pipeline["steps"]].index("qa"), "working"
+            self.engine._park(run, "It broke.", "broken")
+            self.engine.accept(run, to=len(run.pipeline["steps"]) - 1, past=[step for step in run.pipeline["steps"] if step["id"] == "ai-review"])
+            run.step, run.phase, run.stands = len(run.pipeline["steps"]), "", "working"
+            return run
+
+        for person, who in ((False, "Principal"), (True, "person")):
+            with self.subTest(who):
+                text = self.said(passes=lambda run: (setattr(self.engine, "person", person), passes(run))[1])  # noqa: B023
+                self.assertIn(f"- The {who} passed `qa` by hand.\n- The {who} passed `ai-review` by hand.", text)
 
 
 class Hold(Late):

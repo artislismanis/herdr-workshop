@@ -56,7 +56,7 @@ def by_hand_and_tests(events: list[dict[str, Any]]) -> list[str]:
     passes, verdict, last = [], "", "No tests ran."
     for e in events[begun:]:
         if e["type"] == "overridden":
-            who = WHO.get(e.get("by", ""), "Someone")
+            who = WHO.get(e.get("passed_by") or e.get("by", ""), "Someone")
             passes.append(f"- {who} passed `{e['step']}` by hand.")
             if e["step"] == "qa":
                 last = f"The last test run failed, and {who[0].lower()}{who[1:]} passed it by hand." if verdict == "FAILED" else f"No test run passed, as {who[0].lower()}{who[1:]} passed `qa` by hand."
