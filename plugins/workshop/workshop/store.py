@@ -783,16 +783,16 @@ class Store:
     def load(self, repo: str, key: str) -> Run:
         return self._run(self.path(repo, key))
 
-    def all(self, kept: dict[Path, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
+    def all(self, kept: dict[str, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
         """`kept` is for a caller that stays open. It holds what each file gave, so only a changed one is parsed again."""
-        paths = sorted((self.root / "runs").glob("*.json"))
         if kept is None:
-            return [self._run(p) for p in paths]
+            return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
         found = {}
-        for path in paths:
-            info = path.stat()  # before the read, so a save in between is parsed again next time
-            mark = (info.st_mtime_ns, info.st_size, info.st_ino)
-            found[path] = kept[path] if path in kept and kept[path][0] == mark else (mark, self._run(path))
+        with os.scandir(self.root / "runs") as files:
+            for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
+                info = file.stat()  # before the read, so a save in between is parsed again next time
+                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+                found[file.path] = kept[file.path] if file.path in kept and kept[file.path][0] == mark else (mark, self._run(Path(file.path)))
         kept.clear()
         kept.update(found)
         return [run for _, run in found.values()]

@@ -204,7 +204,7 @@ class Board:
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.last: dict[tuple[str, str], str] = {}
         self.log, self.restarts = Log(self.store.root / "events.jsonl"), 0
-        self.parsed: dict[Path, tuple[tuple[int, int, int], Run]] = {}  # what each run file gave, for `Store.all`
+        self.parsed: dict[str, tuple[tuple[int, int, int], Run]] = {}  # what each run file gave, for `Store.all`
         self.reading = threading.Lock()  # one read at a time, as they share the log and the parsed runs
         self.aside: Aside | None = None  # the read at work beside the keys
         self.ready: Read | None = None  # one that has ended, on its way to `reload`
