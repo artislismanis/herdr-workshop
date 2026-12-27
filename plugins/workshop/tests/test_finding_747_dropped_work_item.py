@@ -41,7 +41,7 @@ class DroppedWorkItem(unittest.TestCase):
         return out.getvalue()
 
     def test_a_named_dropped_work_item_counts(self):
-        self.store.save(Run("r", "1", "/x", "main", PIPELINE, stands="finished", landed="dropped", reason="Started too early."))
+        self.store.save(Run("r", "1", "/x", "main", PIPELINE, stands="finished", left_as="dropped", reason="Started too early."))
         (self.tmp / "card.md").write_text(CARD, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         (one,) = json.loads(self.run_main("needs-you", "--json"))["decisions"]

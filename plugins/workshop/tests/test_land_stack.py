@@ -84,7 +84,7 @@ class Stack(test_land.Lands):
         self.assertEqual((self.readied, self.merges), ([URL, TOP], []))
         self.assertEqual(self.later(), [(TOP, "b1")])
         self.assertEqual((self.lands(), self.told()), ([("DE-1", URL), ("DE-2", TOP)], []))
-        self.assertEqual([self.engine.store.load("repo", key).landed for key in ("DE-1", "DE-2")], ["merged", "merged"])
+        self.assertEqual([self.engine.store.load("repo", key).how for key in ("DE-1", "DE-2")], ["merged", "merged"])
 
     def test_a_merged_layer_at_the_foot_is_passed_over(self):
         self.stack, self.prs[URL]["state"], self.prs[TOP]["baseRefName"] = [TOP], "MERGED", "main"

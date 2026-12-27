@@ -182,13 +182,13 @@ class Time(unittest.TestCase):
         return found["Minutes"]
 
     def test_any_event_with_the_outcome_of_a_run_ends_its_wait(self):
-        for kind, outcome in (("posted", "reviewed"), ("replied", "reviewed"), ("swept", "swept"), ("landed", "released"), ("posted", "a word from a later version")):
+        for kind, outcome in (("posted", "reviewed"), ("replied", "reviewed"), ("swept", "swept"), ("ended", "released"), ("landed", "released"), ("posted", "a word from a later version")):
             with self.subTest(kind, outcome=outcome):
                 self.assertEqual(self.stopped((kind, {"outcome": outcome})), 1)
         self.assertEqual(self.stopped(("posted", {})), 10)  # posted mid-round, so the run goes on
 
     def test_an_ending_with_no_outcome_ends_the_wait_by_its_type(self):
-        for kind in ("dropped", "landed"):
+        for kind in ("dropped", "ended", "landed"):  # an older workshop sends `landed`
             for more in ({}, {"outcome": None}, {"outcome": ""}):
                 with self.subTest(kind, more=more):
                     self.assertEqual(self.stopped((kind, more)), 1)
@@ -198,9 +198,9 @@ class Time(unittest.TestCase):
         self.assertEqual(self.stopped(("finding", {"outcome": "dropped"})), 10)
 
     def test_the_query_names_each_event_that_begins_or_ends_a_wait(self):
-        old = {"parked", "waiting", "passed", "rejected"}  # the store still holds lines sent under these
+        old = {"parked", "waiting", "passed", "rejected", "landed"}  # the store still holds lines sent under these
         names = set(re.search(r'type=~"([^"]*)"', panels()["Minutes held or stopped"]["targets"][0]["expr"])[1].split("|"))
-        self.assertEqual(names - old, {"held", "overridden", "intervened", "answered", "approved", "retried", "resumed", "unparked", "dropped", "claimed", "landed"})
+        self.assertEqual(names - old, {"held", "overridden", "intervened", "answered", "approved", "retried", "resumed", "unparked", "dropped", "claimed", "ended"})
         self.assertLessEqual(names - old, table().keys())
         self.assertLessEqual(old, names - table().keys())
 

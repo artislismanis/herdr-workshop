@@ -17,7 +17,7 @@ class OneRule(Case):
     def test_a_title_takes_only_the_room_the_name_leaves(self):
         self.put(*delivery("DATA-1234", 1234))
         bare = {width: self.found(width, "$1.00   1r") for width in WIDTHS}
-        one = run("DATA-1234", "finished", landed="merged", pr=PR.format(1234))
+        one = run("DATA-1234", "finished", left_as="merged", pr=PR.format(1234))
         one.repo = REPO
         self.store.save(one)
         (self.store.files(one) / "work-item.md").write_text("# DATA-1234: Add the filter\n", encoding="utf-8")

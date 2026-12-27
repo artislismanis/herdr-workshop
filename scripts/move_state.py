@@ -159,6 +159,7 @@ class Names:
     def __init__(self, root, tables):
         self.tables, self.steps, self.saved = tables, tables["steps"], shipped()
         self.others = tables["format_3_files"]
+        self.states = {row.file: row.code for row in self.saved["ROWS"] if not row.saved}  # each state file with a new name
         stems = self.stems = self.steps | tables["files"]
         shape = rf"((?:stale-\d+\.)?(?:prompt-|premise-|held-)?)({either(stems)})((?:-(?:\d+|\*))?\.md)"
         self.file = re.compile(shape)
@@ -181,6 +182,8 @@ class Names:
 
     def to(self, name, number):
         """The new path of a file whose content has this format."""
+        if name in self.states:
+            return self.states[name]
         path = PurePath(name)
         new = self.file_name(path.name) if number == OLD_FORMAT else path.name
         return str(path.with_name(self.others.get(new, new) if same(name, "runs/*/*") else new))
@@ -513,7 +516,7 @@ def plan(root, names):
     faults += [f"{to}: two files take this name" for to, count in Counter(entry["new"] for entry in entries).items() if count > 1]
     if faults:
         raise Fault(*faults, UNWRITTEN)
-    return {"format": NEW_FORMAT, "from": start, "merged": merged, "others": [*names.others.values()], "files": entries}
+    return {"format": NEW_FORMAT, "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "files": entries}
 
 
 def running(root):
@@ -607,7 +610,7 @@ def back_up(root, backup, found):
     os.sync()
     size = next((entry["new_size"] for entry in entries if entry["old"] == EVENTS), 0)
     moving = {entry["old"] for entry in entries}
-    here = [*saved(root), *matching(root, [f"runs/*/{new}" for new in found["others"]])]
+    here = [*saved(root), *matching(root, [*(f"runs/*/{new}" for new in found["others"]), *found["states"]])]
     kept = [name for path in here if (name := str(path.relative_to(root))) not in moving]  # an undo tells these from the files made since
     put(backup / LIST, json.dumps(found | {"events_size": size, "kept": kept, "moved_sha256": "" if last is None else digest(last)}, indent=2).encode())
     os.sync()
@@ -673,7 +676,7 @@ def print_config(tables):
 def print_others(root, names, moving, start):
     """Each other state file that holds an old name, which stays as it is."""
     tables = names.tables
-    words = {row.saved.replace("=", ".").split(".")[-1] for row in names.saved["ROWS"]} - {"*"}
+    words = {row.saved.replace("=", ".").split(".")[-1] for row in names.saved["ROWS"] if row.saved} - {"*"}
     if start == OLD_FORMAT:
         words |= {old for section in ("state", "states", "events", "steps", "files", "run_fields", "event_fields") for old in tables[section]}
     old = re.compile(rf'"(?:{either(words)})["#:|]' if words else r"(?!)")
@@ -805,19 +808,21 @@ def is_ours(name):
 def read_list(backup):
     """The list of a move. That of the first move has no format, no pairs, no new names of other files and no copy of an older `moved.json`."""
     at = backup / LIST
-    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "moved_sha256": ""}
-    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, moved_sha256=str, **{"format": int, "from": int})
+    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "moved_sha256": ""}
+    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, moved_sha256=str, **{"format": int, "from": int})
     if not all(isinstance(pair, list) and len(pair) == 3 and all(type(line) is int for line in pair) and 0 <= pair[0] < pair[1] and pair[2] in pair[:2] for pair in found["merged"]):
         raise Fault(f"{at}: `merged` holds a wrong type", UNWRITTEN)
     for entry in found["files"]:
         typed(f"{at}: an entry of `files`", entry, old=str, new=str, old_sha256=str, new_sha256=str, new_size=int)
         old, new = entry["old"], entry["new"]
-        if not (is_ours(old) and is_ours(new) and PurePath(old).parent == PurePath(new).parent and (old == new or old.startswith("runs/"))):
+        renames = old in STATES and new in found["states"]
+        if not (renames or is_ours(old) and is_ours(new) and PurePath(old).parent == PurePath(new).parent and (old == new or old.startswith("runs/"))):
             raise Fault(f"{at}: {old} -> {new} is no path that a move writes", UNWRITTEN)
     if not all(isinstance(name, str) for name in found["kept"]):
         raise Fault(f"{at}: `kept` holds a wrong type", UNWRITTEN)
-    if not all(isinstance(name, str) and re.fullmatch(r"[\w-]+\.json", name) for name in found["others"]):
-        raise Fault(f"{at}: `others` holds what is no name of a file", UNWRITTEN)
+    for part in ("others", "states"):
+        if not all(isinstance(name, str) and re.fullmatch(r"[\w-]+\.json", name) for name in found[part]):
+            raise Fault(f"{at}: `{part}` holds what is no name of a file", UNWRITTEN)
     if twice := [name for name, count in Counter(name for entry in found["files"] for name in {entry["old"], entry["new"]}).items() if count > 1]:
         raise Fault(f"{at}: {twice[0]} is there twice", UNWRITTEN)
     if found["events_size"] != next((entry["new_size"] for entry in found["files"] if entry["old"] == EVENTS), 0):
@@ -982,7 +987,7 @@ class Undo:
     def since(self):
         """What came after the move. The old workshop refuses a run in another format, so that one goes. It would misread any other state file with new names."""
         known = {*self.listed["kept"], *(name for entry in self.listed["files"] for name in (entry["old"], entry["new"])), EVENTS}
-        news = [*(f"runs/*/{new}" for new in self.listed["others"]), *STATES] if self.listed["format"] == NEW_FORMAT else []
+        news = [*(f"runs/*/{new}" for new in self.listed["others"]), *STATES, *self.listed["states"]] if self.listed["format"] == NEW_FORMAT else []
         made = [*saved(self.root), *matching(self.root, news)]
         for name in (name for path in made if (name := str(path.relative_to(self.root))) not in known):
             if name.endswith(".md"):

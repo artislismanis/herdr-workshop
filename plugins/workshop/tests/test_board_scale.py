@@ -99,7 +99,7 @@ class Reading(unittest.TestCase):
     def test_the_age_of_each_run_matches_one_worked_out_from_the_log(self):
         events = [event("a", "1", at="2026-10-31T10:00:00Z"), event("watching", "1", at="2026-10-31T11:00:00Z"), event("a", "2", at="2026-10-31T09:00:00Z"), event("c", "2", scorer=True, at="2026-10-31T12:00:00Z")]
         shared = moved_at(events)
-        runs = [run("1", "finished", landed="merged"), run("2", "finished", landed="merged")]
+        runs = [run("1", "finished", left_as="merged"), run("2", "finished", left_as="merged")]
         args = (runs, [], lambda r: False, events, 5e9)
         self.assertEqual(Standing(*args, last=shared).last, Standing(*args).last)
         self.assertEqual(shared, {("r", "1"): "2026-10-31T10:00:00Z", ("r", "2"): "2026-10-31T09:00:00Z"})

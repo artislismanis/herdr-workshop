@@ -267,7 +267,7 @@ class Fold(World):
     def test_operate_never_lists_a_helper_beside_its_work_item(self):
         self.at_release("15", pr=url(151), opened=True, merged_by="ann", deployed="prod")
         self.pr(151, move="done", mine=True, state="merged")
-        self.add("reply-151", stands="finished", replying=True, replied=True, landed="merged", pr=url(151), quiet=1)
+        self.add("reply-151", stands="finished", replying=True, replied=True, left_as="merged", pr=url(151), quiet=1)
         board = self.look()
         shown = [*self.live_rows(board, OPERATE), *self.done_lately(board, OPERATE)]
         self.assertEqual([self.who(ref) for ref in shown].count(url(151)), 1)
@@ -296,10 +296,10 @@ class DoneLatelyCount(World):
 
     def setUp(self):
         super().setUp()
-        self.add("160", stands="stop", landed="dropped", quiet=1)
+        self.add("160", stands="stop", left_as="dropped", quiet=1)
         self.pr(170, move="done", mine=True, state="merged", quiet=1)
         self.pr(171, move="done", mine=True, state="merged", quiet=2)
-        self.add("180", stands="finished", landed="merged", deployed="prod", merged_by="ann", pr=url(180), opened=True, quiet=1)
+        self.add("180", stands="finished", left_as="merged", deployed="prod", merged_by="ann", pr=url(180), opened=True, quiet=1)
 
     def test_each_tab_shows_a_count_that_s_opens(self):
         board = self.look()

@@ -135,7 +135,7 @@ class Prompt(Clashes):
 
     def test_a_pr_merged_since_the_run_began_is_listed_and_an_older_one_is_not(self):
         first = self.ends(self.begin("DE-1"), plan())
-        first.merged_by, first.landed, first.stands = "me", "merged", "finished"
+        first.merged_by, first.left_as, first.stands = "me", "merged", "finished"
         self.engine.store.save(first)
         for at, seen in ((self.now - 1, False), (self.now, True)):
             with self.subTest(at=at):
@@ -191,7 +191,7 @@ class Wait(Clashes):
                 self.setUp()
                 self.clashing()
                 other = self.load("DE-1")
-                other.stands, other.landed = "finished", landed
+                other.stands, other.left_as = "finished", landed
                 self.engine.store.save(other)
                 self.now += 61
                 run = self.engine.advance(self.load())
@@ -348,7 +348,7 @@ class Settled(Clashes):
     def test_the_card_offers_no_note_to_a_work_item_that_has_merged(self):
         self.clashing("high, a guard")
         other = self.load("DE-1")
-        other.pr, other.landed, other.stands = "https://github.com/o/r/pull/1", "merged", "finished"
+        other.pr, other.left_as, other.stands = "https://github.com/o/r/pull/1", "merged", "finished"
         self.engine.store.save(other)
         self.engine.store.event(other, "merged", by="me", approved=True, head="a", merged_at=self.now, ready_at=None, commit="b", changed=None)
         self.says()
@@ -554,7 +554,7 @@ class Decided(Clashes):
     def test_a_merged_work_item_that_would_lose_gives_the_person_the_clash(self):
         self.clashing()
         other = self.load("DE-1")
-        other.pr, other.landed, other.stands = "https://github.com/o/r/pull/1", "merged", "finished"
+        other.pr, other.left_as, other.stands = "https://github.com/o/r/pull/1", "merged", "finished"
         self.engine.store.save(other)
         self.engine.store.event(other, "merged", by="me", approved=True, head="a", merged_at=self.now, ready_at=None, commit="b", changed=None)
         self.says(pick="DE-2")

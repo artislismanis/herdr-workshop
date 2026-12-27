@@ -117,9 +117,9 @@ class Caught(unittest.TestCase):
             self.assertIn(f"{part}: none.", text)
 
     def test_each_merged_pr_comes_once(self):
-        self.save("1", stands="finished", pr=PR, landed="merged")
+        self.save("1", stands="finished", pr=PR, left_as="merged")
         self.log("landed", "reply-1", state="merged")
-        self.save("reply-1", stands="finished", pr=PR, landed="merged", replying=True)
+        self.save("reply-1", stands="finished", pr=PR, left_as="merged", replying=True)
         self.log("landed_by_tick", "1", pr=PR)
         self.log("merged", "1", by="me", approved=1)
         self.log("landed", "1", state="merged")

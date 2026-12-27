@@ -104,11 +104,11 @@ class Review(Case):
         (review,) = self.reviews()
         note.note(self.engine, ["note", review.key, "Not now.", "--stop"])
         (review,) = self.reviews()
-        self.assertEqual((review.stands, review.step_agent, review.landed), ("stop", "", ""))
+        self.assertEqual((review.stands, review.step_agent, review.how), ("stop", "", ""))
         self.assertIn("starts the review again", review.reason)
         self.engine.drop(review)
         self.tick()
-        self.assertEqual([r.landed for r in self.reviews()], ["dropped"])
+        self.assertEqual([r.how for r in self.reviews()], ["dropped"])
 
     def test_a_cell_with_the_setting_off_gets_no_review_run(self):
         self.draft(wants=False)
@@ -390,7 +390,7 @@ class Review(Case):
         run = self.review(CLEAN)
         before = len(self.tools.prompts)
         run = self.engine.answer(run, "Approved and merged.", who="Workshop, on the person's go,")
-        self.assertEqual((run.stands, run.landed), ("finished", "reviewed"))
+        self.assertEqual((run.stands, run.how), ("finished", "reviewed"))
         self.assertEqual(len(self.tools.prompts), before)
         self.assertFalse((self.engine.store.files(run) / MERGES).exists())
 
@@ -461,7 +461,7 @@ class Review(Case):
 
     def ended(self, run, **how):
         run = self.engine.store.load("repo", run.key)
-        for name, value in ({"state": "finished", "landed": "green"} | how).items():
+        for name, value in ({"state": "finished", "left_as": "green"} | how).items():
             setattr(run, name, value)
         self.engine.save(run)
 
@@ -469,7 +469,7 @@ class Review(Case):
         self.draft()
         fix = self.writer()
         for status in ("working", "wait", "stop"):
-            self.ended(fix, stands=status, landed="")
+            self.ended(fix, stands=status, left_as="")
             self.tick()
             self.assertEqual(self.reviews(), [], status)
         self.tools.heads[0] = "merged"
@@ -481,10 +481,10 @@ class Review(Case):
     def test_a_review_waits_until_a_reply_is_sent(self):
         self.draft()
         reply = self.writer("reply-9", replying=True)
-        self.ended(reply, landed="")
+        self.ended(reply, left_as="")
         self.tick()
         self.assertEqual(self.reviews(), [])
-        self.ended(reply, landed="", replied=True)
+        self.ended(reply, left_as="", replied=True)
         self.tick()
         self.assertEqual(len(self.reviews()), 1)
 
@@ -492,7 +492,7 @@ class Review(Case):
         self.draft()
         reply = self.writer("reply-9", replying=True)
         (self.engine.store.files(reply) / "replies.json").write_text("[]")
-        self.ended(reply, landed="")
+        self.ended(reply, left_as="")
         self.tick()
         self.assertEqual(len(self.reviews()), 1)
 
@@ -501,7 +501,7 @@ class Review(Case):
         self.tick()
         fix = self.writer()
         (review,) = self.reviews()
-        self.assertEqual((fix.stands, review.stands, review.landed, review.worktree), ("working", "finished", "dropped", ""))
+        self.assertEqual((fix.stands, review.stands, review.how, review.worktree), ("working", "finished", "dropped", ""))
         self.tools.heads[0] = "merged"
         advance_all(self.engine)
         self.tick()
@@ -509,7 +509,7 @@ class Review(Case):
         self.ended(fix)
         self.tick()
         (review,) = self.reviews()
-        self.assertEqual((review.stands, review.landed, review.read_head), ("working", "", "merged"))
+        self.assertEqual((review.stands, review.how, review.read_head), ("working", "", "merged"))
         self.assertEqual(self.report(review, CLEAN).offered, True)
         self.assertNotIn("stop", [e["type"] for e in self.engine.store.events(review)])
 
@@ -536,7 +536,7 @@ class Review(Case):
         advance_all(self.engine)
         (review,) = self.reviews()
         delivery = self.engine.store.load("repo", "DE-1")
-        self.assertEqual((review.stands, review.landed, delivery.stands, delivery.reviewed_by), ("finished", "dropped", "working", ""))
+        self.assertEqual((review.stands, review.how, delivery.stands, delivery.reviewed_by), ("finished", "dropped", "working", ""))
 
     def test_a_merge_offer_is_kept_when_a_writer_starts(self):
         self.review(CLEAN)
@@ -584,7 +584,7 @@ class Real(Case):
         delivery.reviewed_by = ""
         self.engine.save(delivery)
         check_work_items(self.engine)
-        self.assertEqual((self.engine.store.load("repo", run.key).stands, self.engine.store.load("repo", run.key).landed), ("finished", "dropped"))
+        self.assertEqual((self.engine.store.load("repo", run.key).stands, self.engine.store.load("repo", run.key).how), ("finished", "dropped"))
 
     def test_a_reviewer_lets_go_of_its_pane_when_its_step_ends_even_if_the_report_stops(self):
         _, run = self.started()
@@ -622,7 +622,7 @@ class Findings(Case):
         review = launch.begin_independent(self.engine, self.cfg, self.delivery)
         (self.engine.store.files(review) / "second-ai-review.md").write_text(text, encoding="utf-8")
         self.tools.statuses[review.step_agent] = "idle"
-        self.assertEqual(self.engine.advance(review).landed, "reviewed")
+        self.assertEqual(self.engine.advance(review).how, "reviewed")
         start_reviews(self.engine, self.cfg)
         return self.reply()
 

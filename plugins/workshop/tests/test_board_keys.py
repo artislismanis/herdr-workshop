@@ -780,7 +780,7 @@ class Keys(unittest.TestCase):
 
     def test_a_merge_moves_a_work_item_to_operate(self):
         self.store.save(run("8", stands="finished", pr="u", deployed="preprod"))
-        self.store.save(run("9", stands="finished", pr="v", landed="merged"))
+        self.store.save(run("9", stands="finished", pr="v", left_as="merged"))
         self.store.save(run("sweep-docs-1", stands="wait", sweeping="docs"))
         self.store.save(run("3", stands="wait"))
         self.board.seen = None
@@ -1110,7 +1110,7 @@ class Keys(unittest.TestCase):
     def test_m_on_a_landed_run_says_how_it_ended(self):
         for landed, why in (("merged", "#9 is already merged."), ("closed", "#9 is closed."), ("dropped", f"The run of #9 was dropped. Merge it with: workshop merge {self.DRAFT}")):
             with self.subTest(landed):
-                self.store.save(run("9", stands="finished", pr=self.DRAFT, landed=landed))
+                self.store.save(run("9", stands="finished", pr=self.DRAFT, left_as=landed))
                 self.store.note("r", "9", "claimed", override=False, restart=False)
                 self.board.seen = None
                 self.board.reload()
@@ -1885,7 +1885,7 @@ class Keys(unittest.TestCase):
         self.question()
         self.board.press(ord("a"))
         self.sent()
-        self.store.save(Run(repo="r", key="1", repo_path="/", base="main", pipeline=PIPELINE, stands="finished", landed="swept"))
+        self.store.save(Run(repo="r", key="1", repo_path="/", base="main", pipeline=PIPELINE, stands="finished", left_as="swept"))
         self.store.save(Run(repo="r", key="2", repo_path="/", base="main", pipeline=PIPELINE, stands="wait", reason="Next"))
         self.board.seen = None
         self.board.reload()

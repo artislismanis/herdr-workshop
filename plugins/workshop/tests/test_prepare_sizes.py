@@ -364,7 +364,7 @@ class EndToEnd(unittest.TestCase):
                 run = self.engine.store.load("r", "prep-7")
                 self.assertEqual((run.pipeline, run.current["id"]), (pipeline, saved.current["id"]))
                 run = self.agree(run)
-                self.assertEqual((run.stands, run.landed, self.work_item.tags), ("finished", label, [label]))
+                self.assertEqual((run.stands, run.how, self.work_item.tags), ("finished", label, [label]))
                 self.assertEqual(self.prepare().current["id"], "interview-work-item-design" if label == "planned" else "queue")
 
 

@@ -30,7 +30,7 @@ class FixRunMarksTheBranch(copies.EditInACopySkipped):
         self.engine.store.save(fix)
         git(self.work, "commit", "-q", "--amend", "-m", "ours, fixed")
         self.engine._push(fix, self.work)
-        fix.stands, fix.landed = "finished", "green"  # as `_finish` leaves it, or the delivery waits for it
+        fix.stands, fix.left_as = "finished", "green"  # as `_finish` leaves it, or the delivery waits for it
         self.engine.store.save(fix)
         self.assertEqual(self.tip(), git(self.work, "rev-parse", "HEAD"))
 

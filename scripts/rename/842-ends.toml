@@ -1,4 +1,4 @@
-# One end state. `landed`, `done` and `deployed` mean more than one thing, so they are hand edits.
+# One end state. `landed`, `done` and `deployed` mean more than one thing. `landed` goes only where a test means the field of a run or its event, and the rest are hand edits.
 [words]
 "pause_new_at" = "hold_new_at"
 "pause_steps_at" = "hold_steps_at"
@@ -7,8 +7,87 @@
 "pause_new_at" = "hold_new_at"
 "pause_steps_at" = "hold_steps_at"
 
+# A read of a run. The board and some tests have a `landed` of their own.
+[attrs]
+landed = { to = "how", except = ["self", "landing"] }
+
 [code]
 'OLD_KEYS = {"pause_new_at": "hold_new_at", "pause_steps_at": "hold_steps_at", "independent_review": "second_ai_review"}' = 'OLD_KEYS = {"pause_new_at": "hold_new_at", "pause_steps_at": "hold_steps_at", "independent_review": "second_ai_review"}'
+# A write to a run.
+'run.landed =' = 'run.left_as ='
+'run.landed, run.merged_by =' = 'run.left_as, run.merged_by ='
+'run.stands, run.landed, run.merged_by =' = 'run.stands, run.left_as, run.merged_by ='
+'other.landed =' = 'other.left_as ='
+'other.landed, other.merged_by =' = 'other.left_as, other.merged_by ='
+'other.stands, other.landed =' = 'other.stands, other.left_as ='
+'other.pr, other.landed, other.stands =' = 'other.pr, other.left_as, other.stands ='
+'first.merged_by, first.landed, first.stands =' = 'first.merged_by, first.left_as, first.stands ='
+'second.landed =' = 'second.left_as ='
+'delivery.landed =' = 'delivery.left_as ='
+'lower.landed =' = 'lower.left_as ='
+'fix.landed =' = 'fix.left_as ='
+'fix.stands, fix.landed =' = 'fix.stands, fix.left_as ='
+'fixer.stands, fixer.landed =' = 'fixer.stands, fixer.left_as ='
+'landed=landed' = 'left_as=landed'
+'landed=""' = 'left_as=""'
+'landed="merged"' = 'left_as="merged"'
+'landed="closed"' = 'left_as="closed"'
+'landed="dropped"' = 'left_as="dropped"'
+'landed="reviewed"' = 'left_as="reviewed"'
+'landed="swept"' = 'left_as="swept"'
+'landed="green"' = 'left_as="green"'
+'landed="queued"' = 'left_as="queued"'
+'landed="designed"' = 'left_as="designed"'
+'"landed": "merged"' = '"left_as": "merged"'
+'"landed": "closed"' = '"left_as": "closed"'
+'"landed": "dropped"' = '"left_as": "dropped"'
+'"landed": "reviewed"' = '"left_as": "reviewed"'
+'"landed": "swept"' = '"left_as": "swept"'
+'"landed": "done"' = '"left_as": "done"'
+'"landed": "green"' = '"left_as": "green"'
+'"landed": "paused"' = '"left_as": "paused"'
+'"landed": word' = '"left_as": word'
+'"landed": landed' = '"left_as": landed'
+'fields.get("landed", "dropped")' = 'fields.get("left_as", "dropped")'
+# A read that asks only whether the run is over.
+'not r.landed' = 'not r.over'
+'or run.landed' = 'or run.over'
+'not self.run_().landed' = 'not self.run_().over'
+# A stand-in for a run says `over` itself.
+'landed="", over=False' = 'over=False'
+'"landed": "", "over": False' = '"over": False'
+'setattr(run, "landed", "merged")' = 'setattr(run, "over", True)'
+'mock.Mock(landed="prepared")' = 'mock.Mock(over=True)'
+'mock.Mock(landed="")' = 'mock.Mock(over=False)'
+'sweeping="docs", landed="dropped"' = 'sweeping="docs", over=True'
+'sweeping="docs", landed="", key=' = 'sweeping="docs", over=False, key='
+# The event, in a list that no reader of the log has mapped. A test that writes the log by hand keeps the saved name.
+'at("landed"' = 'at("ended"'
+'then("landed"' = 'then("ended"'
+'end("landed"' = 'end("ended"'
+'event("landed"' = 'event("ended"'
+'event(lower, "landed"' = 'event(lower, "ended"'
+'self.waits("landed"' = 'self.waits("ended"'
+'self.shadow("landed"' = 'self.shadow("ended"'
+'(("landed", {"state": "merged"}), ("landed", {"state": "closed"})' = '(("ended", {"state": "merged"}), ("ended", {"state": "closed"})'
+'"merged", "landed", "Its PR merged."' = '"merged", "ended", "Its PR merged."'
+'"released", "landed", "Its PR merged and reached prod."' = '"released", "ended", "Its PR merged and reached prod."'
+'"dropped", "landed", "Its PR closed without a merge."' = '"dropped", "ended", "Its PR closed without a merge."'
+'outcome, "landed", text' = 'outcome, "ended", text'
+'("merged", "landed", "dropped", "posted"' = '("merged", "ended", "dropped", "posted"'
+'"landed": {"state": rng.choice' = '"ended": {"state": rng.choice'
+'"independent_verdict", "landed", "posted"' = '"independent_verdict", "ended", "posted"'
+# A map of the board, and an argument that `Run` refuses.
+'saved_landing(self.store, {}).landed' = 'saved_landing(self.store, {}).landed'
+'fields_of(landed="merged")' = 'fields_of(landed="merged")'
+# These are on disk, so they keep the saved name.
+'{"key": "2", "landed": "closed"}' = '{"key": "2", "landed": "closed"}'
+'self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed"' = 'self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed"'
+'fixing=True, landed="closed")' = 'fixing=True, landed="closed")'
+'landed_as="green", landed="merged"' = 'landed_as="green", landed="merged"'
+'self.rewrite(key, landed="merged"' = 'self.rewrite(key, landed="merged"'
+'landed=landed, **' = 'landed=landed, **'
+'self.subTest(landed=landed)' = 'self.subTest(landed=landed)'
 
 [tests]
 'pause_new_at' = 'hold_new_at'

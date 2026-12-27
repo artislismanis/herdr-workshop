@@ -297,7 +297,7 @@ class PromptUp(test_send_to.Sends):
         code, _, err = self.run_main("override", "repo/DE-1", **TERMINAL)
         self.assertEqual((code, re.findall(r"`workshop ([a-z-]+) ", err)), (1, ["drop"]), err)
         code, _, err = self.run_main("drop", "repo/DE-1", **TERMINAL)
-        self.assertEqual((code, self.engine.store.find("repo/DE-1").landed), (0, "dropped"), err)
+        self.assertEqual((code, self.engine.store.find("repo/DE-1").how), (0, "dropped"), err)
 
     def test_a_send_past_a_secret_says_to_answer_the_prompt_before_a_retry(self):
         for status, said in (("blocked", "Take it out, answer the prompt in the pane of its agent, then `workshop retry"), ("idle", "Take it out, then `workshop retry")):

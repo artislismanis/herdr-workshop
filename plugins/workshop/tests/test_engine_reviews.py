@@ -248,13 +248,13 @@ class Reviews(unittest.TestCase):
         run = self.landed()
         self.assertEqual(self.tools.removed, [work])
         self.assertEqual(self.tools.closed_workspaces, ["p1"])
-        self.assertEqual((run.worktree, run.pane, run.landed), ("", "", "merged"))
+        self.assertEqual((run.worktree, run.pane, run.how), ("", "", "merged"))
 
     def test_commits_not_on_the_pr_keep_the_worktree(self):
         run = self.landed("someone-elses")
         self.assertEqual(self.tools.removed, [])
         self.assertTrue(run.worktree)
-        self.assertEqual(run.landed, "merged")
+        self.assertEqual(run.how, "merged")
 
     def test_uncommitted_work_keeps_the_worktree_and_the_workspace(self):
         self.tools.remove_fails = True
@@ -1468,7 +1468,7 @@ class Measured(unittest.TestCase):
         self.tools.since, self.tools.timeline_events = ToolError("git fetch failed"), ToolError("gh failed")
         run = self.engine.land(run)
         [found] = self.logged("merged")
-        self.assertEqual((run.landed, found["changed"], found["ready_at"], found["commit"]), ("merged", None, None, "def"))
+        self.assertEqual((run.how, found["changed"], found["ready_at"], found["commit"]), ("merged", None, None, "def"))
         self.assertEqual([e["reason"] for e in self.logged("check_failed")], ["ready time: gh failed", "changes since handover: git fetch failed"])
 
     def test_a_handover_from_before_it_was_recorded_isnt_measured(self):
@@ -1556,7 +1556,7 @@ class Review(Case):
 
     def test_a_landed_run_takes_no_more_pushes(self):
         run = self.finished()
-        run.landed = "merged"
+        run.left_as = "merged"
         with self.assertRaises(KeyError):
             self.engine.push_fixes(run)
 
@@ -1707,7 +1707,7 @@ class Rework(Case):
             self.tools.pr = {"state": state, "isDraft": draft, "reviewDecision": decision, "headRefOid": "one"}
             self.engine.land(run)
             self.assertEqual(self.source.moves[-1], stage)
-        self.assertEqual(run.landed, "merged")
+        self.assertEqual(run.how, "merged")
 
     def test_a_stage_moves_the_work_item_once_and_a_closed_pr_leaves_it(self):
         run = self.to_verify()
@@ -1717,7 +1717,7 @@ class Rework(Case):
         self.engine.land(run)
         self.assertEqual(len(self.source.moves), moved)
         self.tools.pr = {"state": "CLOSED", "isDraft": False, "reviewDecision": "", "headRefOid": "one"}
-        self.assertEqual(self.engine.land(run).landed, "closed")
+        self.assertEqual(self.engine.land(run).how, "closed")
         self.assertEqual(len(self.source.moves), moved)
 
     def test_rework_stops_at_the_limit(self):
