@@ -455,4 +455,4 @@
 "both_kinds_of_lead" = "both_kinds_of_chat"
 
 [skip]
-paths = ["plugins/workshop/tests/test_role_tables.py", "plugins/workshop/tests/test_role_names.py"]  # each has an old word that it tests
+paths = ["plugins/workshop/tests/test_role_tables.py", "plugins/workshop/tests/test_role_names.py", "plugins/workshop/tests/test_role_files.py", "plugins/workshop/tests/test_move_state_roles.py"]  # each has an old word that it tests
