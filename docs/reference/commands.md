@@ -11,7 +11,7 @@ A run agent is refused each command that acts for you: those under "Acts for the
 
 Commands that act on a run take the lock in the order they asked, `workshop advance` from an agent included. A command that has to wait says on stderr which command holds the lock, the work item or PR it acts on, and for how long. Where the holder isn't known it says only that workshop is busy. A `workshop refresh` never goes ahead of a command that waits. A tick that finds the lock busy waits its turn for up to 3 minutes, then gives up quietly.
 
-`workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. It must be the first word after the command. `rerequest <url>` asks for a review again after changes or a lost approval. The notes below add what `help` does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
+`workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. For a command that acts, it also says what the command does to a run, which step comes next and how to undo it. That text is the only copy, so the notes below leave it out. In a Principal chat, a hook [shows it at the first use](../../plugins/workshop/workshop/features/first_use.md). `--help` must be the first word after the command. The notes add what the help does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
 
 ### Feature files
 
@@ -42,6 +42,7 @@ A new command needs its file in `features/` and a page beside it. It needs no ed
 
 - `json=True`: the command takes `--json`. You can type the flag anywhere after the name. The command gets it as its last word. The flag never counts as one of the words the command needs.
 - `names_run=True`: the first word is a work item or a PR. The message about the lock then has that word in it. Leave the mark off where a person types free text there.
+- `does="..."`: what `--help` prints under the usage. It has three lines, `What it does:`, `Next:` and `Undo:`. Each command that acts must have it, and a test fails without it. The commands in `__main__.py` have theirs in `effects.py`.
 
 Without `json=True`, `--json` stays where you typed it, like any other word.
 
@@ -49,7 +50,7 @@ Without `json=True`, `--json` stays where you typed it, like any other word.
 
 `workshop tick`: Moves every run on, then starts ready work items while there's room. Those labelled [`priority`](work-items.md#putting-a-work-item-first) go first. It also fast-forwards the main checkout of each repo that is behind GitHub: see [Keep checkouts level](../how-to/run-on-a-schedule.md#keep-checkouts-level). With `install` in `[operator] act`, it [installs a new `main` of workshop](../../plugins/workshop/workshop/features/install.md) last.
 
-`workshop start`: Starts the work items you list now, in the order given. `--over-cap` skips the last-editor check but not the one for [size and risk labels](work-items.md), and `--restart` redoes a work item that already has a run, in the same worktree and workspace. Both apply to every work item in the call. A restart sets the old plan aside and writes the brief again from the work item. It stops an old agent that is mid-turn. It tells the planner to plan afresh. Each work item takes its own turn at the lock. One that fails is named with its reason, the rest still start, and the command exits 1. From the Principal, with `max_active` runs going, it [queues the work item](../../plugins/workshop/workshop/features/without_me.md#a-start-by-the-principal-with-every-slot-taken) and refuses `--restart`. `--over-cap` doesn't lift that.
+`workshop start`: Starts the work items you list now, in the order given. `--over-cap` skips the last-editor check but not the one for [size and risk labels](work-items.md). It applies to every work item in the call, and so does `--restart`. A restart writes the brief again from the work item. It tells the planner to plan afresh. Each work item takes its own turn at the lock. One that fails is named with its reason, the rest still start, and the command exits 1. From the Principal, with `max_active` runs going, it [queues the work item](../../plugins/workshop/workshop/features/without_me.md#a-start-by-the-principal-with-every-slot-taken) and refuses `--restart`. `--over-cap` doesn't lift that.
 
 `workshop prepare`: Grills you on a work item, then writes what you agreed to it. Words create the work item first: see Backlog. Yours and the Principal's: other agents are denied it, as it rates the work item as yours. [The command checks this too](safety.md#checks-where-the-act-happens), so a run agent can't get past with a script.
 
@@ -58,8 +59,6 @@ Without `json=True`, `--json` stays where you typed it, like any other word.
 `workshop refresh`: Reads work item comments on stopped runs, and saves the backlog and PR snapshot, without starting anything new. It also asks GitHub for a new [shared read of the open PRs](../../plugins/workshop/workshop/features/github_limit.md#one-read-of-the-open-prs-serves-focus-and-the-tick).
 
 `workshop sweep`: Runs a sweep now: see [Maintain](../how-to/run-on-a-schedule.md#maintain).
-
-`workshop schedule`: Shows, sets or stops the tick timer.
 
 `workshop fix-ci`: Fixes the failing CI on your PR: see [Fixing CI on your PR](../how-to/review-a-pr.md#fixing-ci-on-your-pr).
 
@@ -79,7 +78,7 @@ Without `json=True`, `--json` stays where you typed it, like any other word.
 
 `workshop needs-you --tonight`: The list to clear before you stop for the day. It holds your open decisions and what will need you later. See [the list for the night](../../plugins/workshop/workshop/features/tonight.md).
 
-`workshop review`: Opens a finished run in hunk, with the reviewer's notes on the diff. A run does this itself when its PR is ready.
+`workshop review`: A run opens its own review when its PR is ready.
 
 `workshop pr-context`: Writes `pr-context.md` in the run folder: the checks, CI started by hand, every review thread and whether it's resolved, and the comments. Your review runs it, as agents can't read threads themselves.
 
@@ -116,27 +115,25 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 `approve`, `send-to`, `answer`, `retry`, `override` and `merge-listed` check the stop again under the lock. So does `decide`. If the run has moved, they send nothing and say so. [An answer lands on one stop](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) says what counts as moved and what the board checks.
 
-`workshop approve`: Says yes at a gate. At the gate of an [analysis report](pipelines.md#analysis-work-items), places replace where it goes, split by `;`. At the gate of a plan, you can add the words of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md#your-pick-goes-to-the-next-agents). The label of an option that says yes, such as `Start building`, works as a bare `approve`. At a `release` gate you can also give `Waiting on data`. The same goes for checks left after the merge. The run then moves to With people until you approve it. Any other words approve nothing. [How typed words pick an option](#how-typed-words-pick-an-option) has the rule for each way to answer.
+`workshop approve`: At the gate of an [analysis report](pipelines.md#analysis-work-items), places replace where it goes, split by `;`. At the gate of a plan, you can add the words of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md#your-pick-goes-to-the-next-agents). The label of an option that says yes, such as `Start building`, works as a bare `approve`. At a `release` gate you can also give `Waiting on data`. The same goes for checks left after the merge. The run then moves to With people until you approve it. Any other words approve nothing. [How typed words pick an option](#how-typed-words-pick-an-option) has the rule for each way to answer.
 
 `workshop send-to <key> <step> "<note>"`: [Moves a run to a step you choose](../how-to/send-work-back.md#sending-work-back). It sends work back from a gate, a stop or your review. It also [sends a stopped run on](../how-to/send-work-back.md#sending-a-stopped-run-on) to a later step. A refused step changes nothing, and the message says why.
 
 `workshop send-to <key> "<note>"`: Says no at a gate that names no step for a change. Put the note in quotes. The run stops with your note. A sweep proposal is different. There `n` skips it for good. Any other note guides the agent.
 
-`workshop answer`: Answers an agent's question. Where the step ended with the question, it starts again with your words in its prompt. An agent still in its pane gets them there, unless [a prompt is up](#a-prompt-in-the-pane). If another step has to run first, your words wait for the step that asked. Every gate refuses it, and the message gives the `approve` or `send-to` for your words.
+`workshop answer`: Where the step ended with the question, your words go in its prompt. An agent still in its pane gets them there, unless [a prompt is up](#a-prompt-in-the-pane). If another step has to run first, your words wait for the step that asked. Every gate refuses it, and the message gives the `approve` or `send-to` for your words.
 
 A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. It takes `retry`, `drop` and `override`. `retry` looks at once and keeps the count of tries. `drop` ends the looks and leaves the run merged. A run past its budget still stops. [Deploy](../how-to/deploy.md#deploy) says how often it looks.
 
-`workshop resume`: Carries on a stopped run at the same step, with no note.
+`workshop retry`: Where a `ci` step stopped because someone else pushed, it takes the PR's head as it is and watches its checks. If the fix hasn't been pushed, workshop first merges that head into it and pushes. It waits for your go where [the push changes check config or weakens a test](../how-to/review-a-pr.md#keeping-a-pr-green). Where a talk has your yes and the write to the work item failed, a retry with no note finishes that write from the saved report. With a note, the talk goes on, and nothing is written until your next yes. A retry accepts [changed hooks](safety.md#safety) only where it [counts as yours](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours).
 
-`workshop retry`: Runs a stopped step again. A note, if you give one, guides it. Where a `ci` step stopped because someone else pushed, it takes the PR's head as it is and watches its checks. If the fix hasn't been pushed, workshop first merges that head into it and pushes. It waits for your go where [the push changes check config or weakens a test](../how-to/review-a-pr.md#keeping-a-pr-green). Where a talk has your yes and the write to the work item failed, a retry with no note finishes that write from the saved report. With a note, the talk goes on, and nothing is written until your next yes. A retry accepts [changed hooks](safety.md#safety) only where it [counts as yours](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours).
+`workshop rethink`: At a review's round cap, the prompt of `build` gets the open findings and what each round tried. Short of the cap, workshop writes the brief again. The run can then be at work, stopped or at a gate. Your note goes to the planner. Edits with no commit stay in the worktree. Short of the cap, it refuses a run with a commit. It also refuses a finished run or one on a PR.
 
-`workshop rethink`: At a review's round cap, sends the run back to `build` to build another way, with the open findings and what each round tried in its prompt. Short of the cap, it sends a run with a plan and no commit back to `tasks`. The run can be at work, stopped or at a gate. It sets the old plan aside and writes the brief again. Your note goes to the planner. Edits with no commit stay in the worktree. Short of the cap, it refuses a run with a commit. It also refuses a finished run or one on a PR.
+`workshop override`: Works on a stopped agent or command step, or a `ci` step that stopped while watching checks. [Pipelines](pipelines.md#pipelines) says what it does at `proof`.
 
-`workshop override`: Accepts a stopped agent or command step, or a `ci` step that stopped while watching checks, and moves on. At `proof` it also [passes the done lines](pipelines.md#pipelines) whose hidden test failed.
+`workshop drop`: [Answering](workflow.md#answering) says what counts as work that keeps the worktree. A worktree that another run uses stays too.
 
-`workshop drop`: Ends a stopped run. Its worktree, local branch and workspace go, unless they [hold work](workflow.md#answering) or another run uses them.
-
-`workshop tidy`: Tries again to remove the worktree and workspace of an ended or dropped run that kept them, and says why if it still keeps them. A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
+`workshop tidy`: A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
 
 `workshop cause`: Tags why your latest your-review send-back came back, from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, one or several. A word outside the list counts as `other`. With no cause, a cheap read of your note suggests one and prints the command that confirms it. The send-back never waits on this. `stats` counts the causes.
 
@@ -178,19 +175,19 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop merge`: Merges your PRs one after another, as `M` on the board does, each only at commit `sha`, or else at the one its checks are read at. A word after a link that isn't a link is the sha for that PR. Each takes its own turn at the lock. One that fails is named with its reason, the rest still run, and the command exits 1. A draft named here is marked ready first. The command then ends, and the reply says the merge waits for its checks. Workshop [looks again](../../plugins/workshop/workshop/features/merge_wait.md) after 90 seconds, then merges it once nothing holds it. `merge-listed` waits the same way, and answers its run once the merge ends. A PR behind its base that [has to catch up](../how-to/deploy.md#deploy) is brought up to date first, and merges once its checks pass. Where the base requires checks, [only those hold the merge](../how-to/deploy.md#deploy), and one still running refuses it. The reply lists any other check still running. A [red base](../how-to/deploy.md#deploy) refuses the merge.
 
-`workshop merge-cancel`: Ends the go that a merge is waiting on, such as a PR brought up to date and waiting for its checks. It says so, and exits 1 where the PR has none. For a layer of a GitHub stack, it ends the merge of the whole stack. The run that listed the PR is answered, and needs-you holds no notice, as you asked. The tick then leaves that PR alone until you give a new go ([landing from the tick](../../plugins/workshop/workshop/features/land.md)).
+`workshop merge-cancel`: It exits 1 where no merge of the PR waits. `needs-you` holds no notice of a merge you ended.
 
-`workshop merge-after`: Sets what must be true before workshop merges the PR of the run, such as a build a design waits for. The detail on the board shows it, and `M` and `workshop merge` refuse until you clear it with no order. A merge on GitHub itself doesn't check it.
+`workshop merge-after`: An order can be a build a design waits for. The detail on the board shows it, and `M` refuses the merge too.
 
 ### The Operator
 
-`workshop decisions`: The standing decisions the Operator proposes. `go` writes one to `workflow.md`, `no` stops it being proposed: see [The Operator](operator.md#the-operator).
+`workshop decisions`: The standing decisions the Operator proposes: see [The Operator](operator.md#the-operator).
 
-`workshop reconcile`: The notes proposed for the open parts of a workstream when another part merged or changed. `apply` adds the note to the work item, `skip` leaves it: see [Reconcile on merge](operator.md#reconcile-on-merge).
+`workshop reconcile`: The notes proposed for the open parts of a workstream when another part merged or changed: see [Reconcile on merge](operator.md#reconcile-on-merge).
 
-`workshop follow-ups`: The follow-up work items the Operator drafted from the findings of merged runs. `file` files each pick as a work item that no queue holds, `skip` drops it for good: see [Follow-up work items](operator.md#follow-up-work-items).
+`workshop follow-ups`: The follow-up work items the Operator drafted from the findings of merged runs: see [Follow-up work items](operator.md#follow-up-work-items).
 
-`workshop workstream`: The Lead for the workstream a work item is in: turn it on, with a cap in dollars (default 5) or off, or open a session briefed from the record: see [The Lead](operator.md#the-lead).
+`workshop workstream`: The Lead for the workstream a work item is in, with a cap of 5 dollars by default: see [The Lead](operator.md#the-lead).
 
 ### This machine
 
@@ -198,7 +195,7 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop update`: Moves the installed clone to the tip of `main`, fast-forward only, and runs its `install.sh`. It then runs the new commit's `workshop doctor --no-launch` as a new process. If the install or the doctor fails, it resets the clone to the commit it came from with `git reset --keep`, installs that, says why, and exits non-zero. It reads the checks of the commit it will install, and installs that commit, not a later one. It records the commit it installed, in full, once the doctor passes, and compares `main` with that record, so an update cut off by Ctrl+C or a kill is installed again by the next run, and the daily look and `workshop doctor` count the commits after that record as not installed, so the board offers `u`. It counts as nothing to update only where the clone is at `main` too. Before the merge it saves the commit to go back to and the commit it tries, where there is no record the commit the clone is on. A failed update goes back to that saved commit where the clone sits on a cut-off commit, so it never goes back to one whose doctor never ran. A copy with no record counts as installed at its commit only if `install.sh --check` passes. A clone pulled and installed by hand shows as behind until the next update records it. A command that exits non-zero, silent or not, counts as failed. It holds the lock from the first check to the end and never waits for it. [A run format it does not know](run-files.md#the-format-number-of-a-run) does not stop it. Any command that gets the lock after the update changed the code on disk does nothing and leaves the work to the next tick or run. The exception is the record of an act already done, such as a review posted to GitHub, which always runs. It refuses, with the reason on stderr and nothing changed, when: another checkout runs it, the clone is detached, on another branch or has local changes (an untracked file counts), `main` has commits of its own, a tick or another command holds the lock, an agent of any run not done is working or blocked, or `herdr` can't say, a check on `main` is red or running, or there are no checks. A failed update job of Dependabot [doesn't count as a check](../how-to/deploy.md). Alone, it leaves no checks. With nothing to update it says so and installs nothing. Start it yourself, or press `u` on the board. The `sample` timer and the agents never start it. With `install` in `[operator] act`, [the tick installs too, by its own rules](../../plugins/workshop/workshop/features/install.md). Reopen the board after, as it runs the old code. `workshop update` loads no feature file. A broken one can't stop you installing the fix. In [a copy that herdr installed](install.md#workshop-alone) it changes nothing, and names `herdr plugin update workshop`. The tick installs nothing there either.
 
-`workshop reset-auto <repo> <source>`: Starts a source's [auto-approve record](cost-and-trust.md#auto-approve-eligibility) again, such as after a revert. Yours alone: every agent is denied it.
+`workshop reset-auto <repo> <source>`: Use it on the [auto-approve record](cost-and-trust.md#auto-approve-eligibility) of a source, such as after a revert. Yours alone: every agent is denied it.
 
 `workshop suite -- <command>`: Runs a full test suite when no other one is running on this machine. Passes on its output and exit code. The line is one for every repo and worktree, in `~/.local/state/workshop-suite`. The wait can be long, so run it in the background where the caller has a time limit. The `qa` step waits in the same line, and its time limit starts when its turn does. A full `./lint.sh` waits too, and `./lint.sh <files>` and a run of named test files don't. The `test` and `preflight` commands of a repo don't either. If the running suite starts `workshop suite` again, that one runs at once. The line is free once the command ends, even if workers it started still run.
 

@@ -22,6 +22,7 @@ class Command:
     reads: bool = False  # it acts for nobody, so it needs no deny rule
     json: bool = False  # it takes --json, which `run` gets as the last word
     names_run: bool = False  # its first word is a work item or a PR, never text a person wrote
+    does: str = ""  # what it does to a run, the next step and the undo, for `--help`. One that acts must have it: first_use.md
 
 
 def modules() -> list[ModuleType]:

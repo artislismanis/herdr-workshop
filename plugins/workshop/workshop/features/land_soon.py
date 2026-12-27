@@ -176,4 +176,4 @@ def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
     start(engine)  # the code changed, and only a process on the new code gets the lock
 
 
-COMMANDS = {"land-soon": Command(USAGE, 0, land_soon)}
+COMMANDS = {"land-soon": Command(USAGE, 0, land_soon, does="What it does: Merges the PRs the tick has in line, once their checks pass. Workshop starts it by itself. It merges only what the settings of the repo allow.\nNext: The run of a merged PR goes on to its checks after the merge, or ends.\nUndo: A merge can't be undone, only reverted in a new PR.")}

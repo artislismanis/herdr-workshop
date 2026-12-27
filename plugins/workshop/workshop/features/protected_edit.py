@@ -600,7 +600,7 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     return 0
 
 
-COMMANDS = {"apply-edit": Command("apply-edit <[repo/]key> [<digest>]", 1, command, names_run=True)}
+COMMANDS = {"apply-edit": Command("apply-edit <[repo/]key> [<digest>]", 1, command, names_run=True, does="What it does: Applies the diff of an agent to a protected file in the worktree, once the person has read it and typed `yes`. Workshop refuses it to every agent, the Principal too.\nNext: The same step carries on, and its agent hears that the diff is in.\nUndo: None here. Ask for the opposite change with a note.")}
 EVENTS = {
     "protected_edit_applied": Event(
         "2026-12-23",

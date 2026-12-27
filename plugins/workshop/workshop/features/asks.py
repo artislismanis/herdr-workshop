@@ -759,7 +759,10 @@ def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Ca
     print(drop(engine, argv[2]) if argv[1] == "drop" else add(engine, argv[1]))
 
 
-COMMANDS = {"decide": Command("decide <number> <choice>", 2, decide_command), "ask": Command("ask <file> | ask drop <number>", 1, ask_command)}
+COMMANDS = {
+    "decide": Command("decide <number> <choice>", 2, decide_command, does="What it does: Answers a decision on the list as the person. It sends the command of the option, such as `approve`, `send-to`, `retry`, `merge` or `queue`. `yes` takes the recommended one, and `talk` opens a talk.\nNext: Where that command sends the run. Read `--help` of that command first.\nUndo: As for that command. A merge can't be undone."),
+    "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: It touches no run. It puts a question of the Principal on the list of decisions. `ask drop` takes one off.\nNext: No run moves. The person answers on the board or in the chat.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
+}
 EVENTS = {
     "decided": Event(
         "2026-12-22",

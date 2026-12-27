@@ -191,6 +191,8 @@ The hook checks `sed`, `cp`, `mv`, `rm` and redirects, in the chat and its `Agen
 
 The same hook stops `workshop doctor` in the foreground, so you aren't kept waiting. The Principal runs it with `run_in_background` set to `true`. Calls from `Agent` helpers pass, as do calls that only name it and calls the hook can't read.
 
+The first use of each command that acts is stopped once too. The Principal then reads [what that command does](../../plugins/workshop/workshop/features/first_use.md) before it sends the call again.
+
 The Principal never builds from its chat. A code or doc change in a repo goes to a work item and a workshop run. Where no work item fits, it opens a worktree with `wt-open` and starts an agent there. It watches and unblocks that agent. Reading, checks and surveys stay with it, and it proposes a work item for what slows delivery.
 
 Its rules are in `principal-chat.md` in the plugin. Workshop writes them to `~/.local/state/workshop/principal/CLAUDE.md` each time the tab opens. It runs on Opus, in your own permission mode, with the same deny list, but for `gh issue create`, `new` and `edit`, which it may use. It has no connectors unless `[principal] mcp` names them, by URL or by name as a step's `mcp` does. `[principal] allow` lifts deny rules for it: each phrase, such as `gh pr merge` or `git restore`, lifts every rule that holds it. Reopen the tab after a change. It gets all of their tools, writes included, and they stay after a resume. It reads workshop's state and config folders, `~/.herdr/worktrees` and `~/.local/state/lead-handover`.

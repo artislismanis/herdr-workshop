@@ -77,9 +77,14 @@ def proven(session: str) -> bool:
 
 def set_up(stdin: str, environ: Mapping[str, str]) -> None:
     """The SessionStart hook of the Principal. The shell runs its lines before each command. They leave the proof only where `gh` is the stand-in. With a Principal token it also records the session as one of `lead`."""
-    session = str(json.loads(stdin or "{}").get("session_id", ""))
+    event = json.loads(stdin or "{}")
+    session = str(event.get("session_id", ""))
     if not re.fullmatch(ID, session):
         return
+    if event.get("source") in ("compact", "clear"):
+        from .features import first_use  # here, as lead-bin/gh imports this module at each call
+
+        first_use.forget(session)
     proof = _proof(session)
     proof.parent.mkdir(parents=True, exist_ok=True)
     proof.unlink(missing_ok=True)  # a resume may drop the lines, so an old proof must not count

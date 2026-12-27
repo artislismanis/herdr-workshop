@@ -136,4 +136,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
         locked(lambda: print(decide(engine, argv[1], argv[2] if len(argv) > 2 else "")))
 
 
-COMMANDS = {"digest": Command("digest [go|no <number>]", 0, command)}
+COMMANDS = {"digest": Command("digest [go|no <number>]", 0, command, does="What it does: It touches no run. `go` records that a finding of the weekly digest was picked and prints what to do. `no` skips it. Neither files anything.\nNext: No run moves.\nUndo: None. The finding is off the list.")}

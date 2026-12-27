@@ -1,0 +1,27 @@
+# The first use of a command
+
+A hook in the Principal chat stops the first use of each command that acts. It gives the text of `workshop <command> --help` and says where the run is and why. The call hasn't run. It is no denial. The Principal reads the text. If the call still fits, it sends the same call again and that one passes.
+
+## What it stops
+
+The hook stops each command that workshop refuses to a run agent, plus `follow-up`. The hook counts uses by the name of the command. The text of `note` covers `note --stop` too. It stops two new commands in one call once, with both texts.
+
+These pass:
+
+- A command that only reads, such as `status` or `explain`.
+- A form that only reads, such as `workshop decisions` with no other word.
+- `workshop wait`, and `workshop page` with no other word.
+- Any command with `--help`.
+- Text that only names a command, such as a search for it.
+
+The hook can't read some calls, such as one with an open quote. It stops one of those once where it names such a command. Every older check of the hook comes first. A call that one of them stops doesn't count as a use.
+
+## When it asks again
+
+Each text comes once in a chat. After a summary of the chat or a `/clear`, each comes once more. A resumed chat keeps what it was shown. An `Agent` helper has its own record, so it gets each text at its own first use.
+
+The record is an empty file for each command, in `agent-settings/first-use/<session>` in the state folder. Where the hook can't keep it, the call passes. That goes for a chat with no session id, a folder it can't write to and [old state that waits for a move](../../../../docs/reference/run-files.md#the-format-number-of-a-run).
+
+## What it never does
+
+The hook starts no program and takes no lock. It changes no run, event, note or work item, and a click that waits for `approve` stays unused. Where it can't read the run, it says the state is unknown and still gives the text. Run agents, talks and Leads don't have this hook.

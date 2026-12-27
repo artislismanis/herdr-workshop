@@ -319,4 +319,4 @@ def tick_done(engine: Engine, cfg: dict[str, Any]) -> None:
     write(engine, cfg)
 
 
-COMMANDS = {"page": Command("page [add <part> <text> | drop <number>]", 0, command)}
+COMMANDS = {"page": Command("page [add <part> <text> | drop <number>]", 0, command, does="What it does: It touches no run. `add` puts a line on the now and next page of the person, and `drop` takes one off. With no word, it only writes the page again.\nNext: No run moves.\nUndo: `workshop page drop <number>` for a line you added. Add a dropped line again.")}

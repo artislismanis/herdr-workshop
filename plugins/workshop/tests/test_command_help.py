@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import re
 import subprocess
 import tempfile
@@ -14,11 +15,14 @@ from unittest import mock
 
 from workshop import __main__ as cli  # noqa: E402
 from workshop import features, tools  # noqa: E402
+from workshop.pipeline import ACTING  # noqa: E402
 import test_otel  # noqa: E402
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "workshop"
 SHORTCUTS = re.findall(r"!= ([\w-]+) \]", BIN.read_text(encoding="utf-8"))  # started by bin/workshop itself
 NAMES = list(dict.fromkeys([*cli.COMMANDS, *features.gather("COMMANDS", cli.COMMANDS, "__main__.py"), *SHORTCUTS]))
+ACTS = [name for name in NAMES if name in {*ACTING, *tools._unmarked(), "reset-auto", "follow-up"}]
+PAGES = [BIN.parents[3] / "docs" / "reference" / "commands.md", BIN.parents[3] / "claude" / "skills" / "use-workshop" / "SKILL.md"]
 
 
 def snapshot(folder):
@@ -68,7 +72,59 @@ class Help(unittest.TestCase):
     def test_every_form_of_the_command_is_printed(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             cli.dispatch(["follow-ups", "--help"])
-        self.assertEqual(out.getvalue(), "Usage: workshop follow-ups [--json] | follow-ups file|skip <number>...\n")
+        self.assertEqual(out.getvalue().splitlines()[0], "Usage: workshop follow-ups [--json] | follow-ups file|skip <number>...")
+
+    def said(self, name):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.dispatch([name, "--help"]), 0)
+        return out.getvalue()
+
+    def test_each_acting_command_says_what_it_does_what_comes_next_and_the_undo(self):
+        for name in ACTS:
+            with self.subTest(name):
+                usage, *does = self.said(name).splitlines()
+                self.assertTrue(usage.startswith(f"Usage: workshop {name}"))
+                self.assertEqual([line.partition(": ")[0] for line in does], ["What it does", "Next", "Undo"])
+                self.assertTrue(all(line.partition(": ")[2] for line in does))
+                self.assertLessEqual(len(" ".join(does).split()), 130)  # short enough to read in one go
+                self.assertEqual(self.said(name), "\n".join([usage, *does, ""]))
+
+    def test_help_is_the_same_each_time_whatever_follows_it(self):
+        self.configure()
+        before, pick = snapshot(self.home), random.Random(1469)
+        for _ in range(300):
+            name = pick.choice(NAMES)
+            words = [name, pick.choice(("--help", "-h")), *pick.choices(("r/7", "--stop", "--json", "go", "drop", "", "a note | b"), k=pick.randrange(4))]
+            with self.subTest(words), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual((cli.dispatch(words), out.getvalue()), (0, self.said(name)))
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_no_words_that_act_come_without_a_text(self):
+        pick, acting = random.Random(1469), 0
+        for _ in range(3000):
+            words = [pick.choice(NAMES), *pick.choices(("r/7", "7", "--stop", "--json", "go", "no", "drop", "add", "apply", "file", "on", "off", "--top", "10m", "yes"), k=pick.randrange(4))]
+            if tools.refuses_words(words):
+                acting += 1
+                self.assertIn("\nUndo: ", cli.help_text(words[0]), words)
+        self.assertGreater(acting, 500)
+
+    def test_a_command_that_only_reads_prints_its_usage_alone(self):
+        for name in ("status", "explain", "needs-you", "list", "stats"):
+            self.assertEqual(len(self.said(name).splitlines()), 1, name)
+
+    def test_note_and_send_to_say_which_steps_run_again(self):
+        note, sent = self.said("note"), self.said("send-to")
+        for wanted in ("unread note goes back to `build` before it ships", "`--stop` also ends the step at work and stops the run"):
+            self.assertIn(wanted, note)
+        for wanted in ("that step and every step after it run again", "Their reports are renamed `stale-<n>.<name>`", "unread note goes back to `build`"):
+            self.assertIn(wanted, sent)
+
+    def test_the_docs_and_the_skill_point_to_the_text_and_hold_no_copy(self):
+        lines = [line for name in ACTS for line in self.said(name).splitlines()[1:]]
+        for page in PAGES:
+            text = page.read_text(encoding="utf-8")
+            self.assertIn("`workshop <command> --help`", text, page)
+            self.assertEqual([line for line in lines if line.partition(": ")[2] in text and len(line) > 40], [], page)
 
     def test_a_command_that_does_not_exist_still_exits_2(self):
         with contextlib.redirect_stderr(io.StringIO()):
