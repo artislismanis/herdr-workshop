@@ -1812,7 +1812,7 @@ class Tools:
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
         rules, found = self._rules(path, name), run_json("gh", "api", f"{path}/branches/{name}")
-        return [rules, {"protected": found["protected"], "protection": found.get("protection")}]
+        return [rules, {part: found[part] for part in ("protected", "protection") if part in found}]
 
     def required_checks(self, url: str, branch: str) -> list[str]:
         """The names of the checks the base requires, by its rulesets and its classic protection. Raises where it can't tell, so that never reads as none.

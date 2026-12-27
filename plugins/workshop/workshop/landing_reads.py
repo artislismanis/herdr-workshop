@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 from functools import partial
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import work_item_copy
@@ -96,6 +97,17 @@ def work_item(tools: Any, read: Callable[[], WorkItem]) -> WorkItem:
     if isinstance(tools, Reads) and found.url and found.url == (tools.look.get("item") or {}).get("url"):
         tools.work_item = asdict(found)
     return found
+
+
+def release_steps(engine: "Engine", run: Run, pr: dict[str, Any]) -> list[str]:
+    """The release steps of the PR, off the saved work item where that may stand in."""
+    source_for = engine.source_for
+    kept: Any = SimpleNamespace(get=lambda key: work_item(engine.tools, lambda: source_for(run).get(key)))
+    engine.source_for = lambda run: kept
+    try:
+        return engine._release_steps(run, pr)[0]
+    finally:
+        engine.source_for = source_for
 
 
 def rated(engine: "Engine", read: Callable[[], T]) -> T:
