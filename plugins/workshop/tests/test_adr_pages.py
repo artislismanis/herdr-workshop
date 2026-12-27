@@ -115,6 +115,42 @@ class Reading(unittest.TestCase):
             with self.subTest(title):
                 self.assertEqual(adr.read(page(f"title: {title}\nx-workshop-paths: [a]"))["title"], "One title")
 
+    def test_a_folded_block_path_keeps_two_spaces_inside_a_line(self):
+        text = page("x-workshop-paths:\n  - >-\n    docs/my  notes/\n  - src/")
+        self.assertEqual(adr.read(text)["paths"], ["docs/my  notes/", "src/"])
+        self.assertTrue(adr.index({"docs/explanation/adr/0001-a.md": text}, ["docs/my  notes/a.md"]))
+
+    def test_spaces_inside_a_line_of_a_block_are_read_as_written(self):
+        pick = random.Random(1440)
+
+        def line():
+            return "".join(f"{pick.choice(('a', 'Zed', 'docs/', 'ķēde'))}{pick.choice(('', ' ', '  ', '     ', chr(9)))}" for _ in range(pick.randint(1, 5))) + "z"
+
+        for _ in range(500):
+            style, end, indent = pick.choice("|>"), pick.choice(("", "-", "+")), " " * pick.randint(1, 6)
+            lines = [line() for _ in range(pick.randint(1, 4))]
+            held = f"{style}{end}\n" + "\n".join(f"{indent}    {one}" for one in lines)
+            wanted = ("\n" if style == "|" else " ").join(lines)
+            text = page(f"title: {held}\ndescription: {held}\nstatus: {held}\nx-workshop-paths:\n{indent}- {held}\n{indent}- src/")
+            with self.subTest(text):
+                self.assertEqual(adr.read(text), {"title": wanted, "description": wanted, "status": wanted, "paths": [wanted, "src/"], "unread": False})
+
+    def test_a_block_keeps_a_deeper_indent_and_drops_its_outer_blank_lines(self):
+        for style, wanted in (("|", "One\n  two\n\nthree"), (">", "One   two three")):
+            with self.subTest(style):
+                self.assertEqual(adr.read(page(f"title: {style}\n\n  One\n    two\n\n  three\n\nx-workshop-paths: [a]"))["title"], wanted)
+
+    def test_a_block_with_no_text_reads_as_empty(self):
+        for style in "|>":
+            with self.subTest(style):
+                self.assertEqual(adr.read(page(f"title: {style}\n\nx-workshop-paths: [a]"))["title"], "")
+
+    def test_a_title_or_path_over_two_lines_is_listed_as_one_line(self):
+        for title in ("|\n  One\n  title", '"One\\ntitle"'):
+            with self.subTest(title):
+                text = page(f"title: {title}\nx-workshop-paths:\n  - |\n    src/\n    lib/")
+                self.assertEqual(adr.index({"docs/explanation/adr/0001-a.md": text}), ["- `docs/explanation/adr/0001-a.md`: One title. Paths: src/ lib/"])
+
     def test_frontmatter_that_cannot_be_read_is_listed_for_both_steps_with_a_note(self):
         broken = ("x-workshop-paths: [*.toml", "x-workshop-paths:\n  - *.toml", "x-workshop-paths: src/a.py", "x-workshop-paths: [src/[ab].py]", "x-workshop-paths: [a]\nx-workshop-paths: [b]", "title: \"open\nx-workshop-paths: [a]", "title: a: b\nx-workshop-paths: [a]", "status: deprecated\nstatus: stable", "- a\n- b", "status: stable\nx-workshop-paths [src/]", "status: stable\nx-repo-docs-paths:[src/]", "x-workshop-paths: [a]\nstatus:deprecated", "x-workshop-paths: [docs/rock 'n roll/, 'src/']", "x-workshop-paths: [docs/12 \"inch/, \"src/\"]", "x-workshop-paths:\n  - src/\n  - docs/rock 'n roll/  # the 'old' one")
         texts = [*map(page, broken), "---\ntitle: never closed\nx-workshop-paths: [a]\n", "Context: no frontmatter at all.\n", ""]

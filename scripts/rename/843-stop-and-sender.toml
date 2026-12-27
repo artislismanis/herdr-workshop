@@ -97,4 +97,4 @@
 'class Parked(' = 'class OldHeading('
 
 [skip]
-paths = ["plugins/workshop/tests/test_no_old_words.py", "plugins/workshop/tests/test_moved_steps.py", "plugins/workshop/tests/test_moved_state_counts.py", "plugins/workshop/tests/test_move_sitting.py", "plugins/workshop/tests/test_delivery_dashboard.py", "docs/reference/run-files.md", "telemetry/"]
+paths = ["plugins/workshop/tests/test_no_old_words.py", "plugins/workshop/tests/test_moved_steps.py", "plugins/workshop/tests/test_moved_state_counts.py", "plugins/workshop/tests/test_moved_figures.py", "plugins/workshop/tests/moved_figures.json", "plugins/workshop/tests/test_move_sitting.py", "plugins/workshop/tests/test_delivery_dashboard.py", "docs/reference/run-files.md", "telemetry/"]

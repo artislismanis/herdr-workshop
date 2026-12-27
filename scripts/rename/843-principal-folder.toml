@@ -4,4 +4,4 @@
 '/.local/state/workshop/lead/' = '/.local/state/workshop/principal/'
 
 [skip]
-paths = ["plugins/workshop/tests/test_principal_token.py", "plugins/workshop/tests/test_own_folders.py"]
+paths = ["plugins/workshop/tests/test_principal_token.py", "plugins/workshop/tests/test_moved_state_counts.py", "plugins/workshop/tests/test_own_folders.py"]
