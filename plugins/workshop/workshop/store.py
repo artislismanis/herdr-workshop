@@ -3,7 +3,6 @@
 import contextlib
 import json
 import os
-import re
 import sys
 import tempfile
 from dataclasses import InitVar, asdict, dataclass, field, fields
@@ -11,14 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import saved_names
+from . import old_names
 from .events import STOPS, check, logged_as
-from .pipeline import move_old_steps, moves_branch, read_together
+from .pipeline import moves_branch, read_together
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
 from .review import read_agent_file
 from .shell import ToolError
 
-FORMAT = 2  # when to raise it: docs/reference/run-files.md
+FORMAT = 3  # when to raise it: docs/reference/run-files.md
 ACTIVE = ("working", "stop")
 SNAPSHOT = "board.json"  # what was last seen on the backlog and PRs
 SIZING = "sizes.json"  # the size suggested for each work item you asked to prepare, until it's used
@@ -88,7 +87,7 @@ class Run:
     sender: str = ""  # the step that sent the work back, so the next prompt can point at its findings
     together: bool = False  # `security` reads before `ai-review` sends anything back. False for a run begun before that
     reads: dict[str, list[str]] = field(default_factory=dict)  # by reviewer's step id, the [tree, verdict] of its last read, until the findings go back
-    senders: list[str] = field(default_factory=list)  # the steps the last send-back came from, the one in `sent_back` first
+    senders: list[str] = field(default_factory=list)  # the steps the last send-back came from, the one in `sender` first
     heed_note: bool = False  # you sent the work back to a step you chose, so prompts point at your note until an agent's step passes
     sender_who: str = ""  # who sent the work back last, set in `_take_back` alone: features/note.md
     loops: dict[str, int] = field(default_factory=dict)
@@ -577,45 +576,16 @@ class UnknownFormat(ToolError):
 def check_format(saved: Any, path: Path) -> None:
     found = saved.get("format", 1 if "key" in saved else FORMAT) if isinstance(saved, dict) else FORMAT  # any other file is of the wrong shape, not old
     if type(found) is int and 0 < found < FORMAT:
-        raise UnknownFormat(f"{path} has the old run format {found}. `scripts/move_state.py --apply` in the workshop checkout moves it. First read docs/reference/run-files.md.")
+        raise UnknownFormat(old_names.way_out([f"{path}: it has the old format {found}"]))
     if type(found) is not int or found != FORMAT:
         raise UnknownFormat(f"{path} has run format {found!r}, which this workshop doesn't know. Run `workshop update`.")
-
-
-BY_STEP = ("arms", "model_refused", "off_trial", "rungs", "denied_step", "reads", "seen_by", "passed", "loops", "send_backs", "premises", "diagnosis", "ruled", "note", "noted", "limit_cut")  # a run's fields keyed by step id, or holding one under SENT_BY
-OF_STEPS = ("senders", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "cut_report", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
-SENT_BY = ("step", "by", "sender", "replace")
-
-
-def _moved_steps(saved: dict[str, Any]) -> dict[str, Any]:
-    """A saved run with each old step name moved, in its pipeline and in every field that holds one."""
-    if not (names := move_old_steps(saved.get("pipeline", {}).get("steps", []))):
-        return saved
-
-    def whole(value: Any) -> Any:
-        if isinstance(value, list):
-            return [whole(item) for item in value]
-        return names.get(value, value) if isinstance(value, str) else value
-
-    def key(found: str) -> str:  # a key can be more than the id, such as `<step>#`
-        head = re.match(r"[\w-]*", found)[0]
-        return names.get(head, head) + found[len(head) :]
-
-    def by_step(value: Any) -> Any:
-        if isinstance(value, list):
-            return [by_step(item) for item in value]
-        if not isinstance(value, dict):
-            return value
-        return {key(name): " ".join(map(whole, item.split(" "))) if name in SENT_BY and isinstance(item, str) else by_step(item) for name, item in value.items()}
-
-    return saved | {name: whole(saved[name]) for name in OF_STEPS if name in saved} | {name: by_step(saved[name]) for name in BY_STEP if name in saved}
 
 
 def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
     saved, known = json.loads(text), {f.name for f in fields(Run)}
     check_format(saved, path)
-    return Run(**{name: value for name, value in _moved_steps(saved_names.reader(saved_names.RUNS)(saved)).items() if name in known | {"end_word"}})
+    return Run(**{name: value for name, value in saved.items() if name in known | {"end_word"}})
 
 
 def utc(at: float | None = None) -> str:
@@ -634,10 +604,10 @@ def stamp(at: str) -> float:
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    found, named = [], saved_names.reader(path.name)
+    found = []
     for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
         try:
-            found.append(named(json.loads(line)))
+            found.append(json.loads(line))
         except json.JSONDecodeError:
             continue  # a reader can catch a line still being written
     return found
@@ -670,12 +640,12 @@ class Log:
         except FileNotFoundError:
             self.reset()
             return self.events
-        base, start, named = self.offset, 0, saved_names.reader(self.path.name)
+        base, start = self.offset, 0
         while start < len(data):
             end = data.find(b"\n", start)
             line = data[start : end if end >= 0 else len(data)]
             try:
-                event = named(json.loads(line)) if line.strip() else None
+                event = json.loads(line) if line.strip() else None
             except ValueError:
                 if end < 0:
                     break  # a line still being written is read again once it ends
@@ -704,10 +674,18 @@ def write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 class Store:
-    def __init__(self, root: Path) -> None:
-        self.root = root
+    def __init__(self, root: Path, make: bool = True) -> None:
+        """With `make` off it leaves a missing folder missing, for the doctor, which writes nothing."""
+        self.root, self.moved = root, False
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
-        (root / "runs").mkdir(parents=True, exist_ok=True)
+        if make and not next(old_names.unmoved(root, FORMAT), ""):
+            (root / "runs").mkdir(parents=True, exist_ok=True)
+
+    def check_moved(self) -> None:
+        """Raises where the saved files are in an older format, so nothing is written among them. It looks until they are not: docs/reference/run-files.md."""
+        if not self.moved and (old := list(old_names.unmoved(self.root, FORMAT))):
+            raise UnknownFormat(old_names.way_out(old))
+        self.moved = True
 
     def path(self, repo: str, key: str) -> Path:
         return self.root / "runs" / f"{repo}--{key}.json"
@@ -731,26 +709,27 @@ class Store:
         return self.path(repo, key).exists()
 
     def save(self, run: Run) -> None:
+        self.check_moved()
         path = self.path(run.repo, run.key)
         with contextlib.suppress(FileNotFoundError, ValueError):  # a file that isn't JSON is replaced
             check_format(json.loads(path.read_text(encoding="utf-8")), path)
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
-        write_json(path, saved_names.writer(saved_names.RUNS)({"format": FORMAT} | run.saved()))
+        write_json(path, {"format": FORMAT} | run.saved())
         if (run.over or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
             self.write(LABELS, known)
 
     def state_path(self, name: str) -> Path:
-        """Where a state file is on disk, by its name in the code."""
-        return self.root / saved_names.on_disk(name)
+        return self.root / name
 
     def write(self, name: str, data: dict[str, Any]) -> None:
-        write_json(self.state_path(name), saved_names.writer(name)(data))
+        self.check_moved()
+        write_json(self.state_path(name), data)
 
     def read(self, name: str) -> dict[str, Any]:
         path = self.state_path(name)
-        return saved_names.reader(name)(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
     def load(self, repo: str, key: str) -> Run:
@@ -813,7 +792,8 @@ class Store:
         """A yes, no or pass, for the decision log alone. It goes in before the answer acts, and raises where it can't: features/audit.md."""
         from .features import audit  # here, as it imports this file
 
-        audit.append(self.root, saved_names.writer(saved_names.EVENTS)({"at": now(), **logged_as(kind), "repo": repo, "key": key, **self._hidden(worktree, fields)}))
+        self.check_moved()
+        audit.append(self.root, {"at": now(), **logged_as(kind), "repo": repo, "key": key, **self._hidden(worktree, fields)})
 
     def _hidden(self, worktree: str, fields: dict[str, Any]) -> dict[str, Any]:
         from .features.hide_tokens import clean  # here, as in `scrubbed`
@@ -823,14 +803,14 @@ class Store:
     def _log(self, worktree: str, repo: str, key: str, kind: str, fields: dict[str, Any]) -> None:
         from .features import audit  # here, as it imports this file
 
+        self.check_moved()
         fields = self._hidden(worktree, fields)
         check((made := logged_as(kind))["type"], made | fields)  # before the file is opened, so a refused event writes nothing
         line = {"at": now(), **made, "repo": repo, "key": key, **fields}
-        named = saved_names.writer(saved_names.EVENTS)  # last, as the check and the decision log know the names in the code
         if entry := audit.entry_of(line):
-            audit.append(self.root, named(entry))
+            audit.append(self.root, entry)
         with (self.root / "events.jsonl").open("a", encoding="utf-8") as log:
-            log.write(json.dumps(named(line)) + "\n")
+            log.write(json.dumps(line) + "\n")
 
     def sized(self, repo: str, key: str) -> str:
         """The size chosen at prepare, from the log, as a work item's label can be changed by others."""
@@ -874,5 +854,5 @@ def read_state(store: Store, file: str) -> dict[str, Any]:
         found = failed
     if isinstance(found, dict):
         return found
-    print(f"workshop: {saved_names.on_disk(file)} can't be read, so it counts as empty: {found}", file=sys.stderr)
+    print(f"workshop: {file} can't be read, so it counts as empty: {found}", file=sys.stderr)
     return {}

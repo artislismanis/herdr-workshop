@@ -11,8 +11,6 @@ from pathlib import Path
 from unittest import mock
 
 import test_move_state_format_3 as three
-from workshop import saved_names
-from workshop.saved_names import OLD_TABLE
 
 move_state = three.move_state
 RUN = "runs/shop--K-1"
@@ -24,7 +22,7 @@ MOVES = FILES | {name: name.replace("lead", "principal", 1) for name in FOLDER}
 class Roles(three.Format3):
     def setUp(self):
         super().setUp()
-        for patch in (mock.patch.object(saved_names, "ROWS", three.SHIPPED), *(mock.patch.object(os, name, lambda *_: None) for name in ("sync", "fsync"))):
+        for patch in (three.shipped(), *(mock.patch.object(os, name, lambda *_: None) for name in ("sync", "fsync"))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -274,9 +272,8 @@ class OldTable(Roles):
         return re.findall(rf"^Change by hand: {re.escape(str(path))}: (.*)$", out, re.MULTILINE)
 
     def test_each_key_is_printed_with_its_new_table_and_no_value(self):
-        for table, keys in OLD_TABLE.items():
-            for key in keys:
-                self.assertEqual(self.said(f'[lead]\n{key} = "s3cret"\n'), [f"`lead.{key}` becomes `{table}.{key}`"])
+        for key, table in move_state.load(move_state.TABLES)["role_keys"].items():
+            self.assertEqual(self.said(f'[lead]\n{key} = "s3cret"\n'), [f"`lead.{key}` becomes `{table}.{key}`"])
         for text in ('lead.name = "s3cret"\n', 'lead = { name = "s3cret" }\n', '["lead"]\n"name" = "s3cret"\n'):
             self.assertEqual(self.said(text), ["`lead.name` becomes `principal.name`"], text)
 

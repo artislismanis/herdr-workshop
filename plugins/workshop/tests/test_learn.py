@@ -208,7 +208,7 @@ class Gathering(unittest.TestCase):
         self.assertEqual(self.held(), "yes")
         self.record(NOW - 50, "approved", work_item="42")
         self.assertIn("approved as 42, which hasn't ended", self.held())
-        log(self.store, "42", "landed", NOW - 30, state="merged")
+        log(self.store, "42", "ended", NOW - 30, state="merged")
         self.assertIn("its guard has merged", self.held())
 
     def test_property_the_ledger_is_the_old_one_with_its_word_changed(self):
@@ -239,7 +239,7 @@ class Gathering(unittest.TestCase):
 
     def test_a_closed_pr_releases_its_key(self):
         self.approved()
-        log(self.store, "42", "landed", NOW - 80, state="closed")
+        log(self.store, "42", "ended", NOW - 80, state="closed")
         self.assertIn(self.RELEASED, self.held())
 
     def test_a_dropped_run_releases_its_key(self):

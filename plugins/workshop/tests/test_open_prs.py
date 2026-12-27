@@ -260,7 +260,7 @@ class Focus(GitHub, test_focus.World):
         self.pr_run()
         self.run_("2", pr=self.OTHER, stands="finished", step=test_focus.CI)
         self.verdict(10)
-        self.event("independent_verdict", 10, key="rev-8", verdict="PASS", head="abc", blocking=[])
+        self.event("second_ai_verdict", 10, key="rev-8", verdict="PASS", head="abc", blocking=[])
         self.both = page(node(test_focus.PR), node(self.OTHER))
 
     def ready(self):

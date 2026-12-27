@@ -53,7 +53,7 @@ def codes_at() -> dict[str, list[str]]:
 
 
 def carried(text: str, given: list[str]) -> list[str]:
-    """A code found as it runs is any an error has, for a raw error. Other text comes from a `Park` with one of its own."""
+    """A code found as it runs is any an error has, for a raw error. Other text comes from a `Stop` with one of its own."""
     return given or list(ERRORS if re.match(RAW_ERROR, text) else ("broken", "changed", UNKNOWN))
 
 

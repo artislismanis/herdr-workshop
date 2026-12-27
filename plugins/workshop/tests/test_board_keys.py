@@ -343,7 +343,7 @@ class Keys(unittest.TestCase):
     def test_what_a_step_was_told_stays_off_the_board(self):
         found = run("1", "stop")
         self.store.save(found)
-        for name in ("build.md", "prompt-build.md", "ticket.json"):
+        for name in ("build.md", "prompt-build.md", "work-item.json"):
             (self.store.files(found) / name).write_text("x", encoding="utf-8")
         self.assertEqual([Path(p).name for p in self.board.reports(found)], ["build.md"])
 
@@ -1364,7 +1364,7 @@ class Keys(unittest.TestCase):
         self.board.refreshing = False  # the thread was stubbed, so nothing else clears it
         self.board.pending.clear()
         if entry:
-            self.store.write(SIZING, {"7": {"ticket": "r/7", "size": "", "why": "", "label": False, "ask": True} | entry})
+            self.store.write(SIZING, {"7": {"work_item": "r/7", "size": "", "why": "", "label": False, "ask": True} | entry})
 
     def sizes(self):
         return [label.split()[0] for label, _, _ in self.board.asking.options]
@@ -1463,7 +1463,7 @@ class Keys(unittest.TestCase):
         self.type_in("7")
         with mock.patch("workshop.board.threading.Thread"):
             self.board.press(10)
-        self.store.write(SIZING, {"7": {"ticket": "r/7", "size": "S", "why": "", "label": False, "ask": True}})
+        self.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S", "why": "", "label": False, "ask": True}})
         self.board.begin_note(Ask("r/1", "Run it again?", (), (("Yes", "retry", ""),), "", "retry"))
 
         def said(*args):

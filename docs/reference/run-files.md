@@ -15,7 +15,7 @@ Workshop renames it and its line notes `stale-<n>.<name>` when the review runs a
 
 A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
-`ticket.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
+`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
 These replace the copy with the live work item:
 
@@ -52,9 +52,13 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 ## The format number of a run
 
-The state of each run is in `~/.local/state/workshop/runs/<repo>--<key>.json`, beside its folder. `format` in that file says which shape it has. A file without it has format 1, with the old words. Workshop reads format 2. `scripts/move_state.py` moves files in format 1 or 2 to format 3.
+The state of each run is in `~/.local/state/workshop/runs/<repo>--<key>.json`, beside its folder. `format` in that file says which shape it has. Workshop reads format 3. A file with no `format` has format 1.
 
-Workshop refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` keeps that error on screen until you press a key.
+While one saved file is in an older format, workshop writes nothing in the state folder. Each command but `doctor`, `help` and `events` stops and prints the command that lists the move. A hook still guards its agent, but it saves nothing. [Move the saved files](../how-to/move-saved-files.md) has the steps.
+
+The tick has one way out more. An install that is cut off before its check can leave the new version on old files. The tick then puts the version from before back.
+
+Workshop also refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` keeps that error on screen until you press a key.
 
 One such file stops each command that reads, starts, merges or changes a run. Some things still run:
 
@@ -62,85 +66,28 @@ One such file stops each command that reads, starts, merges or changes a run. So
 - The install at the end of a tick, where `[operator] act` lists `install`
 - `workshop doctor`, `workshop help` and `workshop events`
 
-Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop would misread the file. That means a field you rename or remove, or a value with a new meaning. A rename that [keeps the saved name](#the-names-in-the-saved-files) needs no raise.
+Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop would misread the file. That means a field you rename or remove, or a value with a new meaning.
 
 A new field with a default needs no raise. An older workshop ignores the field, and its next save drops it.
 
-## The names in the saved files
+## Old names in the saved files
 
-A rename in the code leaves the saved files alone. The files keep the old names of format 2 until the last work item of #843 is merged. Until then, any workshop that knows format 2 can read them. `plugins/workshop/workshop/saved_names.py` turns a saved name into the one in the code, and back on a save.
+The files hold the names of the code, on every layer. `scripts/rename/` has each old name with its new one, and code that reads a saved file knows the new one alone. `[saved.format_3]` in `843-format-3.toml` lists the names in each file:
 
-Each rename adds a row to `ROWS` in that file. A row holds the file, the saved name and the name in the code, in that order:
+- `"events.jsonl type=landed"` is a value of a key.
+- `"workstreams/*/record.json tickets.*.ticket"` is a key deep in a file. `*` stands for each item.
 
-- `Row(EVENTS, "ticket", "work_item")` is a field of an event. With `RUNS` it is a field of a run.
-- `Row(EVENTS, "type=landed", "ended")` is a value. The part before `=` is its field.
-- `Row("workstreams/*/record.json", "tickets.*.ticket", "work_item")` is a key deep in a state file. The path has the saved names, and `*` stands for each item.
-- `Row("landed.json", "", "merged-prs.json")` renames a state file. It is `landed.json` on disk and `merged-prs.json` in the code. The middle part stays empty. `Store.state_path` gives the path on disk.
-- `read_only=True` marks an old name that workshop reads and never writes. Where two old names become one, give each a row and mark all but one. An old event type can read as one that workshop still writes. It takes a read-only row alone, as `rejected` does for `sent_to`.
+`workshop doctor` reads those tables too, through `old_names.py`. It fails on an old format, on a file or folder with an old name and on an old name in the config or a pipeline of yours. A plugin installed alone has no tables. The doctor then checks the format alone, and says so.
 
-The files keep `ticket` in `publish`, `source`, `cause` and `causes`. A rule in them keeps the key `park`. The code reads `ticket` as `work_item`, but as `work item` in a cause. It reads `park` as `stop`.
-
-Runs and events in the files keep the old pipeline names `ticket` and `ticket-solo`. The code reads them as `delivery` and `delivery-solo`. Your own pipeline file can have the old name `ticket.toml`. The code reads a run on it as `delivery` too.
-
-`scripts/move_state.py` reads the same rows to move the files to format 3. A row for a file that it doesn't move fails `test_move_state_format_3.py`. [How a file gets its row](#how-a-file-gets-its-row) says what to add to the script. [Two kinds of file](#names-paths-and-events-in-a-move) are left out on purpose.
-
-Workshop writes `audit.jsonl` by the rows for events. Code that opens a saved file without the `Store` calls `reader` or `writer` itself. `focus.py`, `catch_up.py`, `followups.py`, `otel.py`, `work_item_copy.py`, `leftovers.py` and `findings.py` do. `old-faults.json` holds a list, and its row starts with `*`. The note beside a test copy is in `~/.herdr/worktrees/test-copies/`. Its row takes the pattern `COPY_NOTES`.
-
-## How a file gets its row
-
-A file or folder gets a new name in the code first. Its name on disk stays until the move. Add `Row(<name on disk>, "", <name in the code>)` to `ROWS`:
-
-| What it is | On disk | In the code | What else to add |
-|---|---|---|---|
-| A file in the state folder | `lead-proposals.json` | `operator-proposals.json` | Its name on disk in `STATES` of the script |
-| The count of a wait | `wait-lead.json` | `wait-principal.json` | Nothing |
-| A file in the folder of a run | `runs/*/lead.json` | `operator.json` | Nothing |
-| A folder in the state folder | `lead` | `principal` | Its name on disk in `FOLDERS` of the script |
-
-Code with no `Store` calls `saved_names.on_disk`. Do the same for a file in the folder of a run. In the code of workshop, `saved_names.py` alone spells an old file name.
-
-A folder that agents must not write to needs deny rules under both names. `own_folder_rules` in `tools.py` has them for `principal/`. A file that an agent puts in `principal/` before the move stops it.
-
-## An old step in a saved run
-
-A saved run can hold an agent step named `requirements`, `design`, `grill-plan` or `draft-plan`. Workshop reads it as [the step that replaces it](../how-to/change-a-pipeline.md#old-step-names):
-
-- The step keeps its model and report file. An agent at work writes to that file.
-- It gets its parts, and the new prompt in place of the old shipped one.
-- It takes the new name, and so does each saved field that names it.
-- Where the run has the new step too, the old one keeps its name.
-- A gate or command under an old name stays as it is.
-
-Events keep their names. The next save of the run writes the new step names, with no move script. Workshop counts a sign-off made under the old name. A retry adds a second comment only if the report changed.
+It also fails on a run or state file that is empty, cut off or can't be read, and gives the path.
 
 ## Moving saved runs to the new names
 
-`scripts/move_state.py` moves the saved files to format 3 in one run, from format 1 or 2. The names come from `scripts/rename/` and from `ROWS` in `saved_names.py`. With no flag it prints each change and writes nothing. `--apply` makes the move.
+`scripts/move_state.py` moves the saved files to format 3 in one run, from format 1 or 2. The names come from `scripts/rename/`. With no flag it prints each change and writes nothing. [Move the saved files](../how-to/move-saved-files.md) has the steps.
 
-`--apply` refuses until #1315 (Switch the saved files to the new names and drop the old) has merged. Both the `store.py` beside it and `origin/main`, as last fetched, must have `FORMAT = 3`. Where git gives no answer it refuses too. Run it with no flag to see if `--apply` would refuse.
+`--apply` refuses until `FORMAT` is 3 in the `store.py` beside it and in `origin/main`, as last fetched. Where git gives no answer it refuses too. A copy of the script outside a git repo asks the one at `--checkout`.
 
-A machine with files in format 1 must keep its old code until #1315 has merged. The code until then reads format 2 alone. The script always moves files on to format 3, which that code refuses.
-
-An older workshop refuses the moved files, so the code with the new names has to be there first. `otel.json` says how far into `events.jsonl` the sends to your telemetry store have got. The move changes the size of lines in that log. It corrects `otel.json` to match, so each event goes out once.
-
-The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule and [a key in an old table](../how-to/change-a-pipeline.md#old-words). The script lists each one as a change by hand.
-
-An older workshop refuses the new words, such as `work_items`, so step 8 would fail. Run `workshop update` on each machine before #1315 merges.
-
-Do this once on each machine, in the checkout that `workshop` is installed from:
-
-1. Settle the merge offer of each second AI review. The move changes the time on its report, so workshop would refuse the offer.
-2. Run `workshop schedule off` and `systemctl --user stop workshop-sample.timer`.
-3. Run `systemctl --user is-active workshop-tick.service` until it says `inactive`. Ask the Principal and each Lead to [write a handover](#the-chat-of-the-principal-in-a-move). Then close the board, the Principal and each agent, idle ones too.
-4. Get the new script and its table without the new code: `git fetch origin main`, `mkdir -p ~/.cache/new-names` and `git archive origin/main scripts plugins/workshop/workshop/saved_names.py | tar -x -C ~/.cache/new-names`.
-5. Run `python3 ~/.cache/new-names/scripts/move_state.py | grep "^Change by hand"`. Make each change it lists. It prints no other text from the file, as that can be a token.
-6. The script reads no plain text. Look for old step names in each `workflow.md` and prompt of your own.
-7. Run step 5 again. It prints nothing once the config is right.
-8. Run `workshop update`. If it says `Went back to`, the old code is still there. Fix what it names and run it again.
-9. Run `systemctl --user stop workshop-sample.timer` again, as the update starts that timer.
-10. Run `python3 scripts/move_state.py`. Go on only if it says `the lock on --apply is off`, and prints neither `Stop these` nor `Change by hand`.
-11. Run `python3 scripts/move_state.py --apply`. After a cut-off, run it again.
-12. Run `workshop schedule 5min` and `systemctl --user start workshop-sample.timer`.
+An older workshop refuses the moved files. `otel.json` says how far into `events.jsonl` the sends to your telemetry store have got. The move changes the size of lines in that log. It corrects `otel.json` to match, so each event goes out once.
 
 ## The chat of the Principal in a move
 
@@ -171,17 +118,9 @@ The script names each of these and writes nothing:
 
 ## Undoing a move
 
-`scripts/move_state.py --undo <backup>` puts the backup of the last move back. `<backup>` is the path that the move printed. With no `--apply` it prints each file and changes nothing. An undo is never locked.
+`scripts/move_state.py --undo <backup>` puts the backup of the last move back. `<backup>` is the path that the move printed. With no `--apply` it prints each file and changes nothing. An undo is never locked. [Undo the move](../how-to/move-saved-files.md#undo-the-move) has the steps.
 
 An undo also puts back the `moved.json` from before that move. After it you can undo an earlier move to format 2.
-
-1. Run `workshop schedule off` and `systemctl --user stop workshop-sample.timer`. Close the board, the Principal and each agent, idle ones too.
-2. Run the script with `--undo <backup>`. It lists what it would put back, save and remove.
-3. Run it again with `--apply` added. After a cut-off, run the same command again.
-4. Put the old code and the old config back by hand. Do it before workshop starts.
-5. Run `workshop schedule 5min` and `systemctl --user start workshop-sample.timer`.
-
-Never start workshop on half an undo. The code with the new names doesn't notice one.
 
 ## What you lose in an undo
 
@@ -192,7 +131,9 @@ The undo takes out what came after the move. It first saves these in `after-move
 - Each file made since at the old path of a moved file.
 - Each run file made since, apart from those in the format from before the move. The old workshop can read those, so they stay.
 - Each `work-item.json` or other state file made since a move to format 3, such as `sizes.json`.
-- `otel.json` and each `wait-*.json` made or changed since. These stay, corrected to match the old log.
+- `otel.json`, `merging.json` and each `wait-*.json` made or changed since. These stay, corrected to match the old log and names.
+
+A click goes back only while it still counts. One that was used after the move stays gone, and so does one past its 24 hours.
 
 Any other report made since stays. A deleted `otel.json` stays gone, as an old copy sends events twice. A moved `wait-principal.json` gets the name `wait-lead.json` back, changed or not.
 
@@ -200,20 +141,24 @@ The folder `principal/` goes back to `lead/` whole, with what came into it since
 
 ## Names, paths and events in a move
 
-The step to format 3 takes the names of fields, values, files and folders from `ROWS`. The name of `ticket.json` comes from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
+The step to format 3 takes the names of fields, values, files and folders from `scripts/rename/`. It also merges [the two lines of a no](#two-lines-for-one-no-in-a-move). It moves these:
 
 - Each run file, `events.jsonl`, `otel.json` and each `wait-*.json`
 - `ticket.json` in the folder of a run, which becomes `work-item.json`. Each path to it in a report changes too
-- `sizes.json`, `follow-ups.json`, `leftovers.json`, `rate.json`, `protected-files.json` and `landed.json`, which becomes `merged-prs.json`
+- `sizes.json`, `follow-ups.json`, `leftovers.json`, `rate.json`, `protected-files.json`, `merging.json` and `landed.json`, which becomes `merged-prs.json`
 - `old-faults.json` and `findings.json` in the folder of a run
 - `record.json` and `reconcile.json` of the workstreams
 
-It also renames each file and folder in the table under [How a file gets its row](#how-a-file-gets-its-row). `lead-cost.json` becomes `principal-cost.json`. A path to `lead.json` in a report changes too. The folder `lead/` moves whole, and [no old chat opens](#the-chat-of-the-principal-in-a-move) after that.
+- `lead.json` in the folder of a run, which becomes `operator.json`. Its key `park` becomes `stop_count`
+- `lead-proposals.json`, `lead-cost.json` and `wait-lead.json`, which take the names of the Operator and the Principal
+- The clicks of a question box, in `agent-settings/goes/`. A click still counts for its 24 hours
+- The note beside each test copy, in `~/.herdr/worktrees/test-copies/`
 
-It leaves two kinds of file that have rows:
+The folder `lead/` moves whole and becomes `principal/`, and [no old chat opens](#the-chat-of-the-principal-in-a-move) after that.
 
-- The clicks of a question box, in `agent-settings/goes/`. A used click is deleted. An undo would put it back, so it could count again. The cost of leaving them is small. A click lapses after 24 hours, so the person clicks again.
-- The note beside each test copy, as it is outside the state folder.
+An agent can resume with settings from before the move. The script gives those a rule for each new name, so the agent still can't read or write `work-item.json`. An undo leaves those rules in.
+
+The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get [their new names](../how-to/change-a-pipeline.md#old-names) in runs and events. A gate or a command under such a name is yours, and stays. An agent step keeps its old id where the run has the new step too.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
@@ -298,7 +243,7 @@ These have not ended, so the field is empty:
 
 Workshop fills an empty or missing `outcome` of an ended run from its older fields. It does so as it loads or saves the run.
 
-The file of a run also holds `landed`, which an older workshop reads. A run in the code has no such field. `left_as` says where the run left its PR or work item, where `outcome` does not say enough. The file holds it as `landed_as`, [the saved name](#the-names-in-the-saved-files).
+The file of a run also holds `end_word`, one word for how it ended. A run in the code has no such field. `left_as` says where the run left its PR or work item, where `outcome` does not say enough.
 
 | `left_as` | Where the run left it |
 |---|---|
@@ -310,17 +255,17 @@ The file of a run also holds `landed`, which an older workshop reads. A run in t
 | `done` | A report went on the work item |
 | `merged` or `dropped` | A sent review or reply, whose PR then merged or which you then dropped |
 
-A step with a `label` gives its talk that word in place of `prepared`. A file can hold a `landed` that your workshop does not know. `left_as` then keeps that word.
+A step with a `label` gives its talk that word in place of `prepared`. A file can hold an `end_word` that your workshop does not know. `left_as` then keeps that word.
 
-On each save, workshop works out `landed` from `outcome` and `left_as`. It takes the first of these that fits:
+On each save, workshop works out `end_word` from `outcome` and `left_as`. It takes the first of these that fits:
 
-- An open talk gets an empty `landed`, even where `left_as` has a word
-- `landed` takes the word in `left_as`, where there is one
+- An open talk gets an empty `end_word`, even where `left_as` has a word
+- `end_word` takes the word in `left_as`, where there is one
 - `merged` and `released` give `merged`
 - `dropped` and `swept` give the same word
 - `reviewed` gives `reviewed` for a second review or check. A sent review or reply gets nothing
 
-On a load, workshop takes a word in `landed` over `landed_as`. An empty `landed` leaves `landed_as` as it is. `ROWS` maps `landed` to `end_word`, which `Run` takes only as it loads. Code asks `run.over` whether nothing is left to follow. It asks `run.how` for the word.
+On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_word` leaves `left_as` as it is. `Run` takes `end_word` only as it loads. Code asks `run.over` whether nothing is left to follow. It asks `run.how` for the word.
 
 ## The reason code of a stop
 
@@ -374,7 +319,7 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Park`, `_park` or `_wait`, and a test fails where one is missing.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing.
 
 ## Test copies
 

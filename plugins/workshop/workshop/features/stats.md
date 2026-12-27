@@ -53,7 +53,7 @@ These features add their own lines:
 
 ### Send-backs and stops
 
-- `sent_back`: who sent work back, to a count.
+- `senders`: who sent work back, to a count.
 - `send_back_causes`: source (`your-review`, `ai-review` or `copilot`) to cause to count. `unset` counts send-backs with no cause. An `ai-review` send-back gives what its [findings are traced to](odd_cases.md#what-caused-a-finding): `plan`, `build`, `test`, `work item`, `narrow format` or `unknown`.
 - `send_backs_per_merged`: each week with merges, to `merged`, `send_backs` and `per_work_item`. The name of a week is its Monday, as `YYYY-MM-DD` in UTC.
 - `security_rounds`: `before` and `after`, each with `runs`, `rounds` and `per_run`. `after` holds the runs where `security` reads before any work goes back. `rounds` counts the send-backs of `security` alone. `per_run` is null with no runs.

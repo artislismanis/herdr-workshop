@@ -161,6 +161,16 @@ def go_back(checkout: Path, old: str, new: str, why: str) -> str:
     return f"{why} Went back to {old[:7]} and installed it."
 
 
+def out_of_cut_off(root: Path, checkout: Path = CHECKOUT, link: Path = LINK) -> str:
+    """Goes back from a commit whose install was cut off, for the tick, where that commit can't read the saved files. Returns what to say, and nothing where no install was cut off. Needs the lock held, as an install that still runs has the same record."""
+    record = Store(root, make=False).read(INSTALLED_STATE)
+    old, new = record.get("commit"), record.get("trying")
+    if not (old and new) or old == new or git(checkout, "rev-parse", "HEAD") != new:
+        return ""
+    guard_clone(checkout, link)
+    return go_back(checkout, old, new, f"The install of {new[:7]} was cut off, and it can't read the saved files yet.")
+
+
 def fast_forward(checkout: Path, head: str, new: str) -> None:
     """Moves the clone from `head` to `new`. A git lock raises Waiting, with the clone as it was."""
     english = {**os.environ, "LC_ALL": "C"}  # LOCKED matches the English words

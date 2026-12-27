@@ -18,9 +18,8 @@ def run(key="1", stands="working", **fields):
     return Run(repo="r", key=key, repo_path="/", base="main", pipeline=PIPELINE, stands=stands, **fields)
 
 def as_saved(found):
-    """The fields of a run as its file names them. The old names are typed here, so a test fails where a row in `saved_names.py` is wrong."""
-    named = {"your_reviewed": "self_reviewed", "end_word": "landed", "left_as": "landed_as"}
-    return {named.get(name, name): value for name, value in found.items()}
+    """The fields of a run as its file names them, which are those of the code."""
+    return dict(found)
 
 def event(kind, key="1", **fields):
     return {"at": "2026-10-31T12:30:00Z", **logged_as(kind), "repo": "r", "key": key, **fields}

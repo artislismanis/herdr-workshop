@@ -157,7 +157,7 @@ def unmarked(run: Run, found: dict[str, dict[str, str]], live: dict[str, Run]) -
     wrong = {}
     for work_item, rule in run.plan_clash.get("settled", {}).items():
         block = found.get(work_item, {})
-        if work_item in live and rule["by"] == "lead" and named(block) != rule["pick"] and (not block or is_settled(run, block)):
+        if work_item in live and rule["by"] == note.PICK and named(block) != rule["pick"] and (not block or is_settled(run, block)):
             wrong[work_item] = f"The clash with {work_item} is settled, and the rule of {rule['pick']} holds. Its block needs the line `- Settled: {rule['pick']}`."
     return wrong
 
@@ -246,9 +246,9 @@ def carry_on(engine: Any, run: Run) -> bool:
         return True
     for clash in list(state["open"]):
         rule = clash["ruling"]
-        if rule["by"] == "lead" and (yours := decided(engine, live[clash["work_item"]] if rule["pick"] == run.key else run)):
+        if rule["by"] == note.PICK and (yours := decided(engine, live[clash["work_item"]] if rule["pick"] == run.key else run)):
             clash["ruling"] = rule = rule | {"by": "person", "risk": "high", "yours": yours}
-        if rule["by"] == "lead" and rule["pick"] == run.key:
+        if rule["by"] == note.PICK and rule["pick"] == run.key:
             try:
                 pass_on(engine, run, live[clash["work_item"]], clash)
             except STOPS as failed:
@@ -327,7 +327,7 @@ def settle_one(engine: Any, run: Run, clash: dict[str, Any]) -> None:
     rule, state = clash["ruling"], run.plan_clash
     log(engine, run, clash["id"], clash["work_item"], rule)
     if rule["by"] != "ended":  # that work item can come back with a new plan
-        state.setdefault("settled", {})[clash["work_item"]] = {"id": clash["id"], "ours": clash["ours"], "theirs": clash["theirs"], "by": rule["by"], "pick": rule["pick"], "risk": rule["risk"], "why": rule["why"], "owed": rule["by"] == "lead"}
+        state.setdefault("settled", {})[clash["work_item"]] = {"id": clash["id"], "ours": clash["ours"], "theirs": clash["theirs"], "by": rule["by"], "pick": rule["pick"], "risk": rule["risk"], "why": rule["why"], "owed": rule["by"] == note.PICK}
     state["open"].remove(clash)
     if rule["by"] in ("none", "ended"):  # nothing for the planner to change, so workshop closes the block for the builder
         mark(engine.store.files(run) / "tasks.md", run.key, clash["work_item"], f"no clash. {rule['why']}")
@@ -455,7 +455,7 @@ def ruling(engine: Any, run: Run, clash: dict[str, Any], found: dict[str, Any]) 
         for_you = "The Principal picked neither rule"
     if for_you:
         return made | {"by": "person", "yours": for_you}
-    return made | {"by": "none" if clear else "lead", "line": one_line(entry.get("done_line")), "new_line": one_line(entry.get("new_line"))}
+    return made | {"by": "none" if clear else note.PICK, "line": one_line(entry.get("done_line")), "new_line": one_line(entry.get("new_line"))}
 
 
 def work_item_text(engine: Any, run: Run) -> str:
@@ -525,7 +525,7 @@ EVENTS = {
         {
             "clash": Field("the id of the clash", mark=ID),
             "other": Field("the key of the other work item", mark=ID),
-            "by": Field("`lead`, `person`, `none` where the Principal found no clash, or `ended` where the other run had no plan going any more", mark=NAME),
+            "by": Field("`pick` for a pick of the Principal, `person`, `none` where the Principal found no clash, or `ended` where the other run had no plan going any more", mark=NAME),
             "pick": Field("the work item whose rule holds, empty where there is none or the person said it in their own words", mark=ID),
             "risk": Field("the higher rating of the planner and the Principal", mark=NAME),
             "why": Field("the reason, as text"),

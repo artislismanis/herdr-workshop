@@ -100,7 +100,7 @@ CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge y
 LANDING = "landing.json"  # by PR URL, each the tick set out to merge: the head it tried, empty to try again, and its marks. features/land.md
 LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, which `workshop status` says
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
-MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind. saved_names.py has its name on disk
+MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
 
 
 def drop_merge(store: Any, url: str, why: str, repo: str, key: str) -> None:

@@ -12,7 +12,7 @@ class Reads(unittest.TestCase):
     says = test_properties.Prompts.says
 
     def test_the_plan_leaves_the_copy_of_the_work_item_closed(self):
-        self.says("tasks.md", "Don't open `ticket.json` in any run folder")
+        self.says("tasks.md", "Don't open `work-item.json` in any run folder")
 
     def test_the_plan_reads_each_work_item_in_a_call_of_its_own(self):
         self.says("tasks.md", "Read each work item with the Read tool, by its full path, one file a call", "Do the same for the work items of other plans, each listed as a `Work item`")
@@ -24,7 +24,7 @@ class OneName(unittest.TestCase):
             with self.subTest(prompt=name):
                 text = contract_text(name)
                 self.assertIn("work item", text)
-                self.assertNotRegex(text.replace("ticket.json", ""), r"(?i)(?<![a-z])(ticket|brief)s?(?![a-z])")
+                self.assertNotRegex(text.replace("work-item.json", ""), r"(?i)(?<![a-z])(ticket|brief)s?(?![a-z])")
 
 
 if __name__ == "__main__":

@@ -118,17 +118,17 @@ class Caught(unittest.TestCase):
 
     def test_each_merged_pr_comes_once(self):
         self.save("1", stands="finished", pr=PR, left_as="merged")
-        self.log("landed", "reply-1", state="merged")
+        self.log("ended", "reply-1", state="merged")
         self.save("reply-1", stands="finished", pr=PR, left_as="merged", replying=True)
-        self.log("landed_by_tick", "1", pr=PR)  # the line as it is saved
+        self.log("merged_by_tick", "1", pr=PR)  # the line as it is saved
         self.log("merged", "1", by="me", approved=1)
-        self.log("landed", "1", state="merged")
-        self.log("landed_by_tick", "merge", when=at(2), pr="https://github.com/o/r/pull/10")
+        self.log("ended", "1", state="merged")
+        self.log("merged_by_tick", "merge", when=at(2), pr="https://github.com/o/r/pull/10")
         self.log("finished", "2", when=at(0, "01"), pr="https://github.com/o/r/pull/11")
         self.log("merged", "2", when=at(3), by="me", approved=1)  # its run file has gone
-        self.log("landed", "3", when=at(4), state="closed")
+        self.log("ended", "3", when=at(4), state="closed")
         self.log("merged", "4", when=at(0, "01"), by="me", approved=1)
-        self.log("landed", "4", when=at(5), state="merged")  # released after you spoke, merged before
+        self.log("ended", "4", when=at(5), state="merged")  # released after you spoke, merged before
         self.assertEqual([(one["ref"], one["pr"], one["at"]) for one in self.caught()["merged"]], [("r/1", PR, at(1)), ("r/merge", "https://github.com/o/r/pull/10", at(2)), ("r/2", "https://github.com/o/r/pull/11", at(3))])
 
     def test_each_retry_comes_once_with_who_and_why(self):
@@ -228,7 +228,7 @@ class Caught(unittest.TestCase):
 
     def looked(self, key, **seen):
         """What the Operator kept of its look at a run."""
-        (self.store.files(self.store.load("r", key)) / "lead.json").write_text(json.dumps({"answer": "", "rule": ""} | seen), encoding="utf-8")
+        (self.store.files(self.store.load("r", key)) / "operator.json").write_text(json.dumps({"answer": "", "rule": ""} | seen), encoding="utf-8")
 
     def test_stuck_suggests_only_what_the_operator_said_of_this_stop(self):
         self.save("1", stands="wait", reason="Which colour?")
@@ -284,7 +284,7 @@ class Caught(unittest.TestCase):
                 [("operator_answered", {"rule": "rule"}), ("answered", {})],
                 [("intervened", {"what": "approve"}), ("approved", {}), ("decided", {"ask": "?", "choice": "approve", "via": "card"}), ("answered", {})],
             ],
-            "merged": [[("landed_by_tick", {"pr": True}), ("merged", {}), ("landed", {"state": "merged"})], [("landed_by_tick", {"pr": True})]],
+            "merged": [[("merged_by_tick", {"pr": True}), ("merged", {}), ("ended", {"state": "merged"})], [("merged_by_tick", {"pr": True})]],
         }
         expected = {part: [] for part in shapes}
         for number in range(rand.randint(1, 30)):

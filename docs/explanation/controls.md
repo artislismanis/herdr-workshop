@@ -28,7 +28,7 @@ status: draft
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
 | [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
 | [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
-| [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `independent_verdict` |
+| [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `second_ai_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
 | [Work of others](../reference/safety.md#work-of-others-on-a-branch) | Lost commits on a force push | `tools.py` | On | No setting | `held`, `check_failed` |
@@ -60,7 +60,7 @@ status: draft
 | [High-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works) | The bar for high risk | `profiles.toml` | High cells | `REVIEW.md` | nothing |
 | [Tests and proof](../reference/pipelines.md#tests-for-blocking-findings) | Claims of done | `engine_proof.py` | On | `commands` `qa`, `test`, [`touched`](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches) | `proof` |
 | [Extra reviewers](../../plugins/workshop/workshop/features/panel.md#the-reviewer-panel) | Nothing yet: log only | `features/panel.py` | High cells | `reviewers` | `panel` |
-| [Second AI review](../reference/workflow.md#the-path-of-a-work-item) | A fresh read of the PR | `engine_reviews.py` | All cells but `S-low` | `second_ai_review` | `second_ai_review`, `independent_verdict` |
+| [Second AI review](../reference/workflow.md#the-path-of-a-work-item) | A fresh read of the PR | `engine_reviews.py` | All cells but `S-low` | `second_ai_review` | `second_ai_review`, `second_ai_verdict` |
 | [Shadow verdict](../reference/cost-and-trust.md#shadow-verdict) | Trust in auto-approve | `shadow.py` | On | `approvals.toml` | `shadow` |
 | [Scorers](../reference/cost-and-trust.md#scorers) | Drift in quality | `scoring.py` | Off | `[[scorers]]` with `sampling`, `max_usd` | `scored` |
 | [Run budget](../reference/cost-and-trust.md#cost) | Spend on a run | `engine_safety.py` | The cell's, `$4` to `$50`. None where the repo sets `pipeline` | `max_usd`, `budget_stop` | `budget`, `held` |

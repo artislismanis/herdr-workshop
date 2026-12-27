@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
-from . import autoapprove, work_item_copy, workstreams
+from . import autoapprove, old_names, work_item_copy, workstreams
 from .backlog import SNAPSHOT, github_repo
 from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
@@ -21,9 +21,8 @@ from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
-from .pipeline import RISKS, PipelineError, config, config_path, load, new_word, role_settings, state_root, whole
+from .pipeline import RISKS, PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
-from .saved_names import OLD_TABLE
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store
@@ -257,17 +256,16 @@ def bad_watch(cfg: dict[str, Any]) -> str:
     return ""
 
 def bad_roles(cfg: dict[str, Any]) -> str:
-    """Checked at startup, as bad_commands is. The old `[lead]` holds the keys of both."""
-    for table in ("lead", *OLD_TABLE):
+    """Checked at startup, as bad_commands is."""
+    for table in ("operator", "principal"):
         found = cfg.get(table, {})
         if not isinstance(found, dict):
             return f"{table} must be a table"
-        found = {key: found[key] for key in OLD_TABLE.get(table, sum(OLD_TABLE.values(), ())) if key in found}
         name = found.get("name", "Principal")
         if not (isinstance(name, str) and name.strip()):
             return f"{table}.name must be text, and not blank"
         act = found.get("act", [])
-        if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or {new_word("act", word) for word in act} - set(ACTS):
+        if not isinstance(act, list) or not all(isinstance(word, str) for word in act) or set(act) - set(ACTS):
             return f"{table}.act must be a list of words from {', '.join(ACTS)}"
         for key in ("block_questions", "remote_control"):
             if not isinstance(found.get(key, False), bool):
@@ -276,7 +274,7 @@ def bad_roles(cfg: dict[str, Any]) -> str:
 
 def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
     """The chores the tick and the Principal do on their own, from `[operator] act`."""
-    return frozenset(new_word("act", word) for word in role_settings(cfg, "operator").get("act", []))
+    return frozenset(role_settings(cfg, "operator").get("act", []))
 
 def bad_repo_sources(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""
@@ -285,6 +283,8 @@ def bad_repo_sources(cfg: dict[str, Any]) -> str:
 def bad_config(cfg: dict[str, Any]) -> str:
     """The first thing wrong with the config, with its path. Every command stops on it, and so does a process that reads the config again. features.bad_settings has the checks of the feature files."""
     path = config_path()
+    if old := old_names.in_config(cfg):
+        return old_names.refusal(path, old)
     if not str(cfg.get("comment_prefix", PREFIX)).strip():
         # Without one, workshop's comments would read as yours and nothing could tell them apart.
         return f"comment_prefix in {path} can't be empty"

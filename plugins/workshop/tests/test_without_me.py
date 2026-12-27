@@ -195,7 +195,7 @@ class Merges(Case):
 
     def test_a_merge_that_waited_is_weighed_again_and_a_persons_is_not(self):
         self.labels("size-l", "risk-low")
-        self.engine.store.write(MERGING, {URL: WAITS | {"lead": True}})
+        self.engine.store.write(MERGING, {URL: WAITS | {"no_go": True}})
         finish_merges(self.engine, self.cfg(BOTH))
         self.assertIn("DE-1 is L-low", self.engine.store.read(DROPPED)[URL]["why"])
         self.assertEqual(self.merged, [])

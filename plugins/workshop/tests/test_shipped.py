@@ -121,7 +121,7 @@ class View(Case):
 
     def test_an_empty_log_a_dropped_run_and_a_closed_pr_have_no_line(self):
         self.assertEqual(self.view(), ["  Nothing shipped yet."])
-        self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed", "2", state="closed"))
+        self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("ended", "2", state="closed"))
         self.assertEqual(self.view(), ["  Nothing shipped yet."])
 
     def test_an_unpriced_round_marks_the_line_the_week_and_the_digest(self):

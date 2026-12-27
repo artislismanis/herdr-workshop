@@ -834,7 +834,7 @@ class PRs(unittest.TestCase):
 
     def test_files_written_while_delivering_stay_out_of_the_work_item_group(self):
         for staged in (True, False):
-            lines = self.delivered("feedback.md", "stale-1.review.md", "lead.json", "evidence.md", "tasks.md", "build.md", staged=staged)
+            lines = self.delivered("feedback.md", "stale-1.review.md", "operator.json", "evidence.md", "tasks.md", "build.md", staged=staged)
             work_item = lines[:next(i for i, text in enumerate(lines) if "● tasks" in text)]
             self.assertEqual([text for text in work_item if ".md" in text or ".json" in text and "brief" not in text], [text for text in work_item if "work-item.md" in text])
             self.assertTrue(any("evidence.md" in text for text in lines))

@@ -216,10 +216,10 @@ class Decisions(Case):
 
     def test_other_verdicts_and_automatic_approvals_are_logged(self):
         run = self.start()
-        self.engine.store.event(run, "independent_verdict", verdict="PASS", blocking=[], head="abc")
+        self.engine.store.event(run, "second_ai_verdict", verdict="PASS", blocking=[], head="abc")
         self.engine.store.event(run, "auto_approved", source="docs", pr="https://example.test/1")
         self.engine.store.event(run, "resumed")
-        self.assertEqual([(e["type"], e.get("by")) for e in self.entries()], [("independent_verdict", None), ("auto_approved", "workshop")])
+        self.assertEqual([(e["type"], e.get("by")) for e in self.entries()], [("second_ai_verdict", None), ("auto_approved", "workshop")])
 
     def test_a_yes_and_a_no_say_who_gave_them(self):
         for person, via, by in ((True, "board", "board"), (True, "", "terminal"), (False, "", "session")):

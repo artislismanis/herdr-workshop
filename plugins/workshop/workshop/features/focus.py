@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from .. import saved_names, transcripts, updates
+from .. import transcripts, updates
 from ..backlog import github_repo, slug_of
 from ..basewatch import BASE_RED
 from ..boardview import change_of, moved_at
@@ -63,7 +63,7 @@ def sound(source: object, build: Callable[[], Any]) -> Any:
 
 def loaded(path: Path, shape: Callable[[Any], Any] = lambda found: dict(found.items())) -> Any:
     """A JSON file in the shape asked for. An object by default."""
-    return sound(path, lambda: shape(saved_names.reader(path.name)(json.loads(path.read_text(encoding="utf-8")))))
+    return sound(path, lambda: shape(json.loads(path.read_text(encoding="utf-8"))))
 
 
 def if_written(path: Path, shape: Callable[[Any], Any] = lambda found: dict(found.items())) -> Any:
@@ -204,7 +204,7 @@ class Look:
     def passed(self, url: str, name: str, head: str) -> float:
         """When the latest second AI review of the PR passed this very commit, else 0."""
         keys = {(name, f"rev-{url.rstrip('/').rsplit('/', 1)[-1]}"), *((name, f"check-{run.key}") for run in self.on(url) if delivers(run))}
-        latest = next((e for e in reversed(self.events) if e["type"] == "independent_verdict" and (e["repo"], e["key"]) in keys), None)
+        latest = next((e for e in reversed(self.events) if e["type"] == "second_ai_verdict" and (e["repo"], e["key"]) in keys), None)
         return stamp(latest["at"]) if latest and (latest["verdict"], latest["head"]) == ("PASS", head) else 0.0
 
     def checking(self, url: str) -> bool:

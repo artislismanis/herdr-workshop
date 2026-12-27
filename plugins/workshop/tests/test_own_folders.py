@@ -123,21 +123,21 @@ class Rules(Folders):
 
     def test_nothing_writes_a_saved_answer_or_the_copy_of_a_work_item(self):
         deny = self.deny()
-        for path in (self.state / "etags" / "ab12.json", self.run_folder / "ticket.json", self.run_folder / "work-item.json"):
+        for path in (self.state / "etags" / "ab12.json", self.run_folder / "work-item.json", self.run_folder / "work-item.json"):
             self.assertTrue(refused(deny, "Write", str(path)), path)
             under = path.relative_to(self.home)
             for spelled in (path, f"~/{under}", f'"$HOME/{under}"', f"$XDG_STATE_HOME/{path.relative_to(self.state.parent)}"):
                 self.assert_refused(deny, f"echo x > {spelled}", f"sed -i s/a/b/ {spelled}", f"cp /tmp/x {spelled}", f"python3 fix.py {spelled}")
         self.assert_refused(deny, f"rm -rf {self.state}/etags", f"mv {self.state}/etags /tmp/x", f"cp -r /tmp/x {self.state}/etags/")
-        for free in (self.work / "ticket.json", self.work / "work-item.json", self.run_folder / "work-item.md"):
+        for free in (self.work / "work-item.json", self.work / "work-item.json", self.run_folder / "work-item.md"):
             self.assertEqual(refused(deny, "Write", str(free)), [], free)
-        self.assert_allowed(deny, "git diff plugins/workshop/workshop/etags.py", "echo x > ticket.json", "cat tests/ticket.json", f"grep -n ticket.json {self.run_folder}/tasks.md")
+        self.assert_allowed(deny, "git diff plugins/workshop/workshop/etags.py", "echo x > work-item.json", "cat tests/work-item.json", f"grep -n work-item.json {self.run_folder}/tasks.md")
         self.assert_allowed(deny, "echo x > work-item.json", "cat tests/work-item.json", f"cat {self.run_folder}/work-item.md", f"echo x >> {self.run_folder}/work-item.md", f"grep -n work-item.json {self.run_folder}/tasks.md")
 
     def test_no_rule_ever_refuses_the_work_item_of_a_run_in_any_spelling(self):
         rand, deny = random.Random(1304), self.deny()
         self.assertEqual([rule for rule in deny if rule.startswith("Read(")], [])
-        reads = ("cat {}", "head -n 5 {}", "tail -n 5 {}", "less {}", "wc -l {}", "sed -n 1,20p {}", "grep -n work-item.json {}", "grep -c ticket.json {}", "python3 show.py {}",
+        reads = ("cat {}", "head -n 5 {}", "tail -n 5 {}", "less {}", "wc -l {}", "sed -n 1,20p {}", "grep -n work-item.json {}", "grep -c work-item.json {}", "python3 show.py {}",
                  "cp {} /tmp/x", "cat {} > /tmp/x", "cat {} 2>/dev/null", "cat {} | head", "ls {} && cat {}")
         for _ in range(500):
             word = lambda: "".join(rand.choices("abkXZ019._-", k=rand.randint(1, 8)))
@@ -151,7 +151,7 @@ class Rules(Folders):
 
     def test_the_run_folder_reads_and_workshops_own_commands_stay_open(self):
         deny, run = self.deny(), self.run_folder
-        for name in ("tasks.md", "ask.md", "follow-up.md", "merges.md", "lead.json", "events.jsonl", "talk-settings.json", "probe.md", "evals/report.json"):
+        for name in ("tasks.md", "ask.md", "follow-up.md", "merges.md", "operator.json", "events.jsonl", "talk-settings.json", "probe.md", "evals/report.json"):
             self.assertEqual(refused(deny, "Write", str(run / name)), [], name)
             self.assert_allowed(deny, f"echo x > {run / name}", f"cat > {run / name} <<'EOF'", f"rm {run / name}", f"cp /tmp/x {run / name}")
         self.assertEqual(refused(deny, "Write", str(self.work / "config.toml")), [])

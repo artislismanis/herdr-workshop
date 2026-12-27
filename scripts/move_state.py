@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Moves the saved files to format 3, by the `saved` tables in rename/ and the rows in saved_names.py. docs/reference/run-files.md says when to run it.
+"""Moves the saved files to format 3, by the `saved` tables in rename/. docs/how-to/move-saved-files.md says when to run it.
 
-Usage: move_state.py [--undo BACKUP] [--apply]
+Usage: move_state.py [--undo BACKUP] [--checkout FOLDER] [--apply]
 
-With no --apply it prints each change and writes nothing. With --undo it puts the backup of the last move back.
+With no --apply it prints each change and writes nothing. With --undo it puts the backup of the last move back. A copy of this script outside a git repo asks the one at --checkout which format its main branch has.
 """
 
 import argparse
@@ -15,7 +15,6 @@ import itertools
 import json
 import os
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -28,26 +27,31 @@ from pathlib import Path, PurePath
 
 TABLES = Path(__file__).resolve().parent / "rename"
 CHECKOUT, CODE = TABLES.parents[1], "plugins/workshop/workshop"
+REPO = CHECKOUT  # the git repo to ask for its main branch, which `--checkout` changes
 SECTIONS = ("state", "states", "your_turn", "events", "marks", "added", "steps", "files", "fields", "run_fields", "event_fields", "acts", "roles", "config",
-            "config_values", "config_files", "format_3_files")
+            "config_values", "config_files", "format_3", "format_3_files", "by_lead", "state_files", "folders", "clicks", "agent_steps", "agent_prompts", "role_keys")
 PROC = Path("/proc")
 TIMERS = ("workshop-tick.timer", "workshop-sample.timer")
 OLD_FORMAT, MID_FORMAT, NEW_FORMAT = 1, 2, 3
 RUNS = "runs/*.json"
-STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "rate.json", "protected-files.json", "lead-proposals.json", "lead-cost.json", "runs/*/old-faults.json", "runs/*/findings.json", "workstreams/*/record.json", "workstreams/reconcile.json")
+STATES = ("sizes.json", "follow-ups.json", "leftovers.json", "landed.json", "rate.json", "protected-files.json", "lead-proposals.json", "lead-cost.json", "runs/*/old-faults.json", "runs/*/findings.json", "workstreams/*/record.json", "workstreams/reconcile.json", "merging.json", "agent-settings/goes/*.json")
 EVENTS, LIST, MOVED, BACKUP, SPARE = "events.jsonl", "list.json", "moved.json", "before-move-", ".move-tmp"
 OTEL, PLACES = "otel.json", ("start", "live", "past")
 WAITS = "wait-*.json"  # each has a count of the events that a wait has read
-FOLDERS = ("lead",)  # each moves whole, by one rename: docs/reference/run-files.md, How a file gets its row
+CLICKS, CLICK_LASTS = "agent-settings/goes/*.json", 24 * 3600  # as LASTS in question_guard.py
+MERGING = "merging.json"
+COPIES, NOTES = "~/.herdr/worktrees/test-copies", "test-copies/*.json"  # beside each test copy, so outside the state folder
+KEPT_SETTINGS = "local-settings.json"  # by worktree, what workshop last wrote in the settings that an agent there resumes with
+PARTS = ("requirements", "design")
 UNDO, UNDONE, AFTER, NEW_LINES = "undo.json", "undone.json", "after-move-", "new-events.jsonl"
 UNWRITTEN = "Nothing is written."
 
 # Where a run file holds the id of a step. Any other text in it stays, apart from a path to a renamed file.
 BY_STEP = ("commands", "arms", "model_refused", "off_trial", "rungs", "denied_step", "reads", "seen_by", "passed", "loops", "send_backs",
-           "premises", "diagnosis", "ruled", "note", "noted")
-OF_STEPS = ("next_prompt", "prompted_with", "premise_round", "sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "rules_from")
+           "premises", "diagnosis", "ruled", "note", "noted", "limit_cut")
+OF_STEPS = ("next_prompt", "prompted_with", "premise_round", "sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "cut_report", "rules_from", "restarted")
 IN_PIPELINE = ("id", "name", "steps", "skips", "goto", "last", "report", "prompt", "again", "output")
-SENT_BY = ("step", "by", "sender")
+SENT_BY = ("step", "by", "sender", "replace")
 IN_EVENT = ("target", "source", "pipeline")
 WITH_STEP = ("step", "by", "sender", "what")  # only in an event with a `step`, as `by` can name a person
 AGENT_PATH = re.compile(r"/workshop/(runs|agent-settings|lead|principal)/([^/]+)")
@@ -111,23 +115,36 @@ def same(name, pattern):
     return name.count("/") == pattern.count("/") and fnmatchcase(name, pattern)
 
 
-def shipped():
-    """What saved_names.py holds: the rows, and how it reads them."""
-    path = CHECKOUT / CODE / "saved_names.py"
-    if not path.is_file():
-        raise Fault(f"{path}: it isn't there, and it holds the names for format 3. Get it with the script", UNWRITTEN)
-    return runpy.run_path(str(path))
+class Node:
+    """What the rows of `saved.format_3` say of one place in a file, by its saved path."""
+
+    def __init__(self):
+        self.keys, self.values, self.below = {}, {}, {}
+
+
+def tree(rows, back=False):
+    """The top of what these rows say, or None with none. Each is (path of saved keys, new name). With `back` it turns the new names into the old ones."""
+    top = Node()
+    for saved, new in rows:
+        path, is_value, old = saved.partition("=")
+        *above, last = path.split(".")
+        node = top
+        for part in above + [last] * bool(is_value):
+            node = node.below.setdefault(part, Node())
+        names, old = (node.values, old) if is_value else (node.keys, last)
+        names |= {new: old} if back else {old: new}
+    return top if rows else None
 
 
 def renamed(node, found):
-    """As `_mapped` in saved_names.py on a read, but two keys that would become one stop it."""
+    """The same value with the new names. Two keys that would become one stop it."""
     if node is None:
         return found
     if isinstance(found, dict):
-        return rekeyed({key: renamed(node.below.get(key, node.below.get("*")), value) for key, value in found.items()}, lambda key: node.keys[0].get(key, key))
+        return rekeyed({key: renamed(node.below.get(key, node.below.get("*")), value) for key, value in found.items()}, lambda key: node.keys.get(key, key))
     if isinstance(found, list):
         return [renamed(node.below.get("*"), value) for value in found]
-    return node.values[0].get(found, found) if isinstance(found, str) else found
+    return node.values.get(found, found) if isinstance(found, str) else found
 
 
 def survivors(count, merged):
@@ -158,11 +175,9 @@ class Names:
     """How saved content moves. It writes no file."""
 
     def __init__(self, root, tables):
-        self.tables, self.steps, self.saved = tables, tables["steps"], shipped()
-        named = {row.file: row.code for row in self.saved["ROWS"] if not row.saved}
-        self.others = tables["format_3_files"] | {PurePath(old).name: new for old, new in named.items() if "/" in old}
-        self.folders = {old: new for old, new in named.items() if old in FOLDERS}
-        self.states = {old: new for old, new in named.items() if "/" not in old and old not in FOLDERS}  # each state file with a new name
+        self.tables, self.steps, self.rows = tables, tables["steps"], [(*row.split(" ", 1), new) for row, new in tables["format_3"].items()]
+        self.others, self.states, self.folders = tables["format_3_files"], tables["state_files"], tables["folders"]
+        self.owned = {}  # by repo and key, the old names of agent steps that its run keeps
         stems = self.stems = self.steps | tables["files"]
         shape = rf"((?:stale-\d+\.)?(?:prompt-|premise-|held-)?)({either(stems)})((?:-(?:\d+|\*))?\.md)"
         self.file = re.compile(shape)
@@ -174,7 +189,55 @@ class Names:
 
     def node(self, name):
         """What the rows say of this file."""
-        return self.saved["_tree"](tuple(row for row in self.saved["ROWS"] if same(name, row.file)), name)
+        return tree([(saved, new) for file, saved, new in self.rows if same(name, file)])
+
+    def learn(self, folder):
+        """Reads which runs in this state folder have a step of the person's own under an old name, or both an old step and its new one. Their events keep it."""
+        for path in (folder / "runs").glob("*.json"):
+            with contextlib.suppress(OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):  # the plan names a run it can't read
+                run = json.loads(path.read_bytes())
+                steps = {step["id"]: step.get("kind") for step in run["pipeline"]["steps"]}
+                self.owned[run["repo"], run["key"]] = {old for old, new in self.tables["agent_steps"].items() if old in steps and (steps[old] != "agent" or new in steps)}
+
+    def agent_steps(self, run):
+        """A run with each agent step under an old name moved to the step that does its work, and in each field that names it. Beside that step it keeps its id."""
+        steps = (run.get("pipeline") or {}).get("steps") or []
+        there, names = {step.get("id") for step in steps}, {}
+        new_steps = []
+        for step in steps:
+            new = self.tables["agent_steps"].get(old := step.get("id")) if step.get("kind") == "agent" else None
+            if new:
+                step = {"output": f"{old}.md"} | step | {"prompt": self.tables["agent_prompts"].get(step.get("prompt"), step.get("prompt"))}
+                step.setdefault("parts", [part for part in PARTS if new.endswith(f"-{part}")] or [*PARTS])
+                names |= {} if new in there else {old: new}
+            new_steps.append(step)
+        if new_steps == steps:
+            return run
+        if not names:
+            return run | {"pipeline": run["pipeline"] | {"steps": new_steps}}
+        whole = lambda text: names.get(text, text)
+        leading = lambda text: names.get(head := re.match(r"[\w-]*", text)[0], head) + text[len(head):]
+
+        def by_step(value):
+            if isinstance(value, list):
+                return [by_step(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            return rekeyed({key: " ".join(map(whole, item.split(" "))) if key in SENT_BY and isinstance(item, str) else by_step(item) for key, item in value.items()}, leading)
+
+        for at, step in enumerate(new_steps):
+            step = step | {key: whole(step[key]) for key in ("id", "report") if isinstance(step.get(key), str)}
+            if isinstance(step.get("then"), dict):
+                step["then"] = {verdict: rule | {key: whole(rule[key]) for key in ("goto", "last") if isinstance(rule.get(key), str)} if isinstance(rule, dict) else rule for verdict, rule in step["then"].items()}
+            new_steps[at] = step
+        moved = {key: by_step(value) if key in BY_STEP else leaves(value, whole) if key in OF_STEPS else value for key, value in run.items()}
+        return moved | {"pipeline": run["pipeline"] | {"steps": new_steps}}
+
+    def agent_event(self, event):
+        """An event that names the new step for an old agent step, unless its run keeps the old one."""
+        kept = self.owned.get((event.get("repo"), event.get("key")), ()) if all(isinstance(event.get(key), str) for key in ("repo", "key")) else ()
+        news = {old: new for old, new in self.tables["agent_steps"].items() if old not in kept}
+        return {key: news.get(value, value) if isinstance(value, str) and "step" in event and key in WITH_STEP else value for key, value in event.items()}
 
     def paths(self, text):
         return self.path.sub(lambda found: found[1] + found[2] + self.stems[found[3]] + found[4], text)
@@ -188,6 +251,9 @@ class Names:
         if name in self.states:
             return self.states[name]
         path = PurePath(name)
+        if same(name, CLICKS):
+            kind, dash, rest = path.name.partition("-")
+            return str(path.with_name(self.tables["clicks"].get(kind, kind) + dash + rest))
         new = self.file_name(path.name) if number == OLD_FORMAT else path.name
         return str(path.with_name(self.others.get(new, new) if same(name, "runs/*/*") else new))
 
@@ -301,7 +367,9 @@ class Names:
             found[at] = None, sent | more
         for at, (old, event) in found.items():
             try:
-                new = renamed(node, event)
+                if event.get("by") == "lead" and event.get("type") in self.tables["by_lead"]:
+                    event = event | {"by": self.tables["by_lead"][event["type"]]}
+                new = renamed(node, self.agent_event(event))
             except Fault as error:
                 raise Fault(f"line {at + 1}: {error}") from error
             if new != old:
@@ -316,13 +384,13 @@ class Names:
             if name.endswith(".json"):
                 old = new = json.loads(data)
                 if same(name, RUNS):
-                    new = (self.run(old) if run_format(old) == OLD_FORMAT else old) | {"format": NEW_FORMAT}
+                    new = self.agent_steps(self.run(old) if run_format(old) == OLD_FORMAT else old) | {"format": NEW_FORMAT}
                 new = renamed(self.node(name), new) if isinstance(new, (dict, list)) else new
                 return data if new == old else json.dumps(new, indent=2).encode()
             text = data.decode("utf-8", "surrogateescape")
             text = self.other.sub(lambda found: found[1] + self.others[found[2]], self.paths(text) if number == OLD_FORMAT else text)
             return text.encode("utf-8", "surrogateescape")
-        except (TypeError, ValueError, RecursionError, Fault) as error:
+        except (TypeError, ValueError, AttributeError, RecursionError, Fault) as error:
             raise Fault(f"{name}: can't be read: {error}") from error
 
     def log_format(self, data):
@@ -347,6 +415,54 @@ def saved(root):
     runs = root / "runs"
     reports = [path for folder in sorted(runs.glob("*")) if folder.is_dir() for path in sorted(folder.glob("*.md"))]
     return [*sorted(runs.glob("*.json")), *reports, *([root / EVENTS] if (root / EVENTS).exists() else [])]
+
+
+def copies(names):
+    """The note beside each test copy that the move changes: its name, its content and the new content."""
+    found, node = [], names.node(NOTES)
+    for path in sorted(Path(COPIES).expanduser().glob("*.json")):
+        with contextlib.suppress(OSError, ValueError, RecursionError):  # as for one it can't read, workshop leaves the copy and says why
+            data = path.read_bytes()
+            if path.is_file() and not path.is_symlink() and isinstance(note := json.loads(data), dict) and (new := renamed(node, note)) != note:
+                found.append((path.name, data, json.dumps(new, indent=2).encode()))
+    return found
+
+
+def with_rules(names, text):
+    """The settings of an agent with a rule for the new name beside each one for an old name, or the same text where there is nothing to add. An agent can resume with settings from before the move."""
+    try:
+        found = json.loads(text)
+        rules = found["permissions"]["deny"]
+        new = [*rules]
+    except (ValueError, RecursionError, KeyError, TypeError):
+        return text
+    olds = {rf"(?<=/){re.escape(old)}(?![\w-])": new_name for old, new_name in names.others.items()} | {rf"(?<=workshop/){re.escape(old)}(?![\w-])": new_name for old, new_name in names.folders.items()}
+    for rule in rules:
+        if isinstance(rule, str):
+            more = [re.sub(old, new_name, rule) for old, new_name in olds.items() if re.search(old, rule)]
+            more += [f"Read{one.removeprefix('Edit')}" for one in more if one.startswith("Edit(") and one.endswith("/runs/*/work-item.json)")]
+            new += [one for one in more if one not in new]
+    if new == rules:
+        return text
+    found["permissions"]["deny"] = new
+    return json.dumps(found, indent=2) + "\n" if "\n" in text.strip() else json.dumps(found)
+
+
+def settings(root, names):
+    """Each settings file that an agent can resume with and that lacks a rule for a new name, with its new text. An undo leaves these."""
+    found, trees = {}, worktrees(root)
+    held = root / KEPT_SETTINGS
+    with contextlib.suppress(OSError, ValueError, RecursionError, TypeError, AttributeError):
+        kept = json.loads(held.read_bytes())
+        trees |= {tree for tree in kept if isinstance(tree, str)}
+        new = {tree: one | {"wrote": with_rules(names, one["wrote"])} if isinstance(one, dict) and isinstance(one.get("wrote"), str) else one for tree, one in kept.items()}
+        if new != kept:
+            found[held] = json.dumps(new, indent=2)
+    for path in [*sorted((root / "agent-settings").glob("*.json")), *(Path(tree) / ".claude" / "settings.local.json" for tree in sorted(trees))]:
+        with contextlib.suppress(OSError, ValueError):
+            if path.is_file() and not path.is_symlink() and not path.parent.is_symlink() and (new := with_rules(names, text := path.read_text(encoding="utf-8"))) != text:
+                found[path] = new
+    return found
 
 
 def matching(root, patterns):
@@ -457,7 +573,7 @@ def changes(entry):
 
 def moving(found):
     """How many files and folders a move changes. A folder counts as one."""
-    return sum(map(changes, found["files"])) + len(found["folders"])
+    return sum(map(changes, found["files"])) + len(found["folders"]) + len(found["copies"])
 
 
 def formats(root, names):
@@ -478,6 +594,7 @@ def plan(root, names):
     """What to move, printed as it's found. Nothing is written, and one file it can't move stops it all."""
     entries, faults, log, merged, sent = [], [], (b"", b""), [], None
     runs, start = formats(root, names)
+    names.learn(root)
     try:
         sent = plain(root, OTEL)
     except Fault as fault:
@@ -535,7 +652,12 @@ def plan(root, names):
     faults += [f"{to}: two files take this name" for to, count in Counter(entry["new"] for entry in entries).items() if count > 1]
     if faults:
         raise Fault(*faults, UNWRITTEN)
-    return {"format": NEW_FORMAT, "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "folders": folders, "files": entries}
+    notes = copies(names)
+    for name, old, new in notes:
+        differences(f"{COPIES}/{name}", old, new)
+    for path in settings(root, names):
+        say(f"{path}: gets the rules for the new names, as an agent can resume with it")
+    return {"format": NEW_FORMAT, "marks": {saved: new for file, saved, new in names.rows if file == MERGING}, "copies": [listed(name, name, old, new) for name, old, new in notes], "from": start, "merged": merged, "others": [*names.others.values()], "states": [*names.states.values()], "folders": folders, "files": entries}
 
 
 def running(root):
@@ -626,6 +748,9 @@ def back_up(root, backup, found):
         if digest(data) != entry["old_sha256"]:
             raise Fault(f"{entry['old']}: changed while the script ran")
         put(backup / entry["old"], data, source)
+    for entry in found["copies"]:
+        source = Path(COPIES).expanduser() / entry["old"]
+        put(backup / "test-copies" / entry["old"], source.read_bytes(), source)
     os.sync()
     size = next((entry["new_size"] for entry in entries if entry["old"] == EVENTS), 0)
     moving = {entry["old"] for entry in entries}
@@ -646,6 +771,7 @@ def turn_folder(root, old, new):
 def finish(root, backup, names, found):
     """Moves each file on the list that hasn't moved yet. It works from the copies, so a second run ends as one whole run does."""
     entries, merged = found["files"], found["merged"]
+    names.learn(backup)
     for entry in entries:
         if not changes(entry) or entry["old"] == OTEL and not (root / OTEL).exists():  # one deleted since stays gone, as an old copy sends events twice
             continue
@@ -669,10 +795,21 @@ def finish(root, backup, names, found):
                 source.unlink()
     for old, new in found["folders"].items():
         turn_folder(root, old, new)
+    turn_copies(backup, found["copies"], lambda data: json.dumps(renamed(names.node(NOTES), json.loads(data)), indent=2).encode())
+    for path, text in settings(root, names).items():
+        put(path, text.encode(), path)
     os.sync()
     put(root / MOVED, json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "backup": backup.name, "format": NEW_FORMAT}, indent=2).encode())
     os.sync()
     return moving(found)
+
+
+def turn_copies(backup, listed, new, seen="old_sha256"):
+    """Gives each note beside a test copy the content that `new` makes of its saved copy. One that is gone or that changed since stays as it is."""
+    for entry in listed:
+        path, copy = Path(COPIES).expanduser() / entry["old"], backup / "test-copies" / entry["old"]
+        if path.is_file() and not path.is_symlink() and digest(path.read_bytes()) == entry[seen]:
+            put(path, new(copy.read_bytes()), copy)
 
 
 def config_folders():
@@ -700,17 +837,38 @@ def print_config(names):
             found += [(text.count("\n", 0, one.start(2) + value.start()) + 1, f"`{was}` under `{key}` becomes `{new}`")
                       for key, was, new in by_key if key == one[1] for value in re.finditer(rf"""(["']){re.escape(was)}\1""", one[2])]
         with contextlib.suppress(tomllib.TOMLDecodeError):  # each command of workshop stops on such a file and names it
-            both = tomllib.loads("\n".join(lines)).get("lead")
-            for table, key in ((table, key) for table, keys in names.saved["OLD_TABLE"].items() for key in keys if isinstance(both, dict) and key in both):
-                say(f"Change by hand: {path}: `lead.{key}` becomes `{table}.{key}`")
+            whole = tomllib.loads("\n".join(lines))
+            both = whole.get("lead")
+            for key, table in tables["role_keys"].items() if isinstance(both, dict) else ():
+                if key in both:
+                    say(f"Change by hand: {path}: `lead.{key}` becomes `{table}.{key}`")
+            if isinstance(both, dict) and not both.keys() & tables["role_keys"].keys():
+                say(f"Change by hand: {path}: `[lead]` becomes `[operator]` or `[principal]`")
+            for word in dict.fromkeys(own_steps(whole, tables)):
+                say(f"Change by hand: {path}: the step `{word}` becomes `{tables['agent_steps'][word]}`")
         for number, edit in dict.fromkeys(sorted(found, key=lambda one: one[0])):
             say(f"Change by hand: {path}:{number}: {edit}")
+
+
+def own_steps(table, tables):
+    """Each old agent step that a pipeline or a profile cell lists and that the word search of `print_config` leaves out, as it's a plain word too."""
+    if not isinstance(table, dict):
+        return
+    steps = table.get("step") if isinstance(table.get("step"), dict) else {}
+    is_own = lambda word: isinstance(steps.get(word), dict) and steps[word].get("kind", "agent") != "agent"
+    for key in ("steps", "skips", "drop", "insert", "step"):
+        for word in table[key] if isinstance(table.get(key), (list, dict)) else ():
+            if isinstance(word, str) and word in tables["agent_steps"] and word not in tables["steps"] and not is_own(word):
+                yield word
+    for key, value in table.items():
+        if key != "step":
+            yield from own_steps(value, tables)
 
 
 def print_others(root, names, moving, start):
     """Each other state file that holds an old name, which stays as it is."""
     tables = names.tables
-    words = {row.saved.replace("=", ".").split(".")[-1] for row in names.saved["ROWS"] if row.saved} - {"*"}
+    words = {saved.replace("=", ".").split(".")[-1] for _, saved, _ in names.rows} - {"*", "lead"}  # `lead` is still the kind of a login and of a card
     if start == OLD_FORMAT:
         words |= {old for section in ("state", "states", "events", "steps", "files", "run_fields", "event_fields") for old in tables[section]}
     old = re.compile(rf'"(?:{either(words)})["#:|]' if words else r"(?!)")
@@ -761,20 +919,20 @@ def unfinished(root):
 
 
 def locks():
-    """Why --apply would refuse until the last rename has merged. The code beside the script has to read format 3, and so has the code on the main branch."""
-    wait = f"--apply waits until #1315 (Switch the saved files to the new names and drop the old) has merged and its code is here, with `FORMAT = {NEW_FORMAT}`."
+    """Why --apply would refuse. The code beside the script has to read format 3, and so has the code on the main branch."""
+    wait = f"--apply waits until the code that reads format {NEW_FORMAT} is here and on the main branch."
     number = lambda text: int(found[1]) if (found := re.search(r"^FORMAT = (\d+)", text, re.MULTILINE)) else None
     store = CHECKOUT / CODE / "store.py"
     here = number(store.read_text(encoding="utf-8")) if store.is_file() else None
-    found = [] if here == NEW_FORMAT else [f"  {store} has {f'format {here}' if here else 'no format'}. Once it has merged, run `workshop update`."]
+    found = [] if here == NEW_FORMAT else [f"  {store} has {f'format {here}' if here else 'no format'}."]
     clean = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:
-        asked = subprocess.run(["git", "-C", str(CHECKOUT), "show", f"refs/remotes/origin/main:{CODE}/store.py"], capture_output=True, encoding="utf-8", errors="replace", env=clean, timeout=30)
+        asked = subprocess.run(["git", "-C", str(REPO), "show", f"refs/remotes/origin/main:{CODE}/store.py"], capture_output=True, encoding="utf-8", errors="replace", env=clean, timeout=30)
         there, error = number(asked.stdout) if not asked.returncode else None, asked.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as failed:
         there, error = None, str(failed)
     if there != NEW_FORMAT:
-        found.append(f"  origin/main, as last fetched, has format {there}. Once it has merged, run `git fetch origin main`." if there else f"  git can't say which format origin/main has: {error or 'no answer'}")
+        found.append(f"  origin/main, as last fetched, has format {there}. Run `git fetch origin main` in {REPO}." if there else f"  git can't say which format origin/main has: {error or 'no answer'}")
     return [wait, *found] if found else []
 
 
@@ -842,22 +1000,26 @@ def is_ours(name):
 def read_list(backup):
     """The list of a move. That of the first move has no format, no pairs, no new names of other files and no copy of an older `moved.json`."""
     at = backup / LIST
-    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "folders": {}, "moved_sha256": ""}
-    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, folders=dict, moved_sha256=str, **{"format": int, "from": int})
+    first = {"format": MID_FORMAT, "from": OLD_FORMAT, "merged": [], "others": [], "states": [], "folders": {}, "copies": [], "marks": {}, "moved_sha256": ""}
+    found = typed(at, first | typed(at, parsed(at)), events_size=int, files=list, kept=list, merged=list, others=list, states=list, folders=dict, copies=list, marks=dict, moved_sha256=str, **{"format": int, "from": int})
     if not all(isinstance(pair, list) and len(pair) == 3 and all(type(line) is int for line in pair) and 0 <= pair[0] < pair[1] and pair[2] in pair[:2] for pair in found["merged"]):
         raise Fault(f"{at}: `merged` holds a wrong type", UNWRITTEN)
     for entry in found["files"]:
         typed(f"{at}: an entry of `files`", entry, old=str, new=str, old_sha256=str, new_sha256=str, new_size=int)
         old, new = entry["old"], entry["new"]
         renames = (old in STATES or same(old, WAITS)) and new in found["states"]
-        if not (renames or is_ours(old) and is_ours(new) and PurePath(old).parent == PurePath(new).parent and (old == new or old.startswith("runs/"))):
+        if not (renames or is_ours(old) and is_ours(new) and PurePath(old).parent == PurePath(new).parent and (old == new or old.startswith("runs/") or same(old, CLICKS))):
             raise Fault(f"{at}: {old} -> {new} is no path that a move writes", UNWRITTEN)
     if not all(isinstance(name, str) for name in found["kept"]):
         raise Fault(f"{at}: `kept` holds a wrong type", UNWRITTEN)
     for part in ("others", "states"):
         if not all(isinstance(name, str) and re.fullmatch(r"[\w-]+\.json", name) for name in found[part]):
             raise Fault(f"{at}: `{part}` holds what is no name of a file", UNWRITTEN)
-    if not all(old in FOLDERS and isinstance(new, str) and re.fullmatch(r"[\w-]+", new) for old, new in found["folders"].items()):
+    for entry in found["copies"]:
+        typed(f"{at}: an entry of `copies`", entry, old=str, old_sha256=str, new_sha256=str)
+        if not re.fullmatch(r"[\w-][\w.-]*\.json", entry["old"]):
+            raise Fault(f"{at}: `copies` holds what is no name of a file", UNWRITTEN)
+    if not all(re.fullmatch(r"[\w-]+", old) and old not in ("runs", "agent-settings", "workstreams") and isinstance(new, str) and re.fullmatch(r"[\w-]+", new) for old, new in found["folders"].items()):
         raise Fault(f"{at}: `folders` holds what no move writes", UNWRITTEN)
     if twice := [name for name, count in Counter(name for entry in found["files"] for name in {entry["old"], entry["new"]}).items() if count > 1]:
         raise Fault(f"{at}: {twice[0]} is there twice", UNWRITTEN)
@@ -886,9 +1048,9 @@ class Undo:
         faults = [f"{self.after}: it's a link"] if self.after.is_symlink() else []
         last_moved(backup, self.listed)
         runs = [name for name in self.entries if same(name, RUNS)]
-        others = [name for name in self.entries if name not in (*runs, EVENTS, OTEL) and not same(name, WAITS)]
+        others = [name for name in self.entries if name not in (*runs, EVENTS, OTEL, MERGING) and not same(name, WAITS) and not same(name, CLICKS)]
         files = lambda names: [functools.partial(self.file, name) for name in names]
-        for parts in ([functools.partial(self.copy, name) for name in self.entries], [self.events, self.places, self.counts, *files(others), self.since, self.folders, *files(runs)]):
+        for parts in ([functools.partial(self.copy, name) for name in self.entries], [self.events, self.places, self.counts, self.merges, *files(others), *(functools.partial(self.click, name) for name in self.entries if same(name, CLICKS)), self.since, self.folders, *files(runs)]):
             for part in parts:
                 try:
                     part()
@@ -935,6 +1097,39 @@ class Undo:
         self.step(old, at_old, copy, self.backup / old)
         if old != new:
             self.step(new, at_new, None)
+
+    def click(self, old):
+        """A click goes back only where it's as the move left it and still counts. A used one is gone, and an older copy would let it count again."""
+        entry, copy = self.entries[old], self.copies[old]
+        new = entry["new"]
+        at_old, at_new = plain(self.root, old), plain(self.root, new)
+        if at_old == copy and (old == new or at_new is None):
+            return
+        if at_new is None:
+            self.said.append(f"{new}: gone since the move, as a used click is. It stays gone.")
+        elif digest(at_new) == entry["new_sha256"] and counts(copy):
+            self.back(old, new)
+            self.step(old, at_old, copy, self.backup / old)
+            self.step(new, at_new, None if old != new else copy)
+        else:
+            self.save(new, at_new, "no click that counts in the old workshop, so it goes.")
+            self.step(new, at_new, None)
+
+    def merges(self):
+        """The merges that wait keep what changed since, with the old names. An older copy would hold a go that ended."""
+        now, entry = plain(self.root, MERGING), self.entries.get(MERGING)
+        if now is None or self.listed["format"] != NEW_FORMAT:
+            return
+        if entry and digest(now) in (entry["old_sha256"], entry["new_sha256"]):
+            then = self.copies[MERGING]
+        else:
+            try:
+                then = json.dumps(renamed(tree([*self.listed["marks"].items()], True), json.loads(now)), indent=2).encode()
+            except (ValueError, RecursionError) as error:
+                raise Fault(f"{MERGING}: can't be read: {error}") from error
+        if json.loads(then) != json.loads(now):
+            self.back(MERGING)
+            self.step(MERGING, now, then, self.root / MERGING)
 
     def folders(self):
         """Each goes back whole, with what came into it since."""
@@ -1041,7 +1236,7 @@ class Undo:
 
     def since(self):
         """What came after the move. The old workshop refuses a run in another format, so that one goes. It would misread any other state file with new names."""
-        known = {*self.listed["kept"], *(name for entry in self.listed["files"] for name in (entry["old"], entry["new"])), EVENTS}
+        known = {MERGING, *self.listed["kept"], *(name for entry in self.listed["files"] for name in (entry["old"], entry["new"])), EVENTS}
         news = [*(f"runs/*/{new}" for new in self.listed["others"]), *STATES, *self.listed["states"]] if self.listed["format"] == NEW_FORMAT else []
         made = [*saved(self.root), *matching(self.root, news)]
         for name in (name for path in made if (name := str(path.relative_to(self.root))) not in known):
@@ -1075,6 +1270,7 @@ class Undo:
         os.sync()
         for old, new in self.listed["folders"].items():
             turn_folder(self.root, new, old)
+        turn_copies(self.backup, self.listed["copies"], lambda data: data, "new_sha256")
         for name, seen, data, like in self.steps:
             if plain(self.root, name) != seen:
                 raise Fault(f"{name}: changed while the script ran")
@@ -1085,6 +1281,15 @@ class Undo:
             if name in (EVENTS, OTEL):
                 os.sync()
         os.sync()
+
+
+def counts(data):
+    """Whether a click still counts. A box that is open has no time in it."""
+    try:
+        at = json.loads(data).get("at", time.time())
+    except (ValueError, RecursionError, AttributeError):
+        return False
+    return type(at) in (int, float) and 0 <= time.time() - at < CLICK_LASTS
 
 
 def last_moved(backup, listed):
@@ -1179,7 +1384,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--undo", metavar="BACKUP", help="the backup of the last move, as a path or its bare name")
+    parser.add_argument("--checkout", metavar="FOLDER", type=Path, default=CHECKOUT, help="the git repo of workshop, where this script is a copy outside it")
     args = parser.parse_args(argv)
+    global REPO
+    REPO = args.checkout
     root = Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser() / "workshop"
     if not root.is_dir():
         say(f"No workshop state at {root}, so there is nothing to move.")

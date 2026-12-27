@@ -434,7 +434,7 @@ class Verdicts(Checks):
 
         drawn = {"step": "ai-review", "arm": "main", "model": "opus", "share": 50}
         log = [ev("claimed"), ev("step", state="running", **drawn), ev("step", state="done", verdict="PASS", **drawn)]
-        log += [ev("independent_verdict", "check-1", blocking=["F1"], head="a"), ev("step", step="open-pr", state="done", pr=URL)]
+        log += [ev("second_ai_verdict", "check-1", blocking=["F1"], head="a"), ev("step", step="open-pr", state="done", pr=URL)]
         row = trial.rows(log)[0]
         self.assertEqual((row["second_checks"], row["second_check_bugs"]), (1, 1))
 

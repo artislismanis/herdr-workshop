@@ -106,7 +106,7 @@ class Collected(Case):
     def test_a_second_tick_at_the_same_time_logs_nothing(self):
         self.collect()
         self.turn("a")
-        with (self.engine.store.root / "lead-cost.lock").open("a") as held:  # the name an older workshop locks too
+        with (self.engine.store.root / "principal-cost.lock").open("a") as held:  # the name an older workshop locks too
             fcntl.flock(held, fcntl.LOCK_EX)
             self.collect()
         self.assertEqual(self.logged(), [])

@@ -1015,7 +1015,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
 
 def go_of(engine: Engine, pending: dict[str, Any] | None) -> dict[str, Any]:
     """Marks a saved merge no person gave a go for, so the tick holds it to what the repo allows again before it merges. The target of a go stays too."""
-    return ({"lead": True} if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
+    return ({"no_go": True} if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
 
 
 def target_of(engine: Engine, url: str, branch: str, usual: str) -> dict[str, Any]:
@@ -1039,8 +1039,8 @@ def off_target(pending: dict[str, Any], now: dict[str, Any]) -> str:
 def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, target: dict[str, Any]) -> dict[str, Any]:
     """Makes a saved merge yours, for the target its PR has as you give your go."""
     taken = pending | {"target": target}
-    if pending.get("lead"):
-        taken["lead"] = False
+    if pending.get("no_go"):
+        taken["no_go"] = False
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
         taken["branch"] = target["base"]
     if taken != pending:
@@ -1049,7 +1049,7 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
 
 
 def wait_for(engine: Engine, url: str, entry: dict[str, Any]) -> None:
-    if not entry.get("lead") and url in (cancelled := engine.store.read(CANCELLED)):  # only here, as a refused go lifts nothing
+    if not entry.get("no_go") and url in (cancelled := engine.store.read(CANCELLED)):  # only here, as a refused go lifts nothing
         engine.store.write(CANCELLED, {other: why for other, why in cancelled.items() if other != url})
     engine.store.write(MERGING, engine.store.read(MERGING) | {url: entry})
 

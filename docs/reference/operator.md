@@ -92,7 +92,7 @@ A prompt to a read-only step can fail to send. A retry then sends the full promp
 
 ### Chores the Operator does alone
 
-`act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `merge`, `merge-finished`, `resume` and `work_items`. The list is empty by default. `tickets` is an [old word](../how-to/change-a-pipeline.md#old-words) for `work_items`, and `land` for `merge-finished`. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `operator_acted` event with its PR or step. The log of the board shows those events.
+`act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `merge`, `merge-finished`, `resume` and `work_items`. The list is empty by default. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `operator_acted` event with its PR or step. The log of the board shows those events.
 
 - `fix` also sends a run back to work at [the review cap](#the-review-cap).
 - `fix`: a conflict fix on an open PR pushes once `qa` passes. It skips "Push it". A fix that changes check config still waits for you. A fix on a stacked PR waits too. That is a stack workshop built or one GitHub lists. Where workshop can't read GitHub, it waits. Someone else's push and three spent pushes stop it as before.

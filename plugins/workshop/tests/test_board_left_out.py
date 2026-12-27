@@ -69,7 +69,7 @@ class Rating(unittest.TestCase):
             cell = floor or cell_for(pick.choice(sizes), pick.choice(risks[1:]))
             kind = pick.choice(("", "wait", "held", "leave", "refuse"))
             yours = {"run": ""}
-            entry = pick.choice((None, yours, {"tick": True}, {"lead": True}))
+            entry = pick.choice((None, yours, {"tick": True}, {"no_go": True}))
             files = {
                 VERDICTS: {"at": stamp(AT), "prs": {PR: {"kind": kind, "why": "why"}} if kind else {}},
                 MERGING: {PR: entry} if entry else {},

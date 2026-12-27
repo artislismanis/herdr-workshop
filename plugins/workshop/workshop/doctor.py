@@ -22,19 +22,18 @@ from typing import Any
 from urllib.parse import quote
 
 from .engine_base import PENDING, STOPS
-from . import autoapprove, features, gh_login, hidden, scanners, updates
+from . import autoapprove, features, gh_login, hidden, old_names, scanners, updates
 from .backlog import github_repo
 from .transcripts import NOTICE
 from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
-from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
+from .pipeline import RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .scoring import scorers
-from .saved_names import OLD_TABLE
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
-from .store import Store, read_jsonl
+from .store import FORMAT, Store, read_jsonl
 from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
 
 TOOLS = ("git", "claude")
@@ -526,7 +525,7 @@ def left_out(name: str, path: Path, named: list[str]) -> Result:
     """A pipeline of yours replaces workshop's whole, so a step workshop adds later never reaches it. Says which ones it lacks."""
     lacking = []
     for pipeline in dict.fromkeys(named):
-        if pipeline_source(pipeline, path, name) == "workshop" or (ours := shipped_steps(DELIVERIES.get(pipeline, pipeline))) is None:
+        if pipeline_source(pipeline, path, name) == "workshop" or (ours := shipped_steps(pipeline)) is None:
             continue
         try:
             mine = load(pipeline, path, name)
@@ -539,65 +538,28 @@ def left_out(name: str, path: Path, named: list[str]) -> Result:
     return Result(f"{name} pipeline steps", True, note=note)
 
 
-def old_settings(table: Any, where: str) -> Iterator[str]:
-    """Each setting under `where` that names a pipeline by an old name, with the new one."""
-    if isinstance(table, list):
-        for at, entry in enumerate(table):
-            yield from old_settings(entry, f"{where}[{at}]")
-    elif isinstance(table, dict):
-        for key, value in table.items():
-            if (key == "prepare" or key.endswith("pipeline")) and isinstance(value, str) and value in RENAMED:
-                yield f"`{where}.{key}` from `{value}` to `{RENAMED[value]}`"
-            else:
-                yield from old_settings(value, f"{where}.{key}")
-
-
-def old_words(table: Any, where: str = "") -> Iterator[str]:
-    """Each old value or rule key in `table`, with its place and new word. It gives no other value, as that can be a token."""
-    if isinstance(table, list):
-        for at, entry in enumerate(table):
-            yield from old_words(entry, f"{where}[{at}]")
-    if not isinstance(table, dict):
-        return
-    for key, value in table.items():
-        at = f"{where}.{key}" if where else key
-        for old, new in OLD_WORDS.get(key, {}).items():
-            if value == old or isinstance(value, list) and old in value:
-                yield f"`{at}` from `{old}` to `{new}`"
-        if key == "then" and isinstance(value, dict):
-            yield from (f"`{at}.{verdict}.{old}` to `{new}`" for verdict, rule in value.items() if isinstance(rule, dict) for old, new in OLD_RULE_KEYS.items() if old in rule)
-        else:
-            yield from old_words(value, at)
-
-
-def old_pipelines(name: str, repo: dict[str, Any], path: Path) -> list[Result]:
-    """A warning for the settings and files of yours that use an old pipeline name, or nothing."""
-    found = list(old_settings(repo, f"repos.{name}"))
-    for old, new in RENAMED.items():
-        if (where := pipeline_source(old, path, name)) != "workshop":
-            found.append(f"`{dict(folders('pipelines', path, name))[where] / f'{old}.toml'}` to `{new}.toml`")
-    return [Result(f"{name} old pipeline names", True, note=f"warning: old names still work, so change {', '.join(found)}")] if found else []
-
-
-def old_steps(name: str, path: Path) -> list[Result]:
-    """A warning for each pipeline of yours that lists an old step or word, and one for each prompt of yours under an old step's name."""
-    listed, words = [], []
+def old_pipelines(name: str, path: Path) -> list[Result]:
+    """A failure for the pipelines of yours that have an old name, in the file or as its name, used or not. A warning for each prompt of yours that an old step had."""
+    olds = old_names.saved("config_files")
+    wrong, unread = [], []
     for _, folder in folders("pipelines", path, name):
         for file in sorted(folder.glob("*.toml")):
-            try:
-                found = tomllib.loads(file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue  # one that's named fails the pipelines check, and no run loads any other
-            words += [f"{said} in `{file}`" for said in old_words(found)]
-            steps, tables = found.get("steps"), found.get("step")
-            for old, (new, _, _) in OLD_STEPS.items():
-                table = tables.get(old) if isinstance(tables, dict) else None
-                if isinstance(steps, list) and old in steps and not (isinstance(table, dict) and table.get("kind", "agent") != "agent"):
-                    listed.append(f"`{old}` to `{new}` in `{file}`")
-    unread = [f"`{folder / prompt}` to `{blocks()[PREPARES[new][0]]['prompt']}`" for new, prompt, _ in OLD_STEPS.values() for _, folder in prompt_dirs(path, name) if (folder / prompt).is_file()]
-    results = [Result(f"{name} old step names", True, note=f"warning: old steps still work, so change {', '.join(listed)}")] if listed else []
-    results += [Result(f"{name} old words", True, note=f"warning: old words still work, so change {', '.join(words)}")] if words else []
-    return results + ([Result(f"{name} old prompt names", True, note=f"warning: workshop doesn't read these, so move what you want to keep from {', '.join(unread)}")] if unread else [])
+            if file.stem in olds:
+                wrong.append(f"{file} has an old name. Rename it to {olds[file.stem]}.toml.")
+            with contextlib.suppress(OSError, ValueError):  # one that's named fails the pipelines check, and no run loads any other
+                wrong += filter(None, [old_names.refusal(file, old_names.in_pipeline(tomllib.loads(file.read_text(encoding="utf-8"))))])
+    for old, new in old_names.saved("agent_prompts").items():
+        unread += [f"`{folder / old}` to `{new}`" for _, folder in prompt_dirs(path, name) if (folder / old).is_file()]
+    found = [Result(f"{name} old names", False, " ".join(wrong))] if wrong else []
+    return found + ([Result(f"{name} old prompt names", True, note=f"warning: workshop doesn't read these, so move what you want to keep from {', '.join(unread)}")] if unread else [])
+
+
+def saved_files(root: Path) -> list[Result]:
+    """Whether the saved files are in the format of this version, and each one can be read. It reads the files itself, as a run in an old format doesn't load."""
+    old, bad = [*old_names.unmoved(root, FORMAT)], [*old_names.broken(root)]
+    old += old_names.old_in_folders(root) if not old else []  # slower, and one way out covers both
+    skipped = "" if old_names.TABLES.is_dir() else f"only the format was checked, as {old_names.TABLES} with the old names isn't there"
+    return [Result("saved files", not (old or bad), " ".join(filter(None, [old_names.way_out(old) if old else "", "; ".join(bad)])), skipped)]
 
 
 def _call(argv: list[str], cwd: Path | None = None, token: str = "", stdin: str = "") -> subprocess.CompletedProcess[str]:
@@ -900,10 +862,10 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     prepares = [stand_in(repo, "large", path, name)]  # past new, whatever the size
     if shown.ok:
         prepares += [talks for size in SIZES for risk in RISKS if (talks := preparing(repo, size, risk, path, name)) != "none"]
-    named = [renamed(pipeline, path, name) for pipeline in named + prepares]  # an old name checks the file it loads
+    named += prepares
     found, loaded = pipelines(name, path, named, prepares)
     used += [pipeline | {"repo": name} for pipeline in loaded + cells]
-    results.extend([found, *old_pipelines(name, repo, path), *old_steps(name, path), left_out(name, path, named), shown, prompts(name, path, loaded), workflow(name, path), standards_in_use(name, path, base), worktree_files(name, path), repo_settings(name, path)])
+    results.extend([found, *old_pipelines(name, path), left_out(name, path, named), shown, prompts(name, path, loaded), workflow(name, path), standards_in_use(name, path, base), worktree_files(name, path), repo_settings(name, path)])
     results.extend(source_checks(name, repo, jira, missing))
     results.extend(rating_labels_made(name, repo, names or {}, missing))
     if command := repo.get("commands", {}).get("preflight"):
@@ -1064,7 +1026,7 @@ def pending_writes(runs: Path) -> Result:
 def quarantined(cfg: dict[str, Any], runs: Path) -> Result:
     """The quarantined work items: those logged as such that still have the label, where their source has labels."""
     listed = []
-    history = Store(runs.parent).history() if (runs.parent / "events.jsonl").exists() else []  # a Store makes its folder, and doctor writes nothing
+    history = Store(runs.parent, make=False).history()
     for (name, key), event in standing(history).items():
         if name not in cfg["repos"]:
             continue
@@ -1114,23 +1076,6 @@ def _repos(cfg: dict[str, Any], say: Callable[[Result], Result], tables: dict[st
     return {name: job.result() for name, job in jobs.items()}
 
 
-OLD_KEYS = {"pause_new_at": "hold_new_at", "pause_steps_at": "hold_steps_at", "independent_review": "second_ai_review"}
-
-
-def old_keys(cfg: dict[str, Any], where: str = "") -> Iterator[str]:
-    """Each key with an old name, which nothing reads. It gives the key and never its value."""
-    for key, value in cfg.items():
-        if key in OLD_KEYS:
-            yield f"`{where}{key}` to `{OLD_KEYS[key]}`"
-        elif isinstance(value, dict):
-            yield from old_keys(value, f"{where}{key}.")
-
-
-def moved_keys(cfg: dict[str, Any]) -> list[str]:
-    """Each key still under `[lead]`, which works, with the table it moves to. It gives the key and never its value."""
-    return [f"`lead.{key}` to `{table}.{key}`" for table, keys in OLD_TABLE.items() for key in keys if key in cfg.get("lead", {})]
-
-
 def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, token: str = "", probe: bool = False, read: str = "", lead: str = "", say: Callable[[Result], None] = lambda result: None) -> list[Result]:
     """Every check's result. Each is also given to say as it lands, one at a time."""
     # A command's output or an agent's screen can show the token, and a report mustn't.
@@ -1148,12 +1093,8 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
     results = _Said(show)
     results.extend(_tools())
     results.extend(_scanners())
-    if old := list(old_keys(cfg)):
-        results.append(Result("config keys", False, f"config.toml has old names, which workshop ignores. Rename {', '.join(old)}"))
-    if old := list(old_words(cfg)):
-        results.append(Result("config values", True, note=f"warning: old words still work, so change {', '.join(old)}"))
-    if old := moved_keys(cfg):
-        results.append(Result("config tables", True, note=f"warning: `[lead]` still works, so move {', '.join(old)}"))
+    if runs:
+        results.extend(saved_files(runs.parent))
     results.append(settings_check("your Claude settings", claude_settings()))
     results.extend(temp_space(Path(folder)) for folder in dict.fromkeys(["/tmp", temp_folder()]) if folder)
     if token:
@@ -1175,7 +1116,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         results.append(_try("herdr server", "herdr", "workspace", "list"))
         broken = [r.name for r in results[-1:] if not r.ok]
         results.append(other_server())
-    results.append(_skip("workshop version", GITHUB_HOST) if GITHUB_HOST in missing else up_to_date(store=Store(runs.parent) if runs and runs.is_dir() else None))
+    results.append(_skip("workshop version", GITHUB_HOST) if GITHUB_HOST in missing else up_to_date(store=Store(runs.parent, make=False) if runs and runs.is_dir() else None))
     if missing:
         broken.append("name resolution")
     if runs:

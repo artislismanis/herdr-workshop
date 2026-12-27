@@ -407,7 +407,7 @@ class Renamed(unittest.TestCase):
             body = self.text().replace("\t", " ")
             read = {"key": "7", "title": "T", "body": body} | self.random.choice(({}, {"description": body}))
             self.put(folder / "work-item.md", f"# 7: T\n\n{body}\n")
-            self.put(folder / "ticket.json", self.random.choice((None, "{", '{"ticket": {"key": "7"}}', json.dumps({"ticket": read}), json.dumps({"ticket": read | {"body": "Older."}}))))
+            self.put(folder / "work-item.json", self.random.choice((None, "{", '{"work_item": {"key": "7"}}', json.dumps({"work_item": read}), json.dumps({"work_item": read | {"body": "Older."}}))))
             shutil.rmtree(self.root / "held-drafts", ignore_errors=True)
             with mock.patch.object(escaped.promote, "held_out", return_value=self.root / "held"):
                 draft = escaped.make([], "https://example.test/pr/9", "", "A fault.")

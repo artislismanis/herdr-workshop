@@ -144,7 +144,7 @@ class Reviews:
         run.judged_at = stamp
         late = bool(blocking) and self._pr_merged(run)
         ends = {"outcome": "reviewed"} if blocking and not late else {}  # the run itself ends once its checkout is let go
-        self.store.event(run, "independent_verdict", verdict="CHANGES_NEEDED" if blocking else "PASS", blocking=blocking, head=run.read_head, **ends)
+        self.store.event(run, "second_ai_verdict", verdict="CHANGES_NEEDED" if blocking else "PASS", blocking=blocking, head=run.read_head, **ends)
         self._release(run)
         if late:
             self.card_late(run, text)
@@ -208,7 +208,7 @@ class Reviews:
             if why:
                 self.store.event(run, "check_failed", reason=f"{report} gave no valid verdict: {why}")
             else:
-                self.store.event(run, "independent_verdict", verdict="CHANGES_NEEDED", blocking=blocking, head=run.read_head)
+                self.store.event(run, "second_ai_verdict", verdict="CHANGES_NEEDED", blocking=blocking, head=run.read_head)
             self.card_late(run, text, why, report)
         except STOPS as failed:  # the next tick tries again
             self.store.event(run, "check_failed", reason=str(failed))
@@ -274,7 +274,7 @@ class Reviews:
             if safe:  # lifts an earlier not safe of this commit, under any PR
                 del records[commit_key(run.start)]
             self.store.write(SECOND_VERDICTS, records)
-        self.store.event(run, "independent_verdict", verdict="PASS" if safe else "CHANGES_NEEDED", blocking=list(blocking), head=run.start, delivery=run.check_of, outcome="reviewed")
+        self.store.event(run, "second_ai_verdict", verdict="PASS" if safe else "CHANGES_NEEDED", blocking=list(blocking), head=run.start, delivery=run.check_of, outcome="reviewed")
         self._release(run)
         run.conclude("reviewed", f"The second check said {'safe' if safe else 'not safe'}.")
         self.save(run)

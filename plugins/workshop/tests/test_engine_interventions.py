@@ -373,8 +373,8 @@ class Interventions(Case):
         run = self.delivered()
         path = self.engine.store.path(run.repo, run.key)
         saved = json.loads(path.read_text(encoding="utf-8"))
-        self.assertIs(saved["self_reviewed"], False)
-        path.write_text(json.dumps(saved | {"self_reviewed": True}), encoding="utf-8")
+        self.assertIs(saved["your_reviewed"], False)
+        path.write_text(json.dumps(saved | {"your_reviewed": True}), encoding="utf-8")
         self.engine.your_review(self.engine.store.load(run.repo, run.key))
         self.assertEqual(acted(self.engine), [])
 

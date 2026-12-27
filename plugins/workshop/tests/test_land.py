@@ -74,7 +74,7 @@ class Lands(Case):
         self.engine.save(self.run_)
 
     def verdict(self, verdict, head="a1"):
-        self.engine.store.note("repo", "review-9", "independent_verdict", verdict=verdict, blocking=[], head=head)
+        self.engine.store.note("repo", "review-9", "second_ai_verdict", verdict=verdict, blocking=[], head=head)
 
     def kinds(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
@@ -95,7 +95,7 @@ class Lands(Case):
     def test_it_merges_at_the_head_it_read_and_logs_it(self):
         self.assertEqual(self.tick(), [(URL, "a1")])
         self.assertEqual([(e["key"], e["pr"]) for e in self.kinds("merged_by_tick")], [("DE-1", URL)])
-        self.assertIn('"type": "landed_by_tick"', (self.engine.store.root / "events.jsonl").read_text(encoding="utf-8"))
+        self.assertIn('"type": "merged_by_tick"', (self.engine.store.root / "events.jsonl").read_text(encoding="utf-8"))
 
     def test_the_old_word_in_act_still_merges(self):
         self.assertEqual(self.tick(act=("land", "merge")), [(URL, "a1")])

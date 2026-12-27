@@ -104,7 +104,7 @@ class World(unittest.TestCase):
         return self.run_(**{"pr": PR, "state": "finished", "step": CI} | fields)
 
     def verdict(self, minutes, verdict="PASS", head="abc"):
-        self.event("independent_verdict", minutes, key="rev-7", verdict=verdict, head=head, blocking=[])
+        self.event("second_ai_verdict", minutes, key="rev-7", verdict=verdict, head=head, blocking=[])
 
     def goes_back(self, count, minutes=5, key="1", by="ai-review"):
         for _ in range(count):
@@ -513,7 +513,7 @@ class Top(World):
             raise ToolError("no answer")
 
         cases = {"pr": lambda: setattr(self.engine.tools, "health", fail)}
-        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS, "landed.json")}
+        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS, "merged-prs.json")}
         for name, broken in cases.items():
             with self.subTest(name):
                 self.fresh()

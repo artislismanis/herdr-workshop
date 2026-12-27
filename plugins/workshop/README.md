@@ -1,6 +1,6 @@
 # Workshop
 
-Turns a work item from GitHub, Jira or a Markdown intent into a self-reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
+Turns a work item from GitHub, Jira or a Markdown intent into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
 
 ## Set up
 

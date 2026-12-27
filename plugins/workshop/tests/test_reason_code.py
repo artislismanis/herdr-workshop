@@ -85,10 +85,10 @@ class EachPlace(unittest.TestCase):
 
     def test_a_made_up_one_with_no_code_is_found(self):
         for line in (
-            'raise Park("Stop.")',
-            'raise Park("Stop.", "made-up")',
-            'raise Park("Stop.", "gate" if step else "made-up")',
-            'raise Park("Stop.", word)',
+            'raise Stop("Stop.")',
+            'raise Stop("Stop.", "made-up")',
+            'raise Stop("Stop.", "gate" if step else "made-up")',
+            'raise Stop("Stop.", word)',
             'engine._stop_run(run, "Stop.")',
             'self._wait(run, "Which?")',
             'self._stopped(run, step, "Stop.")',

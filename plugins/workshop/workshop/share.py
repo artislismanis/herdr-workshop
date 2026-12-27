@@ -15,7 +15,7 @@ from .causes import CAUSES, CAUSE_SOURCES, FINDING_CAUSES, UNKNOWN
 from .doctor import RANK
 from .engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, RESTACK_STEP
 from .findings import OUTCOMES
-from .pipeline import EFFORTS, OLD_STEPS, PREPARES, RISKS, SHIPPED, SIZES, blocks
+from .pipeline import EFFORTS, PREPARES, RISKS, SHIPPED, SIZES, blocks
 from .reason_codes import KINDS
 from .events import came_back
 from .shell import ToolError, run
@@ -48,7 +48,7 @@ FIELDS = {
 PSEUDO = ("chat", "workshop")  # repos that are no repo of yours, so they get no number
 NOT_A_WORK_ITEM = re.compile(r"(?:ci|conflict|reply|pr)-\d+|sweep-.+-\d{8}")  # runs on a PR, a review and a sweep also log `finished`, under the keys launch.py gives them
 WHAT = {"answer", "retry", "rethink", "override", "drop", "resume", "approve", "reject", "talk", "over-cap", "restart", "your-review"}
-STEPS = {*blocks(), *PREPARES, *OLD_STEPS, "principal", "lead", "operator", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], RESTACK_STEP["id"]}  # OLD_STEPS are in old logs. The last five and publish are defined in code, not in a pipeline
+STEPS = {*blocks(), *PREPARES, "principal", "lead", "operator", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], RESTACK_STEP["id"]}  # OLD_STEPS are in old logs. The last five and publish are defined in code, not in a pipeline
 SOURCES = {"work_item", *(path.stem.removeprefix("sweep-") for path in SHIPPED.glob("sweep-*.toml"))}
 CELLS = {f"{size}-{risk}" for size in SIZES for risk in RISKS} | {f"analysis-{size}" for size in SIZES} | {"none"}
 MODELS = set(cost.RATES)

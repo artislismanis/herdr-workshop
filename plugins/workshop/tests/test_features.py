@@ -265,7 +265,7 @@ class Added(unittest.TestCase):
         self.assertFalse(result.wasSuccessful())
 
     def test_the_scan_for_stop_reasons_reads_feature_files(self):
-        with added(odd='def stop(Park):\n    raise Park("Something no one wrote a kind for.")\n'):
+        with added(odd='def stop(Stop):\n    raise Stop("Something no one wrote a kind for.")\n'):
             self.assertIn(("odd.py:2", "Something no one wrote a kind for."), test_stop_kinds.reasons())
 
     def test_a_command_must_not_both_read_and_act(self):

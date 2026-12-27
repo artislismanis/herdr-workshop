@@ -228,14 +228,14 @@ class Ends(unittest.TestCase):
         run = self.judged(BLOCKING)
         self.merges(state="OPEN")
         self.engine._finish(run)
-        self.check(run, "reviewed", "independent_verdict", "The second AI review asked for changes.")
+        self.check(run, "reviewed", "second_ai_verdict", "The second AI review asked for changes.")
         self.engine.card_late(run, BLOCKING)  # its PR merged since, so it goes to you
         saved = self.store.load("r", run.key)
         self.assertEqual((saved.stands, saved.how, saved.outcome, saved.outcome_text), ("wait", "", "", ""))
         self.setUp()
         run = self.judged(SAFE, check_of="7")
         self.engine._finish(run)
-        self.check(run, "reviewed", "independent_verdict", "The second check said safe.")
+        self.check(run, "reviewed", "second_ai_verdict", "The second check said safe.")
 
     def test_a_review_whose_pr_merged_first_waits_for_you(self):
         run = self.judged(BLOCKING)
@@ -401,7 +401,7 @@ def log(outcomes):
         "5": [*handed("5"), merge("5"), event("dropped", "5", reason="after the merge"), end("ended", "5", "merged", state="merged")],
         "pr-6": [event("finished", "pr-6", pr=URL), end("posted", "pr-6", "reviewed"), event("ended", "pr-6", state="merged")],
         "reply-7": [event("finished", "reply-7", pr=URL), end("replied", "reply-7", "reviewed", replies=1), event("ended", "reply-7", state="closed")],
-        "rev-8": [end("independent_verdict", "rev-8", "reviewed", verdict="CHANGES_NEEDED", blocking=["F1"], head="h")],
+        "rev-8": [end("second_ai_verdict", "rev-8", "reviewed", verdict="CHANGES_NEEDED", blocking=["F1"], head="h")],
         "9": [end("finished", "9", "analysed", pr="", pipeline="analysis")],
         "prep-10": [event("wait", "prep-10", reason="x"), end("prepared", "prep-10", "analysed"), event("intervened", "prep-10", what="drop", step="")],
         "ci-11": [event("green", "ci-11"), end("ended", "ci-11", "merged", state="merged")],
@@ -544,7 +544,7 @@ class Readers(unittest.TestCase):
 
     def test_workshop_events_lists_the_field_on_each_event_that_ends_a_run(self):
         listed = {part.split("`")[1] for part in render().split("\n## ") if "`outcome` | sometimes" in part}
-        self.assertEqual(listed, {"answered", "dropped", "finished", "independent_verdict", "ended", "posted", "prepared", "replied", "swept"})
+        self.assertEqual(listed, {"answered", "dropped", "finished", "second_ai_verdict", "ended", "posted", "prepared", "replied", "swept"})
 
 
 if __name__ == "__main__":

@@ -17,12 +17,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
 from .chat import CHAT, Chat
-from .doctor import doctor, Result
+from .doctor import doctor, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
@@ -57,6 +57,7 @@ from .launch import (
     budget_for,
     budget_stops_for,
     chat_of,
+    TICK_WAIT,
     code_commit,
     config,
     config_path,
@@ -98,7 +99,7 @@ from .review import needs_you
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
-from .store import SIZING, Run, Store, UnknownFormat, read_state, run_fields
+from .store import FORMAT, SIZING, Run, Store, UnknownFormat, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
@@ -311,13 +312,24 @@ def show_refresh(cfg: dict[str, Any], store: Store) -> None:
         print(f"Checks and clashes of open PRs: {failed}")
 
 
-def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
-    def say(r: Result) -> None:
-        said = r.note if r.ok else r.detail
-        print(f"{'skip' if r.skipped else 'ok  ' if r.ok else 'FAIL'} {r.name}{': ' + said if said else ''}", flush=True)
+def show_result(r: Result) -> None:
+    said = r.note if r.ok else r.detail
+    print(f"{'skip' if r.skipped else 'ok  ' if r.ok else 'FAIL'} {r.name}{': ' + said if said else ''}", flush=True)
 
-    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say)
+
+def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
+    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), show_result)
     return 0 if all(r.ok for r in results) else 1
+
+
+def go_back_from_cut_off(root: Path) -> int:
+    """The tick, where the saved files are older than the code. Puts back the version that reads them, where an install was cut off."""
+    try:
+        if not locked(root, lambda: print(updates.out_of_cut_off(root) or "No install was cut off, so nothing was put back."), TICK_WAIT, "tick"):
+            print("workshop: didn't get a turn, so the next tick goes back")
+    except STOPS as failed:
+        print(f"workshop: {failed}", file=sys.stderr)
+    return 1
 
 
 def run_update(engine: Engine, root: Path) -> None:
@@ -389,7 +401,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return session_token.guard_main(state_root())
     if command == "label-check":
         try:
-            label_check.set_up(sys.stdin.read(), os.environ)
+            if not next(old_names.unmoved(state_root(), FORMAT), ""):  # it writes in the state folder: docs/reference/run-files.md
+                label_check.set_up(sys.stdin.read(), os.environ)
         except (OSError, ValueError, AttributeError) as failed:
             print(f"workshop label-check: {failed}", file=sys.stderr)
         return 0  # with no proof, the guard on the text stays whole
@@ -438,7 +451,18 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     except tomllib.TOMLDecodeError as bad:
         print(f"workshop: {config_path()} isn't valid TOML: {bad}", file=sys.stderr)
         return 1
+    root = state_root()
+    if command != "doctor" and (old := list(old_names.unmoved(root, FORMAT))):
+        print(f"workshop: {old_names.way_out(old)}", file=sys.stderr)
+        if command == "tick":
+            return go_back_from_cut_off(root)
+        return 1
     if bad := bad_config(cfg):
+        if command == "doctor":
+            show_result(Result("config", False, bad))
+            for result in saved_files(root):
+                show_result(result)
+            return 1
         print(f"workshop: {bad}", file=sys.stderr)
         return 1
     prefix = str(cfg.get("comment_prefix", PREFIX)).strip()
@@ -455,9 +479,9 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if bad:
         print(f"workshop: {config_path()}: {bad}", file=sys.stderr)
         return 1
-    root = state_root()
-    root.mkdir(parents=True, exist_ok=True)
-    if scans:
+    if command != "doctor":  # it writes nothing
+        root.mkdir(parents=True, exist_ok=True)
+    if scans and command != "doctor":
         from .features import github_limit  # here, as `workshop update` loads no feature file
 
         github_limit.start(root, via, command)
@@ -482,7 +506,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     tools.BASES[:] = [repo.get("base", "main") for repo in cfg.get("repos", {}).values()]
     engine = Engine(
         Tools(token, read, lead_held),
-        Store(root),
+        Store(root, make=command != "doctor"),
         source_for(cfg),
         Throttle(usage_path(), cfg.get("throttle", {}), root=root),
         prefix=prefix,

@@ -1714,7 +1714,7 @@ class Prepare(unittest.TestCase):
     def test_outside_a_workstream_the_brief_is_as_it_was(self):
         self.assertEqual(self.brief(), "# 8: Title\n\nBody\n")
         self.work_item.upstream = lambda key: [("5", "Edges go to 8.")]
-        (self.engine.store.root / "runs" / "r--8" / "ticket.json").unlink()
+        (self.engine.store.root / "runs" / "r--8" / "work-item.json").unlink()
         self.assertEqual(
             self.brief(),
             "# 8: Title\n\nBody\n\n## What the work items before it agreed\n\nThis work item is blocked by the work items below. Work one of them hands to this work item is in scope here.\n\n### 5\n\nEdges go to 8.\n",

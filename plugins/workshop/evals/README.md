@@ -144,7 +144,7 @@ The draft holds the change the run handed over. It also holds the work item with
 - `--fault "<sentence>"` puts your own words in `graders/found-fault.md` instead.
 - `--by` takes the commit of the revert or the link of the follow-up. Pass it where the list has more than one for the PR.
 - The tool needs the commits of the PR and the `work-item.md` of its run. Where one is gone, it says which and writes nothing. To get a commit back, run `git fetch origin <commit>` in the checkout the tool names. The tool also stops where the work item was run again after the merge, as that run replaces `work-item.md`.
-- The tool leaves the work item out where it can't tell where the work item ends. That happens where the run has no `ticket.json`, or one that doesn't match `work-item.md`. The tool then writes a line in `run/work-item.md` that says so, and prints it. Replace that line with the work item from the `work-item.md` of the run. Leave out its comments.
+- The tool leaves the work item out where it can't tell where the work item ends. That happens where the run has no `work-item.json`, or one that doesn't match `work-item.md`. The tool then writes a line in `run/work-item.md` that says so, and prints it. Replace that line with the work item from the `work-item.md` of the run. Leave out its comments.
 
 ### Check a draft and add it to the set
 
@@ -247,9 +247,9 @@ Each gives a talk the `tasks` fixture's repo and a work item whose done lines ar
 
 ### Numbers
 
-The figures below come from the `grill-plan` prompt. Its case sits under `interview-work-item`.
+The figures below come from an older form of the `interview-work-item` prompt.
 
-2026-12-16, `grill-plan/dated-id`'s `behaviour` rubric as of #560, Claude Code 2.1.348 (CI pins 2.1.332), our judge (Haiku at `low`, 3 votes a text). The commit is `a74ece5` on #560's branch. The fixed texts are the plan that failed in run 49791991328, and the same plan with its done lines swapped for "Add a function that strips the date" and "All tests pass". They were judged by calling `score.vote` on each, with no committed case.
+2026-12-16, `interview-work-item/dated-id`'s `behaviour` rubric as of #560, Claude Code 2.1.348 (CI pins 2.1.332), our judge (Haiku at `low`, 3 votes a text). The commit is `a74ece5` on #560's branch. The fixed texts are the plan that failed in run 49791991328, and the same plan with its done lines swapped for "Add a function that strips the date" and "All tests pass". They were judged by calling `score.vote` on each, with no committed case.
 
 | Text | Rubric | Votes | Cost |
 | --- | --- | --- | --- |
@@ -259,7 +259,7 @@ The figures below come from the `grill-plan` prompt. Its case sits under `interv
 
 - **The cause.** Each failing vote quoted the Summary, Approach or Testing sections telling the builder what to write, and counted that as a done statement.
 - **One wording was dropped.** A first rewrite passed the recorded plan 2 to 1, the FAIL still judging Testing, and failed the swapped lines 3 to 0. It cost $0.008.
-- **Real runs.** `run.sh --step grill-plan --runs 3`, Sonnet at `medium`: `behaviour` passed in 3 of 3 runs, 3 PASS votes each, as did `queued` and `verdict`. $0.19 a run, $0.60 in all with the judges.
+- **Real runs.** `run.sh --step interview-work-item --runs 3`, Sonnet at `medium`: `behaviour` passed in 3 of 3 runs, 3 PASS votes each, as did `queued` and `verdict`. $0.19 a run, $0.60 in all with the judges.
 
 ## The build case
 

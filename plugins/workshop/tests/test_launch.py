@@ -498,7 +498,7 @@ class PreparingBySize(Sized):
         self.assertEqual(self.tagged(), ["size-l", "risk-low"])
 
     def test_the_choice_is_logged_with_the_suggestion_which_is_then_forgotten(self):
-        self.engine.store.write(SIZING, {"7": {"ticket": "r/7", "size": "S"}, "8": {"ticket": "r/8", "size": "L"}})
+        self.engine.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S"}, "8": {"ticket": "r/8", "size": "L"}})
         self.begin("M")
         self.assertEqual([(e["key"], e["size"], e["by"], e["suggested"]) for e in self.events("sized")], [("prep-7", "M", "you", "S")])
         self.assertEqual(list(self.engine.store.read(SIZING)), ["8"])
@@ -589,7 +589,7 @@ class PreparingBySize(Sized):
         self.assertEqual((self.tagged(), self.events("rated")), ([], []))
 
     def test_the_risk_is_logged_labelled_and_the_only_one_left(self):
-        self.engine.store.write(SIZING, {"7": {"ticket": "r/7", "size": "S", "risk": "medium"}})
+        self.engine.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S", "risk": "medium"}})
         self.inner.labels.return_value = ["risk-low", "bug"]
         self.assertIsNone(self.begin("S", risk="medium"))
         self.inner.untag.assert_called_once_with("7", "risk-low")

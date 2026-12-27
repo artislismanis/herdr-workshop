@@ -91,43 +91,43 @@ class Saved(unittest.TestCase):
     def test_each_landed_loads_as_two_fields_saves_as_it_was_and_then_changes_no_byte(self):
         for landed, shape, outcome, left_as in VALUES:
             with self.subTest(landed, shape=shape):
-                run = self.write(landed=landed, **shape)
+                run = self.write(end_word=landed, **shape)
                 self.assertEqual((run.outcome, run.left_as, over_as(run)), (outcome, left_as, landed))
                 self.store.save(run)
                 first = self.path.read_bytes()
-                self.assertEqual((self.on_disk()["landed"], self.on_disk()["landed_as"]), (landed, left_as))
+                self.assertEqual((self.on_disk()["end_word"], self.on_disk()["left_as"]), (landed, left_as))
                 self.store.save(self.store.load("r", "7"))
                 self.assertEqual(self.path.read_bytes(), first)
 
     def test_any_mix_of_fields_keeps_its_landed_through_a_load_and_a_save(self):
         for landed, mix in mixes(1311):
-            run = self.write(landed=landed, **mix)
+            run = self.write(end_word=landed, **mix)
             self.assertEqual(over_as(run), landed, mix)
             self.store.save(run)
             first = self.path.read_bytes()
-            self.assertEqual(self.on_disk()["landed"], landed)
+            self.assertEqual(self.on_disk()["end_word"], landed)
             self.store.save(self.store.load("r", "7"))
             self.assertEqual(self.path.read_bytes(), first)
 
     def test_a_talk_cut_off_after_it_set_its_place_is_still_open(self):
-        for saved in ({"left_as": "queued"}, {"landed_as": "queued", "landed": ""}):
+        for saved in ({"left_as": "queued"}, {"left_as": "queued", "end_word": ""}):
             with self.subTest(saved):
                 run = self.write(preparing=True, state="working", **saved)
                 self.assertEqual((run.left_as, run.outcome, run.over, run.label), ("queued", "", False, "working"))
                 self.store.save(run)
-                self.assertEqual((self.on_disk()["landed"], self.on_disk()["landed_as"]), ("", "queued"))
+                self.assertEqual((self.on_disk()["end_word"], self.on_disk()["left_as"]), ("", "queued"))
                 run = self.store.load("r", "7")
                 run.conclude(run.left_as)
                 self.assertEqual((run.how, run.left_as, run.outcome), ("queued", "queued", "analysed"))
 
     def test_no_empty_or_null_landed_leaves_the_place_as_saved(self):
-        for saved in ({}, {"landed": ""}, {"landed": None}):
-            for fields, left_as, outcome in (({}, "", ""), ({"fixing": True, "landed_as": "green"}, "green", ""), ({"preparing": True, "landed_as": "queued"}, "queued", "analysed")):
+        for saved in ({}, {"end_word": ""}, {"end_word": None}):
+            for fields, left_as, outcome in (({}, "", ""), ({"fixing": True, "left_as": "green"}, "green", ""), ({"preparing": True, "left_as": "queued"}, "queued", "analysed")):
                 with self.subTest(saved, fields=fields):
                     run = self.write(**fields, **saved)
                     self.assertEqual((run.left_as, run.how, run.outcome), (left_as, left_as, outcome))
                     self.store.save(run)
-                    self.assertEqual((self.on_disk()["landed"], self.on_disk()["landed_as"]), (left_as, left_as))
+                    self.assertEqual((self.on_disk()["end_word"], self.on_disk()["left_as"]), (left_as, left_as))
 
     def test_a_drop_after_the_talk_set_its_place_is_saved_as_dropped(self):
         run = self.write(preparing=True, state="working", left_as="queued")
@@ -135,23 +135,23 @@ class Saved(unittest.TestCase):
         self.assertEqual((run.how, run.left_as, run.outcome), ("dropped", "", "dropped"))
 
     def test_the_saved_landed_wins_over_the_saved_place(self):
-        run = self.write(fixing=True, landed_as="green", landed="merged")
+        run = self.write(fixing=True, left_as="green", end_word="merged")
         self.assertEqual((run.how, run.left_as, run.outcome), ("merged", "", "merged"))
 
     def test_a_reopened_run_keeps_no_place(self):
-        run = self.write(fixing=True, landed="closed")
+        run = self.write(fixing=True, end_word="closed")
         run.reopen()
         self.assertEqual((run.how, run.left_as, run.outcome, run.over), ("", "", "", False))
 
     def test_each_question_of_a_read_gets_the_answer_landed_gave(self):
         for landed, mix in mixes(1312):
-            run = self.write(landed=landed, **mix)
+            run = self.write(end_word=landed, **mix)
             self.assertEqual(new_answers(run), old_answers(run, landed), (landed, mix))
 
     def test_the_board_reads_each_value_as_it_did(self):
         for landed, shape, *_ in VALUES:
             with self.subTest(landed, shape=shape):
-                run = self.write(landed=landed, **shape)
+                run = self.write(end_word=landed, **shape)
                 if landed in ("merged", "closed", "dropped"):
                     self.assertEqual(doing(run), landed)
                 if landed:

@@ -40,6 +40,12 @@ Anyone who rewrites these docs keeps each term here as written.
 | Quarantined | A work item that won't start, as its runs kept failing |
 | Card | A question for you on the board, with the options to pick from |
 | Verdict | The word a step ends on, such as `PASS` or `CHANGES_NEEDED` |
+| Held | A run that waits for you. It stopped, or it came to a step planned to wait |
+| Stop | What holds a run when something went wrong. It has a reason code |
+| Went on | A held run works again |
+| Send back | A review or a person moves a run to an earlier step, with a note |
+| Sender | The step that sent a run back |
+| Outcome | How a run ended, such as `merged`, `released` or `dropped` |
 | Finding | One fault a review lists: `blocking`, `needs you`, `note` or `pre-existing` |
 | Override | You take a failed step as good enough, and the run moves on |
 | Handover | What you get with a finished draft: what changed, and what to check before you approve |

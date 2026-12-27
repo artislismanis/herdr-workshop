@@ -281,6 +281,6 @@ EVENTS = {
         "2026-12-23",
         "You or the Principal left a note for a run with `workshop note`, or the Principal left one after a clash of two plans. Its text is never logged.",
         {"step": Field("the step the run was at", mark=ID), "stop": Field("whether you ended the step", mark=NUMBER), "line": Field("the number of the done line it changed, 0 where none", mark=NUMBER)},
-        {"by": Field("`lead` where the Principal left it after a clash, `principal` where it ran `workshop note` itself, else empty", "2026-12-24", mark=NAME)},
+        {"by": Field("`pick` where the Principal left it after a clash, `principal` where it ran `workshop note` itself, else empty", "2026-12-24", mark=NAME)},
     )
 }

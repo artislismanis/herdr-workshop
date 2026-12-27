@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import answers, leaks, learn, saved_names
+from . import answers, leaks, learn
 from .engine import STOPS, Engine
 from .learn import add_decision
 from .pipeline import workflow_files, workflow_source
@@ -20,7 +20,7 @@ from .shell import ToolError
 from .store import Run, write_json
 from .tools import UsageLimit
 
-SAID = saved_names.on_disk("operator.json")  # the question the Operator looked at, and what it said
+SAID = "operator.json"  # the question the Operator looked at, and what it said
 MODEL = "claude-opus-5-5"
 DAILY_USD = 5.0
 STOPS_USD = 5.0  # looks at stops have their own, so drafts and questions never use it up
