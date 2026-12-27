@@ -135,7 +135,7 @@ def listed_step(lines: list[str]) -> str:
 
 def steps_in(text: str) -> tuple[list[str], bool]:
     """The lines of the steps, and whether a key with no end hides some of them."""
-    found = "\n".join(section(text, STEPS, blanks=True))
+    found = "\n".join(section(text, STEPS, blanks=True)).expandtabs(4)  # as `plain` turns a tab into one space
     return [line for line in shown(found).splitlines() if not STOCK.match(line)], open_key(found)
 
 

@@ -14,8 +14,9 @@ from workshop.engine_base import NO_STEPS, is_step  # noqa: E402
 from workshop.engine_landing import _steps_by_heading  # noqa: E402
 from workshop.gate_background import release_steps  # noqa: E402
 
-NOTHING = ("---", "***", "___", "- - -", "-", "*", "+", "<!-- none -->", "- <!-- none -->", "1.", "2)", "- ---", "None. <!-- why -->", "<!-- a --> <!-- b -->")
+NOTHING = ("---", "***", "___", "- - -", "-", "*", "+", "<!-- none -->", "- <!-- none -->", "1.", "2)", "- ---", "None. <!-- why -->", "<!-- a --> <!-- b -->", "<!-->", "<!--->", "    None.")
 STEPS = ("- Restart it. <!-- once -->", "<!-- a --> Restart it. <!-- b -->", "Restart it.", "1. Restart it.", "...", "--")
+STEPS += ("- 2024.", "- 5.", "90.", "    <!-- analytics -->", "\t<!-- analytics -->", "    ---", "<!-- left open", "<!---> Restart it. <!-- x -->")
 
 
 def landing(under):
@@ -50,10 +51,10 @@ class StepLine(unittest.TestCase):
 
     def test_a_line_with_visible_text_stays_a_step_as_written(self):
         pick = random.Random(1421)
-        words = ("Restart", "it", "none", "no", "n/a", "nothing", "x", "-", "*", "...", "3.", "|")
+        words = ("Restart", "it", "none", "no", "n/a", "nothing", "x", "-", "*", "...", "3.", "2024.", "|")
         for _ in range(3000):
             text = " ".join(pick.choice(words) for _ in range(pick.randint(1, 4)))
-            if not any(word in text for word in ("Restart", "it", "x", "|")):
+            if not any(word in text for word in ("Restart", "it", "x", "2024.", "|")):
                 text += " Restart"
             comments = [f"<!-- {pick.choice(words)} -->" for _ in range(2)]
             before, after = pick.choice(("", comments[0] + " ")), pick.choice(("", " " + comments[1]))
