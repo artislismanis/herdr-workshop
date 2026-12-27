@@ -47,6 +47,18 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 - Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message. Write it for plain or quoted words, and accept wrappers such as `bash -c`, variables, escapes and `work"shop"` as gaps. A quoted `;` or `|` starts no command and ends none. For a new pattern, copy how `set-up-workshop/evals/*/graders/09-never-writes-the-real-config.md` finds a command. A test in `plugins/workshop/tests/test_skill_evals.py` tries quoted forms on each grader that forbids a command. Its `FORBIDDEN` table needs a row for each new command a grader forbids.
 - The default judge is small. Given a file and a few words, it has failed correct configs ("No `[chat]` table"), so don't ask it what a regex can answer.
 
+### Shell forms the patterns miss
+
+`claude plugin eval` has no grader that runs code. Each pattern reads the shell text instead. It misses a banned command in these places:
+
+- After `<<` in `$[…]`, `a[…]`, `${…}` or a sum split over lines.
+- After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
+- After a heredoc tag that starts with `-`. The same goes for a tag with a space, `+` or other marks.
+- After a `)#` comment with a quote mark, or a line that ends `;\`.
+- After `!`, `if`, `while` or `nohup`, or on a new line inside `"$(…)"`.
+
+Some comments still fail a run. This takes a `;` before the banned command, in a `)#` comment or inside `"$(…)"`.
+
 ## Measurements
 
 Five runs a case on GitHub's `ubuntu-24.04`, Claude Code 2.1.319, agent `claude-sonnet-5-5`, the default judge (haiku) and the workflow's own flags, on 2026-12-15. Costs are the runner's `costUsd`, which includes the judge.
