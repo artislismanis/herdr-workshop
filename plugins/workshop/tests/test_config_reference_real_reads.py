@@ -15,6 +15,8 @@ READS = (
     ("launch.py", 'isinstance(table["budget_stop"], bool)', 'isinstance(table["brand_new"], bool)'),
     ("launch.py", 'any("pipeline" in repo for repo in repos)', 'any("brand_new" in repo for repo in repos)'),
     ("features/design_note.py", 'table.get("rounds", ROUNDS)', 'table.get("brand_new", ROUNDS)'),
+    ("pipeline.py", 'STEP_KEYS = {"id",', 'STEP_KEYS = {"brand_new", "id",'),
+    ("pipeline.py", 'set(trial) - {"model",', 'set(trial) - {"brand_new", "model",'),
 )
 
 

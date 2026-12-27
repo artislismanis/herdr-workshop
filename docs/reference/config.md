@@ -156,14 +156,74 @@ Replaces one [cell of the profile table](pipelines.md#pipelines), such as `S-low
 | `steps` | A new list of steps | the steps of the pipeline |
 | `drop` | Steps to take out | `[]` |
 | `insert.<step>` | A step to add, with the step it goes after | none |
-| `step.<step>.model` | The model for a step. Other [step settings](../how-to/change-a-pipeline.md#changing-a-pipeline) go here too | the one of the step |
-| `step.<step>.effort` | The effort for a step | the one of the step |
 | `rounds` | Times the work can go back to `build` | the limits of the pipeline |
 | `max_usd` | What a run may spend. A `max_usd` in the repo or at the top level goes first | off |
 | `ladder` | The [efforts and models](../../plugins/workshop/workshop/features/ladder.md) a build climbs as it comes back | none |
 | `second_ai_review` | `true` has a fresh agent read each draft PR | `false` |
 | `reviewers` | The number of agents that [read the change](../../plugins/workshop/workshop/features/panel.md), from 1 to 3 | `1` |
 | `reviewer_models` | A model for each reviewer after the first | `[]` |
+
+## `[repos.<name>.profiles.<cell>.step.<step>]`
+
+Settings for one step in that cell. A key you leave out keeps its value from the pipeline or [`steps.toml`](../../plugins/workshop/steps.toml). A new `verdict` drops the `then` rules of `steps.toml`, and a new `kind` drops all its values. Write each `then` rule and `trial` table whole, as workshop doesn't fill the gaps. The defaults below are for a step you add. [Change a pipeline](../how-to/change-a-pipeline.md#changing-a-pipeline) has examples.
+
+An `agent` step takes most keys, and workshop refuses a key its kind can't take:
+
+- `gate` takes `stage`, `kind`, `report`, `section`, `label`, `proposals`, `ask`, `go`, `change` and `then`.
+- `command` takes `stage`, `kind`, `minutes`, `verdict` and `then`.
+- `proof`, `ci` and `copilot` take `stage`, `kind`, `minutes` and `then`.
+- `draft_pr` takes `stage` and `kind`.
+
+| Key | What it does | Default |
+|---|---|---|
+| `kind` | `agent`, `gate`, `command`, `proof`, `draft_pr`, `ci` or `copilot` | `"agent"` |
+| `stage` | The heading for the step on the board | none |
+| `prompt` | The file with the work for the agent | needed for `agent` |
+| `again` | The prompt for later rounds | the `prompt` |
+| `model` | The model of the agent | your default in Claude Code |
+| `effort` | `low`, `medium`, `high` or `xhigh` | `"medium"` |
+| `advisor` | The model behind the advisor in Claude Code | the `advisorModel` in your Claude Code settings or those of the repo |
+| `subagent_model` | The model of its own sub-agents | `"sonnet"` |
+| `minutes` | How long the step can run. For `qa`, the `qa_minutes` of the repo goes first | `45`. For `ci` it is `60` and for `copilot` `20`. For `proof` it is the `qa_minutes` of the repo, or else `45` |
+| `soft_minutes` | How long before workshop asks an agent to [finish](../../plugins/workshop/workshop/features/soft_limit.md) | `30` |
+| `tools` | The tools the agent gets | the set Claude Code gives |
+| `skills` | `true` turns skills on | `false`, but on where a prompt, the repo or your `workflow.md` needs them |
+| `mcp` | The connectors the agent gets. Needs `fresh`, except on the first step that shares an agent | none |
+| `workshop_commands` | Commands that act for you, which this agent may run. Needs `fresh` | none |
+| `fresh` | `true` starts a new agent for the step | `false`, and steps share an agent |
+| `read_only` | `true` stops the agent changing any file but its report | `false` |
+| `no_writes` | `true` also refuses each push and each `gh` write | `false` |
+| `interactive` | `true` makes the step a talk with you. Needs a `verdict` | `false` |
+| `verdict` | The words the report can end on. A `command` step needs `["PASS", "FAILED"]` | none |
+| `then.<verdict>.goto` | The step to go to on that verdict | the next step |
+| `then.<verdict>.max` | Times it can go back there before the run stops | needed with `goto` |
+| `then.<verdict>.prompt` | The prompt for the step it goes to | the `prompt` of that step |
+| `then.<verdict>.stop` | Stops the run, with this as the reason | none |
+| `then.<verdict>.last` | The step the run ends on | the last step |
+| `output` | The name of the report file | `<step>.md` |
+| `publish` | `"pr"` puts the report in the PR, and `"work_item"` posts it on the work item | none |
+| `parts` | The parts of a work item to prepare: `requirements`, `design` or both. For `interview-work-item` and `write-work-item` alone, where it sets `stage`, `section`, `label` and `queues` | both |
+| `section` | The part of the work item the step writes: `Requirements` or `Design` | none |
+| `label` | The label that goes with `section`: `planned` or `designed` | none |
+| `queues` | `true` lets the talk queue work | `false` |
+| `report` | For a gate, the step whose report you approve | needed for `gate` |
+| `ask` | The question at a gate | `<report> needs your approval.` |
+| `go` | The words for yes at a gate | `"Accept it"` |
+| `change` | The words for no at a gate | `"Say what to change"` |
+| `proposes` | `true` has the step write proposals for you | `false` |
+| `learns` | `true` gives the step what past runs taught. Needs `proposes` | `false` |
+| `proposals` | `true` puts each proposal to you at a gate | `false` |
+| `rubric` | `"high-risk"` holds a reviewer to a stricter bar | none |
+| `trial` | A [trial](../../plugins/workshop/workshop/features/trial.md) of a second model, effort or prompt. Needs `fresh` and at least one of the three | none |
+| `trial.share` | The percent of runs that try it | needed in `trial` |
+| `trial.model` | The model to try | the one of the step |
+| `trial.effort` | The effort to try | the one of the step |
+| `trial.prompt` | The prompt to try | the one of the step |
+| `trial.again` | The prompt to try in later rounds | needed if the step has `again` and the trial has `prompt` |
+| `trial.runs` | Runs you leave unread before `workshop doctor` warns | `50` |
+| `trial.later` | `true` starts the trial at the second round | `false` |
+| `trial.decides` | The figure that decides it | `"cost"` |
+| `trial.guards` | The figures that must not get worse | `["later_bugs", "ci_failures"]` |
 
 ## `[jira]`
 

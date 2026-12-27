@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import ast
 import functools
+import inspect
 import re
 import unittest
 from collections import defaultdict
@@ -10,15 +11,18 @@ from pathlib import Path
 
 from test_config_examples import REFERENCE, known_keys
 
-from workshop import gh_login, profiles, publishers, scoring, throttle
+from workshop import gh_login, pipeline, profiles, publishers, scoring, throttle
 from workshop.features import focus, without_me
 
 PLUGIN = Path(__file__).resolve().parents[1]
 PAGE = (PLUGIN.parents[1] / "docs/reference/config.md").read_text(encoding="utf-8")
 CODE = {str(file.relative_to(PLUGIN / "workshop")): file.read_text(encoding="utf-8") for file in sorted((PLUGIN / "workshop").rglob("*.py"))}
 REPO, CELL = ("repos", "*"), ("repos", "*", "profiles", "*")
+STEP = (*CELL, "step", "*")
+REFUSED = {"id", "own", "panel"}  # `expand` refuses these in a step table
+TRIAL = next(ast.literal_eval(node.right) for node in ast.walk(ast.parse(inspect.getsource(pipeline._check_trial))) if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and isinstance(node.right, ast.Set))
 # Tables whose keys the person names, so the page has one entry with a placeholder for each.
-NAMED = {REPO[:1], CELL[:3], (*CELL, "step"), (*CELL, "insert"), (*REPO, "commands", "touched"), (*REPO, "environments"), (*REPO, "sweeps"), (*REPO, "analysis_deny"), ("scorers", "labels"), ("throttle", "hours")}
+NAMED = {REPO[:1], CELL[:3], (*CELL, "step"), (*STEP, "then"), (*CELL, "insert"), (*REPO, "commands", "touched"), (*REPO, "environments"), (*REPO, "sweeps"), (*REPO, "analysis_deny"), ("scorers", "labels"), ("throttle", "hours")}
 # Keys the code holds in a constant, where it checks a table against it or reads by a name from it. `*` is a name the person picks.
 CONSTANTS = {
     ("focus",): focus.DEFAULTS,
@@ -27,6 +31,9 @@ CONSTANTS = {
     ("publishers",): publishers.KEYS,
     ("scorers",): scoring.KEYS,
     CELL: profiles.CELL_KEYS,
+    STEP: pipeline.STEP_KEYS - REFUSED,
+    (*STEP, "then", "*"): pipeline.RULE_KEYS,
+    (*STEP, "trial"): TRIAL,
     (*REPO, "without_me"): without_me.LISTS,
     (*REPO, "commands"): ("*",),
     (*REPO, "sources"): ("label", "skip_statuses"),  # read once the source's table is laid over its repo's
@@ -422,6 +429,11 @@ class Page(unittest.TestCase):
 
     def test_the_page_has_every_key(self):
         self.assertEqual(faults(PAGE, needed(REFERENCE, scanned())), [])
+
+    def test_a_step_key_the_page_leaves_out_is_refused(self):
+        for key in REFUSED:
+            with self.subTest(key), self.assertRaisesRegex(pipeline.PipelineError, key if key != "id" else "a step's id"):
+                profiles.build("S-low", {"step": {"build": {key: ["x"]}}})
 
     def test_every_read_the_scan_cannot_trace_is_listed(self):
         self.assertEqual(scanned().untraced, UNTRACED)
