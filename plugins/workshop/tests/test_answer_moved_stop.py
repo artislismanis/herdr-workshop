@@ -241,7 +241,7 @@ class MovedStop(unittest.TestCase):
         self.assertEqual((code, sent), (1, []), err)
 
     def test_decide_refuses_a_number_that_now_belongs_to_another_question(self):
-        (self.tmp / "card.md").write_text(test_asks.LEAD, encoding="utf-8")
+        (self.tmp / "card.md").write_text(test_asks.PRINCIPAL, encoding="utf-8")
         self.assertEqual(self.run_main("ask", str(self.tmp / "card.md"))[0], 0)
         handed = self.board().stop_now("1")[0]
         code, _, err = self.overtaken(lambda: None, "decide", "1", "yes", via="board", stop="lead|1|another")

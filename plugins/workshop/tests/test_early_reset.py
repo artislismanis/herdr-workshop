@@ -7,9 +7,9 @@ import time
 import unittest
 from unittest import mock
 
-import test_lead_act_done
+import test_operator_act_done
 from fakes import to_draft
-from workshop import launch, lead
+from workshop import launch, operator
 from workshop.engine_base import CUT_OFF, RETRY_AFTER
 from workshop.shell import Unanswered
 from workshop.throttle import Throttle
@@ -19,7 +19,7 @@ MONDAY, SECOND = 3 * 86400.0, 4 * 86400.0  # weekly resets the refusals give, da
 CUT_SAID, AGENT = "The usage limit cut off the last session on this step.", "ws-fd420d-de-1"
 
 
-class EarlyReset(test_lead_act_done.Limited):
+class EarlyReset(test_operator_act_done.Limited):
     """Ticks with a live /usage reading, on a real transcript and a real `claude-usage.json`."""
 
     def setUp(self):
@@ -269,7 +269,7 @@ class AStoppedRun(EarlyReset):
 
     def test_a_stop_older_code_recorded_counts_its_figure_as_100(self):
         run = self.stop_on_second_cut(act=["resume"])
-        lead.write(self.engine.store.files(run), {"resume": {"since": run.started_at, "at": SECOND + RETRY_AFTER}})
+        operator.write(self.engine.store.files(run), {"resume": {"since": run.started_at, "at": SECOND + RETRY_AFTER}})
         self.assertEqual(self.beat(20, ["resume"]).stands, "working")
 
     def test_a_resume_you_made_after_the_reset_waits_for_no_other(self):

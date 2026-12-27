@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import unittest
 
 from fakes import Case
-from workshop import lead, stopcards
+from workshop import operator, stopcards
 from workshop.engine_base import refused_note
 
 
@@ -16,7 +16,7 @@ class NoCodeDeniedCard(Case):
         self.engine.save(run)
         run = self.engine.store.load(run.repo, run.key)
         self.assertEqual(run.reason_code, "unknown")
-        self.assertEqual(lead.question(run), "")
+        self.assertEqual(operator.question(run), "")
         self.assertIn("yes won't lift that", " ".join(stopcards.cards(self.engine, run)[0].context))
 
 

@@ -122,7 +122,7 @@ Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatev
 
 A repo may keep pipelines in `.workshop/pipelines/` or under `$WORKSHOP_REPOS`. Those may name an advisor too. Say where, and don't edit it unasked.
 
-On a rerun, change old words in `config.toml` and the person's own pipelines. In a step's `publish`, `"ticket"` becomes `"work_item"`. In `[lead] act`, `"tickets"` becomes `"work_items"`. In `auto_approve`, `"ticket"` becomes `"work_item"`. In a rule, the key `park` becomes `stop`. In `prepare` and each key ending in `pipeline`, `"ticket"` becomes `"delivery"`. There, `"ticket-solo"` becomes `"delivery-solo"`. Skip this where the person has a file under that old name. Don't rename that file. Tell them its new name is `delivery.toml` or `delivery-solo.toml`.
+On a rerun, change old words in `config.toml` and the person's own pipelines. In a step's `publish`, `"ticket"` becomes `"work_item"`. In `[operator] act`, `"tickets"` becomes `"work_items"`. Move each key that `workshop doctor` lists to `[operator]` or `[principal]`. In `auto_approve`, `"ticket"` becomes `"work_item"`. In a rule, the key `park` becomes `stop`. In `prepare` and each key ending in `pipeline`, `"ticket"` becomes `"delivery"`. There, `"ticket-solo"` becomes `"delivery-solo"`. Skip this where the person has a file under that old name. Don't rename that file. Tell them its new name is `delivery.toml` or `delivery-solo.toml`.
 
 ## Write it
 

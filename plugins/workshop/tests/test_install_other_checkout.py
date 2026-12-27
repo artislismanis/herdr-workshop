@@ -17,7 +17,7 @@ class OtherCheckout(Clone):
         elsewhere = self.root / "elsewhere"
         elsewhere.write_text("")
         with mock.patch.object(updates, "CHECKOUT", self.clone), mock.patch.object(updates, "LINK", elsewhere), contextlib.redirect_stdout(io.StringIO()):
-            install.tick_last(engine, {"lead": {"act": ["install"]}}, self.store.root)
+            install.tick_last(engine, {"operator": {"act": ["install"]}}, self.store.root)
         self.tools.notify.assert_not_called()
         self.assertEqual(self.store.read(install.STATE), {})
 

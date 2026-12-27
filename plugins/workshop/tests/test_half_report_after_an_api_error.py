@@ -5,10 +5,10 @@ import json
 import time
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 
 
-class HalfReportAfterAnApiError(test_lead_act_done.Limited):
+class HalfReportAfterAnApiError(test_operator_act_done.Limited):
     def test_a_build_broken_off_by_a_server_error_is_not_done(self):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertEqual(run.current["id"], "build", run.reason)

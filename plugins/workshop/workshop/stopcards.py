@@ -10,7 +10,7 @@ from .boardview import EDIT_HALF, edit_counts, files_name
 from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
 from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
-from .lead import question, repeated, seen_of, suggestion
+from .operator import question, repeated, seen_of, suggestion
 from .reason_codes import leaked, moved, pushed_over
 from .review import decisions
 from .store import Run
@@ -224,7 +224,7 @@ def again_lines(engine: Engine, run: Run) -> list[str]:
     return [f"Why now: {again}"] if (again := repeated(engine, run)) else []
 
 
-def lead_cards(engine: Engine, run: Run, found: list[Card]) -> list[Card]:
+def operator_cards(engine: Engine, run: Run, found: list[Card]) -> list[Card]:
     """The Operator's sharper card for the question, or none where it breaks a limit, or gives other cards, option numbers or recommendation than the agent did."""
     seen = seen_of(engine.store.files(run))
     if seen.get("question") != run.reason or seen.get("answer") or not seen.get("card"):
@@ -249,10 +249,10 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
 
     fix = fix_step(run) if stops.fits(engine, run, "send-to") else ""
     starts = gate_pick.effect(run, found) if agent else ""
-    asks, lead = [], lead_cards(engine, run, found) if agent and question(run) else []
+    asks, operators = [], operator_cards(engine, run, found) if agent and question(run) else []
     for n, card in enumerate(found, 1):
         first = card.picked()
-        shown = lead[n - 1] if lead else card
+        shown = operators[n - 1] if operators else card
         ordered = sorted(card.options, key=lambda one: one[0] != first)
         lines = [f"Why now: {line}" for line in shown.why_now]
         lines += [] if agent else [f"- {words}" for _, words in ordered]

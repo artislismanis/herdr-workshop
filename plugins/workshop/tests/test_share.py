@@ -119,7 +119,7 @@ class Aggregates(unittest.TestCase):
     def test_the_spend_on_looks_at_stops_keeps_its_name(self):
         self.assertEqual(share.word("operator", share.STEPS), "operator")
 
-    def test_the_spend_of_the_lead_tab_keeps_its_name(self):
+    def test_the_spend_of_the_principal_keeps_its_name(self):
         self.assertEqual(share.word("principal", share.STEPS), "principal")
 
     def test_each_steps_cost_turns_and_peak_context(self):

@@ -15,7 +15,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import settle
+from . import saved_names, settle
 from .backlog import COLUMNS, SNAPSHOT
 from .edit_rights import NONE, counted, rights
 from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
@@ -64,7 +64,8 @@ WORK_ITEM_LINES = 8  # of the work item under Needs you. All of it is in work-it
 FINDINGS = 12  # lines of a stopped step's findings in the detail. The whole report is a click away
 BAD_VERDICTS = ("CHANGES_NEEDED", "BLOCKED", "FAILED")
 COMPANIONS = ("notes.json", "replies.json", "proposals.json")  # what the last agent writes beside its report, round by round
-FILE_NOTES = {"replies.json": "draft replies", "proposals.json": "proposals", "proposals-answered.json": "proposals as you answered them", "answers.md": "your answers", "context.md": "others' comments", "feedback.md": "your rejections", "notes.json": "line notes", "security-notes.json": "line notes", "design-note.md": "design note", "ask.md": "the open question", EDIT_FILE: "a protected file's diff", REFUSED_EDIT: "a diff not applied", "merge-heads.json": "heads to merge", "lead.json": "Operator's look", "pr.md": "PR text", "ci-live.json": "checks as seen", "copilot-replies-posted.json": "replies posted", "rework-plan.md": "your review's plan", "pr-context.md": "the PR as agents saw it", "onto.md": "the move onto the base"}
+LOOKED = saved_names.on_disk("operator.json")  # what the Operator said of the last stop
+FILE_NOTES = {"replies.json": "draft replies", "proposals.json": "proposals", "proposals-answered.json": "proposals as you answered them", "answers.md": "your answers", "context.md": "others' comments", "feedback.md": "your rejections", "notes.json": "line notes", "security-notes.json": "line notes", "design-note.md": "design note", "ask.md": "the open question", EDIT_FILE: "a protected file's diff", REFUSED_EDIT: "a diff not applied", "merge-heads.json": "heads to merge", LOOKED: "Operator's look", "pr.md": "PR text", "ci-live.json": "checks as seen", "copilot-replies-posted.json": "replies posted", "rework-plan.md": "your review's plan", "pr-context.md": "the PR as agents saw it", "onto.md": "the move onto the base"}
 LIMITED = "GitHub's hourly limit is used up, so this is from the last update. It clears within the hour."
 DONE_HOURS = 24  # how long finished work stays on Delivery and Review, unless the config's done_hours says otherwise
 OPERATE_HOURS = 72  # after the merge things move slower
@@ -438,12 +439,12 @@ class LogFigures(NamedTuple):
     spent: bool
     totals: dict[str, dict[str, Any]]  # by period, with no sample in them
     top: tuple[str, str]
-    lead: list[Line]
+    operator: list[Line]
 
 
 def log_figures(events: list[dict[str, Any]], now: float, width: int) -> LogFigures:
     spent = [e for e in events if e["type"] == "spent"]
-    return LogFigures(bool(spent), {label: totals([], spent, now, days) for label, days in PERIODS}, top(spent, now), lead_view(events, now, width))
+    return LogFigures(bool(spent), {label: totals([], spent, now, days) for label, days in PERIODS}, top(spent, now), operator_view(events, now, width))
 
 
 def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine: dict[str, Any] | None, now: float, width: int = 120, usage: Usage | None = None, kept: LogFigures | None = None) -> list[Line]:
@@ -458,10 +459,10 @@ def usage_view(rows: list[dict[str, Any]], events: list[dict[str, Any]], machine
         lines.append(plain(f"  {label:8}{found['agents']:.0f} agents at once   {count(found['tokens_in'])} tokens in, {count(found['tokens_out'])} out   ${found['spend']:.2f}"))
     model, step = found_in_log.top
     lines += [plain(f"  Most of this week's spend: {model}, on {step}", "dim")] if model else []
-    return lines + found_in_log.lead
+    return lines + found_in_log.operator
 
 
-def lead_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
+def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[Line]:
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
     week = [e for e in events if e["type"] in ("lead_answered", "lead_retried", "lead_left") and recent(e, 7)]
@@ -1419,13 +1420,13 @@ def branch(staged: bool, in_stage: bool, last: bool) -> str:
 STEP_FILES = {"pr.md": "pr-text", "ci-live.json": "ci", "copilot-replies-posted.json": "copilot", "onto.md": "restack", "security-notes.json": "security", "security-checked.json": "security", "evidence.md": "proof"}  # written by or for that step, beside its report
 WORK_ITEM_FILES = ("work-item.md", "answers.md", "context.md")  # all that sits with the work item: the start and what people added
 RUN_FILES = (  # written mid-run: they sit with the step running at their last write
-    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, "lead.json", MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "release.md", "sweep.md",
+    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, LOOKED, MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "release.md", "sweep.md",
     "acceptance-tests.md", "fix-conflict.md", "proposals-answered.json", CHECKED, "published.md", PLACES, "links.json", "parts.json", "handoffs.json", "settings.local.changed.json",
     "copilot-replies.json", PR_BODY, "fix-pr.json", "follow-up.md",
     "draft.md", "annotations.md", "talk-settings.json", "design-note.md",
 )
 NEXT_FILES = ("standards.md", "rubric.md", "glossary.md", "rounds.md", "rounds-earlier.md", "rounds.json", "departures.md", "disputed.md")  # written as a prompt is built, before its step logs `running`
-EVENT_FILES = {"lead.json": ("lead_left", "lead_answered", "lead_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
+EVENT_FILES = {LOOKED: ("lead_left", "lead_answered", "lead_retried"), "answers.md": ("answered",)}  # about the step running when this last happened
 
 
 def home_step(path: str, run: Run, events: list[dict[str, Any]]) -> int | None:

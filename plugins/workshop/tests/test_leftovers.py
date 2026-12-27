@@ -62,7 +62,7 @@ class World(dropping.OnRealGit):
     def look(self):
         """One tick's part in it, an hour on."""
         self.now += leftovers.EVERY
-        tick.ask_lead(self.engine, self.cfg)
+        tick.ask_operator(self.engine, self.cfg)
 
     def went(self, kind):
         return [e["path"] for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
@@ -219,7 +219,7 @@ class ClosedWorkItems(World):
         self.run_7()
         self.look()
         self.now += leftovers.EVERY - 1
-        tick.ask_lead(self.engine, self.cfg)
+        tick.ask_operator(self.engine, self.cfg)
         self.assertEqual((self.source.closed_asked, self.work.exists()), (1, True))
 
     def test_what_keeps_it_is_said_once_and_closes_no_agent(self):

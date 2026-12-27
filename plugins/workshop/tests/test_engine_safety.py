@@ -849,7 +849,7 @@ class HooksGuard(Case):
     def test_resume_doesnt_accept_them(self):
         self.assertEqual(self.engine.resume(self.held()).stands, "stop")
 
-    def test_the_lead_agents_retry_doesnt_accept_them(self):
+    def test_the_operators_retry_doesnt_accept_them(self):
         self.assertEqual(self.engine.retry(self.held(), "The Operator: try again").stands, "stop")
 
     def test_a_work_item_comment_doesnt_accept_them(self):
@@ -873,7 +873,7 @@ class HooksGuard(Case):
         self.engine.talk(run)
         self.assertEqual(self.tools.split.call_args.args[1], self.tools.work)
 
-    def test_the_lead_agent_waits_and_nothing_says_ready_until_theyre_accepted(self):
+    def test_the_operator_waits_and_nothing_says_ready_until_theyre_accepted(self):
         run = self.finish_agent(self.to_verify(), "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertEqual(run.stands, "finished")
         self.setUp()

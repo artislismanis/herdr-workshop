@@ -13,7 +13,7 @@ from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLIN
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
-from .publishers import PAGE, for_lead, forget_lead_links, name_of
+from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import code_of, leaked, moved, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PRINCIPAL, marked
@@ -202,7 +202,7 @@ class Interventions:
         return gate_pick.question_of(self, run) if gate_pick.asks_person(run) else ""
 
     def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "", picks: list[tuple[str, str]] | None = None, settles: str | None = None) -> None:
-        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the lead's proposals and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
+        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the proposals of the Operator and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
         if said is not None:
             from .features import gate_pick  # here, as `workshop update` loads no feature file
 
@@ -269,7 +269,7 @@ class Interventions:
             for suffix in (".exit", ".preflight"):
                 report.with_suffix(suffix).unlink(missing_ok=True)
         self._keep_earlier(files / PAGE)
-        forget_lead_links(files, self.publishers)
+        forget_principal_links(files, self.publishers)
         hidden.set_aside(files / hidden.FOLDER)
 
     def _end_attempt(self, run: Run) -> None:
@@ -676,7 +676,7 @@ class Interventions:
                 named = ", ".join(self.publishers) or "none"
                 raise KeyError(f"No publisher is set up for {'; '.join(unknown)}. The publishers are: {named}. Type `{PLACES_ANSWER}` with places that start with one, or `{PLACES_ANSWER} none` for the work item alone")
             page = self.store.files(run) / PAGE / "index.html"
-            if (theirs := for_lead(chosen, self.publishers)) and not page.is_file():
+            if (theirs := for_principal(chosen, self.publishers)) and not page.is_file():
                 raise KeyError(f"{'; '.join(theirs)} needs a page to publish, and {page} is missing. Send the report back with a note that asks for the page, or type `{PLACES_ANSWER}` with other places")
         self._log_answer(run, "approved")
         if run.analysing:
@@ -947,7 +947,7 @@ class Interventions:
     def _set_aside(self, run: Run, at: int, *more: Path, keep: bool = True) -> None:
         """Makes what the steps from `at` on wrote stale, earlier rounds too."""
         folder = self.store.files(run)
-        forget_lead_links(folder, self.publishers)
+        forget_principal_links(folder, self.publishers)
         steps = run.pipeline["steps"]
         names = [*more, *(folder / name for name in YOUR_REVIEW_FILES)]
         # A chosen agent step keeps its report, which it starts from. A reviewer starts over, and any other step writes its own again or leaves none.

@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import unittest
 
 import test_early_reset
-from workshop import lead
+from workshop import operator
 from workshop.shell import Unanswered
 
 ACT = ["resume"]
@@ -22,7 +22,7 @@ class TheCutFigure(test_early_reset.EarlyReset):
         self.at_menu()
         run = self.beat(95, ACT)
         files = self.engine.store.files(run)
-        self.assertEqual(lead.seen_of(files)["resume"]["cut"]["used"], 95)
+        self.assertEqual(operator.seen_of(files)["resume"]["cut"]["used"], 95)
 
         real, asked = self.tools.agent_status, []
 
@@ -33,7 +33,7 @@ class TheCutFigure(test_early_reset.EarlyReset):
             return real(name)
 
         self.tools.agent_status = second_read_fails
-        lead.resume(self.engine, self.engine.store.find("DE-1"))
+        operator.resume(self.engine, self.engine.store.find("DE-1"))
         self.tools.agent_status = real
 
         # Late in the week, where 97% is no faster than it can last, so no hold hides an early start.

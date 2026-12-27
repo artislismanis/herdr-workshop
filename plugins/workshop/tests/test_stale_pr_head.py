@@ -8,7 +8,7 @@ from unittest import mock
 import test_engine_dropping as dropping
 import test_reply_pushes as replies
 from fakes import OnAPr
-from workshop import lead, learn
+from workshop import operator, learn
 from workshop.engine_base import CI_NONE, CI_SETTLE, MOVED
 from workshop.pipeline import load
 from workshop.shell import ToolError
@@ -120,7 +120,7 @@ class OnRealGit(replies.ReplyCase):
         for _ in range(2):
             self.assertEqual((run.stands, run.reason_code), ("stop", "broken"))
             self.assertEqual(run.reason, f"GitHub still has the old head of the PR, {self.old[:7]}, 60 minutes after workshop pushed {self.new[:7]}. That push is on origin. Retry to wait again.")
-            self.assertEqual((MOVED in run.reason, lead.stopped(run), learn._kind(run.reason, run.reason_code)), (False, run.reason, "CI"))
+            self.assertEqual((MOVED in run.reason, operator.stopped(run), learn._kind(run.reason, run.reason_code)), (False, run.reason, "CI"))
             run = self.engine.retry(run)
             self.assertEqual((run.stands, run.current["id"], self.head()), ("working", "ci", self.new), run.reason)
             run = self.later(run, 60 * 60)

@@ -1,9 +1,9 @@
 import isolation  # noqa: F401
 import collections
 
-import test_board_lead_series
+import test_board_operator_series
 from test_board_keys import Screen
-from test_board_lead_series import FIRST, SECOND
+from test_board_operator_series import FIRST, SECOND
 
 
 class Painted(Screen):
@@ -23,7 +23,7 @@ class Painted(Screen):
         return " ".join(self.rows[y].strip() for y in sorted(self.rows))
 
 
-class KeepOfferHeight(test_board_lead_series.LeadSeries):
+class KeepOfferHeight(test_board_operator_series.OperatorSeries):
     def drawn(self, width=80):
         screen = Painted(width)
         self.board.paint(screen, collections.defaultdict(int))

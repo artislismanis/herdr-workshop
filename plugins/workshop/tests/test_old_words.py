@@ -76,14 +76,14 @@ class OldAndNew(unittest.TestCase):
 
         self.assertEqual(cell("ticket", "park"), cell("work_item", "stop"))
 
-    def test_the_lead_gets_the_same_chores(self):
+    def test_the_principal_gets_the_same_chores(self):
         rand = random.Random(1)
         for _ in range(ROUNDS):
             old = rand.choices(("fix", "merge", "resume", "tickets", "work_items", "land", "merge-finished"), k=rand.randint(0, 8))
             new = [{"tickets": "work_items", "land": "merge-finished"}.get(word, word) for word in old]
             with self.subTest(act=old):
-                self.assertEqual((launch.bad_lead({"lead": {"act": old}}), launch.acts_of({"lead": {"act": old}})), ("", frozenset(new)))
-                self.assertEqual(launch.acts_of({"lead": {"act": new}}), frozenset(new))
+                self.assertEqual((launch.bad_roles({"operator": {"act": old}}), launch.acts_of({"operator": {"act": old}})), ("", frozenset(new)))
+                self.assertEqual(launch.acts_of({"operator": {"act": new}}), frozenset(new))
 
     def test_the_same_sources_are_switched_on_and_each_counts_once(self):
         rand = random.Random(1)
@@ -103,7 +103,7 @@ class OldAndNew(unittest.TestCase):
     def test_a_wrong_value_still_fails_and_the_message_gives_new_words_alone(self):
         for value in ("tickets", ["made-up"], ["tickets", 1], True, [["tickets"]]):
             with self.subTest(act=value):
-                said = launch.bad_lead({"lead": {"act": value}})
+                said = launch.bad_roles({"operator": {"act": value}})
                 self.assertIn("work_items", said)
                 self.assertIn("merge-finished", said)
                 self.assertNotRegex(said, r"\btickets\b|\bland\b")
@@ -153,25 +153,25 @@ class Traced(unittest.TestCase):
 
 class Doctor(unittest.TestCase):
     CFG = {
-        "lead": {"act": ["fix", "tickets", "land"]},
+        "operator": {"act": ["fix", "tickets", "land"]},
         "repos": {"a": {"auto_approve": ["ticket"], "profiles": {"S-low": {"step": {"tasks": {"publish": "ticket", "then": {"BLOCKED": {"park": "s3cret"}}}}}}}},
     }
     PLACES = (
-        "`lead.act` from `tickets` to `work_items`",
-        "`lead.act` from `land` to `merge-finished`",
+        "`operator.act` from `tickets` to `work_items`",
+        "`operator.act` from `land` to `merge-finished`",
         "`repos.a.auto_approve` from `ticket` to `work_item`",
         "`repos.a.profiles.S-low.step.tasks.publish` from `ticket` to `work_item`",
         "`repos.a.profiles.S-low.step.tasks.then.BLOCKED.park` to `stop`",
     )
     NEW = {
-        "lead": {"act": ["work_items", "merge-finished"]},
+        "operator": {"act": ["work_items", "merge-finished"]},
         "repos": {"a": {"auto_approve": ["work_item"], "pipeline": "delivery", "profiles": {"S-low": {"step": {"tasks": {"publish": "work_item", "then": {"BLOCKED": {"stop": "park"}}}}}}}},
     }
 
     def test_each_old_value_in_the_config_has_its_place_and_new_word_and_no_other_text(self):
         self.assertEqual(list(doctor.old_words(self.CFG)), list(self.PLACES))
         self.assertEqual(list(doctor.old_words(self.NEW)), [])
-        self.assertEqual(list(doctor.old_words({"lead": {"act": ["land", "merge-finished"]}})), ["`lead.act` from `land` to `merge-finished`"])
+        self.assertEqual(list(doctor.old_words({"operator": {"act": ["land", "merge-finished"]}})), ["`operator.act` from `land` to `merge-finished`"])
 
     def test_doctor_warns_of_the_config_and_stays_green(self):
         def check(cfg):

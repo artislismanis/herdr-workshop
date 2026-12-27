@@ -4,7 +4,7 @@ from pathlib import Path
 
 PERSON = "person"  # the `by` of what a person sent
 PRINCIPAL = "principal"  # the `by` of what the Principal sent by command
-LEAD = "lead"  # the `by` of a note it left after a clash of two plans
+PICK = "lead"  # the `by` of a note it left after a clash of two plans
 FROM_PRINCIPAL = "This is from the Principal, an agent. No person said it. It settles no review finding and accepts no risk."
 
 
@@ -15,7 +15,7 @@ def marked(text: str, by: str) -> str:
 
 def said_by(by: str | None, person: str) -> str:
     """What a reader calls the saved sender, where `person` is its name for a person. Empty with none saved, so the reader words that with no person in it."""
-    return person if by == PERSON else "the Principal, an agent," if by in (PRINCIPAL, LEAD) else ""
+    return person if by == PERSON else "the Principal, an agent," if by in (PRINCIPAL, PICK) else ""
 
 
 def in_files(*paths: Path) -> bool:

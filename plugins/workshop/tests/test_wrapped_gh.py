@@ -65,10 +65,10 @@ def repo() -> Path:
     return work
 
 
-def lead_allowing(*allow: str) -> list[str]:
+def principal_allowing(*allow: str) -> list[str]:
     home = Path(tempfile.mkdtemp()) / "lead"
     with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, {"result": {"tabs": []}}, MADE]), mock.patch("workshop.tools.run"):
-        Tools().open_lead(home, allow=list(allow))
+        Tools().open_principal(home, allow=list(allow))
     return deny_of(json.loads((home / LEAD_FLAG).read_text()))
 
 
@@ -220,7 +220,7 @@ class Wrapped(unittest.TestCase):
         self.assertFalse(refused(deny, "bash -c 'gh issue create -t x'"))
         self.assertTrue(refused(deny, "env gh issue edit 5"))
 
-    def test_the_lead_tab_keeps_what_it_may_run_and_no_more(self):
+    def test_the_principal_keeps_what_it_may_run_and_no_more(self):
         for file in (LEAD_FLAG, LOCAL_SETTINGS):
             plain, work_items = f"Principal, {file}", f"Principal with work items, {file}"
             self.assert_runs(plain, "bash -c 'gh issue create -t x'", "bash -c 'gh pr -R o/r view 5 --json mergeable'")
@@ -228,9 +228,9 @@ class Wrapped(unittest.TestCase):
             self.assert_runs(work_items, "env gh pr close 5")
             self.assert_refused(work_items, "env gh pr close 5 -d", "/usr/bin/gh issue comment 5 --delete-last")
 
-    def test_lead_allow_lifts_a_whole_rule_behind_each_prefix(self):
+    def test_principal_allow_lifts_a_whole_rule_behind_each_prefix(self):
         for phrase in ("gh pr review", "Bash(gh pr review *)"):
-            deny, both = lead_allowing(phrase), ["gh pr review 5", *wrapped("gh pr review 5")]
+            deny, both = principal_allowing(phrase), ["gh pr review 5", *wrapped("gh pr review 5")]
             self.assertEqual(let_by(deny, both), both, phrase)
             self.assertTrue(refused(deny, "env gh pr merge 5"))
 

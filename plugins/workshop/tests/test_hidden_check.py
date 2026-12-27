@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import hidden, lead  # noqa: E402
+from workshop import hidden, operator  # noqa: E402
 from workshop.engine_base import CHECK_ROOM, CHECK_TIMEOUT  # noqa: E402
 from workshop.features import hidden_check  # noqa: E402
 from workshop.features.note import note  # noqa: E402
@@ -116,12 +116,12 @@ class TwiceRed(Checked):
         run = self.red(run, 1, 0)
         self.assertEqual((run.current["id"], run.stands, self.answers()), ("build", "working", [(1, "test setup"), (1, "code")]))
 
-    def test_a_second_wrong_test_stops_the_run_for_the_lead_and_pass_passes_the_line(self):
+    def test_a_second_wrong_test_stops_the_run_for_the_principal_and_pass_passes_the_line(self):
         run = self.write_again(self.twice("1 | test | too much"))
         self.tools.replies = ["1 | test | still too much"]
         run = self.red(run, 1, 0)
         self.assertEqual((run.stands, run.current["id"], run.reason_code), ("stop", "proof", "failed"))
-        self.assertIn("Done line 1, 'A locked account is refused.'", lead.stopped(run))
+        self.assertIn("Done line 1, 'A locked account is refused.'", operator.stopped(run))
         self.assertNotIn("still too much", run.reason)
         self.assertEqual(run.hidden_rewrites, ["A locked account is refused."])
         run = self.engine.accept(run)

@@ -15,7 +15,7 @@ from unittest import mock
 from fakes import Case
 from workshop.engine_base import COMMITTED_SECRET
 from workshop.features import diff_rules
-from workshop.lead import PERSON
+from workshop.operator import PERSON
 from workshop.shell import Limited, ToolError
 from workshop.sources import Comment
 from workshop.spacing import forms

@@ -94,7 +94,7 @@ class GoEnds(Case):
                 self.ended(f"{key} has a new run on it")
 
     def fixing(self, seen=""):
-        """`merge` in `[lead] act`, your go on the PR at seen, and workshop's conflict fix on it, waiting for "Push it". By default you saw the commit the fix starts from."""
+        """`merge` in `[operator] act`, your go on the PR at seen, and workshop's conflict fix on it, waiting for "Push it". By default you saw the commit the fix starts from."""
         self.engine.acts = frozenset({"merge"})
         self.go(self.delivered())
         seen = seen or self.tools.head(self.root)
@@ -107,7 +107,7 @@ class GoEnds(Case):
 
     def finish(self):
         with cli_patch("repo_of", return_value=("repo", "9")):
-            finish_merges(self.engine, {"lead": {"act": ["merge"]}, "repos": {"repo": {"merge": "admin", "path": str(self.root), "without_me": ALONE}}})
+            finish_merges(self.engine, {"operator": {"act": ["merge"]}, "repos": {"repo": {"merge": "admin", "path": str(self.root), "without_me": ALONE}}})
         return self.engine.store.read(MERGING).get(URL)
 
     def test_with_merge_in_act_a_conflict_fix_keeps_the_go_and_moves_it_to_the_fix(self):
@@ -189,7 +189,7 @@ class GoEnds(Case):
         """`M` at seen on a PR that conflicts, with no go before it. begin stands in for starting the fix."""
         self.engine.store.write(MERGING, {})
         gap = {"behind": 1, "base": "b1", "branch": "main", "mergeable": "CONFLICTING"}
-        cfg = {"lead": {"act": ["fix", "merge"]}, "repos": {"repo": {"merge": "admin", "path": str(self.root), "without_me": ALONE}}}
+        cfg = {"operator": {"act": ["fix", "merge"]}, "repos": {"repo": {"merge": "admin", "path": str(self.root), "without_me": ALONE}}}
         with cli_patch("repo_of", return_value=("repo", "9")), cli_patch("begin_fix_conflict", side_effect=begin):
             fix_first(self.engine, cfg, URL, seen, [], gap, None, "")
 

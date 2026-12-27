@@ -18,7 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fakes import tokens  # noqa: E402
-from test_lead_token import MADE, SPACES  # noqa: E402
+from test_principal_token import MADE, SPACES  # noqa: E402
 from test_one_off_settings import reading  # noqa: E402
 from test_read_token import repo  # noqa: E402
 from workshop.__main__ import main  # noqa: E402
@@ -101,7 +101,7 @@ class Case(unittest.TestCase):
                 return [found[-1]], self.session(seen["words"]) or f"{kind}-1", seen
             else:
                 with mock.patch("workshop.tools.run_json", side_effect=[SPACES, MADE] if kind == "workstream" else [SPACES, {"result": {"tabs": []}}, MADE]):
-                    self.tools.open_lead(home) if kind == "lead" else self.tools.open_workstream_lead(home, "brief", [], [], "ws")
+                    self.tools.open_principal(home) if kind == "lead" else self.tools.open_workstream_lead(home, "brief", [], [], "ws")
                 files = [home / ".claude" / "settings.flag.json", home / ".claude" / "settings.local.json"]
         return [json.loads(path.read_text(encoding="utf-8")) for path in files], self.session(seen["words"]) or f"{kind}-1", seen
 
@@ -180,7 +180,7 @@ class Starts(Case):
             self.assertNotIn("--session-id" if kind == "call" else "nothing", seen["words"])
         self.assertFalse([rule for rule in agent_settings()["permissions"]["deny"] if "token" in rule and rule.startswith("Read(")])
 
-    def test_the_lead_tab_with_a_token_is_still_refused_the_delivery_label(self):
+    def test_the_principal_with_a_token_is_still_refused_the_delivery_label(self):
         with self.config.open("a", encoding="utf-8") as out:
             out.write("[repos.a]\n")
         started = self.start("lead")
@@ -487,7 +487,7 @@ class Commands(Case):
         done = subprocess.run(["bash", "-c", command], env=self.base, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.stdout.split(), [YOURS] * 2, done.stderr)
 
-    def test_a_repo_command_from_the_lead_gets_nothing_and_what_follows_it_keeps_the_token(self):
+    def test_a_repo_command_from_the_principal_gets_nothing_and_what_follows_it_keeps_the_token(self):
         out = self.home / "out"
         then = self.workshop(f'Path({str(out / "then")!r}).write_text(run("gh", "x"))')
         out.mkdir()

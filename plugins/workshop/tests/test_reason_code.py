@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_diff_rules
-import test_lead
+import test_operator
 import test_note
 import test_plan_clash
 import test_protected_edit
@@ -20,7 +20,7 @@ from fakes import Case, stacked_on_a_conflict
 from test_events import sources
 from test_run_outcome import figures, log, writes
 from test_stop_kinds import CLI_ONLY
-from workshop import lead, rules, tick
+from workshop import operator, rules, tick
 from workshop.engine import Engine
 from workshop.engine_base import Park, route_code
 from workshop.events import EVENTS, render, logged_as
@@ -36,7 +36,7 @@ from workshop.tools import CommitRefused, Conflict, Shadowed
 
 DOCS = Path(__file__).resolve().parents[3] / "docs/reference"
 STOPPED = ("stop", "wait")
-ACTS = {"lead": {"act": ["fix", "resume"]}, "repos": {}}
+ACTS = {"operator": {"act": ["fix", "resume"]}, "repos": {}}
 BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 
 PLACE = {"Park": 1, "_park": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
@@ -286,7 +286,7 @@ class Codes(Case):
 class Unknown(Case):
     """An unknown stop is the person's, whatever its text says."""
 
-    claude = test_lead.Lead.claude
+    claude = test_operator.Operator.claude
 
     def setUp(self):
         super().setUp()
@@ -308,7 +308,7 @@ class Unknown(Case):
 
     def test_no_look_no_rule_and_no_resume_after_a_tick(self):
         for rule, (reason, step) in self.PASSING.items():
-            with self.subTest(rule.name), mock.patch.object(lead, "resume_at", return_value=1.0):
+            with self.subTest(rule.name), mock.patch.object(operator, "resume_at", return_value=1.0):
                 self.setUp()
                 self.assertIs(rules.match(reason, "broken"), rule)
                 run = self.stopped(UNKNOWN, reason, step)
@@ -324,9 +324,9 @@ class Unknown(Case):
                 self.setUp()
                 self.assertEqual(self.stopped("broken", *self.PASSING[rule]).stands, "working")
 
-    def test_the_lead_still_looks_at_a_stop_with_a_code(self):
+    def test_the_operator_still_looks_at_a_stop_with_a_code(self):
         self.stopped("broken", "tasks failed: x")
-        tick.ask_lead(self.engine, ACTS)
+        tick.ask_operator(self.engine, ACTS)
         self.assertEqual(len(self.calls), 1)
 
     def test_a_question_with_no_code_gets_no_look(self):
@@ -334,7 +334,7 @@ class Unknown(Case):
         (self.kept() / "ask.md").write_text("Ask: Which API?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
         self.engine._wait(run, "tasks asks: Which API?", UNKNOWN)
         self.engine.save(run)
-        tick.ask_lead(self.engine, ACTS)
+        tick.ask_operator(self.engine, ACTS)
         self.assertEqual((self.engine.store.load(run.repo, run.key).stands, self.calls), ("wait", []))
 
     def test_a_conflict_below_leaves_it(self):
@@ -346,11 +346,11 @@ class Unknown(Case):
 
     def test_a_hold_set_during_a_look_stands(self):
         run = self.stopped("broken", "tasks failed: x")
-        found = tick.consult_lead(self.engine, ACTS)
+        found = tick.consult_operator(self.engine, ACTS)
         self.assertEqual(len(self.calls), 1)
         hold.hold(self.engine, ["hold", run.key, "Design is open"])
         before = self.engine.store.load(run.repo, run.key)
-        tick.ask_lead(self.engine, ACTS, found)
+        tick.ask_operator(self.engine, ACTS, found)
         after = self.engine.store.load(run.repo, run.key)
         self.assertEqual((after.stands, after.reason_code), ("stop", ON_HOLD))
         self.assertEqual(asdict(after), asdict(before))

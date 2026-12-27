@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import unittest
 
 import test_pre_existing_tests as base
-from workshop import lead
+from workshop import operator
 
 
 class BrokenRecord(base.Old):
@@ -14,7 +14,7 @@ class BrokenRecord(base.Old):
         (self.folder / "checked.json").write_text("broken", encoding="utf-8")
         self.ran(1)
         self.assertEqual(self.run_.stands, "stop", self.run_.reason)
-        if lead.stopped(self.run_):  # the Operator retries where it may, and the new agent ends cleanly
+        if operator.stopped(self.run_):  # the Operator retries where it may, and the new agent ends cleanly
             self.run_ = self.engine.retry(self.run_, "", person=False, who="The Operator")
             if self.run_.phase == "prompted":
                 self.review()
