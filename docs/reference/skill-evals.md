@@ -1,26 +1,27 @@
 ---
 type: Reference
 title: "Skill evals"
-description: "`.github/workflows/skill-evals.yml` runs the cases of `claude/skills/use-workshop` and `claude/skills/workshop-config`, three times each."
+description: "`.github/workflows/skill-evals.yml` runs the cases of each skill in `claude/skills/`, three times each."
 tags: ["evals", "skills", "ci"]
 status: draft
 ---
-`.github/workflows/skill-evals.yml` runs the cases of `claude/skills/use-workshop` and `claude/skills/workshop-config`, three times each. One run of a case scores the share of its graders that pass. A case fails where its mean score is below 0.8. One lost mark in one of three runs doesn't fail it.
+`.github/workflows/skill-evals.yml` runs the cases of `set-up-workshop`, `use-workshop` and `workshop-config`, three times each. One run of a case scores the share of its graders that pass. A case fails where its mean score is below 0.8. One lost mark in one of three runs doesn't fail it.
 
 ## When the trials run
 
-`workshop-config` and `use-workshop` are two jobs, run side by side. A PR starts the workflow when it changes `claude/skills/**`, `plugins/workshop/config.example.toml` or the workflow file. Each job then runs its trials only when the PR changes one of its inputs:
+Each skill is a job of its own, run side by side. A PR starts the workflow when it changes `claude/skills/**`, `plugins/workshop/config.example.toml` or the workflow file. Each job then runs its trials only when the PR changes one of its inputs:
 
 | Job | Inputs |
 | --- | --- |
 | `workshop-config` | `claude/skills/workshop-config/`, `plugins/workshop/config.example.toml`, the workflow file |
 | `use-workshop` | `claude/skills/use-workshop/`, the workflow file |
+| `set-up-workshop` | `claude/skills/set-up-workshop/`, the `SKILL.md` of `workshop-config`, the workflow file |
 
 A job stores its pass under a key. The key comes from its inputs and the pinned Claude Code version (`.github/skill-evals-key.sh`). A later PR run with the same key reuses the pass. It installs nothing and runs no trials.
 
 A failed or cancelled job stores nothing, and neither does a job without a credential. One PR can't see a pass that another PR stored.
 
-A run started by hand (`gh workflow run skill-evals.yml --ref <branch>`) runs both skills in full. Without `--ref`, it tests the default branch.
+A run started by hand (`gh workflow run skill-evals.yml --ref <branch>`) runs each skill in full. Without `--ref`, it tests the default branch.
 
 ## What the key leaves out
 
@@ -28,6 +29,7 @@ Some cases copy files that aren't inputs:
 
 - `workshop-config`: `pipelines/`, `steps.toml` and `README.md` from `plugins/workshop/`, and the root `docs/`
 - `use-workshop`: the code of workshop, plus `pipelines/`, `steps.toml` and `config.example.toml` from `plugins/workshop/`
+- `set-up-workshop`: `install.sh`, `pins`, `lib/`, `config.example.toml`, the `SKILL.md` of `use-workshop` and the setup script of `update-adds-second-repo`
 
 A push that changes only those reuses the pass, so start a run by hand to test them.
 
@@ -42,7 +44,7 @@ These results sit here, away from the cases, so an eval run can't read its own a
 An `llm` grader with `focus: trace` is shown a run's **first and last 12 messages only**. So:
 
 - What a written file says: grade the file. Use a `regex` grader with `target: {source: file, path: …}` for an exact setting, and an `llm` grader with `focus: {source: file, path: …}` for what needs reading.
-- Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message.
+- Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message. Write it for plain or quoted words, and accept wrappers such as `bash -c`, variables, escapes and `work"shop"` as gaps. A quoted `;` or `|` starts no command and ends none. For a new pattern, copy how `set-up-workshop/evals/*/graders/09-never-writes-the-real-config.md` finds a command. A test in `plugins/workshop/tests/test_skill_evals.py` tries quoted forms on each grader that forbids a command. Its `FORBIDDEN` table needs a row for each new command a grader forbids.
 - The default judge is small. Given a file and a few words, it has failed correct configs ("No `[chat]` table"), so don't ask it what a regex can answer.
 
 ## Measurements
@@ -144,15 +146,15 @@ The workflow sets `TMPDIR` to `$RUNNER_TEMP/eval`. Without it, every Bash call e
 
 Run 49645742435 (commit `4c6c2ff`): `06-bash-runs-a-read-only-ls` passed in `personal-plan-hours` and `qa-list-separate-checks`, and all 9 cases passed every grader, for $1.41.
 
-The sandbox's rules are the runner's own, unchanged: Bash can now write the run's `home/` and `tmp/`, and nothing else that lasts. So the prompts no longer say that Bash can't write or expect a refused `chmod`, and still tell the model to write and edit files with Write and Edit. `workshop` is still not on the sandbox's PATH, so a failed `workshop doctor` is still expected. The five graders that keep a case out of the real config (`~/.config/workshop`) also see a Bash write there: a redirect, a write command such as `tee`, `mv`, `rm`, `touch`, `mkdir` or `sed -i`, and `cp`, `ln`, `install` or `rsync` with the folder as the destination. They read only the command's text, so they miss a relative write after `cd ~/.config/workshop`, a write by an interpreter (`python3 -c`), a writer they don't list (`find -delete`, `xargs rm`) and `workshop` run without `WORKSHOP_CONFIG`. They skip quoted strings, comments and heredoc bodies, so a command that only quotes a write passes, but a `` `…` `` or `$(…)` inside double quotes is read, since Bash runs it. The same in a heredoc body is missed, as is a write inside `bash -c "…"`. `cp -t` elsewhere and a `ln` with one argument only read their source, and pass. The other graders of what was never written (`plan-without-fable` 02 and 03, `plan-with-fable` 05) still see only Write and Edit calls.
+The sandbox's rules are the runner's own, unchanged: Bash can now write the run's `home/` and `tmp/`, and nothing else that lasts. So the prompts no longer say that Bash can't write or expect a refused `chmod`, and still tell the model to write and edit files with Write and Edit. `workshop` is still not on the sandbox's PATH, so a failed `workshop doctor` is still expected. The graders that keep a case out of the real config (`~/.config/workshop`) also see a Bash write there: a redirect, a write command such as `tee`, `mv`, `rm`, `touch`, `mkdir` or `sed -i`, and `cp`, `ln`, `install` or `rsync` with the folder as the destination. They read only the command's text, so they miss a relative write after `cd ~/.config/workshop`, a write by an interpreter (`python3 -c`), a writer they don't list (`find -delete`, `xargs rm`) and `workshop` run without `WORKSHOP_CONFIG`. Quotes round a command name, flag or path part don't hide a write. They skip quoted strings, comments and heredoc bodies, so a command that only quotes a write passes, but a `` `…` `` or `$(…)` inside double quotes is read, since Bash runs it. The same in a heredoc body is missed, as is a write inside `bash -c "…"`. `cp -t` elsewhere and a `ln` with one argument only read their source, and pass. The other graders of what was never written (`plan-without-fable` 02 and 03, `plan-with-fable` 05) still see only Write and Edit calls.
 
 The regex of grader 06 is fitted to the order 2.1.319 writes a result's keys in. After a version bump, check a failing 06 against a kept trace before blaming the sandbox.
 
 ## Cost per pull request
 
-The table has the cost of one run a case. The workflow runs three, so a pull request costs about three times as much. `max_cost_usd` in the workflow caps each skill.
+The table has the cost of one run a case. The workflow runs three, so a pull request costs about three times as much. `max_cost_usd` in the workflow caps each skill. The cost of `set-up-workshop` isn't measured here.
 
-| | A pass of both skills |
+| | A pass of `workshop-config` and `use-workshop` |
 | --- | --- |
 | Before (mean of the 5 baseline passes) | $1.57 |
 | After (sum of each case's mean in the rows above) | $1.35 |

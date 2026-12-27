@@ -18,6 +18,7 @@ HERDR_CONFIG="${HERDR_CONFIG_PATH:-$HOME/.config/herdr/config.toml}"
 HERDR_SKILL="$CLAUDE_DIR/skills/herdr/SKILL.md"
 WORKSHOP_SKILL="$CLAUDE_DIR/skills/workshop-config/SKILL.md"
 USE_SKILL="$CLAUDE_DIR/skills/use-workshop/SKILL.md"
+SETUP_SKILL="$CLAUDE_DIR/skills/set-up-workshop/SKILL.md"
 HERDR_BIN="$HOME/.config/herdr/bin"
 HERDR_SCRIPTS=(herdr-lib.sh wt-open wt-remove-current wt-prune send-to-agent hunk-review-open pane-at-end hunk-pr-notes hunk-pr-push open-link notify-send win-bridge win-bridge-listener.ps1 win-bridge-go.ps1)
 XDG_OPEN="$HOME/.local/bin/xdg-open"
@@ -50,7 +51,7 @@ rm -f$(printf ' "%s"' "${WT_HOOKS[@]/#/$WT_DIR/hooks/}")
 rmdir --ignore-fail-on-non-empty "$WT_DIR/hooks" 2>/dev/null || true
 # Strips only our block; your own worktrunk settings below it stay.
 sed -i --follow-symlinks '/^# >>> herdr-workshop:worktrunk >>>$/,/^# <<< herdr-workshop:worktrunk <<<$/d' "$WT_DIR/config.toml"
-rm -rf "$RULES_DIR" "$(dirname "$HERDR_SKILL")" "$(dirname "$WORKSHOP_SKILL")" "$(dirname "$USE_SKILL")"
+rm -rf "$RULES_DIR" "$(dirname "$HERDR_SKILL")" "$(dirname "$WORKSHOP_SKILL")" "$(dirname "$USE_SKILL")" "$(dirname "$SETUP_SKILL")"
 sed -i --follow-symlinks '/^# >>> herdr-workshop:herdr >>>$/,/^# <<< herdr-workshop:herdr <<<$/d' "$HERDR_CONFIG"
 herdr integration uninstall claude 2>/dev/null || true
 rm -f$(printf ' "%s"' "${HERDR_SCRIPTS[@]/#/$HERDR_BIN/}")
@@ -98,6 +99,7 @@ install_file "$REPO_ROOT/claude/rules/workbench.md" "$RULES_DIR/workbench.md" 64
 remove_left_over "$CLAUDE_DIR/rules/herdr-workbench"
 install_file "$REPO_ROOT/claude/skills/workshop-config/SKILL.md" "$WORKSHOP_SKILL" 644
 install_file "$REPO_ROOT/claude/skills/use-workshop/SKILL.md" "$USE_SKILL" 644
+install_file "$REPO_ROOT/claude/skills/set-up-workshop/SKILL.md" "$SETUP_SKILL" 644
 # After the new skill is written, so a run cut short leaves both and never neither.
 remove_left_over "$CLAUDE_DIR/skills/operate-workshop"
 

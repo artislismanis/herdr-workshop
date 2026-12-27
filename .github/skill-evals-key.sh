@@ -8,6 +8,7 @@ paths=("claude/skills/$skill" .github/workflows/skill-evals.yml)
 case "$skill" in
   workshop-config) paths+=(plugins/workshop/config.example.toml) ;;
   use-workshop) ;;
+  set-up-workshop) paths+=(claude/skills/workshop-config/SKILL.md) ;;
   *) echo "skill-evals-key: unknown skill: $skill" >&2; exit 2 ;;
 esac
 

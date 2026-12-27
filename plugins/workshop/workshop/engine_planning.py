@@ -177,7 +177,7 @@ class Planning:
         if not reviewing and prompt not in ("tasks.md", "revise.md"):
             return ""
         work, ref = Path(run.worktree), f"origin/{self._root_base(run)}"
-        files = {path: self.tools.file_at(work, ref, path) or "" for path in self.tools.listed_at(work, ref, adr.ADRS) if path.endswith(".md")}
+        files = {path: self.tools.file_at(work, ref, path) or "" for folder in adr.FOLDERS for path in self.tools.listed_at(work, ref, folder) if path.endswith(".md")}
         glossary = self.tools.file_at(work, ref, adr.GLOSSARY)
         copy = self.store.files(run) / "glossary.md"
         if glossary:
