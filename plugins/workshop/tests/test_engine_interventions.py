@@ -424,7 +424,7 @@ class FinishedRuns(Case):
         self.assertEqual(self.two_ticks(run), ([], 0, 0))
         self.assertEqual(self.engine.store.load(run.repo, run.key).how, "closed")
 
-    def test_a_done_run_not_yet_landed_is_followed_to_its_merge(self):
+    def test_a_done_run_not_yet_ended_is_followed_to_its_merge(self):
         self.tools.pr = {"state": "MERGED", "headRefOid": "one", "mergeCommit": {"oid": "abc"}}
         run = self.stale()
         self.assertEqual(self.two_ticks(run), ([], 0, 0))

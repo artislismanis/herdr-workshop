@@ -212,7 +212,6 @@ class Added(unittest.TestCase):
             code, out, _ = run("events")
         self.assertEqual(code, 0)
         self.assertIn("## `ended`", out)
-        self.assertNotIn("## `landed`", out)
 
     def test_the_store_logs_its_event_and_events_prints_it(self):
         store = Store(Path(os.environ["XDG_STATE_HOME"]))

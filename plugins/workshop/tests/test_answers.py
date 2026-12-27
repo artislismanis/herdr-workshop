@@ -175,7 +175,7 @@ class Proposals(Case):
         self.look(self.proposal([]), self.proposal([9]), self.proposal([1]), self.proposal([1], line="Two\nlines", beyond="x"), self.proposal("1"))
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
-        self.look()  # a ticket-specific answer, and a model that proposes nothing
+        self.look()  # an answer for one work item, and a model that proposes nothing
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
         self.look(self.proposal([1], beyond="It's how the team names every one."))

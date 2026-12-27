@@ -31,8 +31,8 @@ def jira_of(description, attachments):
 
 
 class StaleAndSharedQuotes(Reconcile):
-    def quoted(self, sibling, quote, landed="DE-1"):
-        self.merge(landed)
+    def quoted(self, sibling, quote, merged="DE-1"):
+        self.merge(merged)
         self.look({"entries": [ENTRY], "proposals": [{"sibling": f"repo/{sibling}", "quote": quote, "change": "Call `Table.read`.", "entry": 1}]})
         self.assertEqual(len(self.tools.asked), 1)  # the look ran
         return [c["sibling"] for c in self.cards()]
@@ -53,7 +53,7 @@ class StaleAndSharedQuotes(Reconcile):
         workstreams.split(self.store, "repo", TEAM, "### Approach\n\nThe third plan.\n")
         self.assertEqual(self.quoted("DE-3", OLD), [])
 
-    def test_a_part_that_builds_on_the_landed_one_keeps_its_card_from_the_first_design(self):
+    def test_a_part_that_builds_on_the_merged_one_keeps_its_card_from_the_first_design(self):
         workstreams.split(self.store, "repo", TEAM, FIRST)
         self.brief("DE-2", f"Build part two.\n\n## The design this work item comes from\n\n{FIRST}\n")
         workstreams.split(self.store, "repo", TEAM, SECOND)
@@ -72,7 +72,7 @@ class StaleAndSharedQuotes(Reconcile):
                     self.assertIn(OLD, (self.store.files(run) / "work-item.md").read_text(encoding="utf-8"))
                     self.assertEqual(self.quoted("DE-3", OLD), [])
 
-    def test_a_jira_part_that_builds_on_the_landed_one_keeps_its_card_from_the_first_design(self):
+    def test_a_jira_part_that_builds_on_the_merged_one_keeps_its_card_from_the_first_design(self):
         workstreams.split(self.store, "repo", TEAM, SECRET)
         workstreams.split(self.store, "repo", TEAM, SECOND)
         jira, opened, make = self.attached("Build only PR 2.", {"design.md": SECRET}, "DE-2")
@@ -101,7 +101,7 @@ class StaleAndSharedQuotes(Reconcile):
             self.engine._write_work_item(run)
             self.assertEqual(self.quoted("DE-3", REQUIRED), [])
 
-    def test_a_jira_part_that_builds_on_the_landed_one_keeps_its_card_from_the_shared_requirements(self):
+    def test_a_jira_part_that_builds_on_the_merged_one_keeps_its_card_from_the_shared_requirements(self):
         workstreams.split(self.store, "repo", TEAM, SECOND)
         jira, opened, make = self.attached("Build only PR 2.", {"requirements.md": REQUIRED}, "DE-2")
         run = self.run_of("DE-2")

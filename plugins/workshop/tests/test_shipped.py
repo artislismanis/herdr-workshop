@@ -296,12 +296,12 @@ def generated(seed):
             add("spent", key, step="build", usd=pick.choice((None, 0.25, 0.5, 2.0)), tokens_in=1, tokens_out=1, minutes=1.0)
 
     for _ in range(pick.randrange(1, 25)):
-        kind, digit = pick.choice(("ticket", "analysis", "sweep")), pick.randrange(6)
+        kind, digit = pick.choice(("work_item", "analysis", "sweep")), pick.randrange(6)
         key, number, ended = f"sweep-docs-{digit}" if kind == "sweep" else str(digit), digit + 10, pick.random() < 0.8
         spend(f"prep-{key}")
         add("claimed", key)
         spend(key)
-        if kind == "ticket":
+        if kind == "work_item":
             add("finished", key, pr=PR.format(number), pipeline="delivery")
             for _ in range(pick.choice((1, 1, 2)) if ended else 0):
                 spend(key)

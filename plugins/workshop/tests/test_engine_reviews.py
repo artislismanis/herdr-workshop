@@ -249,28 +249,28 @@ class Reviews(unittest.TestCase):
         self.to_review(self.start())
         self.assertEqual(self.tools.threads_loaded, 1)
 
-    def landed(self, head="one"):
+    def merged(self, head="one"):
         run = self.to_review(self.start())
         run.branch = "workshop/pr-7"  # a merge keeps the worktree of any other branch on a PR
         self.tools.pr = {"state": "MERGED", "isDraft": False, "reviewDecision": "", "headRefOid": head}
         return self.engine.land(run)
 
-    def test_a_landed_run_takes_its_worktree_and_workspace_with_it(self):
+    def test_a_merged_run_takes_its_worktree_and_workspace_with_it(self):
         work = self.tools.work
-        run = self.landed()
+        run = self.merged()
         self.assertEqual(self.tools.removed, [work])
         self.assertEqual(self.tools.closed_workspaces, ["p1"])
         self.assertEqual((run.worktree, run.pane, run.how), ("", "", "merged"))
 
     def test_commits_not_on_the_pr_keep_the_worktree(self):
-        run = self.landed("someone-elses")
+        run = self.merged("someone-elses")
         self.assertEqual(self.tools.removed, [])
         self.assertTrue(run.worktree)
         self.assertEqual(run.how, "merged")
 
     def test_uncommitted_work_keeps_the_worktree_and_the_workspace(self):
         self.tools.remove_fails = True
-        run = self.landed()
+        run = self.merged()
         self.assertEqual(self.tools.closed_workspaces, [])
         self.assertTrue(run.worktree)
         self.assertIn("uncommitted", [e for e in self.engine.store.events(run) if e["type"] == "kept_worktree"][0]["reason"])
@@ -1566,7 +1566,7 @@ class Review(Case):
         self.assertIn("Already open", self.engine.review(run))
         self.assertEqual(self.tools.review_notes, "kept")
 
-    def test_a_landed_run_takes_no_more_pushes(self):
+    def test_a_merged_run_takes_no_more_pushes(self):
         run = self.finished()
         run.left_as = "merged"
         with self.assertRaises(KeyError):
@@ -1793,7 +1793,7 @@ class YourReview(Case):
         self.engine.land(run)
         self.assertEqual(len(self.your_review_rounds(run)), 1)
 
-    def test_after_a_rework_the_waiting_agent_hears_what_landed(self):
+    def test_after_a_rework_the_waiting_agent_hears_what_merged(self):
         run = self.to_draft()
         self.assertNotIn("Rework round", self.tools.prompts[-1][1])
         (self.kept() / "rework.md").write_text("Rename x to y.", encoding="utf-8")

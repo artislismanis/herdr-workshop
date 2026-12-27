@@ -175,7 +175,7 @@ class FakeThrottle:
         return {"5h": (10, 3600.0), "7d": (20, 86400.0)}
 
 def to_draft(*kept):
-    """The work item pipeline up to its draft PR, plus any of the steps named that it leaves out. TicketCi, TicketCopilot and PrText cover those."""
+    """The work item pipeline up to its draft PR, plus any of the steps named that it leaves out. WorkItemCi, WorkItemCopilot and PrText cover those."""
     pipeline = load("delivery")
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 

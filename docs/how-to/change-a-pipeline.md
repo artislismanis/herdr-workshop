@@ -103,7 +103,7 @@ Put your `grill-*.md` prompts in one `interview-work-item.md`. Start each line f
 Every agent runs in the repo, so it sees the repo's `AGENTS.md` or `CLAUDE.md`, skills and agents, and your own under `~/.claude`. It starts in your permission mode, `permissions.defaultMode` in `~/.claude/settings.json`, or Claude Code's default without one, even where the repo sets its own, such as plan. The checks workshop runs keep their temp files in `TMPDIR`, or `CLAUDE_CODE_TMPDIR`, from the `env` in that file, as Claude's own do. That keeps them off a `/tmp` held in memory. They split like this:
 
 - **The repo's conventions apply:** code style and structure, tests, its own commands, domain rules.
-- **How the work moves is workshop's:** the steps, branches, stacks, reviews, PRs, anything posted, replies to threads and work item moves. A repo skill, plugin or hook that offers its own flow for these, such as a ticket-to-PR plugin, is declined.
+- **How the work moves is workshop's:** the steps, branches, stacks, reviews, PRs, anything posted, replies to threads and work item moves. A repo skill, plugin or hook that offers its own flow for these, such as an issue-to-PR plugin, is declined.
 - **Where workshop says nothing,** such as prose style or commit messages, the repo's guidance applies.
 
 **Your workflow choices** change any of that, in a `workflow.md` beside the `prompts/` folders above: `~/.config/workshop/workflow.md` for every repo, and for one repo `~/.config/workshop/repos/<repo>/workflow.md` or else `<repo>/.workshop/workflow.md`. A step reads the shared file first, then the repo's own. Each stays whole under a heading that names it, and where they clash the repo's wins. Plain lines, one per area:

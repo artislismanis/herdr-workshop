@@ -130,7 +130,7 @@ def tree(root: Path) -> str:
 class SetUpSkill(unittest.TestCase):
     def test_the_six_steps_are_in_order_and_each_checks_first(self):
         steps = re.findall(r"^## (\d)\. (.+)$", text(), re.M)
-        titles = ["Tools", "Install", "First repo", "Doctor", "First ticket", "Where to look"]
+        titles = ["Tools", "Install", "First repo", "Doctor", "First work item", "Where to look"]
         self.assertEqual(steps, [(str(number), title) for number, title in enumerate(titles, 1)])
         for number, title in steps:
             self.assertIn("Check ", section(f"{number}. {title}"), title)
@@ -150,7 +150,7 @@ class SetUpSkill(unittest.TestCase):
 
     def test_each_change_waits_for_a_yes(self):
         rules = section("How to run each step")
-        self.assertIn("Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or a ticket start too.", rules)
+        self.assertIn("Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or the start of a work item too.", rules)
         found = asks(text())
         self.assertEqual([command for command, _ in found],
                          ["git clone", "./install.sh", "./install.sh", "herdr plugin link", "workshop doctor", "gh label create", "gh issue edit", "workshop start"])

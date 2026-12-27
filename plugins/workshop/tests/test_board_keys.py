@@ -1107,14 +1107,14 @@ class Keys(unittest.TestCase):
         self.board.tab, self.board.picked = DELIVERY, ("r", "9")
         self.told("The board hasn't read #9 yet. Press r.")
 
-    def test_m_on_a_landed_run_says_how_it_ended(self):
-        for landed, why in (("merged", "#9 is already merged."), ("closed", "#9 is closed."), ("dropped", f"The run of #9 was dropped. Merge it with: workshop merge {self.DRAFT}")):
-            with self.subTest(landed):
-                self.store.save(run("9", stands="finished", pr=self.DRAFT, left_as=landed))
+    def test_m_on_a_ended_run_says_how_it_ended(self):
+        for ended, why in (("merged", "#9 is already merged."), ("closed", "#9 is closed."), ("dropped", f"The run of #9 was dropped. Merge it with: workshop merge {self.DRAFT}")):
+            with self.subTest(ended):
+                self.store.save(run("9", stands="finished", pr=self.DRAFT, left_as=ended))
                 self.store.note("r", "9", "claimed", override=False, restart=False)
                 self.board.seen = None
                 self.board.reload()
-                self.board.tab, self.board.shown, self.board.picked = OPERATE if landed == "merged" else DELIVERY, True, ("r", "9")
+                self.board.tab, self.board.shown, self.board.picked = OPERATE if ended == "merged" else DELIVERY, True, ("r", "9")
                 self.assertEqual(self.board.selected(self.board.lines(120)), ("r", "9"))
                 self.told(why)
 
@@ -1613,7 +1613,7 @@ class Keys(unittest.TestCase):
         found = self.at_gate()
         found.sweeping = "docs"
         self.store.save(found)
-        (self.store.files(found) / "work-item.md").write_text("# k\n\nOpen tickets:\n- 1: One\n", encoding="utf-8")
+        (self.store.files(found) / "work-item.md").write_text("# k\n\nOpen work items:\n- 1: One\n", encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.assertNotIn("The work item", joined(self.board.detail((found.repo, found.key), 100)))
@@ -1807,7 +1807,7 @@ class Keys(unittest.TestCase):
         steps = {
             "sweep-docs": {"id": "decide", "kind": "gate", "report": "write-up", "proposals": True},
             "analysis": {"id": "approve", "kind": "gate", "report": "write-up", "go": "Post it", "then": {"REJECTED": {"goto": "write-up"}}},
-            "ticket": {"id": "release", "kind": "gate", "report": "write-up", "go": "They're done"},
+            "release": {"id": "release", "kind": "gate", "report": "write-up", "go": "They're done"},
         }
         self.board.engine.proposal.return_value = "Why: Already done."
         self.board.engine._proposals.return_value = [{"action": "close", "key": "3", "why": "Already done."}]
@@ -1817,8 +1817,8 @@ class Keys(unittest.TestCase):
             ("sweep-docs", "Keep it", ("send-to", "r/1", "Keep it")),
             ("analysis", "places: none", ("approve", "r/1", "places: none")),
             ("analysis", "Post it", ("approve", "r/1")),
-            ("ticket", "waiting on data", ("approve", "r/1", "Waiting on data")),
-            ("ticket", "It failed", ("send-to", "r/1", "It failed")),
+            ("release", "waiting on data", ("approve", "r/1", "Waiting on data")),
+            ("release", "It failed", ("send-to", "r/1", "It failed")),
         ):
             with self.subTest(pipeline=pipeline, typed=typed):
                 made = {"name": pipeline, "steps": [{"id": "investigate", "kind": "agent"}, {"id": "write-up", "kind": "agent"}, steps[pipeline]]}

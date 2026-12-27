@@ -42,7 +42,7 @@ status: draft
 | [Copilot threads](../how-to/connect-chat.md#chat) | Replies to a bot | `engine_keeping.py` | Off | `[review] copilot` | `step` |
 | [Chat](../how-to/connect-chat.md#chat) | Messages and reactions | `chat.py` | Off | `[chat]`, `after_post`, `claim` | `spent` |
 | [Publishers](../reference/pipelines.md#analysis-work-items) | Reports posted elsewhere | `publishers.py` | Off | `[[publishers]]` | `published` |
-| [Principal comments](../reference/operator.md#chores-the-operator-does-alone) | Comments and closes | `tools.py` | Refused | `tickets` in `[operator] act` | nothing |
+| [Principal comments](../reference/operator.md#chores-the-operator-does-alone) | Comments and closes | `tools.py` | Refused | `work_items` in `[operator] act` | nothing |
 | [Worktrees](../reference/workflow.md#the-path-of-a-work-item) | Your main checkout | `launch.py` | On | No setting | `worktree` |
 | [Leftovers](../../plugins/workshop/workshop/features/leftovers.md#leftovers) | Stopped runs and old worktrees | `features/leftovers.py` | On, hourly | No setting | `dropped`, `tidied`, `copy_removed` |
 | [Main checkout](../how-to/run-on-a-schedule.md#keep-checkouts-level) | Your files | `checkouts.py` | Fast-forward only | `update_checkouts` | `checkout_moved`, `checkout_left` |
@@ -108,7 +108,7 @@ A merge needs an approval where the base asks for one. It also needs one where w
 
 ## Speaking for you
 
-Workshop comments on your work items when a run starts, stops or has a draft. Replies on a PR wait for your go, and it posts no review without your key. Once on, Copilot replies need no go. Nor do comments and closes by the Principal with `tickets`. Workshop tags its own comments. Nothing checks the tag on those of the Principal.
+Workshop comments on your work items when a run starts, stops or has a draft. Replies on a PR wait for your go, and it posts no review without your key. Once on, Copilot replies need no go. Nor do comments and closes by the Principal with `work_items`. Workshop tags its own comments. Nothing checks the tag on those of the Principal.
 
 ## Agent isolation
 

@@ -343,7 +343,7 @@ class Loads(unittest.TestCase):
                 self.assertEqual((run.outcome, self.store.load("r", "7")), (outcome, run))
 
     def test_a_closed_pr_is_not_marked_as_a_drop(self):
-        marks = {landed: stage_state(made({"state": "working", "left_as": landed, "pr": URL}), [0]) for landed in ("closed", "dropped")}
+        marks = {ended: stage_state(made({"state": "working", "left_as": ended, "pr": URL}), [0]) for ended in ("closed", "dropped")}
         self.assertEqual(marks, {"closed": ("◐", "green", "working"), "dropped": ("◐", "red", "dropped")})
 
     def test_the_three_json_commands_hold_both_fields(self):

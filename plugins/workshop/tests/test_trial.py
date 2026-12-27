@@ -299,7 +299,7 @@ class Figures(unittest.TestCase):
                 self.assertEqual((row["verdicts"], row["passed"], row["pass_rate"]), counts)
 
     def test_a_wait_at_a_gate_is_no_stop(self):
-        for reason in ("tasks needs your approval.", "The report needs your go: /x/report.md\nTicket: https://example.com/1"):
+        for reason in ("tasks needs your approval.", "The report needs your go: /x/report.md\nWork item: https://example.com/1"):
             with self.subTest(reason=reason):
                 log = [ev("claimed"), step("running", "trial"), ev("wait", reason=reason)]
                 self.assertEqual([row["stops"] for row in trial.rows(log)], [0])

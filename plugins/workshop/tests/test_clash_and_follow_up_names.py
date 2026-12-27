@@ -41,7 +41,7 @@ class Saved(unittest.TestCase):
         self.saved_run = self.store.path("r", "1")
 
     def test_the_findings_keep_each_name(self):
-        ledger = {"F1": {"ticket": "a", "work_item": "b"}, "ticket": {"cause": "ticket"}}
+        ledger = {"F1": {"work_item": "b", "note": "a"}, "F2": {"cause": "work item"}}
         path = self.store.files(self.run_) / findings.FILE
         findings.save(path, ledger)
         self.assertEqual(path.read_text(encoding="utf-8"), old_dump(ledger))
@@ -72,11 +72,10 @@ class Clash(clashing.Clashes):
         self.assertEqual((event["clash"], event["other"], event["by"]), ("c1", "DE-1", "pick"))
         shown = self.tools.asked[0]["prompt"]
         self.assertIn('"work_item": "DE-1"', shown)
-        self.assertNotIn("ticket", shown)
 
-    def test_a_reply_with_the_old_name_alone_goes_to_the_person(self):
+    def test_a_reply_with_no_known_name_goes_to_the_person(self):
         self.clashing()
-        self.tools.replies = [json.dumps({"clashes": [{"ticket": "DE-1", "clash": True, "risk": "low", "pick": "DE-1", "why": "Older"}]})]
+        self.tools.replies = [json.dumps({"clashes": [{"item": "DE-1", "clash": True, "risk": "low", "pick": "DE-1", "why": "Older"}]})]
         run = self.look()
         self.assertEqual((run.stands, run.current["id"]), ("wait", "tasks"))
         self.assertIn("The answer of the Operator can't be read", run.reason)
@@ -121,12 +120,10 @@ class Words(unittest.TestCase):
             text = text.replace(one, "")
         return [line for line in text.splitlines() if re.search(word, line, re.IGNORECASE)]
 
-    def test_nothing_says_ticket_and_each_model_call_is_labelled_with_its_work_item(self):
+    def test_each_model_call_is_labelled_with_its_work_item(self):
         for name, count in (("features/plan_clash.py", 1), ("followups.py", 2)):
             with self.subTest(file=name):
-                self.assertEqual(self.left(CODE / name, "ticket"), [])
                 self.assertEqual((CODE / name).read_text(encoding="utf-8").count('"work_item": run.key'), count)
-        self.assertEqual(self.left(CODE / "prompts" / "weigh-clash.md", "ticket"), [])
 
     def test_no_follow_up_work_item_is_called_a_draft(self):
         draft = r"(?<![a-z])drafts?(?![a-z])"

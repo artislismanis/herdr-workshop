@@ -230,7 +230,7 @@ class SkippedReviews(unittest.TestCase):
         self.assertNotIn("Reviews skipped", stats([spent("1", "qa")]))
 
 
-def shadow(key, verdict="passes", step="handover", source="ticket", head="h"):
+def shadow(key, verdict="passes", step="handover", source="work_item", head="h"):
     return {"type": "shadow", "repo": "a", "key": key, "step": step, "verdict": verdict, "source": source, "why": [], **({"head": head} if step == "handover" else {})}
 
 
@@ -265,12 +265,12 @@ class ShadowVerdicts(unittest.TestCase):
 
     def test_false_approvals_come_first_each_run_named(self):
         text = stats(self.LOG)
-        self.assertIn("Shadow false approvals, passed and then changed by you:\n  a/2 at handover (ticket)\n  a/5 at handover (ticket)\n  a/6 at handover (ticket)\n  a/11 at approve (ticket)\nShadow verdict", text)
+        self.assertIn("Shadow false approvals, passed and then changed by you:\n  a/2 at handover (work_item)\n  a/5 at handover (work_item)\n  a/6 at handover (work_item)\n  a/11 at approve (work_item)\nShadow verdict", text)
 
     def test_each_source_counts_its_handovers_and_gates_apart(self):
         text = stats(self.LOG)
-        self.assertIn("Shadow verdict on handovers, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  logs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  ticket: 5 judged, 1 matched, 3 false approvals, 1 missed savings\n", text)
-        self.assertIn("Shadow verdict on gates, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  ticket: 1 judged, 0 matched, 1 false approvals, 0 missed savings", text)
+        self.assertIn("Shadow verdict on handovers, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  logs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  work_item: 5 judged, 1 matched, 3 false approvals, 1 missed savings\n", text)
+        self.assertIn("Shadow verdict on gates, by source:\n  docs: 1 judged, 1 matched, 0 false approvals, 0 missed savings\n  work_item: 1 judged, 0 matched, 1 false approvals, 0 missed savings", text)
         self.assertIn("Shadow handovers left out, as a restack moved the head: 1", text)
 
     def test_interventions_a_passing_verdict_would_have_saved(self):
@@ -282,7 +282,7 @@ class ShadowVerdicts(unittest.TestCase):
 
     def test_a_restart_is_judged_as_its_own_attempt(self):
         events = [spent("1", "build"), then("claimed", "1"), shadow("1"), then("dropped", "1"), then("claimed", "1"), shadow("1"), merged("1")]
-        self.assertIn("ticket: 2 judged, 1 matched, 1 false approvals", stats(events))
+        self.assertIn("work_item: 2 judged, 1 matched, 1 false approvals", stats(events))
 
     def test_none_false_says_so_and_a_log_without_any_shows_nothing(self):
         self.assertIn("Shadow false approvals: none", stats([spent("1", "build"), shadow("1"), merged("1")]))

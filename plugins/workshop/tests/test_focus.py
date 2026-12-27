@@ -558,7 +558,7 @@ class Top(World):
         self.assertIn("Can't tell where the top item is", said)
         self.assertIn("the last poll of pull requests failed: no answer", said)
 
-    def test_property_a_landed_item_says_so_whatever_else_is_live(self):
+    def test_property_a_ended_item_says_so_whatever_else_is_live(self):
         dice = random.Random(1258)
         for case in range(100):
             with self.subTest(case=case):

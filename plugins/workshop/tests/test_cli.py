@@ -1218,7 +1218,7 @@ class Cli(unittest.TestCase):
             opened.assert_called_once()
 
     def test_the_principal_gets_your_tag_with_work_items_and_none_without(self):
-        for text, tag in (('[operator]\nact = ["tickets"]\n[repos]\n', "[ai]"), ('comment_prefix = "[bot]"\n[operator]\nact = ["tickets"]\n[repos]\n', "[bot]"), ('[operator]\nact = ["fix"]\n[repos]\n', "")):
+        for text, tag in (('[operator]\nact = ["work_items"]\n[repos]\n', "[ai]"), ('comment_prefix = "[bot]"\n[operator]\nact = ["work_items"]\n[repos]\n', "[bot]"), ('[operator]\nact = ["fix"]\n[repos]\n', "")):
             with self.subTest(text=text), mock.patch.object(cli.Tools, "open_principal") as opened:
                 self.config.write_text(text, encoding="utf-8")
                 self.assertEqual(self.run_main("lead")[0], 0)
@@ -1234,7 +1234,7 @@ class Cli(unittest.TestCase):
                 opened.assert_not_called()
 
     def test_operator_act_takes_only_a_list_of_fix_merge_resume_and_work_items(self):
-        for act, ok in (('["fix", "merge", "resume", "tickets"]', True), ("[]", True), ('["tidy"]', False), ('"fix"', False), ("[1]", False), ('["fix", "Merge"]', False)):
+        for act, ok in (('["fix", "merge", "resume", "work_items"]', True), ("[]", True), ('["tidy"]', False), ('"fix"', False), ("[1]", False), ('["fix", "Merge"]', False)):
             with self.subTest(act=act):
                 self.config.write_text(f"[operator]\nact = {act}\n[repos]\n", encoding="utf-8")
                 code, err = self.run_main("status")

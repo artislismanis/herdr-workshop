@@ -65,9 +65,9 @@ def failed_rounds(store, root, now):
 
 
 def old_ledger(history, repo, own=""):
-    """`learn.ledger` as it was while its state was `landed`."""
+    """`learn.ledger` as it was before `outcome`."""
     records = defaultdict(list)
-    landed, merged = set(), set()
+    shipped, merged = set(), set()
     ended = {}
     for event in history:
         if event["repo"] != repo:
@@ -89,7 +89,7 @@ def old_ledger(history, repo, own=""):
         elif kind == "merged":
             merged.add(key)
         elif outcome in ("merged", "released"):
-            landed.add(key)
+            shipped.add(key)
     latest = {}
     for correction, found in records.items():
         if not found:
@@ -97,8 +97,8 @@ def old_ledger(history, repo, own=""):
         one = found[-1]
         if one["state"] == "approved":
             work_item = one.get("work_item")
-            if work_item in landed:
-                one = {**one, "state": "landed"}
+            if work_item in shipped:
+                one = {**one, "state": "merged"}
             elif work_item in ended and work_item not in merged:
                 one = {**one, "state": "released", "at": ended[work_item]}
         latest[correction] = one
@@ -225,7 +225,7 @@ class Gathering(unittest.TestCase):
         seen = set()
         for case in range(500):
             history, own = [event() for _ in range(dice.randrange(12))], dice.choice(("", "sweep-learn-2"))
-            old = {key: {**one, "state": "merged"} if one["state"] == "landed" else one for key, one in old_ledger(history, "r", own).items()}
+            old = old_ledger(history, "r", own)
             with self.subTest(case=case):
                 self.assertEqual(learn.ledger(history, "r", own), old)
             seen |= {one["state"] for one in old.values()}

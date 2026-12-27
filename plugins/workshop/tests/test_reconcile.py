@@ -194,7 +194,7 @@ class Reconcile(Case):
         self.assertEqual(self.tools.asked, [])
         self.assertEqual(reconcile.consult(self.engine, CFG | {"reconcile": {"daily_usd": 10}})[0]["layer"], "repo/DE-1")  # the cap is a setting
 
-    def test_its_spend_is_logged_on_the_landed_run(self):
+    def test_its_spend_is_logged_on_the_ended_run(self):
         self.merge()
         self.look(DEVIATION)
         spent = [e for e in self.store.history() if e["type"] == "spent"]
@@ -524,12 +524,12 @@ class Restack(Reconcile):
         self.assertEqual((self.log(), self.cards()), ([], []))
         self.assertFalse(any(key in str(e) for e in self.store.history()))
 
-    def end(self, landed, since="2000-01-01T00:00:00Z"):
+    def end(self, ended, since="2000-01-01T00:00:00Z"):
         """The lower layer ends as the real code ends it, and the pass first ran at `since`."""
         lower = self.store.load("repo", "DE-1")
-        lower.left_as = landed
+        lower.left_as = ended
         self.store.save(lower)
-        if landed == "closed":
+        if ended == "closed":
             self.store.event(lower, "ended", state="closed")
         else:
             self.store.event(lower, "dropped", reason="stopped")
@@ -537,18 +537,18 @@ class Restack(Reconcile):
 
     def test_a_layer_closed_or_dropped_is_one_scope_entry_and_no_call(self):
         self.run_of("DE-2", below="DE-1")
-        for landed in ("closed", "dropped"):
-            self.end(landed)
+        for ended in ("closed", "dropped"):
+            self.end(ended)
             self.look(DEVIATION)
             self.look(DEVIATION)
             self.assertEqual(self.log()[-1]["kind"], "scope")
-            self.assertIn(f"was {landed}", self.log()[-1]["text"])
+            self.assertIn(f"was {ended}", self.log()[-1]["text"])
         self.assertEqual((self.tools.asked, len(self.log())), ([], 2))
 
     def test_a_layer_closed_or_dropped_before_the_pass_began_gives_no_entry(self):
         self.run_of("DE-2", below="DE-1")
-        for landed in ("closed", "dropped"):
-            self.end(landed, since="2999-01-01T00:00:00Z")
+        for ended in ("closed", "dropped"):
+            self.end(ended, since="2999-01-01T00:00:00Z")
             self.look(DEVIATION)
             self.look(DEVIATION)
         self.assertEqual((self.log(), self.tools.asked), ([], []))

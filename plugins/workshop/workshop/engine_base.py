@@ -195,8 +195,8 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
         text = text.replace("{tests}", tests)  # before the fills, as it has marks of its own
     text += told
     if run.heed_note and "feedback.md" not in text:
-        sent = {PERSON: MIXED_SENT_BACK if mixed else SENT_BACK, PRINCIPAL: PRINCIPAL_SENT_BACK}
-        text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT_BACK)}"
+        sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
+        text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
     if holds_principal_words(folder):
         text += f"\n\n{PRINCIPAL_ENTRIES}"
     for mark, value in fills.items():
@@ -288,12 +288,12 @@ PRINCIPAL_ENTRIES = (
     "Where a person and the Principal both answered one question, the answer of the person holds, whichever came last. "
     "Where you write who said or accepted something in it, say the Principal did, never a person."
 )
-SENT_BACK = "A person sent the work back. Their note is in `{run}/feedback.md`, newest last: follow it."
+PERSON_SENT = "A person sent the work back. Their note is in `{run}/feedback.md`, newest last: follow it."
 # A send-back can hold no note, so these never say whose the notes in the file are.
 NOTES_SO_FAR = "`{run}/feedback.md`, where it exists, holds the notes left on this run so far, newest last: follow them."
-MIXED_SENT_BACK = f"A person sent the work back. {NOTES_SO_FAR}"
-PRINCIPAL_SENT_BACK = f"The Principal, an agent, sent the work back. No person did. {NOTES_SO_FAR}"
-PLAIN_SENT_BACK = f"The work was sent back. {NOTES_SO_FAR}"
+MIXED_SENT = f"A person sent the work back. {NOTES_SO_FAR}"
+PRINCIPAL_SENT = f"The Principal, an agent, sent the work back. No person did. {NOTES_SO_FAR}"
+PLAIN_SENT = f"The work was sent back. {NOTES_SO_FAR}"
 # What a prompt says of a person who sent the work there, what it says where the Principal did, and what it says with no sender saved.
 SENDER_WORDING = (
     ("A person rejected your task list.", "The Principal, an agent, rejected your task list. No person did.", "Your task list was sent back."),

@@ -416,7 +416,7 @@ class Deploy(unittest.TestCase):
 
     def test_release_steps_in_the_design_count_too(self):
         self.merged("main")
-        self.source.get = lambda key: WorkItem(key, "T", "## Design\n\n### Release steps\n\n- Run the backfill\n\n## Original ticket\n")
+        self.source.get = lambda key: WorkItem(key, "T", "## Design\n\n### Release steps\n\n- Run the backfill\n\n## Original work item\n")
         run = self.engine.land(self.delivered())
         self.assertIn("Run the backfill", (self.engine.store.files(run) / "release.md").read_text())
 

@@ -223,7 +223,7 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 Every run has the same fields wherever it appears: `repo`, `key`, `label`, `state`, `held_as`, `step`, `reason`, `held`, `pr`, `outcome`, `outcome_text`, `left_as`, `branch`, `worktree`, `begun`, `your_turn`, `waits_on`, `held_since`, `hold_reason`, `unread_note`, `waiting_for`, `progress` and `next_look`. The last three are for a run that [waits for data](board.md#what-waits-but-not-for-you). `next_look` is in seconds since 1970. Any other run has `""`, `""` and `0.0`.
 
-`outcome` and `left_as` hold what `landed` held. A run has ended where `outcome` has a word. `left_as` can have one before that, as with a green fix or an open talk. For each word in the two fields, see [The outcome of a run](run-files.md#the-outcome-of-a-run). In `events`, the type `ended` is what `landed` was.
+A run has ended where `outcome` has a word. `left_as` can have one before that, as with a green fix or an open talk. For each word in the two fields, see [The outcome of a run](run-files.md#the-outcome-of-a-run).
 
 | Command | Top-level keys | Each entry |
 |---|---|---|

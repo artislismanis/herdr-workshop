@@ -1350,8 +1350,8 @@ class ScoringReused(unittest.TestCase):
         first = score.score_plain(given, "high", voter=voter())
         again = score.score_plain(self.reused(first, [plain()]), "high", voter=mock.Mock(side_effect=AssertionError))
         self.assertEqual((again["judge_usd"], again["total_usd"]), (0, 0))
-        self.assertIn('- one run 1, behaviour: PASS: "vote 1"', score.plain_markdown(again, "grill-plan evals"))
-        self.assertIn("vote 3", score.page(again, "grill-plan evals"))
+        self.assertIn('- one run 1, behaviour: PASS: "vote 1"', score.plain_markdown(again, "interview-work-item evals"))
+        self.assertIn("vote 3", score.page(again, "interview-work-item evals"))
 
     def test_a_reused_build_case_is_not_checked_again(self):
         first = score.score_plain(result([plain()]), "medium", lambda folder: lambda run: ({"tests-pass": True}, ["a.py"], {"tests": 0, "other": 1}))
@@ -1664,7 +1664,7 @@ class PlainScoring(unittest.TestCase):
         said = {"structured_output": {"verdict": "FAIL", "reason": "Its done line adds a function."}}
         with mock.patch.object(score, "claude", return_value=said):
             scored = score.score_plain(given, "high")
-        self.assertIn('behaviour: FAIL: "Its done line adds a function."', score.plain_markdown(scored, "grill-plan evals"))
+        self.assertIn('behaviour: FAIL: "Its done line adds a function."', score.plain_markdown(scored, "interview-work-item evals"))
 
     def test_each_vote_on_an_llm_grader_is_reported_with_its_reason(self):
         ask = voter("FAIL", "FAIL", "PASS")
@@ -1672,7 +1672,7 @@ class PlainScoring(unittest.TestCase):
         self.assertEqual(ask.given, [("Behaviour only.", "The plan.")] * 3)
         self.assertEqual(scored["cases"][0]["failed"], ["behaviour failed in 1 of 1 runs"])
         self.assertEqual(scored["cases"][0]["results"][0]["llm"]["behaviour"]["votes"][1], {"verdict": "FAIL", "reason": "vote 2"})
-        self.assertIn('## Judge reasons\n\n- one run 1, behaviour: FAIL: "vote 1"\n- one run 1, behaviour: FAIL: "vote 2"\n- one run 1, behaviour: PASS: "vote 3"\n', score.plain_markdown(scored, "grill-plan evals"))
+        self.assertIn('## Judge reasons\n\n- one run 1, behaviour: FAIL: "vote 1"\n- one run 1, behaviour: FAIL: "vote 2"\n- one run 1, behaviour: PASS: "vote 3"\n', score.plain_markdown(scored, "interview-work-item evals"))
         self.assertAlmostEqual(scored["judge_usd"], 0.013)
         self.assertAlmostEqual(scored["total_usd"], 2.003)
 
@@ -1689,7 +1689,7 @@ class PlainScoring(unittest.TestCase):
         self.assertNotIn("behaviour", case["results"][0]["passed"])
         self.assertNotIn("behaviour", case["graders"])
         self.assertEqual(case["graders"]["style"], {"passed": 1, "graded": 1})
-        self.assertIn("## Unknown graders\n\n- one run 1, behaviour: the judge failed: usage <limit>\n", score.plain_markdown(scored, "grill-plan evals"))
+        self.assertIn("## Unknown graders\n\n- one run 1, behaviour: the judge failed: usage <limit>\n", score.plain_markdown(scored, "interview-work-item evals"))
 
     def test_a_grader_short_of_votes_is_unknown_and_keeps_its_votes(self):
         _, scored = self.judged(raising("PASS"))
@@ -1742,7 +1742,7 @@ class PlainScoring(unittest.TestCase):
         given["cases"][0]["arms"]["with"][0]["graders"][-1]["evidence"] = "<script>plan()</script>"
         (out / "aggregate-result.json").write_text(json.dumps(given))
         with mock.patch("sys.stdout"):
-            score.main([str(out / "aggregate-result.json"), "--out", str(out), "--step", "grill-plan"], voter=lambda rubric, evidence: ({"verdict": "PASS", "reason": "<img src=x>"}, 0))
+            score.main([str(out / "aggregate-result.json"), "--out", str(out), "--step", "interview-work-item"], voter=lambda rubric, evidence: ({"verdict": "PASS", "reason": "<img src=x>"}, 0))
         page = (out / "report-reasons.html").read_text()
         self.assertIn("&lt;script&gt;plan()&lt;/script&gt;", page)
         self.assertIn("<b>PASS</b>: &lt;img src=x&gt;", page)

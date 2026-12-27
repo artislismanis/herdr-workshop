@@ -324,7 +324,7 @@ class Lands(Case):
             ("replies sent", {"replied": True}),
             ("no checkout", {"worktree": ""}),
             ("a checkout that is gone", {"worktree": str(Path(__file__) / "gone")}),
-            ("a run that has landed", {"left_as": "closed"}),
+            ("a run that has ended", {"left_as": "closed"}),
         ):
             with self.subTest(why):
                 self.setUp()
@@ -914,7 +914,7 @@ class Lands(Case):
                 self.assertEqual(self.tick(), [])
                 self.assertEqual(self.status(), [f"unmerged repo/DE-1 {said}, so it is left to the Principal"])
 
-    def test_a_merge_it_sent_is_recorded_for_a_run_already_landed(self):
+    def test_a_merge_it_sent_is_recorded_for_a_run_already_ended(self):
         def merge_then_offline(url, admin, sha):
             self.tools.pr["state"], real = "MERGED", self.tools.pr_state
             self.tools.pr_state = mock.Mock(side_effect=Offline("offline"))

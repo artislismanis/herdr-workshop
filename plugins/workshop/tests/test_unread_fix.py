@@ -188,7 +188,7 @@ stage = "Fix"
 kind = "agent"
 prompt = "fix-conflict.md"
 verdict = ["FIXED", "NEEDS_YOU"]
-then.NEEDS_YOU = { park = "A conflict needs your call." }
+then.NEEDS_YOU = { stop = "A conflict needs your call." }
 
 [step.qa]
 stage = "Fix"

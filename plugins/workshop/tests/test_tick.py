@@ -771,8 +771,8 @@ class CheckingWorkItems(unittest.TestCase):
 
     def test_a_green_fix_is_followed_until_its_pr_ends(self):
         store = Store(Path(tempfile.mkdtemp()))
-        for key, landed in (("ci-7", "green"), ("ci-8", "merged")):
-            store.save(cli.Run(repo="r", key=key, repo_path="/x", base="main", pipeline={"steps": []}, pr="u", stands="finished", fixing=True, left_as=landed))
+        for key, ended in (("ci-7", "green"), ("ci-8", "merged")):
+            store.save(cli.Run(repo="r", key=key, repo_path="/x", base="main", pipeline={"steps": []}, pr="u", stands="finished", fixing=True, left_as=ended))
         engine = mock.Mock(store=store)
         cli.check_work_items(engine)
         self.assertEqual([c.args[0].key for c in engine.follow_green.call_args_list], ["ci-7"])
@@ -1054,7 +1054,7 @@ class Watching(unittest.TestCase):
         self.assertEqual((self.entry()["ended"], len(self.entry()["pushes"]["ci"])), ("", 1))
         self.assertEqual([kind for kind, _ in self.logged()], ["watching", "watch_stopped", "watching"])
 
-    def test_a_landed_prs_entry_is_logged_and_forgotten(self):
+    def test_a_ended_prs_entry_is_logged_and_forgotten(self):
         self.look()
         self.save("7", left_as="merged")
         self.look()

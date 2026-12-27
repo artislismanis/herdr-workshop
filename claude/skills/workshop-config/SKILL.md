@@ -118,11 +118,11 @@ Offer as one multi-select question: "Anything else to set up? Each is off or at 
 
 Workshop's steps name Opus and Sonnet, which every plan has. Don't ask which models the plan includes. Write nothing for a stronger one such as Fable.
 
-Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatever model it names. Keep the other keys that share its line. Look in `$WORKSHOP_PIPELINES` (default `~/.config/workshop/pipelines`) and in the profile cells of `config.toml`. Keep everything else, and delete any `[step.<name>]` table that ends up empty. Compare each pipeline file with the shipped one in the plugin folder's `pipelines/`. A file can have an old name. Compare `ticket.toml` with `delivery.toml`, and `ticket-solo.toml` with `delivery-solo.toml`. Name each match. The person can delete their copy.
+Write no `advisor` setting. On a rerun, take out every `advisor` setting, whatever model it names. Keep the other keys that share its line. Look in `$WORKSHOP_PIPELINES` (default `~/.config/workshop/pipelines`) and in the profile cells of `config.toml`. Keep everything else, and delete any `[step.<name>]` table that ends up empty. Compare each pipeline file with the shipped one in the plugin folder's `pipelines/`. Where a file has an old name, take the shipped one by its new name. Name each match. The person can delete their copy.
 
 A repo may keep pipelines in `.workshop/pipelines/` or under `$WORKSHOP_REPOS`. Those may name an advisor too. Say where, and don't edit it unasked.
 
-On a rerun, change old words in `config.toml` and the person's own pipelines. In a step's `publish`, `"ticket"` becomes `"work_item"`. In `[operator] act`, `"tickets"` becomes `"work_items"`. Move each key under `[lead]` that `workshop doctor` lists to `[operator]` or `[principal]`. In `auto_approve`, `"ticket"` becomes `"work_item"`. In a rule, the key `park` becomes `stop`. In `prepare` and each key ending in `pipeline`, `"ticket"` becomes `"delivery"`. There, `"ticket-solo"` becomes `"delivery-solo"`. Workshop refuses a file under an old name. Tell the person its new name is `delivery.toml` or `delivery-solo.toml`.
+On a rerun, change each old name in `config.toml` and in the person's own pipelines. Workshop refuses an old name. Its message has the place and the new name. Run `workshop doctor` again after each change, until no old name is left. The doctor also fails on a pipeline file with an old name. Tell the person the new name, as you rename no file of theirs.
 
 ## Write it
 

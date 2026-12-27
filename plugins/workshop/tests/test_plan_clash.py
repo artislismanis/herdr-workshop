@@ -184,14 +184,14 @@ class Wait(Clashes):
         self.assertRegex(asked, r"(?s)<work_items>\n# Work item DE-2\n.*# Work item DE-1\n.*</work_items>")
 
     def test_the_other_run_ends_or_closes_its_pr_and_the_wait_ends(self):
-        for landed in ("dropped", "closed"):
-            with self.subTest(landed=landed):
+        for ended in ("dropped", "closed"):
+            with self.subTest(ended=ended):
                 self.tearDown()
                 self.doCleanups()
                 self.setUp()
                 self.clashing()
                 other = self.load("DE-1")
-                other.stands, other.left_as = "finished", landed
+                other.stands, other.left_as = "finished", ended
                 self.engine.store.save(other)
                 self.now += 61
                 run = self.engine.advance(self.load())

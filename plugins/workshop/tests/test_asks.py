@@ -590,7 +590,7 @@ class Listed(unittest.TestCase):
         self.assertIn("workshop drop r/1", err)
         self.assertNotIn("workshop retry", err)
 
-    def test_a_broken_landed_file_does_not_crash_a_merge(self):
+    def test_a_broken_merged_file_does_not_crash_a_merge(self):
         self.pr()
         (cli.state_root() / "merged-prs.json").write_text("{", encoding="utf-8")
         number = str(self.only()["number"])

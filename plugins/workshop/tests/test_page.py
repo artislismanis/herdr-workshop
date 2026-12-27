@@ -395,11 +395,11 @@ class Page(unittest.TestCase):
             "touched today, merged before": (self.merge(**merged | {"merged_at": "2026-01-01T10:00:00Z"}, updated=now), True, True, False),
             "a saved PR with no time": (self.merge(move="done", state="merged", updated=now), False, True, False),
         }
-        for case, (pr, logged, landed, there) in cases.items():
+        for case, (pr, logged, noted, there) in cases.items():
             with self.subTest(case):
                 self.reset()
                 self.board(prs=[pr])
-                self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
+                self.store.write(MERGED_PRS, {PR: "abc1234"} if noted else {})
                 if logged:
                     self.store.note("r", "merge", "merged_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")

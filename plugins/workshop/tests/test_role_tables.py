@@ -102,9 +102,9 @@ class CommandLine(unittest.TestCase):
 
 
 class Pages(unittest.TestCase):
-    def test_only_the_pages_of_the_move_have_the_old_table(self):
+    def test_no_page_has_the_old_table(self):
         pages = [REPO / "plugins/workshop/config.example.toml", *(path for folder in ("docs", "claude/skills", "plugins/workshop") for path in (REPO / folder).rglob("*.md"))]
-        self.assertEqual([str(path.relative_to(REPO)) for path in pages if "[lead]" in path.read_text(encoding="utf-8")], ["claude/skills/workshop-config/SKILL.md"])
+        self.assertEqual([str(path.relative_to(REPO)) for path in pages if "[lead]" in path.read_text(encoding="utf-8")], [])
 
     def test_the_example_has_each_key_under_its_new_table(self):
         text = (REPO / "plugins/workshop/config.example.toml").read_text(encoding="utf-8")

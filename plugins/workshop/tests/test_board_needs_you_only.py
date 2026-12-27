@@ -340,7 +340,7 @@ class OldHeading(Numbered):
     def test_now_says_nothing_needs_you_with_only_a_held_run(self):
         shown = "\n".join(line.text for line in self.listing(self.board(), NOW))
         self.assertIn("Nothing needs you.", shown)
-        self.assertNotRegex(shown, "Merging by itself|Parked")
+        self.assertNotRegex(shown, "Merging by itself|Held")
         self.add("838", stands="stop", reason="x", hold_reason="later")
         shown = "\n".join(line.text for line in self.listing(self.board(), NOW, WIDTH))
         self.assertIn("Nothing needs you.", shown)

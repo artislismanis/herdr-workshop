@@ -108,7 +108,7 @@ class Run:
     blocked_at: float = 0.0  # set while a comment on the work item can unblock it
     stopped_at: float = 0.0  # when it last stopped for the person
     left_out: list[dict[str, str]] = field(default_factory=list)  # each shared path that held nothing: the other run, and why
-    end_word: InitVar[str] = ""  # the saved `landed`, only as a file is read. `how` and `over` have the live answer: docs/reference/run-files.md
+    end_word: InitVar[str] = ""  # only as a file is read, for how the run ended. `how` and `over` have the live answer: docs/reference/run-files.md
     outcome: str = ""  # how the run ended, or empty until it has. Set by `conclude`, or `fill_outcome` for an older file: docs/reference/run-files.md
     outcome_text: str = ""  # the same in plain words
     moved: str = ""  # where the work item last moved to
@@ -273,7 +273,7 @@ class Run:
     def __post_init__(self, stands: str, end_word: str) -> None:
         if stands:
             self._stand(stands)
-        if end_word:  # over a saved `left_as`, as an older workshop writes `landed` alone
+        if end_word:  # over a saved `left_as`
             self._leave(end_word)
         self.fill_outcome(end_word)
         self.settle_code()

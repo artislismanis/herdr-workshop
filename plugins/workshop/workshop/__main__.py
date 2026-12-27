@@ -463,7 +463,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return 1
     if bad := bad_config(cfg):
         if command == "doctor":
-            say_result(Result("config", False, bad))
+            print(f"FAIL config: {bad}", file=sys.stderr)
             for result in saved_files(root):
                 say_result(result)
             return 1

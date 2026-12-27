@@ -1400,7 +1400,7 @@ class PriorityHolds(Case):
             show_status(self.engine, {})
         self.assertIn("DE-0, which has the `priority` label", out.getvalue())
 
-    def test_a_run_that_landed_or_was_dropped_loses_its_label_record(self):
+    def test_a_run_that_ended_or_was_dropped_loses_its_label_record(self):
         for how in ({"left_as": "merged"}, {"merged_by": "me"}, {"left_as": "closed"}, {"left_as": "dropped"}):
             with self.subTest(how=how):
                 self.setUp()
