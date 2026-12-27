@@ -130,6 +130,7 @@ def _advance_one(engine: Engine, found: Run) -> None:
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
+    run = engine.wait_again(run)
     if run.stands == "working":
         engine.live_tick(run)  # a live check's own step: the runs inside move, and the check can end here
     if run.stands == "working":

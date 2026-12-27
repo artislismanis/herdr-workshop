@@ -133,7 +133,7 @@ A guard on the diff, the files or the commands stopped the run. See [safety](../
 
 ### `report`
 
-`finished without writing`, `gave no valid verdict`, `has no readable`, `was cut off by the usage limit` or `The line`. Workshop acts only on a whole report it can read. Fix the line the reason names, if any. Then run `workshop retry <key>`. After a usage limit, wait for the reset first.
+`finished without writing`, `gave no valid verdict`, `has no readable`, `was cut off by the usage limit`, `was cut off by an API error`, `was cut off by a passing API error` or `The line`. Workshop acts only on a whole report it can read. Fix the line the reason names, if any. Then run `workshop retry <key>`. After a usage limit, wait for the reset first.
 
 ### `proof`
 

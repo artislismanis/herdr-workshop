@@ -10,7 +10,7 @@ from typing import Any
 
 from . import cost, livecheck
 from .checkouts import mark_merged
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
 from .review import section
 from .shell import ToolError
 from .store import Run, stamp
@@ -183,6 +183,24 @@ class Landing:
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=f"changes since handover: {failed}")
             return None
+
+    def wait_again(self, run: Run) -> Run:
+        """A run an older workshop stopped for want of tries goes back to waiting. A hold, or a question that names it, keeps it stopped."""
+        step = run.current
+        if not (step and step["id"] == AFTER_MERGE_STEP["id"] and run.stands == "stop" and run.reason_code == "rounds" and run.last == [step["id"], "LATER"]):
+            return run
+        from .features.asks import held_up  # here, as asks.py imports files that import this one
+
+        if run.hold_reason or f"{run.repo}/{run.key}" in held_up(self.store):
+            return run
+        run.stands, run.reason, run.phase, run.wake_at = "working", "", "", run.stopped_at + DAILY
+        if run.blocked_at:
+            run.blocked_at = 0.0
+            self._move(run, "merged" if run.deployed == "prod" else "preprod")
+        self._tidy(run)
+        self.store.event(run, "later", step=step["id"], until=run.wake_at)
+        self.save(run)
+        return run
 
     def _held_for_prod(self, run: Run, step: dict[str, Any]) -> bool:
         """Checks after the merge that still say LATER in preprod wait for prod, as a release can be weeks off. Its tries start again there."""

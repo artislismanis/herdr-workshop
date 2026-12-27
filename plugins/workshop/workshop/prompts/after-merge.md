@@ -20,5 +20,7 @@ Write your report to `{out}`:
 - The branch of any fix you pushed. Workshop adds its draft PR's link.
 - A `## Needs you` section with what only a person can do, or nothing under it.
 - A `## Handover` section: two to four short bullets.
+- Where the verdict is `LATER`, one line on its own in this form: `WAITS: <what the checks wait for> | <how far it is>`. Keep the first part to a few words. Add the second part only where a check counts something. Otherwise leave out the `|`. Such as `WAITS: 10 runs that say LATER | 3 of 10 runs`.
+- Where the verdict is `FAILED`, one line on its own in this form: `FOUND: <what is wrong>`, in a few words.
 
 End it with a last line that is exactly `VERDICT: PASS` if every check holds, `VERDICT: LATER` if any is not yet due and none fails, or `VERDICT: FAILED` if any fails. Where none fails and every check that doesn't hold is one only a person can run, as no agent can reach the place it looks, end with `VERDICT: PERSON` instead, even if it isn't due yet. Say in `## Needs you` what to check and when.

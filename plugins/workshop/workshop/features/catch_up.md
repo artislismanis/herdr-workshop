@@ -20,6 +20,7 @@ With no typed message to count from, it covers the last 24 hours. It says so.
 | Retried | Each retry with its reason and source: `rule`, `Operator`, `the Principal, an agent`, `person or lead`, or `unknown` where no sender is saved. A retry rule that reruns red checks counts too |
 | Answered | Each answer and how it came: from you, the Principal, the Operator or workshop. Follow-up work items make one line of counts |
 | Still stuck | Each run stopped for you or held on shared files, however old. It gives why and since when |
+| Waiting for data | Each run that [waits for data](../../../../docs/reference/board.md#what-waits-but-not-for-you), with what it waits for, how far it is and when the next look is |
 
 Where the Operator has a suggestion for a stopped run, `stuck` gives it. The board shows the same one. Words from an agent or a person are on one line, in quotes.
 
@@ -47,3 +48,4 @@ A retry or an answer takes in events for under a minute. Later events make a new
 | `retried` | `ref`, `at`, `by` and `why` |
 | `answered` | `ref`, `at`, `ask`, `choice` and `via`. `ask` is empty where the log has no `decided` event |
 | `stuck` | `ref`, `at` and `why`. Where the Operator has a suggestion, `suggest` holds it |
+| `waiting` | `ref`, `waiting_for`, `progress` and `next_look`, a UTC time |
