@@ -650,13 +650,16 @@ class Interventions:
         if step["kind"] == "ci":
             self._log_answer(run, "approved")
             try:
-                self._push_ci(run)
+                pushed = self._push_ci(run, approved=True)
             except Park as stop:  # nothing around a go catches it, as advance does for a step
                 self._intervened(run, "approve", said="approve")
                 self._park(run, str(stop), code_of(stop))
                 self.save(run)
                 return run
             self._intervened(run, "approve", said="approve")
+            if not pushed:  # it would send more than the gate named, so it waits there again
+                self.save(run)
+                return run
             run.stands, run.reason = "working", ""
             self.store.event(run, "approved")
             self.save(run)

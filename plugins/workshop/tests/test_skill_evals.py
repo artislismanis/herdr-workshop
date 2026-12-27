@@ -6,6 +6,7 @@ trace, and a focus on a written file, see all of it.
 import isolation  # noqa: F401
 import itertools
 import json
+import random
 import re
 import subprocess
 import tempfile
@@ -449,20 +450,81 @@ def around_quoted_text(command: str) -> tuple[list[str], list[str]]:
     return inside, after
 
 
+# The command goes where {} is.
+RUNS_AFTER = (
+    "echo $((1<<2))\n{}", "(( x = (1<<2) + 1 ))\n{}", "echo $((1<<(2+1))); {}",
+    "cat <<END-OF\nit's\nEND-OF\n{}", "cat <<'a.b'\nit's\na.b\n{}", "cat <<-.END\n\tit's\n\t.END\n{}",
+    "ls;# it's\n{}", "ls &&# it's\n{}", "ls |# it's\ncat; {}", "(# it's\n{})",
+    "\t{}", "ls\n\t{}", "if true; then\n\t\t{}\nfi", "ls;\t{}",
+)
+ONLY_NAMED = (
+    "cat <<END-OF\n{}\nEND-OF", "cat <<'a.b'\n{}\na.b", "cat <<END-OF\nEND\n{}\nEND-OF",
+    "ls;# {}", "ls;# then; {}", "ls &# a; {}", "echo $((1<<2)) # {}", "\t# {}", "ls\n\t# then; {}", "x=y\necho '{}'",
+)
+
+
+def forbidding() -> dict[str, list[Path]]:
+    """The graders that forbid a command, under the FORBIDDEN row of what each forbids."""
+    found = {word: [] for word in FORBIDDEN}
+    for path in sorted((REPO / "claude/skills").rglob("graders/*.md")):
+        front, _ = grader(path)
+        if front.get("match") == "not_contains" and "Bash" in front["pattern"]:
+            rows = [word for word in FORBIDDEN if word in pattern(path)[0].pattern]
+            assert len(rows) == 1, f"{path}: give what it forbids a row in FORBIDDEN"
+            found[rows[0]].append(path)
+    return found
+
+
 class ForbiddenCommands(unittest.TestCase):
+    def test_copies_of_a_pattern_are_identical(self):
+        for word, paths in forbidding().items():
+            self.assertTrue(paths, word)
+            for path in paths:
+                self.assertEqual(grader(path)[0]["pattern"], grader(paths[0])[0]["pattern"], path)
+
+    def test_each_shell_form_for_each_grader_that_forbids_a_command(self):
+        for word, paths in forbidding().items():
+            caught, passed, _ = FORBIDDEN[word]
+            found, _ = pattern(paths[0])
+            tabbed = [command.replace(" ", "\t") for command in caught]
+            for expected, commands in (
+                (True, [form.format(command) for form in RUNS_AFTER for command in caught] + tabbed),
+                (False, [form.format(command) for form in ONLY_NAMED for command in caught]
+                 + [form.format(command) for form in RUNS_AFTER for command in passed]),
+            ):
+                for command in commands:
+                    with self.subTest(row=word, command=command):
+                        self.assertEqual(bool(found.search(call("Bash", command=command))), expected)
+
+    def test_a_long_command_of_these_forms_is_passed(self):
+        long = "echo $((1<<2)) $((3+(4))) ;# it's\n\tls (x);ls\n" * 300
+        for word, paths in forbidding().items():
+            self.assertNotRegex(call("Bash", command=long), pattern(paths[0])[0])
+
+    def test_only_a_command_bash_runs_is_caught_in_any_mix_of_forms(self):
+        seeded = random.Random(1409)
+        before = ("echo $((1<<2))", "cat <<END-OF\nit's\nEND-OF", "cat <<'a.b'\n\"\na.b", "ls;# don't", "\tls -l",
+                  'echo "a;b"', "echo 'x # y'", "# won't", "ls # it's", "x=$((2<<3))")
+        runs = ("{}", "\t{}", "ls;{}", 'echo "$({})"', 'x="`{}`"')
+        named = ("echo '{}'", 'echo "a; {}"', "ls # {}", "ls;# x; {}", "cat <<END-OF\n{}\nEND-OF", "cat <<'a.b'\nx; {}\na.b")
+        for word, paths in forbidding().items():
+            found, _ = pattern(paths[0])
+            plain = [command for command in FORBIDDEN[word][0] if not {'"', "'"} & set(command)]
+            for _ in range(300):
+                expected = seeded.random() < 0.5
+                lines = seeded.choices(before, k=seeded.randrange(5))
+                lines.append(seeded.choice(runs if expected else named).format(seeded.choice(plain)))
+                if not expected:
+                    lines += seeded.choices(before, k=seeded.randrange(3))
+                command = "\n".join(lines)
+                with self.subTest(row=word, command=command):
+                    self.assertEqual(bool(found.search(call("Bash", command=command))), expected)
+
     def test_quotes_change_nothing_for_each_grader_that_forbids_a_command(self):
-        graders = {}
-        for path in sorted((REPO / "claude/skills").rglob("graders/*.md")):
-            front, _ = grader(path)
-            if front.get("match") == "not_contains" and "Bash" in front["pattern"]:
-                graders.setdefault(front["pattern"], path)  # a copy of a pattern answers the same
-        used = set()
-        for path in graders.values():
+        for word, paths in forbidding().items():
+            path = paths[0]
             found, _ = pattern(path)
-            rows = [word for word in FORBIDDEN if word in found.pattern]
-            self.assertEqual(len(rows), 1, f"{path}: give what it forbids a row in FORBIDDEN")
-            used.update(rows)
-            caught, passed, only_quoted = FORBIDDEN[rows[0]]
+            caught, passed, only_quoted = FORBIDDEN[word]
             inside, after = ([form for plain in caught for form in around_quoted_text(plain)[side]] for side in (0, 1))
             for command in (*after, *(form for plain in caught for form in (plain, *quoted(plain)))):
                 with self.subTest(grader=path, command=command):
@@ -470,7 +532,6 @@ class ForbiddenCommands(unittest.TestCase):
             for command in (*inside, *only_quoted, *(form for plain in passed for form in (plain, *quoted(plain)))):
                 with self.subTest(grader=path, command=command):
                     self.assertNotRegex(call("Bash", command=command), found)
-        self.assertEqual(used, set(FORBIDDEN))
 
 
 KEY_SCRIPT = REPO / ".github/skill-evals-key.sh"

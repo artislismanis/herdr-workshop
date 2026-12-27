@@ -51,6 +51,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
         self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
+        self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: landing_reads.py
         self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
         self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
@@ -569,8 +570,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.pushed = self.tools.head(work)
 
     def _park_off_branch(self, run: Run, work: Path) -> None:
-        if (on := self.tools.current_branch(work)) and on != run.branch:
-            raise Park(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits on {on}. Move {run.branch} to that work, check it out, then retry.", "changed")
+        """A push sends the branch, and the checks before it read `HEAD`."""
+        if not self.tools.checked_out(work, run.branch):
+            on = self.tools.current_branch(work) or "a detached HEAD"
+            raise Park(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits there. Move {run.branch} to that work, check it out, then retry.", "changed")
 
     def _park_lost(self, run: Run, work: Path, tip: str) -> None:
         """The last look before each force push over `tip`: it stops where the branch lacks a change of someone else."""

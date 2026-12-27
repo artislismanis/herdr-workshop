@@ -11,6 +11,7 @@ from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
 from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
+from .shell import ToolError
 from .store import Run
 from .tools import LOCAL_SETTINGS, sets_checks
 
@@ -380,7 +381,7 @@ class Reviews:
         return load_replies(self.store.files(run) / "replies.json")
 
     def _level(self, run: Run) -> bool:
-        """Whether a reply starts from a worktree that holds only what GitHub has, so all it ends with is its own."""
+        """Whether a reply or fix starts from a worktree that holds only what GitHub has, so all it ends with is its own."""
         work = Path(run.worktree)
         try:
             return not self.tools.changes(work) and self.tools.head(work) == self.tools.remote_tip(work, run.branch)
@@ -412,9 +413,10 @@ class Reviews:
                 return
             if self.tools.merging(work):  # committing now would stage the conflict markers
                 raise Park("A merge is still in progress", "changed")
+            self._park_off_branch(run, work)
             self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
-            if self._fix_checks(run, work) or self.tools.branch_secrets(work, run.base):
-                run.push_waits = "They change check config, or a commit looks like it holds a secret."
+            if self._push_adds(run, work) or self.tools.branch_secrets(work, run.base):
+                run.push_waits = "They change check config or weaken a test, or a commit looks like it holds a secret."
                 return
             self._hold_reply_approvals(run)
             if waits := self._reply_waits(run):  # again, as the commit's hooks can take minutes
@@ -454,6 +456,10 @@ class Reviews:
             raise KeyError(f"{run.key} has no replies waiting")
         self._look_alikes(run)  # or the count below is 0, and a reply says fixed for a commit that never left
         work = Path(run.worktree)
+        try:
+            self._park_off_branch(run, work)
+        except Park as found:
+            raise ToolError(str(found)) from found  # what the popup of your go can print
         self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
         if self.tools.unpushed(work, run.branch):
             self._hold_reply_approvals(run)

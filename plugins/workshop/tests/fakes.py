@@ -367,11 +367,13 @@ class FakeTools:
         if self.shadow:
             raise Shadowed(self.shadow)
 
+    fork = "abc123"
+
     def fork_point(self, work, base, ref="HEAD"):
-        return "abc123"
+        return self.fork
 
     def test_edits(self, work, fork, added=False):
-        diff = self.test_diffs.get(fork, self.test_diff)
+        diff = self.test_diffs.get(fork.removeprefix("refs/remotes/"), self.test_diff)
         return diff if added or "--- /dev/null" not in diff else ""
 
     since: int | Exception | None = 0  # lines changed since the handover
@@ -636,6 +638,10 @@ class FakeTools:
         return {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": ""} | (self.pr if isinstance(self.pr, dict) else {})
 
     in_merge = False
+
+    def landing_look(self, url, item=""):
+        """Nothing, so each look of the tick reads all afresh. test_land_calls.py has the real one."""
+        return None
 
     def merging(self, work):
         return self.in_merge
@@ -919,7 +925,7 @@ class FakeTools:
         return list(self.check_files)
 
     def check_edits(self, work, old):
-        return list(self.edited_checks.get(old, []))
+        return list(self.edited_checks.get(old.removeprefix("refs/remotes/"), []))
 
     def read_file(self, path):
         return self.files_on_disk.get(path)
@@ -980,7 +986,7 @@ class FakeTools:
         return getattr(self, "on_branch", getattr(self, "made_branch", ""))
 
     def checked_out(self, work, branch):
-        return True  # runs share the one checkout here, so it's on each one's branch
+        return getattr(self, "on_branch", "") in ("", branch)  # runs share the one checkout here, so it's on each one's branch unless a test says
 
     branch_kept = True
 

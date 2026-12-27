@@ -103,6 +103,7 @@ class Configured(Case):
         run = self.engine.start("repo", "conflict-9", self.root, "main", load("fix-conflict"), self.source, pr=URL, fixing=True, resolving=True)
         self.tools.pr, self.tools.behind = {"isDraft": False}, 1
         if config:
+            self.tools.fork = run.base_tip
             self.tools.edited_checks = {"origin/their-branch": ["tox.ini"], run.base_tip: ["tox.ini"]}
         (self.engine.store.files(run) / "fix-conflict.md").write_text("Merged.\n\nVERDICT: FIXED\n")
         self.tools.statuses[run.agent] = "idle"

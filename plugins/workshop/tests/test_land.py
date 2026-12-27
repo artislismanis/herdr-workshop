@@ -909,6 +909,7 @@ class Lands(Case):
     def test_status_says_why_a_ready_pr_with_no_mark_at_its_head_is_left(self):
         for why, mark, said in (("no mark", {}, "it has left draft with no mark from the tick"), ("a push", {"ready": "a0"}, "it was pushed to since the tick marked it ready")):
             with self.subTest(why):
+                self.setUp()
                 self.tools.pr["isDraft"] = False
                 self.engine.store.write(LANDING, {URL: {"head": ""} | mark})
                 self.assertEqual(self.tick(), [])
