@@ -327,8 +327,9 @@ class Renamed(unittest.TestCase):
             self.put(files / "work-item.md", self.maybe())
             said = {number: (self.random.choice(hidden_check.ANSWERS), self.random.choice(("no lock", self.CODE_LINE))) for number in (1, 2)}
             failed = {at: f"Failed {at}." for at in self.random.sample((0, 1), self.random.randint(1, 2))}
-            with mock.patch.object(hidden_check, "_check", return_value=said):
-                new = hidden_check.judge(self.engine, found, {"id": "proof"}, failed)
+            with mock.patch.object(hidden_check, "_check", return_value=said), mock.patch.object(hidden_check, "_sentences", return_value={}):
+                problems, wrong = hidden_check.judge(self.engine, found, {"id": "proof"}, failed)
+                new = [problem.removesuffix(f" {hidden_check.NO_REASON}") for problem in problems], wrong  # words the old code never said
                 self.assertEqual(new, old_judge(self.engine, found, {"id": "proof"}, failed))
             sent += any("The fault is in the code" in problem for problem in new[0])
         self.assertTrue(0 < sent < ROUNDS)

@@ -54,7 +54,7 @@ status: draft
 | [Secret files](../reference/safety.md#safety) | Secrets in commits | `leaks.py`, `engine_safety.py` | On | No setting | `committed`, `held` |
 | [Changed hooks](../reference/safety.md#safety) | Code that runs unasked | `engine_safety.py` | Stops the run | Your retry | `held`, `hooks_accepted` |
 | [Connectors](../reference/pipelines.md#analysis-work-items) | Outside services | `tools.py` | None | step [`mcp`](../reference/safety.md#a-token-that-cant-act-as-you), `analysis_mcp`, `analysis_deny`, [`[principal] mcp`](../reference/operator.md#talk-to-the-principal) | only refusals: `denied` |
-| [Hidden tests](../how-to/change-a-pipeline.md#changing-how-a-step-works) | Tests the builder can't see | `hidden.py` | `M` and `L` at medium and high risk | profile cell | `hidden_touched`, `hidden_checked` |
+| [Hidden tests](../how-to/change-a-pipeline.md#changing-how-a-step-works) | Tests the builder can't see | `hidden.py` | `M` and `L` at medium and high risk | profile cell | `hidden_touched`, `hidden_checked`, `hidden_reasons` |
 | [AI review](../reference/pipelines.md#pipelines) | Faults before you look | `engine.py` | On | pipeline, `rounds` | `finding`, `checked`, `blamed` |
 | [Security review](../reference/pipelines.md#pipelines) | Security faults | `profiles.toml`, `engine.py` | Medium and high risk | profile cell | `finding` |
 | [High-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works) | The bar for high risk | `profiles.toml` | High cells | `REVIEW.md` | nothing |
