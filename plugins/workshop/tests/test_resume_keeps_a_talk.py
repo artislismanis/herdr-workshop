@@ -5,7 +5,7 @@ import random
 import unittest
 from unittest import mock
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop.pipeline import blocks
 from workshop.shell import Unanswered
 
@@ -14,7 +14,7 @@ TALK = "interview-work-item"
 SEED, ROUNDS = 1345, 150
 
 
-class ResumeKeepsATalk(test_lead_act_done.Limited):
+class ResumeKeepsATalk(test_operator_act_done.Limited):
     def talk(self):
         """A talk under way, stopped as for a frozen pane."""
         self.setUp()
