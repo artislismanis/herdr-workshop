@@ -15,9 +15,9 @@ Commands that act on a run take the lock in the order they asked, `workshop adva
 
 ### One advance waits at a time
 
-Herdr starts a `workshop advance` each time an agent changes status. Each one looks at every run, so only one needs to wait.
+Herdr starts a `workshop advance` each time an agent changes status. A command that a step runs, such as its tests, starts one as it ends. Each `advance` looks at every run, so only one needs to wait.
 
-While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit.
+While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit. It lives on when workshop stops the command of a step that started it.
 
 A new `advance` can wait as soon as this one has the lock. This one has read no run yet, so no change is lost. The new one joins the end of the line.
 
