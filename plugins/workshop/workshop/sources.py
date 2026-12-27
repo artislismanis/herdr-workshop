@@ -322,7 +322,7 @@ class GitHubSource:
         return run("gh", "issue", "create", "--title", title, "--body", body, *[arg for name in labels for arg in ("--label", name)], cwd=self.repo).strip().rsplit("/", 1)[-1]
 
     def add_part(self, original: str, blocker: str, title: str, body: str) -> str:
-        """An issue for one more PR of a design, with the original's labels, blocked by the PR before it."""
+        """An issue for one more PR of a design, with the original's labels, blocked by `blocker` where there is one."""
         labels = [name for name in self.labels(original) if name not in (self.label, f"{self.label}-claimed", label_for(self.label))]
         key = run("gh", "issue", "create", "--title", title, "--body", body, *[arg for name in labels for arg in ("--label", name)], cwd=self.repo).strip().rsplit("/", 1)[-1]
         FILED(key)
@@ -644,7 +644,7 @@ class JiraSource:
         return found
 
     def add_part(self, original: str, blocker: str, title: str, body: str) -> str:
-        """A work item for one more PR of a design: filed like the original, with its sections attached, and blocked by the PR before it."""
+        """A work item for one more PR of a design: filed like the original, with its sections attached, and blocked by `blocker` where there is one."""
         f = self._call("GET", f"issue/{original}?fields=labels,parent,assignee,priority,issuetype,attachment")["fields"]
         fields: dict[str, Any] = {"project": {"key": original.rsplit("-", 1)[0]}, "summary": title, "description": wiki(body), "issuetype": {"id": f["issuetype"]["id"]}, "labels": [name for name in f["labels"] if name not in (self.label, f"{self.label}-claimed", label_for(self.label))]}
         if f.get("parent"):
