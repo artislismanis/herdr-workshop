@@ -13,13 +13,13 @@ ITEM = re.compile(r" {0,3}(?:[-+*]|\d{1,9}[.)])(?= |$)")
 BREAKS_IN = re.compile(r" {0,3}(?:[-+*]|0*1[.)])(?= +\S)")  # the list items that can end a paragraph
 ALONE = re.compile(r" {0,3}(?:#{1,6}(?: |$)|([-*_])(?: *\1){2,} *$)")  # a heading or a ruled line
 UNDERLINE = re.compile(r" {0,3}(?:=+|-+) *$")
-SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
+SPAN = re.compile(r"\\.|(`+)(?!`)(.+?)(?<!`)\1(?!`)|`+", re.DOTALL)  # the ends with no group skip escapes and lone backticks, so keep them
 CALL = re.compile(r"(?<![\w./-])workshop(?![\w./-])[ \t]*(\S*)")
 
 
 def blocks(text):
     """The code lines and the other blocks of a Markdown text, each line read past the quotes and list items around it."""
-    code, prose, around, fence, paragraph = [], [], [], "", False
+    code, prose, around, fence, paragraph, empty = [], [], [], "", False, False
     for line in text.expandtabs(4).splitlines():
         kept = 0
         for width in around:  # the indent of a list item, or 0 for a quote
@@ -28,6 +28,9 @@ def blocks(text):
                 break
             line = line[quote.end() if quote else width:]
             kept += 1
+        if empty and not line.strip() and kept == len(around):
+            kept -= 1
+        empty = False
         if kept < len(around):
             fence = ""
         while not fence and not ALONE.match(line):
@@ -39,7 +42,7 @@ def blocks(text):
                 pad = len(line) - len(line.lstrip())
                 pad = pad if line.strip() and pad < 5 else 1
                 line, width = line[pad:], start.end() + pad
-            around[kept:], paragraph = [width], False
+            around[kept:], paragraph, empty = [width], False, width and not line.strip()
             kept += 1
         deep = line.startswith("    ")
         mark = None if deep else FENCE.match(line)
@@ -68,6 +71,14 @@ def commands(text):
     code, prose = blocks(text)
     spans = [span for block in prose for _, span in SPAN.findall(block)]
     return [word for part in code + spans for word in CALL.findall(part)]
+
+
+def unread(text):
+    """The marks that `commands` can't read: raw HTML, link definitions and spaces such as a no-break space."""
+    found = re.findall(r"[^\S \t\n]", text)
+    for block in blocks(text)[1]:
+        found += re.findall(r"(?m)\]:|^ *<[a-zA-Z/!?]", block) + re.findall(r"<[a-zA-Z/!?]", SPAN.sub("", block))
+    return found
 
 
 def steps(text):
@@ -104,6 +115,13 @@ class Tutorial(unittest.TestCase):
         found = commands(PAGE)
         self.assertTrue({"doctor", "start", "open-board", "advance"} <= set(found))
         self.assertEqual([word for word in found if word not in COMMANDS], [])
+        self.assertEqual(unread(PAGE), [])
+
+    def test_a_mark_it_cannot_read_is_found(self):
+        for text in ("<!--\n\n    workshop nope\n-->\n", "See <a title='`'>`workshop nope`.\n", "[x]: /u`\n`workshop nope`\n", "\u00a0```\nOpen workshop now.\n"):
+            with self.subTest(text=text):
+                self.assertNotEqual(unread(text), [])
+        self.assertEqual(unread("Run `workshop start <repo>` if 1 < 2, or see [it](/u).\n\n    workshop start <repo>\n"), [])
 
     def test_a_command_it_cannot_read_is_found_and_prose_is_not(self):
         self.assertEqual(commands("Open workshop now, in `~/x/workshop` or `workshop/42`."), [])
