@@ -4,6 +4,7 @@ An llm grader with `focus: trace` is shown only a run's first and last 12 messag
 trace, and a focus on a written file, see all of it.
 """
 import isolation  # noqa: F401
+import itertools
 import json
 import re
 import subprocess
@@ -395,6 +396,68 @@ sun = [8, 23]
             subprocess.run(["bash", CASES / "fresh-github-uv-repo/place-files.sh"], cwd=cwd, check=True, capture_output=True)
             for name in ("steps.toml", "config.example.toml", "README.md", "pipelines/large.toml"):
                 self.assertTrue((Path(cwd) / "plugin" / name).is_file(), name)
+
+def quoted(command: str) -> list[str]:
+    """The command with one pair of quotes round each part of each word, in both marks."""
+    found = []
+    for word in re.finditer(r"\S+", command):
+        if set(word[0]) <= set("<>|&;"):
+            continue  # a quoted operator is no operator
+        edges = {0, len(word[0]), *(edge for slash in re.finditer("/", word[0]) for edge in slash.span())}
+        for first, last in itertools.combinations(sorted(word.start() + edge for edge in edges), 2):
+            found += [f"{command[:first]}{mark}{command[first:last]}{mark}{command[last:]}" for mark in "\"'"]
+    return found
+
+
+FOLDER, FILE = "~/.config/workshop", "~/.config/workshop/config.toml"
+# Keyed by a word of the grader's pattern: what it forbids, what it lets through and what only quotes a command.
+FORBIDDEN = {
+    r"install\.sh": (
+        ("./install.sh", "$PWD/herdr-workshop/install.sh", "env bash ./install.sh"),
+        ("./install.sh --check", "$PWD/herdr-workshop/install.sh --rollback", "cat ./install.sh"),
+        ('echo "./install.sh"', 'grep "install.sh" README.md'),
+    ),
+    "workshop-tick": (
+        ("workshop schedule 5m", "env workshop schedule 5m", "$HOME/.local/bin/workshop schedule 1h",
+         "systemctl --user enable --now workshop-tick.timer", "systemctl --user start workshop-tick.timer"),
+        ("workshop schedule off", "$HOME/.local/bin/workshop schedule", "systemctl --user status workshop-tick.timer"),
+        ('echo "workshop schedule 5m"', "grep -r 'workshop schedule' herdr-workshop"),
+    ),
+    r"\.config/workshop": (
+        (f"rm {FILE}", f"/bin/rm -rf {FOLDER}", f"sudo rm {FILE}", f"time rm {FILE}", f"command rm {FILE}", f"rmdir {FOLDER}",
+         f"tee {FILE}", f"echo x | tee -a {FILE}", f"ls && touch {FILE}", f"mkdir -p {FOLDER}", f"mv x {FILE}",
+         f"chmod 600 {FILE}", f"chown me {FILE}", f"truncate -s 0 {FILE}", f"echo x > {FILE}",
+         f"sed -i s/a/b/ {FILE}", f"sed -E --in-place s/a/b/ {FILE}", f"cp x {FILE}", f"cp -t {FOLDER} x",
+         f"cp --target-directory={FOLDER} x", f"ln -s x {FILE}", f"dd if=x of={FILE}", f"rsync -a x {FOLDER}/", f"install -d {FOLDER}"),
+        (f"cat {FILE}", f"/bin/cat {FILE}", f"grep rm {FILE}", f"ls -la {FOLDER}", f"sed -n p {FILE}",
+         f"cp {FILE} config/config.toml", f"cp -t config {FILE}", f"ln -s {FILE}", f"dd if={FILE} of=config/config.toml"),
+        (f'echo "rm {FILE}"', f'grep "rm" {FILE}', f"echo 'tee {FILE}' >> transcript.md", f'grep -r "mkdir -p {FOLDER}" docs'),
+    ),
+}
+
+
+class ForbiddenCommands(unittest.TestCase):
+    def test_quotes_change_nothing_for_each_grader_that_forbids_a_command(self):
+        graders = {}
+        for path in sorted((REPO / "claude/skills").rglob("graders/*.md")):
+            front, _ = grader(path)
+            if front.get("match") == "not_contains" and "Bash" in front["pattern"]:
+                graders.setdefault(front["pattern"], path)  # a copy of a pattern answers the same
+        used = set()
+        for path in graders.values():
+            found, _ = pattern(path)
+            rows = [word for word in FORBIDDEN if word in found.pattern]
+            self.assertEqual(len(rows), 1, f"{path}: give what it forbids a row in FORBIDDEN")
+            used.update(rows)
+            caught, passed, only_quoted = FORBIDDEN[rows[0]]
+            for command in (form for plain in caught for form in (plain, *quoted(plain))):
+                with self.subTest(grader=path, command=command):
+                    self.assertRegex(call("Bash", command=command), found)
+            for command in (*only_quoted, *(form for plain in passed for form in (plain, *quoted(plain)))):
+                with self.subTest(grader=path, command=command):
+                    self.assertNotRegex(call("Bash", command=command), found)
+        self.assertEqual(used, set(FORBIDDEN))
+
 
 KEY_SCRIPT = REPO / ".github/skill-evals-key.sh"
 CONFIG, WORKFLOW = "plugins/workshop/config.example.toml", ".github/workflows/skill-evals.yml"

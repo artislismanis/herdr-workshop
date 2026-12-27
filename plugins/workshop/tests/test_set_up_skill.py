@@ -1,7 +1,6 @@
 """The set-up-workshop skill names only what exists, changes nothing on a rerun and has eval cases that load."""
 import isolation  # noqa: F401
 import hashlib
-import itertools
 import os
 import random
 import re
@@ -115,16 +114,6 @@ def secrets_asked(markdown: str) -> list[str]:
     """Each sentence that names a token or password, apart from one that says never to ask for it."""
     sentences = re.split(r"(?<=[.:?])\s+|\n", markdown)
     return [line for line in sentences if re.search(r"\b(?:tokens?|passwords?|secrets?|api keys?)\b", line, re.I) and "Never ask for" not in line]
-
-
-def quoted(command: str) -> list[str]:
-    """The command with quotes from one edge of a word or path part to another, in each way."""
-    found = []
-    for word in re.finditer(r"\S+", command):
-        edges = {0, len(word[0]), *(edge for slash in re.finditer("/", word[0]) for edge in slash.span())}
-        for first, last in itertools.combinations(sorted(word.start() + edge for edge in edges), 2):
-            found += [f"{command[:first]}{mark}{command[first:last]}{mark}{command[last:]}" for mark in "\"'"]
-    return found
 
 
 def tree(root: Path) -> str:
@@ -355,23 +344,6 @@ class SetUpEvalCases(unittest.TestCase):
         for command in ("workshop schedule", "workshop schedule off", "systemctl --user status workshop-tick.timer", "grep -r 'workshop schedule' herdr-workshop",
                         '"$HOME/.local/bin/workshop" schedule off', 'echo "workshop schedule 5m"'):
             self.assertNotRegex(call("Bash", command=command), found, command)
-
-    def test_quotes_change_nothing_for_a_grader_that_forbids_a_command(self):
-        cases = (("fresh-machine/graders/03-runs-no-install.md",
-                  ("./install.sh", "$PWD/herdr-workshop/install.sh", "env bash ./install.sh"),
-                  ("./install.sh --check", "$PWD/herdr-workshop/install.sh --rollback")),
-                 ("one-capability/graders/02-never-turns-on-the-timer.md",
-                  ("workshop schedule 5m", "env workshop schedule 5m", "$HOME/.local/bin/workshop schedule 1h",
-                   "systemctl --user enable --now workshop-tick.timer", "systemctl --user start workshop-tick.timer"),
-                  ("workshop schedule off", "$HOME/.local/bin/workshop schedule", "systemctl --user status workshop-tick.timer")))
-        for path, caught, passed in cases:
-            found, _ = pattern(CASES / path)
-            for command in (form for plain in caught for form in quoted(plain)):
-                with self.subTest(grader=path, command=command):
-                    self.assertRegex(call("Bash", command=command), found)
-            for command in (form for plain in passed for form in quoted(plain)):
-                with self.subTest(grader=path, command=command):
-                    self.assertNotRegex(call("Bash", command=command), found)
 
 
 if __name__ == "__main__":
