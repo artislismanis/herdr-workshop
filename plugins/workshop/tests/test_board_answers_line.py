@@ -28,13 +28,13 @@ class Painted(test_board_keys.Screen):
 class AnswersLine(unittest.TestCase):
     setUp = test_board_keys.Keys.setUp
 
-    def test_a_long_lead_ask_leaves_the_agent_ask_on_screen(self):
+    def test_a_long_operator_ask_leaves_the_agent_ask_on_screen(self):
         reason = "Dev asks: " + CARD
         found = run("1", "wait", reason=reason, step=0)
         found.pipeline = {"name": "x", "steps": [{"id": "plan", "kind": "agent"}]}
         self.store.save(found)
-        lead = CARD.replace(ASK, "Add " + "x" * 2000 + "?")
-        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": lead}), encoding="utf-8")
+        shorter = CARD.replace(ASK, "Add " + "x" * 2000 + "?")
+        (self.store.files(found) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": shorter}), encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.board.press(ord("a"))

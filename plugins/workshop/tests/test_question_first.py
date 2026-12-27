@@ -20,7 +20,7 @@ from workshop.stopcards import ACCEPTS_HOOKS, numbered
 WIDE = 169
 CTRL_D, ENTER = 4, 10
 BELOW = "─ Steps, log and cost ─"
-LEAD = "Ask: Which table holds widgets?\nWhy now: Two tables could hold them.\nOption 1: Use the existing table.\nOption 2: Add a new table.\nRecommendation: 2, it keeps them apart.\nHolds up: r/1 waits.\n"
+PRINCIPAL = "Ask: Which table holds widgets?\nWhy now: Two tables could hold them.\nOption 1: Use the existing table.\nOption 2: Add a new table.\nRecommendation: 2, it keeps them apart.\nHolds up: r/1 waits.\n"
 SWAPPED = "tasks asks: " + GOOD.replace("Recommendation: 1,", "Recommendation: 2,")
 TWO = "tasks asks: " + GOOD + GOOD.replace("Store widgets in the existing table?", "Ship it now?")
 
@@ -43,8 +43,8 @@ class Side(World):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def ask_lead(self):
-        (self.tmp / "card.md").write_text(LEAD, encoding="utf-8")
+    def ask_principal(self):
+        (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.assertEqual(self.cli("ask", str(self.tmp / "card.md"))[0], 0)
 
     def click(self, board, wanted):
@@ -227,13 +227,13 @@ class Side(World):
     def test_the_question_your_answer_goes_to_comes_under_the_options(self):
         reason = "tasks asks: " + GOOD
         run = self.add("1", stands="wait", reason=reason)
-        (self.store.files(run) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": LEAD.replace("Holds up: r/1 waits.\n", "").replace("Recommendation: 2,", "Recommendation: 1,")}), encoding="utf-8")
+        (self.store.files(run) / "lead.json").write_text(json.dumps({"question": reason, "answer": "", "rule": "", "suggest": "", "card": PRINCIPAL.replace("Holds up: r/1 waits.\n", "").replace("Recommendation: 2,", "Recommendation: 1,")}), encoding="utf-8")
         text = " ".join(self.question(self.board(), ("r", "1")).split())
         self.assertIn("Which table holds widgets?", text)
         self.assertLess(text.index("2. Add a new table."), text.index("Your answer goes to: Store widgets in the existing table?"))
 
-    def test_a_question_from_the_lead_keeps_its_holds_up_line(self):
-        self.ask_lead()
+    def test_a_question_from_the_principal_keeps_its_holds_up_line(self):
+        self.ask_principal()
         board = self.board()
         ref = next(row.ref for row in board.standing().rows if row.ref[0] == "#ask")
         text = "\n".join(self.shown(board, ref))

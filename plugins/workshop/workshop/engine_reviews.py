@@ -189,7 +189,7 @@ class Reviews:
             if report.exists():
                 if report.stat().st_mtime_ns not in run.old_reports:
                     text, why = self.reviewer_report(run)
-            elif kept := [path for _, path in sorted(self._numbered(report).items()) if path.stat().st_mtime_ns not in run.old_reports]:
+            elif kept := sorted((path for path in [*self._numbered(report).values(), *report.parent.glob(f"stale-*.{report.name}")] if path.stat().st_mtime_ns not in run.old_reports), key=lambda path: path.stat().st_mtime_ns):
                 report, why = kept[-1], "workshop set it aside and no new one came."
             blocking = blocking_ids(text)
             # `folder_ino` is noted as an agent gets work. One that got some and gave no verdict is never silent.

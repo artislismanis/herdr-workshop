@@ -5,14 +5,14 @@ import json
 import unittest
 
 import test_early_reset
-import test_lead_review_cap
+import test_operator_review_cap
 from test_early_reset import ASK, SECOND
 from workshop.engine_base import RETRY_AFTER
 
 
 class EachActOnAStoppedRun(test_early_reset.EarlyReset):
     writes_notes = True
-    turn, to_cap, at_cap = (getattr(test_lead_review_cap.Capped, name) for name in ("turn", "to_cap", "at_cap"))
+    turn, to_cap, at_cap = (getattr(test_operator_review_cap.Capped, name) for name in ("turn", "to_cap", "at_cap"))
 
     def retry(self):
         self.park_gone(self.start())

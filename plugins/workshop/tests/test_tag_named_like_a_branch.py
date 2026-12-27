@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_land  # noqa: E402
-from workshop import lead, learn  # noqa: E402
+from workshop import operator, learn  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING, Park  # noqa: E402
 from workshop.merging import finish_merges, merge, merge_listed  # noqa: E402
@@ -236,12 +236,12 @@ class Steps(Case):
         self.engine._look_alikes(run)
         self.assertIn("trunk", self.tools.looked)
 
-    def test_the_lead_leaves_it_and_learn_sorts_it_as_safety(self):
+    def test_the_operator_leaves_it_and_learn_sorts_it_as_safety(self):
         with self.assertRaises(tools.Shadowed) as found:
             git(self.root, "tag", "origin/main")
             Tools().look_alikes(self.root, "main")
         why = str(found.exception)
-        self.assertTrue(any(word in why for word in lead.PERSON))
+        self.assertTrue(any(word in why for word in operator.PERSON))
         self.assertEqual(learn._kind(why), "safety")
 
 

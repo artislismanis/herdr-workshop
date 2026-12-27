@@ -63,7 +63,7 @@ class Keeping:
                 if merged:
                     self.tools.retarget(work, run.pr, onto)  # GitHub does it when the branch below is deleted, but not every repo deletes it
         except Conflict:
-            from .lead import yours  # here, as lead.py imports engine.py, which imports this file
+            from .operator import yours  # here, as operator.py imports engine.py, which imports this file
 
             if yours(self, run):  # the branch catches up once you act
                 return run
@@ -412,7 +412,7 @@ class Keeping:
             return []
 
     def _carry_go(self, run: Run) -> None:
-        """With `merge` in `[lead] act`, your go on the PR waits through this conflict fix."""
+        """With `merge` in `[operator] act`, your go on the PR waits through this conflict fix."""
         if entry := self.store.read(MERGING).get(run.pr):
             self.store.write(MERGING, self.store.read(MERGING) | {run.pr: entry | {"fixing": run.key, "fixed": ""}})
 

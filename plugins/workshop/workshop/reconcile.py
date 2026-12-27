@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import lead, leaks, work_item_copy, workstreams
+from . import operator, leaks, work_item_copy, workstreams
 from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER
 from .review import section
@@ -17,7 +17,7 @@ from .tools import UsageLimit
 STATE = f"{workstreams.FOLDER}/reconcile.json"  # when the pass began, what it looked at (a merged ref, or a layer and the commit it moved to), the cards and when it may look again
 MOVES = ("restacked", "conflict")
 MODEL = "claude-sonnet-5-5"
-DAILY_USD = lead.DAILY_USD
+DAILY_USD = operator.DAILY_USD
 TRIES = 3  # reads of the siblings that may fail before a look is given up
 PART, DIFF = 12_000, 20_000  # characters of one work item's text, and of a diff read where the build wrote no `## Others rely on`, or of a move
 
@@ -75,7 +75,7 @@ def write_state(engine: Engine, state: dict[str, Any]) -> None:
 def reports_of(engine: Engine, run: Run, before: str, after: str, moved: bool) -> str:
     """What the build wrote about itself, from its run folder, as a merged one's checkout is gone, and the diff between two commits. The diff stands in for a merge's missing `## Others rely on`, and always shows a move, as a report may be older than the code."""
     folder = engine.store.files(run)
-    read = lambda name, heading: "\n".join(section(lead.read(folder / name), heading))  # noqa: E731
+    read = lambda name, heading: "\n".join(section(operator.read(folder / name), heading))  # noqa: E731
     found = {"Decisions I made": read("tasks.md", "decisions i made"), "Departures": read("build.md", "departures"), "Others rely on": read("build.md", "others rely on")}
     shown = [f"## {title}\n\n{text}" for title, text in found.items() if text]
     if after:
@@ -224,7 +224,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"since": now()}]  # only what happens after this counts
     looked, history = state.get("looked", []), engine.store.history()
     found = closed(engine, looked, history, state["since"])
-    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps() or lead.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
+    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
         return found
     seen = set()
     for event in history:
@@ -264,7 +264,7 @@ def judged(found: dict[str, Any], log: list[dict[str, Any]]) -> tuple[list[dict[
     if found["failed"]:
         return [], {}, [], found["failed"]
     try:
-        said = lead.loads(found["reply"])
+        said = operator.loads(found["reply"])
         raw, proposals = said.get("entries") or [], [one for one in said.get("proposals") or [] if isinstance(one, dict)]
         entries, numbers, reason = [], {}, ""
         held = [(e.get("work_item"), e.get("kind"), e.get("text")) for e in log]  # a position here is a position in the log

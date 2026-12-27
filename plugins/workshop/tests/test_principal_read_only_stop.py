@@ -8,7 +8,7 @@ from unittest import mock
 import test_principal_words
 from cli_patch import cli_patch
 from test_note import NEW, PASS, PLAIN
-from workshop import acting, lead
+from workshop import acting, operator
 from workshop.features import asks
 
 SAID = "Go on."
@@ -215,10 +215,10 @@ class StillWorks(ReadOnlyStop):
 
     def test_the_operator_leaves_it_alone(self):
         self.stopped()
-        self.assertEqual(lead.stopped(self.load()), "")
+        self.assertEqual(operator.stopped(self.load()), "")
         self.tools.claude = mock.Mock(side_effect=AssertionError("it looked"))
         before = self.everything()
-        lead.look_stopped(self.engine, self.load(), {})
+        operator.look_stopped(self.engine, self.load(), {})
         self.assertEqual(self.everything(), before)
 
     def test_the_principal_at_other_stops(self):

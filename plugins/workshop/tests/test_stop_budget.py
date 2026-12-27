@@ -9,9 +9,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_lead  # noqa: E402
+import test_operator  # noqa: E402
 from fakes import Case  # noqa: E402
-from workshop import lead  # noqa: E402
+from workshop import operator  # noqa: E402
 from workshop.launch import state_root  # noqa: E402
 from workshop.tick import tick  # noqa: E402
 
@@ -20,7 +20,7 @@ SPENT = {"usd": 5.0, "turns": 1, "model": "m", "tokens_in": 1, "tokens_out": 1, 
 
 
 class TickOnABudget(Case):
-    claude = test_lead.Lead.claude
+    claude = test_operator.Operator.claude
 
     def setUp(self):
         super().setUp()
@@ -42,7 +42,7 @@ class TickOnABudget(Case):
         self.engine.store.event(run, "spent", step="operator", **SPENT)
         tick(self.engine, CFG)
         self.assertEqual(self.load(run).stands, "working")
-        self.assertEqual(lead.spent_today(self.engine, stops=True), 0.5)
+        self.assertEqual(operator.spent_today(self.engine, stops=True), 0.5)
 
     def test_a_spent_stop_budget_leaves_the_stop_but_not_a_question(self):
         run = self.held()

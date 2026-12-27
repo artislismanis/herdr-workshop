@@ -38,7 +38,7 @@ class Ticking(Clone):
     def tick(self, act=("install",)):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            tick.timed_tick(self.engine, {"repos": {}, "lead": {"act": list(act)}}, self.store.root)
+            tick.timed_tick(self.engine, {"repos": {}, "operator": {"act": list(act)}}, self.store.root)
         return out.getvalue()
 
     def told(self):
@@ -66,7 +66,7 @@ class TickInstall(Ticking):
         self.assertEqual(self.git(self.clone, "rev-parse", "origin/main"), self.first)
         self.assertEqual(self.lines(), [])
         self.fake.commit_checks.assert_not_called()
-        self.assertEqual(launch.bad_lead({"lead": {"act": ["install"]}}), "")
+        self.assertEqual(launch.bad_roles({"operator": {"act": ["install"]}}), "")
 
     def test_a_clone_pulled_by_hand_is_not_installed_again(self):
         self.store.write(updates.INSTALLED_STATE, {"commit": self.first})
@@ -121,7 +121,7 @@ class TickInstall(Ticking):
         self.assertEqual(self.head(self.clone), new)
 
     def test_an_error_ahead_of_the_lock_still_installs_and_still_raises(self):
-        for step in ("read_limits", "warm_work_items", "warm_watched", "consult_lead", "check_chat"):
+        for step in ("read_limits", "warm_work_items", "warm_watched", "consult_operator", "check_chat"):
             with self.subTest(step):
                 new = self.merge(step)
                 with mock.patch.object(tick, step, side_effect=ToolError(f"{step} broke")), self.assertRaisesRegex(ToolError, f"{step} broke"):

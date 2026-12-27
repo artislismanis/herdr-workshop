@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, saved_names, scanners, spacing, system, transcripts, workstreams
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
@@ -39,8 +39,8 @@ from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
-LEAD_TAB = "Principal"
-LEAD_CHAT = Path(__file__).parent.parent / "lead-chat.md"
+PRINCIPAL_TAB = "Principal"
+PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
 HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thread of the board has its own
@@ -169,7 +169,7 @@ BASES: list[str] = []  # the base branch of every repo in the config, which no a
 BASE_STARTS = (" ", '"', "'", ":", "+", "refs/heads/")
 BASE_ENDS = ("", " *", '"*', "'*", ">*", "<*", "&*")
 LOCAL_SETTINGS = ".claude/settings.local.json"
-LEAD_FLAG = ".claude/settings.flag.json"  # a name the deny list keeps the lead from editing
+LEAD_FLAG = ".claude/settings.flag.json"  # a name the deny list keeps the Principal and each Lead from editing
 SHARED_SETTINGS = ".claude/settings.json"
 ENV_EXAMPLES = (".example", ".sample", ".template", ".dist")
 # Files that set the rules for agents, reviews or checks, so a change to one is worth your look first.
@@ -190,16 +190,16 @@ PYPROJECT_CHECKS = ("pytest", "coverage", "mypy", "pyright", "basedpyright", "ru
 SETUP_CHECKS = ("tool:pytest", "pytest", "flake8", "pycodestyle", "pep8", "pydocstyle", "isort", "bandit", "tox:tox")
 SETUP_CHECK_STARTS = ("coverage:", "mypy", "pylint", "testenv")
 CHECK_FOLDERS = (".github/workflows/", ".circleci/")
-WORK_ITEM_PHRASES = ("gh issue close", "gh issue comment", "gh pr comment", "gh pr close")  # what `[lead] act = ["work_items"]` lifts, for the Principal alone
+WORK_ITEM_PHRASES = ("gh issue close", "gh issue comment", "gh pr comment", "gh pr close")  # what `[operator] act = ["work_items"]` lifts, for the Principal alone
 WORK_ITEM_KEEPS = ("Bash(gh pr close*-d*)", "Bash(gh pr close*--delete-branch*)", "Bash(gh * comment *--delete-last*)", "Bash(gh * comment *--edit-last*)")  # flags that delete or rewrite, kept refused when `work_items` lifts the four
 # A merge by the Principal goes through `workshop merge`, which holds it to `without_me`. The last two words are how that command knows a person. features/without_me.md
-LEAD_MERGES = (
+PRINCIPAL_MERGES = (
     *(f"Bash({wrap}gh {form}{end})" for wrap in WORKSHOP_WRAPS for form in (f"{before}{noun}{between} merge" for noun in ("pr", "stack") for before in ("", "-* ") for between in ("", " -*")) for end in ("", " *", *(() if not wrap.startswith(("env ", *SHELLS)) else ("'*", '"*') if "*" in form else ("*",)))),
     *(f"Bash({wrap}gh api {form}*)" for wrap in WORKSHOP_WRAPS[1:] for form in ("*/merge", "graphql")),
     "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
 )
-HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as each lead is refused edits inside it
-LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places lead-chat.md names
+HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
+LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places principal-chat.md names
 HANDOVER_READ = "handover.read"  # in the Principal's folder: the time of the handover its last fresh chat began from
 HANDED_ON = "Read {} first, then carry on from it."  # typed into a fresh chat, so catch-up never takes it for the person's
 
@@ -723,10 +723,10 @@ def _state_bash(path: Path, folder: bool, checks: Path | None) -> list[str]:
     return [rule for spelled in _spellings(path) for rule in _bash_writes(spelled, folder)]
 
 
-def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_folder: RunFolder | None = None, lead: bool = False) -> list[str]:
+def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_folder: RunFolder | None = None, principal: bool = False) -> list[str]:
     """Keeps an agent from writing what workshop decides from: your config, and its state but for the run folders.
 
-    A deny beats every allow, so the state folder is never denied whole: each rule names what it holds beside the run folders. A live check's workshop also keeps the denies of the one outside it. `whole_state` denies the state folder, for a session with no run folder. `run_folder` is the agent's own, which decides what it may write of a check. Only the Principal, `lead`, may write its own handover, and only the leads may write any: the next chat does what one says.
+    A deny beats every allow, so the state folder is never denied whole: each rule names what it holds beside the run folders. A live check's workshop also keeps the denies of the one outside it. `whole_state` denies the state folder, for a session with no run folder. `run_folder` is the agent's own, which decides what it may write of a check. Only the Principal, `principal`, may write its own handover, and only it and the Leads may write any: the next chat does what one says.
     """
     from . import suite, work_item_copy  # here, as they import this file
 
@@ -742,7 +742,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
                 folders.append(folder)
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
-        folders += [state / "agent-settings", state / "lead", state / workstreams.FOLDER]
+        folders += [state / "agent-settings", state / saved_names.on_disk("principal"), state / workstreams.FOLDER]
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -751,7 +751,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             here = Path(os.path.abspath(state_root())).parent.parent
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
-            folders += [other / "agent-settings", other / "lead", other / workstreams.FOLDER]
+            folders += [other / "agent-settings", other / saved_names.on_disk("principal"), other / workstreams.FOLDER]
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -765,12 +765,16 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", *(f"runs/*/{copy}" for copy in work_item_copy.FILES))),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", *(f"runs/*/{copy}*" for copy in work_item_copy.FILES))),
+        # The name the Principal's folder moves to, so nothing sits in its way: docs/reference/run-files.md, How a file gets its row.
+        *(f"Edit(/{state}/principal/**)" for state in states),
+        *_check_bash("workshop/principal/"),
+        *(f"Bash({verb} *workshop/principal{end})" for verb in ("mv", "rm", "cp", "rsync", "ln") for end in ("", '"', "'")),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
         *(f"Bash({verb} *{spelled}{end})" for state in _widest([*states, *moves]) for spelled in _spellings(state) for verb in ("rm", "mv") for end in ("", "/", " *", "/ *")),
         *_check_rules(states, run_folder),
-        *([] if lead else _handover_rules(handover() if whole_state else handover().parent)),
+        *([] if principal else _handover_rules(handover() if whole_state else handover().parent)),
     ]))
 
 
@@ -949,7 +953,7 @@ def _base_pushes(bases: Iterable[str]) -> list[str]:
     ]
 
 
-def agent_settings(work: Path | None = None, servers: list[str] | None = None, base: str = "", issues: bool = True, prepare: bool = True, acting: bool = True, grant: Iterable[str] = (), changes_nothing: bool = False, kills: bool = True, bases: bool = True, run_folder: RunFolder | None = None, lead: bool = False) -> dict[str, Any]:
+def agent_settings(work: Path | None = None, servers: list[str] | None = None, base: str = "", issues: bool = True, prepare: bool = True, acting: bool = True, grant: Iterable[str] = (), changes_nothing: bool = False, kills: bool = True, bases: bool = True, run_folder: RunFolder | None = None, principal: bool = False) -> dict[str, Any]:
     """What every agent starts with: the deny list, and no MCP server its step didn't name. A wide kill is refused unless `kills` is false. Opening or editing an issue is refused unless `issues` is false, `workshop prepare` unless `prepare` is, and a command that acts for the person unless `acting` is, or its step names it in `grant`. `changes_nothing` adds the rules of a Lead. A push to `base` or to any of BASES is refused, the latter unless `bases` is false."""
     edits = ["Edit(~/.claude/settings*.json)", *([f"Edit(/{work}/.claude/settings*.json)"] if work else [])]
     # Clearing a revert and rating a work item are yours alone. Outside DENY, as an earlier agent's file is recognised by holding all of that.
@@ -960,7 +964,7 @@ def agent_settings(work: Path | None = None, servers: list[str] | None = None, b
     # A deny can't be lifted by a settings file an agent edits, so it covers every step that names no server. The allowlist stops servers connecting, and lists from all settings add up.
     pushes = _base_pushes((base, *(BASES if bases else ())))
     gh = [*DENY, *GH_GROUPED, *(ISSUE_WRITES if issues else ())]
-    rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, lead)]
+    rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, principal)]
     deny = behind_suite(uncovered(unlifted(rules, AGENT_ALLOW))) + token_file_rules() + ([] if servers else ["mcp__*"])
     return {"permissions": {"deny": deny}, "hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
 
@@ -978,7 +982,7 @@ def hide_hooks() -> dict[str, Any]:
 
 
 def handover(name: str = "lead") -> Path:
-    """Where a lead writes what its next chat starts from: the Principal's, or that of the workstream named."""
+    """Where the Principal or a Lead writes what its next chat starts from: the Principal's, or that of the workstream named."""
     return Path(HANDOVERS.replace("~", str(Path.home()), 1)) / f"{name}.md"
 
 
@@ -989,9 +993,9 @@ def handed_over(home: Path) -> str:
     return "" if read.exists() and read.read_text(encoding="utf-8") == written else written
 
 
-def lead_brief(work_items: str = "") -> str:
+def principal_brief(work_items: str = "") -> str:
     """The Principal's brief. With `work_items`, the AI tag to start each comment with, it closes and comments without asking."""
-    text = LEAD_CHAT.read_text(encoding="utf-8")
+    text = PRINCIPAL_CHAT.read_text(encoding="utf-8")
     if not work_items:
         return text
     refused = "the `gh` commands that merge, review, comment, close or delete"
@@ -1076,7 +1080,7 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
 
 SESSION_HOOK = "workshop session-token"
 GUARD_HOOK = transcripts.GUARD_HOOK
-LEAD_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
+PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
 
@@ -1498,17 +1502,17 @@ class Tools:
             run("herdr", "tab", "focus", tab)
         run("herdr", "pane", "run", pane, f"exec {Path.home()}/.local/bin/workshop board")
 
-    def open_lead(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = LEAD_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False) -> None:
+    def open_principal(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = PRINCIPAL_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False) -> None:
         """A Claude session to talk things through with, in a tab beside the board. A second press goes back to it. `fresh` opens a new chat from the handover and closes the old tab. A `work_items` tag lets it close and comment, and starts its comments with that tag. `remote_control` lets the person reach it from a phone."""
         if fresh and not handed_over(home):
             raise ToolError(f"Write {handover()} first, as the fresh chat starts from it.")
         self.open_board()
         space = next(s["workspace_id"] for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
-        old = [tab["tab_id"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if tab["label"] == LEAD_TAB]
+        old = [tab["tab_id"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if tab["label"] == PRINCIPAL_TAB]
         if old and not fresh:
             run("herdr", "tab", "focus", old[0])
             return
-        self._lead_tab(space, home, lead_brief(work_items), servers, [*(allow or []), *(WORK_ITEM_PHRASES if work_items else ())], LEAD_TAB, name, resume=True, issues=False, prepare=False, keep=WORK_ITEM_KEEPS if work_items else (), remote_control=remote_control)
+        self._lead_tab(space, home, principal_brief(work_items), servers, [*(allow or []), *(WORK_ITEM_PHRASES if work_items else ())], PRINCIPAL_TAB, name, resume=True, issues=False, prepare=False, keep=WORK_ITEM_KEEPS if work_items else (), remote_control=remote_control)
         for tab in old:
             run("herdr", "tab", "close", tab)  # last, as the Principal runs this in the tab it closes
 
@@ -1523,17 +1527,17 @@ class Tools:
         # Files, not flags, as herdr brings an agent back with a bare claude --resume.
         (home / "CLAUDE.md").write_text(brief, encoding="utf-8")
         (home / ".claude").mkdir(exist_ok=True)
-        settings = with_token(agent_settings(home, servers, issues=issues, prepare=prepare, acting=False, changes_nothing=changes_nothing, kills=changes_nothing, lead=resume), token_env(self.lead_token), "lead")
+        settings = with_token(agent_settings(home, servers, issues=issues, prepare=prepare, acting=False, changes_nothing=changes_nothing, kills=changes_nothing, principal=resume), token_env(self.lead_token), "lead")
         settings["env"] = settings.get("env", {}) | {OTEL_TAGS: otel_tags({"role": "principal" if resume else "lead"})}
         # Each phrase lifts every deny rule that holds it, so `gh pr merge` lifts the merge however it's typed.
-        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(LEAD_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *(APPLY_RULES if resume else ())])
-        for event, groups in (LEAD_HOOK if resume else {}).items():
+        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(PRINCIPAL_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *(APPLY_RULES if resume else ())])
+        for event, groups in (PRINCIPAL_HOOK if resume else {}).items():
             settings["hooks"][event] = [*settings["hooks"].get(event, []), *groups]
         handover().parent.mkdir(parents=True, exist_ok=True)  # Claude Code gives no access to a folder that isn't there
         settings = with_guard(settings, home / LEAD_FLAG)
         folders = [str(home.parent), *(str(Path(f.replace("~", str(Path.home()), 1))) for f in LEAD_READS)]
         local = settings | {"model": "opus", "permissions": settings["permissions"] | {"defaultMode": permission_mode(), "additionalDirectories": folders}}
-        if not resume:  # lead/ holds the Principal's own brief, which Claude Code would load from above this folder and which says to act without asking
+        if not resume:  # keeps out the brief of the Principal in the folder above, which says to act without asking
             local["claudeMdExcludes"] = [str(home.parent / name) for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")]
         text = json.dumps(local, indent=2) + "\n"
         write_private(home / LOCAL_SETTINGS, text)

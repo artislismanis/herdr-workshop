@@ -16,7 +16,7 @@ from workshop.shell import ToolError  # noqa: E402
 class RestartAfterAConflictFix(conflict.AtCi):
     merged = checks.Lands.merged
 
-    def test_the_lead_cannot_merge_after_a_restart(self):
+    def test_the_principal_cannot_merge_after_a_restart(self):
         run = self.clash()
         run.pr = checks.URL
         self.engine.save(run)

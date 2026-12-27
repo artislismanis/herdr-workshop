@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import sys
 import tempfile
 import time
@@ -21,6 +22,29 @@ class Section(unittest.TestCase):
     def test_a_hash_line_in_a_code_block_is_not_a_heading(self):
         report = "## Regression test\n\n```bash\n# run it\npytest -k x\n```\nTest: x\n\n## Next\n\nother\n"
         self.assertEqual(section(report, "regression test"), ["```bash", "# run it", "pytest -k x", "```", "Test: x"])
+
+    def test_headings_that_follow_each_other_all_give_their_lines_in_order(self):
+        report = "## Steps\n- a\n## Steps\n- b\n### Sub\n## STEPS\n- c\n## Other\n- d\n# Steps\n- e\n"
+        self.assertEqual(section(report, "steps"), ["- a", "- b", "### Sub", "- c", "- e"])
+
+    def test_any_mix_of_headings_and_code_gives_the_lines_under_each_matching_one(self):
+        random_ = random.Random(1388)
+        for _ in range(2000):
+            report, open_above, expected = [], [], []  # open_above: (level, matches) of each heading still in force
+            for number in range(random_.randrange(12)):
+                kind = random_.choice(("heading", "heading", "text", "code"))
+                if kind == "heading":
+                    level, title = random_.randrange(1, 4), random_.choice(("Steps", "STEPS", "Other"))
+                    open_above = [above for above in open_above if above[0] < level]
+                    added = [f"{'#' * level} {title}"]
+                    inside = any(matches for _, matches in open_above)
+                    open_above.append((level, title != "Other"))
+                else:
+                    added = [f"- {number}"] if kind == "text" else ["```", "# Steps", "```"]
+                    inside = any(matches for _, matches in open_above)
+                report += added
+                expected += added if inside else []
+            self.assertEqual(section("\n".join(report), "steps"), expected, report)
 
     def test_a_hash_without_a_space_is_not_a_heading(self):
         self.assertEqual(section("## Notes\n\n#123 is the issue\n", "notes"), ["#123 is the issue"])

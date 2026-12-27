@@ -17,7 +17,7 @@ A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the ne
 ## When it stops
 
 - No merge waits
-- `merge-finished` or `merge` leaves `[lead] act`
+- `merge-finished` or `merge` leaves `[operator] act`
 - The schedule is off
 - The config has a mistake that other commands refuse. The event log says which
 

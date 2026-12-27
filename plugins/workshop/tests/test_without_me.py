@@ -1,4 +1,4 @@
-"""`[repos.<name>.without_me]`: what workshop merges with no person, and how it tells a person's merge from the lead's."""
+"""`[repos.<name>.without_me]`: what workshop merges with no person, and how it tells a person's merge from the Principal's."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -25,7 +25,7 @@ from workshop.tools import Tools, hide_hooks  # noqa: E402
 from workshop.without_me import adds_label, by_person, start_check  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case  # noqa: E402
-from test_lead_work_items import opened  # noqa: E402
+from test_principal_work_items import opened  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 
 URL = "https://github.com/o/r/pull/9"
@@ -56,7 +56,7 @@ class Merges(Case):
         self.work_item = mock.Mock(**{"labels.return_value": list(names)})
 
     def cfg(self, table, act=("merge",)):
-        return {"lead": {"act": list(act)}, "repos": {"repo": {"path": str(self.root), "merge": "admin"} | ({"without_me": table} if table else {})}}
+        return {"operator": {"act": list(act)}, "repos": {"repo": {"path": str(self.root), "merge": "admin"} | ({"without_me": table} if table else {})}}
 
     def go(self, table=BOTH, person=False, act=("merge",)):
         self.engine.person = person
@@ -209,7 +209,7 @@ class Merges(Case):
         self.assertIn("code you haven't seen", self.engine.store.read(DROPPED)[URL]["why"])
         self.assertEqual(self.merged, [])
 
-    def test_a_base_update_after_a_conflict_fix_leaves_the_merge_the_leads(self):
+    def test_a_base_update_after_a_conflict_fix_leaves_the_merge_the_principals(self):
         self.tools.stale = 1
         self.engine.store.write(MERGING, {URL: WAITS | {"fixing": "conflict-9", "fixed": "a1"}})
         finish_merges(self.engine, self.cfg(BOTH))
@@ -222,14 +222,14 @@ class Merges(Case):
         self.assertIn("DE-1 is L-high", self.engine.store.read(DROPPED)[URL]["why"])
         self.assertEqual(self.merged, [])
 
-    def test_a_draft_the_lead_merges_is_saved_as_the_leads_until_you_press_m(self):
+    def test_a_draft_the_principal_merges_is_saved_as_the_principals_until_you_press_m(self):
         self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda work, url: self.tools.ci.append({"name": "e2e", "state": "IN_PROGRESS", "link": ""})
         self.assertIn("Marked #9 ready", self.go())
         self.assertTrue(self.engine.store.read(MERGING)[URL]["lead"])
         self.go(person=True)
         self.assertFalse(self.engine.store.read(MERGING)[URL]["lead"])
 
-    def test_the_lead_never_approves_a_listed_pr_in_your_name(self):
+    def test_the_principal_never_approves_a_listed_pr_in_your_name(self):
         folder = self.engine.store.files(self.run_)
         for person, approved in ((False, []), (True, [URL])):
             (folder / MERGES).write_text(f"{URL}\n", encoding="utf-8")
@@ -368,13 +368,13 @@ class Queue(Case):
             queue(self.engine, self.cfg(None), "repo/7")
         self.assertEqual(["ai" in held[key] for key in ("7", "8")], [False, False])
 
-    def test_the_lead_cant_queue_an_unlisted_part_through_its_parent(self):
+    def test_the_principal_cant_queue_an_unlisted_part_through_its_parent(self):
         held = self.split("size-l", "risk-high")
         with self.assertRaisesRegex(ToolError, "7 waits for you: 8 is L-high"):
             queue(self.engine, self.cfg(self.TABLE), "repo/7")
         self.assertEqual(["ai" in held[key] for key in ("7", "8")], [False, False])
 
-    def test_the_lead_cant_queue_a_parent_with_an_unlisted_labelled_part_outside_the_queue(self):
+    def test_the_principal_cant_queue_a_parent_with_an_unlisted_labelled_part_outside_the_queue(self):
         held = self.split("size-l", "risk-high", "ai")
         moved = []
         self.work_items.ready = lambda: []
@@ -401,7 +401,7 @@ class Queue(Case):
         self.work_items.ready = lambda: ["7", "8"]
         self.assertEqual(queue(self.engine, self.cfg(None), "repo/7"), "7 is already queued.")
 
-    def test_the_lead_is_refused_on_a_queued_work_item_by_the_name_of_the_part_left_out(self):
+    def test_the_principal_is_refused_on_a_queued_work_item_by_the_name_of_the_part_left_out(self):
         held = self.split("size-l", "risk-high")
         moved = []
         self.work_items.ready = lambda: ["7"]
@@ -481,9 +481,9 @@ class Config(unittest.TestCase):
 
     def test_doctor_says_what_each_repo_allows_high_risk_first(self):
         table = {"queue": ["S-low"], "merge": ["S-low", "M-low", "S-high"], "admin": ["S-low"]}
-        said = [r.note for r in doctor({"lead": {"act": ["merge"]}, "repos": {"a": {"merge": "admin", "without_me": table}, "b": {}}})]
+        said = [r.note for r in doctor({"operator": {"act": ["merge"]}, "repos": {"a": {"merge": "admin", "without_me": table}, "b": {}}})]
         self.assertEqual(said, ["talks and the Principal queue S at low risk. Workshop merges S at high risk, M at low risk, S at low risk. Of those, S at low risk without a review by others. Your own merge skips a review by others", "only you queue. Only you merge. Your own merge needs a review by others"])
-        self.assertIn("once `[lead] act` has merge", doctor({"repos": {"a": {"without_me": table}}})[0].note)
+        self.assertIn("once `[operator] act` has merge", doctor({"repos": {"a": {"without_me": table}}})[0].note)
 
 
 LABELLING = (  # test_label_check.py runs these in a shell too
@@ -495,9 +495,9 @@ LABELLING = (  # test_label_check.py runs these in a shell too
 )
 
 
-class LeadTab(unittest.TestCase):
+class PrincipalTab(unittest.TestCase):
     def test_no_other_command_merges_or_passes_for_you(self):
-        files, brief = opened(lambda tools, home: tools.open_lead(home, work_items="[ai]"))
+        files, brief = opened(lambda tools, home: tools.open_principal(home, work_items="[ai]"))
         for command in (
             "gh pr merge", "gh pr merge 9 --admin", "gh -R o/r pr merge 9", "gh pr -R o/r merge 9", "gh stack merge 9 --yes", "/usr/bin/gh pr merge 9", "env gh pr merge 9", "GH_HOST=x gh pr merge 9", "cd /x && gh pr merge 9",
             "bash -c 'gh pr merge 9'", "sh -c 'gh api -X PUT repos/o/r/pulls/9/merge'", "bash -c 'gh api graphql -f query=x'", "gh -R o/r api -X PUT x",
@@ -515,8 +515,8 @@ class LeadTab(unittest.TestCase):
         for command in ("gh issue edit 5 --add-label risk-low,size-m", "gh issue list --label ai", "gh issue edit 5 --remove-label ai", "gh issue create --label bug --title \"Fix the edit box\"", "gh issue create --title 'label edit' --label bug", "(gh issue edit 5 --add-label bug)>/dev/null 2>&1", 'cd "$W" && gh issue create --label bug --body "$(cat x)" --title "costs $5"', "gh issue create -t 'ai thing' -b 'say ai' --label bug", "gh api repos/o/r/labels", "workshop queue repo/5", "git commit -m 'add label ai'"):
             self.assertFalse(adds_label(command, {"ai"}), command)
 
-    def test_the_lead_tab_alone_has_the_label_guard_and_it_fails_closed(self):
-        files, _ = opened(lambda tools, home: tools.open_lead(home))
+    def test_the_principal_alone_has_the_label_guard_and_it_fails_closed(self):
+        files, _ = opened(lambda tools, home: tools.open_principal(home))
         for settings in files:
             self.assertEqual(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "workshop acting-guard lead || exit 2")
             for event, [hides] in hide_hooks().items():

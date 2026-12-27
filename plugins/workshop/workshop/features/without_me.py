@@ -37,7 +37,7 @@ def in_words(cells: list[str]) -> str:
 
 
 def doctor(cfg: dict[str, Any]) -> list[Result]:
-    off = "" if "merge" in acts_of(cfg) else " once `[lead] act` has merge"
+    off = "" if "merge" in acts_of(cfg) else " once `[operator] act` has merge"
     found = []
     for name, repo in cfg.get("repos", {}).items():
         cells, admin = allowed(cfg, name, "merge"), allowed(cfg, name, "admin")
@@ -68,7 +68,7 @@ def queue(engine: Engine, cfg: dict[str, Any], work_item: str) -> str:
         raise ToolError(f"{key} is closed, so nothing was queued.")
     unqueued = tuple(one for one in taken if one not in queued)  # a label alone is no go for the Principal
     clicks = {}
-    if not engine.person and acting.in_lead_tab(engine.store.root):
+    if not engine.person and acting.in_principal_tab(engine.store.root):
         clicks = {one: click for one in unqueued if (click := question_guard.work_item_click(engine, cfg, name, one))}
     left = tuple(one for one in unqueued if one not in clicks)
     if left and (why := queue_refusal(engine, cfg, name, key, keys=left)):

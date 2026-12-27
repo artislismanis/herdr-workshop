@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from test_learn import DAY, FINDING, a_run, failed_rounds, found, log, put  # noqa: E402
-from workshop import lead, learn, workstreams  # noqa: E402
+from workshop import operator, learn, workstreams  # noqa: E402
 from workshop.engine import PREFIX, STEP_TIMEOUT, Engine, Park  # noqa: E402
 from workshop.without_me import off_list  # noqa: E402
 from workshop.engine_base import blocked_by, check_overlap, estimating, owned_files, part, size_named  # noqa: E402
@@ -223,7 +223,7 @@ class Sweeps(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertEqual(run.stands, "wait")
         self.assertIn("a yes won't lift that:\n- a Bash command, denied by a deny rule on a Bash command", run.reason)
-        self.assertEqual(lead.question(run), "")
+        self.assertEqual(operator.question(run), "")
         self.assertEqual([e["commands"] for e in self.engine.store.history() if e["type"] == "refused"], [["a Bash command, denied by a deny rule on a Bash command"]])
 
     def test_a_refusal_before_a_card_goes_back_still_shows_at_the_wait(self):

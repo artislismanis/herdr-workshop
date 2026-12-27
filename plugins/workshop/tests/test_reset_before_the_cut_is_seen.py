@@ -3,14 +3,14 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_lead_act_done
+import test_operator_act_done
 from workshop import launch
 from workshop.engine_base import CUT_OFF, RETRY_AFTER
 
 MONDAY = 3 * 86400.0
 
 
-class ResetBeforeTheCutIsSeen(test_lead_act_done.Limited):
+class ResetBeforeTheCutIsSeen(test_operator_act_done.Limited):
     def beat(self, week):
         self.now += 300
         self.tools.claude_usage = lambda: f"Current week (all models): {week}% used · resets Jan 6, 1am (UTC)"

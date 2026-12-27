@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, lead, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -43,7 +43,7 @@ from .launch import (
     auto_approve_for,
     bad_commands,
     bad_config,
-    bad_lead,
+    bad_roles,
     bad_liveness,
     bad_watch,
     begin,
@@ -91,7 +91,7 @@ from .launch import (
 from .launch import waited as take_turn
 from .merging import cancel, merge, merge_listed
 from .open_prs import shared
-from .pipeline import PROSE_SKILLS, RISKS, PipelineError, load
+from .pipeline import PROSE_SKILLS, RISKS, PipelineError, load, role_settings
 from .publishers import publishers
 from .remind import remind
 from .review import needs_you
@@ -101,7 +101,7 @@ from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullReques
 from .store import SIZING, Run, Store, UnknownFormat, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
-from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_lead, check_approvals, check_chat, check_outcomes, check_work_items, consult_lead, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
+from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
 from .tools import Tools, temp_folder
 from .usage import sample
 from .without_me import by_person, label_guard, off_list, start_check
@@ -244,10 +244,10 @@ def your_review(engine: Engine, run: Run) -> str:
 
 def keep(engine: Engine, run: Run, text: str) -> str:
     """An answer joins the repo's standing decisions only when you say it's a rule. Most answers are for one run."""
-    asked = lead.unsettled(engine, run)
+    asked = operator.unsettled(engine, run)
     if not asked or not text.strip():
         raise ToolError(f"{run.key} has no question the Operator left for you.")
-    lead.remember(run, asked, text)
+    operator.remember(run, asked, text)
     engine.store.event(run, "decision_kept")
     return f"Kept as a standing decision for {run.repo}."
 
@@ -366,7 +366,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if command == "reject" or command == "retry" and any(re.fullmatch(r"--to(=\S*)?", word) for word in argv):
         key, *_ = [*(word for at, word in enumerate(argv[1:], 1) if not word.startswith("--to") and argv[at - 1] != "--to"), "<[repo/]key>"]
         print(f"workshop: nothing was sent. Run `workshop send-to {key} <step> \"<note>\"` to move a run to a step, or `workshop send-to {key} \"<note>\"` for a gate with no step to go to.", file=sys.stderr)
-        if command == "reject" and acting.in_lead_tab(state_root()):  # an old click: features/without_me.md
+        if command == "reject" and acting.in_principal_tab(state_root()):  # an old click: features/without_me.md
             from .features.question_guard import to_the_box  # here, as `workshop update` loads no feature file
 
             print(f"At a gate, a click for this command doesn't count. {to_the_box(key if '/' in key else f'<repo>/{key}')}", file=sys.stderr)
@@ -671,9 +671,9 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 print(answers.listing(engine.store))
             case "decisions":
                 if len(argv) == 1:
-                    print(lead.cards(engine))
+                    print(operator.cards(engine))
                 else:
-                    waited(root, lambda: print(lead.decide(engine, argv[1], argv[2] if len(argv) > 2 else "")))
+                    waited(root, lambda: print(operator.decide(engine, argv[1], argv[2] if len(argv) > 2 else "")))
             case "reconcile":
                 if len(argv) == 1:
                     print(reconcile.cards(engine))
@@ -721,14 +721,15 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     raise ToolError(f"The cap must be a number over 0, not {argv[3]}.") from None
                 waited(root, lambda: print(workstream_lead.open_session(engine, cfg, argv[2]) if argv[1] == "open" else workstream_lead.switch(engine, cfg, argv[2], argv[1] == "on", cap)))
             case "lead":
-                from .features import lead_wait  # here, so a feature that won't import stops no other command
+                from .features import principal_wait  # here, so a feature that won't import stops no other command
 
                 if sorted(argv[1:]) not in ([], ["--fresh"], ["--fresh", "--now"]):
                     print(usage, file=sys.stderr)
                     return 2
-                if argv[1:] == ["--fresh"] and (why := lead_wait.keep_chat(engine, root / "lead")):
+                if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
-                engine.tools.open_lead(root / "lead", cfg.get("lead", {}).get("mcp", []), cfg.get("lead", {}).get("allow", []), cfg.get("lead", {}).get("name", tools.LEAD_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=cfg.get("lead", {}).get("remote_control", False))
+                chat = role_settings(cfg, "principal")
+                engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0

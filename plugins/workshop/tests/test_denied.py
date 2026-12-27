@@ -13,7 +13,7 @@ from unittest import mock
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN))
 
-from workshop import findings, lead, learn, remind, sources, transcripts  # noqa: E402
+from workshop import findings, operator, learn, remind, sources, transcripts  # noqa: E402
 from workshop import tools as tools_module  # noqa: E402
 from workshop.engine_base import MARKS, NONCE, ON_BOARD, scrubbed, spoken  # noqa: E402
 from workshop.features import denied  # noqa: E402
@@ -193,29 +193,29 @@ class KeptIn(Logged):
                 self.assertIn("a Bash command, denied by a deny rule", run.reason)
                 self.assertIn("The full command is in the agent's pane", run.reason)
                 self.assertNotIn("answer with another way", run.reason)
-                self.assertEqual(lead.question(run), "")
+                self.assertEqual(operator.question(run), "")
                 for sent in (self.source.sent[-1], remind.asked(run)):
                     self.assertIn(f"{ON_BOARD}\nDenied so far:\n- a Bash command, denied by a deny rule", sent)
                     self.assertNotIn("may I", sent.lower())
 
-    def test_a_denial_of_any_kind_and_from_a_subagent_keeps_the_question_from_the_lead(self):
+    def test_a_denial_of_any_kind_and_from_a_subagent_keeps_the_question_from_the_operator(self):
         for kind, said in WORDINGS.items():
             with self.subTest(kind=kind):
                 self.setUp()
                 run = self.ask("What now?", said.replace("MARKER", "x"), "s/subagents/a.jsonl")
-                self.assertEqual(lead.question(run), "")
+                self.assertEqual(operator.question(run), "")
 
     def test_a_run_with_no_denied_call_says_what_it_did(self):
         self.asks(self.start(), f"Is `{COMMAND}` right?")
         self.assertIn(f"Workshop is waiting: tasks asks: Is `{hide(COMMAND)}` right?", self.source.sent[-1])
 
-    def test_the_prompts_of_the_lead_say_never_to_get_round_a_denial(self):
+    def test_the_prompts_of_the_operator_say_never_to_get_round_a_denial(self):
         run = self.asks(self.start(), "Is it right?")
-        run = lead.look(self.engine, run, {})
+        run = operator.look(self.engine, run, {})
         self.assertIn("Never tell an agent to get round a denial", self.tools.asked[-1]["prompt"])
         (self.engine.store.files(run) / "ask.md").unlink()
         run.stands, run.reason = "stop", "tasks failed: a test hung"
-        lead.look_stopped(self.engine, run, {})
+        operator.look_stopped(self.engine, run, {})
         self.assertIn("never tells the step to get round a denial", self.tools.asked[-1]["prompt"])
 
     def test_a_real_stop_names_the_program_and_the_rule_and_leaves_the_pane_open(self):
@@ -352,7 +352,7 @@ class Outlets(Case):
                 if "finding" in name:
                     self.assertEqual([e["reason"] for e in self.engine.store.history() if e["type"] == "finding"], [words])
 
-    def test_a_retry_by_the_lead_agent_is_still_cut(self):
+    def test_a_retry_by_the_operator_is_still_cut(self):
         run = self.start()
         self.tools.denied_text = {"a": COMMAND}
         self.engine._park(run, "stopped", "broken")
@@ -522,8 +522,8 @@ class Told(Case):
         self.assert_rule(sent, "own step")
         self.assertLess(sent.index(RULE), sent.index("Use our other way."))
 
-    def test_the_lead_passes_the_rule_and_its_exception_on(self):
-        text = (PLUGIN / "lead-chat.md").read_text(encoding="utf-8")
+    def test_the_principal_passes_the_rule_and_its_exception_on(self):
+        text = (PLUGIN / "principal-chat.md").read_text(encoding="utf-8")
         for words in (
             RULE,
             "Where the agent can finish the work without it, it leaves it out, goes on and lists it in its report.",

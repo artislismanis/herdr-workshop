@@ -98,7 +98,7 @@ The ask appears under Needs you on the board, naming the parent work item and qu
 
 ## The Lead
 
-It is called the Lead, and it is neither of the two other leads. The Operator (`lead.py`) is automatic, looks once at each stop or question, and spends at most $5 a day by default. The Principal is one chat beside the board about every run. The Lead is a session you open for one workstream, briefed from the record: it answers questions about the whole design, drafts realignments and proposes sibling edits, all on your go.
+It is called the Lead, and it is neither the Operator nor the Principal. The Operator (`operator.py`) is automatic, looks once at each stop or question, and spends at most $5 a day by default. The Principal is one chat beside the board about every run. The Lead is a session you open for one workstream, briefed from the record: it answers questions about the whole design, drafts realignments and proposes sibling edits, all on your go.
 
 It is built, as layer 4, by the person's choice to put it in the first build. It is off by default and turned on per workstream with `workshop workstream on`.
 

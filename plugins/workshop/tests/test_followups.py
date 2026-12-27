@@ -18,7 +18,7 @@ from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Item  # noqa: E402
 from workshop.store import Run  # noqa: E402
-from workshop.tick import ask_lead, consult_lead  # noqa: E402
+from workshop.tick import ask_operator, consult_operator  # noqa: E402
 
 CFG = {"repos": {"repo": {"source": "github", "path": "."}}}
 
@@ -62,8 +62,8 @@ class Followups(Case):
 
     def tick(self, *replies, cfg=CFG):
         self.tools.replies.extend(json.dumps(r) for r in replies)
-        done = consult_lead(self.engine, cfg)
-        ask_lead(self.engine, cfg, done)
+        done = consult_operator(self.engine, cfg)
+        ask_operator(self.engine, cfg, done)
         return done
 
     def listing(self):
@@ -123,16 +123,16 @@ class Followups(Case):
         self.tick(TWO)
         self.assertEqual((self.tools.asked, self.listing()), ([], []))
 
-    def test_no_call_is_made_when_the_lead_is_off_or_its_day_is_spent(self):
+    def test_no_call_is_made_when_the_operator_is_off_or_its_day_is_spent(self):
         self.merged()
-        self.tick(TWO, cfg=CFG | {"lead": {"enabled": False}})
+        self.tick(TWO, cfg=CFG | {"operator": {"enabled": False}})
         self.assertEqual(self.tools.asked, [])
-        self.tick(TWO, cfg=CFG | {"lead": {"daily_usd": 0}})
+        self.tick(TWO, cfg=CFG | {"operator": {"daily_usd": 0}})
         self.assertEqual(self.tools.asked, [])
         self.tick(TWO)
         self.assertEqual(len(self.tools.asked), 1)
 
-    def test_the_spend_counts_towards_the_lead_agents_day(self):
+    def test_the_spend_counts_towards_the_operators_day(self):
         self.merged()
         self.tick(TWO)
         spent = [e for e in self.store.history() if e["type"] == "spent"]
