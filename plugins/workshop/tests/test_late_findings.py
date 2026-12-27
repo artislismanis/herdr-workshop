@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_land
+import test_principal_words
 import test_reply_landing as landing
 from test_reply_pushes import OnRealGit, git
 from workshop import launch
@@ -60,12 +61,13 @@ class Late(landing.Replied):
         push = self.tools.push
         self.tools.push = lambda *args: (push(*args), setattr(self.tools, "behind", 0))
 
-    def ends(self, answers=(FIXED,), found=ONE, events=(), replies="[]", draft=True, head=FIX, **fields):
-        """A reply run, from its last step to its end. Its fix goes out early on a draft."""
+    def ends(self, answers=(FIXED,), found=ONE, events=(), replies="[]", draft=True, head=FIX, passes=lambda run: run, **fields):
+        """A reply run, from its last step to its end. Its fix goes out early on a draft. `passes` can stop it at earlier steps first."""
         run = self.other("reply-9", state="working", replying=True, wants_review=False, review_findings=found, began_level=True, step=len(self.run_.pipeline["steps"]), begun=self.now, pushed_commits=[], cell="", **fields)
         self.engine.store.event(run, "claimed", override=False, restart=False)
         for kind, said in events:
             self.engine.store.event(run, kind, **said)
+        run = passes(run)
         folder = self.engine.store.files(run)
         (folder / "replies.json").write_text(replies)
         if answers is not None:
@@ -144,6 +146,35 @@ class Comment(Late):
                 self.assertNotIn("Fixed in", text)
                 self.assertNotIn(str(claim or "Fixed"), text.partition("<!--")[0])
                 self.assertEqual((self.now_().with_you, self.tick()), (True, []))
+
+
+class PassedByCommand(test_principal_words.Sent, Late):
+    """Each pass goes through the command line, so workshop works out who sent it."""
+
+    def by(self, *sent):
+        """What a run does that stops at each of these steps, where `workshop override` then passes it."""
+
+        def passes(run):
+            ids = [step["id"] for step in run.pipeline["steps"]]
+            for step, by in sent:
+                run.step, run.stands = ids.index(step), "working"
+                self.engine._park(run, "It broke.", "broken")
+                self.engine.save(run)
+                self.send("override", "repo/reply-9", "a private word", by=by)
+                run = self.now_()
+            run.step, run.stands = len(ids), "working"
+            self.engine.save(run)
+            return run
+
+        return passes
+
+    def test_the_comment_credits_the_one_who_ran_the_command(self):
+        for by, who in (("principal", "Principal"), ("unread", "Principal"), ("terminal", "person"), ("board", "person"), ("other", "person")):
+            other, them = ("terminal", "person") if who == "Principal" else ("principal", "Principal")
+            with self.subTest(by=by):
+                text = self.said(passes=self.by(("qa", by), ("ai-review", other)))
+                self.assertIn(f"- The {who} passed `qa` by hand.\n- The {them} passed `ai-review` by hand.\n\nNo test run passed, as the {who} passed `qa` by hand.", text)
+                self.assertNotIn("private word", text)
 
 
 class Hold(Late):
