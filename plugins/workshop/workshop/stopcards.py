@@ -54,6 +54,7 @@ STOPS_AGAIN = "accepts nothing, and stops again until the worktree has their wor
 HEAD = re.compile(r"#\d+ (?:at [0-9a-f]{7}|with no commit recorded, so it asks again)")  # as `listed_heads` words it
 GAINS = frozenset((*WEIGHED.values(), CARRY_ON, MERGE_ROW, GO_ON, ALL_DONE, ACCEPTS_HOOKS, KEEPS_SECRET, ACCEPTS_PUSH, STOPS_AGAIN))  # all that `weighed` can put after a label
 AGREES = "Agree picks option "
+TURNS = re.compile(r"\?|\b(?:if|unless|until|but|however|except|provided)\b|(?:^|[.!;]\s+)(?:no|not|never|don.t|only|or|though|although|once|when|after|rather|instead)\b", re.IGNORECASE)  # words after an option that turn it round or limit it: features/question_first.md
 UNPARSED = "The card didn't parse"
 READ_REPORT = "Read the full report."
 
@@ -205,7 +206,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     if run.edit_digest:  # the diff and its yes are in a terminal: see features/protected_edit.md
         asked, *reasons = run.reason.splitlines()
         rows = (*[(f"Read the diff and answer in a terminal: `workshop {APPLY_EDIT} {named(run)}`", APPLY_EDIT, "")] * stops.fits(engine, run, APPLY_EDIT), ("Drop it", DROP_IT, ""))
-        return [Ask(named(run), asked, (*edit_counts(run), *reasons, *[EDIT_HALF] * run.edit_write), rows, typed, command)]
+        return [Ask(named(run), asked, (*[EDIT_HALF] * run.edit_write, *edit_counts(run), *reasons), rows, typed, command)]
     merge, own = [], options
     if (engine.store.files(run) / MERGES).exists():
         count = len(listed_prs(engine.store.files(run)))
@@ -237,9 +238,12 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
 
 
 def advised(options: list[tuple[str, str, str]], bottom: str) -> tuple[int, str]:
-    """The number of the option a bottom line starts with, and its reason. None of them where it starts with no option or gives no reason."""
+    """The number of the option a bottom line names, and the reason after it. With no option named, or with words that turn it round or limit it, the whole line is a reason for none. One that only names an option gives no reason."""
     for number, (label, _, _) in enumerate(options, 1):
-        if (found := re.match(rf"{re.escape(unweighed(label))}\b\W*(.*)", bottom, re.IGNORECASE)) and found[1]:
+        name = re.escape(unweighed(label))
+        if re.fullmatch(rf"{name}\W*", bottom, re.IGNORECASE):
+            return 0, ""
+        if (found := re.fullmatch(rf"{name}(?:[,.:;]\s+|\s+[-\u2013\u2014]\s+|\s+(?=(?:as|because|since)\b))(.*\w.*)", bottom, re.IGNORECASE)) and not TURNS.search(found[1]):
             return number, found[1]
     return 0, bottom
 

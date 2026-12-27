@@ -23,7 +23,7 @@ from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
 from ..merging import saved_landing
-from ..pipeline import PipelineError
+from ..pipeline import RISKS, PipelineError
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, now, read_state, stamp
@@ -90,19 +90,21 @@ class Found:
     to_do: str = ""  # the key or command for one that `decide` can't answer
     clash: list[str] = field(default_factory=list)  # apart from why_now, which `open_decision` searches
     dropped: list[str] = field(default_factory=list)  # each go of yours that was dropped, which `why_now` holds too
+    risk: str = ""  # at a gate, the one the run began with
 
     @cached_property
     def shorts(self) -> list[short.Short]:
         """The short text of each question, built once, as the board draws it many times. The merge hold searches the full text: merging.py."""
         holds, noted = short.waits(self.holds_up), [*self.dropped, *self.clash]
         if self.cards:
-            return short.of_cards(self.cards, bool(self.run and self.run.current and self.run.current.get("proposals")), noted, holds)
-        why = short.facts(line for line in self.why_now if line not in self.dropped)
+            return short.of_cards(self.cards, bool(self.run and self.run.current and self.run.current.get("proposals")), noted, holds, self.risk)
+        why = [line for line in self.why_now if line not in self.dropped]
+        why = short.facts(why) if self.kind in ("queue", "gate", "stop") else [*filter(None, short.cleaned(why))]  # a gate or a stop with no card has the one line that says so
         lead = [short.QUEUE_WHY] if self.kind == "queue" else why[:1]
         [ask, holds, reason, todo], options = short.cleaned([self.ask, holds, self.why, self.to_do]), [(n, f"{text}: {SAYS[text]}" if text in SAYS and self.kind != "lead" else text) for n, text, _, _ in self.options]
         rows = [(n, text) for (n, _), text in zip(options, short.cleaned([text for _, text in options]))]
         place = short.PLACE.match(ask) if self.run else None  # a card that can't be read leaves the reason saved on the run
-        return [short.fitted(ask[place.end() :] if place else ask, place[1] if place else "", [*lead, *short.facts(noted)], holds, why if self.kind == "queue" else why[1:], (), rows, self.picked, reason, [f"Do: {todo}"] * bool(todo))]
+        return [short.fitted(ask[place.end() :] if place else ask, place[1] if place else "", [*lead, *short.cleaned(noted)], holds, why if self.kind == "queue" else why[1:], (), rows, self.picked, reason, [f"Do: {todo}"] * bool(todo), each=short.FACT if self.kind == "queue" else short.LIMIT)]
 
     @property
     def reference(self) -> str:
@@ -401,12 +403,20 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
     else:
         gate = run.stands == "wait" and bool(run.current) and run.current["kind"] == "gate"
         one.kind = "gate" if gate else "stop"
+        one.risk = began_at(run, events, runs) if at_gate(run) else ""
         one.since = stopped[-1]["at"] if stopped else one.since
         try:
             fill(one, cards(engine, run))
         except UNREADABLE as failed:  # the run is still stopped, so it stays on the list
             one.ask, one.why_now = (run.reason or f"{run.key} stopped at {step}.").splitlines()[0], [f"Its card can't be read: {failed}"]
     return one
+
+
+def began_at(run: Run, events: list[dict[str, Any]], runs: list[Run]) -> str:
+    """The highest risk its work item began with, by the files alone. A fix has that of the run that opened the PR."""
+    ours = [one for one in runs if one.pr == run.pr and not one.on_a_pr] if run.on_a_pr else [run]
+    logged = {(e["repo"], e["key"]): e.get("risk") for e in events if e["type"] == "profiled"}
+    return max({risk for one in ours for risk in (one.cell.partition("-")[2], one.risk, logged.get((one.repo, one.key)))} & {*RISKS}, key=RISKS.index, default="")
 
 
 def reasons(card: Ask) -> list[str]:

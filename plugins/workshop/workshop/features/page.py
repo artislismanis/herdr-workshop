@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .. import where
+from .. import short, where
 from ..boardview import data_line, name, number_of, title_in
 from ..engine import Engine
 from ..engine_base import DATA_GATES, MERGED_PRS
@@ -141,10 +141,16 @@ def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str,
             f"Do: {by_hand(engine, one)}{way(one)}",
             *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind == "queue"),
             f"Holds up: {one.holds_up}",
-            *(line for part in one.shorts for line in part.advice() if part.reason and line.startswith("Recommendation: ")),
+            *(advice(part) for part in one.shorts if part.reason),
             *asks.advice_of(one, at),
         )
     return found
+
+
+def advice(part: short.Short) -> str:
+    """The pick by its text, as the page lists no options."""
+    text = dict(part.options).get(part.picked, "").rstrip(".")
+    return f"Recommendation: {part.picked}. {text}. {part.reason}" if text else f"Recommendation: {part.reason}"
 
 
 def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:

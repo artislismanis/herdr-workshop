@@ -21,7 +21,8 @@ from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, question_guard  # noqa: E402
 from workshop.merging import open_decision  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
-from workshop.stopcards import ANSWERS  # noqa: E402
+from workshop.boardview import EDIT_HALF  # noqa: E402
+from workshop.stopcards import ANSWERS, Ask, advised  # noqa: E402
 
 CFG = {"repos": {"r": {"path": "/"}}}
 SWEEP = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
@@ -197,6 +198,83 @@ class SameText(Kinds):
         self.assertIn("The verify step failed.", open_decision(self.engine(), CFG, other, test_asks.PR, ""))
 
 
+class Facts(Kinds):
+    """The facts a person needs stay, whatever else the text holds."""
+
+    def test_a_long_title_gives_way_to_each_fact(self):
+        facts = ["Size: L. Risk: high.", "Waits on: #5.", "Clashes with: r/3 over `a.py`."]
+        for words in (1, 40, 44, 50, 128):
+            with self.subTest(words):
+                part = asks.Found("queue|r/1", "queue", f"Queue r/1: {'on ' * words}it?", ref="r/1", why_now=facts, since="2026-11-01T10:00:00Z").shorts[0]
+                self.assertEqual([*part.background], facts)
+                self.assertEqual(part.ask.endswith("…"), words > 1)
+        barred = "Workshop holds it: its second check is of another commit."
+        clash = "https://x/o/r/pull/1 and https://x/o/r/pull/2 clash in a.py. Merge https://x/o/r/pull/2 first."
+        part = asks.Found("pr|u", "merge", f"Merge #1, {'on ' * 100}it?", why_now=[barred], clash=[clash], holds_up="r/1 waits on this.", since="2026-11-01T10:00:00Z").shorts[0]
+        self.assertEqual(([*part.why], part.holds, part.ask[-1]), ([barred, clash], "r/1 waits on this.", "…"))
+
+    def test_a_question_is_whole_where_the_facts_leave_room(self):
+        ask = f"Queue r/1: {'on ' * 30}it?"
+        self.assertEqual(short.fitted(ask, why=["It waits."]).ask, ask)
+
+    def test_a_long_fact_of_a_queue_question_never_hides_the_next(self):
+        waits = f"Waits on: {', '.join(f'#{n}' for n in range(40))}."
+        part = asks.Found("queue|r/1", "queue", f"Queue r/1: {'on ' * 50}it?", why_now=["Size: not rated. Risk: not rated.", waits, "Clashes with: r/3 over `a.py`."], since="2026-11-01T10:00:00Z").shorts[0]
+        self.assertEqual(part.background[0::2], ("Size: not rated. Risk: not rated.", "Clashes with: r/3 over `a.py`."))
+        self.assertTrue(part.background[1].endswith("…"))
+        self.assertIn(waits, part.whole)
+
+    def test_no_more_than_three_that_wait_are_named(self):
+        for refs, said in ((["r/1"], "r/1 waits on this."), (["r/1", "r/2", "r/3"], "r/1, r/2, r/3 wait on this."), (["r/1", "r/2", "r/3", "r/4"], "r/1, r/2 and 2 more wait on this."), ([], "")):
+            self.assertEqual(short.waits(asks.said_holding(refs, "run")), said)
+
+    def test_saved_wording_is_put_in_plain_words_for_a_queue_question_alone(self):
+        line = "Clashes with: the loader, which is not known to be safe."
+        for kind, whole in (("lead", True), ("draft", True), ("merge", True), ("queue", False)):
+            part = asks.Found("i", kind, "Go?", why_now=[line], since="2026-11-01T10:00:00Z").shorts[0]
+            self.assertEqual(line in (*part.why, *part.background), whole, kind)
+
+    def test_a_gate_gives_its_risk_however_long_the_rest(self):
+        self.gate(PLAN, reason=f"{LONG}. {LONG}. {LONG}.", cell="L-high", work_item_md=f"# 1: T\n\n{LONG}.\n")
+        [one] = asks.listing(self.engine(), CFG)
+        self.assertIn("Risk: high.", one.shorts[0].below())
+        self.assertIn("Risk: high.", self.on_the_board())
+        self.assertIn("Risk: high.", self.in_the_list())
+        board = Board(self.engine(), CFG, lambda: self.now)
+        board.reload()
+        board.decisions = asks.listing(self.engine(), CFG)
+        self.assertEqual(board.answers(self.store.find("r/1"))[0].short.below(), one.shorts[0].below())
+        self.failed()
+        self.assertNotIn("Risk: ", self.run_main("needs-you")[1])
+
+    def test_an_edit_cut_off_halfway_says_so_before_its_reasons(self):
+        self.stop("1", step=1, stands="wait", reason=f"Change the settings?\n{LONG}.\n{LONG}.", edit_digest="x", edit_write=True)
+        [one] = asks.listing(self.engine(), CFG)
+        self.assertIn(EDIT_HALF, one.shorts[0].below()[0])
+
+
+class Picks(unittest.TestCase):
+    OPTIONS = [("Close it: tidies the list, drops that work item", "approve", ""), ("Skip it: moves on, without this one", "send-to", "")]
+
+    def test_only_the_name_of_an_option_and_then_a_reason_is_a_pick(self):
+        for bottom, found in {
+            "Close it, as each run gets slower.": (1, "as each run gets slower."),
+            "Skip it. It is a copy of 8.": (2, "It is a copy of 8."),
+            "close it because nobody uses it.": (1, "because nobody uses it."),
+            "Close it, as it is not used.": (1, "as it is not used."),
+        }.items():
+            self.assertEqual(advised(self.OPTIONS, bottom), found)
+        for bottom in ("Close it", "Close it.", "Skip it!"):
+            self.assertEqual(advised(self.OPTIONS, bottom), (0, ""), bottom)
+        for bottom in ("Close it? No, keep it open.", "Close it only if Ana agrees.", "Close it would be wrong, as it is live.", "Close it. No, keep it.", "Close it, but ask Ana first.", "Close it, unless Ana needs it.", "Close it, once Ana agrees.", "Closed already, as it says.", "Ana should close it."):
+            self.assertEqual(advised(self.OPTIONS, bottom), (0, bottom), bottom)
+
+    def test_a_line_that_is_no_pick_gives_no_mark_and_shows_its_words(self):
+        card = Ask("r/1", "Close 9?", ("Bottom line: Close it only if Ana agrees.",), tuple(self.OPTIONS), "Say what to do", "send-to")
+        [part] = short.of_cards([card], True)
+        self.assertEqual((part.picked, part.advice()), (None, ["Recommendation: Close it only if Ana agrees."]))
+
+
 def spelled_before(one, choice):
     """`asks.spelled` as it was before the short text, down to where typed words go on as typed."""
     if choice in ("yes", "talk") or choice.isdecimal():
@@ -308,7 +386,7 @@ class AnyFiles(Kinds):
                 self.assertLessEqual(len(" ".join(before).split()), 60)
 
 
-del Kinds, test_gate_background.Background  # or their own tests would run here too
+del Kinds  # or its own tests would run here too
 
 
 if __name__ == "__main__":

@@ -154,6 +154,37 @@ class Queued(Box):
         with mock.patch.multiple(question_guard, talked=lambda *_: ["a.py"], holding=lambda *_: [], sharing=lambda *_: [hit]):
             self.assertIn("Clashes with: r/3 over `a.py`.", self.work_item()[0])
 
+    def test_a_box_holds_nothing_that_workshop_did_not_build(self):
+        """Any other key, header, order or mark says something the person can't tell from the words of workshop."""
+        lines, options = self.work_item()
+
+        def sent(change):
+            self.assertEqual(self.ask((lines, options)), "")
+            [question] = self.call["tool_input"]["questions"]
+            change(question)
+            return self.hook("PreToolUse", **self.call)[1]
+
+        self.assertEqual(sent(lambda question: question.update(multiSelect=False)), "")
+        for change in (
+            lambda question: question.update(header="Low risk"),
+            lambda question: question.update(multiSelect=True),
+            lambda question: question.update(note="It is safe."),
+            lambda question: question["options"][0].update(preview="It is safe."),
+            lambda question: question["options"][1].update(value="It is safe."),
+            lambda question: question["options"].reverse(),
+            lambda question: question["options"].append(question["options"][1]),
+            lambda question: question["options"][0].update(label="Queue r/7 (Recommended)"),
+            lambda question: question["options"][1].update(label="Not now (Recommended)"),
+        ):
+            self.assertIn("The `header` is `Go`.", sent(change))
+
+    def test_a_long_title_hides_no_rating_and_no_wait(self):
+        self.source.title, self.source.why = "word " * 50, "blocked by #5."
+        lines = self.work_item()[0].splitlines()
+        self.assertTrue(lines[1].endswith("…"))
+        for fact in ("Size: L. Risk: high.", "Waits on: #5.", "Workshop can't tell what it clashes with."):
+            self.assertIn(fact, lines)
+
     def test_only_the_picked_work_items_of_one_box_count(self):
         boxes = [self.work_item(key) for key in ("7", "8")]
         self.assertEqual(self.ask(*boxes), "")
@@ -333,6 +364,24 @@ class Gates(Box):
                 self.assertEqual((sent, "The person picked `Accept it`" in err), ([], True), err)
             self.assertEqual(self.settle(*way)[0], [("approve", "")], way)
             self.assertEqual(self.settle(*way)[0], [], way)
+
+    def test_the_box_of_a_gate_gives_the_risk_that_its_click_is_tied_to(self):
+        self.gate()
+        self.store.note("r", "1", "profiled", cell="", size="S", sized_by="label", risk="medium", rated_by="label", decided="pipeline", floor="")
+        self.assertIn("Risk: medium.", self.run_main("needs-you")[1])
+        self.source.held = ["risk-medium"]
+        self.assertIn("\nRisk: medium.", self.told("r/1", "Go")[0])
+        self.source.held = ["risk-high"]
+        box = self.told("r/1", "Go")
+        self.assertIn("\nRisk: high.", box[0])
+        self.click(box, "Accept it")
+        self.assertEqual(self.settle("approve", "1")[0], [("approve", "")])
+
+    def test_a_fix_has_the_risk_of_the_run_that_opened_the_pr(self):
+        self.save("7", stands="finished", pr=test_asks.PR, cell="L-high", reason="")
+        with mock.patch.dict(test_asks.PIPELINE, {"steps": [{"id": "ci", "kind": "ci"}]}):
+            self.stop("ci-9", stands="wait", step=0, pr=test_asks.PR, fixing=True, reason="Push the fix?")
+        self.assertIn("Risk: high.", self.run_main("needs-you")[1])
 
     def test_each_refusal_at_a_gate_says_to_open_the_box(self):
         """With no click, then with a click on something else than what is sent."""

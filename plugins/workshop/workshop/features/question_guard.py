@@ -9,6 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from ..card import bare, joined, spell
 from ..gate_background import tidy
 from ..engine_base import at_gate, holding, sharing
 from ..launch import never_holds
-from ..pipeline import ID, role_settings
+from ..pipeline import ID, RISKS, role_settings
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -33,6 +34,8 @@ GOES = "agent-settings/goes"  # under a folder the Principal is already refused 
 LASTS = 24 * 3600  # seconds a click counts
 NOT_NOW, LATER = "Not now", "asks again later"
 CHANGES = "Changes:"
+HEADER = "Go"  # over each question. The tool wants one, and any other could say something of the decision
+ASKS, OFFERS = {"question", "header", "options", "multiSelect"}, {"label", "description"}  # all that a question and an option may hold
 MARK = re.compile(r"\s*\(recommended\)\s*$", re.I)
 QUEUE_IT = re.compile(r"Queue (\S+/\S+)")
 CLICK = dict.fromkeys(("kind", "ref", "title", "rated", "stop", "card", "command", "words", "said"), str)
@@ -123,9 +126,19 @@ def gate_row(engine: Engine, run: Run) -> asks.Found:
     return asks.run_row(engine, run, engine.store.history(), engine.store.all(), False)
 
 
-def listed_row(engine: Engine, cfg: dict[str, Any], run: Run) -> asks.Found:
-    """The gate as `needs-you` lists it, so the box says the same. A gate the list leaves out is read by itself."""
-    return next((one for one in asks.listing(engine, cfg) if one.kind == "gate" and one.ref == asks.name(run)), None) or gate_row(engine, run)
+def listed_row(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> asks.Found | None:
+    """The decision as `needs-you` lists it, so the box says the same."""
+    return next((one for one in asks.listing(engine, cfg) if (one.kind, one.ref) == (kind, ref)), None)
+
+
+def queue_row(engine: Engine, cfg: dict[str, Any], ref: str, facts: dict[str, str]) -> asks.Found:
+    """The question on the list, where its title and rating still hold, as the click is tied to those. Any other work item is read now."""
+    listed, ask = listed_row(engine, cfg, "queue", ref), f"Queue {facts['title']}?"
+    if listed and listed.ask == ask and short.known(facts["rated"]) in short.facts(listed.why_now):
+        return listed
+    name, _, key = ref.partition("/")
+    why = [facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
+    return asks.Found(f"{asks.QUEUE_ROW}{ref}", "queue", ask, ref=ref, why_now=why)
 
 
 def gate_cards(one: asks.Found) -> list[asks.Found]:
@@ -178,16 +191,19 @@ def options_of(question: dict[str, Any]) -> list[dict[str, Any]]:
     return [fields(one) for one in found] if isinstance(found, list) else []
 
 
-def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, str]], room: int = 0) -> bool:
-    """Whether a question says anything but these lines, or offers other options than these. `Not now` may join them. With `room`, so may one line on what a work item changes, of that many words."""
+def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, str]], room: int = 0, pick: str = "") -> bool:
+    """Whether a question holds anything but these lines, these options in this order and the header. `Not now` may come last. With `room`, one line may join on what a work item changes, of that many words. Only the label of the pick may have a mark."""
     said = [flat(line) for line in str(question.get("question", "")).splitlines() if line.strip()]
     more = [line for line in said if line.startswith(CHANGES)] if room else []
     if len(more) == 1 and len(more[0].split()) <= room and more[0] not in map(flat, lines):
         said.remove(more[0])
-    given = {unmarked(one.get("label")): flat(one.get("description", "")) for one in options_of(question)}
-    if given.get(NOT_NOW) in ("", LATER) and NOT_NOW not in dict(options):
-        del given[NOT_NOW]
-    return bool(question.get("multiSelect")) or said != [flat(line) for line in lines] or given != {label: flat(beside) for label, beside in options}
+    found = options_of(question)
+    given = [(flat(one.get("label")), flat(one.get("description", ""))) for one in found]
+    if NOT_NOW not in dict(options) and given[-1:] in ([(NOT_NOW, "")], [(NOT_NOW, LATER)]):
+        given.pop()
+    same = len(given) == len(options) and all(told == flat(beside) and (label == name or name == pick == unmarked(label)) for (label, told), (name, beside) in zip(given, options))
+    plain = not question.get("multiSelect") and question.get("header", HEADER) == HEADER and question.keys() <= ASKS and all(one.keys() <= OFFERS for one in found)
+    return not (same and plain) or said != [flat(line) for line in lines]
 
 
 def should_say(lines: list[str], options: list[tuple[str, str]]) -> str:
@@ -197,10 +213,8 @@ def should_say(lines: list[str], options: list[tuple[str, str]]) -> str:
 
 def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
     """What the box should say where it doesn't, or nothing, what to note of each question, and the words left for a line on what the work item changes."""
-    name, _, key = ref.partition("/")
     facts = work_item_facts(engine, cfg, ref)
-    why = [facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
-    one = asks.Found(f"{asks.QUEUE_ROW}{ref}", "queue", f"Queue {facts['title']}?", ref=ref, why_now=why)
+    one = queue_row(engine, cfg, ref, facts)
     [part] = one.shorts
     lines = [one.label(), part.ask, *part.below()]
     options = [(f"Queue {ref}", asks.SAYS["Queue it"]), (NOT_NOW, LATER)]
@@ -212,19 +226,22 @@ def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: li
 
 def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
     run = engine.store.find(ref)
-    one = listed_row(engine, cfg, run)
+    one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
+    risk = facts["rated"].partition(".")[0].removeprefix("Risk: ")
+    one = replace(one, risk=risk) if one.risk and risk in RISKS else one  # the click is tied to the risk of now, and the list has the one the run began with
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
         return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
     merges = any(command == "merge-listed" for card in one.cards for _, command, _ in card.options)
-    texts = []
+    texts, picks = [], []
     for card, part in zip(cards, one.shorts):
         shown = offered(card, part)
+        picks.append(next((label for (label, _), (number, *_) in zip(shown, card.options) if number == part.picked), ""))
         typed = [f"Type it to pick it: {label}{': ' * bool(beside)}{beside}" for label, beside in shown[4:]]  # a question takes four options
         advice = part.advice() if part.picked not in [number for number, *_ in card.options[:4]] else part.after
         texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed], shown[:4]))
-    if len(questions) != len(cards) or any(lacks(question, *text) for question, text in zip(questions, texts)):
+    if len(questions) != len(cards) or any(lacks(question, *text, pick=pick) for question, text, pick in zip(questions, texts, picks)):
         return "\n".join(should_say(*text) for text in texts), [], 0
     return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
@@ -261,7 +278,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
         notes += noting
     if wrong:
         more = f" You can add one line that starts `{CHANGES}`, on what a work item changes, of {min(rooms)} words at most." if rooms else ""  # up here, as a box holds all that comes below
-        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again.{more}" + "\n".join(wrong)
+        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again. The `header` is `{HEADER}`. Give the options in this order, each with a label and a description alone. Only one with a `Recommendation:` can end in `(Recommended)`.{more}" + "\n".join(wrong)
     if not (file := noted(event.get("tool_use_id"))):
         print("workshop question-guard: the call has no id to tie a click to, so no click is saved", file=sys.stderr)
         return 1, ""

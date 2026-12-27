@@ -51,7 +51,7 @@ If the saved list has fewer than 100 work items, workshop takes a missing work i
 
 ## The facts in the question on the queue
 
-Workshop reads the facts once, when you settle the gate. The question keeps them as they were, even if the work item or another run changes later.
+Workshop reads the facts once, when you settle the gate. The question keeps them as they were, even if the work item or another run changes later. For what a box says, see [the question box](question_guard.md#one-box-opens-while-a-run-is-live).
 
 To find the runs that share files, workshop takes the list from the design talk. With no such list, it reads the `FILES:` line in the report you approved at the gate. It compares that list with each build in the repo that hasn't merged or been dropped.
 

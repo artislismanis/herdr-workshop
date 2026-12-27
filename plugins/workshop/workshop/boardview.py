@@ -57,6 +57,7 @@ REVIEW_MARKS = {"APPROVED": ("✓", "green"), "CHANGES_REQUESTED": ("✗", "red"
 MAX_LINES = 2000
 APPLY = "apply"  # as good as a yes to a diff to a protected file, in the terminal that shows it
 EDIT_WARNING = "New rights can take effect at once in this run, before the PR is reviewed."
+FOLD = ord("f")  # opens the story under a decision
 EDIT_HALF = "Workshop stopped partway through this edit, so it may be half in place. Say yes again to finish it."
 # Printable to Python, yet nothing a person can see.
 BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")

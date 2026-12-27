@@ -10,13 +10,22 @@ A run is live while its state is `working`. A `held` or `finished` run doesn't c
 
 A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. Each question in it must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
 
-The first line has the `<repo>/<key>` and a reference in brackets. The reference changes with the stop and with any word of its card. A box with an old one is refused. `Not now` can join the options. A box for the queue can add one `Changes:` line within the 60 words. The first line of the refusal says how many words are left for it.
+The first line has the `<repo>/<key>` and a reference in brackets. The reference changes with the stop and with any word of its card. A box with an old one is refused. A box for the queue can add one `Changes:` line within the 60 words. The first line of the refusal says how many words are left for it.
+
+The hook checks the rest of each question too:
+
+- The `header` is `Go`, and you can pick one option alone.
+- The options come in the order workshop gives. `Not now` can come last.
+- An option has a label and a description, and no `preview`.
+- Only the option workshop recommends can end in `(Recommended)`.
+
+The list can hold [a question on whether to queue a work item](gate_pick.md#the-facts-in-the-question-on-the-queue). A box for that work item has the same text. If the title, size or risk has changed since, workshop reads the facts again for the box. The click is tied to those three alone.
 
 The Principal waits while that box is open. Its rules say to open one only straight after your message, but nothing enforces that.
 
 After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[principal] allow` doesn't lift that.
 
-At a gate, the box must hold [the background](#the-background-of-a-gate) too.
+At a gate, the box must hold [the background](#the-background-of-a-gate) too. The board and the list have the risk the run began with. Where the labels give another risk now, the box has that one. The click is tied to it. A run with no saved risk has no line on it.
 
 The guard is on by default. To turn it off, set this in `config.toml`:
 

@@ -23,17 +23,25 @@ It comes in this order:
 
 1. The question. A line by it has the `<repo>/<key>`, a reference in brackets and a place such as `2 of 3`.
 2. Why it matters, with what waits on it.
-3. The background, then each release step.
+3. The background. At a gate the risk is next, where workshop saved one. Then comes each release step.
 4. The options. Each is one line that says what it does and what it costs.
 5. The recommendation, where there is a reason for one.
 
-All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't. Where the text is too long, the last background line goes first. Then the reasons are cut, and the question last. A cut ends at a whole word with `…`. No release step is ever cut.
+All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't.
+
+Where the text is too long, these give way in this order:
+
+- The question, down to 20 words. Anyone can write the title in it, and a long one must hide no fact.
+- The background, from its last line. A question on the queue keeps every fact. Workshop first cuts each one to 12 words.
+- The reasons.
+
+A cut ends at a whole word with `…`. No release step is ever cut, and neither is the risk.
 
 The labels `Why it matters:` and `Background:` are left off where they would take the text past 60 words.
 
 Workshop hides each token before it cuts a line. It leaves out a fact it can't read, unless you need to know that.
 
-An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. With no mark, `yes` still takes the first option of a stop, except on [a stop a guard made](#a-stop-a-guard-made).
+An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. A reason must follow, after punctuation or `as`, `because` or `since`. Take the option `Close it`. `Close it, as nobody uses it` gives it the mark. Workshop leaves out a bare `Close it`. It gives `Close it only if Ana agrees` in full, with no mark. With no mark, `yes` still takes the first option of a stop, except on [a stop a guard made](#a-stop-a-guard-made).
 
 What a pick sends comes from the full card. So does the check that [holds a merge](question_guard.md#the-background-of-a-gate).
 
