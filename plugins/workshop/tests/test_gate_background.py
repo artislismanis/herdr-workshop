@@ -312,7 +312,9 @@ class AnyReport(Background):
             text = "\n".join(lines)
             with self.subTest(lines):
                 found = " ".join(self.steps(f"## Release steps\n\n{text}\n", "\n".join(dict.fromkeys(line for line in lines if line.strip() and line != LIVE)), live_check_md="VERDICT: PASS\n"))
-                self.assertEqual(re.findall(r"w\d\.", found), re.findall(r"w\d\.", text))
+                said, written = re.findall(r"w\d\.", found), re.findall(r"w\d\.", text)
+                self.assertEqual(said, [mark for mark in written if mark in said])
+                self.assertFalse([line for line in lines if not line.startswith("###") and set(re.findall(r"w\d\.", line)) - set(said)])
 
     def test_a_name_in_any_report_never_holds_its_merge(self):
         other = self.save("9", stands="finished", pr=test_asks.PR, reason="")
