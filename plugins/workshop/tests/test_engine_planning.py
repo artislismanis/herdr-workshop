@@ -789,6 +789,14 @@ class Learning(unittest.TestCase):
                 self.assertEqual(run.stands, "stop")
                 self.assertIn("line isn't one line", run.reason)
 
+    def test_a_decision_with_a_character_that_doesnt_show_is_a_stop_to_add_or_to_remove(self):
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                self.setUp()
+                run = self.swept({**self.DECISION, "line": "Use dev.\u200b", "remove": remove})
+                self.assertEqual(run.stands, "stop")
+                self.assertIn("a character that doesn't show", run.reason)
+
 class Prepare(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())

@@ -173,6 +173,16 @@ class Operator(Case):
         self.assertEqual(self.workflow.read_text(encoding="utf-8"), before)
         self.assertNotIn("decision_kept", [e["type"] for e in self.engine.store.history()])
 
+    def test_keep_refuses_a_question_with_a_character_that_doesnt_show(self):
+        run = self.asking()
+        run.reason = run.reason.replace("profile?", "profile?\U000e004d")
+        self.reply = {"answer": "", "rule": "", "suggest": ""}
+        run = operator.look(self.engine, run, {})
+        before = self.workflow.read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ToolError, "a character that doesn't show"):
+            keep(self.engine, run, "Use `dev`.")
+        self.assertEqual(self.workflow.read_text(encoding="utf-8"), before)
+
 
 class OperatorFile(unittest.TestCase):
     def test_a_half_written_file_reads_as_nothing_seen(self):

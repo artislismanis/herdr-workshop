@@ -39,6 +39,8 @@ A cut ends at a whole word with `…`. No release step is ever cut, and neither 
 
 A sweep can ask to add or remove a standing decision. You get the exact line that your yes adds or removes. It is in the question where it fits. A longer line is whole in the option `Write it` or `Remove it`. The question has the name of that option. On the card from `a`, move to that option to read it all. `workshop page` has no options, so it gives the whole question.
 
+Workshop alone writes the question of a proposal. A line that starts `Ask:` in the reasons of the agent never takes its place. Workshop never writes a standing decision with a character that no screen draws. A sweep stops where the line it proposes has such a character.
+
 The `Into:` line gives the path of the file that your yes changes. It says if every repo reads that file, or if there is no file to change. Workshop leaves out other facts before the question or this line.
 
 The labels `Why it matters:` and `Background:` are left off where they would take the text past 60 words.

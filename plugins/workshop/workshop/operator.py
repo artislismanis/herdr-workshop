@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import answers, leaks, learn, saved_names
+from . import answers, learn, saved_names
 from .engine import STOPS, Engine
 from .learn import add_decision
 from .pipeline import workflow_files, workflow_source
@@ -547,7 +547,7 @@ def settle_proposals(engine: Engine, found: dict[str, Any]) -> None:
     new = 0
     for one in found.get("proposals", []):
         line, cites = one.get("line"), one.get("answers")
-        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or not isinstance(cites, list):
+        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or learn.unseen(line) or not isinstance(cites, list):
             continue
         cites = list(dict.fromkeys(str(cite) for cite in cites))
         if not cites or any(cite not in log for cite in cites):
@@ -601,8 +601,7 @@ def decide(engine: Engine, word: str, number: str) -> str:
     said = "Skipped. It won't be proposed again."
     if word == "go":
         line, target = one["line"], Path(one["into"])
-        if kind := leaks.kind_of(line):  # before the file is made
-            raise leaks.SecretRefused(leaks.refusal(kind))
+        learn.refuse(line)  # before the file is made
         if not target.is_file():
             if str(target) != one["shared"]:  # a repo's own file made anew would hide the shared one
                 raise ToolError(f"{target} has gone, so add `- {line}` under {learn.DECISIONS} by hand, or say no.")

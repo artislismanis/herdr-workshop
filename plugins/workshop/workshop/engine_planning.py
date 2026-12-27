@@ -371,6 +371,8 @@ class Planning:
                 # It goes into a file as one line, and a second could add anything unseen.
                 if not isinstance(found["line"], str) or found["line"].splitlines() != [found["line"]] or not learn.bare(found["line"]):
                     raise ValueError(f"proposal {number}'s line isn't one line of text")
+                if learn.unseen(found["line"]):
+                    raise ValueError(f"proposal {number}'s line has a character that doesn't show")
                 if not isinstance(found.get("remove", False), bool):
                     raise ValueError(f"proposal {number}'s remove isn't true or false")
         return proposals

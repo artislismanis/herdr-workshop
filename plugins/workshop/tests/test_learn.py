@@ -517,6 +517,17 @@ class Decisions(unittest.TestCase):
         self.assertNotIn(token, str(refused.exception))
         self.assertEqual(self.path.read_text(), text)
 
+    def test_a_line_is_refused_only_for_a_character_that_doesnt_show(self):
+        text = "## Standing decisions\n\n- Use dev.\n"
+        for unseen in ("\u200b", "\u2800", "\ufe0f", "\U000e004d", "\x1b"):
+            with self.subTest(unseen=ascii(unseen)):
+                self.path.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ToolError, "a character that doesn't show"):
+                    learn.add_decision(self.path, f"Ask{unseen} first.")
+                self.assertEqual(self.path.read_text(encoding="utf-8"), text)
+        learn.add_decision(self.path, "Jautā vispirms: 日本 \U0001f600.")
+        self.assertIn("- Jautā vispirms: 日本 \U0001f600.\n", self.path.read_text(encoding="utf-8"))
+
     def test_a_wrapped_decision_goes_whole(self):
         self.path.write_text("## Standing decisions\n\n- Use dev\n\n  for tests.\n- Ask first.\n")
         self.assertTrue(learn.remove_decision(self.path, "Use dev for tests."))

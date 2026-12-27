@@ -1,4 +1,4 @@
-"""The learn sweep's side of things: what failed lately, gathered into its folder, as its agent can't read other runs' folders. Imports only events, leaks, pipeline, reason_codes, review, said, shell and store, as operator imports the engine and the engine imports this."""
+"""The learn sweep's side of things: what failed lately, gathered into its folder, as its agent can't read other runs' folders. Imports only events, leaks, pipeline, reason_codes, review, said, shell and store, and boardview inside a call, as operator imports the engine and the engine imports this."""
 
 import json
 import re
@@ -96,9 +96,23 @@ def masked(text: str) -> str:
     return f"(not shown, as it looks to hold {kind})" if (kind := leaks.kind_of(text)) else text
 
 
-def add_decision(workflow: Path, line: str) -> None:
-    if kind := leaks.kind_of(line):  # the file may be one every repo reads
+def unseen(line: str) -> bool:
+    """Whether the line has a character that no screen draws, so a yes to it would write words nobody saw."""
+    from .boardview import visible  # here, as boardview loads this file
+
+    return visible(line) != line
+
+
+def refuse(line: str) -> None:
+    """Stops a line that no file of decisions may have, as the file may be one every repo reads."""
+    if kind := leaks.kind_of(line):
         raise leaks.SecretRefused(leaks.refusal(kind))
+    if unseen(line):
+        raise ToolError("the decision has a character that doesn't show, so it isn't written")
+
+
+def add_decision(workflow: Path, line: str) -> None:
+    refuse(line)
     head, mark, body, after = _section(workflow.read_text(encoding="utf-8"))
     if not mark:
         head, mark = head.rstrip() + "\n\n", DECISIONS

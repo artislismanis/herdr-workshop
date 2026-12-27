@@ -253,6 +253,20 @@ class Proposals(Case):
             operator.decide(self.engine, "go", "1")
         self.assertFalse(self.shared.exists())
 
+    def test_a_line_with_a_character_that_doesnt_show_is_neither_asked_nor_written(self):
+        self.twice()
+        self.look(self.proposal([1, 2], line=f"{LINE}\U000e004d"))
+        self.assertEqual(operator.pending(self.engine), [])
+        self.answered("vault", "9")
+        self.look(self.proposal([1, 2, 3]))
+        state = self.engine.store.read(operator.PROPOSED)
+        state["proposals"][0]["line"] = f"{LINE}\u200b"  # saved by a workshop with no such check
+        self.engine.store.write(operator.PROPOSED, state)
+        with self.assertRaisesRegex(ToolError, "a character that doesn't show"):
+            operator.decide(self.engine, "go", "1")
+        self.assertFalse(self.shared.exists())
+        self.assertEqual(len(operator.pending(self.engine)), 1)
+
     def test_the_commands_show_the_log_and_take_your_go(self):
         self.twice()
         self.look(self.proposal([1, 2]))
