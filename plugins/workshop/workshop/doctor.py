@@ -174,7 +174,7 @@ def _extras() -> list[Result]:
     for name, check in (("plannotator", _plannotator), ("tick timer", _tick_timer), ("review scripts", _review_scripts), ("worktrunk hook", _base_hook)):
         try:
             note = check()
-        except (ToolError, OSError, ValueError, KeyError) as unread:
+        except (ToolError, OSError, ValueError, KeyError, TypeError) as unread:
             note = f"can't tell whether it is there: {unread}"
         found.append(Result(name, True, note=note, need=OPTIONAL))
     return found
@@ -947,6 +947,9 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     if not results[0].ok:
         return results
     results.append(repo_trusted(name, path))
+    if not shutil.which("git"):
+        results.append(Result(f"{name} git checks", True, note="skipped: git is not on PATH", skipped=True))
+        return results
     results.append(Result(f"{name} git identity", Tools().identity_ok(path), "set user.name and user.email"))
     base = repo.get("base", "main")
     found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{base}"], cwd=path, capture_output=True)
@@ -1256,7 +1259,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         ordered += found
         used += loaded
         # One at a time and on this thread, as each starts a real agent and has to clean up on Ctrl-C.
-        if launch and name in paths and (paths[name] / ".git").exists():
+        if launch and name in paths and (paths[name] / ".git").exists() and shutil.which("git"):
             ordered.append(show(launch_test(paths[name], name, repo.get("base", "main"), token, read, lead)))
     later = _Said(show)
     later.extend(models(used, launch, token))

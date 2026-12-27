@@ -49,15 +49,15 @@ class Machine(unittest.TestCase):
     def timer(self, state):
         self.stub("systemctl", f"echo '{state}'")
 
-    def doctor(self):
-        """The lines and the exit code, with no config written."""
+    def doctor(self, *args):
+        """The lines and the exit code."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = cli.dispatch(["doctor", "--no-launch"])
+            code = cli.dispatch(["doctor", *args])
         return out.getvalue().splitlines(), code
 
     def line(self, name):
-        (found,) = [line for line in self.doctor()[0] if line[5:].startswith(f"{name}:")]
+        (found,) = [line for line in self.doctor("--no-launch")[0] if line[5:].startswith(f"{name}:")]
         return found
 
 
@@ -71,6 +71,24 @@ class Needed(Machine):
                     self.assertEqual(cli.show_doctor({}, False, False), 1)
                 kept.rename(self.bin / tool)
                 self.assertTrue(self.line(f"tool {tool}").startswith(f"ok   tool {tool}: required"))
+
+    def test_doctor_with_a_repo_ends_with_a_report_whichever_required_tool_is_missing(self):
+        repo = self.home / "repo"
+        (repo / ".git").mkdir(parents=True)
+        config = self.home / ".config/workshop/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(f'[repos.demo]\npath = "{repo}"\nsource = "github"\n')
+        for tool in NEEDED:
+            for args in (["--no-launch"], []):
+                with self.subTest(tool, args=args), mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / ".local/state")}), mock.patch.object(doctor, "unresolved", return_value=[]):
+                    kept = (self.bin / tool).rename(self.home / tool)
+                    try:
+                        lines, code = self.doctor(*args)
+                    finally:
+                        kept.rename(self.bin / tool)
+                    self.assertIn(f"FAIL tool {tool}: required: not on PATH", lines)
+                    self.assertEqual(code, 1)
+                    self.assertEqual("skip demo git checks: skipped: git is not on PATH" in lines, tool == "git")
 
     def test_a_command_that_is_missing_or_points_at_nothing_fails(self):
         for target in (None, self.home / "gone"):
@@ -98,7 +116,7 @@ class Extra(Machine):
         config.parent.mkdir(parents=True)
         config.write_text("[repos]\n")
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / ".local/state")}), mock.patch.object(doctor, "unresolved", return_value=[]), mock.patch.object(updates, "missing", return_value=[]):
-            lines, code = self.doctor()
+            lines, code = self.doctor("--no-launch")
         self.assertEqual(([line for line in lines if line.startswith("FAIL")], code), ([], 0))
         self.assertEqual({name for name in EXTRA if any(line.startswith(f"ok   {name}: optional: ") for line in lines)}, set(EXTRA))
 
@@ -129,6 +147,7 @@ class Extra(Machine):
             "no user session": ("tick timer", lambda: self.stub("systemctl", "echo 'Failed to connect to bus' >&2; exit 1")),
             "herdr fails": ("plannotator", lambda: self.stub("herdr", "exit 1")),
             "herdr says nothing": ("plannotator", lambda: self.stub("herdr", "exit 0")),
+            "herdr says something else": ("plannotator", lambda: self.stub("herdr", "echo '[]'")),
             "no herdr": ("plannotator", lambda: (self.bin / "herdr").unlink()),
             "a broken worktrunk config": ("worktrunk hook", self.broken_worktrunk),
         }
@@ -151,7 +170,7 @@ class Extra(Machine):
 
 class FirstSteps(Machine):
     def test_with_no_config_it_checks_the_tools_then_says_what_to_copy_where(self):
-        lines, code = self.doctor()
+        lines, code = self.doctor("--no-launch")
         self.assertEqual((code, [line for line in lines if line.startswith("FAIL")]), (1, lines[-1:]))
         self.assertIn("ok   tool git: required", lines)
         example, config = updates.CHECKOUT / "plugins/workshop/config.example.toml", self.home / ".config/workshop/config.toml"
