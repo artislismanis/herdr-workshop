@@ -123,6 +123,8 @@ A stop's card also has links, each only where it has something to open. Each tak
 - `ctrl+d` goes to the workspace and opens the diff in hunk, with or without a PR. It never counts as your review.
 - `ctrl+g` opens the run's detail.
 
+The buttons in the panel beside the list do nothing while a card is open.
+
 Where workshop writes the card for a stop, its own options give their gain and cost. The card says nothing was checked. Other cards, such as for size, risk, merge or snooze, take digits as text and ignore `tab`.
 
 The card for a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) has the files, the reasons and how many lines change. Its first row opens a terminal beside the board, which prints the diff and asks for your yes. No key on the card applies the diff. Your own words go to the agent as a note.

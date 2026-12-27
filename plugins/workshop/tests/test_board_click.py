@@ -11,7 +11,7 @@ from unittest import mock
 
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
-from workshop.board import ANSWER, BACKLOG, DELIVERY, DROP, FIND, NOW, RELEASE_WAIT, Ask, Board  # noqa: E402
+from workshop.board import ANSWER, BACKLOG, DELIVERY, DROP, FIND, NOW, RELEASE_WAIT, Ask, Board, Frame  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from board_fakes import PIPELINE, pr, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
@@ -403,6 +403,53 @@ class Streams(Case):
         self.release((4, 6))
         self.board.engine.tools.copy.assert_called_once_with("hello")
         self.assertIsNone(self.board.picked)
+
+    def drag(self, start, end, width=BROAD):
+        for at, state in ((start, PRESS), (end, MOVE), (end, RELEASE)):
+            self.board.mouse(*at, state, width - 1)
+
+    def test_a_release_queued_before_a_redraw_copies_what_was_lit_then(self):
+        self.draw()
+        self.board.mouse(0, 6, PRESS, BROAD - 1)
+        self.board.mouse(4, 6, MOVE, BROAD - 1)
+        self.draw()
+        self.board.painted[6] = [(0, "hello world")]
+        self.board.before = self.board.frame
+        self.draw()
+        self.board.painted[6] = [(0, "other words")]
+        self.release((4, 6))
+        self.board.engine.tools.copy.assert_called_once_with("hello")
+
+    def test_a_drag_queued_before_the_panel_went_keeps_to_the_panel(self):
+        self.draw()
+        edge = self.board.edge
+        self.board.painted[6] = [(0, "list side"), (edge + 2, "panel side")]
+        self.board.before = self.board.frame
+        self.draw(NARROW)
+        self.drag((edge + 11, 6), (0, 6), NARROW)
+        self.board.engine.tools.copy.assert_called_once_with("panel side")
+
+    def test_a_drag_two_redraws_behind_copies_nothing(self):
+        """Not even after an earlier drag that a redraw had lit."""
+        self.draw()
+        self.board.mouse(0, 6, PRESS, BROAD - 1)
+        self.board.mouse(4, 6, MOVE, BROAD - 1)
+        self.draw()
+        self.release((4, 6))
+        self.board.engine.tools.copy.reset_mock()
+        y =self.spot(("r", "3"))[1]
+        self.click_during_reload(("r", "3"), lambda: self.stop("1", "working"), before=(ord("e"), (0, y, PRESS), (30, y, MOVE), (30, y, RELEASE)))
+        self.board.engine.tools.copy.assert_not_called()
+
+    def test_a_drag_already_lit_still_copies_two_redraws_behind(self):
+        self.draw()
+        self.board.mouse(0, 6, PRESS, BROAD - 1)
+        self.board.mouse(4, 6, MOVE, BROAD - 1)
+        self.board.before = Frame()
+        self.draw()
+        self.board.painted[6] = [(0, "hello world")]
+        self.release((4, 6))
+        self.board.engine.tools.copy.assert_called_once_with("hello")
 
 
 if __name__ == "__main__":

@@ -108,6 +108,9 @@ class Frame(NamedTuple):
     view: tuple[Any, ...] = ()
     ref: tuple[str, str] | None = None  # what the keys on it act on
     card: Ask | None = None
+    edge: int = 0
+    right: int = 0
+    rows: int = 0
 
 
 class Target(NamedTuple):
@@ -176,6 +179,7 @@ class Board:
         self.sending = threading.Lock()
         self.grab: tuple[int, int] | None = None  # where a press was, until its release
         self.reach: tuple[int, int] | None = None  # how far the drag has got
+        self.lit = False  # whether a redraw has shown that drag
         self.held: Target | None = None  # what was drawn under that press
         self.frame = Frame()
         self.before: Frame | None = None  # the screen that queued input was aimed at, or None once the queue is empty
@@ -1620,7 +1624,9 @@ class Board:
         """Whether a key or link drawn on `frame` still does what it said. Where it acts on a row, that row is selected again."""
         if self.view() != frame.view or self.asking is not frame.card:
             return False
-        if key and (self.asking or key in ANYWHERE):
+        if key and self.asking:  # any other key would type into the card or close it: docs/reference/board.md
+            return any(LINK_KEYS[kind][0] == key for kind, _ in self.asking.links)
+        if key in ANYWHERE:
             return True
         lines, was = self.lines(width), (self.picked, self.side, self.earlier)
         if frame.ref != (self.open or self.selected(lines)):
@@ -1666,7 +1672,7 @@ class Board:
             target = self.aimed(x, y)
             if target and isinstance(target.action, str) and target.action.startswith("tab:"):  # a tab switches on the press, so a hand that moves before the release still lands
                 return self.act(target, width)
-            self.grab, self.reach, self.held = (x, y), None, target
+            self.grab, self.reach, self.held, self.lit = (x, y), None, target, False
         elif state & curses.REPORT_MOUSE_POSITION and self.grab:
             self.reach = (x, y)
         elif state & curses.BUTTON1_RELEASED and self.grab:
@@ -1719,18 +1725,20 @@ class Board:
         screen.timeout(1000)
         return stays
 
-    def selection(self, start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int, int]]:
+    def selection(self, start: tuple[int, int], end: tuple[int, int], frame: Frame | None = None) -> list[tuple[int, int, int]]:
         """Rows as (y, from, to), held to the column the drag began in, so the list and panel never mix."""
-        left, right = (0, self.edge or self.right) if not self.edge or start[0] < self.edge else (self.edge + 2, self.right)
-        first, last = TOP + 2, self.rows - 4
+        shown = frame or self
+        left, right = (0, shown.edge or shown.right) if not shown.edge or start[0] < shown.edge else (shown.edge + 2, shown.right)
+        first, last = TOP + 2, shown.rows - 4
         (top, x1), (bottom, x2) = sorted(((min(max(y, first), last), max(min(x, right - 1), left)) for x, y in (start, end)))
         return [(y, x1 if y == top else left, x2 + 1 if y == bottom else right) for y in range(top, bottom + 1)]
 
-    def row_text(self, y: int, left: int, right: int) -> str:
-        if right >= self.right:  # a command or URL can run past the edge of the board
-            right = max([right, *(at + columns(text) for at, text in self.painted.get(y, []))])
+    def row_text(self, y: int, left: int, right: int, frame: Frame | None = None) -> str:
+        shown = frame or self
+        if right >= shown.right:  # a command or URL can run past the edge of the board
+            right = max([right, *(at + columns(text) for at, text in shown.painted.get(y, []))])
         cells = [" "] * right
-        for at, text in self.painted.get(y, []):
+        for at, text in shown.painted.get(y, []):
             for letter in text:
                 wide = columns(letter)
                 if wide and left <= at < right:
@@ -1743,7 +1751,8 @@ class Board:
         return "".join(cells[left:right]).rstrip()
 
     def copy_selection(self, start: tuple[int, int], end: tuple[int, int]) -> None:
-        text = "\n".join(self.row_text(*row) for row in self.selection(start, end)).strip("\n")
+        frame = None if self.before == Frame() and self.lit else self.before  # two redraws behind, only a drag that shows on screen has text to copy
+        text = "\n".join(self.row_text(*row, frame) for row in self.selection(start, end, frame)).strip("\n")
         if not text:
             return
         try:
@@ -1822,9 +1831,10 @@ class Board:
         for y, line in enumerate(status, rows - len(status)):
             self.put(screen, y, line, styles, width)  # under the keys, out of the way of the page
         if self.grab and self.reach:
+            self.lit = True
             for y, left, right in self.selection(self.grab, self.reach):
                 screen.chgat(y, left, max(right - left, 0), curses.A_REVERSE)
-        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking)
+        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows)
         screen.refresh()
 
     def colours(self) -> dict[str, int]:
