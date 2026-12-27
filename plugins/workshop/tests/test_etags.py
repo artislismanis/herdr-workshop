@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from workshop import etags, shell, tick, updates, without_me
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.features.github_limit import Meter
 from workshop.shell import Limited, Offline, ToolError
 from workshop.sources import GitHubSource, SweepSource, make_source
@@ -141,7 +141,7 @@ class Etags(unittest.TestCase):
         for path in self.saved():
             path.write_text(path.read_text().replace("risk-high", "risk-low").replace('"answer": []', '"answer": [{"number": 2}]'))
         self.assertEqual((shown(), self.source.ready()), (["size-s", "risk-low"], ["2"]))  # neither its risk nor a place in the queue is true
-        with self.assertRaisesRegex(Park, "it is S-high"):
+        with self.assertRaisesRegex(Stop, "it is S-high"):
             without_me.start_check(engine, cfg, "one", "2")
         self.assertEqual(without_me.pr_cell(engine, cfg, "one", "u"), ("2", "S-high"))  # what a merge goes by
 

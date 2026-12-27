@@ -1,6 +1,6 @@
 ---
 name: set-up-workshop
-description: Leads a new user to a first draft PR with workshop. It checks the tools and installs workshop, in full or as the plugin alone. Then it adds a repo, runs workshop doctor and gets a ticket started. Use when the user wants to install or get started with workshop. Use it too when they ask to turn on the schedule. For a change to the config alone, use workshop-config.
+description: Leads a new user to a first draft PR with workshop. It checks the tools and installs workshop, in full or as the plugin alone. Then it adds a repo, runs workshop doctor and gets a work item started. Use when the user wants to install or get started with workshop. Use it too when they ask to turn on the schedule. For a change to the config alone, use workshop-config.
 ---
 
 # Set up workshop
@@ -12,7 +12,7 @@ Take a new user to their first draft PR. Work through the six steps in order.
 - Run the checks of the step before you ask anything.
 - Where a step is already done, change nothing. Say so in one line, then go on.
 - Ask one question at a time with `AskUserQuestion`. Put your pick first.
-- Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or a ticket start too.
+- Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or the start of a work item too.
 - Never ask for a token or password in chat.
 - Never turn on the schedule, which is a timer.
 - Never tell the user to delete files.
@@ -113,7 +113,7 @@ This adds the `workshop` command and the skills. It leaves the user's own setup 
 - No `hunk-pr-notes` or `hunk-pr-push`. The user can't review a PR or post a review of it.
 - No timer files, so `workshop schedule` has nothing to turn on.
 - No herdr keyboard shortcuts, `wt-open`, hunk settings or rule for Claude.
-- No `annotate` plugin for herdr. A draft ticket doesn't open beside the chat. Claude gives its path instead.
+- No `annotate` plugin for herdr. A draft work item doesn't open beside the chat. Claude gives its path instead.
 
 Tell them not to run `workshop update`, as it installs the full workbench. They update with `git pull` in the clone, then run the first block below again. Give them that block, as the pull alone doesn't update the skills.
 
@@ -156,7 +156,7 @@ Check first. This costs nothing:
 workshop doctor --no-launch
 ```
 
-For each `FAIL` line, give the line and its fix from [the doctor checks](https://github.com/artislismanis/herdr-workshop/blob/main/docs/how-to/troubleshooting.md#workshop-doctor-checks). Start no ticket while a line fails. Run it again after the fix.
+For each `FAIL` line, give the line and its fix from [the doctor checks](https://github.com/artislismanis/herdr-workshop/blob/main/docs/how-to/troubleshooting.md#workshop-doctor-checks). Start no work item while a line fails. Run it again after the fix.
 
 Once it passes, look at `workshop status --json`. Where that lists a run, skip the rest of this step. If it lists none, ask before the full check. It starts a real agent and costs a little.
 
@@ -164,11 +164,11 @@ Once it passes, look at `workshop status --json`. Where that lists a run, skip t
 workshop doctor
 ```
 
-## 5. First ticket
+## 5. First work item
 
-Check first: `workshop status --json`. A run there means a ticket has started. Say so and go to step 6.
+Check first: `workshop status --json`. A run there means a work item has started. Say so and go to step 6.
 
-Ask which small ticket to start with.
+Ask which small work item to start with.
 
 For a GitHub issue, check its labels and the labels of the repo. `<folder>` is the path of the repo in the config. The first line gives the `<owner>/<name>` for the other two:
 
@@ -192,11 +192,11 @@ Then ask whether to start. On a yes, have the user run this in their own herdr p
 workshop start <repo> <number>
 ```
 
-Don't run it for them. Workshop refuses that command from a Claude session, unless the ticket waits in the queue. Where the start fails, pass on the reason. Never add `--over-cap` for them.
+Don't run it for them. Workshop refuses that command from a Claude session, unless the work item waits in the queue. Where the start fails, pass on the reason. Never add `--over-cap` for them.
 
 ## 6. Where to look
 
-Check `workshop status --json` first and say where the ticket stands. Ask nothing here. These show more:
+Check `workshop status --json` first and say where the work item stands. Ask nothing here. These show more:
 
 ```bash
 workshop open-board
@@ -205,4 +205,4 @@ workshop needs-you
 workshop explain <repo>/<number>
 ```
 
-The user can also ask Claude what needs them, which loads `use-workshop`. Point them to [how a ticket moves](https://github.com/artislismanis/herdr-workshop/blob/main/docs/reference/workflow.md) and [troubleshooting](https://github.com/artislismanis/herdr-workshop/blob/main/docs/how-to/troubleshooting.md).
+The user can also ask Claude what needs them, which loads `use-workshop`. Point them to [how a work item moves](https://github.com/artislismanis/herdr-workshop/blob/main/docs/reference/workflow.md) and [troubleshooting](https://github.com/artislismanis/herdr-workshop/blob/main/docs/how-to/troubleshooting.md).

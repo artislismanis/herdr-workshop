@@ -146,9 +146,9 @@ def after_review(events: list[dict[str, Any]], builds: dict[int, T], since: str 
             numbered[e["repo"], "check-" + e["key"]] = pr
         elif e["at"][:10] < since:
             continue
-        elif e["type"] == "independent_verdict" and (pr := numbered.get((e["repo"], e["key"]))):
+        elif e["type"] == "second_ai_verdict" and (pr := numbered.get((e["repo"], e["key"]))):
             checked[pr, built[pr]].update((e["head"], id_) for id_ in e["blocking"])  # each head has a fresh reviewer, who starts again at F1
-        elif e["type"] == "independent_verdict":
+        elif e["type"] == "second_ai_verdict":
             early.append(e)
         elif e["type"] == "followed_up" and (pr := (e["repo"], e["pr"])) in built:
             fixes.add((pr, built[pr], e["fix"]))

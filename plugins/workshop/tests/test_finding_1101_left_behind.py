@@ -57,7 +57,7 @@ class LeftBehind(test_protected_edit.Edits):
         for name, go in (("an answer", lambda run: self.engine.answer(run, "Go on")), ("a retry with a note", lambda run: self.engine.retry(run, "Go on"))):
             with self.subTest(name):
                 self.setUp()
-                run = self.park_gone(self.left())
+                run = self.stop_gone(self.left())
                 self.assertEqual(run.stands, "stop")
                 go(run)
                 self.assertNotIn("was not applied", self.heard())

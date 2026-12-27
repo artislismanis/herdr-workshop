@@ -14,7 +14,7 @@ class SentBack(test_own_rework.Reply):
     def test_a_send_back_from_a_stopped_run_says_the_principal_sent_it(self):
         run = self.planned()
         self.assert_built(run)
-        self.engine._park(run, "It broke.", "broken")
+        self.engine._stop_run(run, "It broke.", "broken")
         self.engine.save(run)
         self.engine.principal = True
         run = self.engine.retry(run, "Keep the old name.", to="reply")
@@ -28,7 +28,7 @@ class Cause(test_principal_words.Sent):
     def test_the_plan_of_your_review_never_reads_as_the_principals(self):
         self.to_build(PLAIN)
         run = self.load()
-        run.sent_back_by = "principal"  # as a no of the Principal at a gate leaves it
+        run.sender_who = "principal"  # as a no of the Principal at a gate leaves it
         self.engine.save(run)
         (self.kept() / "rework.md").write_text("Use the new parser.\n", encoding="utf-8")
         with mock.patch.object(self.engine, "delivered", return_value=True):

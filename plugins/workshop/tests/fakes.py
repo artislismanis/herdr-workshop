@@ -175,7 +175,7 @@ class FakeThrottle:
         return {"5h": (10, 3600.0), "7d": (20, 86400.0)}
 
 def to_draft(*kept):
-    """The work item pipeline up to its draft PR, plus any of the steps named that it leaves out. TicketCi, TicketCopilot and PrText cover those."""
+    """The work item pipeline up to its draft PR, plus any of the steps named that it leaves out. WorkItemCi, WorkItemCopilot and PrText cover those."""
     pipeline = load("delivery")
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 
@@ -1099,7 +1099,7 @@ class Case(unittest.TestCase):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         return self.finish_agent(run, run.step_agent, "build")
 
-    def park_gone(self, run):
+    def stop_gone(self, run):
         """A gone agent starts again once, so it takes two goes to stop the run."""
         for _ in range(2):
             self.tools.statuses[run.step_agent or run.agent] = "gone"

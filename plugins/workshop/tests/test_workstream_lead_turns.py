@@ -26,7 +26,7 @@ class OneTurn(Case):
         self.now = 500.0
         workstream_lead.switch(self.engine, CFG, "repo/DE-1", True, None)
         workstream_lead.collect(self.engine)
-        folder = transcripts.transcripts(store.root / "lead" / "repo--DE-1")
+        folder = transcripts.transcripts(store.root / "principal" / "repo--DE-1")
         folder.mkdir(parents=True)
 
         def line(at):  # Claude Code writes a message's blocks as lines of their own, each with its time, the message's id and its usage

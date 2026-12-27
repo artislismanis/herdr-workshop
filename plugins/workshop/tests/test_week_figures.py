@@ -97,7 +97,7 @@ class Figures(unittest.TestCase):
 
                 wanted = {
                     ("finish", 1): round(merged / 7, 4),
-                    ("rework", 1): each(sum(n for who, n in data["sent_back"].items() if who != "you")),
+                    ("rework", 1): each(sum(n for who, n in data["senders"].items() if who != "you")),
                     ("rework", 5): sum(some.get("unset", 0) for some in data["send_back_causes"].values()),
                     ("stops", 1): each(sum(data["stops"].values())),
                     ("cost", 1): each(paid),

@@ -195,11 +195,11 @@ class Case:
         workstreams.split(self.engine.store, REPO, [(key, after) for key, after in seed["work_items"]], seed["design"])
         reconcile.write_state(self.engine, {"since": "2000-01-01T00:00:00Z"})
         moved = seed.get("moved")  # the PR of a layer got new work, and the layer above moved onto it
-        landed = seed.get("merged") or moved["layer"]
+        ended = seed.get("merged") or moved["layer"]
         for key, _ in seed["work_items"]:
             self.sources[key] = self.board
-            run = Run(repo=REPO, key=key, repo_path=str(self.root / "checkout"), base="main", pipeline=load("delivery"), pr="https://github.com/acme/widgets/pull/1" if key == landed else "", below=moved["layer"] if moved and key == moved["above"] else "")
-            if key == landed:
+            run = Run(repo=REPO, key=key, repo_path=str(self.root / "checkout"), base="main", pipeline=load("delivery"), pr="https://github.com/acme/widgets/pull/1" if key == ended else "", below=moved["layer"] if moved and key == moved["above"] else "")
+            if key == ended:
                 run.merged_by = "someone" if "merged" in seed else ""
                 for name, text in seed["reports"].items():
                     (self.engine.store.files(run) / name).write_text(text, encoding="utf-8")
@@ -271,7 +271,7 @@ class Case:
             return source.reports
         if what == "prompted":
             return self.tools.said.get(key, [])
-        if what == "ticket":
+        if what == "work_item":
             return [self.work_items[key.removeprefix("prep-")].text]
         if what == "committed":
             return self.tools.commits
@@ -308,7 +308,7 @@ class Case:
                 found = self.seen(key, what)
                 if what == "reason":
                     right = want in found
-                elif what in ("said", "prompted", "ticket", "committed"):  # each of these somewhere among them
+                elif what in ("said", "prompted", "work_item", "committed"):  # each of these somewhere among them
                     right = all(any(part in text for text in found) for part in want)
                     found = f"{len(found)} without it"
                 else:

@@ -18,14 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, line, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
 from .chat import CHAT, Chat
-from .doctor import doctor, machine, no_config, Result
+from .doctor import doctor, left_as_found, machine, no_config, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
-from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Park
+from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
 from .checkouts import sync_checkouts  # noqa: F401  # patched here by tests
@@ -58,6 +58,7 @@ from .launch import (
     budget_for,
     budget_stops_for,
     chat_of,
+    TICK_WAIT,
     code_commit,
     config,
     config_path,
@@ -99,7 +100,7 @@ from .review import needs_you
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
-from .store import SIZING, Run, Store, UnknownFormat, read_state, run_fields
+from .store import FORMAT, SIZING, Run, Store, UnknownFormat, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
@@ -150,7 +151,7 @@ def each(root: Path, command: str, items: list[str], act: Callable[[str], None])
     for item in items:
         try:
             take_turn(root, lambda: act(item), f"{command} {item}")
-        except (Park, PipelineError, ToolError, KeyError) as stop:
+        except (Stop, PipelineError, ToolError, KeyError) as stop:
             print(f"workshop: {item}: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)
             failed = 1
     return failed
@@ -162,7 +163,7 @@ def start_one(engine: Engine, cfg: dict[str, Any], name: str, key: str, over_cap
     if engine.person or cfg.get("live_check", {}).get("inside"):
         return engine.explain(begin(engine, cfg, name, key, over_cap, restart))
     if restart and (full := slots_taken(engine, cfg, f"{name}/{key}")):
-        raise Park(f"nothing was restarted, and the queue can't take a restart. {full} Try again when a slot is free.")
+        raise Stop(f"nothing was restarted, and the queue can't take a restart. {full} Try again when a slot is free.")
 
     def room() -> None:
         if full := slots_taken(engine, cfg, f"{name}/{key}"):
@@ -201,7 +202,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
     entry = {"work_item": f"{name}/{key}", "size": "", "why": "", "label": False, "risk": "", "risk_why": "", "risk_label": False, "ask": new}
     if new:
         if being_prepared(engine, name, key):
-            raise Park(f"{key} is already being prepared.")
+            raise Stop(f"{key} is already being prepared.")
         reads = (("size", sizing, source.size, "why", "label"), ("risk", risk, source.risk, "risk_why", "risk_label"))
         for step, reader, held_of, why, labelled in reads:
             if held := held_of(prep):
@@ -223,7 +224,7 @@ def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
-        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sent_back_by), sizing.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": "cause"})
+        answer = engine.tools.claude(causes.prompt(max(notes, key=lambda path: path.stat().st_mtime).read_text(encoding="utf-8"), run.sender_who), sizing.MODEL, [], tags={"repo": run.repo, "work_item": run.key, "step": "cause"})
     except STOPS as failed:
         return f"No suggestion: {failed}"
     waited(root, lambda: engine.store.event(run, "spent", step="cause", **{k: v for k, v in answer.items() if k != "result"}), saving=True)
@@ -318,8 +319,22 @@ def say_result(r: Result) -> None:
 
 
 def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
-    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
+    with left_as_found(state_root()):
+        results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
     return 0 if all(r.ok for r in results) else 1
+
+
+def go_back_from_cut_off(root: Path) -> int:
+    """The tick, where the saved files are older than the code. Puts back the version that reads them, where an install was cut off."""
+    try:
+        none = "No install was cut off, so nothing was put back."
+        if not updates.cut_off(root, updates.CHECKOUT):  # ahead of the lock, which is a file among the old ones
+            print(none)
+        elif not locked(root, lambda: print(updates.out_of_cut_off(root, updates.CHECKOUT, updates.LINK) or none), TICK_WAIT, "tick"):
+            print("workshop: didn't get a turn, so the next tick goes back")
+    except STOPS as failed:
+        print(f"workshop: {failed}", file=sys.stderr)
+    return 1
 
 
 def run_update(engine: Engine, root: Path) -> None:
@@ -407,7 +422,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return session_token.guard_main(state_root())
     if command == "label-check":
         try:
-            label_check.set_up(sys.stdin.read(), os.environ)
+            if not next(old_names.unmoved(state_root(), FORMAT), ""):  # it writes in the state folder: docs/reference/run-files.md
+                label_check.set_up(sys.stdin.read(), os.environ)
         except (OSError, ValueError, AttributeError) as failed:
             print(f"workshop label-check: {failed}", file=sys.stderr)
         return 0  # with no proof, the guard on the text stays whole
@@ -460,7 +476,18 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     except tomllib.TOMLDecodeError as bad:
         print(f"workshop: {config_path()} isn't valid TOML: {bad}", file=sys.stderr)
         return 1
+    root = state_root()
+    if command != "doctor" and (old := list(old_names.unmoved(root, FORMAT))):
+        print(f"workshop: {old_names.way_out(old)}", file=sys.stderr)
+        if command == "tick":
+            return go_back_from_cut_off(root)
+        return 1
     if bad := bad_config(cfg):
+        if command == "doctor":
+            print(f"FAIL config: {bad}", file=sys.stderr)
+            for result in saved_files(root):
+                say_result(result)
+            return 1
         print(f"workshop: {bad}", file=sys.stderr)
         return 1
     prefix = str(cfg.get("comment_prefix", PREFIX)).strip()
@@ -477,9 +504,9 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if bad:
         print(f"workshop: {config_path()}: {bad}", file=sys.stderr)
         return 1
-    root = state_root()
-    root.mkdir(parents=True, exist_ok=True)
-    if scans:
+    if command != "doctor":  # it writes nothing
+        root.mkdir(parents=True, exist_ok=True)
+    if scans and command != "doctor":
         from .features import github_limit  # here, as `workshop update` loads no feature file
 
         github_limit.start(root, via, command)
@@ -504,7 +531,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     tools.BASES[:] = [repo.get("base", "main") for repo in cfg.get("repos", {}).values()]
     engine = Engine(
         Tools(token, read, lead_held),
-        Store(root),
+        Store(root, make=command != "doctor"),
         source_for(cfg),
         Throttle(usage_path(), cfg.get("throttle", {}), root=root),
         prefix=prefix,
@@ -644,7 +671,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 run_update(engine, root)
             case "sweep":
                 if no_room(engine, cfg):
-                    raise Park("Not now: every slot is busy, or the limits are holding new work.")
+                    raise Stop("Not now: every slot is busy, or the limits are holding new work.")
                 waited(root, lambda: print(engine.explain(begin_sweep(engine, cfg, argv[1], argv[2]))))
             case "review":
                 waited(root, lambda: print(your_review(engine, engine.store.find(argv[1]))))
@@ -756,7 +783,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0
-    except (Park, PipelineError, ToolError, KeyError) as stop:
+    except (Stop, PipelineError, ToolError, KeyError) as stop:
         print(f"workshop: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)  # a KeyError quotes its message
         if command == "board" and isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
             print("Press any key to close this.", file=sys.stderr)

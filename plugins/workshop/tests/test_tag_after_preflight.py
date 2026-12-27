@@ -11,7 +11,7 @@ WHY = "The clone at /c has a tag named `origin/main`."
 
 
 class TagDuringPreflight(Case):
-    def test_qa_does_not_start_after_a_preflight_that_the_tag_landed_in(self):
+    def test_qa_does_not_start_after_a_preflight_that_the_tag_was_set_in(self):
         steps = [{"id": "qa", "kind": "command"}]
         run = self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source, commands={"qa": "make test", "preflight": "login"})
         self.assertEqual(self.tools.commands, ["login"])

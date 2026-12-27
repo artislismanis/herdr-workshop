@@ -33,7 +33,7 @@ class PrincipalMerges(checks.Checks):
     def setUp(self):
         super().setUp()
         self.cfg["repos"]["repo"]["without_me"] = {"merge": CELLS, "admin": CELLS}
-        self.landed = []
+        self.merged_urls = []
         self.label("low")
         self.source.labels = lambda key: self.labels
         self.tools.closes = lambda url: {"DE-1": self.labels}
@@ -59,19 +59,19 @@ class PrincipalMerges(checks.Checks):
 
     def by_principal(self, url=URL):
         self.github(draft=False)
-        self.tools.merge = lambda url, admin, sha: self.landed.append(url)
+        self.tools.merge = lambda url, admin, sha: self.merged_urls.append(url)
         with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), contextlib.redirect_stdout(io.StringIO()):
             merge(self.engine, self.cfg, url)
 
     def refused(self, url=URL, why="pull/9 waits for you: it has no second check yet"):
         with self.assertRaisesRegex(ToolError, why) as said:
             self.by_principal(url)
-        self.assertEqual(self.landed, [])
+        self.assertEqual(self.merged_urls, [])
         return str(said.exception)
 
     def merges(self, url=URL):
         self.by_principal(url)
-        self.assertEqual(self.landed, [url])
+        self.assertEqual(self.merged_urls, [url])
 
     def restarted(self):
         """Its cell alone gives the listed risk, and its link to the PR has gone."""
@@ -333,7 +333,7 @@ class AnyOrder(PrincipalMerges):
                 self.label(label)
             due = "low" != max(cell, label, key=RISKS.index)
             self.twice()
-            if self.landed:
+            if self.merged_urls:
                 self.assertFalse(due and not self.verdicts(), (move, cell, label))
                 return True
             self.assertTrue(due or self.verdicts() or self.run_().check_due, "a PR due no check was refused")

@@ -1,5 +1,5 @@
 {
-  "about": "A part of a workstream merges with a changed name. The pass logs it and proposes a note for the sibling that quotes the old name, and none for the one that doesn't. Only an apply writes to the sibling's ticket, and its brief.",
+  "about": "A part of a workstream merges with a changed name. The pass logs it and proposes a note for the sibling that quotes the old name, and none for the one that doesn't. Only an apply writes to the sibling's work item, on the tracker and in its folder.",
   "actions": [
     {
       "seed": {

@@ -388,12 +388,6 @@ Sets up the [Principal](operator.md#talk-to-the-principal), the one you talk to.
 | `block_questions` | `false` lets the Principal [open a question box](../../plugins/workshop/workshop/features/question_guard.md) while a run is live | `true` |
 | `remote_control` | `true` lets you reach the Principal from a phone | `false` |
 
-## The old table for the Operator and Principal
-
-| Key | What it does | Default |
-|---|---|---|
-| `lead` | The old table with the keys of `[operator]` and `[principal]`. A key in those overrides the same key here. `workshop doctor` lists each key to move | none |
-
 ## `[reconcile]`
 
 The [look at linked work](operator.md#reconcile-on-merge) after a merge.

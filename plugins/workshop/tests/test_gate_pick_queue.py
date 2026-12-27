@@ -191,7 +191,7 @@ class Settles(Planning):
                 self.builds("9", ["src/a.py"], **fields)
                 self.assertEqual(self.shares(), "Shares files with: r/9 over `src/a.py`.")
 
-    def test_a_run_that_landed_shares_nothing(self):
+    def test_a_run_that_ended_shares_nothing(self):
         self.builds("9", ["src/a.py"], left_as="merged")
         self.assertEqual(self.shares(), "Shares files with: nothing.")
 

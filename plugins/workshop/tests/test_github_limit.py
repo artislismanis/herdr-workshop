@@ -14,7 +14,7 @@ import test_engine_keeping
 import test_engine_planning
 import test_land
 from fakes import Case, to_draft
-from test_github_limit_parks import GH
+from test_github_limit_stops import GH
 from workshop import shell, sources
 from workshop.board import Board
 from workshop.engine_base import MOVED
@@ -336,7 +336,7 @@ class CiAnswer(test_engine_keeping.FixingCi):
 
         def hand_pass(run):
             run.phase = "pushed"
-            self.engine._park(run, "Stop.", "broken")
+            self.engine._stop_run(run, "Stop.", "broken")
             with mock.patch.object(self.engine, "advance", side_effect=lambda run: run):
                 return self.engine.accept(run)
 
@@ -372,7 +372,7 @@ class CiAnswer(test_engine_keeping.FixingCi):
             return self.engine.store.load("r", run.key)
 
         ways = {
-            "park": lambda run: (self.engine._park(run, "Stop.", "broken"), run)[1],
+            "stop": lambda run: (self.engine._stop_run(run, "Stop.", "broken"), run)[1],
             "note back to build": note_back,
             "note ends the work": note_end,
             "send back": lambda run: self.engine._send_back(run, "", "fix-ci", stopped=True, go=False),
@@ -392,7 +392,7 @@ class CiAnswer(test_engine_keeping.FixingCi):
                 run.ci_owed = True
                 self.assertTrue(run.held and run.github_until and run.head_owed)
                 run = leave(run)
-                self.assertEqual((run.held, run.github_until, run.head_owed, run.ci_owed), ("", 0.0, "", way == "park"))
+                self.assertEqual((run.held, run.github_until, run.head_owed, run.ci_owed), ("", 0.0, "", way == "stop"))
 
     def test_workshops_update_during_the_wait_is_taken(self):
         run = self.held_answer()
@@ -505,7 +505,7 @@ class CiCommand(FakeGitHub, test_engine_keeping.FixingCi):
 
     def test_a_stop_keeps_the_command_and_your_answer_runs_it_once(self):
         run = self.owed()
-        self.engine._park(run, "Stop.", "broken")
+        self.engine._stop_run(run, "Stop.", "broken")
         self.engine.save(run)
         run = self.engine.store.load("r", run.key)
         self.assertEqual((run.stands, run.ci_owed, run.github_until, run.held), ("stop", True, 0.0, ""))
@@ -516,7 +516,7 @@ class CiCommand(FakeGitHub, test_engine_keeping.FixingCi):
 
     def test_a_retry_runs_the_command_once_too(self):
         run = self.owed()
-        self.engine._park(run, "Stop.", "broken")
+        self.engine._stop_run(run, "Stop.", "broken")
         run = self.engine.advance(self.engine.retry(run))
         self.assertEqual((run.stands, run.ci_owed, self.tools.ci_started), ("working", False, [("make ci", "their-branch")]), run.reason)
 

@@ -65,9 +65,9 @@ def failed_rounds(store, root, now):
 
 
 def old_ledger(history, repo, own=""):
-    """`learn.ledger` as it was while its state was `landed`."""
+    """`learn.ledger` as it was before `outcome`."""
     records = defaultdict(list)
-    landed, merged = set(), set()
+    shipped, merged = set(), set()
     ended = {}
     for event in history:
         if event["repo"] != repo:
@@ -89,7 +89,7 @@ def old_ledger(history, repo, own=""):
         elif kind == "merged":
             merged.add(key)
         elif outcome in ("merged", "released"):
-            landed.add(key)
+            shipped.add(key)
     latest = {}
     for correction, found in records.items():
         if not found:
@@ -97,8 +97,8 @@ def old_ledger(history, repo, own=""):
         one = found[-1]
         if one["state"] == "approved":
             work_item = one.get("work_item")
-            if work_item in landed:
-                one = {**one, "state": "landed"}
+            if work_item in shipped:
+                one = {**one, "state": "merged"}
             elif work_item in ended and work_item not in merged:
                 one = {**one, "state": "released", "at": ended[work_item]}
         latest[correction] = one
@@ -208,7 +208,7 @@ class Gathering(unittest.TestCase):
         self.assertEqual(self.held(), "yes")
         self.record(NOW - 50, "approved", work_item="42")
         self.assertIn("approved as 42, which hasn't ended", self.held())
-        log(self.store, "42", "landed", NOW - 30, state="merged")
+        log(self.store, "42", "ended", NOW - 30, state="merged")
         self.assertIn("its guard has merged", self.held())
 
     def test_property_the_ledger_is_the_old_one_with_its_word_changed(self):
@@ -225,7 +225,7 @@ class Gathering(unittest.TestCase):
         seen = set()
         for case in range(500):
             history, own = [event() for _ in range(dice.randrange(12))], dice.choice(("", "sweep-learn-2"))
-            old = {key: {**one, "state": "merged"} if one["state"] == "landed" else one for key, one in old_ledger(history, "r", own).items()}
+            old = old_ledger(history, "r", own)
             with self.subTest(case=case):
                 self.assertEqual(learn.ledger(history, "r", own), old)
             seen |= {one["state"] for one in old.values()}
@@ -239,7 +239,7 @@ class Gathering(unittest.TestCase):
 
     def test_a_closed_pr_releases_its_key(self):
         self.approved()
-        log(self.store, "42", "landed", NOW - 80, state="closed")
+        log(self.store, "42", "ended", NOW - 80, state="closed")
         self.assertIn(self.RELEASED, self.held())
 
     def test_a_dropped_run_releases_its_key(self):
@@ -332,7 +332,7 @@ class Gathering(unittest.TestCase):
 
     def test_your_rejections_passes_and_rework_are_rounds(self):
         a_run(self.store, self.root, "11", files=[("feedback.md", "Use the tenant helper.", NOW - 50), ("rework-plan.md", "Redo the query.", NOW - 40), ("prompt-build-1.md", "Method.\n\nVERDICT: FAILED\n", NOW - 30)])
-        log(self.store, "11", "rejected", NOW - 50, note="No tenant check", by="person")
+        log(self.store, "11", "sent_to", NOW - 50, step="", by="board", sender="approve", verdict="REJECTED", who="person", note="No tenant check")
         log(self.store, "11", "overridden", NOW - 20, step="ai-review", note="That finding is wrong", by="person")
         new = self.gather()[0]
         for found in ("Use the tenant helper.", "Redo the query.", "No tenant check", "you passed the stopped ai-review step", "That finding is wrong"):
@@ -433,7 +433,7 @@ class Gathering(unittest.TestCase):
     def test_every_round_of_the_window_is_listed_in_one_index_or_the_other(self):
         a_run(self.store, self.root, "11", files=[("ai-review-1.md", FINDING, NOW - 3 * DAY), ("security.md", ONE_OFF, NOW - 50), ("feedback.md", "Use the helper.", NOW - 40), ("ai-review-0.md", FINDING, NOW - 91 * DAY)])
         log(self.store, "11", "held", NOW - 3 * DAY, held_as="stop", reason="qa ran past its time limit")
-        log(self.store, "11", "rejected", NOW - 30, note="No tenant check", by="person")
+        log(self.store, "11", "sent_to", NOW - 30, step="", by="board", sender="approve", verdict="REJECTED", who="person", note="No tenant check")
         log(self.store, "sweep-learn-1", "claimed", NOW - DAY)
         log(self.store, "sweep-learn-1", "swept", NOW - DAY + 1)
         self.gather()
@@ -488,7 +488,7 @@ class Gathering(unittest.TestCase):
         (self.mine / "prompts").mkdir(parents=True)
         workflow.write_text("# Mine\n\n## Standing decisions\n\n- Use dev.\n")
         (self.mine / "prompts" / "ai-review.md").write_text("My method.")
-        log(self.store, "11", "lead_answered", NOW - DAY, rule="Use dev.")
+        log(self.store, "11", "operator_answered", NOW - DAY, rule="Use dev.")
         log(self.store, "sweep-learn-1", "created", NOW - DAY, work_item="42", title="Check the tenant")
         log(self.store, "sweep-docs-1", "created", NOW - DAY, work_item="43")
         new = self.gather()[0]

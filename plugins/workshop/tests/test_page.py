@@ -395,17 +395,17 @@ class Page(unittest.TestCase):
             "touched today, merged before": (self.merge(**merged | {"merged_at": "2026-01-01T10:00:00Z"}, updated=now), True, True, False),
             "a saved PR with no time": (self.merge(move="done", state="merged", updated=now), False, True, False),
         }
-        for case, (pr, logged, landed, there) in cases.items():
+        for case, (pr, logged, noted, there) in cases.items():
             with self.subTest(case):
                 self.reset()
                 self.board(prs=[pr])
-                self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
+                self.store.write(MERGED_PRS, {PR: "abc1234"} if noted else {})
                 if logged:
                     self.store.note("r", "merge", "merged_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
 
     def test_done_today_has_one_line_for_a_merge_an_older_workshop_logged(self):
-        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "landed_by_tick", "repo": "r", "key": "merge", "pr": PR}
+        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "merged_by_tick", "repo": "r", "key": "merge", "pr": PR}
         with (self.store.root / "events.jsonl").open("a", encoding="utf-8") as out:
             out.write(f"{json.dumps(line)}\n" * 2)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")

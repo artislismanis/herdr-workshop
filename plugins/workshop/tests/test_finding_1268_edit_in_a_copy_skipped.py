@@ -5,7 +5,7 @@ import unittest
 
 import test_finding_1158_restack_drops_their_work as drops
 from test_engine_dropping import git
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 
 
 class EditInACopySkipped(drops.RestackDropsTheirWork):
@@ -91,7 +91,7 @@ class EditInACopySkipped(drops.RestackDropsTheirWork):
         was = self.tip()
         self.assertIn("their-edit", self.on_origin())
         git(self.work, "reset", "-q", "--hard", self.pushed)
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
 
@@ -136,7 +136,7 @@ class EditInACopySkipped(drops.RestackDropsTheirWork):
         was, run = self.tip(), self.run_on_top("working")
         git(self.work, "rebase", "-q", "--onto", "main", self.below_head, "backup")
         git(self.work, "checkout", "-q", "-B", "workshop/de-1", "backup")
-        with self.assertRaisesRegex(Park, was[:7]):
+        with self.assertRaisesRegex(Stop, was[:7]):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
 
@@ -152,7 +152,7 @@ class EditInACopySkipped(drops.RestackDropsTheirWork):
         ours = git(self.work, "rev-parse", "HEAD")
         git(self.work, "reset", "-q", "--hard", self.below_head)
         git(self.work, "cherry-pick", "-x", ours)
-        with self.assertRaisesRegex(Park, was[:7]):
+        with self.assertRaisesRegex(Stop, was[:7]):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
 

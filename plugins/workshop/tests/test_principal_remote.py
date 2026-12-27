@@ -95,7 +95,7 @@ class Others(test_workstream_lead.Lead):
                 home, tools, launch = Path(folder), Tools(), Launch([], {"env": {}})
                 model, effort, read_only = made.choice(("", "opus", "sonnet")), made.choice(("", "low", "high")), made.random() < 0.5
                 starts = {
-                    "Lead": lambda: tools.open_workstream_lead(home / "lead" / "w", word(), [], made.choice((None, [word()])), word()),
+                    "Lead": lambda: tools.open_workstream_lead(home / "principal" / "w", word(), [], made.choice((None, [word()])), word()),
                     "step agent": lambda: tools.start_agent(word(), "p1", home / "run", model=model, effort=effort, launch=launch, flag=home / "flags" / "f.json", read_only=read_only),
                     "talk": lambda: tools.talk("p1", home, word()),
                     "reviewer": lambda: tools.start_reviewer(home, home / "checkout", model or "opus", effort, "main", [], launch, 60, []),

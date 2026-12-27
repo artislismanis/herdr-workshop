@@ -37,7 +37,7 @@ esac"
 esac"
 }
 
-set_up() { # a machine with the full workbench in and one ticket done
+set_up() { # a machine with the full workbench in and one work item done
   tools "$HERDR_MIN"
   stand_in wt "echo 'wt $WT_MIN'"
   clone

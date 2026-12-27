@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from test_learn import DAY, FINDING, a_run, failed_rounds, found, log, put  # noqa: E402
 from workshop import operator, learn, sources, workstreams  # noqa: E402
-from workshop.engine import PREFIX, STEP_TIMEOUT, Engine, Park  # noqa: E402
+from workshop.engine import PREFIX, STEP_TIMEOUT, Engine, Stop  # noqa: E402
 from workshop.without_me import off_list  # noqa: E402
 from workshop.engine_base import blocked_by, check_overlap, estimating, owned_files, part, size_named  # noqa: E402
 from workshop.launch import size_of  # noqa: E402
@@ -1468,7 +1468,7 @@ class Prepare(unittest.TestCase):
         check_overlap(chain, {1: ["x"], 2: ["y"], 3: ["x", "y"]})  # 3 waits on 1 through 2
         check_overlap(forked, {1: ["x"], 3: ["x"]})
         for pair in ((1, 2), (2, 3)):
-            with self.subTest(pair=pair), self.assertRaisesRegex(Park, f"PR {pair[0]} and PR {pair[1]} both own `x`"):
+            with self.subTest(pair=pair), self.assertRaisesRegex(Stop, f"PR {pair[0]} and PR {pair[1]} both own `x`"):
                 check_overlap(forked, {n: ["x"] for n in pair})
 
     def test_a_path_covers_only_itself_and_a_folder_what_is_under_it(self):
@@ -1477,13 +1477,13 @@ class Prepare(unittest.TestCase):
             with self.subTest(first=first, second=second):
                 check_overlap(two, owned_files([f" 1 {first}", f" 2 {second}"], 2))
         for first, second in (("./x.py", "x.py"), ("`x.py`,", "y.py, x.py"), ("a/b/c.py", "a/")):
-            with self.subTest(first=first, second=second), self.assertRaises(Park):
+            with self.subTest(first=first, second=second), self.assertRaises(Stop):
                 check_overlap(two, owned_files([f" 1 {first}", f" 2 {second}"], 2))
         self.assertEqual(owned_files([" 1 a.py", " 1 b/"], 2), {1: ["a.py", "b/"]})
 
     def test_a_malformed_owns_line_in_a_split_stops_and_names_it(self):
         for line in (" 3 a.py", " a.py", " 2", "", " 2 src/*.py", " 2 a?.py", " 2 a[1].py"):
-            with self.subTest(line=line), self.assertRaises(Park) as stopped:
+            with self.subTest(line=line), self.assertRaises(Stop) as stopped:
                 owned_files([line], 2)
             self.assertIn(f"`OWNS:{line}`", str(stopped.exception))
         filed, _ = self.splitting()
@@ -1789,7 +1789,7 @@ class Prepare(unittest.TestCase):
     def test_outside_a_workstream_the_brief_is_as_it_was(self):
         self.assertEqual(self.brief(), "# 8: Title\n\nBody\n")
         self.work_item.upstream = lambda key: [("5", "Edges go to 8.")]
-        (self.engine.store.root / "runs" / "r--8" / "ticket.json").unlink()
+        (self.engine.store.root / "runs" / "r--8" / "work-item.json").unlink()
         self.assertEqual(
             self.brief(),
             "# 8: Title\n\nBody\n\n## What the work items before it agreed\n\nThis work item is blocked by the work items below. Work one of them hands to this work item is in scope here.\n\n### 5\n\nEdges go to 8.\n",
@@ -2018,7 +2018,7 @@ class RestartOnAStack(Case):
     def test_a_branch_with_commits_of_its_own_stays_where_it_is(self):
         self.start()
         self.tools.own = 2
-        with self.assertRaisesRegex(Park, "commits of its own on main"):
+        with self.assertRaisesRegex(Stop, "commits of its own on main"):
             self.restart()
         self.assertEqual((self.source.claimed, self.engine.store.load("repo", "DE-1").base), (["DE-1"], "main"))
         self.assertFalse(hasattr(self.tools, "reset"))
