@@ -298,10 +298,10 @@ def _escape(event: dict[str, Any], by: str, read: Callable[[str, str], tuple[Any
 
 
 def ledger(history: list[dict[str, Any]], repo: str, own: str = "") -> dict[str, dict[str, Any]]:
-    """Each correction's latest record, with `landed` or `released` read from what became of its work item. A sweep that ends releases what it left unanswered, and `own` leaves out what the asking sweep proposed."""
+    """Each correction's latest record, with `merged` or `released` read from what became of its work item. A sweep that ends releases what it left unanswered, and `own` leaves out what the asking sweep proposed."""
     records: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    landed, merged = set(), set()
-    ended: dict[str, str] = {}  # the work items that can no longer land their guard, and since when
+    done, merged = set(), set()  # work items whose run ended well, and those whose PR merged, checks still to come or not
+    ended: dict[str, str] = {}  # the work items that can no longer merge their guard, and since when
     for event in history:
         if event["repo"] != repo:
             continue
@@ -322,7 +322,7 @@ def ledger(history: list[dict[str, Any]], repo: str, own: str = "") -> dict[str,
         elif kind == "merged":
             merged.add(key)
         elif outcome in ("merged", "released"):
-            landed.add(key)
+            done.add(key)
     latest = {}
     for correction, found in records.items():
         if not found:
@@ -330,8 +330,8 @@ def ledger(history: list[dict[str, Any]], repo: str, own: str = "") -> dict[str,
         one = found[-1]
         if one["state"] == "approved":
             work_item = one.get("work_item")
-            if work_item in landed:
-                one = {**one, "state": "landed"}
+            if work_item in done:
+                one = {**one, "state": "merged"}
             elif work_item in ended and work_item not in merged:  # once merged, only the checks after it can stop
                 one = {**one, "state": "released", "at": ended[work_item]}
         latest[correction] = one
@@ -357,9 +357,9 @@ def _answered(correction: dict[str, Any], record: dict[str, Any] | None) -> str:
     if state == "proposed":
         return "it's already proposed and waiting for you"
     if state == "approved":
-        return f"it's approved as {record.get('work_item')}, which hasn't landed"
-    if state == "landed":
-        return "its guard has landed"
+        return f"it's approved as {record.get('work_item')}, which hasn't ended"
+    if state == "merged":
+        return "its guard has merged"
     if state in ("rejected", "released") and sum(at > stamp(record["at"]) for at in correction["prs"].values()) < 2:
         why = "you rejected it" if state == "rejected" else f"its work item {record.get('work_item')} was closed or dropped"
         return f"{why}, and it hasn't come back on two PRs since"

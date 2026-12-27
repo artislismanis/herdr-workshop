@@ -13,7 +13,7 @@ from ..tools import HeadMoved, Shadowed
 from ..store import Run
 from ..without_me import allowed, pr_cell
 
-EVENTS = {"landed_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)})}
+EVENTS = {"merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)})}
 
 
 def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
@@ -102,9 +102,9 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
 
 
 def doctor(cfg: dict[str, Any]) -> list[Result]:
-    if "land" not in acts_of(cfg) and not any(allowed(cfg, name, "merge") for name in cfg.get("repos", {})):
+    if "merge-finished" not in acts_of(cfg) and not any(allowed(cfg, name, "merge") for name in cfg.get("repos", {})):
         return []
-    off = " and ".join(sorted({"land", "merge"} - acts_of(cfg)))
+    off = " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     return [Result("landing from the tick", True, note=f"off, as `[lead] act` leaves out {off}" if off else "on: the tick merges finished drafts where without_me allows")]
 
 

@@ -116,7 +116,7 @@ The checks above stop a bad diff. They also cope with a kill during the write. T
 - Edit the state workshop keeps for the run, such as its record of the diff.
 - Swap a folder for a link during the write. The new files then land outside the worktree.
 
-The [deny list](../../../../docs/reference/safety.md#safety) refuses agents `workshop apply-edit`. It matches the text of a command, so a script gets past it. Check the PR for changes you gave no yes to. The PR won't have files that landed outside the worktree.
+The [deny list](../../../../docs/reference/safety.md#safety) refuses agents `workshop apply-edit`. It matches the text of a command, so a script gets past it. Check the PR for changes you gave no yes to. The PR won't have files written outside the worktree.
 
 ### Your git setup can't change the diff
 
