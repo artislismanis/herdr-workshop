@@ -73,26 +73,27 @@ class Guides(unittest.TestCase):
         self.assertEqual([fault for name, page in PAGES.items() for fault in setting_faults(name, page, self.KNOWN)], [])
 
     def test_a_made_up_command_or_flag_fails(self):
-        for name, old, new, said in (
-            ("split-and-stack.md", "workshop retry", "workshop restack", "workshop has no command restack"),
-            ("split-and-stack.md", "workshop tick", "workshop restack", "workshop has no command restack"),
-            ("prepare-a-work-item.md", "--low-risk", "--tiny-risk", "workshop prepare takes no --tiny-risk"),
+        for added, said in (
+            ("`workshop restack`", "workshop has no command restack"),
+            ("```bash\nworkshop restack my-app/301\n```", "workshop has no command restack"),
+            ("```bash\nworkshop prepare 301 --small --tiny-risk\n```", "workshop prepare takes no --tiny-risk"),
         ):
-            with self.subTest(old=old):
-                self.assertIn(old, PAGES[name])
-                self.assertIn(f"{name}: {said}", command_faults(name, PAGES[name].replace(old, new), self.COMMANDS))
+            for name, page in PAGES.items():
+                with self.subTest(name=name, added=added):
+                    self.assertEqual(command_faults(name, f"{page}\n{added}\n", self.COMMANDS), [f"{name}: {said}"])
 
     def test_a_misspelt_or_misplaced_key_fails(self):
-        for name, old, new, said in (
-            ("split-and-stack.md", "stack = true\n", "stak = true\n", "repos.*.stak isn't in config.example.toml"),
-            ("split-and-stack.md", "`stack = true`", "`stak = true`", "stak = true isn't a key in a TOML block on the page"),
-            ("split-and-stack.md", "[repos.my-app]\nstack", "[repos.my-app.commands]\nstack", "repos.*.commands.stack isn't in config.example.toml"),
-            ("prepare-a-work-item.md", "`needs_labels`", "`need_labels`", "need_labels isn't a key in a TOML block on the page"),
-            ("prepare-a-work-item.md", "`without_me.queue`", "`without_me.queued`", "without_me.queued isn't a key in a TOML block on the page"),
+        for added, said in (
+            ("```toml\n[repos.my-app]\nstak = true\n```", "repos.*.stak isn't in config.example.toml"),
+            ("```toml\n[repos.my-app.commands]\nstack = true\n```", "repos.*.commands.stack isn't in config.example.toml"),
+            ("`[repos.my-app] stak`", "[repos.my-app] stak isn't in config.example.toml"),
+            ("`stak = true`", "stak = true isn't a key in a TOML block on the page"),
+            ("`need_labels`", "need_labels isn't a key in a TOML block on the page"),
+            ("`without_me.queued`", "without_me.queued isn't a key in a TOML block on the page"),
         ):
-            with self.subTest(new=new):
-                self.assertIn(old, PAGES[name])
-                self.assertIn(f"{name}: {said}", setting_faults(name, PAGES[name].replace(old, new), self.KNOWN))
+            for name, page in PAGES.items():
+                with self.subTest(name=name, added=added):
+                    self.assertEqual(setting_faults(name, f"{page}\n{added}\n", self.KNOWN), [f"{name}: {said}"])
 
 
 if __name__ == "__main__":

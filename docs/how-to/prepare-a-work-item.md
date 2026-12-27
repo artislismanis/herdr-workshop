@@ -57,7 +57,6 @@ That list starts empty, so press `Q` on the Backlog row. For a folder of Markdow
 [repos.my-app]
 needs_labels = true
 without_me = { queue = ["S-low", "M-low"] }
-pipeline = "gated"
 medium_pipeline = "prepare-draft"
 prepare_pipeline = "prepare-staged"
 ```
