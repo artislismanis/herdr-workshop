@@ -19,12 +19,12 @@ from typing import Any, NamedTuple, Protocol
 from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
-from .card import joined, spell
+from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
@@ -33,7 +33,7 @@ from .review import read_agent_file
 from .prs import FAILING
 from . import settle
 from .settle import SETTLED, SNOOZED, Hold
-from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, USUAL, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
+from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
@@ -115,6 +115,7 @@ class Frame(NamedTuple):
     edge: int = 0
     right: int = 0
     rows: int = 0
+    story: tuple[str, str] | None = None  # the row whose story was open on it
 
 
 class Target(NamedTuple):
@@ -224,6 +225,7 @@ class Board:
         self.viewing = ""
         self.side = 0  # how far the panel has scrolled
         self.earlier = False  # older rounds' reports showing
+        self.unfolded: tuple[str, str] | None = None  # the row whose story you opened under its decision. Any other row starts folded
         self.message, self.said, self.refreshing, self.seen, self.reopen = "", 0.0, False, None, False
         self.pending: list[tuple[str, ...]] = []  # commands in the order you gave them, the running one first
         self.sending = threading.Lock()
@@ -495,6 +497,7 @@ class Board:
 
         one = question_first.asked(self.standing(), ref)
         if one is None:
+            self.unfolded = None
             keys = question_first.key_line(self.question_keys(ref, None))
             return [*keys, *[plain()] * bool(keys), *self.story(ref, width)]
         rest: list[Line] = []
@@ -503,8 +506,16 @@ class Board:
                 rest = self.story(ref, width)
             except asks.UNREADABLE as failed:
                 rest = wrapped(f"The rest can't be read: {failed}", width, "yellow")
-        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else one.ref
-        return question_first.view(one, about, self.question_keys(ref, one), rest, width)
+        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
+        self.unfolded = ref if self.unfolded == ref else None
+        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
+
+    def told(self, ref: tuple[str, str] | None, width: int) -> tuple[str, str] | None:
+        """The row, where its story shows: you opened it, or it has no decision to fold it under."""
+        from .features import question_first  # here, as `workshop update` loads no feature file
+
+        shows = (self.open or self.panelled(width)) and (self.unfolded == ref or question_first.asked(self.standing(), ref) is None)
+        return ref if shows else None
 
     def question_keys(self, ref: tuple[str, str] | None, one: Any) -> list[tuple[str, int]]:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
@@ -697,14 +708,14 @@ class Board:
         to = next((n for n, rows in enumerate(sections) if chosen in rows), 0) + by
         if 0 <= to < len(sections):
             self.picked = sections[to][0]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
 
     def move(self, by: int, lines: list[Line]) -> None:
         choices = self.choices(lines)
         if choices:
             index = choices.index(self.selected(lines)) + by
             self.picked = choices[max(0, min(index, len(choices) - 1))]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
             # The digest and repeated lines can't be picked, so a key past either end moves the window: shipped.md.
             if self.tab == SHIPPED and index >= len(choices):
                 self.offset += 1
@@ -820,6 +831,9 @@ class Board:
             self.back()
         elif key == ord("e"):
             self.earlier = not self.earlier
+        elif key == FOLD and (self.open or self.panelled(width)):
+            ref = self.open or self.selected(lines)
+            self.unfolded = None if self.unfolded == ref else ref
         elif key == PHONE:
             self.phone, self.offset, self.side = not self.phone, 0, 0
         elif key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
@@ -1026,14 +1040,23 @@ class Board:
         options = sorted(one.options, key=lambda option: option[0] != one.picked)
         rows = tuple((f"{text} (recommended)" if n == one.picked else text, DECIDE, str(n)) for n, text, _, _ in options)
         context = (*(f"Why now: {line}" for line in one.why_now), *([f"Recommendation: {one.why}"] if one.why else []))
-        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,))
+        [part], says = one.shorts, dict(one.shorts[0].options)
+        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,), says=tuple(says[n] for n, *_ in options), short=part)
 
     def drop_ask(self, run: Run) -> Ask:
         return Ask(named(run), f"Drop {run.key}?", (), (("Drop it", "drop", ""),), "Drop it, and say why", "drop", stop=self.stop_of(run))
 
     def answers(self, run: Run) -> list[Ask]:
         links, stop = self.links(run), self.stop_of(run)
-        return [with_talk(found)._replace(counted=True, links=links, stop=stop) for found in self.cards(run)]
+        found = self.cards(run)
+        return [with_talk(card)._replace(counted=True, links=links, stop=stop, short=part) for card, part in zip(found, self.shorts(run, found))]
+
+    def shorts(self, run: Run, found: list[Ask]) -> list[Any]:
+        """The short text of the cards of a run, as they are now, with what the list adds to them."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        listed = next((one for one in self.decisions if one.run and named(one.run) == named(run)), None)
+        return asks.Found("", "", "", run=run, cards=found, holds_up=listed.holds_up if listed else "", dropped=listed.dropped if listed else [], clash=listed.clash if listed else [], risk=listed.risk if listed else "").shorts
 
     def cards(self, run: Run) -> list[Ask]:
         return stopcards.cards(self.engine, run)
@@ -1648,17 +1671,24 @@ class Board:
         asking, room = self.asking, max(width - 4, 20)
         typing = self.choice == len(asking.options)
         keep = asking.command == "keep"
-        head = [rule(cell(f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", width - 6).rstrip(), width), *wrapped(asking.question, width - 1, "bold")]
+        part = asking.short
+        title = " ".join(filter(None, (f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", part.place if part else "")))
+        head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
-        for line in asking.context:
+        context = [*part.below(), *part.advice()] if part else asking.context
+        for line in context:
             if not line.startswith(ANSWERS):
                 ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
         ranked.append((6, plain()))
-        for i, (number, (label, _, _)) in enumerate(zip(numbered(asking), asking.options)):
+        texts = dict(part.options) if part else {}
+        said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
+        if part and part.picked is not None and said:
+            said[0] += RECOMMENDED
+        for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
                 parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
-            ranks = (0, 4) if i == self.choice else (3, 5)
+            ranks = (0, 1 if part and part.long_ask else 4) if i == self.choice else (3, 5)  # the end of a long question is in there
             ranked += [(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)]
         if asking.links:
             buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
@@ -1720,6 +1750,7 @@ class Board:
                 pass  # its row has left the list
             elif self.panelled(width):
                 self.peek(action, frame.ref)
+                self.unfolded = action if action == frame.story else None
                 self.picked, self.viewing, self.side, self.earlier = action, "", 0, False  # the panel shows it, so there's nothing to open
             elif self.asking is frame.card:
                 self.enter(action)
@@ -1741,17 +1772,18 @@ class Board:
             return any(LINK_KEYS[kind][0] == key for kind, _ in self.asking.links)
         if key in ANYWHERE:
             return True
-        lines, was = self.lines(width), (self.picked, self.side, self.earlier)
-        if frame.ref != (self.open or self.selected(lines)):
-            if frame.ref not in self.choices(lines):
-                return False
-            self.picked, self.side, self.earlier = frame.ref, 0, False
-        if not key:
-            return True
-        offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
-        if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
-            return True
-        self.picked, self.side, self.earlier = was
+        was, self.unfolded = (self.picked, self.side, self.earlier, self.unfolded), frame.story
+        lines = self.lines(width)  # in the full page this is the story, so the fold comes first
+        selected = frame.ref == (self.open or self.selected(lines))
+        if selected or frame.ref in self.choices(lines):
+            if not selected:
+                self.picked, self.side, self.earlier = frame.ref, 0, False
+            if not key:
+                return True
+            offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
+            if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
+                return True
+        self.picked, self.side, self.earlier, self.unfolded = was
         return False
 
     def peek(self, ref: tuple[str, str], shown: tuple[str, str] | None) -> None:
@@ -1947,7 +1979,7 @@ class Board:
             self.lit = True
             for y, left, right in self.selection(self.grab, self.reach):
                 screen.chgat(y, left, max(right - left, 0), curses.A_REVERSE)
-        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows)
+        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows, self.told(self.open or chosen, width - 1))
         screen.refresh()
 
     def colours(self) -> dict[str, int]:

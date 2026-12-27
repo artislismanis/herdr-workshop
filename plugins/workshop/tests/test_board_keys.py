@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
-from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, USUAL, WHEEL, Ask, Board  # noqa: E402
+from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, WHEEL, Ask, Board  # noqa: E402
 from workshop.boardview import backlog, waiting, columns, deliveries, drill, refs  # noqa: E402
 from workshop.engine import APPROVALS, Engine  # noqa: E402
 from workshop.engine_base import BASES  # noqa: E402
@@ -195,12 +195,13 @@ class Keys(unittest.TestCase):
         report.write_text("## Needs you\n\n- Something from the report\n", encoding="utf-8")
         self.board.engine.budget.return_value = (23.1, 20.0)
         self.board.reload()
+        self.board.unfolded = (found.repo, found.key)
         text = joined(self.board.detail((found.repo, found.key), 100))
         self.assertIn("It has spent $23.10 of its $20.00 budget", text)
         self.assertIn("$23.10 of $20.00 budget", text.replace("It has spent $23.10 of its $20.00 budget", ""))
         self.board.engine.budget_for.return_value = 20
         [card] = self.board.cards(found)
-        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, ("Why now: It waits for you at plan.", USUAL), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
+        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, ("Why now: It waits for you at plan.",), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
         self.assertEqual(self.board.stop_report(found), ("", ""))
 
     def notified(self, key, at):
@@ -763,6 +764,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.assertEqual(self.board.advice(self.board.run_of(self.board.picked)), "AI: approve")
+        self.board.unfolded = self.board.picked
         self.assertIn(" check ", joined(self.board.detail(self.board.picked, WIDE)))
 
     def test_a_delivered_draft_is_drafted_until_you_let_it_go(self):
@@ -1554,6 +1556,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.board.tab = DELIVERY
+        self.board.unfolded = (found.repo, found.key)
         return found
 
     def test_a_change_at_a_gate_can_go_back_to_a_step_you_choose(self):
@@ -1636,7 +1639,7 @@ class Keys(unittest.TestCase):
         self.board.press(ord("a"))
         text = joined(self.board.note(100))
         self.assertEqual(self.board.asking.question, "Build it this way?")
-        for line in ("Why now: People asked for a flag.", "Why now: Nothing parses arguments yet.", "Use argparse. Standard, but heavier.", "Read argv by hand."):
+        for line in ("Why it matters: People asked for a flag.", "Background: Nothing parses arguments yet.", "Use argparse. Standard, but heavier.", "Read argv by hand."):
             self.assertIn(line, text)
         self.assertNotIn("Long version", text)
 
@@ -1706,11 +1709,11 @@ class Keys(unittest.TestCase):
     def test_a_good_card_shows_its_parts_and_opens_on_the_recommendation(self):
         self.asked(f"plan asks: {self.CARD}")
         text = joined(self.board.note(100))
-        for part in ("Why now: Two APIs exist.", "Why now: Only v2 is kept.", "Use v1. Old, but it works."):
+        for part in ("Why it matters: Two APIs exist.", "Background: Only v2 is kept.", "Use v1. Old, but it works."):
             self.assertIn(part, text)
         self.assertLess(text.index("Use v2"), text.index("Use v1"))
         self.assertIn("› 2. Use v2. New, so it needs a port. (recommended)\n", text)
-        self.assertIn("Recommendation: as v1 is going.", text)
+        self.assertIn("Recommendation: 2, as v1 is going.", text)
         self.assertTrue(self.board.asking.recommended)
         self.assertEqual(self.sent(), ("answer", "r/1", "Use v2. New, so it needs a port."))
 
@@ -1796,7 +1799,8 @@ class Keys(unittest.TestCase):
         self.board.reload()
         self.board.press(ord("a"))
         text = joined(self.board.note(100))
-        self.assertIn("1 of 2: Close 3?", text)
+        self.assertIn("Close 3?", text)
+        self.assertEqual(text.count("1 of 2"), 1)
         self.assertIn("Already done.", text)
         self.assertIn("Close it", text)
         self.assertIn("Skip it", text)
@@ -2138,11 +2142,13 @@ class Panel(Mouse):
     def test_the_selected_item_shows_beside_the_list(self):
         self.assertIn("Workflow", joined(self.board.panel(self.wide())))
 
-    def test_a_stopped_run_explains_itself_with_no_click(self):
+    def test_a_stopped_run_explains_itself_under_its_decision(self):
         self.store.save(run("1", "stop", pane="w1:p1", reason="Stuck"))
         (self.store.files(run("1")) / "plan.md").write_text("The real reason\n", encoding="utf-8")
         self.board.seen = None
         self.board.reload()
+        self.assertIn("Stuck", joined(self.board.panel(self.wide())))
+        self.board.press(ord("f"), self.wide())
         self.assertIn("The real reason", joined(self.board.panel(self.wide())))
 
     def test_a_narrow_window_keeps_one_column(self):
