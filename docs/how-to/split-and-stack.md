@@ -52,7 +52,7 @@ Two PRs that can run at once can't own the same file. Workshop then refuses your
 
 An `OWNS:` line takes a PR number, then files or folders ending in `/`. It takes no globs. Workshop refuses a bad line the same way.
 
-The report is in `~/.local/state/workshop/runs/my-app--prep-<key>/`. Look for `interview-work-item.md`, or `interview-work-item-design.md` after two talks.
+The report is in `~/.local/state/workshop/runs/my-app--prep-<key>/`. With one talk it is `interview-work-item.md`. With two talks it is `design.md`.
 
 ## How to stack
 
