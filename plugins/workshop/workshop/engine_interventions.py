@@ -944,10 +944,9 @@ class Interventions:
         return self.advance(run)
 
     def _set_aside(self, run: Run, at: int, *more: Path, keep: bool = True) -> None:
-        """Renames what the steps from `at` on wrote, earlier rounds too, to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
+        """Makes what the steps from `at` on wrote stale, earlier rounds too."""
         folder = self.store.files(run)
         forget_lead_links(folder, self.publishers)
-        nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
         steps = run.pipeline["steps"]
         names = [*more, *(folder / name for name in YOUR_REVIEW_FILES)]
         # A chosen agent step keeps its report, which it starts from. A reviewer starts over, and any other step writes its own again or leaves none.
@@ -963,10 +962,14 @@ class Interventions:
                 names += [folder / DEPARTURES, folder / DISPUTED]
             if step.get("prompt") == "ai-review.md" or _sorts_findings(step):
                 names += [folder / name for name in _review_files(step)]
-        for name in dict.fromkeys(names):
-            for path in [*self._numbered(name).values(), name]:
-                if path.exists():
-                    path.rename(path.with_name(f"stale-{nth}.{path.name}"))
+        self._to_stale(folder, [path for name in dict.fromkeys(names) for path in [*self._numbered(name).values(), name]])
+
+    def _to_stale(self, folder: Path, paths: list[Path]) -> None:
+        """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
+        nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
+        for path in paths:
+            if path.exists():
+                path.rename(path.with_name(f"stale-{nth}.{path.name}"))
 
     def _is_question(self, run: Run) -> bool:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""

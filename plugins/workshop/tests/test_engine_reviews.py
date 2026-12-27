@@ -208,6 +208,18 @@ class Reviews(unittest.TestCase):
         self.assertTrue((self.engine.store.files(run) / "ai-review-1.md").exists())
         self.assertTrue((self.engine.store.files(run) / "notes-1.json").exists())
 
+    def test_a_retry_of_a_cut_off_second_round_leaves_the_first_as_the_last_review(self):
+        self.to_review(self.start(), "Round 1.\n\nVERDICT: COMMENT\n")
+        self.tools.api_failed = ("API Error: 401 login", False)
+        run = self.to_review(self.again(), "Half.\n\nVERDICT: APPROVE\n")
+        self.assertEqual((run.stands, run.reason_code), ("stop", "report"), run.reason)
+        self.tools.api_failed = ("", False)
+        self.engine.advance(self.engine.retry(run))
+        files = self.engine.store.files(run)
+        self.assertIn("the last review's report is the highest numbered", self.tools.prompts[-1][1])
+        self.assertEqual([path.read_text() for path in files.glob("ai-review-*.md")], ["Round 1.\n\nVERDICT: COMMENT\n"])
+        self.assertEqual((files / "stale-1.ai-review.md").read_text(), "Half.\n\nVERDICT: APPROVE\n")
+
     def test_a_force_push_means_a_full_review(self):
         self.to_review(self.start())
         self.tools.ancestor = False
