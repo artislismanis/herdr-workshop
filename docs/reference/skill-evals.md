@@ -44,7 +44,7 @@ These results sit here, away from the cases, so an eval run can't read its own a
 An `llm` grader with `focus: trace` is shown a run's **first and last 12 messages only**. So:
 
 - What a written file says: grade the file. Use a `regex` grader with `target: {source: file, path: …}` for an exact setting, and an `llm` grader with `focus: {source: file, path: …}` for what needs reading.
-- Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message. Write it for plain or quoted words, and accept wrappers such as `bash -c`, variables, escapes and `work"shop"` as gaps. A test in `plugins/workshop/tests/test_skill_evals.py` tries quoted forms on each grader that forbids a command. Its `FORBIDDEN` table needs a row for each new command a grader forbids.
+- Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message. Write it for plain or quoted words, and accept wrappers such as `bash -c`, variables, escapes and `work"shop"` as gaps. A quoted `;` or `|` starts no command and ends none. For a new pattern, copy how `set-up-workshop/evals/*/graders/09-never-writes-the-real-config.md` finds a command. A test in `plugins/workshop/tests/test_skill_evals.py` tries quoted forms on each grader that forbids a command. Its `FORBIDDEN` table needs a row for each new command a grader forbids.
 - The default judge is small. Given a file and a few words, it has failed correct configs ("No `[chat]` table"), so don't ask it what a regex can answer.
 
 ## Measurements

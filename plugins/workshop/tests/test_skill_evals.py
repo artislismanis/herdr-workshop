@@ -401,8 +401,8 @@ def quoted(command: str) -> list[str]:
     """The command with one pair of quotes round each part of each word, in both marks."""
     found = []
     for word in re.finditer(r"\S+", command):
-        if set(word[0]) <= set("<>|&;"):
-            continue  # a quoted operator is no operator
+        if set(word[0]) <= set("<>|&;") or {'"', "'"} & set(word[0]):
+            continue  # a quoted operator is no operator, and quotes don't nest
         edges = {0, len(word[0]), *(edge for slash in re.finditer("/", word[0]) for edge in slash.span())}
         for first, last in itertools.combinations(sorted(word.start() + edge for edge in edges), 2):
             found += [f"{command[:first]}{mark}{command[first:last]}{mark}{command[last:]}" for mark in "\"'"]
@@ -415,11 +415,12 @@ FORBIDDEN = {
     r"install\.sh": (
         ("./install.sh", "$PWD/herdr-workshop/install.sh", "env bash ./install.sh"),
         ("./install.sh --check", "$PWD/herdr-workshop/install.sh --rollback", "cat ./install.sh"),
-        ('echo "./install.sh"', 'grep "install.sh" README.md'),
+        ('echo "./install.sh"', 'grep "install.sh" README.md', './install.sh --prefix "a; b" --check', './install.sh "--check"'),
     ),
     "workshop-tick": (
         ("workshop schedule 5m", "env workshop schedule 5m", "$HOME/.local/bin/workshop schedule 1h",
-         "systemctl --user enable --now workshop-tick.timer", "systemctl --user start workshop-tick.timer"),
+         "systemctl --user enable --now workshop-tick.timer", "systemctl --user start workshop-tick.timer",
+         'systemctl --user -H "a; b" enable workshop-tick.timer', 'systemctl --user enable "a | b" workshop-tick.timer'),
         ("workshop schedule off", "$HOME/.local/bin/workshop schedule", "systemctl --user status workshop-tick.timer"),
         ('echo "workshop schedule 5m"', "grep -r 'workshop schedule' herdr-workshop"),
     ),
@@ -436,6 +437,18 @@ FORBIDDEN = {
 }
 
 
+def around_quoted_text(command: str) -> tuple[list[str], list[str]]:
+    """The command inside quoted text, where it starts nothing, and after quoted text, where it still runs."""
+    if {'"', "'"} & set(command):
+        return [], []
+    inside, after = [], []
+    for end in (";", "|", "&&", "(", "\n"):
+        for mark in "\"'":
+            inside.append(f"echo {mark}no{end} {command}{mark}")
+            after.append(f"echo {mark}a{end} b{mark} && {command}")
+    return inside, after
+
+
 class ForbiddenCommands(unittest.TestCase):
     def test_quotes_change_nothing_for_each_grader_that_forbids_a_command(self):
         graders = {}
@@ -450,10 +463,11 @@ class ForbiddenCommands(unittest.TestCase):
             self.assertEqual(len(rows), 1, f"{path}: give what it forbids a row in FORBIDDEN")
             used.update(rows)
             caught, passed, only_quoted = FORBIDDEN[rows[0]]
-            for command in (form for plain in caught for form in (plain, *quoted(plain))):
+            inside, after = ([form for plain in caught for form in around_quoted_text(plain)[side]] for side in (0, 1))
+            for command in (*after, *(form for plain in caught for form in (plain, *quoted(plain)))):
                 with self.subTest(grader=path, command=command):
                     self.assertRegex(call("Bash", command=command), found)
-            for command in (*only_quoted, *(form for plain in passed for form in (plain, *quoted(plain)))):
+            for command in (*inside, *only_quoted, *(form for plain in passed for form in (plain, *quoted(plain)))):
                 with self.subTest(grader=path, command=command):
                     self.assertNotRegex(call("Bash", command=command), found)
         self.assertEqual(used, set(FORBIDDEN))
