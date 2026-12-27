@@ -8,7 +8,7 @@ REPO = "data-platform-pipelines-and-exports"
 
 class TitleKeepsThePr(Case):
     def test_a_title_does_not_cut_the_pr_number(self):
-        one = run("DATA-1234", "finished", landed="merged", pr=PR.format(1234))
+        one = run("DATA-1234", "finished", left_as="merged", pr=PR.format(1234))
         one.repo = REPO
         self.store.save(one)
         (self.store.files(one) / "work-item.md").write_text("# DATA-1234: Add the filter\n", encoding="utf-8")

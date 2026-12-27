@@ -18,7 +18,7 @@ class CiHead(landing.Replied):
         self.engine._end_review("repo", URL)
         self.at_head("c3")
         self.engine.store.note("repo", "ci-9", "pushed", issue="ci", commit="c3", undo=[])
-        fixer.stands, fixer.landed = "finished", "green"
+        fixer.stands, fixer.left_as = "finished", "green"
         self.engine.save(fixer)
         landing.review_tick(self)
         if any(review.stands == "working" for review in landing.independent(self)):

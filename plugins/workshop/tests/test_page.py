@@ -24,7 +24,7 @@ from test_own_folders import refused  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop import followups  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import AFTER_MERGE_STEP, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
+from workshop.engine_base import AFTER_MERGE_STEP, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
 from workshop.features import asks, page  # noqa: E402
 from workshop.store import SNAPSHOT  # noqa: E402
 from workshop.tools import agent_settings  # noqa: E402
@@ -339,9 +339,9 @@ class Page(unittest.TestCase):
 
     def test_a_line_goes_once_its_work_item_merges_or_closes(self):
         ways = {
-            "merged run": lambda run: self.save("1", stands="finished", pr=OTHER, landed="merged"),
+            "merged run": lambda run: self.save("1", stands="finished", pr=OTHER, left_as="merged"),
             "merged by hand": lambda run: self.save("1", stands="finished", pr=OTHER, merged_by="someone"),
-            "PR closed": lambda run: self.save("1", stands="finished", pr=OTHER, landed="closed"),
+            "PR closed": lambda run: self.save("1", stands="finished", pr=OTHER, left_as="closed"),
             "work item closed under a run": lambda run: self.save("1", at="build", stands="stop", reason=WORK_ITEM_CLOSED),
             "closed with no run": None,
         }
@@ -362,7 +362,7 @@ class Page(unittest.TestCase):
                 self.assertEqual([line["text"] for line in self.lines()], ["upload for r/1 stays"])
 
     def test_a_line_stays_where_a_pr_closed_and_its_run_goes_on_or_was_dropped(self):
-        for case, fields in {"live": {"at": "build"}, "past its draft": {"at": "ci"}, "dropped": {"stands": "finished", "landed": "dropped"}}.items():
+        for case, fields in {"live": {"at": "build"}, "past its draft": {"at": "ci"}, "dropped": {"stands": "finished", "left_as": "dropped"}}.items():
             with self.subTest(case):
                 self.reset()
                 self.save("1", pr=OTHER, **fields)
@@ -399,7 +399,7 @@ class Page(unittest.TestCase):
             with self.subTest(case):
                 self.reset()
                 self.board(prs=[pr])
-                self.store.write("landed.json", {PR: "abc1234"} if landed else {})
+                self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
                 if logged:
                     self.store.note("r", "merge", "landed_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
@@ -424,7 +424,7 @@ class Page(unittest.TestCase):
         self.assertEqual(self.part("Done today", self.tick()), f"- r/1: First\n  - Merged: {PR}")
 
     def test_a_line_on_a_work_item_that_has_ended_is_refused(self):
-        self.save("1", stands="finished", pr=OTHER, landed="merged")
+        self.save("1", stands="finished", pr=OTHER, left_as="merged")
         self.assertIn("r/1 has merged or closed", self.fails("page", "add", "now", "r/1 upload"))
 
     def backlog(self, *items, polled=0.0, error=""):

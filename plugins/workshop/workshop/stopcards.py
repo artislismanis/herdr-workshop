@@ -114,7 +114,7 @@ def guarded(run: Run) -> bool:
 
 def stop_report(engine: Engine, run: Run) -> tuple[str, str]:
     """What the stopped step wrote, so the reason for stopping needs no second look."""
-    if (run.stands not in ("stop", "wait") and run.landed != "dropped") or run.over_budget or run.current is None:  # a budget stop's reason is the spend, which the finished report would hide
+    if (run.stands not in ("stop", "wait") and run.how != "dropped") or run.over_budget or run.current is None:  # a budget stop's reason is the spend, which the finished report would hide
         return "", ""
     if run.current.get("proposals"):
         return "proposals.json", engine.proposal(run)

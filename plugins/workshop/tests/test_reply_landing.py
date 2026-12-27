@@ -215,7 +215,7 @@ class ReplyLanding(Replied):
         self.engine._end_review("repo", URL)
         review_tick(self)
         self.assertEqual(self.started(), 1)  # not while the fix is at work
-        fixer.stands, fixer.landed = "finished", "green"
+        fixer.stands, fixer.left_as = "finished", "green"
         self.engine.save(fixer)
         review_tick(self)
         self.assertEqual(self.started(), 2)
@@ -271,7 +271,7 @@ class ReplyLanding(Replied):
         fixer = self.other("ci-9", stands="working", fixing=True, wants_review=False)
         self.engine._end_review("repo", URL)
         self.push_from_elsewhere("p3")
-        fixer.stands, fixer.landed = "finished", "green"
+        fixer.stands, fixer.left_as = "finished", "green"
         self.engine.save(fixer)
         review_tick(self)
         self.assertEqual((self.started(), self.tick(), self.saved()), (2, [], ("leave", SOMEONE)))
@@ -368,8 +368,8 @@ class Rules(Replied):
         rng, heads = random.Random(1197), self.HEADS
         others = [
             self.other("reply-9", stands="finished", replying=True, replied=True),
-            self.other("ci-9", stands="finished", fixing=True, landed="green"),
-            self.other("conflict-9", stands="finished", fixing=True, resolving=True, landed="green"),
+            self.other("ci-9", stands="finished", fixing=True, left_as="green"),
+            self.other("conflict-9", stands="finished", fixing=True, resolving=True, left_as="green"),
         ]
         offer = self.other("rev-9", stands="wait", independent=True, offered=True)
         (self.engine.store.files(offer) / MERGES).write_text(f"{URL}\n", encoding="utf-8")

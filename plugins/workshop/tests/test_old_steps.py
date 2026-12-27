@@ -122,7 +122,7 @@ class OldRuns(Talk):
         kept = {path.name: path.read_text() for path in sorted((self.root / "state").rglob("*.json")) if path.name in ("queue.json", "record.json")}
         # The talk a draft turns into is a step of its own, so its name stays.
         talk = run.current and run.current["id"] != first["id"] and run.current["id"]
-        return (run.stands, run.landed, run.left_as, talk, here(run.reason), self.work_item.text, self.work_item.tags, self.work_item.reports, self.work_item.moves, self.calls, here(events), kept)
+        return (run.stands, run.how, run.left_as, talk, here(run.reason), self.work_item.text, self.work_item.tags, self.work_item.reports, self.work_item.moves, self.calls, here(events), kept)
 
     def test_the_same_report_leaves_the_same_from_an_old_step_and_the_one_that_replaces_it(self):
         rand = random.Random(1301)

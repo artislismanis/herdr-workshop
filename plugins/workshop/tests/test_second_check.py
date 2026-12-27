@@ -349,7 +349,7 @@ class Verdicts(Checks):
                 self.assertEqual(self.kinds("passed"), [])
 
     def ended_and_started_again(self, old):
-        self.assertEqual((old.landed, self.tools.removed), ("dropped", [self.engine.store.files(old) / "checkout"]))
+        self.assertEqual((old.how, self.tools.removed), ("dropped", [self.engine.store.files(old) / "checkout"]))
         self.tick()
         (check,) = self.checks()
         self.assertEqual((check.stands, len(self.tools.checkouts)), ("working", 2))
@@ -375,7 +375,7 @@ class Verdicts(Checks):
         check = self.engine.advance(check)
         self.assertEqual(check.stands, "wait")
         ask.unlink()
-        self.assertEqual(self.engine.advance(self.engine.answered_in_pane(check)).landed, "dropped")
+        self.assertEqual(self.engine.advance(self.engine.answered_in_pane(check)).how, "dropped")
 
     def test_no_rule_starts_a_gone_checker_again(self):
         self.delivery()
@@ -895,11 +895,11 @@ class SendsBack(Checks):
         self.delivery()
         self.tick()
         run = self.run_()
-        run.landed = "closed"
+        run.left_as = "closed"
         self.engine.save(run)
         self.tick()
         (check,) = self.checks()
-        self.assertEqual((check.landed, check.worktree), ("dropped", ""))
+        self.assertEqual((check.how, check.worktree), ("dropped", ""))
 
 
 class TurnedIntoNotes(Checks):
@@ -931,7 +931,7 @@ class TurnedIntoNotes(Checks):
                 self.setUp()
                 self.live()
                 check = self.report(text)
-                self.assertEqual((check.landed, self.verdicts()["o/r#9"]["verdict"]), ("reviewed", "safe"))
+                self.assertEqual((check.how, self.verdicts()["o/r#9"]["verdict"]), ("reviewed", "safe"))
                 self.assertEqual(self.held()[1], "")
                 self.assertEqual([(e["ids"], e["step"], e["delivery"]) for e in self.kinds("downgraded")], [(found, check.pipeline["steps"][0]["id"], "DE-1") for found in ids])
                 self.tick()
@@ -1073,7 +1073,7 @@ class Stopped(Checks):
         self.engine.drop(self.stop())
         self.tick()
         self.tick()
-        self.assertEqual([r.landed for r in self.checks()], ["dropped"])
+        self.assertEqual([r.how for r in self.checks()], ["dropped"])
         self.assertEqual(self.held()[0], "held")
         self.tools.heads = ["two"]
         self.github("two")
@@ -1164,7 +1164,7 @@ class HeldDelivery(Checks):
         self.assertEqual(self.held(), ("held", "DE-1 is on hold: Put aside"))
 
     def test_a_merged_run_cannot_be_held(self):
-        for fields in ({"landed": "merged"}, {"merged_by": "you"}, {"pr": ""}):
+        for fields in ({"left_as": "merged"}, {"merged_by": "you"}, {"pr": ""}):
             with self.subTest(fields):
                 self.setUp()
                 self.delivery(stands="finished", **fields)

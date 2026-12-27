@@ -143,7 +143,7 @@ class DuringAConflictFix(AtCi):
             self.tick_on("one")
         self.tick_on("one")
         (check,) = self.checks()
-        self.assertEqual((check.stands, check.landed), ("working", ""))
+        self.assertEqual((check.stands, check.how), ("working", ""))
 
     def test_a_finished_run_that_still_has_a_base_tip_gets_its_check(self):
         run = self.delivery(stands="finished", base_tip="left over")
@@ -217,7 +217,7 @@ class BeforeItsFirstCheck(AtCi):
 
     def test_a_drop_of_the_run_does_not_let_the_principal_merge(self):
         self.engine.drop(self.delivery(stands="stop"))
-        self.assertEqual(self.run_().landed, "dropped")
+        self.assertEqual(self.run_().how, "dropped")
         with self.assertRaisesRegex(ToolError, f"pull/9 {self.NONE_YET}"):
             self.merged()
 
@@ -308,7 +308,7 @@ class AfterARestart(Conflicts):
         self.restart()
         self.engine.person = True
         self.assertEqual(self.merged(), [(checks.URL, "one")])
-        for fields in ({"cell": "S-low"}, {"merged_by": "someone"}, {"landed": "merged"}):
+        for fields in ({"cell": "S-low"}, {"merged_by": "someone"}, {"left_as": "merged"}):
             with self.subTest(fields):
                 self.setUp()
                 self.waiting(**fields)

@@ -24,7 +24,7 @@ from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import joined, spell
-from .engine_base import BASES, CANCELLED, DROPPED, LANDED, LANDING, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
 from .where import WHERE
@@ -198,7 +198,7 @@ class Board:
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
 
     def stamp(self) -> tuple[int, ...]:
-        paths = (self.store.root / name for name in ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, LANDED, VERDICTS, "asks.json", followups.STATE))
+        paths = (self.store.state_path(name) for name in ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE))
         return tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in paths)
 
     def reload(self) -> bool:
@@ -808,8 +808,8 @@ class Board:
         if not url:
             return "", "This row has no PR to merge."
         number, pr, row = number_of(url), self.saved_pr(url), self.standing().row_of(wanted)
-        landed = run.landed if run and run.landed in ("merged", "closed", "dropped") and (wanted[0] != "#pr" or not pr) else ""
-        state = "merged" if row and row.red else landed or (pr["state"] if pr else "")
+        ended = run.how if run and run.how in ("merged", "closed", "dropped") and (wanted[0] != "#pr" or not pr) else ""
+        state = "merged" if row and row.red else ended or (pr["state"] if pr else "")
         by_hand = f"Merge it with: workshop merge {url}"
         if state == "merged":
             return "", f"#{number} is already merged."
@@ -823,7 +823,7 @@ class Board:
             return "", f"#{number} is someone else's PR."
         if state == "draft":
             # Not `run_of`, which gives a finished fix on the PR before the delivery.
-            on_it = [r for r in self.runs if r.pr == url and not r.landed]
+            on_it = [r for r in self.runs if r.pr == url and not r.over]
             made = [r for r in on_it if not r.on_a_pr]
             if not made:
                 return "", f"No run delivered draft #{number}. {by_hand}"
@@ -866,7 +866,7 @@ class Board:
 
     def claimable(self, lines: list[Line]) -> Run | None:
         run = self.target(lines)
-        return run if run and run.reviewing and not run.claimed and not run.landed else None
+        return run if run and run.reviewing and not run.claimed and not run.over else None
 
     def queueable(self, lines: list[Line]) -> str:
         """The selected work item, if it's designed and on the Backlog."""

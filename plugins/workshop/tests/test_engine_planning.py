@@ -73,7 +73,7 @@ class Sweeps(unittest.TestCase):
     def test_its_checkout_goes_once_its_agent_is_done(self):
         run = self.swept([self.CLOSE])
         self.assertEqual((run.worktree, run.pane, len(self.tools.removed)), ("", "", 1))
-        self.assertEqual(self.engine.approve(run).landed, "swept")
+        self.assertEqual(self.engine.approve(run).how, "swept")
         self.assertEqual((len(self.tools.removed), self.tools.worktrees), (1, 1))
 
     def test_guidance_brings_a_checkout_back_for_the_agent(self):
@@ -97,22 +97,22 @@ class Sweeps(unittest.TestCase):
         run = self.engine.approve(run)
         self.work_item.close.assert_called_once_with("1", f"{PREFIX} Done already")
         self.work_item.report.assert_called_once_with("2", f"{PREFIX} Which one?")
-        self.assertEqual(run.landed, "swept")
+        self.assertEqual(run.how, "swept")
 
     def test_the_last_go_ends_it(self):
         run = self.engine.approve(self.swept([self.CREATE]))
-        self.assertEqual((run.stands, run.landed), ("finished", "swept"))
+        self.assertEqual((run.stands, run.how), ("finished", "swept"))
         self.assertIn("docs sweep", self.work_item.create.call_args.args[1])
         self.assertEqual(self.work_item.create.call_args.kwargs["labels"], ["size-s", "risk-low"])
 
     def test_nothing_to_propose_ends_quietly(self):
         run = self.swept([])
-        self.assertEqual((run.stands, run.landed, run.label), ("finished", "swept", "swept"))
+        self.assertEqual((run.stands, run.how, run.label), ("finished", "swept", "swept"))
         self.assertEqual(len(self.tools.removed), 1)
 
     def test_dropping_one_takes_its_checkout(self):
         run = self.engine.drop(self.swept([self.CREATE]), "Not now")
-        self.assertEqual((run.landed, len(self.tools.removed)), ("dropped", 1))
+        self.assertEqual((run.how, len(self.tools.removed)), ("dropped", 1))
 
     def test_a_drop_needs_no_pane_once_the_checkout_has_gone(self):
         run = self.start()
@@ -123,7 +123,7 @@ class Sweeps(unittest.TestCase):
         shutil.rmtree(run.worktree)
         with mock.patch.object(self.tools, "linked", side_effect=ToolError("herdr worktree failed: worktree path not found")):
             run = self.engine.drop(run, "Again")
-        self.assertEqual((run.stands, run.landed, run.worktree), ("finished", "dropped", ""))
+        self.assertEqual((run.stands, run.how, run.worktree), ("finished", "dropped", ""))
         self.work_item.create.assert_not_called()
 
     def test_a_broken_file_is_a_stop_not_a_quiet_nothing(self):
@@ -151,7 +151,7 @@ class Sweeps(unittest.TestCase):
         self.assertEqual(self.engine.store.read("sweeps.json")["r/docs"]["declined"], ["Add docs"])
 
     def test_skipping_the_last_ends_it(self):
-        self.assertEqual(self.engine.reject(self.swept([self.CREATE]), "N").landed, "swept")
+        self.assertEqual(self.engine.reject(self.swept([self.CREATE]), "N").how, "swept")
 
     def guided(self):
         run = self.engine.reject(self.swept([self.CLOSE, self.COMMENT]), "Keep it open and comment instead")
@@ -196,13 +196,13 @@ class Sweeps(unittest.TestCase):
 
     def test_what_the_agent_does_with_guidance_goes_ahead_without_asking_again(self):
         run = self.agent_rewrites(self.guided(), [{"action": "comment", "key": "1", "text": "Duplicate of 2", "why": "Asked"}, self.COMMENT])
-        self.assertEqual((run.stands, run.landed), ("finished", "swept"))
+        self.assertEqual((run.stands, run.how), ("finished", "swept"))
         self.work_item.close.assert_not_called()
         self.assertEqual([c.args for c in self.work_item.report.call_args_list], [("1", f"{PREFIX} Duplicate of 2"), ("2", f"{PREFIX} Which one?")])
 
     def test_the_agent_can_drop_one_on_your_guidance(self):
         run = self.agent_rewrites(self.guided(), [{"action": "skip"}, self.COMMENT])
-        self.assertEqual(run.landed, "swept")
+        self.assertEqual(run.how, "swept")
         self.work_item.close.assert_not_called()
 
     def test_a_real_question_from_the_agent_comes_back_to_you(self):
@@ -274,8 +274,8 @@ class Sweeps(unittest.TestCase):
         self.work_item.close.assert_not_called()
         self.assertEqual(run.left_alone, ["Close 1, Old: it has a run, held."])
 
-    def work_item_run(self, status, landed=""):
-        self.engine.store.save(Run(repo="r", key="1", repo_path="/", base="main", pipeline={"name": "x", "steps": []}, stands=status, landed=landed))
+    def work_item_run(self, status, left_as=""):
+        self.engine.store.save(Run(repo="r", key="1", repo_path="/", base="main", pipeline={"name": "x", "steps": []}, stands=status, left_as=left_as))
 
     def left_notices(self):
         return [title for title in self.tools.notes if "alone" in title]
@@ -287,7 +287,7 @@ class Sweeps(unittest.TestCase):
         run = self.engine.approve(run)
         self.work_item.close.assert_not_called()
         line = "Close 1, Old: it has a run, working."
-        self.assertEqual((run.landed, run.left_alone), ("swept", [line]))
+        self.assertEqual((run.how, run.left_alone), ("swept", [line]))
         self.assertEqual([e["why"] for e in self.engine.store.events(run) if e["type"] == "left_alone"], ["it has a run, working"])
         self.assertEqual(self.left_notices(), ["Workshop: sweep-docs-1 left 1 alone"])
         self.assertIn(f"Left alone: {line}", self.engine.explain(run))
@@ -317,7 +317,7 @@ class Sweeps(unittest.TestCase):
         self.assertEqual((run.stands, len(run.left_alone), self.left_notices()), ("stop", 1, []))
         self.work_item.report.side_effect = None
         run = self.engine.retry(run)
-        self.assertEqual((run.landed, len(run.left_alone), len(self.left_notices())), ("swept", 1, 1))
+        self.assertEqual((run.how, len(run.left_alone), len(self.left_notices())), ("swept", 1, 1))
 
     def test_a_failure_doesnt_repeat_what_went_through(self):
         run = self.engine.approve(self.swept([self.CREATE, self.CLOSE]))
@@ -326,7 +326,7 @@ class Sweeps(unittest.TestCase):
         self.assertEqual(run.stands, "stop")
         self.work_item.close.side_effect = None
         run = self.engine.retry(run)
-        self.assertEqual(run.landed, "swept")
+        self.assertEqual(run.how, "swept")
         self.work_item.create.assert_called_once()
         self.assertEqual(self.work_item.close.call_count, 2)
 
@@ -387,7 +387,7 @@ class Learning(unittest.TestCase):
         self.assertEqual(run.reason, "1 of 1: Create a work item: Check the tenant?")
         self.assertIn("From: 11, 12, 13", self.engine.proposal(run))
         self.assertEqual(self.refused(), ["a finding on one PR isn't a rule yet"])
-        self.assertEqual(self.engine.approve(run).landed, "swept")
+        self.assertEqual(self.engine.approve(run).how, "swept")
         self.work_item.create.assert_called_once()
         self.assertIn("seen on 3 PRs\n\nSeen in: 11, 12, 13", self.work_item.create.call_args.args[1])
         self.assertEqual(self.logged("created")[0]["title"], "Check the tenant")
@@ -401,7 +401,7 @@ class Learning(unittest.TestCase):
     def test_a_run_without_rounds_isnt_asked(self):
         run = self.swept({**self.ONCE, "runs": ["11", "99"]}, {**self.ONCE, "runs": []}, {"action": "close", "key": "1", "why": "Done"})
         self.assertEqual(self.refused(), ["it cites runs that have no rounds: 99", "it cites no runs", "a learn sweep proposes only new work items and standing decisions"])
-        self.assertEqual((run.stands, run.landed), ("finished", "swept"))
+        self.assertEqual((run.stands, run.how), ("finished", "swept"))
         self.work_item.create.assert_not_called()
 
     def test_old_rounds_alone_arent_proposed_again(self):
@@ -428,7 +428,7 @@ class Learning(unittest.TestCase):
 
     def test_a_yes_files_a_work_item_with_the_test_and_guard_in_its_done_when(self):
         run = self.engine.approve(self.swept(self.SAME))
-        self.assertEqual(run.landed, "swept")
+        self.assertEqual(run.how, "swept")
         self.assertEqual(
             self.work_item.create.call_args.args[1],
             "Add this line to CLAUDE.md.\n\n## Done when\n\n"
@@ -500,7 +500,7 @@ class Learning(unittest.TestCase):
 
     def test_nothing_left_to_ask_ends_quietly(self):
         run = self.swept(self.ONCE)
-        self.assertEqual((run.stands, run.landed, run.left_alone, self.tools.notes), ("finished", "swept", [], []))
+        self.assertEqual((run.stands, run.how, run.left_alone, self.tools.notes), ("finished", "swept", [], []))
 
     def test_what_was_dropped_is_logged_once(self):
         run = self.swept(self.ONCE, self.SAME)
@@ -521,12 +521,12 @@ class Learning(unittest.TestCase):
         self.assertEqual((self.engine.store.files(run) / "rounds.json").read_text(), before)
         self.assertIn("keys from `rounds.json`", (self.engine.store.files(run) / "prompt-sweep-1.md").read_text())
         run = self.agent_writes(run, [{**self.SAME, "body": "Shorter."}])
-        self.assertEqual(run.landed, "swept")
+        self.assertEqual(run.how, "swept")
         self.assertIn("Shorter.\n\n## Done when", self.work_item.create.call_args.args[1])
 
     def test_a_rewrite_the_rounds_dont_back_is_skipped_not_done(self):
         run = self.agent_writes(self.guided(), [{**self.SAME, "key": "review:blocking:nowhere.py"}])
-        self.assertEqual((run.landed, len(self.refused())), ("swept", 1))
+        self.assertEqual((run.how, len(self.refused())), ("swept", 1))
         self.work_item.create.assert_not_called()
 
     def forget(self, run, key):
@@ -551,7 +551,7 @@ class Learning(unittest.TestCase):
         self.forget(run, self.SAME["key"])
         run.stands = "working"  # as a resume would
         run = self.engine.advance(run)
-        self.assertEqual((run.landed, self.refused(), self.work_item.create.call_count), ("swept", [], 3))
+        self.assertEqual((run.how, self.refused(), self.work_item.create.call_count), ("swept", [], 3))
 
     DELETION = {"action": "create", "title": "Drop the tabs rule", "body": "Delete it.", "size": "S", "risk": "low", "why": "Unused", "removes": "Use tabs."}
 
@@ -590,7 +590,7 @@ class Learning(unittest.TestCase):
         self.assertEqual(path.read_text(), "# Mine\n")
         run = self.engine.approve(run)
         self.assertEqual(path.read_text(), "# Mine\n\n## Standing decisions\n- Scope every query to the tenant.\n")
-        self.assertEqual((run.landed, run.left_alone, len(self.logged("decision_kept"))), ("swept", [], 1))
+        self.assertEqual((run.how, run.left_alone, len(self.logged("decision_kept"))), ("swept", [], 1))
         self.work_item.create.assert_not_called()
 
     def test_a_decision_that_holds_a_secret_is_left_alone_and_never_shown(self):
@@ -599,7 +599,7 @@ class Learning(unittest.TestCase):
         self.assertIn("looks to hold a GitHub token", run.reason)
         self.assertNotIn(token, run.reason + self.engine.proposal(run))
         run = self.engine.approve(run)
-        self.assertEqual((run.landed, path.read_text(), self.logged("decision_kept")), ("swept", self.CHOICES, []))
+        self.assertEqual((run.how, path.read_text(), self.logged("decision_kept")), ("swept", self.CHOICES, []))
         self.assertIn("the decision holds what looks like a GitHub token", run.left_alone[0])
         self.assertNotIn(token, str(run.left_alone) + str(self.logged("left_alone")))
 
@@ -650,7 +650,7 @@ class Learning(unittest.TestCase):
         self.assertIn("Into: no workflow.md", self.engine.proposal(run))
         run = self.engine.approve(run)
         self.assertIn("add `- Scope every query to the tenant.` under ## Standing decisions", run.left_alone[0])
-        self.assertEqual((run.landed, self.logged("left_alone")[0]["work_item"], list(self.mine.rglob("workflow.md"))), ("swept", "", []))
+        self.assertEqual((run.how, self.logged("left_alone")[0]["work_item"], list(self.mine.rglob("workflow.md"))), ("swept", "", []))
 
     def test_a_decision_reworded_after_your_guidance_isnt_written(self):
         path = self.workflow()
@@ -684,7 +684,7 @@ class Learning(unittest.TestCase):
         return self.engine.reject(run, "Say it shorter"), four, path
 
     def assert_approved_three_done(self, run, path):
-        self.assertEqual((run.landed, self.work_item.create.call_count), ("swept", 2))
+        self.assertEqual((run.how, self.work_item.create.call_count), ("swept", 2))
         self.assertIn(f"- {self.DECISION['line']}", path.read_text())
 
     def test_an_approved_item_the_rework_broke_stops_the_run_before_anything_is_done(self):
@@ -697,7 +697,7 @@ class Learning(unittest.TestCase):
         proposals = self.engine.store.files(run) / "proposals.json"
         self.assertEqual(json.loads(proposals.read_text())[1], rewritten)
         self.work_item.create.assert_not_called()
-        self.assertEqual((path.read_text(), run.landed), ("# Mine\n", ""))
+        self.assertEqual((path.read_text(), run.how), ("# Mine\n", ""))
         proposals.write_text(json.dumps([*four[:3], {**four[3], "line": "Name it."}]))
         run = self.engine.retry(run)
         self.assertEqual(run.applied, [1, 2, 3, 4])
@@ -709,7 +709,7 @@ class Learning(unittest.TestCase):
         self.assertTrue(run.reason.startswith("5 of 5:"), run.reason)
         with mock.patch("workshop.learn.unbacked", lambda *_: {4: "a rule changed"}):
             run = self.engine.approve(run)
-        self.assertEqual((run.stands, run.landed), ("finished", "swept"), run.reason)
+        self.assertEqual((run.stands, run.how), ("finished", "swept"), run.reason)
         line = "Add the standing decision: Fifth line.: you approved it, but it isn't backed: a rule changed."
         self.assertEqual([left for left in run.left_alone if "Fifth line." in left], [line])
         self.assertIn(f"Left alone: {line}", self.engine.explain(run))
@@ -1033,12 +1033,12 @@ class Prepare(unittest.TestCase):
         for said, talk, report, label in (("TALK", "interview-work-item", "interview-work-item", "designed"), ("TALK_LARGE", "interview-work-item-requirements", "requirements", "planned")):
             self.setUp()
             run = self.agree(self.engine.start("r", "prep-7", self.root, "main", load("prepare-draft"), self.source, preparing=True, until=1), "write-work-item", f"VERDICT: {said}\n")
-            self.assertEqual((run.stands, run.current["id"], run.current["interactive"], run.landed), ("working", talk, True, ""), said)
+            self.assertEqual((run.stands, run.current["id"], run.current["interactive"], run.how), ("working", talk, True, ""), said)
             self.assertEqual(self.written(), ("Body", [], [], []), said)
             files = self.engine.store.files(run)
             self.assertIn(f"Where `{files}/draft.md` exists, this talk follows a draft", self.tools.prompts[-1][1], said)
             run = self.agree(run, report, "### What\n\nA thing.\n\nQUEUE: hold\nVERDICT: READY\n")
-            self.assertEqual((run.stands, run.landed, self.work_item.tags), ("finished", label, [label]), said)
+            self.assertEqual((run.stands, run.how, self.work_item.tags), ("finished", label, [label]), said)
 
     def test_your_go_on_a_draft_writes_what_the_talks_yes_does(self):
         report = "### How\n\nLike so.\n\nHANDOFF: 9 | Do the rest.\nESTIMATE: Small\nPR: One\nPR: Two\nQUEUE: 1\nVERDICT: READY\n"
@@ -1082,7 +1082,7 @@ class Prepare(unittest.TestCase):
                 self.assertIn(line, joining)
             self.assertEqual(self.written(), ("Body", [], [], []))
             run = self.agree(run, "join", "### How\n\nLike so.\n\nQUEUE: hold\nVERDICT: READY\n")
-            self.assertEqual((run.stands, run.landed, self.work_item.tags), ("finished", "designed", ["designed"]))
+            self.assertEqual((run.stands, run.how, self.work_item.tags), ("finished", "designed", ["designed"]))
             self.assertTrue(self.work_item.text.startswith("## Design\n\n### How"))
 
     def test_your_yes_at_the_join_writes_what_the_talks_yes_does(self):
@@ -1506,7 +1506,7 @@ class Prepare(unittest.TestCase):
     def test_a_retry_after_your_yes_finishes_the_sign_off_with_no_new_talk(self):
         run, prompts = self.stopped_at_its_handover()
         run = self.engine.retry(run)
-        self.assertEqual((run.stands, run.landed, self.work_item.tags), ("finished", "planned", ["planned"]), run.reason)
+        self.assertEqual((run.stands, run.how, self.work_item.tags), ("finished", "planned", ["planned"]), run.reason)
         self.assertIn("- 9: Do B.", self.work_item.text)
         self.work_item.hand_on.assert_called_once_with("7", "9", "Do B.")
         self.assertEqual(len(self.tools.prompts), prompts)
@@ -1856,7 +1856,7 @@ class Prepare(unittest.TestCase):
 
     def test_the_last_go_ends_the_run_with_no_pr(self):
         run = self.finished()
-        self.assertEqual((run.stands, run.landed, run.pr), ("finished", "designed", ""))
+        self.assertEqual((run.stands, run.how, run.pr), ("finished", "designed", ""))
         self.assertEqual(self.work_item.tags, ["planned", "designed"])
         self.assertIn("## Design\n\n### How", self.work_item.text)
         self.assertEqual(self.tools.reviews, [])
@@ -1882,7 +1882,7 @@ class Prepare(unittest.TestCase):
         run = self.start()
         self.tools.statuses[run.step_agent] = "idle"
         run = self.engine.drop(self.engine.advance(run), "Not worth it")
-        self.assertEqual((run.landed, len(self.tools.removed)), ("dropped", 1))
+        self.assertEqual((run.how, len(self.tools.removed)), ("dropped", 1))
 
 class RestartOnAStack(Case):
     """A restart that brings a PR below the run moves its branch onto that PR, while the branch holds nothing of its own."""

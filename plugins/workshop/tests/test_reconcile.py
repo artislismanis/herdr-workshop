@@ -509,10 +509,10 @@ class Restack(Reconcile):
     def end(self, landed, since="2000-01-01T00:00:00Z"):
         """The lower layer ends as the real code ends it, and the pass first ran at `since`."""
         lower = self.store.load("repo", "DE-1")
-        lower.landed = landed
+        lower.left_as = landed
         self.store.save(lower)
         if landed == "closed":
-            self.store.event(lower, "landed", state="closed")
+            self.store.event(lower, "ended", state="closed")
         else:
             self.store.event(lower, "dropped", reason="stopped")
         reconcile.write_state(self.engine, {"since": since})
@@ -538,7 +538,7 @@ class Restack(Reconcile):
     def test_a_layer_closed_with_no_event_is_taken_as_closed_before_the_pass(self):
         self.run_of("DE-2", below="DE-1")
         lower = self.store.load("repo", "DE-1")
-        lower.landed = "closed"
+        lower.left_as = "closed"
         self.store.save(lower)
         self.look(DEVIATION)
         self.assertEqual((self.log(), self.tools.asked), ([], []))

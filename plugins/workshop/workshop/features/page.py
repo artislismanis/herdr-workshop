@@ -11,7 +11,7 @@ from typing import Any
 from .. import where
 from ..boardview import name, number_of, title_in
 from ..engine import Engine
-from ..engine_base import DATA_GATES, LANDED
+from ..engine_base import DATA_GATES, MERGED_PRS
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, step_file
 from ..store import SNAPSHOT, Run, read_state, stamp, write_whole
@@ -178,7 +178,7 @@ def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], wor
 def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[tuple[str, str, str]]:
     """Each merge the log or the saved PRs have, once: when, its heading and its link. GitHub's time wins, as a tick can log a merge late."""
     prs = {pr["url"]: pr for pr in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
-    landed = read_state(engine.store, LANDED)
+    landed = read_state(engine.store, MERGED_PRS)
     delivered = {run.pr: name(run) for run in runs if run.pr and not run.on_a_pr}
     no_work_item = {name(run) for run in runs if run.on_a_pr}
     found = {one["pr"] or one["ref"]: one for one in catch_up.merges(events, runs, by_github=True)}

@@ -22,9 +22,10 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 import escaped  # noqa: E402
 from board_fakes import event, run as made  # noqa: E402
 from test_trial import reviewed  # noqa: E402
-from workshop import doctor, events, followups, reconcile, saved_names, store as store_module  # noqa: E402
+from workshop import __main__ as cli, doctor, events, followups, reconcile, saved_names, store as store_module  # noqa: E402
+from workshop.board import Board  # noqa: E402
 from workshop.features import audit, catch_up, focus, otel  # noqa: E402
-from workshop.merging import LANDED  # noqa: E402
+from workshop.merging import MERGED_PRS, record_merge, saved_landing  # noqa: E402
 from workshop.saved_names import EVENTS, RUNS, Row  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import FORMAT, Log, Run, Store, read_jsonl, read_state, run_from  # noqa: E402
@@ -43,7 +44,7 @@ SAMPLE = (
     Row("workstreams/*/record.json", "tickets.*.ticket", "work_item"),
     Row(followups.STATE, "notes", "drafts"),
     Row(reconcile.STATE, "asks", "cards"),
-    Row(LANDED, "*.sha", "head"),
+    Row(MERGED_PRS, "*.sha", "head"),
 )
 MERGED = (Row(EVENTS, "type=parked", "stopped"), Row(EVENTS, "type=waiting", "stopped", read_only=True))
 
@@ -137,6 +138,81 @@ class Shipped(Case):
             self.assertEqual((json.dumps(saved_names.writer(EVENTS)(self.store.history()[0])) + "\n").encode(), line)
 
 
+class Ended(Case):
+    """The saved names of an ending: the event `landed`, the field `landed` of a run and the file `landed.json`."""
+
+    PR = "https://github.com/o/r/pull/"
+    OLDER = tuple(row for row in saved_names.ROWS if not (row.saved in ("landed", "type=landed") or row.file == "landed.json"))  # the table of the version before these rows
+
+    def merge(self, number, head):
+        """A merge, as the code that merges records it. What GitHub and the clone say of it is left out."""
+        engine = SimpleNamespace(store=self.store, clock=lambda: 0.0)
+        with mock.patch("workshop.merging.basewatch.record"), mock.patch("workshop.merging.note_landing"), mock.patch("workshop.merging.mark_merged"):
+            record_merge(engine, "r", f"{self.PR}{number}", head, "main", [])
+
+    def test_an_ending_is_on_disk_as_landed_and_ended_in_the_code(self):
+        with mock.patch.object(store_module, "now", return_value="2026-12-25T10:00:00Z"):
+            self.store.event(made(), "ended", state="merged")
+        self.assertEqual(self.log.read_bytes(), b'{"at": "2026-12-25T10:00:00Z", "type": "landed", "repo": "r", "key": "1", "state": "merged"}\n')
+        self.assertEqual([line["type"] for line in self.store.history()], ["ended"])
+        _, [sent], _ = otel._batch(self.log, 0, self.log.stat().st_size, 10)
+        self.assertEqual(sent["body"]["stringValue"], "ended")
+        self.assertNotIn("landed", events.table())
+        with self.assertRaisesRegex(events.Refused, "'landed' isn't an event"):
+            self.store.event(made(), "landed", state="merged")
+
+    def test_explain_prints_an_old_ending_by_its_new_name(self):
+        config = self.root / "config.toml"
+        config.write_text(f"[repos.r]\npath = '{self.root}'\n", encoding="utf-8")
+        self.store.save(made(stands="finished", left_as="closed"))
+        self.lines({"at": "2026-12-25T10:00:00Z", "type": "landed", "repo": "r", "key": "1", "state": "closed"})
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.root.parent), "WORKSHOP_CONFIG": str(config)}), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(cli.main(["explain", "--json", "1"]), 0)
+        shown = json.loads(said.getvalue())
+        self.assertEqual([line["type"] for line in shown["events"]], ["ended"])
+        self.assertEqual((shown["outcome"], shown["left_as"], "landed" in shown), ("dropped", "closed", False))
+
+    def test_a_merge_goes_to_the_old_file_with_the_same_bytes_and_makes_no_second_one(self):
+        self.merge(1, "abc")
+        self.merge(2, "def")
+        self.assertEqual((self.root / "landed.json").read_bytes(), json.dumps({f"{self.PR}1": "abc", f"{self.PR}2": "def"}, indent=2).encode())
+        self.assertFalse((self.root / MERGED_PRS).exists())
+        self.assertEqual(saved_landing(self.store, {}).landed, {f"{self.PR}1": "abc", f"{self.PR}2": "def"})
+
+    def test_a_missing_or_broken_file_of_merges_reads_as_empty_and_is_told_by_its_name_on_disk(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(read_state(self.store, MERGED_PRS), {})
+        self.assertEqual(err.getvalue(), "")
+        (self.root / "landed.json").write_text("{", encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(read_state(self.store, MERGED_PRS), {})
+        self.assertTrue(err.getvalue().startswith("workshop: landed.json can't be read"), err.getvalue())
+
+    def test_the_board_loads_again_after_a_merge_is_recorded(self):
+        seen = Board.stamp(SimpleNamespace(store=self.store))
+        self.merge(1, "abc")
+        self.assertNotEqual(Board.stamp(SimpleNamespace(store=self.store)), seen)
+
+    def test_an_older_workshop_beside_this_one_loses_no_merge_and_no_ending(self):
+        self.merge(1, "abc")
+        self.store.event(made(), "ended", state="merged")
+        self.store.save(made(stands="finished", left_as="merged"))
+        with rows(*self.OLDER):
+            self.assertEqual(self.store.read("landed.json"), {f"{self.PR}1": "abc"})
+            self.store.write("landed.json", self.store.read("landed.json") | {f"{self.PR}2": "def"})
+            self.assertEqual([line["type"] for line in self.store.history()], ["landed"])
+        old = self.saved("runs/r--1.json")
+        self.assertEqual((old["landed"], old["landed_as"]), ("merged", ""))
+        path = self.store.path("r", "2")
+        path.write_text(json.dumps({name: value for name, value in old.items() if name not in ("landed_as", "outcome", "outcome_text")} | {"key": "2", "landed": "closed"}), encoding="utf-8")
+        with self.log.open("a", encoding="utf-8") as out:
+            out.write(json.dumps({"at": "2026-12-25T10:00:00Z", "type": "landed", "repo": "r", "key": "2", "state": "closed"}) + "\n")
+        self.merge(3, "ghi")
+        self.assertEqual(self.store.read(MERGED_PRS), {f"{self.PR}1": "abc", f"{self.PR}2": "def", f"{self.PR}3": "ghi"})
+        self.assertEqual([(line["type"], line["state"]) for line in self.store.history()], [("ended", "merged"), ("ended", "closed")])
+        self.assertEqual([(run.outcome, run.left_as) for run in (self.store.load("r", "1"), self.store.load("r", "2"))], [("merged", ""), ("dropped", "closed")])
+
+
 def anything(rng, depth=3):
     """JSON whose keys and values often hold a name of the sample."""
     words = ["tickets", "ticket", "notes", "phase", "over", "ran", "began", "é", "", "told"]
@@ -194,6 +270,20 @@ class Always(Case):
             self.store.save(self.store.load("r", run.key))
             self.assertEqual(path.read_bytes(), before)
 
+    def test_any_old_ending_and_any_file_of_merges_come_back_with_the_same_bytes(self):
+        rng = random.Random(1312)
+        path = self.root / "landed.json"
+        for _ in range(200):
+            line = {"at": "", "type": "landed", "state": rng.choice(("merged", "closed", "landed")), "text": anything(rng)}
+            read = saved_names.reader(EVENTS)(line)
+            self.assertEqual(read, line | {"type": "ended"})
+            self.assertEqual(json.dumps(saved_names.writer(EVENTS)(read)), json.dumps(line))
+            path.write_text(json.dumps({rng.choice(("u", "landed", "é", "x/1")): rng.choice(("abc", "landed", "")) for _ in range(rng.randrange(5))}, indent=2), encoding="utf-8")
+            before = path.read_bytes()
+            for _ in range(2):
+                self.store.write(MERGED_PRS, self.store.read(MERGED_PRS))
+                self.assertEqual((path.read_bytes(), (self.root / MERGED_PRS).exists()), (before, False))
+
     def test_a_read_and_a_write_give_the_same_bytes(self):
         rng = random.Random(1295)
         with rows(*SAMPLE):
@@ -233,7 +323,7 @@ class Mapped(Case):
             (RECORD, {"work_items": [{"work_item": "tickets"}]}, {"tickets": [{"ticket": "tickets"}]}, lambda: read_state(self.store, RECORD)),
             (followups.STATE, {"drafts": ["notes"]}, {"notes": ["notes"]}, lambda: followups.read_state(self.engine)),
             (reconcile.STATE, {"cards": []}, {"asks": []}, lambda: reconcile.read_state(self.engine)),
-            (LANDED, {"u": {"head": "1"}, "v": "head"}, {"u": {"sha": "1"}, "v": "head"}, lambda: focus.loaded(self.root / LANDED)),
+            (MERGED_PRS, {"u": {"head": "1"}, "v": "head"}, {"u": {"sha": "1"}, "v": "head"}, lambda: focus.loaded(self.root / MERGED_PRS)),
         ):
             with self.subTest(name=name):
                 self.store.write(name, code)
@@ -328,10 +418,10 @@ class Mapped(Case):
                 with self.assertRaises(AttributeError):
                     run_from("[]", Path("x"))
                 for text in ('[{"sha": 1}]', "3", "{"):
-                    (self.root / LANDED).write_text(text, encoding="utf-8")
-                    self.assertEqual(read_state(self.store, LANDED), {})
+                    (self.root / MERGED_PRS).write_text(text, encoding="utf-8")
+                    self.assertEqual(read_state(self.store, MERGED_PRS), {})
                     with self.assertRaises(ToolError):
-                        focus.loaded(self.root / LANDED)
+                        focus.loaded(self.root / MERGED_PRS)
                 self.lines("3", '["ran", {"phase": "over"}]')
                 self.assertEqual(read_jsonl(self.log), [3, ["ran", {"phase": "over"}]])
                 self.assertEqual(Log(self.log).read(), [3, ["ran", {"phase": "over"}]])

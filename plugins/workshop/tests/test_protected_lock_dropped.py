@@ -37,7 +37,7 @@ class Dropped(OnAPr):
 
     def dropped(self, run: Run) -> None:
         run = self.engine.drop(run, "I'll finish it by hand.")
-        self.assertEqual((run.landed, run.worktree), ("dropped", str(self.tools.work)))
+        self.assertEqual((run.how, run.worktree), ("dropped", str(self.tools.work)))
         self.assertEqual(self.rules(), [])
 
     def test_a_kept_checkout_is_left_without_the_rule(self):

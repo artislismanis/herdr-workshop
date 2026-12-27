@@ -85,7 +85,7 @@ class OnRealGit(Case):
 
     def drop(self, **fields):
         run = self.engine.drop(self.stopped(repo_path=str(self.repo), **fields))
-        self.assertEqual((run.stands, run.landed), ("finished", "dropped"))
+        self.assertEqual((run.stands, run.how), ("finished", "dropped"))
         return run
 
     def assert_gone(self, run):
@@ -142,7 +142,7 @@ class OnRealGit(Case):
         run = self.engine.land(run)
         self.assertEqual((self.work.exists(), run.worktree, self.tools.closed_workspaces), (True, str(self.work), []))
         with self.assertRaisesRegex(ToolError, "1 commit that isn't on main"):
-            self.engine.tidy(replace(run, landed="merged"))
+            self.engine.tidy(replace(run, left_as="merged"))
 
     def while_removing(self, happens):
         """Runs `happens` between the check and the removal."""
@@ -189,7 +189,7 @@ class OnRealGit(Case):
                 self.tools.pr = {"state": "MERGED" if merged else "OPEN", "headRefOid": git(self.work, "rev-parse", "HEAD")}
                 fields = {"branch": branch} | ({} if branch == "workshop/7" else {"pr": PR, "fixing": True, "start": self.tools.pr["headRefOid"]})
                 if merged:
-                    run = self.stopped(repo_path=str(self.repo), stands="finished", landed="merged", merged_by="ann", **{"pr": PR} | fields)
+                    run = self.stopped(repo_path=str(self.repo), stands="finished", left_as="merged", merged_by="ann", **{"pr": PR} | fields)
                     if why:
                         with self.assertRaisesRegex(ToolError, why):
                             self.engine.tidy(run)
@@ -267,7 +267,7 @@ class OnRealGit(Case):
                 git(self.work, "switch", "-q", "--detach")
                 self.commit("a")
                 held()
-                run = self.stopped(repo_path=str(self.repo), branch="workshop/7-after-merge", pr=PR, stands="finished", landed="merged", merged_by="ann")
+                run = self.stopped(repo_path=str(self.repo), branch="workshop/7-after-merge", pr=PR, stands="finished", left_as="merged", merged_by="ann")
                 with self.assertRaisesRegex(ToolError, why) if why else contextlib.nullcontext():
                     self.engine.tidy(run)
                 self.assertEqual((self.work.exists(), self.tools.notes), (bool(why), ["Workshop: 7 kept its worktree"] if why else []))
@@ -279,7 +279,7 @@ class OnRealGit(Case):
                 self.ignore(".env", "a", there)
                 self.tools.pr = {"state": "CLOSED", "isDraft": False, "reviewDecision": "", "headRefOid": git(self.work, "rev-parse", "HEAD")}
                 run = self.engine.land(self.stopped(repo_path=str(self.repo), pr=PR, stands="finished"))
-                self.assertEqual((run.landed, self.work.exists()), ("closed", bool(why)))
+                self.assertEqual((run.how, self.work.exists()), ("closed", bool(why)))
                 self.assertRegex(self.engine.kept_why(run), why or "^$")
 
     def test_a_worktree_workshop_has_no_record_of_making_stays(self):
@@ -298,7 +298,7 @@ class Dropping(Case):
     def test_a_check_that_fails_keeps_it_and_the_run_still_ends(self):
         with mock.patch.object(self.tools, "changes", side_effect=ToolError("git broke")):
             run = self.engine.drop(self.stopped())
-        self.assertEqual((run.stands, run.landed, self.tools.removed, self.tools.closed_workspaces, self.engine.kept_why(run)), ("finished", "dropped", [], [], "git broke"))
+        self.assertEqual((run.stands, run.how, self.tools.removed, self.tools.closed_workspaces, self.engine.kept_why(run)), ("finished", "dropped", [], [], "git broke"))
 
     def test_a_check_for_unseen_work_that_cant_be_read_keeps_it(self):
         with mock.patch.object(self.tools, "unseen_work", side_effect=ToolError("git broke")):
@@ -307,14 +307,14 @@ class Dropping(Case):
         self.assertEqual(self.tools.notes, ["Workshop: 7 kept its worktree"])
 
     def test_a_merged_run_says_why_it_stays_once(self):
-        run = self.stopped(stands="finished", landed="merged", merged_by="ann")
+        run = self.stopped(stands="finished", left_as="merged", merged_by="ann")
         with mock.patch.object(self.tools, "unseen_work", return_value="mine"):
             self.engine._tidy(run)
             self.engine._tidy(run)
         self.assertEqual(self.tools.notes, ["Workshop: 7 kept its worktree"])
 
     def test_a_notice_that_failed_to_send_goes_out_on_the_next_tidy(self):
-        run = self.stopped(stands="finished", landed="merged", merged_by="ann")
+        run = self.stopped(stands="finished", left_as="merged", merged_by="ann")
         with mock.patch.object(self.tools, "unseen_work", return_value="mine"):
             with mock.patch.object(self.tools, "notify", side_effect=ToolError("no notifier")):
                 self.engine._tidy(run)
@@ -334,7 +334,7 @@ class Dropping(Case):
         self.assertIn("notice: no notifier", [e.get("reason") for e in self.engine.store.events(run)])
 
     def test_a_kept_branch_is_still_listed_where_git_cant_say_it_exists(self):
-        run = self.stopped(stands="finished", landed="dropped", worktree="", kept_branch="it moved")
+        run = self.stopped(stands="finished", left_as="dropped", worktree="", kept_branch="it moved")
         with mock.patch.object(self.tools, "has_branch", side_effect=FileNotFoundError("moved")):
             self.assertEqual(self.engine.kept_why(run), "it moved")
 
@@ -350,7 +350,7 @@ class Dropping(Case):
         self.stopped("other")
         with mock.patch.object(self.tools, "close_pane", side_effect=ToolError("herdr is gone")):
             run = self.engine.drop(self.stopped(replying=True, pr=PR, pane="w5:2"))
-        self.assertEqual((run.stands, run.landed), ("finished", "dropped"))
+        self.assertEqual((run.stands, run.how), ("finished", "dropped"))
         self.assertIn("clean-up after the drop: herdr is gone", [e.get("reason") for e in self.engine.store.history()])
 
     def test_a_run_on_an_unmerged_pr_with_no_start_recorded_is_kept(self):
@@ -371,9 +371,9 @@ class Dropping(Case):
     def test_status_lists_a_finished_run_that_kept_its_checkout(self):
         self.tools.ahead_count = 2
         self.engine.drop(self.stopped())
-        self.stopped("old", stands="finished", landed="dropped")
-        self.stopped("gone", stands="finished", landed="dropped", worktree=str(self.root / "gone"))
-        self.stopped("clean", stands="finished", landed="dropped", worktree="")
+        self.stopped("old", stands="finished", left_as="dropped")
+        self.stopped("gone", stands="finished", left_as="dropped", worktree=str(self.root / "gone"))
+        self.stopped("clean", stands="finished", left_as="dropped", worktree="")
         self.stopped("review", stands="finished", worktree=str(self.tools.work))
         why = f"{self.tools.work}: workshop/7 has 2 commits that aren't on main or in a merged PR"
         for as_json in (True, False):
@@ -385,7 +385,7 @@ class Dropping(Case):
                 self.assertIn(f"kept     r/7 {why}", out.getvalue())
 
     def test_status_lists_a_landed_run_that_kept_its_checkout(self):
-        run = self.stopped(stands="finished", landed="merged")
+        run = self.stopped(stands="finished", left_as="merged")
         self.tools.remove_fails = True
         self.engine._tidy(run)
         self.assertEqual(self.engine.kept_why(run), "wt: worktree has uncommitted changes")

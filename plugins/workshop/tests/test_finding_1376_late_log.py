@@ -16,6 +16,6 @@ class LateLog(unittest.TestCase):
         case.setUp()
         self.addCleanup(case.doCleanups)
         earlier = datetime.now(UTC) - timedelta(days=2)
-        case.save("1", stands="finished", pr=test_page.PR, landed="merged")
+        case.save("1", stands="finished", pr=test_page.PR, left_as="merged")
         case.store.note("r", "1", "merged", pr=test_page.PR, by="someone", approved=True, merged_at=earlier.timestamp())
         self.assertEqual(case.part("Done today", case.tick()), "Nothing.")

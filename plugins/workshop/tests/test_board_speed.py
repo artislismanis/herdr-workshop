@@ -183,7 +183,7 @@ def old_working(start, end, hours):
 
 def old_run_for(runs, ref):
     found = [r for r in runs if ref in ((r.repo, r.key), ("#pr", r.pr))]
-    return next((r for r in found if r.on_a_pr and not r.landed), found[0] if found else None)
+    return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
 
 
 def old_pr_rows(runs, items, reviewable):
@@ -232,7 +232,7 @@ class SameAsBefore(unittest.TestCase):
         chance = random.Random(1200)
         for _ in range(600):
             urls = [URL.format(n) for n in range(chance.randrange(1, 5))]
-            runs = [run(chance.choice(("", "reply-", "rev-")) + str(n), chance.choice(("working", "finished", "wait")), pr=chance.choice([*urls, ""]), landed=chance.choice(("", "", "merged"))) for n in range(chance.randrange(8))]
+            runs = [run(chance.choice(("", "reply-", "rev-")) + str(n), chance.choice(("working", "finished", "wait")), pr=chance.choice([*urls, ""]), left_as=chance.choice(("", "", "merged"))) for n in range(chance.randrange(8))]
             items = [pr(url, mine=chance.random() < 0.5, state=chance.choice(("draft", "needs review"))) for url in [*urls, "none"]]
             ready = {r.key for r in runs if chance.random() < 0.4}
             self.assertEqual(pr_rows(runs, items, lambda r: r.key in ready), old_pr_rows(runs, items, lambda r: r.key in ready))
@@ -351,7 +351,7 @@ class KeptFigures(World):
         self.assertIn("7 agents at once", shown)
 
     def test_the_filter_the_width_and_a_gone_run_file_take_effect_at_once(self):
-        one = self.keep("1", title="Kept words", landed="merged", pr=URL.format(11))
+        one = self.keep("1", title="Kept words", left_as="merged", pr=URL.format(11))
         self.shipped("1", 11)
         self.shipped("2", 12)
         board = self.board(SHIPPED)

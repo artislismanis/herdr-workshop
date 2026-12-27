@@ -157,7 +157,7 @@ def _clear(engine: Engine, cfg: dict[str, Any], copy: Path, runs: dict[tuple[str
     if repo not in cfg["repos"] or copy.is_symlink() or not (copy / ".git").is_file() or _git_folder(copy) != _git_folder(main := Path(cfg["repos"][repo]["path"]).expanduser()):
         raise ToolError("it isn't a worktree of the repo that the file beside it names")
     work_item = runs.get((repo, key))
-    if not (work_item and (work_item.merged_by or work_item.landed == "merged")) and not (over := closed(repo, key)):
+    if not (work_item and (work_item.merged_by or work_item.how == "merged")) and not (over := closed(repo, key)):
         raise ToolError(f"{repo}/{key} {'is still open' if over is False else 'could not be read'}")
     ended = maker_ended(note["session"], COMMAND, f"{MADE} {copy}")
     if not ended:

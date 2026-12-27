@@ -264,7 +264,7 @@ class Lands(Case):
     def test_the_hold_rules_hold_for_any_run(self):
         def before(run):
             """`with_you` as it was before reply runs could have nothing to send."""
-            if run.stands != "finished" or run.landed:
+            if run.stands != "finished" or run.over:
                 return False
             if run.on_a_pr:
                 return not run.replied and not (run.posted and run.posted == run.reviewed)
@@ -320,7 +320,7 @@ class Lands(Case):
             ("replies sent", {"replied": True}),
             ("no checkout", {"worktree": ""}),
             ("a checkout that is gone", {"worktree": str(Path(__file__) / "gone")}),
-            ("a run that has landed", {"landed": "closed"}),
+            ("a run that has landed", {"left_as": "closed"}),
         ):
             with self.subTest(why):
                 self.setUp()
@@ -920,7 +920,7 @@ class Lands(Case):
         self.tools.merge = merge_then_offline
         self.tick()
         self.back()
-        self.change(landed="merged")
+        self.change(left_as="merged")
         self.tick()
         finish_merges(self.engine, self.cfg())
         self.assertEqual([e["pr"] for e in self.kinds("landed_by_tick")], [URL])

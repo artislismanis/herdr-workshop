@@ -275,7 +275,7 @@ class Listed(unittest.TestCase):
         merged.assert_not_called()
         self.assertEqual((self.only()["your_key"], self.only()["choice"]), ("M", "Merge it"))
         self.assertEqual(self.decided(), [])
-        with mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("landed.json", {url: sha}) or "Merged."):
+        with mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged."):
             code, _, err = self.run_main("merge", PR, "abc1234", via="board")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.listed(), [])
@@ -295,7 +295,7 @@ class Listed(unittest.TestCase):
 
     def test_a_merge_of_an_updated_head_does_not_bring_the_row_back(self):
         self.pr()
-        self.store.write("landed.json", {PR: "def5678"})
+        self.store.write("merged-prs.json", {PR: "def5678"})
         self.assertEqual(self.listed(), [])
 
     def test_the_merge_you_make_after_a_refusal_takes_the_row_off(self):
@@ -598,7 +598,7 @@ class Listed(unittest.TestCase):
         with cli_patch("Tools", return_value=github), mock.patch.object(github, "pr_state", return_value={"state": "OPEN", "isDraft": False, "baseRefName": "main", "reviewDecision": "APPROVED"}), mock.patch.object(github, "look_alikes"), mock.patch.object(github, "checks", return_value=("abc1234", [{"name": "build", "state": "SUCCESS", "link": ""}])), mock.patch.object(github, "open_threads", create=True, return_value=0), mock.patch.object(github, "stale_below", create=True, return_value=None), mock.patch.object(github, "against_base", create=True, return_value={"branch": "main", "base": "b1", "behind": 0, "files": []}), mock.patch.object(github, "merge", create=True), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("repo_of", return_value=("r", "9")):
             code, _, err = self.run_main("decide", number, "yes", via="board")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.store.read("landed.json"), {PR: "abc1234"})
+        self.assertEqual(self.store.read("merged-prs.json"), {PR: "abc1234"})
 
     def test_yes_on_a_card_that_did_not_parse_lists_the_options(self):
         self.stop("1", stands="wait", step=0, reason="plan asks: Ask: Which one?")
@@ -619,7 +619,7 @@ class Listed(unittest.TestCase):
     def test_a_merge_the_principal_may_make_is_made(self):
         self.pr()
         number = str(self.only()["number"])
-        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("landed.json", {url: sha}) or "Merged.") as merged:
+        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged.") as merged:
             code, _, err = self.run_main("decide", number, "yes")
         self.assertEqual(code, 0, err)
         self.assertEqual(merged.call_args.args[2:], (PR, "abc1234"))
@@ -716,7 +716,7 @@ class Listed(unittest.TestCase):
         self.assertEqual([one["holds"] for one in self.listed()], [[], []])
 
     def test_a_named_work_item_that_was_closed_holds_nothing(self):
-        self.save("1", stands="finished", landed="dropped", reason=WORK_ITEM_CLOSED)
+        self.save("1", stands="finished", left_as="dropped", reason=WORK_ITEM_CLOSED)
         (self.tmp / "card.md").write_text(CARD + "Holds up: r/1\n", encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         self.assertEqual(self.only()["holds"], [])

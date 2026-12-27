@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop import __main__ as cli  # noqa: E402
 from workshop import followups, settle  # noqa: E402
 from workshop.backlog import poll  # noqa: E402
-from workshop.engine_base import LANDED  # noqa: E402
+from workshop.engine_base import MERGED_PRS  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.sources import Item  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
@@ -147,12 +147,12 @@ class Tonight(unittest.TestCase):
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
         self.board(prs=[self.merge(move="done", state="closed")])
         self.assertEqual(self.ahead(), {"r/1": ["approve", "merge"], "r/reply-9": ["approve"], "r/ci-9": ["push"]})
-        self.store.write(LANDED, {PR: "abc1234"})  # the saved look at GitHub lags behind
+        self.store.write(MERGED_PRS, {PR: "abc1234"})  # the saved look at GitHub lags behind
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
         self.board()
-        self.store.write(LANDED, {PR: "abc1234"})
+        self.store.write(MERGED_PRS, {PR: "abc1234"})
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
-        self.store.write(LANDED, {})
+        self.store.write(MERGED_PRS, {})
         self.save("3", stands="finished", pr=PR, merged_by="someone")
         self.assertEqual(self.ahead(), {"r/1": ["approve"]})
 
@@ -205,7 +205,7 @@ class Tonight(unittest.TestCase):
             {"key": "6", "size": "L"},
             {"key": "7", "size": "L", "risk": "high"},
         )
-        self.save("7", stands="finished", landed="dropped")
+        self.save("7", stands="finished", left_as="dropped")
         self.assertEqual(self.ahead(), {"r/2": ["approve", "merge"], "r/3": ["merge"], "r/4": ["approve"]})
 
     def test_a_queued_work_item_takes_the_size_and_risk_chosen_at_prepare(self):

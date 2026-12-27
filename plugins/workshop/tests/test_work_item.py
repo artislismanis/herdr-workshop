@@ -69,7 +69,7 @@ class StartToSignOff(Talk):
                 run = self.agree(run)
                 section, label = WRITES[parts[-1]]
                 self.assertTrue(self.work_item.text.startswith(section), self.work_item.text)
-                self.assertEqual((run.stands, run.landed, self.work_item.tags), ("finished", label, [label]))
+                self.assertEqual((run.stands, run.how, self.work_item.tags), ("finished", label, [label]))
 
     def test_the_prompt_asks_only_for_its_parts(self):
         about_design = ("{queued}", "QUEUE:", "PR:", "OWNS:", "ESTIMATE:", "split into PRs", "agree the split", "### Release steps", "alternatives dropped", "its alternatives")

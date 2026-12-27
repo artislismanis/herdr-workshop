@@ -73,7 +73,7 @@ def merges(events: list[dict[str, Any]], runs: list[Run], by_github: bool = Fals
         ref, kind = ref_of(event), event["type"]
         if kind in NAMES_PR and event.get("pr"):
             known[ref] = str(event["pr"])
-        if kind not in ("merged", "landed_by_tick", "merged_early") and not (kind == "landed" and event.get("state") == "merged"):
+        if kind not in ("merged", "landed_by_tick", "merged_early") and not (kind == "ended" and event.get("state") == "merged"):
             continue
         pr = str(event.get("pr") or known.get(ref) or prs.get(ref, ""))
         one = found.setdefault(pr or ref, {"ref": ref, "at": event["at"], "pr": pr})

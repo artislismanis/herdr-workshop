@@ -216,7 +216,7 @@ def judged_and_snoozed(w):
 # By check: the setups that show its line, then those that don't.
 CASES = {
     "top": (
-        [lambda w: (w.top(), w.event("step", 11)), lambda w: w.store.write(focus.TOP, {"item": "r/1"}), lambda w: w.top(stands="stop"), lambda w: w.top(stands="finished", landed="merged"), lambda w: w.run_(), lambda w: w.run_(step=GATE, stands="wait"), lambda w: w.poll(("9", "queued"))],
+        [lambda w: (w.top(), w.event("step", 11)), lambda w: w.store.write(focus.TOP, {"item": "r/1"}), lambda w: w.top(stands="stop"), lambda w: w.top(stands="finished", left_as="merged"), lambda w: w.run_(), lambda w: w.run_(step=GATE, stands="wait"), lambda w: w.poll(("9", "queued"))],
         [lambda w: (w.top(), w.event("step", 1)), lambda w: w.poll(("9", "new"))],
     ),
     "red_base": ([lambda w: w.base.append({"name": "test", "state": "FAILURE"})], [lambda w: w.base.append({"name": "test", "state": "IN_PROGRESS"})]),
@@ -285,7 +285,7 @@ CASES = {
             lambda w: judged(w, DUE, "wait"),
             lambda w: judged(w, RUNNING, "wait"),
             lambda w: judged(w, "it has release steps"),
-            lambda w: judged(w, landed="merged"),
+            lambda w: judged(w, left_as="merged"),
             lambda w: w.pr_run(),  # no verdicts file yet
             judged_and_snoozed,
         ],
@@ -494,7 +494,7 @@ class Top(World):
                 self.assertEqual(focus.report(self.engine, self.cfg)["top"], {"item": "r/1", "step": "build", "minutes": minutes})
 
     def test_a_stopped_or_dropped_run_keeps_the_line(self):
-        for fields, said in (({"state": "held", "held_as": "stop"}, "held at build"), ({"state": "finished", "landed": "dropped"}, "dropped at build")):
+        for fields, said in (({"state": "held", "held_as": "stop"}, "held at build"), ({"state": "finished", "left_as": "dropped"}, "dropped at build")):
             with self.subTest(said):
                 self.fresh()
                 self.top(**fields)
@@ -513,7 +513,7 @@ class Top(World):
             raise ToolError("no answer")
 
         cases = {"pr": lambda: setattr(self.engine.tools, "health", fail)}
-        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS)}
+        cases |= {name: lambda name=name: (self.store.root / name).write_text("{", encoding="utf-8") for name in (focus.MERGING, VERDICTS, "landed.json")}
         for name, broken in cases.items():
             with self.subTest(name):
                 self.fresh()
@@ -544,7 +544,7 @@ class Top(World):
                 self.assertEqual(self.said("top"), NO_LIVE_RUN + "none started")
 
     def test_the_pr_of_a_building_run_does_not_count(self):
-        for fields, said in (({"state": "held", "held_as": "stop"}, "held at ci"), ({"state": "finished", "landed": "dropped"}, "dropped at ci")):
+        for fields, said in (({"state": "held", "held_as": "stop"}, "held at ci"), ({"state": "finished", "left_as": "dropped"}, "dropped at ci")):
             with self.subTest(said):
                 self.fresh()
                 self.green(**fields)
@@ -563,7 +563,7 @@ class Top(World):
         for case in range(100):
             with self.subTest(case=case):
                 self.fresh()
-                self.top(pr=PR, stands="finished", step=CI, **dice.choice(({"landed": "merged"}, {"merged_by": "someone"})))
+                self.top(pr=PR, stands="finished", step=CI, **dice.choice(({"left_as": "merged"}, {"merged_by": "someone"})))
                 for key in dice.sample(list(HELPERS), dice.randrange(len(HELPERS) + 1)):
                     self.helper(key, stands=dice.choice(("working", "wait", "stop", "finished")))
                 self.assertIn("Top item r/1 has landed", self.said("top"))

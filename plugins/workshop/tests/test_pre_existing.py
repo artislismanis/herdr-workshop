@@ -397,7 +397,7 @@ class Filed(filing.FollowUps):
                 run = self.engine.advance(run)
         self.assertEqual(run.current["id"], "pr-text")
         self.assertEqual([(e["old"], e["touched"]) for e in self.engine.store.history() if e["type"] == "blamed"], [(["F1"], [])])
-        run.stands, run.landed, run.merged_by = "finished", "merged", "someone"
+        run.stands, run.left_as, run.merged_by = "finished", "merged", "someone"
         self.engine.store.save(run)
         self.engine.store.event(run, "merged", by="someone", approved=True)
         self.tick({"drafts": [filing.draft("F1", "Fix the old fault")]})

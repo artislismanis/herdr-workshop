@@ -83,8 +83,8 @@ class ClosedWorkItems(World):
         return self.engine.store.load("r", "7")
 
     def test_the_worktree_goes_and_the_branch_stays_even_where_wt_counts_it_as_merged(self):
-        merged = {"stands": "finished", "merged_by": "ann", "landed": "merged", "pr": PR}
-        for fields in ({}, {"stands": "wait"}, {"stands": "finished", "landed": "dropped"}, merged):
+        merged = {"stands": "finished", "merged_by": "ann", "left_as": "merged", "pr": PR}
+        for fields in ({}, {"stands": "wait"}, {"stands": "finished", "left_as": "dropped"}, merged):
             with self.subTest(fields):
                 self.tools.pr = {"state": "MERGED", "headRefOid": git(self.repo, "rev-parse", "main")}
                 if not self.work.exists():
@@ -92,7 +92,7 @@ class ClosedWorkItems(World):
                 self.run_7(**fields)
                 self.look()
                 run = self.left()
-                self.assertEqual((self.work.exists(), run.worktree, run.stands, run.landed), (False, "", "finished", fields.get("landed", "dropped")))
+                self.assertEqual((self.work.exists(), run.worktree, run.stands, run.how), (False, "", "finished", fields.get("left_as", "dropped")))
                 self.assertTrue(git(self.repo, "branch", "--list", "workshop/7"))
                 self.assertEqual(self.went("tidied")[-1], str(self.work))
 
@@ -131,7 +131,7 @@ class ClosedWorkItems(World):
 
     def test_status_names_the_branch_while_it_holds_commits_that_arent_merged(self):
         line = "kept     r/7 workshop/7: it has commits that aren't merged"
-        for fields in ({}, {"state": "finished", "landed": "dropped"}):
+        for fields in ({}, {"state": "finished", "left_as": "dropped"}):
             with self.subTest(fields):
                 self.source.is_closed = True
                 if not self.work.exists():
@@ -147,7 +147,7 @@ class ClosedWorkItems(World):
         self.assertNotIn("workshop/7", self.status())
         git(self.repo, "worktree", "add", "-q", str(self.work), "workshop/7")
         self.source.is_closed, self.tools.pr = True, {"state": "MERGED", "headRefOid": self.commit("a")}
-        self.ended(stands="finished", landed="merged", merged_by="ann", pr=PR)
+        self.ended(stands="finished", left_as="merged", merged_by="ann", pr=PR)
         self.assertNotIn("workshop/7", self.status())
 
     def test_a_work_item_opened_again_during_the_tick_keeps_its_run_and_its_worktree(self):
@@ -261,7 +261,7 @@ class ClosedWorkItems(World):
                 self.assertEqual((self.left(), self.work.exists(), self.engine.kept_why(self.left())), (before, True, f"{call} says no"))
         self.assertEqual((self.source.reports, self.tools.closed, [e for e in self.engine.store.history() if e["type"] == "dropped"]), ([], [], []))
         self.look()
-        self.assertEqual((self.work.exists(), self.left().landed), (False, "dropped"))
+        self.assertEqual((self.work.exists(), self.left().how), (False, "dropped"))
 
     def test_the_findings_of_a_review_that_stopped_partway_are_closed_with_the_run(self):
         run = self.run_7()
@@ -282,7 +282,7 @@ class ClosedWorkItems(World):
         self.assertEqual((self.work.exists(), self.left().stands, (self.root / "eight").exists()), (False, "stop", False))
         self.assertIn("leftovers: no comment", [e.get("reason") for e in self.engine.store.history() if e["type"] == "check_failed"])
         self.engine.drop(self.left())
-        self.assertEqual((self.left().landed, self.left().worktree, bool(git(self.repo, "branch", "--list", "workshop/7"))), ("dropped", "", True))
+        self.assertEqual((self.left().how, self.left().worktree, bool(git(self.repo, "branch", "--list", "workshop/7"))), ("dropped", "", True))
 
     def test_a_line_from_before_the_run_stopped_again_is_old(self):
         (self.work / "note.txt").write_text("mine")
@@ -314,7 +314,7 @@ class ClosedWorkItems(World):
         git(pad / "copy", "commit", "-q", "--allow-empty", "-m", "lone")
         held = self.process_in(pad / "copy")
         with mock.patch.object(self.tools, "scratchpads", return_value=[str(pad)]), mock.patch.object(self.tools, "scratchpads_in_use", return_value=set()), mock.patch.object(self.tools, "remove_scratchpad", side_effect=shutil.rmtree):
-            for fields in ({}, {"state": "finished", "landed": "dropped"}):
+            for fields in ({}, {"state": "finished", "left_as": "dropped"}):
                 with self.subTest(fields):
                     if not self.work.exists():
                         git(self.repo, "worktree", "add", "-q", str(self.work), "workshop/7")
@@ -446,7 +446,7 @@ class TestCopies(World):
         self.source.is_closed = False
         self.assert_stays(copy, "r/7 is still open")
         self.assertIn(f"kept     {copy} r/7 is still open", self.status())
-        self.stopped(stands="finished", landed="merged", merged_by="ann", worktree="")
+        self.stopped(stands="finished", left_as="merged", merged_by="ann", worktree="")
         mounts = self.root / "mountinfo"
         mounts.write_text(f"30 1 8:1 / / rw - ext4 /dev/a rw\n31 30 8:1 /x {copy}/my\\040data rw - ext4 /dev/a rw\n")
         with mock.patch.object(leftovers, "MOUNTS", mounts):
@@ -501,7 +501,7 @@ class TestCopies(World):
                         (copy / f"{mark}-{gone}").unlink()
                     else:
                         os.utime(copy / f"{mark}-{gone}", (1, 1))
-                    self.stopped(stands="finished", landed="merged", merged_by="ann", worktree="")
+                    self.stopped(stands="finished", left_as="merged", merged_by="ann", worktree="")
                     self.assert_goes(copy)
 
     def test_edits_beside_a_merge_that_was_reset_keep_it(self):
@@ -520,7 +520,7 @@ class TestCopies(World):
         git(self.work, "commit", "-q", "-m", "sub")
         copy = self.copy("workshop/7")
         self.session(copy)
-        self.stopped(stands="finished", landed="merged", merged_by="ann", worktree="")
+        self.stopped(stands="finished", left_as="merged", merged_by="ann", worktree="")
         return copy
 
     def test_a_file_in_a_submodule_folder_never_checked_out_keeps_it_beside_a_test_merge_too(self):
@@ -582,7 +582,7 @@ class TestCopies(World):
         git(self.repo, "branch", "-D", "workshop/7")
         self.session(copy)
         self.assert_stays(copy, f"it has {head[:12]}, a commit found nowhere else")
-        self.stopped(stands="finished", landed="merged", merged_by="ann", worktree="", pr=PR)
+        self.stopped(stands="finished", left_as="merged", merged_by="ann", worktree="", pr=PR)
         self.tools.pr = {"state": "MERGED", "headRefOid": head}
         self.assert_goes(copy)
 

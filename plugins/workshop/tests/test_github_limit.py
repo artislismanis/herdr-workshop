@@ -137,7 +137,7 @@ class Waits(FakeGitHub, Case):
         self.source.closed = lambda key: True
         self.answers_again()
         run = self.engine.advance(run)
-        self.assertEqual((run.stands, run.landed), ("finished", "dropped"))
+        self.assertEqual((run.stands, run.how), ("finished", "dropped"))
 
     def test_a_refusal_as_a_run_finishes_waits(self):
         run = self.start()

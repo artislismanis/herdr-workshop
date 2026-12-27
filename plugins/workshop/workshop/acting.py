@@ -32,7 +32,7 @@ def refusal(argv: list[str]) -> str:
     states = list(dict.fromkeys([*([Path(os.environ[OUTER_STATE])] if os.environ.get(OUTER_STATE) else []), state_root()]))
 
     def in_run(cwd: str) -> bool:
-        trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.landed]  # a blank one would resolve to the current folder
+        trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.over]  # a blank one would resolve to the current folder
         return any(Path(cwd).resolve().is_relative_to(Path(tree).resolve()) for tree in trees)
 
     for session, cwd in found:

@@ -149,7 +149,7 @@ class Budget(Case):
 
     def test_drop_ends_it(self):
         run = self.engine.drop(self.stopped())
-        self.assertEqual((run.stands, run.landed), ("finished", "dropped"))
+        self.assertEqual((run.stands, run.how), ("finished", "dropped"))
 
     def test_my_work_item_comments_answer_it(self):
         for said, step in (("/ai override", "build"), ("Keep it small", "tasks")):

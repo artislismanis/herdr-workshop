@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine import STOPS, Engine
-from ..engine_base import LANDED, LANDING, MERGING, ci_state, stack_of
+from ..engine_base import LANDING, MERGED_PRS, MERGING, ci_state, stack_of
 from ..etags import _fits
 from ..merging import delivered, delivers
 from ..open_prs import shared
@@ -259,6 +259,6 @@ def left_by(engine: Engine, url: str) -> list[str]:
 
 def tell(engine: Engine, left: list[str]) -> None:
     """One notice for what a merge of the tick leaves to fix."""
-    if urls := sorted(set(left) - set(read_state(engine.store, LANDED))):
+    if urls := sorted(set(left) - set(read_state(engine.store, MERGED_PRS))):
         numbers = ", ".join(f"#{url.rstrip('/').rsplit('/', 1)[-1]}" for url in urls)
         engine.tools.notify(f"Workshop: {numbers} will need a conflict fix", f"The tick merged a PR that clashes with {', '.join(urls)}.")

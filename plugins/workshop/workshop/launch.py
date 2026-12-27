@@ -478,7 +478,7 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     if old and not old.replied:  # nobody has answered what the last review found
         found = found or old.review_findings
     source = ReplySource(path, repo.get("bots", []), found)
-    again = old is not None and (engine.review_ready(old) or old.landed == "dropped")
+    again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found)
 
 def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
@@ -630,12 +630,12 @@ def begin_prepare(engine: Engine, cfg: dict[str, Any], work_item: str, size: str
     at = gates[-1] + 1 if gates else 0
     at = 0 if at == len(pipeline["steps"]) else at
     until = max(i for i, step in enumerate(pipeline["steps"]) if step.get("stage") == pipeline["steps"][at].get("stage")) + 1
-    again = engine.store.exists(name, prep) and bool(engine.store.load(name, prep).landed)
+    again = engine.store.exists(name, prep) and engine.store.load(name, prep).over
     return engine.start(name, prep, path, repo.get("base", "main"), pipeline, source, restart=again, preparing=True, at=at, until=until)
 
 def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> Run:
     repo = cfg["repos"][name]
-    if going := next((r for r in engine.store.all() if r.repo == name and r.sweeping == sweep and not r.landed), None):
+    if going := next((r for r in engine.store.all() if r.repo == name and r.sweeping == sweep and not r.over), None):
         raise Park(f"The {sweep} sweep on {name} is still going, as {going.key}.")
     seen = engine.store.read(SWEEPS)
     entry = seen.setdefault(f"{name}/{sweep}", {})
@@ -648,7 +648,7 @@ def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> R
 
 def being_prepared(engine: Engine, name: str, key: str) -> bool:
     prep = f"prep-{key}"
-    return engine.store.exists(name, prep) and not engine.store.load(name, prep).landed
+    return engine.store.exists(name, prep) and not engine.store.load(name, prep).over
 
 def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: str = "") -> Run | None:
     """The run a blocked work item can start on top of: its one blocker's, with a PR open, in a repo that stacks."""
@@ -660,7 +660,7 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
     if not engine.store.exists(name, found):
         return None
     below = engine.store.load(name, found)
-    if not below.pr or below.landed or below.merged_by or below.on_a_pr:
+    if not below.pr or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
@@ -712,7 +712,7 @@ def open_prs_held(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     """Why the repo starts no new work item, if its open PRs are at max_open_prs. From the run files, so it costs no calls."""
     if not (limit := cfg["repos"][name].get("max_open_prs", 0)):
         return ""
-    count = sum(bool(r.repo == name and r.pr and not r.on_a_pr and not r.landed and not r.merged_by) for r in engine.store.all())
+    count = sum(bool(r.repo == name and r.pr and not r.on_a_pr and not r.over and not r.merged_by) for r in engine.store.all())
     return f"{count} open PRs, at max_open_prs" if count >= limit else ""
 
 def overlap_held(engine: Engine, cfg: dict[str, Any], name: str, key: str, below: Run | None, left_out: list[dict[str, str]] | None = None) -> str:
