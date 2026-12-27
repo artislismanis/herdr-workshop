@@ -634,6 +634,10 @@ class FakeTools:
 
     in_merge = False
 
+    def landing_look(self, url, item=""):
+        """Nothing, so each look of the tick reads all afresh. test_land_calls.py has the real one."""
+        return None
+
     def merging(self, work):
         return self.in_merge
 
