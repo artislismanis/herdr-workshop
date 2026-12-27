@@ -418,11 +418,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """Takes the route of a verdict. `owed` holds the words of a no at a gate, taken out by the `sent_to` that logs them."""
         after_merge = step["id"] == AFTER_MERGE_STEP["id"]
         if "stop" in rule:
-            said = f"{rule['stop']} {where}"
             if after_merge:  # the row of the board starts with this line
-                found = self._from_report(run, step, "FOUND", otherwise_first=True)
-                said = f"{FOLLOW_UP}: {found.rstrip('.')}. {said}" if found else f"{FOLLOW_UP}. {said}"
-            raise Park(said, route_code(step, verdict))
+                found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
+                raise Park(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict))
+            raise Park(f"{rule['stop']} {where}", route_code(step, verdict))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
             run.step, run.phase = len(run.pipeline["steps"]) - 1, ""
