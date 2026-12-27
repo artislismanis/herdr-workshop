@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .boardview import BLANK, clean
-from .engine_base import DATA_WAIT, NO_STEPS
+from .engine_base import DATA_WAIT, NO_STEPS, is_step
 from .hidden import _rule
 from .livecheck import LINE as LIVE_CHECK
 from .review import HEADING, VERDICT, decisions, fenced, read_agent_file, section
@@ -127,6 +127,12 @@ def step_text(lines: list[str]) -> str:
     return tidy(BULLET.sub("", "\n".join(said), count=1) if said and BULLET.match(said[0]) else "\n".join(said))
 
 
+def listed_step(lines: list[str]) -> str:
+    """The text of a step, or nothing where it's no step. A code block shows its comments, so it stays."""
+    said = step_text(lines)
+    return said if said.strip(" -*+.").lower() not in NO_STEPS and (fenced(lines) or any(map(is_step, lines))) else ""
+
+
 def steps_in(text: str) -> tuple[list[str], bool]:
     """The lines of the steps, and whether a key with no end hides some of them."""
     found = "\n".join(section(text, STEPS, blanks=True))
@@ -147,9 +153,9 @@ def release_steps(run: Run, folder: Path) -> list[str]:
             left += grouped(group[1:])
         else:
             left.append(group)
-    mine = [said for said in map(step_text, left) if said.strip(" -*+.").lower() not in {"", *NO_STEPS}]
+    mine = [said for group in left if (said := listed_step(group))]
     told = set(mine)
-    more = [said for group in grouped(theirs, known) if not {line.strip() for line in group} <= known and (said := step_text(group)) and said not in told]
+    more = [said for group in grouped(theirs, known) if not {line.strip() for line in group} <= known and (said := listed_step(group)) and said not in told]
     if unknown:
         note = unknown
     elif mine:

@@ -500,6 +500,16 @@ STOPPED_HOLDS = 60 * 60  # seconds stopped for the person, after which a run hol
 RESTACKS = 3  # conflicts an agent resolves for one run before it waits on you
 ENVIRONMENTS = {"main": "prod", "master": "prod", "dev": "preprod", "preprod": "preprod"}  # a repo can name its own
 NO_STEPS = {"none", "n/a", "nothing", "no"}
+COMMENT = re.compile(r"<!--.*?-->")
+NO_TEXT = re.compile(r"(?:(?:[-*+]|\d{1,9}[.)])(?:\s+|$))*(?:([-*_])(?:\s*\1){2,})?")  # empty bullets, a rule or both
+
+
+def is_step(text: str) -> bool:
+    """Whether a release line or step is one to do by hand: docs/how-to/deploy.md."""
+    left = COMMENT.sub("", text).strip()
+    return not NO_TEXT.fullmatch(left) and left.strip(" -*+.").lower() not in NO_STEPS
+
+
 CI_SETTLE = 90  # seconds after a push or rerun before the checks count, so ones that haven't registered yet don't read as passed or failed
 READY_POLL = 10  # seconds between looks for a check that marking a draft ready starts, for up to CI_SETTLE
 PROD_CHECK = 30 * 60  # seconds between looks for a preprod merge in prod, as each look fetches and diffs
