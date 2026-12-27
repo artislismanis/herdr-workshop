@@ -166,7 +166,7 @@ The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get 
 
 A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
 
-After a move, `workshop stats` gives the same figures, with one exception. The count of rounds without a design note can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+After a move, `workshop stats` gives the same figures, with one exception. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 

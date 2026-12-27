@@ -200,7 +200,7 @@ class Figures(base.State):
         self.assertGreater(fewer, 0)
 
     def expect_design_note(self, then):
-        """The one figure that differs: the rounds without a design note. A send-back to a talk is no such round. The older version knew the talks by their new names alone, so it counted one to an old name. The record has its figure for the same log with the new names, which the move has to give."""
+        """The one row that differs: the rounds without a design note, and how many of them came back again. A send-back to a talk is no such round. The older version knew the talks by their new names alone, so it counted one to an old name. The record has its row for the same log with the new names, which the move has to give."""
         was, new = then["stats --json"]["design_note"], then.pop("design_note")
         self.assertEqual(was["with_note"], new["with_note"])
         row = "  without a design note: {rounds} rounds, {came_back_again} sent back again"
