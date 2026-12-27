@@ -6,8 +6,8 @@ import re
 import secrets
 import shutil
 from bisect import bisect_right
-from collections.abc import Callable, Iterator
-from itertools import product, takewhile
+from collections.abc import Callable, Iterable, Iterator
+from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -63,6 +63,12 @@ MERGING = "merging.json"  # by PR URL: a merge that waits for checks, on a branc
 DROPPED = "dropped-merges.json"  # by PR URL: a go that ended without you asking, why, and whether its run was told. Kept until the PR merges or closes, or you go again. Where closing it ended the go, kept an hour
 BASES = "base-merges.json"  # by PR URL: each merge workshop made, while its CI on the base is unfinished or red, and for a while after
 MERGE_ROUNDS = 3  # updates of one branch for one go, before a base that keeps moving is yours to deal with
+
+
+def next_number(taken: Iterable[int]) -> int:
+    """The number for the next copy of a file: past the highest, and never one that is taken. A number too long for a file name doesn't count."""
+    there = set(taken)
+    return next(n for n in count(1 + max((n for n in there if n < 10**9), default=0)) if n not in there)
 
 
 def listed_prs(folder: Path) -> list[str]:

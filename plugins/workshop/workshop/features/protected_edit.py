@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 
 from ..boardview import APPLY, digest_of, edit_card, edit_digest, edit_hooks, visible
 from ..engine import Engine
-from ..engine_base import REFUSED_EDIT, STOPS, Park
+from ..engine_base import REFUSED_EDIT, STOPS, Park, next_number
 from ..events import ID, Event, Field
 from ..review import with_own_lines
 from ..store import Run, read_state, stamp, write_whole
@@ -327,18 +327,29 @@ def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
 
 
 def _keep_applied(engine: Engine, run: Run, again: bool) -> None:
-    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there."""
+    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there. The edit is in place and logged by now, so a fault here goes in the log and never stops the yes."""
     path, digest = engine._edit_file(run), run.edit_shown["diff"]
-    if not _has(path, digest):
-        _set_aside(engine, run)
-    copies = engine._numbered(path)
-    if again and any(_has(copy, digest) for copy in copies.values()):
-        path.unlink(missing_ok=True)
-        return
-    if not path.exists() and digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
-        write_whole(path, run.edit_text)
-    if path.exists():
-        path.rename(path.with_stem(f"{path.stem}-{max(copies, default=0) + 1}"))
+
+    def keep() -> None:
+        copies = engine._numbered(path)
+        copy = path.with_stem(f"{path.stem}-{next_number(copies)}")
+        if again and any(_has(kept, digest) for kept in copies.values()):
+            if _has(path, digest):
+                path.unlink()
+        elif _has(path, digest):
+            path.rename(copy)
+        elif digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
+            write_whole(copy, run.edit_text)
+
+    def clear() -> None:
+        if not _has(path, digest):  # one that still has it couldn't be moved, and wasn't turned down
+            _set_aside(engine, run)
+
+    for tidy in (keep, clear):
+        try:
+            tidy()
+        except OSError as failed:
+            engine.store.event(run, "check_failed", reason=f"Workshop applied the diff in `protected-edit.md`, but couldn't tidy the run folder after it: {failed}")
 
 
 def _has(file: Path, digest: str) -> bool:
@@ -417,7 +428,7 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
             engine.store.event(run, "check_failed", reason=str(stuck))
             engine.save(run)
         return str(stuck)
-    engine.answer(run, told, who=YES, guided=False, where="with workshop apply-edit")
+    engine.answer(run, told, who=YES, guided=False, where="with workshop apply-edit", edit_done=told == APPLIED)
     return "" if told == APPLIED else told
 
 

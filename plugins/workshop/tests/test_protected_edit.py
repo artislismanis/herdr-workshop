@@ -658,29 +658,58 @@ class CutOff(Edits):
             path.symlink_to(self.root / "nowhere")
         elif kind == "locked link":
             locked = self.root / "locked"
-            locked.mkdir(0)
+            locked.mkdir(0, exist_ok=True)
             self.addCleanup(locked.chmod, 0o700)
             path.symlink_to(locked / "x")
+        elif kind.endswith(" link"):
+            path.symlink_to({"own link": path, "folder link": self.work}[kind])
         return [name] * (kind == "folder")
 
     def test_a_second_yes_finishes_whatever_is_in_the_run_folder(self):
-        files, asides = ("same", "gone", "changed", "folder", "no leave", "dead link", "locked link"), ("gone", "changed", "folder")
-        kept = ((), ("protected-edit-2.md", "folder"), ("protected-edit-1.md", "no leave"))
-        for file, aside, copy, logged in itertools.product(files, asides, kept, (False, True)):
-            with self.subTest(file=file, aside=aside, copy=copy, logged=logged):
+        asides = ("gone", "changed", "folder", "no leave", "dead link", "locked link", "own link", "folder link")
+        files = ("same", *asides)
+        copy, stale = f"protected-edit-{'9' * 237}.md", f"stale-{'9' * 233}.refused-edit.md"  # one more digit is too long for a name
+        others = ({}, {"protected-edit-2.md": "folder"}, {"protected-edit-1.md": "no leave"}, {"protected-edit-1.md": "dead link"}, {"protected-edit-1.md": "locked link"}, {copy: "folder"}, {copy: "dead link", stale: "changed"})
+        for (file, aside, logged), other in zip(itertools.product(files, asides, (False, True)), itertools.cycle(others)):  # seven, so each meets every kind at the other two names
+            with self.subTest(file=file, aside=aside, other=other, logged=logged):
                 self.setUp()
                 agreed = (self.kept() / "protected-edit.md").read_text()
                 if logged:
                     with mock.patch.object(protected_edit, "_keep_applied", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
                         self.command(self.digest)
-                folders = self.stray("protected-edit.md", file) + self.stray("refused-edit.md", aside) + (self.stray(*copy) if copy else [])
+                folders = [folder for entry in ({"protected-edit.md": file, "refused-edit.md": aside} | other).items() for folder in self.stray(*entry)]
                 self.assertEqual(self.command(self.digest)[0], 0)
                 self.applied_whole()
-                self.assertEqual(self.now_run().stands, "working")
-                plain = [path for path in self.kept().glob("protected-edit*") if path.is_file() and os.access(path, os.R_OK)]
+                self.assertEqual((self.now_run().stands, self.events("check_failed")), ("working", []))
+                plain = [path for path in self.kept().glob("protected-edit*") if os.path.isfile(path) and os.access(path, os.R_OK)]
                 self.assertEqual([path.read_text() for path in plain], [agreed])
                 self.assertEqual(sorted(path.read_text() for path in self.kept().rglob("inside")), sorted(folders))
                 self.assertFalse(os.path.lexists(self.kept() / "protected-edit.md") or (self.root / "nowhere").exists())
+
+    def test_a_yes_finishes_where_the_run_folder_cannot_be_tidied(self):
+        def fails(*_):
+            raise OSError("no room")
+
+        # What fails, what is at `protected-edit.md`, then where the agreed text and the other diff are after the yes.
+        for on, call, file, agreed_at, other_at in (
+            (Path, "rename", "same", "protected-edit.md", ""),
+            (protected_edit, "write_whole", "changed", "", "refused-edit.md"),
+            (protected_edit, "_set_aside", "changed", "protected-edit-1.md", "protected-edit.md"),
+        ):
+            with self.subTest(call):
+                self.setUp()
+                agreed = (self.kept() / "protected-edit.md").read_text()
+                self.stray("protected-edit.md", file)
+                with mock.patch.object(on, call, fails):
+                    self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual(self.now_run().stands, "working")
+                there = {path.name: path.read_text() for path in self.kept().glob("*-edit*.md")}
+                self.assertEqual(there, {name: text for name, text in ((agreed_at, agreed), (other_at, GOOD)) if name})
+                [failed] = self.events("check_failed")
+                self.assertIn("no room", failed["reason"])
+                self.assertIn("Commit that change", self.told())
+                self.assertNotIn("not applied", self.told())
 
     def test_a_kept_copy_never_takes_the_place_of_another(self):
         (self.kept() / "protected-edit-2.md").write_text("an earlier one")
