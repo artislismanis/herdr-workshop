@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 import time
 import unittest
@@ -100,7 +101,12 @@ def figures(events):
     events = [reader(EVENTS)(event) for event in events]
     shared = build(events, "", "2026-12-26", None, None)
     del shared["schema"]
-    return [stats(events).replace("  work_item: ", "  ticket: ").replace("(work_item)", "(ticket)"), old_names(stats_data(events)), old_names(shared)]
+    text = re.sub(r"(  \w+: \d+) merged(, \d+ rejected)", r"\1 landed\2", stats(events)).replace(", not ended", ", not landed")
+    data = stats_data(events)
+    for one in data["corrections"].values():
+        one["landed"] = one.pop("merged")
+        one["open"] = {key: what.replace(", not ended", ", not landed") for key, what in one["open"].items()}
+    return [text.replace("  work_item: ", "  ticket: ").replace("(work_item)", "(ticket)"), old_names(data), old_names(shared)]
 
 
 def keys(found):
