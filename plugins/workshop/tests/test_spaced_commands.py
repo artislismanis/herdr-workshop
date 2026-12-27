@@ -214,7 +214,7 @@ class Sessions(unittest.TestCase):
     """Runs the hook that each start writes, as Claude Code does."""
 
     def assert_guarded(self, settings: dict, project: Path = Path("/")):
-        env = os.environ | {"CLAUDE_PROJECT_DIR": str(project), "WORKSHOP_CONFIG": str(self.config), "HOME": str(self.home)}
+        env = os.environ | {"CLAUDE_PROJECT_DIR": str(project), "WORKSHOP_CONFIG": str(self.config), "HOME": str(self.home), "PATH": f"{self.home}/.local/bin{os.pathsep}{os.environ['PATH']}"}
         for command, wanted in (("git  push --force", 2), ("git push \\\n--force", 2), ("git  status", 0)):
             codes = [subprocess.run(["sh", "-c", hook], input=call(command), env=env, capture_output=True, text=True).returncode for hook in hooks(settings)]
             self.assertEqual(max(codes), wanted, command)
