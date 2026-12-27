@@ -6,7 +6,7 @@ from typing import Any
 from ..engine import Engine
 from ..engine_base import CI_SETTLE
 from ..merging import finish_saved
-from . import Command
+from . import Command, land_soon
 
 USAGE = "merge-wait <url> <since>"
 
@@ -15,6 +15,7 @@ def merge_wait(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Cal
     engine.person = False  # the go is the saved one, whoever runs this
     engine.wait(CI_SETTLE)
     locked(lambda: finish_saved(engine, cfg, argv[1], argv[2]))
+    land_soon.after_merge(engine, cfg)
 
 
 COMMANDS = {"merge-wait": Command(USAGE, 2, merge_wait, names_run=True)}

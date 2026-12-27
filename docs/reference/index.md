@@ -2,6 +2,7 @@
 
 * [Board](board.md) - `prefix+shift+b` opens the board in a `workshop` workspace at the top of the list, and opening it costs no tokens or API calls.
 * [Commands](commands.md) - Notes on the `workshop` commands, and the JSON the status commands print.
+* [Config keys](config.md) - Each key workshop reads from `config.toml`, with what it does and its default.
 * [Cost and trust](cost-and-trust.md) - What a run costs, the shadow verdict, auto-approve eligibility and the scorers.
 * [Events](events.md) - Where to read what each event in events.jsonl means and holds.
 * [Feature pages](../../plugins/workshop/workshop/features/) - One page beside each feature's file.
@@ -12,7 +13,7 @@
 * [Pipelines](pipelines.md) - The pipelines, their steps and what each step hands on.
 * [Run files](run-files.md) - The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree.
 * [Safety](safety.md) - What workshop checks, what an agent is kept from, the token that can't act as you, and the limits.
-* [Skill evals](skill-evals.md) - `.github/workflows/skill-evals.yml` runs the cases of `claude/skills/use-workshop` and `claude/skills/workshop-config`, three times each.
+* [Skill evals](skill-evals.md) - `.github/workflows/skill-evals.yml` runs the cases of each skill in `claude/skills/`, three times each.
 * [Terms](terms.md) - The terms workshop uses, and what each means.
 * [Work items](work-items.md) - Where work items come from, the backlog, drafts and PRs.
 * [Workflow](workflow.md) - How work is meant to move through workshop, from an idea to production and back to the next idea, and what you do at each point.

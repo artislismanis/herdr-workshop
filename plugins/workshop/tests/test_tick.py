@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from workshop.features import otel
+from workshop.features import otel, outcome_look
 from workshop import __main__ as cli, tools, workstreams  # noqa: E402
 from fakes import ALONE, FakeThrottle, FakeTools, allow_merges  # noqa: E402
 from workshop.engine import APPROVALS, WATCH, Engine, Park  # noqa: E402
@@ -1288,10 +1288,15 @@ class CheckOutcomes(unittest.TestCase):
 
     def tick(self, consulting=False):
         quiet = ("read_limits", "warm_work_items", "warm_watched", *([] if consulting else ["consult_operator"]), "check_chat", "poll", "advance_all", "ask_operator", "check_work_items", "restack_all", "watch_prs", "start_ready", "start_sweeps", "sync_checkouts")
-        with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("make_source", return_value=self.source), cli_patch("name_check", return_value=False):
+        with cli_patch_multiple(**{name: mock.DEFAULT for name in quiet}), cli_patch("make_source", return_value=self.source), cli_patch("name_check", return_value=False), mock.patch.object(outcome_look, "on_its_own") as self.started:
             cli.timed_tick(self.engine, self.cfg, self.root)
 
-    def test_a_tick_reads_with_the_lock_free_and_logs_what_it_read(self):
+    def look_on_its_own(self, locked=None):
+        """The process the tick started, run by hand."""
+        with cli_patch("make_source", return_value=self.source):
+            outcome_look.outcome_look(self.engine, self.cfg, ["outcome-look"], locked or (lambda work: self.assertTrue(cli.locked(self.root, work))))
+
+    def test_a_tick_leaves_the_reads_to_a_process_of_their_own_which_reads_with_the_lock_free(self):
         commits, free = self.tools.base_log.return_value, []
 
         def read(*args):
@@ -1300,8 +1305,13 @@ class CheckOutcomes(unittest.TestCase):
 
         self.tools.base_log.side_effect = read
         self.tick()
+        self.started.assert_called_once_with("outcome-look")
+        self.tools.base_log.assert_not_called()
+        self.look_on_its_own()
         self.assertEqual(free, [True])  # once, so what was read isn't read again under the lock
         self.assertEqual([kind for kind, *_ in self.logged("reverted")], ["reverted"])
+        self.tick()
+        self.started.assert_not_called()  # not for another 6 hours
 
     def test_the_sync_of_checkouts_runs_after_the_poll_and_with_the_lock_free(self):
         calls, free = [], []
@@ -1338,12 +1348,17 @@ class CheckOutcomes(unittest.TestCase):
             self.tick()
         collected.assert_called_once_with(self.engine)
 
-    def test_a_look_a_busy_lock_dropped_is_made_again_by_the_next_tick(self):
-        with cli_patch("locked", return_value=False):
-            self.tick()
+    def test_a_look_that_cant_be_saved_is_made_again_by_a_later_tick(self):
+        def busy(work):
+            raise ToolError("Workshop stayed busy")
+
+        with self.assertRaises(ToolError):
+            self.look_on_its_own(busy)
         self.assertEqual(self.logged(), [])
         self.now += 60
         self.tick()
+        self.started.assert_called_once_with("outcome-look")
+        self.look_on_its_own()
         self.assertEqual((self.tools.base_log.call_count, len(self.logged("reverted"))), (2, 1))
 
     def test_giving_a_look_back_leaves_a_later_one_alone(self):

@@ -41,17 +41,24 @@ def verdicts(text: str) -> list[str]:
 
 def section(text: str, heading: str, *, blanks: bool = False) -> list[str]:
     """The lines under a report's heading, subheadings included, and with `blanks` the blank ones too."""
+    return [line for part in sections(text, heading, blanks=blanks) for line in part]
+
+
+def sections(text: str, heading: str, *, blanks: bool = False) -> list[list[str]]:
+    """The lines of `section`, in one list for each time the text has the heading."""
     lines = text.splitlines()
     code = fenced(lines)
-    found: list[str] = []
+    found: list[list[str]] = []
     depth = 0
     for number, line in enumerate(lines):
         mark = None if number in code else HEADING.match(line)
         level = len(mark[1]) if mark else 0
         if level and (not depth or level <= depth):
             depth = level if (mark[2] or "").lower() == heading else 0
+            if depth:
+                found.append([])
         elif depth and (blanks or line.strip()) and not line.startswith("VERDICT:"):
-            found.append(line)
+            found[-1].append(line)
     return found
 
 

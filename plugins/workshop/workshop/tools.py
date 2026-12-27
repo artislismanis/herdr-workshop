@@ -1918,6 +1918,12 @@ class Tools:
         """A commit's checks, check runs and commit statuses alike, without its failed Dependabot update jobs. `stored` is for a caller that only shows them, as in `etags.read`."""
         return _commit_checks(repo, sha, stored)[0]
 
+    def commit_done(self, repo: str, sha: str) -> float:
+        """When the last of a commit's checks finished, or 0 where GitHub gives no time."""
+        runs = etags.read(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", {"check_runs": [{"completed_at": str | None}]})["check_runs"]
+        statuses = etags.read(f"repos/{repo}/commits/{sha}/status?per_page=100", {"statuses": [{"updated_at": str}]})["statuses"]
+        return _finished([{"completedAt": c.get("completed_at") or c.get("updated_at")} for c in runs + statuses])
+
     def ignored_checks(self, repo: str, sha: str) -> set[str]:
         """The names that only the checks commit_checks leaves out go by."""
         return _commit_checks(repo, sha)[1]
