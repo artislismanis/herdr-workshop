@@ -26,16 +26,18 @@ BULLET = re.compile(r"(?:[-*+]|\d+[.)])\s+")
 CELLS = r"(?<!\\)\|"
 CODE_LINE = 20  # characters. A shorter line, such as an import, can be in a report by chance
 SHORT_LINE = 8  # characters. For a reason from a model, which loses little where it's held back by chance
-# A function, a class or a titled test, each at the start of its line, so prose in a comment gives no name.
+ARGS = r"\([^()]*(?:\((?:[^()]|\([^()]*\))*\)[^()]*)*\)"  # over several lines too, with brackets in them two deep
+NO_NAME = r"(?!(?:if|else|elif|for|foreach|while|until|unless|switch|case|catch|with|when|match|return|throw|new|try|using|do|it|func|function)(?![\w-]))"
+# A function, a class or a titled test, each at the start of its line, so prose in a comment gives no name. The rest is a look ahead, so a match over many lines hides no other name.
 DEFINED = re.compile(
-    r"""^[ \t]*(?:
+    rf"""^[ \t]*(?=(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+)*(?:
         (?:(?:export|default|async|public|private|protected|internal|static|final|abstract|override|suspend|open|data|pub(?:\([^)\n]*\))?)[ \t]+)*
-        (?:def|class|function|func|fun|fn|struct|object|interface|enum|trait|module)\b[ \t*]*(?:\([^)\n]*\)[ \t]*)?(?:self\.)?(\w+)[ \t]*(?=[(:<{\[;]|$|extends\b|implements\b)
-        |(?:export[ \t]+)?(?:(?:const|let|var)[ \t]+)?(\w+)[ \t]*=[ \t]*(?:lambda\b|(?:async[ \t]*)?(?:function\b|\([^)\n]*\)[^=\n]*=>|\w+[ \t]*=>))
+        (?:def|class|function|func|fun|fn|struct|object|interface|enum|trait|module)\b[ \t*]*(?:\([^)\n]*\)[ \t]*)?(?:self\.)?(\w+)[?!]?[ \t]*(?=[(:<{{\[;\#]|$|extends\b|implements\b)
+        |(?:export[ \t]+)?(?:(?:const|let|var)[ \t]+)?(\w+)[ \t]*(?::(?:=>|[^=\n])*)?=\s*(?:lambda\b|(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?{ARGS}(?:[ \t]*:[^=\n]*)?\s*=>|\w+\s*=>))
         |(?:(?:public|private|protected|static|final|void)[ \t]+)+(?:[\w<>\[\],.]+[ \t]+)*(\w+)[ \t]*\(
-        |([\w-]+)[ \t]*\(\)[ \t]*\{
-        |(?:@test|(?:it|test|describe|context)(?:\.\w+)*[ \t]*\(?)[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`)
-    )""",
+        |(?:@test|\w+\.Run|(?:it|test|describe|context)(?:\.\w+)*(?:(?<=\.each)[\s\S]*?[)`](?=\s*\())?)[ \t]*(?:\(\s*)?(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`)
+        |(?:<[^()\n]*>[ \t]+)?(?:{NO_NAME}[\w.]+(?:<[^()\n]*>)?(?:\[\])*[ \t]+){{0,3}}{NO_NAME}([\w-]+)[ \t]*(?:<[^()\n]*>)?{ARGS}\s*(?::[^;\n]*|throws\b[^{{;]*)?\{{
+    ))""",
     re.MULTILINE | re.VERBOSE,
 )
 

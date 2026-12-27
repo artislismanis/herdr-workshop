@@ -1,6 +1,7 @@
 import isolation  # noqa: F401
 import json
 import random
+import time
 import unittest
 from unittest.mock import patch
 
@@ -56,6 +57,12 @@ class TheBuilderIsTold(Reasons):
         self.twice(f"1 | code | {WHY}")
         self.assertEqual(len(self.asked()), 1)  # the first proof's
         self.tells(f"{PLAIN} The fault is in the code: {WHY}")
+
+    def test_a_stray_row_leaves_the_reason_of_the_check(self):
+        run = self.build(self.first())
+        self.tools.replies = [f"1 | code | {WHY}", f"1 | a stray one\n2 | {STAYS}"]
+        self.red(run, 1, 1)
+        self.tells(f"{PLAIN} The fault is in the code: {WHY}", f"{SECOND} {STAYS}")
 
     def test_the_build_after_a_rewrite_of_another_test_gets_the_sentence(self):
         run = self.build(self.first())
@@ -217,11 +224,60 @@ class TheGuard(Reasons):
             ("Lock.java", "    public void shuts() {\n"),
             ("lock.rs", "pub fn shuts() {\n"),
             ("lock_spec.rb", "def shuts\n"),
+            ("lock.test.js", "  shuts(a) {\n"),
+            ("lock.test.js", "  async shuts(a, { b } = {}) {\n"),
+            ("lock.test.js", "  shuts(\n    a = open(),\n  ) {\n"),
+            ("lock.test.ts", "  shuts<T>(a: T): Promise<{ b: T }> {\n"),
+            ("lock.test.ts", "const shuts: Handler = (a) => {\n"),
+            ("lock.test.ts", "const shuts: (a: string) => void = (a) => {\n"),
+            ("lock.test.ts", "const shuts = async <T extends Lock<T>>(a: T): Promise<T> => {\n"),
+            ("lock.test.ts", "const shuts = (\n  a: string,\n  b = open(),\n): void => {\n"),
+            ("lock_spec.rb", "def shuts?\n"),
+            ("lock_spec.rb", "def shuts!(a)\n"),
+            ("lock_spec.rb", "def self.shuts # note\n"),
+            ("Lock.java", "    String shuts() {\n"),
+            ("Lock.java", "    Map<String, List<Lock>> shuts(int a) throws IOException {\n"),
+            ("Lock.java", "    <T> T[] shuts(T a)\n    {\n"),
+            ("Lock.java", "    @Test void shuts() {\n"),
+            ("Lock.java", "    @Test(timeout = 5) public void shuts() {\n"),
+            ("lock.test.ts", "  it(\n    'shuts',\n    () => {\n"),
+            ("lock.test.ts", "  it.each([1, 2])('shuts', (a) => {\n"),
+            ("lock.test.ts", "  it.each([\n    ['a :)', open(1)],\n  ])(\n    'shuts',\n    (a) => {\n"),
+            ("lock.test.ts", "  test.each`\n    a\n    ${1}\n  `('shuts', ({ a }) => {\n"),
+            ("lock_spec.rb", "  it('shuts') { open }\n"),
+            ("lock_test.go", '\tt.Run("shuts", func(t *testing.T) {\n'),
+            ("lock_test.go", '\tt.Run(\n\t\t"shuts",\n'),
         ):
             folder = self.lay(f"tests/{name}", text)
             self.assertTrue(hidden.quotes(folder, "it shuts late", [], ""), text)
             self.assertTrue(hidden.quotes(folder, f"see {name.rsplit('.', 1)[0]} here", [], ""), name)
             self.lay(f"tests/{name}", "")
+
+    def test_a_word_of_the_language_gives_no_name(self):
+        self.to_build()
+        for word, text in (
+            ("if", "if (a) {\n"),
+            ("if", "else if (a) {\n"),
+            ("for", "for (const a of b()) {\n"),
+            ("while", "while (a)\n{\n"),
+            ("switch", "switch (a) {\n"),
+            ("catch", "catch (a) {\n"),
+            ("with", "with (a) {\n"),
+            ("it", "it(title) {\n"),
+            ("func", "go func() {\n"),
+            ("opens", "if opens(a) {\n"),
+            ("opens", "return opens(a) {\n"),
+            ("opens", "opens(a);\n"),
+            ("opens", "opens = (a + b) * c\n"),
+        ):
+            folder = self.lay(text=text)
+            self.assertFalse(hidden.quotes(folder, f"sam {word} late", [], ""), text)
+
+    def test_a_long_test_file_is_read_in_good_time(self):
+        for text in ("it.each([\n" * 2000, "shuts(\n" * 20000, "a = <b\n" * 5000, f"shuts({'(a) ' * 20000}\n", "a " * 50000, "<a" * 20000):
+            began = time.monotonic()
+            hidden.DEFINED.findall(text)
+            self.assertLess(time.monotonic() - began, 5, text[:20])
 
     def test_prose_in_a_test_and_a_word_the_builder_reads_give_no_name(self):
         self.to_build()

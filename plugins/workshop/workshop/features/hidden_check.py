@@ -85,11 +85,12 @@ def _check(engine: Any, run: Run, step: dict[str, Any], due: dict[int, int]) -> 
 
 def _sentences(engine: Any, run: Run, step: dict[str, Any], failed: dict[int, str], timeout: float) -> dict[int, str]:
     """What was expected and what the build gave, by done line, in one call for all of them. Not yet checked for what it gives away."""
+    asked = {engine._hidden_tests(run)[at]["line"] for at in failed}
     found: dict[int, set[str]] = {}
     for line in _call(engine, run, step, "say-hidden-failure.md", _shown(engine, run, failed), timeout, "hidden test reason"):
         if row := SENTENCE.fullmatch(line):
             found.setdefault(int(row[1]), set()).add(row[2])
-    return {number: said.pop() for number, said in found.items() if len(said) == 1}
+    return {number: said.pop() for number, said in found.items() if number in asked and len(said) == 1}
 
 
 def _shown(engine: Any, run: Run, failed: dict[int, str]) -> str:
