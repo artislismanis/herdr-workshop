@@ -714,16 +714,20 @@ class Log:
         return self.events
 
 
-def write_whole(path: Path, text: str) -> None:
+def write_whole(path: Path, text: str) -> int:
+    """Gives the time of the file it wrote, as a look at the path can find a later write."""
     # Renamed into place, so a crash or a reader never sees half a file.
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
+        out.flush()
+        written = os.fstat(fd).st_mtime_ns
     os.replace(tmp, path)
+    return written
 
 
-def write_json(path: Path, data: dict[str, Any]) -> None:
-    write_whole(path, json.dumps(data, indent=2))
+def write_json(path: Path, data: dict[str, Any]) -> int:
+    return write_whole(path, json.dumps(data, indent=2))
 
 
 class Store:
@@ -768,8 +772,8 @@ class Store:
         """Where a state file is on disk, by its name in the code."""
         return self.root / saved_names.on_disk(name)
 
-    def write(self, name: str, data: dict[str, Any]) -> None:
-        write_json(self.state_path(name), saved_names.writer(name)(data))
+    def write(self, name: str, data: dict[str, Any]) -> int:
+        return write_json(self.state_path(name), saved_names.writer(name)(data))
 
     def read(self, name: str) -> dict[str, Any]:
         path = self.state_path(name)
@@ -870,16 +874,16 @@ class Store:
         """The size chosen at prepare, from the log, as a work item's label can be changed by others."""
         return self._chosen(repo, key, "sized", "size")
 
-    def rated(self, repo: str, key: str) -> str:
-        """The risk chosen at prepare, from the log, as the size is."""
-        return self._chosen(repo, key, "rated", "risk")
+    def rated(self, repo: str, key: str, events: list[dict[str, Any]] | None = None) -> str:
+        """The risk chosen at prepare, from the log, as the size is. `events` is the log, for a caller that holds it."""
+        return self._chosen(repo, key, "rated", "risk", events)
 
     def judged(self, repo: str, key: str) -> bool:
         """Whether you chose both the size and the risk at prepare. A label or a default is no one's judgement."""
         return self._chosen(repo, key, "sized", "by") == self._chosen(repo, key, "rated", "by") == "you"
 
-    def _chosen(self, repo: str, key: str, kind: str, field: str) -> str:
-        return next((e[field] for e in reversed(self.history()) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
+    def _chosen(self, repo: str, key: str, kind: str, field: str, events: list[dict[str, Any]] | None = None) -> str:
+        return next((e[field] for e in reversed(self.history() if events is None else events) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
 
     def history(self) -> list[dict[str, Any]]:
         return read_jsonl(self.root / "events.jsonl")

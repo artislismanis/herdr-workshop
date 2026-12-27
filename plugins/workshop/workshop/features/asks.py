@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .. import followups, stops, workstreams
 from ..backlog import SNAPSHOT
@@ -119,8 +119,8 @@ def listed(folder: Path) -> list[str]:
 
 
 @contextmanager
-def locked_state(engine: Engine) -> Iterator[dict[str, Any]]:
-    """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed."""
+def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dict[str, Any]]:
+    """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
     with (Path(engine.store.root) / LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         state = read_state(engine.store, STATE)
@@ -135,7 +135,9 @@ def locked_state(engine: Engine) -> Iterator[dict[str, Any]]:
         state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
         yield state
         if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
-            engine.store.write(STATE, state)
+            at = engine.store.write(STATE, state)
+            if wrote is not None:
+                wrote.append(at)
 
 
 def give_number(state: dict[str, Any]) -> int:
@@ -147,15 +149,22 @@ def give_number(state: dict[str, Any]) -> int:
     return number
 
 
-Seen = tuple[Standing, list[Run], list[dict[str, Any]], dict[tuple[str, str], list[dict[str, Any]]]]
+class Seen(NamedTuple):
+    """What the board has read already. `wrote` gets the time of STATE where the list writes it."""
+
+    standing: Standing
+    runs: list[Run]
+    log: list[dict[str, Any]]
+    logged: dict[tuple[str, str], list[dict[str, Any]]]
+    wrote: list[int]
 
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
     """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
     from . import gate_pick, merge_clash  # here, as those files load this one
 
-    with locked_state(engine) as state:
-        runs = seen[1] if seen else engine.store.all()
+    with locked_state(engine, seen.wrote if seen else None) as state:
+        runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked]
         merge_clash.mark(engine, found)
@@ -301,8 +310,8 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     """What waits on you by the files alone. The questions from the Principal are kept apart."""
     if not seen:
         events = engine.store.history()
-        seen = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), events, by_run(events)
-    standing, runs, _, logged = seen
+        seen = Seen(Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), events, by_run(events), [])
+    standing, runs, log, logged, _ = seen
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)
@@ -346,7 +355,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         number = url.rsplit("/", 1)[-1]
         repo, head = pr.get("repo") or url.split("/pull/")[0].rsplit("/", 1)[-1], pr.get("head", "")
         made = next((run.repo for run in runs if run.pr == url and not run.on_a_pr), "") or configured(cfg, url, repo)
-        barred = "" if url in left or url in dropped else second_check.bars(engine, cfg, made, url, head, runs)
+        barred = "" if url in left or url in dropped else second_check.bars(engine, cfg, made, url, head, runs, log)
         why = dropped[url]["why"] if url in dropped else left.get(url) or (f"Workshop holds it: {barred}." if barred else "It's ready to merge.")
         ask = f"Your go on #{number} was dropped. Merge it?" if url in dropped else f"Workshop won't merge #{number}. Merge it?" if url in left else f"Merge #{number}, {pr['title']}?"
         snoozed = any(row.key == url and row.group not in ("Needs you", "With people") for row in standing.rows)

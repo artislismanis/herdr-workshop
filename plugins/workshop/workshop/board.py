@@ -333,11 +333,12 @@ class Board:
                     "landing": saved_landing(self.store, self.cfg, events=events),
                 }
                 standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
-                folders, numbers = self.mtime("runs"), self.mtime("asks.json")
-                fields["decisions"] = asks.listing(self.engine, self.cfg, (standing, runs, events, by_run))
+                folders = self.mtime("runs")
+                wrote: list[int] = []
+                fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote))
                 # What the list writes itself, a new number or a run's folder, is no change to read again
-                if numbers == stamp[ASKED]:
-                    stamp = (*stamp[:ASKED], self.mtime("asks.json"), *stamp[ASKED + 1 :])
+                if wrote:
+                    stamp = (*stamp[:ASKED], wrote[0], *stamp[ASKED + 1 :])
                 if folders == stamp[0] != (made := self.mtime("runs")) and self.store.all(self.parsed) == runs:
                     stamp = (made, *stamp[1:])
             return Read(stamp, events, by_run, restarts, fields, standing, time.perf_counter() - started)

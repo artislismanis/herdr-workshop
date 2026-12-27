@@ -51,19 +51,19 @@ def covers_cell(cfg: Mapping[str, Any], name: str, cell: str) -> bool:
     return cell.partition("-")[2] in listed(cfg, name)
 
 
-def covers(engine: Engine, cfg: Mapping[str, Any], run: Run) -> bool:
+def covers(engine: Engine, cfg: Mapping[str, Any], run: Run, events: list[dict[str, Any]] | None = None) -> bool:
     """Whether the run's PR gets a second check: by the highest risk it has been given, or because a merge found it needs one."""
     if not (wanted := listed(cfg, run.repo)):
         return False
     if run.check_due:
         return True
-    found = [risk for risk in ratings(engine, run) if risk in RISKS]
+    found = [risk for risk in ratings(engine, run, events) if risk in RISKS]
     return bool(found) and max(found, key=RISKS.index) in wanted
 
 
-def ratings(engine: Engine, run: Run) -> tuple[str, str, str]:
+def ratings(engine: Engine, run: Run, events: list[dict[str, Any]] | None = None) -> tuple[str, str, str]:
     """The risks workshop itself has given the run's work item."""
-    return run.cell.partition("-")[2], run.risk, engine.store.rated(run.repo, run.key)
+    return run.cell.partition("-")[2], run.risk, engine.store.rated(run.repo, run.key, events)
 
 
 def round_limit(run: Run) -> int:
@@ -112,14 +112,14 @@ def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str,
     return ""
 
 
-def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, runs: list[Run] | None = None) -> str:
-    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below. `runs` is every run, for a caller that has read them."""
+def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> str:
+    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below. `runs` is every run and `events` is the log, for a caller that has read them."""
     if not listed(cfg, name):
         return ""
-    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head, runs=runs)
+    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head, runs=runs, events=events)
 
 
-def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "", runs: list[Run] | None = None) -> str:
+def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "", runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> str:
     said = second_verdicts(engine.store)
     barred = {key for key, record in said.items() if key.startswith(commit_key("")) and record.get("verdict") != "safe"}
     record = said.get(pr_key(url))
@@ -129,7 +129,7 @@ def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Cal
     if commit_key(at) in barred:
         return NOT_SAFE
     if record is None:  # a dropped run counts, so a drop lifts nothing
-        return NONE_YET if any(pr_key(run.pr) == pr_key(url) and _builds(run) and covers(engine, cfg, run) for run in (engine.store.all() if runs is None else runs)) else ""
+        return NONE_YET if any(pr_key(run.pr) == pr_key(url) and _builds(run) and covers(engine, cfg, run, events) for run in (engine.store.all() if runs is None else runs)) else ""
     return "its second check is of another commit" if record.get("head") not in (at, carried or at) else ""
 
 
