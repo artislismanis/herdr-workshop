@@ -81,6 +81,41 @@ def section(title: str) -> str:
     return found[1]
 
 
+CHANGES = re.compile(r"git clone |\./install\.sh(?! --(?:check|dry-run))|herdr plugin link|gh label create|gh issue edit|workshop doctor(?! --no-launch)|workshop start")
+ASK = re.compile(r"\bask(?:, then| before| whether|\.)|for a yes to run", re.I)
+
+
+def asks(markdown: str) -> list[tuple[str, re.Match | None]]:
+    """Each command of the six steps that changes something, with the ask for a yes before it.
+
+    A command in a sentence needs the ask on its own line. One in a block needs it after the last such command or heading.
+    """
+    found, at, fenced, changed = [], markdown.index("## 1. Tools"), False, False
+    since = at
+    for line in markdown[at:].splitlines(keepends=True):
+        if line.startswith("```"):
+            if fenced and changed:
+                since = at
+            fenced, changed = not fenced, False
+        elif not fenced and line.startswith("#"):
+            since = at
+        for change in CHANGES.finditer(line):
+            if fenced or line[:change.start()].count("`") % 2:
+                before = [*ASK.finditer(markdown, since if fenced else at, at + change.start())]
+                found.append((change[0].strip(), before[-1] if before else None))
+                changed = True
+                if not fenced:
+                    since = at + len(line)
+        at += len(line)
+    return found
+
+
+def secrets_asked(markdown: str) -> list[str]:
+    """Each sentence that names a token or password, apart from one that says never to ask for it."""
+    sentences = re.split(r"(?<=[.:?])\s+|\n", markdown)
+    return [line for line in sentences if re.search(r"\b(?:tokens?|passwords?|secrets?|api keys?)\b", line, re.I) and "Never ask for" not in line]
+
+
 def tree(root: Path) -> str:
     seen = hashlib.sha256()
     for path in sorted(root.rglob("*")):
@@ -112,6 +147,44 @@ class SetUpSkill(unittest.TestCase):
         self.assertIn("herdr plugin link", alone)
         for lack in ("No setup hook", "`hunk-pr-notes`", "`hunk-pr-push`", "`workshop schedule` has nothing to turn on", "`workshop update`"):
             self.assertIn(lack, alone)
+
+    def test_each_change_waits_for_a_yes(self):
+        rules = section("How to run each step")
+        self.assertIn("Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or a ticket start too.", rules)
+        found = asks(text())
+        self.assertEqual([command for command, _ in found],
+                         ["git clone", "./install.sh", "./install.sh", "herdr plugin link", "workshop doctor", "gh label create", "gh issue edit", "workshop start"])
+        self.assertEqual([command for command, ask in found if not ask], [])
+        for number, (command, ask) in enumerate(found):
+            with self.subTest(dropped=command, number=number):
+                without = text()[:ask.start()] + text()[ask.end():]
+                self.assertEqual([at for at, (_, left) in enumerate(asks(without)) if not left], [number])
+
+    def test_no_token_is_asked_for_in_chat(self):
+        self.assertIn("- Never ask for a token or password in chat.\n", section("How to run each step"))
+        self.assertEqual(secrets_asked(text()), [])
+        for planted in ("Ask for the Jira token.", "Have them paste their password here.", "Which API key do you use?"):
+            self.assertEqual(secrets_asked(f"{text()}\n{planted}\n"), [planted])
+
+    def test_the_check_finds_a_skill_that_is_missing_or_old(self):
+        [loop] = re.findall(r"^for skill in [^\n]*\n  cmp .*?^done$", section("2. Install"), re.M | re.S)
+        with tempfile.TemporaryDirectory() as temp:
+            clone, claude = Path(temp) / "my clone", Path(temp) / "my claude"
+            for skill in ("set-up-workshop", "workshop-config", "use-workshop"):
+                for root in (clone / "claude", claude):
+                    (root / "skills" / skill).mkdir(parents=True)
+                    (root / "skills" / skill / "SKILL.md").write_text("new", encoding="utf-8")
+
+            def check() -> str:
+                env = {"HOME": temp, "PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": str(claude)}
+                done = subprocess.run(["bash", "-c", loop.replace("<clone>", str(clone))], env=env, capture_output=True, text=True)
+                return done.stdout + done.stderr
+
+            self.assertEqual(check(), "")
+            (claude / "skills/workshop-config/SKILL.md").write_text("old", encoding="utf-8")
+            (claude / "skills/use-workshop/SKILL.md").unlink()
+            told = check()
+            self.assertEqual([skill in told for skill in ("set-up-workshop", "workshop-config", "use-workshop")], [False, True, True])
 
     def test_each_command_and_flag_exists(self):
         self.assertEqual(made_up(text()), [])

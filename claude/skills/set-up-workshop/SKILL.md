@@ -73,12 +73,15 @@ herdr plugin list --plugin workshop
 readlink -f ~/.local/bin/workshop
 ls ~/.config/worktrunk/hooks/worktree-setup
 <clone>/install.sh --check
+for skill in set-up-workshop workshop-config use-workshop; do
+  cmp "<clone>/claude/skills/$skill/SKILL.md" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/$skill/SKILL.md"
+done
 ```
 
 Take the first line that fits:
 
 - `--check` passes: the full workbench is in. Say so and go on.
-- `workshop` links to the clone and `worktree-setup` is missing: the plugin alone is in. Say so and keep it that way. `--check` fails here, as it should. Look in `~/.claude/skills/` for `set-up-workshop`, `workshop-config` and `use-workshop`. Where one is missing, run the commands under Plugin alone again.
+- `workshop` links to the clone and `worktree-setup` is missing: the plugin alone is in. Say so and keep it that way. `--check` fails here, as it should. Where `cmp` prints a line, a skill is missing or differs from the clone. Say that a new copy overwrites any edits. Ask, then run the commands under Plugin alone again.
 - `worktree-setup` is there and `--check` fails: an install stopped halfway, or the clone has newer commits. Show what `--check` lists. Ask, then run `./install.sh` again.
 - Nothing is there: ask which way to install.
 
@@ -111,7 +114,7 @@ This adds the `workshop` command and the skills. It leaves the user's own setup 
 - No timer files, so `workshop schedule` has nothing to turn on.
 - No herdr keyboard shortcuts, `wt-open`, hunk settings or rule for Claude.
 
-Tell them not to run `workshop update`, as it installs the full workbench. They update with `git pull` in the clone.
+Tell them not to run `workshop update`, as it installs the full workbench. They update with `git pull` in the clone, then run the first block below again. Give them that block, as the pull alone doesn't update the skills.
 
 Ask, then run this in the clone. It is safe to run again.
 
@@ -164,18 +167,23 @@ workshop doctor
 
 Check first: `workshop status --json`. A run there means a ticket has started. Say so and go to step 6.
 
-Ask which small ticket to start with. For a GitHub issue, check its labels and the labels of the repo:
+Ask which small ticket to start with.
+
+For a GitHub issue, check its labels and the labels of the repo. `<folder>` is the path of the repo in the config. The first line gives the `<owner>/<name>` for the other two:
 
 ```bash
-gh issue view <number> --json labels
-gh label list
+(cd <folder> && gh repo view --json nameWithOwner --jq .nameWithOwner)
+gh issue view <number> --repo <owner>/<name> --json labels
+gh label list --repo <owner>/<name>
 ```
+
+Keep `--repo` on each `gh issue` and `gh label` command. Without it `gh` acts on the repo you are in, such as the clone.
 
 By default a GitHub issue needs one size label and one risk label. The user's config can turn that off, and then there is nothing to add. Read the label names from that config. Failing that, read them from `plugins/workshop/config.example.toml` in the clone.
 
 - Ask for the size, then for the risk.
-- Where the repo lacks a label, ask before you run `gh label create <label>`. Go on if it fails because the label is there.
-- Ask, then run `gh issue edit <number> --add-label <size>,<risk>`.
+- Where the repo lacks a label, ask before you run `gh label create <label> --repo <owner>/<name>`. Go on if it fails because the label is there.
+- Ask, then run `gh issue edit <number> --repo <owner>/<name> --add-label <size>,<risk>`.
 
 Then ask whether to start. On a yes, have the user run this in their own herdr pane:
 
