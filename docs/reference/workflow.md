@@ -189,6 +189,29 @@ Each stop takes only [the commands that fit it](commands.md#answering-a-stop). W
 
 Gates are the exception: they're answered only from the board or the terminal, never from the work item.
 
+## How the tools fit together
+
+```mermaid
+flowchart TD
+    you(["You"])
+    subgraph herdr["herdr: the terminal it all runs in"]
+        workshop["workshop: the board and the steps"]
+        claude["Claude Code: an agent for each step that needs one"]
+        hunk["hunk: the diff, with review notes"]
+    end
+    worktrunk["worktrunk: a worktree for each work item"]
+
+    you -->|pick work and answer| workshop
+    workshop -->|asks for a worktree| worktrunk
+    workshop -->|starts agents| claude
+    claude -->|works in| worktrunk
+    workshop -->|opens when the draft is ready| hunk
+    you -->|read and comment| hunk
+    hunk -->|sends your comments| claude
+```
+
+You use workshop in herdr to run Claude Code in worktrunk worktrees and review in hunk.
+
 ## Whose rules apply
 
 Agents work inside the team's repos, so they meet the repo's own guidance too: its `AGENTS.md` or `CLAUDE.md`, skills, plugins and hooks. The split is fixed, and you choose the exceptions:

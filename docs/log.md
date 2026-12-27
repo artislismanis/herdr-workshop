@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-27
+
+Added two diagrams. One is of [how the tools fit together](reference/workflow.md#how-the-tools-fit-together). The other is in the root README, and follows a ticket from pick to merge.
+
 ## 2026-12-26
 
 Added [Controls](explanation/controls.md): one table of what workshop can and can't do on its own. Fixed a claim in [Safety](reference/safety.md#a-token-that-cant-act-as-you). The Principal and each Lead can still reach your own `gh` login.
