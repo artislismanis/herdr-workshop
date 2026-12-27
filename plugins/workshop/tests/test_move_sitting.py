@@ -196,8 +196,8 @@ class GoesBack(Machine):
         self.git(self.clone, "reset", "-q", "--keep", self.first)
         self.assertFalse((self.clone / "scripts").exists())
         self.assertFalse((self.home / ".cache").exists())
-        unpack = re.search(r"git .*?\| tar [^&]*", command)[0]
-        self.sh(unpack)  # alone too, as it makes the folder it unpacks into
+        self.assertNotIn("--one-top-level", command)  # some machines refuse a full path there
+        self.sh(command.rpartition(" && ")[0])  # alone too, as it makes the folder it unpacks into
         for _ in range(2):
             out = self.sh(command)
             self.assertIn("runs/shop--K-1.json", out)
@@ -255,8 +255,9 @@ class Page(unittest.TestCase):
             self.assertLess(apply, on)
 
     def test_the_command_on_the_page_makes_its_own_folder(self):
-        self.assertNotIn("mkdir", LIST_THE_MOVE)
-        self.assertIn('--one-top-level="$HOME/', LIST_THE_MOVE)  # the shell leaves a `~` there as it is
+        self.assertNotIn("--one-top-level", LIST_THE_MOVE)  # some machines refuse a full path there
+        made, unpacked = re.search(r"^mkdir -p (\S+)\n.* \| tar -x -C (\S+)$", LIST_THE_MOVE, re.MULTILINE).groups()
+        self.assertEqual(made, unpacked)
 
 
 class Sitting(Machine):

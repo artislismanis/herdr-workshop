@@ -28,7 +28,8 @@ Do this once on each machine, in one sitting. `<checkout>` is the clone that `wo
 
 ```bash
 git -C <checkout> fetch origin main
-git -C <checkout> archive origin/main scripts plugins/workshop/workshop/store.py | tar -x --one-top-level="$HOME/.cache/workshop-move/main"
+mkdir -p ~/.cache/workshop-move/main
+git -C <checkout> archive origin/main scripts plugins/workshop/workshop/store.py | tar -x -C ~/.cache/workshop-move/main
 python3 ~/.cache/workshop-move/main/scripts/move_state.py --checkout <checkout>
 ```
 

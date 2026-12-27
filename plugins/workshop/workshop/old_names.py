@@ -178,7 +178,7 @@ def command(checkout: Path | None = None) -> str:
     if not commit:
         return f"python3 {shlex.quote(str(script))}" if script.is_file() else ""
     copy, here = shlex.quote(str(Path.home() / ".cache" / "workshop-move" / commit[:12])), shlex.quote(str(checkout))
-    return f"git -C {here} archive {commit} scripts plugins/workshop/workshop/store.py | tar -x --one-top-level={copy} && python3 {copy}/scripts/move_state.py --checkout {here}"
+    return f"mkdir -p {copy} && git -C {here} archive {commit} scripts plugins/workshop/workshop/store.py | tar -x -C {copy} && python3 {copy}/scripts/move_state.py --checkout {here}"
 
 
 def way_out(old: list[str]) -> str:
