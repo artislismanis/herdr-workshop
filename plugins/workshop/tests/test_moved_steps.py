@@ -1,4 +1,4 @@
-"""A run part way through one of the four old agent steps, once `scripts/move_state.py` moved its file: docs/reference/run-files.md, Old steps in a move."""
+"""A run part way through one of the four old agent steps, once `scripts/move_state.py` moved its file: docs/reference/run-files.md, Names, paths and events in a move."""
 
 import isolation  # noqa: F401
 import copy

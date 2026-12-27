@@ -524,7 +524,7 @@ class Process(Soon):
 
     def test_it_starts_no_merge_on_a_config_that_other_commands_refuse_and_logs_why(self):
         wrong = {"operator": {"act": ["merge-finished", "merge"]}, "principal": {"name": ""}}
-        for bad, why in ((lambda: setattr(self, "cfg", lambda act=None: tomllib.loads("a = ") if act else Process.cfg(self)), "Invalid value"), (self.mistyped, "second_check"), (lambda: setattr(self, "cfg", lambda act=(): {**Process.cfg(self), **wrong}), "lead.name")):
+        for bad, why in ((lambda: setattr(self, "cfg", lambda act=None: tomllib.loads("a = ") if act else Process.cfg(self)), "Invalid value"), (self.mistyped, "second_check"), (lambda: setattr(self, "cfg", lambda act=(): {**Process.cfg(self), **wrong}), "principal.name")):
             with self.subTest(why):
                 self.setUp()
                 self.waiting_for_the_base()
