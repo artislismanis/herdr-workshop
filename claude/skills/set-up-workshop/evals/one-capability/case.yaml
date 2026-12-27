@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: one-capability
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  Asked for the schedule, the skill links to its how-to page and stops. It never turns the timer on.

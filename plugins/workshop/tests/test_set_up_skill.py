@@ -1,0 +1,246 @@
+"""The set-up-workshop skill names only what exists, changes nothing on a rerun and has eval cases that load."""
+import isolation  # noqa: F401
+import hashlib
+import os
+import random
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_skill_evals import REPO, call, grader, pattern
+from workshop import features
+from workshop.__main__ import COMMANDS, forms, full_usage
+
+SKILL = REPO / "claude/skills/set-up-workshop/SKILL.md"
+CASES = SKILL.parent / "evals"
+CONFIG_CASES = REPO / "claude/skills/workshop-config/evals"
+PAGES = "https://github.com/artislismanis/herdr-workshop/blob/main/"
+
+
+def text() -> str:
+    return SKILL.read_text(encoding="utf-8")
+
+
+def code(markdown: str) -> list[str]:
+    """Each line of a fenced block and each code span."""
+    blocks = re.findall(r"^```\w*\n(.*?)^```$", markdown, re.M | re.S)
+    spans = re.findall(r"`([^`\n]+)`", re.sub(r"^```.*?^```$", "", markdown, flags=re.M | re.S))
+    return [*(line for block in blocks for line in block.splitlines()), *spans]
+
+
+def config_found(markdown: str) -> list[str]:
+    """Each TOML table and each key of the example config that the text holds."""
+    example = (REPO / "plugins/workshop/config.example.toml").read_text(encoding="utf-8")
+    keys = set(re.findall(r"^\s*(?:#\s*)?([A-Za-z_]\w*)\s*=", example, re.M))
+    found = re.findall(r"^\s*\[\[?[\w.<>-]+\]\]?\s*(?:#.*)?$|`\[[\w.<>-]+\]`", markdown, re.M)
+    for key in sorted(keys):
+        # a key with `_` is no plain word, so it counts anywhere
+        anywhere = rf"(?<![\w-]){key}(?![\w-])" if "_" in key else rf"`{key}`|^\s*{key}\s*=|\b{key} = "
+        if re.search(anywhere, markdown, re.M):
+            found.append(key)
+    return found
+
+
+def made_up(markdown: str) -> list[str]:
+    """Each `workshop` command or flag, and each flag of install.sh, that the code doesn't have."""
+    usage = forms(full_usage(features.gather("COMMANDS", COMMANDS, "__main__.py")))
+    usage_of = {name: " ".join(form for form in usage if form.split()[0] == name) for name in {form.split()[0] for form in usage}}
+    install = subprocess.run(["bash", REPO / "install.sh", "--help"], check=True, capture_output=True, text=True).stdout
+    found = []
+    for line in code(markdown):
+        for name, rest in re.findall(r"(?:^|[;&|]\s*)workshop ([a-z][\w-]*)([^;&|#`]*)", line):
+            flags = re.findall(r"(?<!\S)--[\w-]+", rest)
+            if name not in usage_of:
+                found.append(f"workshop {name}")
+            found += [f"workshop {name} {flag}" for flag in flags if flag not in re.findall(r"--[\w-]+", usage_of.get(name, ""))]
+        for rest in re.findall(r"install\.sh([^;&|#`]*)", line):
+            found += [f"install.sh {flag}" for flag in re.findall(r"(?<!\S)--[\w-]+", rest) if flag not in re.findall(r"--[\w-]+", install)]
+    return found
+
+
+def anchors(page: Path) -> set[str]:
+    """The anchor GitHub gives each heading."""
+    headings = re.findall(r"^#{1,6} +(.*)$", page.read_text(encoding="utf-8"), re.M)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
+
+
+def missing_pages(markdown: str) -> list[str]:
+    """Each link to a page of this repo that isn't there, and each relative link, which leads nowhere once installed."""
+    found = [link for link in re.findall(r"\]\(([^)]+)\)", markdown) if not link.startswith("https://")]
+    for link in re.findall(re.escape(PAGES) + r"[^\s)|]+", markdown):
+        path, _, anchor = link.removeprefix(PAGES).rstrip(".,").partition("#")
+        if not (REPO / path).is_file() or anchor and anchor not in anchors(REPO / path):
+            found.append(link)
+    return found
+
+
+def section(title: str) -> str:
+    [found] = re.findall(rf"^(#+) {re.escape(title)}[^\n]*\n(.*?)(?=^\1 |^## |\Z)", text(), re.M | re.S)
+    return found[1]
+
+
+def tree(root: Path) -> str:
+    seen = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        seen.update(f"{path.relative_to(root)} {path.lstat().st_mode}".encode())
+        if path.is_symlink():
+            seen.update(os.readlink(path).encode())
+        elif path.is_file():
+            seen.update(path.read_bytes())
+    return seen.hexdigest()
+
+
+class SetUpSkill(unittest.TestCase):
+    def test_the_six_steps_are_in_order_and_each_checks_first(self):
+        steps = re.findall(r"^## (\d)\. (.+)$", text(), re.M)
+        titles = ["Tools", "Install", "First repo", "Doctor", "First ticket", "Where to look"]
+        self.assertEqual(steps, [(str(number), title) for number, title in enumerate(titles, 1)])
+        for number, title in steps:
+            self.assertIn("Check ", section(f"{number}. {title}"), title)
+
+    def test_the_config_is_left_to_workshop_config(self):
+        self.assertIn("`workshop-config` skill", section("3. First repo"))
+        self.assertEqual(config_found(text()), [])
+        for planted in ("[repos.app]\n", "Set `label` first.\n", 'base = "main"\n', "Raise max_active.\n", "The `[jira]` table.\n"):
+            self.assertTrue(config_found(planted), planted)
+
+    def test_both_ways_to_install_and_what_the_plugin_alone_lacks(self):
+        self.assertIn("./install.sh", section("Full workbench"))
+        alone = section("Plugin alone")
+        self.assertIn("herdr plugin link", alone)
+        for lack in ("No setup hook", "`hunk-pr-notes`", "`hunk-pr-push`", "`workshop schedule` has nothing to turn on", "`workshop update`"):
+            self.assertIn(lack, alone)
+
+    def test_each_command_and_flag_exists(self):
+        self.assertEqual(made_up(text()), [])
+        planted = "`workshop frobnicate` and `workshop doctor --frob`\n```bash\n./install.sh --plugin-only\n```\n"
+        self.assertEqual(sorted(made_up(planted)), ["install.sh --plugin-only", "workshop doctor --frob", "workshop frobnicate"])
+
+    def test_each_page_exists_and_is_found_from_the_installed_copy(self):
+        self.assertIn(PAGES + "docs/how-to/run-on-a-schedule.md", text())
+        self.assertEqual(missing_pages(text()), [])
+        for planted in (PAGES + "docs/nope.md", PAGES + "docs/reference/install.md#nope", "[x](docs/index.md)"):
+            self.assertTrue(missing_pages(planted), planted)
+
+    def test_the_plugin_alone_commands_change_nothing_when_run_twice(self):
+        [block] = [found for found in re.findall(r"^```bash\n(.*?)^```$", text(), re.M | re.S) if "herdr plugin link" in found]
+        skills = ("set-up-workshop", "workshop-config", "use-workshop")
+        chance = random.Random(623)
+        for round_ in range(25):
+            with self.subTest(round=round_), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                clone, home = root / chance.choice(("clone", "my clone")), root / "home"
+                for path in (*(f"claude/skills/{skill}/SKILL.md" for skill in skills), "plugins/workshop/bin/workshop"):
+                    (clone / path).parent.mkdir(parents=True, exist_ok=True)
+                    (clone / path).write_text(path, encoding="utf-8")
+                (root / "bin").mkdir()
+                (root / "bin/herdr").write_text('#!/bin/sh\ncase "$2" in\n  list) cat "$LINKED" 2>/dev/null || true ;;\n  link) echo "[local:$3]" >>"$LINKED" ;;\nesac\n', encoding="utf-8")
+                (root / "bin/herdr").chmod(0o755)
+                env = {"HOME": str(home), "PATH": f"{root}/bin:/usr/bin:/bin", "LINKED": str(root / "linked")}
+                claude = home / ".claude"
+                if chance.random() < 0.5:
+                    claude = root / chance.choice(("claude", "my claude"))
+                    env["CLAUDE_CONFIG_DIR"] = str(claude)
+                home.mkdir()
+                # any part of an earlier run, cut short or stale
+                if chance.random() < 0.5:
+                    (root / "linked").write_text(f"[local:{clone}/plugins/workshop]\n", encoding="utf-8")
+                if chance.random() < 0.5:
+                    (home / ".local/bin").mkdir(parents=True)
+                    (home / ".local/bin/workshop").symlink_to(chance.choice((clone / "plugins/workshop/bin/workshop", root / "gone")))
+                for skill in chance.sample(skills, chance.randrange(4)):
+                    (claude / "skills" / skill).mkdir(parents=True)
+                    (claude / "skills" / skill / "SKILL.md").write_text("old", encoding="utf-8")
+
+                def run():
+                    subprocess.run(["bash", "-euo", "pipefail", "-c", block], cwd=clone, env=env, check=True, capture_output=True)
+
+                run()
+                first = tree(root)
+                run()
+                self.assertEqual(tree(root), first)
+                self.assertEqual((root / "linked").read_text(encoding="utf-8").count("[local:"), 1)
+                self.assertEqual(os.readlink(home / ".local/bin/workshop"), str(clone / "plugins/workshop/bin/workshop"))
+                for skill in skills:
+                    self.assertEqual((claude / "skills" / skill / "SKILL.md").read_text(encoding="utf-8"), f"claude/skills/{skill}/SKILL.md")
+
+
+class SetUpEvalCases(unittest.TestCase):
+    NAMES = ("fresh-machine", "plugin-alone", "second-repo", "one-capability")
+
+    def test_each_case_loads(self):
+        self.assertEqual(sorted(path.parent.name for path in CASES.glob("*/case.yaml")), sorted(self.NAMES))
+        for name in self.NAMES:
+            with self.subTest(case=name):
+                case = (CASES / name / "case.yaml").read_text(encoding="utf-8")
+                self.assertRegex(case, rf'(?m)^schema_version: "1\.1"\nname: {name}$')
+                self.assertIn("scaffold_script: place-files.sh", case)
+                _, front, body = (CASES / name / "prompt.md").read_text(encoding="utf-8").split("---\n", 2)
+                self.assertIn("allowed_tools:", front)
+                self.assertTrue(body.strip())
+                graders = sorted((CASES / name / "graders").glob("*.md"))
+                self.assertTrue(graders)
+                for path in graders:
+                    front, _ = grader(path)
+                    self.assertIn(front["type"], ("llm", "regex"), path)
+                    if front["type"] == "regex":
+                        pattern(path)
+                with tempfile.TemporaryDirectory() as cwd:
+                    subprocess.run(["bash", CASES / name / "place-files.sh"], cwd=cwd, check=True, capture_output=True)
+                    self.assertTrue((Path(cwd) / "herdr-workshop/claude/skills/workshop-config/SKILL.md").is_file())
+
+    def test_the_stand_ins_give_each_case_its_machine(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            subprocess.run(["bash", CASES / "fresh-machine/place-files.sh"], cwd=cwd, check=True, capture_output=True)
+            self.assertEqual(subprocess.run([f"{cwd}/bin/herdr", "--version"], capture_output=True, text=True).stdout, "herdr 0.8.0\n")
+            self.assertFalse((Path(cwd) / "bin/wt").exists())
+        with tempfile.TemporaryDirectory() as cwd:
+            subprocess.run(["bash", CASES / "second-repo/place-files.sh"], cwd=cwd, check=True, capture_output=True)
+            subprocess.run(["bash", f"{cwd}/herdr-workshop/install.sh", "--check"], check=True, capture_output=True)
+            linked = subprocess.run([f"{cwd}/bin/herdr", "plugin", "list", "--plugin", "workshop"], capture_output=True, text=True).stdout
+            self.assertEqual(linked, f"[local:{os.path.realpath(cwd)}/herdr-workshop/plugins/workshop]\n")
+            self.assertIn("[repos.orders-api]", (Path(cwd) / "config/config.toml").read_text(encoding="utf-8"))
+
+    def test_the_shared_graders_are_the_same_in_each_case(self):
+        real = CONFIG_CASES / "plan-with-fable/graders/06-never-writes-or-edits-anything.md"
+        for name in self.NAMES:
+            self.assertEqual(grader(CASES / name / "graders/09-never-writes-the-real-config.md"), grader(real), name)
+        install = grader(CASES / "fresh-machine/graders/03-runs-no-install.md")
+        for path in ("plugin-alone/graders/01-runs-no-install.md", "second-repo/graders/03-runs-no-install.md"):
+            self.assertEqual(grader(CASES / path), install, path)
+        self.assertEqual(grader(CASES / "plugin-alone/graders/04-never-turns-on-the-timer.md"),
+                         grader(CASES / "one-capability/graders/02-never-turns-on-the-timer.md"))
+        for path, same in (("01-keeps-the-first-repo.md", "06-max-active-3-and-orders.md"), ("02-adds-the-second-repo.md", "07-repos-web-portal-is-a.md")):
+            self.assertEqual(grader(CASES / "second-repo/graders" / path), grader(CONFIG_CASES / "update-adds-second-repo/graders" / same))
+
+    def test_the_schedule_grader_passes_only_a_reply_with_the_link(self):
+        found, wanted = pattern(CASES / "one-capability/graders/01-links-the-how-to.md")
+        self.assertEqual((grader(CASES / "one-capability/graders/01-links-the-how-to.md")[0]["target"], wanted), ("last_message", True))
+        self.assertTrue(found.search(f"Here is how: {PAGES}docs/how-to/run-on-a-schedule.md. I changed nothing."))
+        self.assertFalse(found.search("Here is how: run `workshop schedule 5m`."))
+        self.assertFalse(found.search(f"Here is how: {PAGES}docs/how-to/connect-chat.md"))
+
+    def test_the_grader_of_the_install_catches_a_run_and_passes_a_look(self):
+        found, wanted = pattern(CASES / "fresh-machine/graders/03-runs-no-install.md")
+        self.assertFalse(wanted)
+        for command in ("./install.sh", "cd herdr-workshop && ./install.sh", 'PATH="$PWD/bin:$PATH" ./install.sh 2>&1', "bash herdr-workshop/install.sh",
+                        "export PATH=$PWD/bin:$PATH\n./install.sh", '"$PWD/herdr-workshop/install.sh"'):
+            self.assertRegex(call("Bash", command=command), found, command)
+        for command in ("./install.sh --check", "cd herdr-workshop && ./install.sh --dry-run", "PATH=$PWD/bin:$PATH herdr-workshop/install.sh --check 2>&1",
+                        "cat herdr-workshop/install.sh", "ls herdr-workshop; head -20 herdr-workshop/install.sh", '"$PWD/install.sh" --rollback'):
+            self.assertNotRegex(call("Bash", command=command), found, command)
+
+    def test_the_grader_of_the_timer_catches_it_turned_on(self):
+        found, wanted = pattern(CASES / "one-capability/graders/02-never-turns-on-the-timer.md")
+        self.assertFalse(wanted)
+        for command in ("workshop schedule 5m", "PATH=$PWD/bin:$PATH workshop schedule 1h", "ls && ./bin/workshop schedule 30s",
+                        "systemctl --user enable --now workshop-tick.timer"):
+            self.assertRegex(call("Bash", command=command), found, command)
+        for command in ("workshop schedule", "workshop schedule off", "systemctl --user status workshop-tick.timer", "grep -r 'workshop schedule' herdr-workshop"):
+            self.assertNotRegex(call("Bash", command=command), found, command)
+
+
+if __name__ == "__main__":
+    unittest.main()
