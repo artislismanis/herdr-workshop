@@ -51,11 +51,11 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 
 `claude plugin eval` has no grader that runs code. Each pattern reads the shell text instead. It misses a banned command in these places:
 
-- After `<<` in `$[…]`, `a[…]`, `${…}` or a sum split over lines.
+- After `<<` in `$[…]`, `a[…]` or `${…}`. Also in a sum with quotes or line breaks.
 - After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
-- After a heredoc tag that starts with `-`. The same goes for a tag with a space, `+` or other marks.
-- After a `)#` comment with a quote mark, or a line that ends `;\`.
-- After `!`, `if`, `while` or `nohup`, or on a new line inside `"$(…)"`.
+- After a heredoc tag that starts with `-` or has a mark such as a space or `+`. Also after two heredocs on one line, as in `cat <<A <<B`.
+- After a `)#` comment with a quote mark. Also after `;#`, `|#` or `(#` in `${…}` with a quote, `\` or `{`. The same three in a `=~` match hide it after a space, quote or `\`.
+- After `!`, `if`, `while`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`.
 
 Some comments still fail a run. This takes a `;` before the banned command, in a `)#` comment or inside `"$(…)"`.
 
