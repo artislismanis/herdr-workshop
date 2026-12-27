@@ -266,6 +266,8 @@ def _list(raw: str) -> list[str]:
         first, *items = re.split(r"^[ \t]*-(?=\s|$)", text, flags=re.MULTILINE)
         if first or not items:
             raise ValueError(f"{text!r} isn't a list")
+    if any(re.search(r"""[\s,\[]["']""", item) for item in map(str.strip, items) if not re.fullmatch(QUOTED, item, re.DOTALL)):
+        raise ValueError(f"{text!r} has a quote inside a plain path")
     return [item for item in map(_scalar, items) if item]
 
 

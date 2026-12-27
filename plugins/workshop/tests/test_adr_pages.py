@@ -116,12 +116,16 @@ class Reading(unittest.TestCase):
                 self.assertEqual(adr.read(page(f"title: {title}\nx-workshop-paths: [a]"))["title"], "One title")
 
     def test_frontmatter_that_cannot_be_read_is_listed_for_both_steps_with_a_note(self):
-        broken = ("x-workshop-paths: [*.toml", "x-workshop-paths:\n  - *.toml", "x-workshop-paths: src/a.py", "x-workshop-paths: [src/[ab].py]", "x-workshop-paths: [a]\nx-workshop-paths: [b]", "title: \"open\nx-workshop-paths: [a]", "title: a: b\nx-workshop-paths: [a]", "status: deprecated\nstatus: stable", "- a\n- b", "status: stable\nx-workshop-paths [src/]", "status: stable\nx-repo-docs-paths:[src/]", "x-workshop-paths: [a]\nstatus:deprecated")
+        broken = ("x-workshop-paths: [*.toml", "x-workshop-paths:\n  - *.toml", "x-workshop-paths: src/a.py", "x-workshop-paths: [src/[ab].py]", "x-workshop-paths: [a]\nx-workshop-paths: [b]", "title: \"open\nx-workshop-paths: [a]", "title: a: b\nx-workshop-paths: [a]", "status: deprecated\nstatus: stable", "- a\n- b", "status: stable\nx-workshop-paths [src/]", "status: stable\nx-repo-docs-paths:[src/]", "x-workshop-paths: [a]\nstatus:deprecated", "x-workshop-paths: [docs/rock 'n roll/, 'src/']", "x-workshop-paths: [docs/12 \"inch/, \"src/\"]", "x-workshop-paths:\n  - src/\n  - docs/rock 'n roll/  # the 'old' one")
         texts = [*map(page, broken), "---\ntitle: never closed\nx-workshop-paths: [a]\n", "Context: no frontmatter at all.\n", ""]
         for text in texts:
             for changed in (None, ["other.py"]):
                 with self.subTest(text=text, changed=changed):
                     self.assertIn("can't read its frontmatter", "".join(adr.index({"docs/explanation/adr/0001-a.md": text}, changed)))
+
+    def test_a_quote_in_a_title_or_after_no_space_in_a_path_reads(self):
+        found = adr.read(page("title: The 'new' way\nx-workshop-paths: [docs/it's/, 'src/']"))
+        self.assertEqual((found["title"], found["paths"], found["unread"]), ("The 'new' way", ["docs/it's/", "src/"], False))
 
     def test_a_deprecated_adr_is_never_listed_and_any_other_is(self):
         pick = random.Random(619)

@@ -79,7 +79,7 @@ Consequences: what follows from it
 
 - `status` is `draft`, `stable` or `deprecated`. Only a deprecated ADR is left out of what `tasks` and `ai-review` read.
 - The key `x-repo-docs-paths` works as `x-workshop-paths` does. Either takes a list on one line, or a `- path` line for each.
-- YAML needs quotes round a path that starts with `*` or holds a bracket. It needs them round a title with a colon too.
+- YAML needs quotes round a path that starts with `*` or holds a bracket. It needs them round a title with a colon too. Workshop needs them round a path with a quote after a space, such as `docs/rock 'n roll/`.
 
 Two deliveries in flight can take the same number. Git can then report a conflict in `index.md`. Keep both lines, and renumber one file and its line. Look for a number used twice even where git reports nothing.
 
