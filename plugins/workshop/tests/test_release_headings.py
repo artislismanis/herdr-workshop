@@ -23,11 +23,13 @@ def listed(pr, work_item=""):
 
 
 def placed(lines):
-    """Each step with the words of the headings above it, for text with no code block."""
+    """Each step with the words of the headings above it, for text with no code block. The heading workshop adds is none of them."""
     path, found = [], []
     for line in lines:
         marks = len(line) - len(line.lstrip("#"))
-        if marks:
+        if line == "## More release steps":
+            path = []
+        elif marks:
             path = [one for one in path if one[0] < marks] + [(marks, line[marks:].strip())]
         elif line:
             found.append((tuple(words for _, words in path), line))
@@ -45,15 +47,15 @@ class Headings(unittest.TestCase):
     def test_a_step_the_work_item_adds_stays_under_its_own_heading(self):
         pr = "## Release steps\n### On prod\n- Restart it.\n### On preprod\n- Restart it.\n"
         found = listed(pr, "## Release steps\n### On prod\n- Clear the cache\n")
-        self.assertEqual(found, ["### On prod", "- Restart it.", "### On preprod", "- Restart it.", "### On prod", "- Clear the cache"])
+        self.assertEqual(found, ["### On prod", "- Restart it.", "### On preprod", "- Restart it.", "## More release steps", "### On prod", "- Clear the cache"])
 
     def test_a_step_with_no_subheading_falls_under_no_heading_of_the_pr(self):
         found = listed("## Release steps\n### On prod\n- Restart it.\n", "## Release steps\n- Tell the team\n")
-        self.assertEqual(found, ["- Tell the team", "### On prod", "- Restart it."])
+        self.assertEqual(found, ["### On prod", "- Restart it.", "## More release steps", "- Tell the team"])
 
     def test_a_second_list_in_one_text_starts_under_no_heading(self):
         found = listed("", "## Release steps\n### On prod\n- Restart it.\n\n## Comments\n\n## Release steps\n- Tell the team\n")
-        self.assertEqual(found, ["- Tell the team", "### On prod", "- Restart it."])
+        self.assertEqual(found, ["### On prod", "- Restart it.", "## More release steps", "- Tell the team"])
 
     def test_a_step_under_one_subheading_of_two_parents_is_kept_twice(self):
         pr = "## Release steps\n### On preprod\n#### Database\n- Run it\n### On prod\n#### Database\n- Run it\n"
@@ -87,36 +89,23 @@ class Headings(unittest.TestCase):
             found = "\n".join(listed(*texts))
             for name, block in blocks.items():
                 found = found.replace(block, name)
-            self.assertEqual(sorted(placed(found.split("\n"))), sorted(set(wanted)), texts)
+            self.assertEqual(set(placed(found.split("\n"))), set(wanted), texts)
 
-    def test_a_block_a_text_never_closes_takes_in_no_step_of_the_other_text(self):
-        for fence in ("```", "~~~~"):
-            found = listed("## Release steps\n### On prod\n- Restart it.\n", f"## Release steps\n{fence}sh\nx\n")
-            self.assertEqual(found, [f"{fence}sh", "x", fence, "### On prod", "- Restart it."])
+    def test_a_section_with_a_code_block_is_kept_as_written(self):
+        for block in ("```sh\nx\nx\n\nNone.\n```\n- Run it\n- Run it", "- ```sh\n  x\n- ```sh\n  y", "- Run:\n\n  ~~~\n  x", "<!--\n```\n-->", "2. ```sh\n   x\n   ```"):
+            with self.subTest(block):
+                text = f"### On preprod\n{block}\n### On prod\n{block}"
+                self.assertEqual("\n".join(listed(f"## Release steps\n{text}")), text)
 
-    def test_a_block_ends_with_its_list_item_and_closes_at_the_indent_of_the_item(self):
-        cases = {
-            "- ```sh\n  x\n  ```\n- Check it.": ["", "- ```sh", "  x", "  ```", "- Check it."],
-            "- ```sh\n  x\n- Check it.": ["", "- ```sh", "  x", "  ```", "- Check it."],
-            "- Run:\n  ```sh\n  x\nCheck it.": ["- Run:", "  ```sh", "  x", "  ```", "Check it."],
-            "- Run:\n  1. ```sh\n     x\n  - Check it.": ["- Run:", "", "  1. ```sh", "     x", "     ```", "  - Check it."],
-            "Run:\n2. ```sh\n   x\n   ```": ["Run:", "", "2. ```sh", "   x", "   ```"],
-        }
-        for text, wanted in cases.items():
-            with self.subTest(text):
-                self.assertEqual(listed(f"## Release steps\n{text}\n### On prod\n- Restart it.\n"), [*wanted, "### On prod", "- Restart it."])
+    def test_a_section_with_a_code_block_is_dropped_only_where_all_of_it_is_listed(self):
+        pr = "## Release steps\n### On prod\n```\nx\n```\n- Check it\n\n### Later\n- Tell the team\n"
+        self.assertEqual(listed(pr, "## Release steps\n### On prod\n\n```\nx\n```\n- Check it\n"), listed(pr))
+        self.assertEqual(listed(pr, "## Release steps\n### On prod\n```\nx\n```\n")[-5:], ["## More release steps", "### On prod", "```", "x", "```"])
 
-    def test_a_block_outside_a_list_stays_whole_after_a_list_item(self):
-        found = listed("## Release steps\n- Tell the team\n", "## Release steps\n  ```sh\nx\n  ```\n- Check it.\n")
-        self.assertEqual(found, ["- Tell the team", "```sh", "x", "```", "- Check it."])
-
-    def test_a_fence_four_spaces_in_neither_opens_nor_closes_a_block(self):
-        found = listed("## Release steps\n    ```\n- Check it.\n```\nx\n    ```\ny\n```\n### On prod\n- Restart it.\n")
-        self.assertEqual(found, ["    ```", "- Check it.", "```", "x", "    ```", "y", "```", "### On prod", "- Restart it."])
-
-    def test_one_block_on_a_list_line_in_both_texts_is_listed_once(self):
-        found = listed("## Release steps\n### On prod\n- ```sh\n  x\n  ```\n", "## Release steps\n### On prod\n- ```sh\n  x\n")
-        self.assertEqual(found, ["### On prod", "", "- ```sh", "  x", "  ```"])
+    def test_no_step_is_dropped_after_a_heading_taken_for_code(self):
+        pr = "## Release steps\n### On preprod\n- ```sh\n  x\n  ```\n### On prod\n- ```sh\n  y\n  ```\n#### Database\n- Run it\n"
+        found = listed(pr, "## Release steps\n### On preprod\n#### Database\n- Run it\n")
+        self.assertEqual(found, [*pr.splitlines()[1:], "## More release steps", "### On preprod", "#### Database", "- Run it"])
 
 
 class LiveCheck(unittest.TestCase):

@@ -11,11 +11,10 @@ from typing import Any
 from . import cost, livecheck
 from .checkouts import mark_merged
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, NO_STEPS, PROD_CHECK, Park, STOPS, WORK_ITEM_CLOSED, UNMERGED
-from .review import FENCE, HEADING, fenced, section, sections
+from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
 
-ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}(?=\S)")  # up to where the text of a list item starts
 
 def _commits(count: int) -> str:
     return f"{count} commit{'' if count == 1 else 's'}"
@@ -27,55 +26,36 @@ def unpushed_line(count: int, branch: str) -> str:
     return f"{_commits(count)} on {branch} {'is' if count == 1 else 'are'}n't pushed." if count else ""
 
 
-def _whole_blocks(lines: list[str]) -> list[str]:
-    """The lines, with each code block joined into one entry. A block ends where a Markdown viewer ends it. Each gets a closing line there, no later than the end of its list item."""
-    found: list[str] = []
-    wide = [line.expandtabs(4) for line in lines]
-    items: list[int] = []
-    number = 0
-    while number < len(lines):
-        line = wide[number]
-        items = [at for at in items if not line[:at].strip()]
-        at = items[-1] if items else 0
-        while mark := ITEM.match(line, at):
-            items.append(at := mark.end())
-        fence = FENCE.match("" if line.startswith("    ", at) else line[at:])
-        if not fence or not fenced([fence[0]]):
-            found.append(lines[number])
-            number += 1
-            continue
-        inside = [one[at:] for one in itertools.takewhile(lambda one: not one[:at].strip(), wide[number + 1 :])]
-        code = fenced([fence[0], *("" if one.startswith("    ") else one for one in inside)])
-        last = next((row for row, is_open in code.items() if not is_open), len(inside) + 1)
-        apart = "\n" if line[:at].strip() else ""  # after plain text, a list that starts at `2.` needs a blank line above it
-        found.append(apart + "\n".join([line[:at] + fence[0].lstrip(), *lines[number + 1 : number + last], " " * at + fence[1]]))
-        number += min(last, len(inside)) + 1
-    return found
-
-
 def _steps_by_heading(parts: list[list[str]]) -> list[str]:
-    """The release lines of each part, once under each path of subheadings. Lines with no subheading come first, as nothing could end a heading above them."""
-    said: list[tuple[tuple[str, ...], str]] = []  # a heading is its path and no line
-    for part in parts:
-        path: list[tuple[int, str]] = []
-        for step in _whole_blocks(part):
-            if mark := HEADING.match(step):
-                path = [above for above in path if above[0] < len(mark[1])] + [(len(mark[1]), mark[2] or "")]
-                step = ""
-            elif step.strip(" -*+.").lower() in NO_STEPS:  # agents write "None." under the heading, which isn't a step for anyone
-                continue
-            said.append((tuple(words for _, words in path), step))
-    said.sort(key=lambda one: bool(one[0]))
-    top = min(3, 7 - max((len(under) for under, _ in said), default=0))  # so the deepest heading has six marks at most
+    """The release lines of each part, in the order written. A step is listed once under each path of subheadings, and a section with a code fence is kept or dropped as a whole."""
     steps: list[str] = []
-    above: tuple[str, ...] = ()
-    for under, line in dict.fromkeys(said):
-        if under != above:
-            shared = min(len(os.path.commonprefix([under, above])), len(under) - 1)
-            steps += [f"{'#' * (top + depth)} {under[depth]}".rstrip() for depth in range(shared, len(under))]
-            above = under
-        if line:
-            steps += line.split("\n")
+    said: set[tuple[tuple[str, ...], str]] = set()  # a heading is its path and no text
+    for part in parts:
+        code = fenced(part)
+        # `fenced` can take a real heading for code, so no line after one counts as a repeat: docs/how-to/deploy.md
+        sure = next((number for number in code if part[number].startswith("##")), len(part))
+        found: list[tuple[list[re.Match[str]], list[str]]] = [([], [])]
+        for number, line in enumerate(part):
+            if number < sure and number not in code and (mark := HEADING.match(line)):
+                found.append(([above for above in found[-1][0] if len(above[1]) < len(mark[1])] + [mark], []))
+            else:
+                found[-1][1].append(line)
+        fresh: list[str] = []
+        shown: list[re.Match[str]] = []
+        for path, lines in found:
+            under, text = tuple(mark[2] or "" for mark in path), "\n".join(lines)
+            if "```" in text or "~~~" in text:
+                units = {text.strip("\n"): lines}
+            else:  # agents write "None." under the heading, which isn't a step for anyone
+                units = {line: [line] for line in lines if line.strip() and line.strip(" -*+.").lower() not in NO_STEPS}
+            new = {(under, unit): kept for unit, kept in units.items() if (under, unit) not in said}
+            if new or path and (under, "") not in said:
+                fresh += [mark[0] for mark in path if mark not in shown] + [line for kept in new.values() for line in kept]
+                shown = path
+                said |= {(under, ""), *new}
+        if fresh and any(line.startswith("#") for line in steps):
+            steps.append("## More release steps")
+        steps += fresh
     return steps
 
 
@@ -270,7 +250,8 @@ class Landing:
         work_item = self.source_for(run).get(run.key)
         # A live check spends money, so only the description can start one. Comments and attached files are anyone's words.
         mine = section(work_item.body if work_item.description is None else work_item.description, "release steps")
-        return _steps_by_heading(sections(pr.get("body", ""), "release steps") + sections(work_item.body, "release steps")), set(mine)
+        parts = [part for text in (pr.get("body", ""), work_item.body) for part in sections(text, "release steps", blanks=True)]
+        return _steps_by_heading(parts), set(mine)
 
     def _live_check(self, run: Run, pr: dict[str, Any], steps: list[str], mine: set[str]) -> list[str] | None:
         """The release lines left for a person. A live check among them runs first on its scratch repo, so the lines are None where the run went on to make it, or waits for the installed workshop to hold the merge."""
