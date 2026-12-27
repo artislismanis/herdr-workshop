@@ -23,7 +23,7 @@ It comes in this order:
 
 1. The question. A line by it has the `<repo>/<key>`, a reference in brackets and a place such as `2 of 3`.
 2. Why it matters, with what waits on it.
-3. The background. At a gate the risk is next, where workshop saved one. Then comes each release step.
+3. The background. At a gate the risk is next, where [workshop finds one](question_guard.md#the-risk-at-a-gate). The box can have another risk than the list. Then comes each release step.
 4. The options. Each is one line that says what it does and what it costs.
 5. The recommendation, where there is a reason for one.
 

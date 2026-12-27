@@ -229,7 +229,7 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
     risk = facts["rated"].partition(".")[0].removeprefix("Risk: ")
-    one = replace(one, risk=risk) if one.risk and risk in RISKS else one  # the click is tied to the risk of now, and the list has the one the run began with
+    one = replace(one, risk=risk) if risk in RISKS else one  # whatever the run saved, as the click is tied to this one: question_guard.md
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
         return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0

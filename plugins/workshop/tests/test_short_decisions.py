@@ -134,7 +134,11 @@ class SameText(Kinds):
                 self.assertLessEqual(len(" ".join([one.label(part.place), part.ask, *part.below(), *part.after, short.NO_MERGE]).split()), 60)
 
     def test_the_box_the_board_and_the_list_say_the_same_word_for_word(self):
-        for _, one in self.each("release", "proposal", "plan", "questions", "failed"):
+        for name, _ in self.each("release", "proposal", "plan", "questions", "failed"):
+            self.store.note("r", "1", "profiled", cell="", size="L", sized_by="label", risk="high", rated_by="label", decided="pipeline", floor="")
+            self.source.held = [] if name == "failed" else ["risk-high"]  # only a gate has a line on its risk
+            [one] = asks.listing(self.engine(), CFG)
+            self.assertEqual("Risk: high." in one.shorts[0].below(), name != "failed")
             wanted = []
             for part in one.shorts:
                 wanted += [part.ask, one.label(part.place), *part.below(), *(f"{number}. {text}" for number, text in part.rows()), *part.advice()]

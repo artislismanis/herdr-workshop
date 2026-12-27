@@ -25,7 +25,7 @@ The Principal waits while that box is open. Its rules say to open one only strai
 
 After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[principal] allow` doesn't lift that.
 
-At a gate, the box must hold [the background](#the-background-of-a-gate) too. The board and the list have the risk the run began with. Where the labels give another risk now, the box has that one. The click is tied to it. A run with no saved risk has no line on it.
+At a gate, the box must hold [the background](#the-background-of-a-gate) and [the risk](#the-risk-at-a-gate) too.
 
 The guard is on by default. To turn it off, set this in `config.toml`:
 
@@ -37,6 +37,17 @@ block_questions = false
 The checks on a box for a work item or a gate stay on.
 
 The Principal alone has this hook. The agents of a run keep their dialogs. So do talks, Leads and your own sessions.
+
+### The risk at a gate
+
+The box gives the risk of the work item, and the click is tied to it. Workshop takes the highest from the labels, prepare and [the cell](../../../../docs/reference/pipelines.md#pipelines) of the run. Each work item of a PR needs a risk from a label or prepare.
+
+The board and the list read no labels. They have the highest risk from prepare or the start of the run. The box can differ from them in two cases:
+
+- The labels give another risk than the run began with.
+- A label alone gives the risk, as on a PR that no run opened. The board and the list then have no line on it.
+
+Where workshop can't work out the risk this way, the box has the same line as the list. That can be no line at all.
 
 ### The background of a gate
 

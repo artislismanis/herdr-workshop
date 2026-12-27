@@ -413,10 +413,10 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
 
 
 def began_at(run: Run, events: list[dict[str, Any]], runs: list[Run]) -> str:
-    """The highest risk its work item began with, by the files alone. A fix has that of the run that opened the PR."""
+    """The highest risk its work item was given at prepare or began with, by the files alone. A fix has that of the run that opened the PR."""
     ours = [one for one in runs if one.pr == run.pr and not one.on_a_pr] if run.on_a_pr else [run]
-    logged = {(e["repo"], e["key"]): e.get("risk") for e in events if e["type"] == "profiled"}
-    return max({risk for one in ours for risk in (one.cell.partition("-")[2], one.risk, logged.get((one.repo, one.key)))} & {*RISKS}, key=RISKS.index, default="")
+    logged = {(e["type"], e["repo"], e["key"]): e.get("risk") for e in events if e["type"] in ("profiled", "rated")}
+    return max({risk for one in ours for risk in (one.cell.partition("-")[2], one.risk, logged.get(("profiled", one.repo, one.key)), logged.get(("rated", one.repo, f"prep-{one.work_item}")))} & {*RISKS}, key=RISKS.index, default="")
 
 
 def reasons(card: Ask) -> list[str]:
