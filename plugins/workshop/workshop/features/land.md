@@ -143,11 +143,15 @@ Where GitHub reads a PR as merged, the tick counts its merge as done. That holds
 
 ### A fault as the tick marks a PR ready
 
-GitHub can answer with a short fault, such as HTTP 502. The tick then tries again, up to three tries within seconds. If each one fails, the next tick tries again. You get no notice, and `workshop status` has the fault as the reason.
+GitHub can answer with a short fault, such as HTTP 502. The tick then makes up to three tries in all, within seconds.
 
-After 60 minutes of the same fault on each tick, you get one notice. The tick then gives the merge up. A tick without the fault starts the time afresh. A 4xx answer gives the notice at once.
+If each one fails, the next tick tries again. You get no notice, and `workshop status` has the fault as the reason.
 
-A PR can leave draft despite the fault. The tick reads the PR after each fault to find out. A PR that left draft then has the mark of the tick. If the read fails too, a later tick reads it again.
+After 60 minutes with such a fault on each tick, the tick gives the merge up. You get one notice. A tick without a fault starts the time afresh.
+
+On a 4xx answer, the tick gives the merge up at once and tells you.
+
+A PR can leave draft despite the fault, so the tick reads it after each one. A PR that left draft has the mark of the tick. If the read fails too, a later tick reads it again.
 
 Your own go gets the same tries. If each one fails, workshop refuses the go and says why.
 
