@@ -9,7 +9,11 @@ status: draft
 
 The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the folder through `--add-dir`. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
 
-An API error or a stop at the usage limit can leave a review with half a report. When the review runs again, workshop renames that report and its line notes `stale-<n>.<name>`. They get no round number, as the next reviewer takes the highest round for the last review. That way it still checks the faults in the last whole report.
+A review can stop with half a report. That is a report with none of the verdicts of its step. An API error or the usage limit makes it half done, verdict or not.
+
+Workshop renames it and its line notes `stale-<n>.<name>` when the review runs again. A restart does the same. So does a message to the reviewer of a second AI review or second check.
+
+A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
 `ticket.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
