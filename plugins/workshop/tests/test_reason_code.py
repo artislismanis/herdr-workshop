@@ -482,7 +482,7 @@ class Files(unittest.TestCase):
         for bad in ("missing", *BAD):
             for status in STOPPED:
                 with self.subTest(bad=bad, stands=status):
-                    data = asdict(self.made(stands=status, reason="Agent a has gone, so x.")) | {"format": 2, "reason_code": bad}
+                    data = asdict(self.made(stands=status, reason="Agent a has gone, so x.")) | {"format": 3, "reason_code": bad}
                     if bad == "missing":
                         del data["reason_code"], data["code_before_hold"]
                     self.file().parent.mkdir(exist_ok=True)

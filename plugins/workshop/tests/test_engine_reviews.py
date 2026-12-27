@@ -1639,23 +1639,6 @@ class Rework(Case):
         self.engine.advance(run)
         self.assertIn("[ai] The design.", self.source.reports)
 
-    def test_a_run_saved_with_the_old_words_posts_and_stops_as_before(self):
-        steps = [{"id": "spec", "kind": "agent", "prompt": "tasks.md", "output": "spec.md", "publish": "work_item", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "No good."}}}, {"id": "open-pr", "kind": "draft_pr"}]
-        self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source)
-        saved = self.engine.store.path("repo", "DE-1").read_text(encoding="utf-8")
-        self.assertIn('"publish": "ticket"', saved)
-        self.assertIn('"park": "No good."', saved)
-        for verdict, stands in (("DONE", "working"), ("FAILED", "stop")):
-            with self.subTest(verdict=verdict):
-                run = self.engine.store.load("repo", "DE-1")
-                run.step, run.phase, run.state, run.held_as = 0, "prompted", "working", ""
-                (self.kept() / "spec.md").write_text(f"The design.\n\nVERDICT: {verdict}\n", encoding="utf-8")
-                self.tools.statuses[run.agent] = "idle"
-                run = self.engine.advance(run)
-                self.assertEqual(run.stands == "stop", stands == "stop")
-        self.assertTrue(any("The design." in report for report in self.source.reports))
-        self.assertIn("No good.", run.reason)
-
     def asked(self):
         run = self.start()
         (self.kept() / "ask.md").write_text("Ask: Which API?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
@@ -1741,22 +1724,22 @@ class Rework(Case):
         self.assertEqual(run.stands, "stop")
         self.assertIn("after 2 rounds", run.reason)
 
-class SelfReview(Case):
+class YourReview(Case):
     def to_draft(self):
         run = self.to_verify()
         return self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
 
-    def test_the_prompt_for_your_review_counts_on_from_one_saved_under_the_old_name(self):
+    def test_the_prompt_for_your_review_counts_on_from_the_ones_there(self):
         run = self.to_verify()
         files = self.engine.store.files(run)
         for n in (1, 2):
-            (files / f"prompt-self-review-{n}.md").write_text("Old.\n", encoding="utf-8")
+            (files / f"prompt-your-review-{n}.md").write_text("Old.\n", encoding="utf-8")
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertIn(f"`{files}/prompt-your-review-3.md`", self.tools.prompts[-1][1])
         self.assertIn("rework.md", (files / "prompt-your-review-3.md").read_text(encoding="utf-8"))
-        self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in files.glob("prompt-self-review-*.md")}, dict.fromkeys(("prompt-self-review-1.md", "prompt-self-review-2.md"), "Old.\n"))
+        self.assertEqual((files / "prompt-your-review-1.md").read_text(encoding="utf-8"), "Old.\n")
 
-    def test_the_run_agent_is_briefed_to_answer_your_your_review(self):
+    def test_the_run_agent_is_briefed_to_answer_your_review(self):
         run = self.to_draft()
         self.assertEqual(self.tools.prompts[-1][0], "ws-fd420d-de-1")
         self.assertIn("rework.md", self.tools.prompts[-1][1])

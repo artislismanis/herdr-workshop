@@ -5,7 +5,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_move_state import moved_log  # noqa: E402
 from workshop.events import logged_as
 from workshop.stats import stats, stats_data  # noqa: E402
 
@@ -29,7 +31,7 @@ def rejected(key):
 
 # 1 is clean and prepared first, 2 to 5 the machine sent back, 6 you rejected twice, and you reworked 7.
 LOG = [
-    spent("prep-1", "design", usd=1.0),
+    spent("prep-1", "interview-work-item-design", usd=1.0),
     spent("1", "build"),
     done("1"),
     *(e for key, by, verdict in (("2", "ai-review", "CHANGES_NEEDED"), ("3", "qa", "FAILED"), ("4", "ci", "FAILED"), ("5", "copilot", "COMMENTS")) for e in (spent(key, "build"), back(key, by, verdict), spent(key, "build"), done(key))),
@@ -161,7 +163,7 @@ class Data(unittest.TestCase):
 class Interventions(unittest.TestCase):
     def test_per_work_item_and_where_with_the_top_five(self):
         kinds = [("approve", "tasks-ok")] * 6 + [("answer", "build")] * 5 + [("retry", "qa")] * 4 + [("your-review", "")] * 3 + [("talk", "ci")] * 2 + [("drop", "qa")]
-        events = [spent("1", "build"), *(acted("1", 9, 10, what=what, step=step) for what, step in kinds), spent("prep-1", "design"), spent("2", "build")]
+        events = [spent("1", "build"), *(acted("1", 9, 10, what=what, step=step) for what, step in kinds), spent("prep-1", "interview-work-item-design"), spent("2", "build")]
         text = stats(events)
         self.assertIn("Interventions per work item: 10.50 (21 in all)", text)
         self.assertIn("Where you stepped in:\n  6 x approve at tasks-ok\n  5 x answer at build\n  4 x retry at qa\n  3 x your-review\n  2 x talk at ci\nBy step:", text)
@@ -296,7 +298,7 @@ def tasks(key, verdict):
 
 
 class OldSteps(unittest.TestCase):
-    """Old logs hold the four old step names. The text is what workshop printed for these events while it shipped those steps."""
+    """A log with the four old step names, once moved. The figures are what workshop printed for it while it shipped those steps."""
 
     TEXT = """Work items finished: 1
 First pass: 1 of 1
@@ -309,16 +311,16 @@ Sent back, by cause:
   your-review: unset 1
 Interventions per work item: 1.00 (4 in all)
 Where you stepped in:
-  1 x answer at requirements
-  1 x answer at design
-  1 x answer at grill-plan
-  1 x answer at draft-plan
+  1 x answer at interview-work-item-requirements
+  1 x answer at interview-work-item-design
+  1 x answer at interview-work-item
+  1 x answer at write-work-item
 By step:
   build: 1 rounds, 100 tokens in, 10 out, 1.0 min, $1.00
-  design: 1 rounds, 100 tokens in, 10 out, 1.0 min, $3.00
-  draft-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $2.50
-  grill-plan: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.50
-  requirements: 1 rounds, 100 tokens in, 10 out, 1.0 min, $4.00
+  interview-work-item: 2 rounds, 200 tokens in, 20 out, 2.0 min, $4.50
+  interview-work-item-design: 1 rounds, 100 tokens in, 10 out, 1.0 min, $3.00
+  interview-work-item-requirements: 1 rounds, 100 tokens in, 10 out, 1.0 min, $4.00
+  write-work-item: 2 rounds, 200 tokens in, 20 out, 2.0 min, $2.50
 By model:
   not recorded: 7 rounds, 700 tokens in, 70 out, 7.0 min, $15.00
 By repo:
@@ -333,10 +335,10 @@ Prepare cost by size:
   L: 1 work items, $7.00 each, 0 with tasks BLOCKED
 Cost split by step, finished work items:
   build: 1.00 rounds per work item × 110 tokens per round × $9090.91 per million tokens
-  design: 1.00 rounds per work item × 110 tokens per round × $27272.73 per million tokens
-  requirements: 1.00 rounds per work item × 110 tokens per round × $36363.64 per million tokens"""
+  interview-work-item-design: 1.00 rounds per work item × 110 tokens per round × $27272.73 per million tokens
+  interview-work-item-requirements: 1.00 rounds per work item × 110 tokens per round × $36363.64 per million tokens"""
 
-    def test_old_events_read_as_they_did(self):
+    def test_moved_events_read_as_they_did(self):
         steps = ("requirements", "design", "grill-plan", "draft-plan")
         log = [
             sized("1", "L"), spent("prep-1", "requirements", 4.0), spent("prep-1", "design", 3.0),
@@ -348,7 +350,7 @@ Cost split by step, finished work items:
             {"type": "step", "repo": "a", "key": "4", "step": "tasks", "state": "done", "verdict": "BLOCKED"},
             spent("1", "build", 1.0), {"type": "rework", "repo": "a", "key": "1"}, done("1"),
         ]
-        self.assertEqual(stats([{"at": f"2026-12-01T10:{n:02d}:00Z"} | e for n, e in enumerate(log)]), self.TEXT)
+        self.assertEqual(stats(moved_log([{"at": f"2026-12-01T10:{n:02d}:00Z"} | e for n, e in enumerate(log)])), self.TEXT)
 
 
 class PrepareBySize(unittest.TestCase):
@@ -361,8 +363,8 @@ class PrepareBySize(unittest.TestCase):
         events = [
             sized("1", "S"), spent("1", "tasks", usd=9.0), tasks("1", "BLOCKED"), tasks("1", "BLOCKED"),
             sized("2", "S"), spent("prep-2", "size", usd=0.5),
-            sized("3", "L"), sized("3", "M"), spent("prep-3", "size", usd=0.5), spent("prep-3", "grill-plan", usd=3.5), tasks("3", "READY"),
-            spent("prep-4", "design", usd=2.0),
+            sized("3", "L"), sized("3", "M"), spent("prep-3", "size", usd=0.5), spent("prep-3", "interview-work-item", usd=3.5), tasks("3", "READY"),
+            spent("prep-4", "interview-work-item-design", usd=2.0),
         ]
         self.assertEqual(self.block(events), [
             "S: 2 work items, $0.25 each, 1 with tasks BLOCKED",
@@ -371,15 +373,15 @@ class PrepareBySize(unittest.TestCase):
         ])
 
     def test_drafted_work_items_are_shown_apart_from_talked_ones(self):
-        running = {"type": "step", "repo": "a", "key": "prep-3", "step": "draft-plan", "state": "running"}
-        events = [sized("1", "M"), spent("prep-1", "grill-plan", usd=4.0), sized("2", "M"), spent("prep-2", "draft-plan", usd=1.0), sized("3", "M"), running]
+        running = {"type": "step", "repo": "a", "key": "prep-3", "step": "write-work-item", "state": "running"}
+        events = [sized("1", "M"), spent("prep-1", "interview-work-item", usd=4.0), sized("2", "M"), spent("prep-2", "write-work-item", usd=1.0), sized("3", "M"), running]
         self.assertEqual(self.block(events), [
             "M: 1 work items, $4.00 each, 0 with tasks BLOCKED",
             "M, drafted: 2 work items, $0.50 each, 0 with tasks BLOCKED",
         ])
 
     def test_a_draft_that_became_a_talk_is_counted_on_its_own(self):
-        events = [sized("1", "M"), spent("prep-1", "draft-plan", usd=1.0), sized("2", "M"), spent("prep-2", "draft-plan", usd=1.0), spent("prep-2", "grill-plan", usd=3.0)]
+        events = [sized("1", "M"), spent("prep-1", "write-work-item", usd=1.0), sized("2", "M"), spent("prep-2", "write-work-item", usd=1.0), spent("prep-2", "interview-work-item", usd=3.0)]
         self.assertEqual(self.block(events), [
             "M, drafted: 1 work items, $1.00 each, 0 with tasks BLOCKED",
             "M, drafted then talked: 1 work items, $4.00 each, 0 with tasks BLOCKED",
@@ -392,14 +394,14 @@ class PrepareBySize(unittest.TestCase):
         both = (("draft-plan", "grill-plan"), ("draft-plan", "interview-work-item"), ("write-work-item", "interview-work-item-requirements"), ("write-work-item-design", "interview-work-item-design"))
         for key, steps in enumerate((*talks, *drafts, *both)):
             events += [sized(str(key), "M"), *(spent(f"prep-{key}", step, usd=2.0 / len(steps)) for step in steps)]
-        self.assertEqual(self.block(events), [
+        self.assertEqual(self.block(moved_log(events)), [
             "M: 4 work items, $2.00 each, 0 with tasks BLOCKED",
             "M, drafted: 3 work items, $2.00 each, 0 with tasks BLOCKED",
             "M, drafted then talked: 4 work items, $2.00 each, 0 with tasks BLOCKED",
         ])
 
     def test_staged_work_items_are_shown_apart_from_talked_ones(self):
-        events = [sized("1", "L"), spent("prep-1", "requirements", usd=4.0), spent("prep-1", "design", usd=4.0), sized("2", "L"), spent("prep-2", "outline", usd=1.0), spent("prep-2", "explore-2", usd=2.0), spent("prep-2", "join", usd=3.0)]
+        events = [sized("1", "L"), spent("prep-1", "interview-work-item-requirements", usd=4.0), spent("prep-1", "interview-work-item-design", usd=4.0), sized("2", "L"), spent("prep-2", "outline", usd=1.0), spent("prep-2", "explore-2", usd=2.0), spent("prep-2", "join", usd=3.0)]
         self.assertEqual(self.block(events), [
             "L: 1 work items, $8.00 each, 0 with tasks BLOCKED",
             "L, staged: 1 work items, $6.00 each, 0 with tasks BLOCKED",
@@ -411,10 +413,10 @@ class PrepareBySize(unittest.TestCase):
             "light: 2 sub-topics, $2.00 each, 1.0 min each",
             "explore: 1 sub-topics, $3.00 each, 2.0 min each",
         ])
-        self.assertNotIn("by sub-topic depth", stats([sized("1", "L"), spent("prep-1", "design")]))
+        self.assertNotIn("by sub-topic depth", stats([sized("1", "L"), spent("prep-1", "interview-work-item-design")]))
 
     def test_an_unpriced_round_is_said(self):
-        self.assertIn("plus unpriced", self.block([sized("1", "L"), spent("prep-1", "design", usd=None)])[0])
+        self.assertIn("plus unpriced", self.block([sized("1", "L"), spent("prep-1", "interview-work-item-design", usd=None)])[0])
 
     def test_a_log_with_no_preparing_says_nothing(self):
         self.assertNotIn("by size", stats([spent("1", "build")]))
@@ -636,7 +638,7 @@ class Stats(unittest.TestCase):
         self.assertIn("  not recorded: 1 rounds", text)
 
     def test_preparing_counts_towards_its_work_item(self):
-        events = [spent("prep-1", "design"), spent("1", "build"), {"type": "finished", "repo": "a", "key": "1"}, {"type": "prepared", "repo": "a", "key": "prep-1"}]
+        events = [spent("prep-1", "interview-work-item-design"), spent("1", "build"), {"type": "finished", "repo": "a", "key": "1"}, {"type": "prepared", "repo": "a", "key": "prep-1"}]
         text = stats(events)
         self.assertIn("  a/1: 2 rounds, 200 tokens in, 20 out, 2.0 min, $1.00", text)
         self.assertIn("Work items finished: 1", text)
@@ -679,7 +681,7 @@ class Stats(unittest.TestCase):
     def test_cost_splits_into_rounds_tokens_and_price(self):
         text = stats(LOG)
         self.assertIn("  build: 1.71 rounds per work item × 110 tokens per round × $4545.45 per million tokens\n", text)
-        self.assertIn("  design: 0.14 rounds per work item × 110 tokens per round × $9090.91 per million tokens", text)
+        self.assertIn("  interview-work-item-design: 0.14 rounds per work item × 110 tokens per round × $9090.91 per million tokens", text)
 
     def test_unpriced_and_empty_rounds_in_the_split(self):
         events = [spent("1", "plan"), spent("1", "plan", usd=None), spent("1", "build", usd=None), {**spent("1", "idle", usd=0), "tokens_in": 0, "tokens_out": 0}]

@@ -214,7 +214,7 @@ class Merges(Case):
         self.engine.store.write(MERGING, {URL: WAITS | {"fixing": "conflict-9", "fixed": "a1"}})
         finish_merges(self.engine, self.cfg(BOTH))
         entry = self.engine.store.read(MERGING)[URL]
-        self.assertEqual((entry["rounds"], entry.get("lead")), (1, True))
+        self.assertEqual((entry["rounds"], entry.get("no_go")), (1, True))
         self.tools.stale = 0
         self.labels("size-l", "risk-high")
         self.engine.store.write(MERGING, {URL: entry | {"ready": True, "since": 0.0, "rounds": 0}})
@@ -225,9 +225,9 @@ class Merges(Case):
     def test_a_draft_the_principal_merges_is_saved_as_the_principals_until_you_press_m(self):
         self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda work, url: self.tools.ci.append({"name": "e2e", "state": "IN_PROGRESS", "link": ""})
         self.assertIn("Marked #9 ready", self.go())
-        self.assertTrue(self.engine.store.read(MERGING)[URL]["lead"])
+        self.assertTrue(self.engine.store.read(MERGING)[URL]["no_go"])
         self.go(person=True)
-        self.assertFalse(self.engine.store.read(MERGING)[URL]["lead"])
+        self.assertFalse(self.engine.store.read(MERGING)[URL]["no_go"])
 
     def test_the_principal_never_approves_a_listed_pr_in_your_name(self):
         folder = self.engine.store.files(self.run_)

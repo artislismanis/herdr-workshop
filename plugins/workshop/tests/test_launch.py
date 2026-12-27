@@ -498,7 +498,7 @@ class PreparingBySize(Sized):
         self.assertEqual(self.tagged(), ["size-l", "risk-low"])
 
     def test_the_choice_is_logged_with_the_suggestion_which_is_then_forgotten(self):
-        self.engine.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S"}, "8": {"ticket": "r/8", "size": "L"}})
+        self.engine.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S"}, "8": {"work_item": "r/8", "size": "L"}})
         self.begin("M")
         self.assertEqual([(e["key"], e["size"], e["by"], e["suggested"]) for e in self.events("sized")], [("prep-7", "M", "you", "S")])
         self.assertEqual(list(self.engine.store.read(SIZING)), ["8"])
@@ -1032,7 +1032,7 @@ class BeginByProfile(unittest.TestCase):
     def test_a_run_saved_before_profiles_still_loads_with_no_cell_budget(self):
         saved = json.loads(json.dumps(asdict(cli.Run(repo="r", key="1", repo_path="/x", base="main", pipeline={"steps": []}))))
         del saved["cell_usd"]
-        self.assertEqual(run_from(json.dumps(saved | {"format": 2}), Path("run.json")).cell_usd, 0.0)
+        self.assertEqual(run_from(json.dumps(saved | {"format": 3}), Path("run.json")).cell_usd, 0.0)
 
 
 if __name__ == "__main__":

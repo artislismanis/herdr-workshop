@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from board_fakes import event  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools, to_draft  # noqa: E402
+from test_move_state import moved_log  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop.boardview import WORK, doing, run_style, stage_state  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
@@ -387,7 +388,7 @@ def log(outcomes):
         return event(kind, key, **fields, **({"outcome": outcome} if outcomes and outcome else {}))
 
     def handed(key):
-        return [event("shadow", key, step="handover", verdict="passes", source="ticket", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="delivery"), event("intervened", key, what="your-review", step="")]
+        return [event("shadow", key, step="handover", verdict="passes", source="work_item", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="delivery"), event("intervened", key, what="your-review", step="")]
 
     def merge(key):
         return event("merged", key, by="me", approved=False, head="h")
@@ -447,7 +448,7 @@ class Readers(unittest.TestCase):
         "merged_without_approval": {"r": 3},
         "corrections": {"r": {"open": {}, "merged": 1,"rejected": 0, "released": 2}},
         "waits": (7, 6),
-        "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (ticket)", "Shadow verdict on handovers, by source:", "  ticket: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
+        "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (work_item)", "Shadow verdict on handovers, by source:", "  work_item: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
         "shipped": [("1", "merged", 1.0), ("2", "merged", 1.0), ("5", "merged", 1.0), ("9", "finished", 1.0), ("learn", "swept", 1.0)],
         "ledger": {"b": "merged","c": "released", "d": "released"},
     }
@@ -457,16 +458,16 @@ class Readers(unittest.TestCase):
         self.assertEqual(figures(log(True)), self.FIGURES)
         self.assertEqual(stats_data(log(True)), stats_data(log(False)))
 
-    def test_a_log_on_disk_with_old_landed_lines_gives_each_reader_the_same_figures(self):
-        kept = [e for e in log(False) if e["type"] != "shadow"]  # the source of a verdict has a saved name of its own
+    def test_a_moved_log_with_old_landed_lines_gives_each_reader_the_same_figures(self):
+        kept = log(False)
+        old = [e | ({"type": "landed"} if e["type"] == "ended" else {"source": "ticket"} if e.get("source") == "work_item" else {}) for e in kept]
+        self.assertGreater(sum(e["type"] == "landed" for e in old), 5)
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder))
-            text = "".join(json.dumps(e | ({"type": "landed"} if e["type"] == "ended" else {})) + "\n" for e in kept)
-            (store.root / "events.jsonl").write_text(text, encoding="utf-8")
-            self.assertGreater(text.count('"type": "landed"'), 5)
+            (store.root / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in moved_log(old)), encoding="utf-8")
             found = catch_up.logged(mock.Mock(store=store))
             self.assertEqual((found, store.history()), (kept, kept))
-        self.assertEqual({name: value for name, value in figures(found).items() if name != "shadow"}, {name: value for name, value in self.FIGURES.items() if name != "shadow"})
+        self.assertEqual(figures(found), self.FIGURES)
         self.assertEqual([one["ref"] for one in catch_up.merges(found, [])], ["r/1", "r/2", "r/5", "r/pr-6", "r/ci-11"])
 
     def test_any_log_gives_the_same_stats_with_and_without_the_field(self):

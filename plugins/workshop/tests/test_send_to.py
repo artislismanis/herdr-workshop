@@ -282,4 +282,3 @@ class Sends(Case):
         run = self.to_verify()
         self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: It breaks\n\nVERDICT: CHANGES_NEEDED\n")
         self.assertEqual(self.sent(), [("build", "check", "ai-review", "CHANGES_NEEDED")])
-        self.assertEqual([e for e in self.engine.store.history() if e["type"] == "sent_to"], [])

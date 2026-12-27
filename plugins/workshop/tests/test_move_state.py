@@ -43,6 +43,12 @@ def event(kind, **more):
     return {"at": "2026-12-01T10:00:00Z", "type": kind, "repo": "shop", "key": "K-1", **more}
 
 
+def moved_log(events, number=2):
+    """These lines of a log in the old format, as the move leaves them."""
+    names, data = move_state.Names(Path("/no-state"), move_state.load(move_state.TABLES)), "".join(json.dumps(one) + "\n" for one in events).encode()
+    return [json.loads(line) for line in names.moved("events.jsonl", data, number, names.pairs(data, number, ())).splitlines()]
+
+
 class State(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

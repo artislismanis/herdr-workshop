@@ -421,7 +421,7 @@ class TestCopies(World):
         head = self.commit("a")
         copy = self.copy("HEAD", self.work)
         self.assertEqual((copy.parent, git(copy, "rev-parse", "HEAD"), git(copy, "branch", "--show-current")), (self.root / ".herdr/worktrees/test-copies", head, ""))
-        self.assertEqual(json.loads(leftovers.note_of(copy).read_text()), {"agent": "merge checker", "session": "s1", "repo": "r", "ticket": "7"})
+        self.assertEqual(json.loads(leftovers.note_of(copy).read_text()), {"agent": "merge checker", "session": "s1", "repo": "r", "work_item": "7"})
         with self.assertRaises(ToolError):
             self.copy("no-such-commit")
         self.assertEqual(len(list(copy.parent.iterdir())), 2)

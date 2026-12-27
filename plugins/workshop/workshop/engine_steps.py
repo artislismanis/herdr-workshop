@@ -2016,7 +2016,7 @@ class Steps:
         finally:  # a failed start has written its settings too, and a fix can still be at work here
             self._lock_protected(run, False)
         files = self.store.files(run)
-        told = len([*files.glob("prompt-your-review-*.md"), *files.glob("prompt-self-review-*.md")])  # a run can hold both
+        told = len([*files.glob("prompt-your-review-*.md")])
         sent = files / f"prompt-your-review-{told + 1}.md"
         text = prompt_text("your-review.md", Path(run.repo_path), run.repo).replace("{run}", str(self.store.files(run))).replace("{pr}", run.pr).replace("{key}", f"{run.repo}/{run.key}")
         if not gone and run.reworked:

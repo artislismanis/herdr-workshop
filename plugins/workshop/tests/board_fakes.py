@@ -17,10 +17,6 @@ WIDE = 160
 def run(key="1", stands="working", **fields):
     return Run(repo="r", key=key, repo_path="/", base="main", pipeline=PIPELINE, stands=stands, **fields)
 
-def as_saved(found):
-    """The fields of a run as its file names them, which are those of the code."""
-    return dict(found)
-
 def event(kind, key="1", **fields):
     return {"at": "2026-10-31T12:30:00Z", **logged_as(kind), "repo": "r", "key": key, **fields}
 

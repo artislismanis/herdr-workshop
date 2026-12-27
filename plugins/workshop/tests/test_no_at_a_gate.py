@@ -14,8 +14,9 @@ from unittest import mock
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 from fakes import Case  # noqa: E402
+from test_move_state import moved_log  # noqa: E402
 from test_own_rework import PLAN, REPORT  # noqa: E402
-from workshop import learn, saved_names, share, stats as stats_module  # noqa: E402
+from workshop import learn, share, stats as stats_module  # noqa: E402
 from workshop.events import came_back  # noqa: E402
 from workshop.features import ladder, own_rework, week_figures  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
@@ -101,10 +102,10 @@ DATA = {"work_items_finished": 6, "first_pass": 0, "first_pass_machine": 4, "rou
 
 
 def read(events):
-    """The lines as workshop reads them from the log."""
+    """The lines as workshop reads them from the log, once the move is done."""
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / saved_names.EVENTS
-        path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+        path = Path(folder) / "events.jsonl"
+        path.write_text("".join(json.dumps(event) + "\n" for event in moved_log(events)), encoding="utf-8")
         return read_jsonl(path)
 
 
@@ -203,7 +204,7 @@ class Readers(unittest.TestCase):
 
     def test_learn_has_one_round_for_each_no_and_none_for_a_retry(self):
         new = sent(3, "1", "approve", "REJECTED", "board", step="", who="principal", note="Third")
-        events = read([OLD[1], OLD[2], self.OLD_NO, new, sent(4, "1", "ci", "REJECTED", "board", who="person")])
+        events = read([OLD[1], OLD[2], self.OLD_NO, line(2, "resumed", "1"), new, sent(4, "1", "ci", "REJECTED", "board", who="person")])
         with tempfile.TemporaryDirectory() as folder:
             found = learn._rounds(Path(folder), SimpleNamespace(replying=False, reviewing=False), events)
             self.assertEqual([(one.name, one.text) for one in found], [("you rejected it", "Wrong way"), ("it was rejected", "Why"), ("the Principal, an agent, rejected it", "Third")])

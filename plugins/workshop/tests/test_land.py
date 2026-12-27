@@ -97,8 +97,8 @@ class Lands(Case):
         self.assertEqual([(e["key"], e["pr"]) for e in self.kinds("merged_by_tick")], [("DE-1", URL)])
         self.assertIn('"type": "merged_by_tick"', (self.engine.store.root / "events.jsonl").read_text(encoding="utf-8"))
 
-    def test_the_old_word_in_act_still_merges(self):
-        self.assertEqual(self.tick(act=("land", "merge")), [(URL, "a1")])
+    def test_the_old_word_in_act_merges_nothing(self):
+        self.assertEqual(self.tick(act=("land", "merge")), [])
 
     def your_go(self, **pr):
         self.engine.person = True

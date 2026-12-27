@@ -53,7 +53,7 @@ class Rating(unittest.TestCase):
         self.assertEqual(draw(started(size="S", risk="high"), {MERGING: {PR: {}}}, cell="S-high"), MERGES_ITSELF)
 
     def test_a_merge_no_one_gave_a_go_for_does_not(self):
-        for name in ("tick", "lead"):
+        for name in ("tick", "no_go"):
             with self.subTest(name):
                 self.assertEqual(draw(started(size="S", risk="high"), {MERGING: {PR: {name: True}}}), "Needs you")
 
