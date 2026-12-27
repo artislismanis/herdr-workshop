@@ -17,6 +17,7 @@ git = dropping.git
 WORKFLOW = ".github/workflows/ci.yml"
 TESTS = "tests/test_a.py"
 SKIP = "@unittest.skip('later')\n"
+REPLY = "## Decision\nAsk: post them?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n\n## Handover\n- Read it\n\nVERDICT: FIXED\n"
 
 
 class FixTools(PushTools):
@@ -67,8 +68,18 @@ class FixMovedBase(dropping.Case):
         git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
         git(self.work, "merge", "-q", "--no-edit", *how, "refs/remotes/origin/main")
 
-    def finish(self, run):
-        (self.engine.store.files(run) / "fix-conflict.md").write_text("Merged.\n\nVERDICT: FIXED\n")
+    def teammate_pushes(self, files):
+        """From a clone of their own, so the worktree has never been on the commit."""
+        theirs = self.root / "theirs"
+        git(self.root, "clone", "-q", "-b", "workshop/7", "origin.git", "theirs")
+        for name, value in (("user.name", "s"), ("user.email", "s@example.test")):
+            git(theirs, "config", name, value)
+        self.commit(theirs, files)
+        git(theirs, "push", "-q", "origin", "workshop/7")
+        return self.on_github()
+
+    def finish(self, run, report="Merged.\n\nVERDICT: FIXED\n"):
+        (self.engine.store.files(run) / f"{run.current['id']}.md").write_text(report)
         self.tools.statuses[run.agent] = "idle"
         return self.engine.advance(run)
 
@@ -151,6 +162,40 @@ class FixMovedBase(dropping.Case):
         git(self.work, "reset", "-q", "--keep", before)
         self.commit(self.work, {"app.py": "fixed\n"})
         self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
+
+    def test_a_teammates_push_during_a_fix_is_not_the_fixs(self):
+        for start in (self.start_ci_fix, self.start):
+            for theirs in ({TESTS: "import unittest\n"}, {WORKFLOW: "theirs\n"}):
+                with self.subTest(start=start.__name__, theirs=theirs):
+                    self.setUp()
+                    self.branch_gets({TESTS: f"import unittest\n{SKIP}"})
+                    run = start()
+                    self.commit(self.work, {"app.py": "fixed\n"})
+                    tip = self.teammate_pushes(theirs)
+                    run = self.finish(run)
+                    self.assertEqual((run.stands, run.current["id"], run.flagged_tests, self.on_github()), ("stop", "ci", [], tip), run.reason)
+                    self.assertIn("someone else has pushed", run.reason)
+
+    def test_a_teammates_push_during_a_reply_is_not_the_replys(self):
+        for theirs in ({TESTS: "import unittest\n"}, {WORKFLOW: "theirs\n"}):
+            with self.subTest(theirs=theirs):
+                self.setUp()
+                self.branch_gets({TESTS: f"import unittest\n{SKIP}"})
+                run = self.engine.start("r", "reply-7", self.repo, "main", load("reply"), self.source, pr=dropping.PR, replying=True)
+                self.commit(self.work, {"app.py": "fixed\n"})
+                tip = self.teammate_pushes(theirs)
+                (self.engine.store.files(run) / "replies.json").write_text('[{"comment": 12, "reply": "Fixed", "fixed": true}]')
+                run = self.finish(run, REPLY)
+                self.assertEqual((run.stands, run.flagged_tests, run.push_waits, self.on_github()), ("stop", [], "", tip), run.reason)
+                self.assertIn("git push failed", run.reason)
+
+    def test_what_a_fix_adds_is_seen_through_a_teammates_push(self):
+        run = self.start_ci_fix()
+        self.commit(self.work, {WORKFLOW: "mine\n", TESTS: f"import unittest\n{SKIP}"})
+        self.teammate_pushes({WORKFLOW: "theirs\n"})
+        self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
+        run = self.finish(run)
+        self.assertEqual((run.current["id"], run.flagged_tests), ("fix-ci", [f"{TESTS}: {SKIP.strip()}"]))
 
     def test_only_config_that_differs_from_both_sides_opens_the_gate(self):
         """One file for each way the branch, the merged base and the fix can hold it, None where they don't."""

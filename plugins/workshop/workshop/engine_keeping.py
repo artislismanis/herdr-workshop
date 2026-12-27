@@ -280,8 +280,8 @@ class Keeping:
     def _on_github(self, run: Run, work: Path) -> str:
         """What a fix is compared with to see what it adds: the branch on GitHub. The agent can write the local copy of the branch, so it's fetched on each look."""
         tip = self.tools.tip(work, run.branch)
-        if not self.tools.contains(work, tip) and self._workshops_update(run, tip, partial(self.tools.contains, work)):
-            return self.tools.fork_point(work, run.branch)  # else what the update brought in counts as the fix's
+        if not self.tools.contains(work, tip) and (self._workshops_update(run, tip, partial(self.tools.contains, work)) or not self.tools.made_here(work, tip)):
+            return self.tools.fork_point(work, run.branch)  # else what someone else pushed counts as the fix's
         return tracking_ref(run.branch)
 
     def _merged_base(self, run: Run, work: Path) -> str:
