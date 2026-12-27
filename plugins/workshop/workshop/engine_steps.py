@@ -1963,7 +1963,7 @@ class Steps:
         self.save(run)
 
     def _reworked(self, run: Run) -> str:
-        """The agent still holds the talk from before the rework, so it hears what landed and what to read again."""
+        """The agent still holds the talk from before the rework, so it hears what has ended and what to read again."""
         events = self.store.events(run)
         since = max((i for i, e in enumerate(events) if e["type"] == "rework"), default=0)
         verdicts = {e["step"]: e.get("verdict", "") for e in events[since:] if e["type"] == "step" and e["state"] == "done"}
@@ -1971,7 +1971,7 @@ class Steps:
         done = ", ".join(f"{s['id']} {verdicts[s['id']] or 'done'}" for s in steps)
         again = [f"`{path}`" for s in steps if (path := self._report(run, s)).exists()] + [run.pr]
         return (
-            f"Rework round {run.loops['rework#']} has landed: {done}. What you said before it may be out of date. "
+            f"Rework round {run.loops['rework#']} has ended: {done}. What you said before it may be out of date. "
             f"Read these again: {', '.join(again)}. Then tell the person whether anything is left before they mark the PR ready."
         )
 

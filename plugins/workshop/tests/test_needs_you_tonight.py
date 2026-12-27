@@ -26,7 +26,7 @@ from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
 
 PR = "https://github.com/o/r/pull/9"
 CONFIG = """[lead]
-act = ["land", "merge"]
+act = ["merge-finished", "merge"]
 [repos.r]
 path = "/"
 source = "github"
@@ -127,7 +127,7 @@ class Tonight(unittest.TestCase):
         self.save("3", merge_after="the export has run")
         self.save("4", cell="S-medium", merged_by="someone")
         self.assertEqual(self.ahead(), {"r/2": ["merge"], "r/3": ["merge"]})
-        self.config.write_text(CONFIG.replace('"land", ', ""), encoding="utf-8")
+        self.config.write_text(CONFIG.replace('"merge-finished", ', ""), encoding="utf-8")
         self.assertEqual(self.ahead(), {"r/1": ["merge"], "r/2": ["merge"], "r/3": ["merge"]})
 
     def test_a_merge_ahead_has_the_link_of_a_pr_that_is_open(self):

@@ -136,7 +136,7 @@ A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. 
 
 `workshop drop`: Ends a stopped run. Its worktree, local branch and workspace go, unless they [hold work](workflow.md#answering) or another run uses them.
 
-`workshop tidy`: Tries again to remove the worktree and workspace of a landed or dropped run that kept them, and says why if it still keeps them. A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
+`workshop tidy`: Tries again to remove the worktree and workspace of an ended or dropped run that kept them, and says why if it still keeps them. A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
 
 `workshop cause`: Tags why your latest your-review send-back came back, from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, one or several. A word outside the list counts as `other`. With no cause, a cheap read of your note suggests one and prints the command that confirms it. The send-back never waits on this. `stats` counts the causes.
 

@@ -120,7 +120,7 @@ class Caught(unittest.TestCase):
         self.save("1", stands="finished", pr=PR, left_as="merged")
         self.log("landed", "reply-1", state="merged")
         self.save("reply-1", stands="finished", pr=PR, left_as="merged", replying=True)
-        self.log("landed_by_tick", "1", pr=PR)
+        self.log("landed_by_tick", "1", pr=PR)  # the line as it is saved
         self.log("merged", "1", by="me", approved=1)
         self.log("landed", "1", state="merged")
         self.log("landed_by_tick", "merge", when=at(2), pr="https://github.com/o/r/pull/10")

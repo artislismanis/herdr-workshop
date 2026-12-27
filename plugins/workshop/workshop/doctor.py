@@ -65,7 +65,7 @@ class Result:
     skipped: bool = False  # not run, so it neither passed nor failed
 
 
-class _Landed(list[Result]):
+class _Said(list[Result]):
     """Results that are each said as they're added, by append or extend. `+=` would add them unsaid."""
 
     def __init__(self, say: Callable[[Result], Result]) -> None:
@@ -881,7 +881,7 @@ def analysis_connectors(name: str, repo: dict[str, Any]) -> list[Result]:
 def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict[str, Any]], token: str = "", missing: Collection[str] = (), read: str = "", lead: str = "", names: dict[str, str] | None = None, say: Callable[[Result], Result] = lambda result: result, table_of: tuple[Result, list[dict[str, Any]]] | None = None) -> list[Result]:
     """A repo's checks, but its launch test. The pipelines it loads are added to used, so each model in them is checked once across repos."""
     path = Path(repo["path"]).expanduser()
-    results = _Landed(say)
+    results = _Said(say)
     results.append(Result(f"{name} checkout", (path / ".git").exists(), f"{path} isn't a git checkout"))
     if not results[0].ok:
         return results
@@ -1092,7 +1092,7 @@ def _repos(cfg: dict[str, Any], say: Callable[[Result], Result], tables: dict[st
     """Each repo's checks and the pipelines it loaded, a few repos side by side."""
 
     def check(name: str, repo: dict[str, Any]) -> tuple[list[Result], list[dict[str, Any]]]:
-        found = _Landed(say)
+        found = _Said(say)
         used: list[dict[str, Any]] = []
         if "auto_approve" in repo:
             wrong = autoapprove.bad(name, repo)
@@ -1139,7 +1139,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
             say(result)
         return result
 
-    results = _Landed(show)
+    results = _Said(show)
     results.extend(_tools())
     results.extend(_scanners())
     if old := list(old_keys(cfg)):
@@ -1190,7 +1190,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         # One at a time and on this thread, as each starts a real agent and has to clean up on Ctrl-C.
         if launch and name in paths and (paths[name] / ".git").exists():
             ordered.append(show(launch_test(paths[name], name, repo.get("base", "main"), token, read, lead)))
-    later = _Landed(show)
+    later = _Said(show)
     later.extend(models(used, launch, token))
     if runs:
         later.extend(trials(used, runs.parent / "events.jsonl"))

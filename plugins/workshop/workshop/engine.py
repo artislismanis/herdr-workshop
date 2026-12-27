@@ -614,7 +614,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self.save(run)
             return
         if run.deployed:
-            self._landed(run)
+            self._end_merged(run)
             return
         if run.preparing:
             placed = run.left_as  # by the queue talk, if it moved the work item
@@ -825,6 +825,6 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
     def _move(self, run: Run, move: str) -> None:
         if move == run.moved:
             return
-        # The latest move asked for: pending.json says whether it has landed. A failure here never stops a run.
+        # The latest move asked for: pending.json says whether it has gone through. A failure here never stops a run.
         run.moved = move
         self._send(run, "move", move)

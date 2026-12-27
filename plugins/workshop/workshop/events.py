@@ -246,7 +246,7 @@ EVENTS = {
             "risk": Field("`low`, `medium` or `high`, empty for an analysis run", "2026-12-15", mark=NAME),
             "rated_by": Field("`prepare` from the rated event, `label` from the work item's risk label, `default` with neither, empty for an analysis run", "2026-12-15", mark=NAME),
             "decided": Field("`workshop` for its own cell, `repo` for one the repo replaced, `pipeline` where the repo's own `pipeline` ran and no cell did", mark=NAME),
-            "floor": Field("the cell the work item asked for as its `profile-floor`, empty with none. `cell` is where the run landed", "2026-12-15", mark=NAME),
+            "floor": Field("the cell the work item asked for as its `profile-floor`, empty with none. `cell` is the one the run got", "2026-12-15", mark=NAME),
         },
     ),
     "proof": Event(
@@ -383,7 +383,7 @@ EVENTS = {
     "watching": Event("2026-11-30", "The watch began on a delivery's PR, or began again after it was turned off."),
     "write_dropped": Event("2026-12-07", "A pending work item write was dropped, as its run's file had gone.", {"write": Field("`comment` or `move`", mark=NAME)}),
     "write_gave_up": Event("2026-12-07", "A work item write failed too often, so it's no longer retried each tick and you were told.", {"write": Field("`comment` or `move`", mark=NAME), "tries": Field("how often it was tried", mark=NUMBER), "reason": REASON}),
-    "write_retried": Event("2026-12-07", "A pending work item write landed on a retry.", {"write": Field("`comment` or `move`", mark=NAME), "tries": Field("failures before it landed", mark=NUMBER)}),
+    "write_retried": Event("2026-12-07", "A pending work item write went through on a retry.", {"write": Field("`comment` or `move`", mark=NAME), "tries": Field("failures before it went through", mark=NUMBER)}),
     "worktree": Event("2026-10-31", "A run got its worktree.", {"path": Field("the folder")}),
     "worktree_gone": Event("2026-12-01", "A run's worktree was removed under it, so workshop made it again.", {"path": Field("the folder that had gone")}),
 }

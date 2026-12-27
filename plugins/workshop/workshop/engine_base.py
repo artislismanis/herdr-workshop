@@ -657,7 +657,7 @@ def planned(run: Run) -> bool:
 
 
 def holding(store: Store, repo: str, until: str, tools: Any) -> list[Run]:
-    """The started deliveries in a repo whose files others wait for: not landed, and with `pr`, no PR yet. One at a gate with a plan from tasks and no code yet is left out."""
+    """The started deliveries in a repo whose files others wait for: not ended or merged, and with `pr`, no PR yet. One at a gate with a plan from tasks and no code yet is left out."""
     return [r for r in store.all() if r.repo == repo and delivers(r) and not (r.over or r.merged_by or (until == "pr" and r.pr) or (r.stands == "wait" and r.current and r.current["kind"] == "gate" and planned(r) and unbuilt(tools, r)))]
 
 

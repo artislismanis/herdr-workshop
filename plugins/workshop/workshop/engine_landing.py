@@ -95,7 +95,7 @@ class Landing:
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=str(failed))
 
-    def _release(self, run: Run, landed_head: str = "") -> None:
+    def _release(self, run: Run, merged_head: str = "") -> None:
         """A finished run on a PR loses its checkout, unless another run shares it, such as a delivery: that keeps it, with its workspace and agent, and only this run's panes close."""
         if run.worktree and self._shares_checkout(run):
             self._sweep_scratchpads(run)
@@ -113,7 +113,7 @@ class Landing:
                 except STOPS as failed:
                     self.store.event(run, "check_failed", reason=str(failed))
         else:
-            self._tidy(run, landed_head)
+            self._tidy(run, merged_head)
 
     def prod_due(self, run: Run) -> bool:
         return not (run.deployed == "preprod" and run.merged_by and (not run.worktree or self.kept_why(run)) and self.clock() - run.prod_checked < PROD_CHECK)
@@ -160,7 +160,7 @@ class Landing:
             self._wait(run, "It's in prod, and it has release steps to do by hand.", "gate")
             self.save(run)
             return
-        self._landed(run)
+        self._end_merged(run)
 
     def _ready_at(self, run: Run) -> float | None:
         """From GitHub, as a PR marked ready there and merged straight away is never seen by a tick. A measurement never holds up a landing."""
@@ -346,7 +346,7 @@ class Landing:
         left = check["by_hand"]
         if verdict == "PASS" and not left:
             self._tidy(run)
-            self._landed(run)
+            self._end_merged(run)
             return
         lines = left if verdict == "PASS" else [f"The live check ended as {verdict}. {report} has the runs and the spend.", *left, check["line"]]
         (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *lines, ""]), encoding="utf-8")
@@ -356,7 +356,7 @@ class Landing:
         self._wait(run, "The live check passed, and it has release steps to do by hand." if verdict == "PASS" else f"The live check ended as {verdict}.", "gate")
         self.save(run)
 
-    def _landed(self, run: Run) -> None:
+    def _end_merged(self, run: Run) -> None:
         self.store.event(run, "ended", state="merged", **run.conclude("merged"))
         self._move(run, "merged")
         self.save(run)
@@ -378,7 +378,7 @@ class Landing:
         if other := next((r for r in self.store.all() if (r.repo, r.key) != (run.repo, run.key) and r.worktree == run.worktree), None):
             raise ToolError(f"{run.key} shares its worktree with {other.repo}/{other.key}, so it stays.")
         head, path = "", run.worktree
-        # As when it landed: only a delivery's checkout holds the PR's commits. One removed by hand needs no answer from GitHub.
+        # As when it merged: only a delivery's checkout holds the PR's commits. One removed by hand needs no answer from GitHub.
         if Path(path).is_dir() and run.pr and not (dropped or run.on_a_pr or run.branch.endswith(AFTER_BRANCH)):
             head = self.tools.pr_state(run.pr)["headRefOid"]
         if kept := self._tidy(run, head, dropped):
@@ -556,7 +556,7 @@ class Landing:
         said = next((e["reason"] for e in reversed(self.store.events(run)) if e["type"] == "kept_worktree"), "")
         return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
-    def _tidy(self, run: Run, landed_head: str = "", dropped: bool = False) -> str:
+    def _tidy(self, run: Run, merged_head: str = "", dropped: bool = False) -> str:
         """A finished run's checkout goes, unless it holds work: wt refuses uncommitted changes, and a head the PR's head doesn't contain has commits nobody pushed. A dropped run's is checked first, and its branch goes too. Says why it stayed, or nothing."""
         if not run.worktree:
             return ""
@@ -570,7 +570,7 @@ class Landing:
                 self._lock_protected(run, False)  # ahead of the checks, as any of them can leave the checkout to you
                 if dropped:
                     checked = self._check_holds_nothing(run)
-                elif landed_head and not self.tools.on_pr(Path(run.worktree), run.pr, landed_head):
+                elif merged_head and not self.tools.on_pr(Path(run.worktree), run.pr, merged_head):
                     raise ToolError("it has commits that aren't on the PR")
                 if over:
                     self._check_unseen(run)

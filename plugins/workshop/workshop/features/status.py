@@ -44,7 +44,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
         print(f"{run.label:9} {run.repo}/{run.key} {step} {queued or run.held or waiting or run.reason or run.pr}{aside}{unread}")
     for run in runs:
         if run.stands == "finished" and not (run.outcome or run.on_a_pr or run.independent) and (why := holds.get(run.pr)):
-            print(f"unlanded {run.repo}/{run.key} {' '.join(why.split())}")
+            print(f"unmerged {run.repo}/{run.key} {' '.join(why.split())}")
     for ref, why in kept.items():
         print(f"kept     {ref} {why}")
     for path, why in copies.items():

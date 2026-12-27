@@ -10,7 +10,7 @@ The first word of a line says what it is about:
 |---|---|
 | The label of a run, such as `fix` or `decide` | The run and its step. Then why it stopped or waits, or its PR. A run that [waits for data](../../../../docs/reference/board.md#what-waits-but-not-for-you) says what it waits for, how far it is and when the next look is |
 | `held` | A run that waits on the files of another, and for how long. On `new work items`, why none start |
-| `unlanded` | A finished run whose PR the tick won't merge, and why |
+| `unmerged` | A finished run whose PR the tick won't merge, and why |
 | `kept` | A run that kept its worktree or branch, and why. Or a [test copy](leftovers.md#what-keeps-a-test-copy) that stays |
 | `unpushed` | A reply or conflict run with commits not pushed. It gives the count, or says it can't count them |
 | `suite` | What runs in the line for [full test suites](../../../../docs/reference/commands.md#this-machine) |
