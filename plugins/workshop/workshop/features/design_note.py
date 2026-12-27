@@ -9,7 +9,7 @@ from ..engine_finding_tests import REPORT as FINDING_TESTS_REPORT
 from ..events import ID, NAME, Event, Field
 from ..pipeline import blocks
 from ..reason_codes import caps
-from ..review import findings
+from ..review import findings, stat_of
 from ..shadow import claims
 from ..store import Run
 
@@ -51,7 +51,7 @@ def _reports(engine: Any, run: Run, by: str) -> list[Path]:
 
     sender = run.pipeline["steps"][run.index_of(by)]
     names = {engine._report(run, sender).name} | ({FINDING_TESTS_REPORT} if sender["kind"] in ("command", "proof") else set())
-    return sorted((path for path in engine.store.files(run).glob("*") if latest_name(path.name) in names and path.stat().st_mtime_ns not in run.old_reports), key=lambda path: path.stat().st_mtime_ns)
+    return sorted((path for path in engine.store.files(run).glob("*") if latest_name(path.name) in names and stat_of(path).st_mtime_ns not in run.old_reports), key=lambda path: stat_of(path).st_mtime_ns)
 
 
 def prompt_added(engine: Any, run: Run, step: dict[str, Any]) -> str:

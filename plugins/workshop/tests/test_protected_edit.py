@@ -9,6 +9,7 @@ import itertools
 import json
 import os
 import pty
+import random
 import signal
 import struct
 import subprocess
@@ -334,6 +335,62 @@ class Stop(Edits):
         (self.kept() / "ask.md").write_text("Which?")
         self.assertIn("also left `ask.md`", (self.ask(), self.told())[1])
 
+    def unsent(self):
+        """A bad diff whose reason never reached the agent, so the run stopped."""
+        sent = len(self.tools.prompts)
+        self.tools.prompt_fails = "herdr agent failed"
+        run = self.ask("no")
+        self.assertEqual((run.stands, len(self.tools.prompts)), ("stop", sent))
+        return run
+
+    def test_a_reason_that_was_not_sent_goes_with_what_the_agent_gets_next(self):
+        ways = {"retry": lambda run: self.engine.retry(run), "note": lambda run: self.engine.retry(run, "Try again"), "answer": lambda run: self.engine.answer(run, "Try again")}
+        for (name, go), fails in itertools.product(ways.items(), (0, 1, 2)):
+            with self.subTest(name, fails=fails):
+                self.setUp()
+                run = self.unsent()
+                for _ in range(fails):
+                    run = go(run)
+                    self.assertEqual(run.stands, "stop")
+                self.tools.prompt_fails = ""
+                self.assertEqual(go(run).stands, "working")
+                self.assertEqual(self.told().count("Why: It holds no diff."), 1)
+                self.assertEqual("Try again" in self.told(), name != "retry")
+
+    def test_a_reason_that_was_heard_is_in_no_later_prompt(self):
+        for applied in (True, False):
+            with self.subTest(applied=applied):
+                self.setUp()
+                run = self.unsent()
+                self.tools.prompt_fails = ""
+                run = self.engine.retry(run)
+                sent = len(self.tools.prompts)
+                if applied:
+                    self.ask()
+                    self.assertEqual(self.yes()[0], 0)
+                    run = self.now_run()
+                run = self.finish_agent(run, run.agent, "build")
+                self.assertEqual(run.current["id"], "polish")
+                later = [text for _, text in self.tools.prompts[sent:]]
+                self.assertEqual((len(later), [text for text in later if "It holds no diff" in text]), (1 + applied, []))
+
+    def test_a_step_passed_by_hand_takes_an_unsent_reason_with_it(self):
+        run = self.unsent()
+        self.tools.prompt_fails = ""
+        self.assertEqual(self.engine.accept(run).current["id"], "polish")
+        self.assertNotIn("It holds no diff", self.told())
+
+    def test_a_folder_in_place_of_a_diff_goes_back_with_its_reason_each_time(self):
+        self.ask("no")
+        for _ in range(2):
+            (self.kept() / "protected-edit.md").mkdir()
+            run = self.now_run()
+            run.edit_rounds = 9
+            self.tools.statuses[run.step_agent or run.agent] = "idle"
+            self.assertEqual(self.engine.advance(run).stands, "working")
+            self.assertIn("was not applied", self.told())
+            self.assertTrue((self.kept() / "refused-edit.md").is_dir())
+
     def test_a_step_that_changes_nothing_may_not_ask(self):
         run = self.now_run()
         run.current["read_only"] = True
@@ -565,6 +622,132 @@ class CutOff(Edits):
         self.assertEqual(self.command(self.digest)[0], 0)
         self.applied_whole()
 
+    def copies(self):
+        return [path.read_bytes() for path in sorted(self.kept().glob("protected-edit*"))]
+
+    def test_a_second_yes_keeps_the_text_the_first_was_for(self):
+        for name in ("changed", "gone", "the same"):
+            with self.subTest(name):
+                self.setUp()
+                file, aside = self.kept() / "protected-edit.md", self.kept() / "refused-edit.md"
+                agreed = file.read_bytes()
+                if name == "changed":
+                    file.write_text(GOOD)
+                elif name == "gone":
+                    file.unlink()
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual((self.copies(), (self.kept() / "protected-edit-1.md").read_bytes()), ([agreed], agreed))
+                self.assertEqual(hashlib.sha256(agreed).hexdigest(), self.events("protected_edit_applied")[0]["digest"])
+                self.assertEqual(aside.read_text() if aside.exists() else "", GOOD if name == "changed" else "")
+                run = self.now_run()
+                self.assertEqual(self.finish_agent(run, run.agent, "build").current["id"], "polish")
+
+    def stray(self, name, kind):
+        """Something in the run folder that workshop didn't write. Each folder holds a file, so nothing can take its place."""
+        path = self.kept() / name
+        if kind != "same":
+            path.unlink(missing_ok=True)
+        if kind == "folder":
+            path.mkdir()
+            (path / "inside").write_text(name)
+        elif kind in ("changed", "no leave"):
+            path.write_text(GOOD)
+            path.chmod(0 if kind == "no leave" else 0o644)
+        elif kind == "dead link":
+            path.symlink_to(self.root / "nowhere")
+        elif kind == "locked link":
+            locked = self.root / "locked"
+            locked.mkdir(0, exist_ok=True)
+            self.addCleanup(locked.chmod, 0o700)
+            path.symlink_to(locked / "x")
+        elif kind.endswith(" link"):
+            path.symlink_to({"own link": path, "folder link": self.work}[kind])
+        return [name] * (kind == "folder")
+
+    def test_a_second_yes_finishes_whatever_is_in_the_run_folder(self):
+        asides = ("gone", "changed", "folder", "no leave", "dead link", "locked link", "own link", "folder link")
+        files = ("same", *asides)
+        copy, stale = f"protected-edit-{'9' * 237}.md", f"stale-{'9' * 233}.refused-edit.md"  # one more digit is too long for a name
+        others = ({}, {"protected-edit-2.md": "folder"}, {"protected-edit-1.md": "no leave"}, {"protected-edit-1.md": "dead link"}, {"protected-edit-1.md": "locked link"}, {copy: "folder"}, {copy: "dead link", stale: "changed"})
+        for (file, aside, logged), other in zip(itertools.product(files, asides, (False, True)), itertools.cycle(others)):  # seven, so each meets every kind at the other two names
+            with self.subTest(file=file, aside=aside, other=other, logged=logged):
+                self.setUp()
+                agreed = (self.kept() / "protected-edit.md").read_text()
+                if logged:
+                    with mock.patch.object(protected_edit, "_keep_applied", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                        self.command(self.digest)
+                folders = [folder for entry in ({"protected-edit.md": file, "refused-edit.md": aside} | other).items() for folder in self.stray(*entry)]
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual((self.now_run().stands, self.events("check_failed")), ("working", []))
+                plain = [path for path in self.kept().glob("protected-edit*") if os.path.isfile(path) and os.access(path, os.R_OK)]
+                self.assertEqual([path.read_text() for path in plain], [agreed])
+                self.assertEqual(sorted(path.read_text() for path in self.kept().rglob("inside")), sorted(folders))
+                self.assertFalse(os.path.lexists(self.kept() / "protected-edit.md") or (self.root / "nowhere").exists())
+
+    def test_a_yes_finishes_where_the_run_folder_cannot_be_tidied(self):
+        def fails(*_):
+            raise OSError("no room")
+
+        # What fails, what is at `protected-edit.md`, then where the agreed text and the other diff are after the yes.
+        for on, call, file, agreed_at, other_at in (
+            (Path, "rename", "same", "protected-edit.md", ""),
+            (protected_edit, "write_whole", "changed", "", "refused-edit.md"),
+            (protected_edit, "_set_aside", "changed", "protected-edit-1.md", "protected-edit.md"),
+        ):
+            with self.subTest(call):
+                self.setUp()
+                agreed = (self.kept() / "protected-edit.md").read_text()
+                self.stray("protected-edit.md", file)
+                with mock.patch.object(on, call, fails):
+                    self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual(self.now_run().stands, "working")
+                there = {path.name: path.read_text() for path in self.kept().glob("*-edit*.md")}
+                self.assertEqual(there, {name: text for name, text in ((agreed_at, agreed), (other_at, GOOD)) if name})
+                [failed] = self.events("check_failed")
+                self.assertIn("no room", failed["reason"])
+                self.assertIn("Commit that change", self.told())
+                self.assertNotIn("not applied", self.told())
+
+    def test_a_kept_copy_never_takes_the_place_of_another(self):
+        (self.kept() / "protected-edit-2.md").write_text("an earlier one")
+        self.assertEqual(self.command(self.digest)[0], 0)
+        self.applied_whole()
+        self.assertEqual((self.kept() / "protected-edit-2.md").read_text(), "an earlier one")
+        self.assertTrue((self.kept() / "protected-edit-3.md").exists())
+
+    def older(self):
+        """The run as code from before `edit_text` saved it, with a record of that shape."""
+        path = self.engine.store.path("repo", "DE-1")
+        saved = json.loads(path.read_text())
+        saved.pop("edit_text", None)
+        self.assertEqual(sorted(saved["edit_shown"]), ["accepts", "diff", "files", "reasons"])
+        path.write_text(json.dumps(saved))
+
+    def test_a_run_that_older_code_stopped_takes_its_first_yes_at_once(self):
+        self.setUp()
+        run = self.now_run()
+        run.edit_write = False
+        self.engine.save(run)
+        self.older()
+        self.assertEqual(self.command(self.digest)[0], 0)
+        self.applied_whole()
+
+    def test_a_run_that_older_code_cut_off_never_keeps_a_changed_file(self):
+        for changed in (True, False):
+            with self.subTest(changed=changed):
+                self.setUp()
+                self.older()
+                file = self.kept() / "protected-edit.md"
+                agreed = file.read_bytes()
+                if changed:
+                    file.write_text(GOOD)
+                self.assertEqual(self.command(self.digest)[0], 0)
+                self.applied_whole()
+                self.assertEqual(self.copies(), [] if changed else [agreed])
+
     def test_a_second_yes_writes_nothing_where_a_file_holds_neither_text(self):
         self.put(SETTINGS, "mine\n")
         for _ in range(2):
@@ -649,6 +832,140 @@ class CutOff(Edits):
         outside.rename(self.work / ".claude")
         self.assertEqual(self.command(self.digest)[0], 0)
         self.applied_whole()
+
+
+class Leftover(Edits):
+    """A yes applied the diff, but nothing can move or remove `protected-edit.md`. The diff fits twice, so a second ask would show."""
+
+    TWICE = edit(f"--- a/{SETTINGS}\n+++ b/{SETTINGS}\n@@ -1,6 +1,7 @@\n x\n x\n x\n+x\n x\n x\n x\n", SETTINGS)
+
+    def setUp(self, blind=()):
+        super().setUp()
+        self.put(SETTINGS, "x\n" * 8)
+        self.file = self.kept() / "protected-edit.md"
+        self.stuck = contextlib.ExitStack()
+        self.addCleanup(self.stuck.close)
+        for name in ("rename", "replace", "unlink"):
+            self.stuck.enter_context(mock.patch.object(Path, name, self.fails(getattr(Path, name))))
+        self.ask(self.TWICE)
+        with contextlib.ExitStack() as second:
+            if blind:
+                with mock.patch.object(protected_edit, "_write", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    self.yes()
+                second.enter_context(self.blind(blind))
+            self.assertEqual(self.yes()[0], 0)
+        self.assertEqual((self.now_run().stands, self.file.read_text()), ("working", self.TWICE))
+
+    def fails(self, real):
+        def call(path, *args, **kwargs):
+            if path == self.file:
+                raise OSError("no leave")
+            return real(path, *args, **kwargs)
+        return call
+
+    def blind(self, names):
+        """Workshop can't look at the file in these ways."""
+        return mock.patch.multiple(Path, **{name: self.fails(getattr(Path, name)) for name in names})
+
+    def applied_once(self):
+        self.assertEqual((self.text(), len(self.events("protected_edit_applied"))), ("x\n" * 9, 1))
+        self.assertFalse((self.kept() / "refused-edit.md").exists())
+        self.assertNotIn("was not applied", "\n".join(path.read_text() for path in self.kept().glob("prompt-*.md")) + self.told())
+
+    def test_each_turn_goes_on_while_it_cannot_be_moved_and_keeps_it_once_it_can(self):
+        run = self.now_run()
+        run = self.finish_agent(run, run.agent, "build")
+        self.assertEqual((run.stands, run.current["id"], self.file.exists()), ("working", "polish", True))
+        self.assertEqual(len(self.events("check_failed")), 2)  # the yes, then the turn
+        self.stuck.close()
+        self.finish_agent(run, run.agent, "polish")
+        self.assertEqual([path.name for path in self.kept().glob("protected-edit*")], ["protected-edit-1.md"])
+        self.assertEqual(((self.kept() / "protected-edit-1.md").read_text(), self.now_run().edit_left), (self.TWICE, []))
+        self.applied_once()
+
+    def test_one_that_workshop_cannot_look_at_for_a_while_is_still_the_applied_one(self):
+        for names, at_yes in itertools.product((["read_bytes"], ["read_bytes", "stat"]), (True, False)):
+            with self.subTest(names, at_yes=at_yes):
+                self.stuck.close()
+                self.setUp(names if at_yes else ())
+                logged = len(self.events("check_failed"))
+                run = self.now_run()
+                with contextlib.nullcontext() if at_yes else self.blind(names):
+                    run = self.finish_agent(run, run.agent, "build")
+                self.assertEqual((run.stands, run.edit_digest, run.current["id"]), ("working", "", "polish"))
+                self.assertEqual(len(self.events("check_failed")), logged + 1)
+                self.stuck.close()
+                self.finish_agent(run, run.agent, "polish")
+                self.assertEqual([(path.name, path.read_text()) for path in self.kept().glob("protected-edit*")], [("protected-edit-1.md", self.TWICE)])
+                self.assertEqual(self.now_run().edit_left, [])
+                self.applied_once()
+
+    def test_one_whose_copy_is_there_already_leaves_no_second_copy(self):
+        (self.kept() / "protected-edit-1.md").write_text(self.TWICE)
+        self.stuck.close()
+        run = self.now_run()
+        self.finish_agent(run, run.agent, "build")
+        self.assertEqual([path.name for path in self.kept().glob("protected-edit*")], ["protected-edit-1.md"])
+        self.applied_once()
+
+    def test_a_diff_the_agent_writes_over_it_is_asked_even_where_it_is_the_same(self):
+        for text in (self.TWICE, edit(added(".mcp.json", "{}"), ".mcp.json")):
+            with self.subTest(text):
+                self.setUp()
+                self.file.write_text(text)
+                os.utime(self.file, ns=(0, self.now_run().edit_left[1] + 1))  # a coarse clock can give both writes one time
+                run = self.now_run()
+                self.tools.statuses[run.agent] = "idle"
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, bool(run.edit_digest), run.edit_left), ("wait", True, []))
+
+    def test_it_never_counts_as_an_open_question(self):
+        run = self.now_run()
+        self.tools.statuses[run.agent] = "unknown"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.phase), ("working", "prompted"))
+        self.tools.statuses[run.agent] = "gone"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, len(run.ruled)), ("working", 1))
+        self.finish_agent(run, run.step_agent or run.agent, "build")
+        self.assertEqual([event["asked"] for event in self.events("spent")][-1], False)
+        self.applied_once()
+
+    def test_a_restart_still_knows_it(self):
+        run = self.engine.start("repo", "DE-1", self.root, "main", self.now_run().pipeline, self.source, restart=True)
+        self.assertTrue(self.file.exists())
+        run = self.finish_agent(run, run.step_agent or run.agent, "build")
+        self.assertEqual((run.stands, run.edit_digest, run.current["id"]), ("working", "", "polish"))
+        self.applied_once()
+
+
+class Always(Edits):
+    """Each rule on inputs made from a fixed seed."""
+
+    def test_the_kept_copy_has_the_logged_hash_and_a_yes_finished_twice_leaves_one(self):
+        rng = random.Random(1101)
+        for n in range(40):
+            words = "".join(rng.choices("a \t`é漢😀\u202e\\\"", k=rng.randrange(1, 30)))
+            text = f"- `{SETTINGS}`: x{words}\r\n{words}\n\n" + diff(SETTINGS, "{}", f"x{words}")
+            cut, meddled = rng.choice(("no", "before the write", "after the log", "before the copy")), rng.choice(("same", "changed", "gone"))
+            with self.subTest(n=n, cut=cut, meddled=meddled, text=text):
+                self.setUp()
+                file = self.kept() / "protected-edit.md"
+                digest = self.ask(text).edit_digest
+                self.assertTrue(digest)
+                stops = {"before the write": (protected_edit, "_write"), "before the copy": (self.engine, "_numbered"), "after the log": (protected_edit, "_clear")}
+                if cut != "no":
+                    with mock.patch.object(*stops[cut], side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                        self.command(digest)
+                    if meddled == "changed":
+                        file.write_text(GOOD)
+                    elif meddled == "gone":
+                        file.unlink(missing_ok=True)
+                self.assertEqual(self.command(digest)[0], 0)
+                [event] = self.events("protected_edit_applied")
+                [kept] = self.kept().glob("protected-edit*")
+                self.assertEqual((kept.name, kept.read_bytes(), hashlib.sha256(kept.read_bytes()).hexdigest()), ("protected-edit-1.md", text.encode(), event["digest"]))
+                self.assertEqual(self.text(), f"x{words}\n")
 
 
 class Killed(Edits):
@@ -968,7 +1285,9 @@ class Told(unittest.TestCase):
             run = Run("r", "1", "/", "main", {"steps": []}, **fields)
             for step, told in (({"id": "x"}, True), ({"id": "x", "read_only": True}, False), ({"id": "x", "interactive": True}, False)):
                 with self.subTest(**fields, **step):
-                    self.assertEqual(PROTECTED in step_prompt(run, step, "Do it.", {}), told)
+                    text = step_prompt(run, step, "Do it.", {"{run}": "/run"})
+                    self.assertEqual(PROTECTED.replace("{run}", "/run") in text, told)
+                    self.assertEqual("Send one ask at a time: `/run/ask.md` or `/run/protected-edit.md`, never both in one turn." in text, told)
 
 
 if __name__ == "__main__":
