@@ -222,6 +222,10 @@ class Interventions:
         """Who sent this command, for an entry that holds its words: said.py."""
         return PRINCIPAL if self.principal else PERSON
 
+    def _passed_by(self) -> str:
+        """Who passed a step, whoever's words `_by` says the note holds: features/late_findings.md."""
+        return PERSON if self.person or self.comment or self.deciding else PRINCIPAL
+
     def _take_back(self, run: Run, who: str, to: str = "", by: str = "", sender: str = "", verdict: str = "REJECTED", note: str | None = None) -> None:
         """The one place that saves who sent the work back, so no old sender stays. `who` is empty for a check or workshop itself. `note` is for a no at a gate alone, which is logged even with no step `to` go to: features/note.md."""
         run.sent_back_by = who
@@ -404,7 +408,7 @@ class Interventions:
                 self.store.event(run, "check_failed", reason=f"hidden tests: {failed}")
         for name, module in features.having("step_passed").items():
             self._feature_hook(run, name, "step_passed", partial(module.step_passed, self, run, step))
-        self.store.event(run, "overridden", step=step["id"], note=self._spoken(note), by=self._by())
+        self.store.event(run, "overridden", step=step["id"], note=self._spoken(note), by=self._by(), passed_by=self._passed_by())
         step.pop("answered", None)
         run.ended(step["id"], "passed by hand")
         if _sorts_findings(step):

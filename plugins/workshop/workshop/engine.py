@@ -673,6 +673,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self.store.event(run, "check_failed", reason=str(failed))
         if run.replying:
             run.left_drafts = run.holds_drafts  # now, as any agent can empty the file later
+            run.findings_told = "owed" if run.review_findings else ""
         verdict = self._shadow(run, "handover") if not run.on_a_pr else ""  # before the post, as the handover shows its percentile
         self._post(run, "\n\n".join(part for part in (f"Draft PR ready: {run.pr}", self.handover(run), summary(self.store.events(run))) if part))
         self.source_for(run).finish(run.key)

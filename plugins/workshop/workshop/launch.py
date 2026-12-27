@@ -502,8 +502,8 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     path = Path(repo["path"]).expanduser()
     key = f"reply-{number}"
     old = engine.store.load(name, key) if engine.store.exists(name, key) else None
-    if old and not old.replied:  # nobody has answered what the last review found
-        found = found or old.review_findings
+    if old and (old.owes_comment or not old.replied):  # nobody has answered what the last review found, bar what the PR says is fixed
+        found = found or (old.findings_open if old.findings_told in ("up", "settled") else old.review_findings)
     source = ReplySource(path, repo.get("bots", []), found)
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found)

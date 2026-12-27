@@ -14,7 +14,7 @@ git = dropping.git
 
 
 class PushTools(dropping.RealGit):
-    unpushed, push, remote_tip, contains, fork_point = Tools.unpushed, Tools.push, Tools.remote_tip, Tools.contains, Tools.fork_point
+    unpushed, unpushed_commits, push, remote_tip, contains, fork_point = Tools.unpushed, Tools.unpushed_commits, Tools.push, Tools.remote_tip, Tools.contains, Tools.fork_point
     commit_all, made_here, merging, stage, force_push = Tools.commit_all, Tools.made_here, Tools.merging, Tools.stage, Tools.force_push
 
 

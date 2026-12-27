@@ -14,6 +14,8 @@ The plan is under `## Rework plan` in `{run}/reply.md`. The PR and its comments 
 
 The draft replies are in `{run}/replies.json`. Where what you build differs from what a reply says, change that reply to match, and keep the form of the file.
 
+If `{run}/late-findings.json` exists, it has an entry for each finding of a second AI review. Where you fixed one, commit the fix, then put that commit in its entry in place of the `reason`, such as `{"id": "F1", "commit": "1a2b3c4d"}`. Leave the other entries as they are.
+
 Write `{out}`: what changed and why, and what the author should look at. Workshop then runs the repo's checks and a fresh AI review.
 
 If only the author can settle something and no safe choice exists, write the one question to `{run}/ask.md` and stop, without a report. If they answer you here in the pane instead, delete `{run}/ask.md` and finish the step. `{run}/answers.md`, if it exists, has their answers and guidance. An answer there to the question on the card of the plan is settled. Where a question has two answers, the last one counts.

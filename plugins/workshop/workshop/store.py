@@ -196,6 +196,9 @@ class Run:
     handed: bool = False  # its blocking finding went to a reply run
     own_rework: str = ""  # why a reply run built its rework with no yes, which `explain` says
     review_findings: str = ""  # on a reply run, the whole text of each finding of the review it answers, as that review's own report is written over
+    findings_told: str = ""  # whether the PR has the comment on those: `owed` once the run ends, then `up` or `gave up`, and `settled` once they hold no merge: features/late_findings.md
+    findings_open: str = ""  # the text of those with no fix, as that comment was written
+    pushed_commits: list[str] = field(default_factory=list)  # each commit a reply run pushed
     over_budget: bool = False  # stopped for what it has spent, until you answer
     budget_from: float = 0.0  # what it had spent when you last let it carry on
     budget_told: bool = False  # you've had this allowance's 80% notice
@@ -410,17 +413,22 @@ class Run:
         if self.stands != "finished" or self.over:
             return False
         if self.on_a_pr:
-            return not self.replied and not (self.posted and self.posted == self.reviewed) and not self._nothing_to_send()
+            return self.findings_told == "gave up" or not self.replied and not (self.posted and self.posted == self.reviewed) and not self._nothing_to_send()
         return bool(self.pr) and not self.opened and not self.deployed
 
     @property
     def owes_replies(self) -> bool:
-        """A reply still being made, or waiting on your go."""
-        return self.replying and not self.replied and (self.stands != "finished" or self.with_you)
+        """A reply still being made, or waiting on your go or its comment on the PR."""
+        return self.replying and (self.owes_comment or not self.replied and (self.stands != "finished" or self.with_you))
+
+    @property
+    def owes_comment(self) -> bool:
+        """What a second AI review found isn't on the PR yet: features/late_findings.md."""
+        return self.findings_told in ("owed", "gave up")
 
     def _nothing_to_send(self) -> bool:
         """Whether a finished reply run has nothing for your go to settle."""
-        if not self.replying or self.review_findings or self.left_drafts or self.left_unpushed or self.push_waits or not self.folder:
+        if not self.replying or self.review_findings and self.findings_told != "settled" or self.left_drafts or self.left_unpushed or self.push_waits or not self.folder:
             return False
         return not self.holds_drafts
 
