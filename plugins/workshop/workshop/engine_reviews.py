@@ -8,7 +8,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Park, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, place, read_agent_file, review_report, risk_view, section, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, verdicts
 from .said import PERSON
 from .store import Run
 from .tools import LOCAL_SETTINGS, sets_checks
@@ -189,7 +189,7 @@ class Reviews:
             if report.exists():
                 if report.stat().st_mtime_ns not in run.old_reports:
                     text, why = self.reviewer_report(run)
-            elif kept := sorted((path for path in [*self._numbered(report).values(), *report.parent.glob(f"stale-*.{report.name}")] if path.stat().st_mtime_ns not in run.old_reports), key=lambda path: path.stat().st_mtime_ns):
+            elif kept := sorted((path for path in [*self._numbered(report).values(), *report.parent.glob(f"stale-*.{report.name}")] if opens(path) and path.stat().st_mtime_ns not in run.old_reports), key=lambda path: path.stat().st_mtime_ns):
                 report, why = kept[-1], "workshop set it aside and no new one came."
             blocking = blocking_ids(text)
             # `folder_ino` is noted as an agent gets work. One that got some and gave no verdict is never silent.

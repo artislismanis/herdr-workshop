@@ -224,6 +224,8 @@ def _set_aside(engine: Engine, run: Run) -> Path:
     aside = path.with_name(REFUSED_EDIT)
     if not os.path.lexists(path):
         return aside
+    if aside.is_symlink():
+        aside.unlink()
     if os.path.isdir(path) or os.path.isdir(aside):  # neither can take the place of the other
         engine._to_stale(path.parent, [aside])
     return path.replace(aside)

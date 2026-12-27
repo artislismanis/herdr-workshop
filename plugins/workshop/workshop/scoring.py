@@ -11,6 +11,7 @@ from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER
 from .launch import PATIENCE, config_path, locked
 from .pipeline import contract_text, standards
+from .review import opens
 from .shadow import claims
 from .shell import ToolError
 from .store import Run, stamp
@@ -149,7 +150,7 @@ def _reports(engine: Engine, run: Run, target: str, delivery: Delivery) -> str:
             continue
         report = engine.store.files(run) / step.get("output", f"{step['id']}.md")
         aside = [p for p in report.parent.glob("stale-*") if re.fullmatch(rf"stale-\d+\.{re.escape(report.stem)}(-\d+)?{re.escape(report.suffix)}", p.name)]  # a later `send-to` renamed them
-        rounds = [p for p in (report, *engine._numbered(report).values(), *aside) if p.exists() and claimed - 1 <= p.stat().st_mtime <= handed + 1]
+        rounds = [p for p in (report, *engine._numbered(report).values(), *aside) if opens(p) and claimed - 1 <= p.stat().st_mtime <= handed + 1]
         if rounds:
             found[report.name] = max(rounds, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
     return "\n\n".join(f"### {name}\n\n{_cut(text, REPORTS_ROOM // len(found))}" for name, text in found.items())

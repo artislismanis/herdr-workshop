@@ -969,7 +969,7 @@ class Interventions:
     def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
         """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
         nth = next_number(int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
-        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if os.path.lexists(path)}
+        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if os.path.exists(path)}
 
     def _is_question(self, run: Run) -> bool:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""

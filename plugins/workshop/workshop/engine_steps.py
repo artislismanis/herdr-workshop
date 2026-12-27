@@ -19,7 +19,7 @@ from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks,
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
 from .reason_codes import code_of
-from .review import addressed, as_notes, drop_findings, finding_blocks, findings, review_report, verdicts, with_needs_you, with_verdict
+from .review import addressed, as_notes, drop_findings, finding_blocks, findings, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
 from .store import Run
@@ -1817,7 +1817,7 @@ class Steps:
         if run.loops.get(asked):
             return []
         # One raised before was checked then, or is a person's call, so it isn't second-guessed. A `pre-existing` one never was.
-        earlier = {(f["id"], f["summary"]) for path in self._numbered(report).values() for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
+        earlier = {(f["id"], f["summary"]) for path in self._numbered(report).values() if opens(path) for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
         new = [f for f in found if f["kind"] == "blocking" and (f["id"], f["summary"]) not in earlier]
         if not new:
             return []
@@ -1938,7 +1938,7 @@ class Steps:
         text = report.read_text(encoding="utf-8", errors="replace")
         still = [f for f in review_report(text)["findings"] or [] if f["kind"] == "blocking"]
         numbered = self._numbered(report)
-        earlier = [review_report(numbered[n].read_text(encoding="utf-8", errors="replace"))["findings"] for n in sorted(numbered, reverse=True)]
+        earlier = [review_report(numbered[n].read_text(encoding="utf-8", errors="replace"))["findings"] for n in sorted(numbered, reverse=True) if opens(numbered[n])]
         listed, any_tried = [], False
         for finding in still:
             tries = [finding["tried"]] if finding["tried"] else []
