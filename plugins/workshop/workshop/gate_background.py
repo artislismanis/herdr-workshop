@@ -98,7 +98,7 @@ def change(run: Run, folder: Path, proposal: str) -> str:
 
 
 def grouped(lines: list[str], known: Iterable[str] = ()) -> list[list[str]]:
-    """The lines of each step, with a step for each row of a table. `release.md` keeps no blank line, so there a plain line after a step that is `known` starts its own."""
+    """The lines of each step, with a step for each row of a table. `release.md` keeps blank lines only by a code block, so there a plain line after a step that is `known` starts its own."""
     code, found = fenced(lines), []
     depth, bulleted, apart, listed, table = 0, False, False, False, False
     for number, line in enumerate(lines):
