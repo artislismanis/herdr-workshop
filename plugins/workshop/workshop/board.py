@@ -1658,17 +1658,17 @@ class Board:
             return any(LINK_KEYS[kind][0] == key for kind, _ in self.asking.links)
         if key in ANYWHERE:
             return True
-        lines, was = self.lines(width), (self.picked, self.side, self.earlier, self.unfolded)
-        if frame.ref != (self.open or self.selected(lines)):
-            if frame.ref not in self.choices(lines):
-                return False
-            self.picked, self.side, self.earlier = frame.ref, 0, False
-        self.unfolded = frame.story
-        if not key:
-            return True
-        offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
-        if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
-            return True
+        was, self.unfolded = (self.picked, self.side, self.earlier, self.unfolded), frame.story
+        lines = self.lines(width)  # in the full page this is the story, so the fold comes first
+        selected = frame.ref == (self.open or self.selected(lines))
+        if selected or frame.ref in self.choices(lines):
+            if not selected:
+                self.picked, self.side, self.earlier = frame.ref, 0, False
+            if not key:
+                return True
+            offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
+            if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
+                return True
         self.picked, self.side, self.earlier, self.unfolded = was
         return False
 

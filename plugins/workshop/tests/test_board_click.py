@@ -385,6 +385,41 @@ class Stories(Case):
         self.held_over(f"key:{ord('e')}", lambda: self.stop("2"))
         self.assertEqual((self.board.earlier, self.board.unfolded), (True, ("r", "2")))
 
+    def test_any_button_or_link_in_the_full_page_acts_if_a_reload_leaves_it_there(self):
+        """The rule always holds, at any width, for a story open or folded at the press."""
+        chance = random.Random(18)
+        landed = collections.Counter()
+        older, report = f"key:{ord('e')}", ("#file", str(self.store.files(run("2")) / "plan.md"))
+        for turn in range(150):
+            width, wanted, before, after = chance.choice((NARROW, BROAD)), chance.choice((older, report, f"key:{FOLD}")), *(chance.choice(("stop", "working")) for _ in range(2))
+            if wanted == f"key:{FOLD}":
+                before = "stop"  # a working run has no line to fold under
+            opened = wanted != f"key:{FOLD}" or chance.random() < 0.5
+            self.stop("2", before)
+            self.reread()
+            self.board.picked = self.board.open = ("r", "2")
+            self.board.viewing, self.board.earlier, self.board.unfolded = "", False, ("r", "2") if opened else None
+            self.held_over(wanted, lambda: (self.stop("2", after), self.stop("0", chance.choice(("stop", "working")))), width)
+            with self.subTest(turn=turn, width=width, wanted=wanted, before=before, after=after, opened=opened):
+                self.assertEqual((self.board.open, self.board.earlier, self.board.viewing), (("r", "2"), wanted == older, report[1] if wanted == report else ""))
+                if after == "stop":
+                    self.assertEqual(self.board.unfolded == ("r", "2"), not opened if wanted == f"key:{FOLD}" else True)
+                landed[wanted, before, after] += 1
+        self.assertGreater(min(landed.values()), 3)
+        self.assertEqual(len(landed), 10)
+
+    def test_a_button_that_has_gone_from_the_full_page_leaves_the_fold_as_it_was(self):
+        self.stop("2", "working")
+        self.reread()
+        self.board.picked = self.board.open = ("r", "2")
+        self.held_over(f"key:{ord('e')}", lambda: (self.stop("2"), (self.store.files(run("2")) / "plan-1.md").unlink()))
+        self.assertEqual((self.board.earlier, self.board.open, self.board.unfolded), (False, ("r", "2"), None))
+
+    def test_a_link_whose_row_has_gone_leaves_the_fold_as_it_was(self):
+        self.board.picked = self.board.unfolded = ("r", "3")
+        self.held_over(("#file", str(self.store.files(run("3")) / "plan.md")), lambda: self.store.path("r", "3").unlink())
+        self.assertEqual((self.board.viewing, self.board.unfolded), ("", None))
+
     def test_the_line_that_opens_a_story_opens_the_one_it_was_drawn_for(self):
         self.draw()
         first = self.shown()
