@@ -19,6 +19,7 @@ INSTALLED_STATE = "workshop-installed.json"
 EVERY = 86400
 CHECKOUT = Path(__file__).resolve().parents[3]
 LINK = Path.home() / ".local/bin/workshop"
+PLUGIN_UPDATE = "herdr plugin update workshop"
 INSTALLED = "Installed"
 FETCH_SECONDS, INSTALL_SECONDS, DOCTOR_SECONDS = 60, 900, 300
 UNDO_TRIES = 4
@@ -36,6 +37,16 @@ class DoctorFailed(ToolError):
     def __init__(self, said: str, lines: list[str]) -> None:
         super().__init__(said)
         self.lines = lines
+
+
+def managed(checkout: Path) -> bool:
+    """Whether herdr installed this copy from GitHub. It then owns the folder, and each update gets a new one."""
+    return "/plugins/github-installations/" in str(checkout)
+
+
+def command(checkout: Path) -> str:
+    """What updates this copy."""
+    return PLUGIN_UPDATE if managed(checkout) else "workshop update"
 
 
 def ancestor(checkout: Path, old: str, new: str) -> bool:
@@ -109,6 +120,8 @@ def installed_copy(checkout: Path, link: Path) -> bool:
 
 def guard_clone(checkout: Path, link: Path) -> None:
     """Refuses unless the checkout is the installed copy, on `main` with nothing of its own."""
+    if managed(checkout):
+        raise ToolError(f"herdr manages {checkout}, so nothing was updated. Update it with: {PLUGIN_UPDATE}")
     if not installed_copy(checkout, link):
         raise ToolError(f"{checkout} isn't the installed workshop, which is {link.resolve()}. Run workshop update from the installed copy.")
     branch = git(checkout, "branch", "--show-current")

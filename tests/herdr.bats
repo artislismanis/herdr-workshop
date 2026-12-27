@@ -173,7 +173,7 @@ install() { run --separate-stderr "$REPO_ROOT/install.sh" "$@"; }
   install
   run --separate-stderr "$HOME/.local/bin/workshop" doctor
   [ "$status" -eq 1 ]
-  echo "$stderr" | grep -q "no config at"
+  echo "$output" | grep -q "^FAIL config: no config at"
   run "$HOME/.local/bin/workshop" advance
   [ "$status" -eq 0 ]
 }

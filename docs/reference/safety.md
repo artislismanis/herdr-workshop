@@ -90,6 +90,8 @@ The git rules hold after `git -C` and `git -c` too, behind a full path such as `
 
 The acting guard splits a command at `&&`, `||`, `&`, `|`, `;`, `(`, `)` and new lines. This way it refuses `true & workshop approve r/5` and `$(workshop approve r/5)`. It reads [other spacing](#spaces-between-words) as one space. It splits inside quotes too. That can refuse quoted text after any of those marks. A commit message with `(workshop approve r/5)` in it is one case. Use `git commit -F <file>` for that. The acting guard judges `workshop` and `herdr` commands alone.
 
+The hooks of a run agent run `~/.local/bin/workshop`. They work where that folder isn't on `PATH`. With no link, the acting guard and the [hook on spacing](#spaces-between-words) refuse each Bash call.
+
 A run agent is also refused each command from a [feature file](commands.md#feature-files) that lacks `reads=True`. A broken feature file stops all those commands from running, whatever its import raises. The guard then adds no rule for them, as failing there would block every Bash call that names `workshop`.
 
 The deny list of a [second check](../../plugins/workshop/workshop/features/second_check.md) also covers `git push` and `gh` writes. Behind `env`, `sh -c`, `bash -c`, `bash -lc`, `zsh -c`, `workshop suite` and a full path, all of `gh` is refused, reads too. `git push` is refused there as well. A Lead has the same rules, but `git push` behind `workshop suite` gets past them. Where `read_only_token_file` is set, the checker gets that token, as each read-only step does.

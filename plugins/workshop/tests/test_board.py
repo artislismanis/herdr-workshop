@@ -537,6 +537,13 @@ class HerdrNotice(unittest.TestCase):
         self.assertIn("workshop is 2 behind", self.status("", ["Fix b", "Fix a"]))
         self.assertNotIn("behind", self.status(""))
 
+    def test_a_copy_herdr_installed_names_the_command_of_herdr_and_no_key(self):
+        self.assertIn("behind: workshop update, or u", self.status("", ["Fix"]))
+        with mock.patch("workshop.board.CHECKOUT", Path("/h/.config/herdr/plugins/github-installations/workshop-1/1-0/checkout")):
+            said = self.status("", ["Fix"])
+        self.assertIn("behind: herdr plugin update workshop", said)
+        self.assertNotIn("or u", said)
+
 
 class Operate(unittest.TestCase):
     def test_sweeps_say_when_they_ran_and_when_they_run_next(self):
@@ -1003,7 +1010,7 @@ class OpenPrincipal(unittest.TestCase):
                 Tools().open_principal(lead)
             kept = json.loads((lead / ".claude" / "settings.local.json").read_text())
         self.assertEqual(kept["env"]["OTEL_RESOURCE_ATTRIBUTES"], "host=dev,role=principal")
-        self.assertEqual(kept["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "workshop hide-tokens")
+        self.assertEqual(kept["hooks"]["PostToolUse"][0]["hooks"][0]["command"], "~/.local/bin/workshop hide-tokens")
 
     def test_the_tab_takes_the_connectors_named_for_it(self):
         tabs = {"result": {"tabs": []}}

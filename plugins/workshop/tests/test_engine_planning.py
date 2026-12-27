@@ -2,6 +2,7 @@ import isolation  # noqa: F401
 import itertools
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -1337,6 +1338,80 @@ class Prepare(unittest.TestCase):
         self.work_item.add_part = add
         self.engine.resume(run)
         self.assertIn("PR 2 is 8 and waits for PR 1.", self.work_item.reports[-1])
+
+    def failing_links(self, bad):
+        """A split whose tracker files each issue, then links it. The links whose number, from 0, is in `bad` fail. Returns the issues filed and the links made."""
+        self.splitting()
+        filed, linked, tries = [], [], itertools.count()
+
+        def link_part(original, blocker, key):
+            if next(tries) in bad:
+                raise ToolError("Jira down")
+            linked.append((key, blocker))
+
+        def add_part(original, blocker, title, body):
+            key = str(8 + len(filed))
+            filed.append(key)
+            sources.FILED(key)
+            link_part(original, blocker, key)
+            return key
+
+        self.work_item.add_part, self.work_item.link_part = add_part, link_part
+        return filed, linked
+
+    def restarted(self):
+        return self.engine.start("r", "prep-7", self.root, "main", load("large"), self.source, preparing=True, until=2, restart=True)
+
+    def test_the_split_comment_names_the_blocker_a_restart_linked(self):
+        filed, linked = self.failing_links({0})
+        self.assertEqual(self.design(self.SPLIT).stands, "stop")
+        self.agree(self.agree(self.restarted()), "design", self.SPLIT)
+        self.assertEqual((filed, linked), (["8", "9"], [("8", "7"), ("9", "8")]))
+        self.assertIn("PR 2 is 8 and waits for PR 1. PR 3 is 9 and waits for PR 2.", self.work_item.reports[-1])
+
+    def test_a_restart_links_to_the_blocker_in_the_new_design(self):
+        _, linked = self.failing_links({1})
+        self.design(self.SPLIT)  # PR 3 is owed its link to 8
+        self.agree(self.agree(self.restarted()), "design", self.SPLIT.replace("X-Small (1 Day)", "alone"))
+        self.assertEqual(linked, [("8", "7"), ("9", "7")])
+        self.assertIn("PR 3 is 9 and waits for PR 1.", self.work_item.reports[-1])
+
+    def test_two_restarts_before_the_sign_off_still_file_the_owed_link(self):
+        _, linked = self.failing_links({0})
+        self.design(self.SPLIT)
+        self.restarted()
+        self.agree(self.agree(self.restarted()), "design", self.SPLIT)
+        self.assertEqual(linked, [("8", "7"), ("9", "8")])
+
+    def test_a_link_that_fails_again_after_a_restart_is_still_owed(self):
+        filed, linked = self.failing_links({0, 1})
+        self.design(self.SPLIT)
+        run = self.agree(self.agree(self.restarted()), "design", self.SPLIT)
+        self.assertEqual((run.stands, self.engine.store.load("r", "prep-7").unlinked, linked), ("stop", "8", []))
+        self.engine.resume(run)
+        self.assertEqual((filed, linked), (["8", "9"], [("8", "7"), ("9", "8")]))
+
+    def test_each_part_is_filed_and_linked_once_however_often_it_restarts(self):
+        """The same result when run twice, on failures, retries and restarts made from a fixed seed."""
+        dice = random.Random(1401)
+        for case in range(60):
+            bad = {n for n in range(6) if dice.random() < 0.4}
+            with self.subTest(case=case, bad=bad):
+                self.setUp()
+                self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+                filed, linked = self.failing_links(bad)
+                run = self.design(self.SPLIT)
+                while run.stands == "stop":
+                    if dice.random() < 0.5:
+                        run = self.engine.resume(run)
+                        continue
+                    for _ in range(dice.randint(1, 2)):
+                        run = self.restarted()
+                    run = self.agree(self.agree(run), "design", self.SPLIT)
+                once = (["8", "9"], [("8", "7"), ("9", "8")])
+                self.assertEqual((filed, linked), once)
+                self.agree(self.agree(self.restarted()), "design", self.SPLIT)
+                self.assertEqual((filed, linked), once)
 
     def test_a_write_that_fails_part_way_resumes_without_filing_twice(self):
         filed, _ = self.splitting(fail_on=2)

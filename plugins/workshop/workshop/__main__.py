@@ -22,7 +22,7 @@ from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
 from .chat import CHAT, Chat
-from .doctor import doctor, saved_files, Result
+from .doctor import doctor, machine, no_config, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, PREFIX, PROMPT_MINUTES, QUIET_MINUTES, STALL_MINUTES, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .finishing import DECIDED, SHOWN_SECONDS, awaits_go, finish, finish_choices, finish_reply, finish_review, here, offer_reply, pick, post_review, refresh_soon, step_away
@@ -312,13 +312,13 @@ def show_refresh(cfg: dict[str, Any], store: Store) -> None:
         print(f"Checks and clashes of open PRs: {failed}")
 
 
-def show_result(r: Result) -> None:
-    said = r.note if r.ok else r.detail
+def say_result(r: Result) -> None:
+    said = ": ".join(part for part in (r.need, r.note if r.ok else r.detail) if part)
     print(f"{'skip' if r.skipped else 'ok  ' if r.ok else 'FAIL'} {r.name}{': ' + said if said else ''}", flush=True)
 
 
 def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
-    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), show_result)
+    results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
     return 0 if all(r.ok for r in results) else 1
 
 
@@ -444,7 +444,11 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if command == "finish" and not config_path().exists():
         return post_review(here())  # no runs here, so it's a plain PR review
     if not config_path().exists():
-        print(f"workshop: no config at {config_path()}. Copy config.example.toml there.", file=sys.stderr)
+        if command == "doctor":
+            for result in (*machine(), no_config()):
+                say_result(result)
+            return 1
+        print(f"workshop: {no_config().detail}", file=sys.stderr)
         return 1
     try:
         cfg = config()
@@ -459,9 +463,9 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return 1
     if bad := bad_config(cfg):
         if command == "doctor":
-            show_result(Result("config", False, bad))
+            say_result(Result("config", False, bad))
             for result in saved_files(root):
-                show_result(result)
+                say_result(result)
             return 1
         print(f"workshop: {bad}", file=sys.stderr)
         return 1

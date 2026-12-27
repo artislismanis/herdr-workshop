@@ -4,6 +4,8 @@
 
 Added [move the saved files](how-to/move-saved-files.md), the steps of the one move to format 3. [Run files](reference/run-files.md) says how the files are after it.
 
+Added [workshop alone](reference/install.md#workshop-alone). It says how to install, update and remove the plugin with no workbench. A table lists what you go without.
+
 Added [config keys](reference/config.md), a page with each key of `config.toml` and its default. A test keeps it complete.
 
 Rewrote [See delivery over time](how-to/see-delivery-over-time.md) for a dashboard of five questions, with a picture of it. The spend on that dashboard comes from the events of workshop. [See what to fix next](how-to/see-what-to-fix-next.md#spend-left-out-of-the-figures) names the one dashboard whose totals differ.

@@ -14,7 +14,7 @@ import test_engine_keeping
 import test_engine_planning
 import test_land
 from fakes import Case, to_draft
-from test_github_limit_parks import GH
+from test_github_limit_stops import GH
 from workshop import shell, sources
 from workshop.board import Board
 from workshop.engine_base import MOVED

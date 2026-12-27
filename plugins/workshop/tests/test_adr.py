@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import sys
 import tempfile
 import unittest
@@ -138,6 +139,38 @@ class Writing(unittest.TestCase):
         with self.assertRaises(ValueError):
             adr.write(self.work, record)
         self.assertEqual(list(self.work.rglob("*")), [])
+
+
+def front(title, paths):
+    return f"---\ntitle: {title}\nx-workshop-paths: {paths}\n---\n"
+
+
+class HashAfterABracketOrComma(unittest.TestCase):
+    def test_it_is_text_outside_a_bracketed_list(self):
+        for held in ("a,#b", "a[#b"):
+            with self.subTest(held=held):
+                got = adr.read(front(held, f"\n  - {held}"))
+                self.assertEqual((got["title"], got["paths"], got["unread"]), (held, [held], False))
+
+    def test_it_stays_in_a_quoted_path(self):
+        got = adr.read(front("T", """["[#a", 'b,#c', "#d",'#e']"""))
+        self.assertEqual((got["paths"], got["unread"]), (["[#a", "b,#c", "#d", "#e"], False))
+
+    def test_a_written_page_reads_back_unchanged(self):
+        rand = random.Random(1406)
+        pieces = ["a", "b", " ", "[#", ",#", "#", "[", "]", ",", '"', "'", "\\", ":"]
+
+        def word():
+            return "x" + "".join(rand.choice(pieces) for _ in range(rand.randint(1, 8))) + "y"
+
+        for _ in range(500):
+            title, said, line = word(), word(), f"Paths: {word()}, [#{word()}, {word()},#{word()}"
+            with self.subTest(title=title, said=said, line=line):
+                got = adr.read(adr._page(f"# {title}\n{line}\nContext: c.\nDecision: {said}\nAlternatives: a.\nConsequences: c.\n"))
+                self.assertEqual(
+                    (got["title"], got["description"], got["paths"], got["unread"]),
+                    (title, " ".join(said.split()), adr.paths_of(line), False),
+                )
 
 
 class Index(unittest.TestCase):
