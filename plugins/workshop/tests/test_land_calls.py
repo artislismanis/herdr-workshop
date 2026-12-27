@@ -14,8 +14,7 @@ from unittest import mock
 import test_land
 from fakes import FakeTools
 from test_land import TOP, URL
-from workshop import landing_reads
-from workshop.engine_base import CANCELLED, LANDING, LANDING_HELD, MERGING, VERDICTS
+from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS
 from workshop.features import asks
 from workshop.shell import Offline, ToolError
 from workshop.sources import GitHubSource, PrepareSource, WorkItem
@@ -352,6 +351,8 @@ class Calls(test_land.Lands):
 
     def test_the_tick_never_acts_on_saved_answers_that_say_merge(self):
         """Each held PR gets saved answers that would merge it, under a look that still matches."""
+        from workshop import landing_reads  # the base has none, and its proof run loads this file
+
         pick, seen = random.Random(1044), Counter()
         for number in range(60):
             holds, ready = pick.sample(sorted(self.held()), pick.choice([1, 1, 2, 3])), pick.random() < 0.3
@@ -379,6 +380,50 @@ class Calls(test_land.Lands):
                 self.assertEqual(began, [True], "the saved answers led it to act, and the fresh ones did not")
                 seen["ready" if ready else "draft"] += 1
         self.assertTrue(seen["ready"] and seen["draft"] > 9, seen)
+
+    def test_a_look_on_saved_answers_keeps_what_the_tick_noted_of_the_pr(self):
+        """Each mark in `landing.json`, met by a saved look and by a full one: the state, the notices and the merges are the same."""
+        entries = {"a fault": {"head": "", "fault": -1}, "a call with no clear answer": {"head": "", "asked": "h9"}, "a wait": {"head": "", "ready": "h9", "on": "h9", "since": -1}}
+        for why, entry in ((why, entry) for why in ("second check", "an open decision") for entry in entries):
+            worlds = []
+            for saves in (True, False):
+                self.doCleanups()
+                self.setUp()
+                self.now, start = 1e9, 1e9
+                if not saves:
+                    self.tools.landing_look = lambda url, item="": None
+                hold, clear = self.held()[why]
+                self.pr(draft=entry == "a fault")
+                self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}} if entry != "a fault" else {})
+                hold()
+                self.tick()
+                self.assertEqual(bool(self.engine.store.read(LANDING_READS)), saves)
+                self.engine.store.write(LANDING, {URL: {key: start if value == -1 else value for key, value in entries[entry].items()}})
+                self.tools.mark_ready = mock.Mock(side_effect=ToolError("gh pr failed: HTTP 502: Bad Gateway"))
+                told = []
+                for at in range(3):
+                    self.now += CI_MINUTES * 30
+                    if at:
+                        clear()
+                    self.tick()
+                    told.append((self.engine.store.read(LANDING), self.engine.store.read(DROPPED), self.said(), list(self.tools.notes), list(self.hub.merged)))
+                worlds.append(told)
+            with self.subTest(why, entry=entry):
+                self.assertEqual(*worlds)
+
+    def test_no_review_starts_on_saved_answers(self):
+        self.change(pushed="h0")
+        self.engine.store.note("repo", "reply-9", "pushed", commit="h9")
+        self.pr(threads=1)
+        with mock.patch("workshop.tick.begin_independent") as begin:
+            self.tick(reviews=True)
+            saved = self.engine.store.read(LANDING_READS)
+            threads = json.dumps(["open_threads", URL])
+            self.assertEqual(saved[URL]["answers"][threads], 1)
+            saved[URL]["answers"] |= {threads: 0, json.dumps(["timeline", URL]): []}
+            self.engine.store.write(LANDING_READS, saved)
+            self.tick(reviews=True)
+        self.assertEqual((begin.call_count, self.said()[0]["why"]), (0, "it has an open thread"))
 
     def test_a_head_that_waits_for_a_review_costs_few_calls_with_the_look_for_that_review(self):
         self.change(pushed="h0")

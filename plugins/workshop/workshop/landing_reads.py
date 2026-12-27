@@ -75,6 +75,25 @@ class Reads:
         return not (self.failed or GUESSED) and all(at[name](args, found) for (name, *args), found in asked if name in at)
 
 
+class Unwritten:
+    """Stands in for `engine.store` on a look with saved answers. What would change a file there starts the look again."""
+
+    def __init__(self, store: Any) -> None:
+        self.store = store
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.store, name)
+
+    def write(self, name: str, data: dict[str, Any]) -> None:
+        if data != self.store.read(name):
+            raise Changed
+
+    def _again(self, *_: Any, **__: Any) -> None:
+        raise Changed
+
+    save = event = note = decided = _again
+
+
 def _once(now: dict[Any, Any], key: tuple[Any, ...], read: Callable[[], Any]) -> Any:
     if key not in now:
         now[key] = read()
@@ -130,7 +149,7 @@ def acting(engine: "Engine") -> None:
 
 def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:
     """go(), a look at the PR of the run, on the saved answers where one read of GitHub shows no change since. Any other look reads all afresh and is saved, unless it acts or a read fails."""
-    tools, url = engine.tools, run.pr
+    tools, store, url = engine.tools, engine.store, run.pr
     look = _look(engine, run)
     if not look or _once(engine.looks, ("open_stack", url), partial(tools.open_stack, url)):
         return go()
@@ -138,13 +157,13 @@ def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:
     saved = engine.store.read(LANDING_READS).get(url, {})
     if saved.get("look") == mark:
         before = dict(engine.holds), dict(engine.verdicts), dict(engine.next_up)
-        engine.tools = Reads(tools, engine.looks, look, saved)
+        engine.tools, engine.store = Reads(tools, engine.looks, look, saved), Unwritten(store)
         try:
             return go()
         except (Changed, LookupError, TypeError, ValueError):  # the last three are a damaged file, and a fault of another kind comes back below
             engine.holds, engine.verdicts, engine.next_up = before
         finally:
-            engine.tools = tools
+            engine.tools, engine.store = tools, store
     GUESSED.clear()
     reads = engine.tools = Reads(tools, engine.looks, look)
     try:

@@ -153,7 +153,7 @@ Such a PR keeps its last cell. It keeps its reason and its `unmerged` line until
 
 Outside a stack, any other held PR costs five calls a tick at most. That holds while nothing changes. A PR or a base with over 100 checks gets a full read every tick.
 
-One call reads the PR, its base and its issue. The others read the labels, the stacks and the rules of the base. Where nothing in them changed, the tick uses the answers it saved last time. It never acts on a saved answer. Before it acts, it reads GitHub afresh. It also does so after a failed read.
+One call reads the PR, its base and its issue. The others read the labels, the stacks and the rules of the base. Where nothing in them changed, the tick uses the answers it saved last time. It never acts on a saved answer. It also keeps its record of the PR as it is, such as when a fault began. Before an act or a change to that record, it reads GitHub afresh. It also does so after a failed read.
 
 ### A fault as the tick marks a PR ready
 
