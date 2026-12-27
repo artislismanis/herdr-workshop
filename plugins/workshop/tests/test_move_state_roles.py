@@ -3,8 +3,11 @@
 import isolation  # noqa: F401
 import json
 import os
+import random
 import re
 import unittest
+from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 import test_move_state_format_3 as three
@@ -184,6 +187,80 @@ class Undoes(Roles):
         for folders in ({"runs": "principal"}, {"lead": "../principal"}, {"lead": 1}, {"lead": ""}):
             at.write_text(json.dumps(listed | {"folders": folders}))
             self.stops("`folders` holds what no move writes", "Nothing is written.")
+
+
+class Rules(Roles):
+    """Each rule on states made from a fixed seed, with the shipped rows."""
+
+    TOP = tuple(old for old in FILES if "/" not in old)
+    WORDS = ("lead", "principal", "lead.json", "operator.json", "ticket", "work_item", "read", "caf\u00e9", "")
+
+    def value(self, deep=3):
+        pick = self.rand.choice
+        if not deep or self.rand.random() < 0.3:
+            return pick([*self.WORDS, 0, 1.5, None, True, [], {}])
+        return self.held(deep) if self.rand.random() < 0.6 else [self.value(deep - 1) for _ in range(self.rand.randint(1, 3))]
+
+    def held(self, deep=3):
+        return {word: self.value(deep - 1) for word in self.rand.sample(self.WORDS, self.rand.randint(0, 4))}
+
+    def start(self, seed):
+        """Any of the files and the folder, or none, beside runs and a log with pairs. Gives the old names that are there."""
+        self.fresh()
+        self.rand = random.Random(seed)
+        pick, there = self.rand.choice, []
+        log = [pick([three.NO, three.SENT, three.SENT, three.event("ran"), three.event("ready")]) | {"n": n} for n in range(self.rand.randint(0, 12))]
+        if log:
+            self.write(three.LOG, log)
+        for key in self.rand.sample(["K-1", "K-2", "lead"], self.rand.randint(1, 3)):
+            self.run_2(key)
+            folder = f"runs/shop--{key}"
+            if pick([True, True, False]):
+                there.append(f"{folder}/lead.json")
+                self.write(there[-1], self.held())
+            self.write(f"{folder}/answers.md", " ".join(pick([f"{self.root}/{folder}/lead.json", "lead.json", f"{self.root}/lead/CLAUDE.md", "text"]) for _ in range(4)) + "\n")
+        for name in self.TOP:
+            if pick([True, True, False]):
+                there.append(name)
+                self.write(name, self.held() | ({"read": self.rand.randint(0, len(log))} if name == "wait-lead.json" else {}))
+        if pick([True, True, False]):
+            there.append("lead")
+            (self.root / "lead" / "empty").mkdir(parents=True)
+            for _ in range(self.rand.randint(0, 6)):
+                name = "/".join(["lead", *self.rand.choices(["lead", "r--7", ".claude"], k=self.rand.randint(0, 3)), pick(["CLAUDE.md", "lead.json", "wait-lead.json", "ticket.json", "settings.local.json"])])
+                self.write(name, pick(["", "lead\n", f"{self.root}/lead/x\n", json.dumps(self.held())]))
+        for path in self.root.rglob("*"):
+            if path.is_file():
+                path.chmod(pick([0o600, 0o644, 0o755]))
+                os.utime(path, ns=(5, self.rand.randint(10**18, 17 * 10**17)))
+        return there
+
+    def whole(self):
+        """Each file with its bytes, mode and time, and each folder, as a move takes an empty one along."""
+        return self.snap(), {str(path.relative_to(self.root)) for path in self.root.rglob("*") if path.is_dir() and not str(path.relative_to(self.root)).startswith(move_state.BACKUP)}
+
+    def test_a_move_then_an_undo_always_gives_all_back_and_a_second_apply_changes_nothing(self):
+        names, moves = {Path(old).name: Path(new).name for old, new in FILES.items()} | {"lead": "principal"}, Counter()
+        for seed in range(120):
+            there = self.start(seed)
+            before = self.whole()
+            self.assertEqual(self.main()[0], 0, seed)
+            self.assertEqual(self.whole(), before, seed)
+            self.apply()
+            once = self.whole()
+            self.assertEqual([old for old in there if (self.root / old).exists()], [], seed)
+            for old in there:
+                new = str(Path(old).with_name(names[Path(old).name]))
+                moves[Path(new).name] += 1
+                self.assertTrue((self.root / new).exists(), (seed, new))
+                if old != "wait-lead.json":  # its count goes by the lines of the log, which a move can make fewer
+                    self.assertEqual({name.removeprefix(new): one[0] for name, one in once[0].items() if name == new or name.startswith(f"{new}/")}, {name.removeprefix(old): one[0] for name, one in before[0].items() if name == old or name.startswith(f"{old}/")}, (seed, new))
+            self.apply()
+            self.assertEqual(self.whole(), once, seed)
+            self.undo()
+            self.assertEqual(self.whole(), before, seed)
+        self.assertEqual(set(moves), set(names.values()))
+        self.assertGreater(min(moves.values()), 50, moves)
 
 
 class OldTable(Roles):

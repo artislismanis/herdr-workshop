@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import json
+import random
 import re
 import tempfile
 import unittest
@@ -74,6 +75,58 @@ class Folder(unittest.TestCase):
             self.assertEqual(operator.seen_of(self.root), {})
 
 
+class AnyValue(unittest.TestCase):
+    """Each file and folder keeps its name and its bytes, with values from a fixed seed."""
+
+    WORDS = ("lead", "principal", "operator.json", "lead.json", "ticket", "work_item", "landed", "type", "caf\u00e9", "a\nb", "\u2028", '"', "", "../x")
+
+    def setUp(self):
+        self.rand = random.Random(1314)
+
+    def fresh(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        return Path(temp.name)
+
+    def value(self, deep=3):
+        pick = self.rand.choice
+        if not deep or self.rand.random() < 0.3:
+            return pick([*self.WORDS, 0, -1, 1.5, 10**18, None, True, [], {}])
+        return self.held(deep) if self.rand.random() < 0.6 else [self.value(deep - 1) for _ in range(self.rand.randint(1, 3))]
+
+    def held(self, deep=3):
+        return {word: self.value(deep - 1) for word in self.rand.sample(self.WORDS, self.rand.randint(0, 5))}
+
+    def on_disk(self, root):
+        return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    def test_a_state_file_keeps_its_name_and_bytes_and_reads_back_the_same(self):
+        for n in range(200):
+            root = self.fresh()
+            files = {name: self.held() for name in (operator.PROPOSED, principal_cost.STATE, "wait-principal.json")}
+            for name, data in files.items():
+                Store(root).write(name, data)
+            self.assertEqual(self.on_disk(root), {NAMES[name]: as_written(data) for name, data in files.items()}, n)
+            self.assertEqual({name: Store(root).read(name) for name in files}, files, n)
+
+    def test_a_look_of_the_operator_keeps_its_name_and_bytes_and_reads_back_the_same(self):
+        for n in range(200):
+            root, seen = self.fresh(), self.held()
+            retried = [f"{self.rand.choice(self.WORDS)}:{self.rand.choice(self.WORDS)}" for _ in range(self.rand.randint(0, 3))]
+            whole = seen | {"retried": retried}
+            operator.write(root, seen | {"also_retried": retried})
+            self.assertEqual(self.on_disk(root), {"lead.json": as_written(whole)}, n)
+            self.assertEqual(operator.seen_of(root), whole, n)
+
+    def test_the_wait_and_the_home_of_each_lead_keep_their_place(self):
+        root = self.fresh()
+        engine = SimpleNamespace(store=Store(root))
+        for _ in range(200):
+            name = "".join(self.rand.choices("ab7-_.", k=self.rand.randint(1, 8))) + "--" + self.rand.choice(("lead", "principal", "DE-1"))
+            self.assertEqual(workstream_lead._home(engine, name), root / "lead" / name)
+            self.assertEqual(engine.store.state_path(f"wait-{name}.json"), root / f"wait-{name}.json")
+
+
 class Proposals(test_operator.Case):
     def test_they_are_read_from_and_written_to_the_old_file(self):
         old = {"looked": 1.0, "proposals": [{"number": 1, "state": "pending", "line": "- Say yes."}]}
@@ -109,7 +162,7 @@ class Waits(test_principal_wait.Wait):
 
 def load_tests(loader, tests, pattern):
     """Only the tests written here, as each class also takes in those of the one it builds on."""
-    return unittest.TestSuite(one(name) for one in (Table, Folder, Proposals, Cost, Waits) for name in vars(one) if name.startswith("test_"))
+    return unittest.TestSuite(one(name) for one in (Table, Folder, AnyValue, Proposals, Cost, Waits) for name in vars(one) if name.startswith("test_"))
 
 
 if __name__ == "__main__":
