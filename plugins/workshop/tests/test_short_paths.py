@@ -60,13 +60,13 @@ PASSED = [
 ]
 
 
-def guard(command: str, cwd: object = "/start") -> tuple[int, str]:
-    """`workshop acting-guard lead` as Claude Code runs it, with no config of the person's."""
+def guard(command: str, cwd: object = "/start", inputs: dict | None = None, config: str = "", args: tuple[str, ...] = ("lead",), **fields: object) -> tuple[int, str]:
+    """`workshop acting-guard lead` as Claude Code runs it, with no config of the person's. `inputs` adds to the tool's input, and `fields` to the event."""
     with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / "config.toml").write_text("")
+        (Path(folder) / "config.toml").write_text(config)
         env = os.environ | {"WORKSHOP_CONFIG": f"{folder}/config.toml", "XDG_STATE_HOME": folder, "PYTHONPATH": str(PLUGIN)}
-        event = {"tool_name": "Bash", "tool_input": {"command": command}} | ({} if cwd is None else {"cwd": cwd})
-        done = subprocess.run(["python3", "-m", "workshop", "acting-guard", "lead"], input=json.dumps(event), env=env, cwd=PLUGIN, capture_output=True, text=True)
+        event = {"tool_name": "Bash", "tool_input": {"command": command, **(inputs or {})}, **fields} | ({} if cwd is None else {"cwd": cwd})
+        done = subprocess.run(["python3", "-m", "workshop", "acting-guard", *args], input=json.dumps(event), env=env, cwd=PLUGIN, capture_output=True, text=True)
     assert not done.stdout, done.stdout  # it never prints a decision
     return done.returncode, done.stderr
 
