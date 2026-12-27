@@ -33,9 +33,9 @@ Workshop logs these figures once a day. A longer range, such as 30 days, doesn't
 You see `No figure` in these cases:
 
 - No figures came in the last 2 days.
-- You picked fixed dates that end before the newest figures.
+- You picked fixed dates that end before the oldest figures of the last 2 days.
 - More than one machine sent figures. Medians don't add up, so pick one `host`.
-- Nothing merged in the week.
+- Nothing merged in the week. **Work items merged** is 0 then, and the other three have `No figure`.
 
 ## Where do the hours go?
 
