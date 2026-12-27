@@ -4,20 +4,28 @@ from typing import Any
 
 from ..doctor import Result
 from ..engine import STOPS, Engine
-from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS, ci_state, unfinished
+from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGED_PRS, MERGING, VERDICTS, ci_state, unfinished
 from ..events import ID, Event, Field
 from ..launch import acts_of, repo_of
-from ..merging import UNREAD, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, local_hold, look_again, note_landing, read_layers, tick_merge, unread
-from ..shell import Offline
+from ..merging import LANDING_LOCK, UNREAD, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
+from ..shell import Offline, passes
 from ..tools import HeadMoved, Shadowed
 from ..store import Run
 from ..without_me import allowed, pr_cell
 
-EVENTS = {"merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)})}
+NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the checks on its base alone, for features/land_soon.md
+
+EVENTS = {
+    "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
+    "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. `passed` in the first for a head says when they did. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks"), "passed": Field("when GitHub says the last of those checks passed, in UTC. Blank where it can't say")}),
+}
 
 
-def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
-    """Whether this PR, or this whole stack with its top last, takes the repo's turn: a merge of it started, failed or still waits for checks."""
+def land(engine: Engine, cfg: dict[str, Any], layers: list[str], ahead: bool = True) -> bool:
+    """Whether this PR, or this whole stack with its top last, takes the repo's turn: a merge of it started, failed or still waits for checks.
+
+    With ahead, it can get its branch ready while the checks on the base still run.
+    """
     url, landing = layers[-1], engine.store.read(LANDING)
     entry = landing.get(url)
 
@@ -74,9 +82,9 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
         told = next((layer for layer in reversed(layers) if layer in notices), "")
         why = f"its last merge failed at this commit: {notices[told]['why']}" if told else "the tick already tried this commit, so it is left to the Principal"
         return left(told or url, why)
-    kind, why = hold_stack(engine, cfg, heads)
+    kind, why = hold_stack(engine, cfg, heads, ahead=ahead)
     if kind:
-        judge(engine, layers, kind, why)
+        judge(engine, layers, "wait" if kind == "ahead" else kind, why)
         hold_green(engine, {layer: at.checks for layer, at in seen.items()}, why)
     if kind == "leave" and entry and not entry["head"] and marks:
         tried()
@@ -84,12 +92,21 @@ def land(engine: Engine, cfg: dict[str, Any], layers: list[str]) -> bool:
         return False
     if kind in ("wait", "held", "leave"):
         return False  # a refusal goes on, so the merge tells it
+    needs = needed_from_base(engine, cfg, url, heads[url]) if kind == "ahead" else None
+    if kind == "ahead" and not needs:  # first in line, with nothing to do but wait
+        engine.next_up[url] = {"from": heads[url], "branch": engine.tools.pr_state(url)["baseRefName"], "since": 0, "level": True}
+        return False
     tried()
     try:
-        tick_merge(engine, cfg, url, heads)
+        if needs:
+            save_ahead(engine, cfg, url, heads[url], *needs)
+        else:
+            tick_merge(engine, cfg, url, heads)
     except StackChanged as failed:
         give_up(engine, cfg, url, ended, str(failed))
     except STOPS as failed:
+        if passes(failed):
+            engine.unanswered.add(url)
         look_again(engine, layers)  # first, so a read that fails below leaves it to be tried again
         now = engine.tools.pr_state(url, fresh=True)
         passing = isinstance(failed, (HeadMoved, Offline)) or now["state"] == "MERGED"
@@ -108,12 +125,20 @@ def doctor(cfg: dict[str, Any]) -> list[Result]:
     return [Result("landing from the tick", True, note=f"off, as `[operator] act` leaves out {off}" if off else "on: the tick merges finished drafts where without_me allows")]
 
 
-def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:
-    """Writes afresh why this tick holds each PR, so `workshop status` and the board say no old reason."""
-    cells = start_merges(engine, cfg) if landing_on(cfg) else {}
-    engine.store.write(LANDING_HELD, engine.holds)
-    engine.store.write(VERDICTS, {"at": engine.clock(), "prs": engine.verdicts, "cells": cells})
-    engine.holds, engine.verdicts = {}, {}
+def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
+    """Writes afresh why this tick holds each PR, so `workshop status` and the board say no old reason.
+
+    False where another process is at work on the tick's merges, so none was started here.
+    """
+    with sole(engine, LANDING_LOCK) as mine:
+        if mine:  # else the process that has it writes these
+            cells = start_merges(engine, cfg) if landing_on(cfg) else {}
+            engine.store.write(LANDING_HELD, engine.holds)
+            engine.store.write(VERDICTS, {"at": engine.clock(), "prs": engine.verdicts, "cells": cells})
+            unread = {url: entry for url, entry in engine.store.read(NEXT).items() if url in engine.unanswered and url not in engine.store.read(MERGING)}
+            engine.store.write(NEXT, unread | engine.next_up)
+    engine.holds, engine.verdicts, engine.next_up = {}, {}, {}
+    return mine
 
 
 def rate(engine: Engine, cfg: dict[str, Any], name: str, run: Run, last: dict[str, str]) -> dict[str, str]:
@@ -144,17 +169,24 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
             judge(engine, [run.pr], "held", engine.holds[run.pr])
             runs.remove(run)
         runs.sort(key=lambda r: r.pr not in tried)  # one already set out on goes first
+        merged, passed_over = False, []
         while runs and not waiting:
             run = runs.pop(0)
+            if merged and before.get(run.pr, {}).get("kind") in ("leave", "refuse"):
+                passed_over.append(run)  # left to a person, so not in line
+                continue
             try:
                 layers = engine.tools.open_stack(run.pr) or [run.pr]
                 runs = [r for r in runs if r.pr not in layers]  # a stack is looked at once
-                if land(engine, cfg, layers):
-                    break
+                ahead = not any(repo_of(cfg, url)[0] == name for url in engine.next_up)  # none goes past the one first in line
+                if land(engine, cfg, layers, ahead):
+                    if layers[-1] not in engine.store.read(MERGED_PRS):
+                        break
+                    merged = True  # it went in at once, so the next in line can get its branch ready
             except STOPS as failed:  # one PR that can't be read holds up no other
                 engine.store.event(run, "check_failed", reason=f"landing {run.pr}: {failed}")
                 judge(engine, [run.pr], *unread(engine, run.pr, failed))
-        for run in runs:  # those the tick didn't get to
+        for run in passed_over + runs:  # those the tick didn't get to
             if run.pr not in waiting:
                 engine.holds[run.pr] = "another merge in this repo goes first"
                 last = before.get(run.pr, {})  # a PR left to you or a failed read stands: features/land.md

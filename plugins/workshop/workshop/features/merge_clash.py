@@ -138,8 +138,8 @@ def try_pairs(engine: Engine, cfg: dict[str, Any], prs: dict[str, Run], health: 
     found["heads"] |= now | {url: head for url, (_, head, _, _) in seen.items()}
 
 
-def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
-    """The reads and trial merges, which run outside the lock. `settle` saves what they find, before the tick starts a merge."""
+def consult(engine: Engine, cfg: dict[str, Any], age: float = SAME_TICK) -> dict[str, Any] | None:
+    """The reads and trial merges. `settle` saves what they find, before a merge starts. A shared read older than `age` won't do."""
     repos: dict[str, dict[str, Run]] = {}
     for url, run in builds(engine, cfg, engine.store.all()).items():
         if run.stands in ("finished", "working"):  # one at work at `ci` can finish in this tick
@@ -147,14 +147,14 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
     repos = {name: prs for name, prs in repos.items() if len(prs) > 1}
     if not repos:
         return None
-    found: dict[str, Any] = {"cfg": cfg, "read": [], "heads": {}, "green": {}, "pairs": {}, "untested": {}, "said": {}}
+    saved = load(engine)
+    found: dict[str, Any] = {"cfg": cfg, "saved": saved, "read": [], "heads": {}, "green": {}, "pairs": {}, "untested": {}, "said": {}}
     health, why = {}, ""
     try:
-        health = shared(engine.store.root, cfg, engine.clock, SAME_TICK)
+        health = shared(engine.store.root, cfg, engine.clock, age)
     except Exception as failed:  # the search only saves calls, so each PR then gets a read of its own: merge_clash.md
         why = f"merge clash: reading the open PRs: {failed}"
     found["said"]["merge_clash read"] = "workshop", "merge_clash", why
-    saved = load(engine)
     for name, prs in repos.items():
         why = ""
         try:
@@ -166,8 +166,10 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def settle(engine: Engine, found: dict[str, Any]) -> None:
-    """Saves what this tick read, less each result for a head that has moved."""
+    """Saves what this look read, less each result for a head that has moved. Where another look has saved since this one began, it saves nothing."""
     state = load(engine)
+    if state != found["saved"]:
+        return
     state["green"] = {url: head for url, head in state["green"].items() if url not in found["read"]} | found["green"]
     state["untested"] = {key: entry for key, entry in state["untested"].items() if key not in found["pairs"]} | found["untested"]
     state["pairs"] = {key: entry for key, entry in state["pairs"].items() if key not in found["untested"]} | found["pairs"]

@@ -16,7 +16,8 @@ from . import autoapprove, work_item_copy, workstreams
 from .backlog import SNAPSHOT, github_repo
 from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
-from .engine import STOPS, SWEEPS, Engine, Park
+from .checkouts import bad_setting
+from .engine import PREFIX, STOPS, SWEEPS, Engine, Park
 from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
@@ -280,6 +281,32 @@ def acts_of(cfg: dict[str, Any]) -> frozenset[str]:
 def bad_repo_sources(cfg: dict[str, Any]) -> str:
     """Checked at startup, as bad_commands is."""
     return next((wrong for name, repo in cfg.get("repos", {}).items() if (wrong := bad_sources(name, repo))), "")
+
+def bad_config(cfg: dict[str, Any]) -> str:
+    """The first thing wrong with the config, with its path. Every command stops on it, and so does a process that reads the config again. features.bad_settings has the checks of the feature files."""
+    path = config_path()
+    if not str(cfg.get("comment_prefix", PREFIX)).strip():
+        # Without one, workshop's comments would read as yours and nothing could tell them apart.
+        return f"comment_prefix in {path} can't be empty"
+    if not isinstance(cfg.get("herdr_socket", ""), str):
+        return f"herdr_socket in {path} must be a path"
+    if bad_budget(cfg):
+        return f"max_usd in {path} must be a number, 0 or more"
+    if bad_budget_stop(cfg):
+        return f"budget_stop in {path} must be true or false"
+    if bad_prose_skill(cfg):
+        return f"prose_skill in {path} must be a skill name, like say-less:prose"
+    if bad_setting(cfg):
+        return f"update_checkouts in {path} must be true or false"
+    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_roles(cfg) or bad_repo_sources(cfg):
+        return f"{path}: {bad}"
+    try:
+        hours_of(cfg.get("throttle", {}))
+        for token in (agent_token, read_only_token, lead_token):
+            token(cfg)
+    except ValueError as failed:
+        return f"{path}: {failed}"
+    return ""
 
 def work_item_pipeline(name: str, repo: dict[str, Any]) -> dict[str, Any]:
     return load(repo.get("pipeline", "delivery"), Path(repo["path"]).expanduser(), name)
