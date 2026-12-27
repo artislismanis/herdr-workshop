@@ -15,6 +15,7 @@ from ..store import FORMAT, Run, Store
 SHELLS = {shell.partition(" ")[0] for shell in tools.SHELLS}
 RUNNERS = re.compile(r"uvx?|pipx|poetry|env|sudo|timeout|python[\d.]*")  # each starts the program that a later word names
 OURS = ("workshop", "workshop.__main__")
+PIPED = "<stdin>"  # stands for the words `xargs` adds
 LOOSE = re.compile(r"""(?<![\w-])workshop(?:\.__main__)?["']?\s+["']?([a-z][a-z-]*)([^\n;|&]*)""")
 DOING = {"working": "works", "wait": "waits for the person", "stop": "is stopped", "finished": "has finished its steps"}
 OPENING = "Not run yet, and this is no denial. Read the text below, as this is the first use in this chat. If the call still fits, send the same call again."
@@ -60,11 +61,11 @@ def _calls(command: str) -> Iterator[list[str]]:
         elif names[0] in SHELLS:
             code = next((at + 1 for at, word in enumerate(words) if re.fullmatch(r"-[a-z]*c", word)), 0)
             yield from _calls(words[code]) if 0 < code < len(words) else _loosely(command)  # with no `-c` it can read its commands from stdin
-        elif at := next((at for at, name in enumerate(names) if name in OURS), None):
-            if RUNNERS.fullmatch(names[0]):
-                yield words[at + 1:]
-        elif at == 0:
+        elif names[0] in OURS:
             yield words[1:]
+        elif names[0] == "xargs" or RUNNERS.fullmatch(names[0]):  # each place counts, as a folder can have the name too
+            more = [PIPED] * (names[0] == "xargs")
+            yield from ([*words[at + 1:], *more] for at, name in enumerate(names) if name in OURS)
 
 
 def _acts(words: list[str]) -> bool:

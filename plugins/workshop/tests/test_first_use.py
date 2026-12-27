@@ -93,6 +93,7 @@ class FirstUse(unittest.TestCase):
             *(f"workshop {name} {flag}" for name in ACTS for flag in ("--help", "-h")),
             "workshop cause r/5 2>&1", "workshop decisions > out", 'grep "workshop retry" notes', "rg 'workshop merge' docs", 'git commit -m "Say why\n\nworkshop retry r/5\n"',
             "cat <<'EOF' > notes\nworkshop retry r/5\nEOF", "echo workshop retry r/5", "my-workshop retry r/5", "ls # workshop retry r/5",
+            "uv run --directory /code/workshop workshop status", "xargs workshop explain < keys", "xargs grep workshop < files",
         ):
             with self.subTest(command):
                 self.assertEqual(self.guard(command), (0, ""))
@@ -102,6 +103,7 @@ class FirstUse(unittest.TestCase):
         for at, command in enumerate((
             "~/.local/bin/workshop retry r/5", '"$HOME/.local/bin/workshop" retry r/5', "uv run workshop retry r/5", "PYTHONPATH=. python3 -m workshop retry r/5", "env X=1 workshop retry r/5", "bash -c 'workshop retry r/5'",
             "bash <<EOF\nworkshop retry r/5\nEOF", "true && workshop retry r/5 2>&1 | tail -3", "x=$(workshop retry r/5)", "for k in 5; do workshop retry r/$k; done", "workshop \\\n  retry r/5", "workshop 'retry' r/5", 'eval "workshop retry r/5"',
+            "xargs -n1 workshop retry < keys", "echo r/5 | xargs -I{} workshop retry {}", "xargs env workshop retry < keys",
         )):
             with self.subTest(command):
                 self.assert_once(command, "retry", session=f"way-{at}")
