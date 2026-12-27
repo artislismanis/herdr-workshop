@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .shell import COMMAND
 from .throttle import LENGTHS, clock_time, within
 
 INPUT = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -127,7 +128,7 @@ def refused(folder: Path, since: float) -> list[str]:
 REFUSALS = re.compile(r"^Permission to use |File is in a directory that is denied by your permission settings| was blocked by a deny rule")
 
 
-GUARD_HOOK = "workshop acting-guard"
+GUARD_HOOK = f"{COMMAND} acting-guard"
 # How each kind of rule words its refusal, from the start of the result, so output that only quotes one never counts. A hook that asks for a step first is none of these: features/denied.md.
 DENIALS = {
     "bash_rule": DENIED,
@@ -135,7 +136,7 @@ DENIALS = {
     "path_rule": re.compile(r"^(<tool_use_error>)?(File is in a directory that is denied by your permission settings|(\S+ (from|to)|Output redirection to) '[^\n]*' was blocked by a deny rule|\S+ reads '[^\n]*' after a cd whose target cannot be resolved, and a deny rule )"),
     "auto_mode": re.compile(r"^Permission for this action was denied by the Claude Code auto mode classifier\."),
     "safety_check": re.compile(r"^Permission for this command was denied by a built-in Claude Code safety check"),
-    "guard": re.compile(rf"^PreToolUse:\w+ hook error: \[{GUARD_HOOK}( [^\n]*)?\]: Refused: "),
+    "guard": re.compile(rf"^PreToolUse:\w+ hook error: \[(?:{re.escape(COMMAND)}|workshop) acting-guard( [^\n]*)?\]: Refused: "),
 }
 
 

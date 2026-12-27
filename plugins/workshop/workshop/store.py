@@ -79,6 +79,8 @@ class Run:
     edit_digest: str = ""  # the SHA-256 of `edit_shown`, while it waits for your yes
     edit_told: str = ""  # what became of the last such diff, which each prompt says until the step's agent is done
     edit_write: bool = False  # you said yes to that diff, and the write may have been cut off
+    edit_text: str = ""  # the agent's file that held that diff, from your yes until its copy is kept
+    edit_left: list[Any] = field(default_factory=list)  # the hash and the write time of an applied diff that workshop couldn't move, so its file is never read as a new one
     edit_rounds: int = 2  # how often a step's bad diff goes back to its agent, from the rounds of its profile cell
     rules_from: list[Any] = field(default_factory=list)  # the worktree, the time, the step and the commit as it began, for the diff rules
     rules_hit: dict[str, bool] = field(default_factory=dict)  # what a diff rule matched, and whether you accepted it

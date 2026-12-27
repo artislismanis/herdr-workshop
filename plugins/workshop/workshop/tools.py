@@ -32,7 +32,7 @@ from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, p
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -74,8 +74,16 @@ SAID = """
   reviewThreads(first: 100) { nodes { isResolved path line comments(first: 20) { nodes { databaseId body author { login __typename } } } } }"""
 CONVERSATION = f"query($owner: String!, $repo: String!, $number: Int!) {{ viewer {{ login }} repository(owner: $owner, name: $repo) {{ pullRequest(number: $number) {{{SAID} }} }} }}"
 # A PR's health, for a query of many PRs. `_rollup` and `_health` read it.
-HEALTH = """state isDraft mergeable headRefOid
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl startedAt completedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } }"""
+ROLLUP = "statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion detailsUrl startedAt completedAt } ... on StatusContext { context state targetUrl createdAt } } } }"
+HEALTH = f"""state isDraft mergeable headRefOid
+  commits(last: 1) {{ nodes {{ commit {{ {ROLLUP} }} }} }}"""
+# All that can change the tick's mind on a PR it holds, but for its stack, the rules of its base and a work item outside GitHub.
+LANDING_LOOK = f"""{HEALTH} reviewDecision baseRefName body author {{ login }} {APPROVAL_REVIEWS}
+  reviewThreads(first: 100) {{ nodes {{ isResolved }} }}
+  timelineItems(first: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) {{ filteredCount }}
+  baseRef {{ target {{ oid ... on Commit {{ {ROLLUP} }} }} }}"""
+LANDING_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
+GITHUB_ISSUE = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/\d+")
 # One watched PR in the batched read: its conversation and whose approval stands. HEALTH goes beside it where a PR needs that.
 WATCHED = f"""fragment watched on PullRequest {{{SAID}
   author {{ login }}
@@ -199,6 +207,7 @@ PRINCIPAL_MERGES = (
     "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
 )
 HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
+WORKTREE_PATH = "~/.herdr/worktrees/{{ repo }}/{{ branch | sanitize }}"  # a template of wt. session_token.py knows a run worktree by this folder
 LEAD_READS = ("~/.config/workshop", "~/.herdr/worktrees", HANDOVERS)  # with its state folder, the places principal-chat.md names
 HANDOVER_READ = "handover.read"  # in the Principal's folder: the time of the handover its last fresh chat began from
 HANDED_ON = "Read {} first, then carry on from it."  # typed into a fresh chat, so catch-up never takes it for the person's
@@ -229,6 +238,7 @@ RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")
 CHECK_RUNS = {"check_runs": [{"name": str, "status": str, "conclusion": str | None, "details_url": str | None | etags.ABSENT, "head_sha": str | etags.ABSENT}]}  # what `etags.read` keeps of each answer
 STATUSES = {"statuses": [{"context": str, "state": str, "target_url": str | None | etags.ABSENT}]}
 WORKFLOW_RUNS = {"workflow_runs": [{"id": int, "path": str | etags.ABSENT}]}
+GUESSED: list[str] = []  # each read that went on without part of its answer, so landing_reads.py saves none of that look
 
 
 def _commit_checks(repo: str, sha: str, stored: bool = False) -> tuple[list[dict[str, str]], set[str]]:
@@ -254,6 +264,7 @@ def _dependabot_checks(repo: str, checks: list[dict[str, Any]], stored: bool) ->
     try:  # by the full commit id, as the list is empty for a branch name
         found = etags.read(f"repos/{repo}/actions/runs?head_sha={failed[0][0].get('head_sha')}&per_page=100", WORKFLOW_RUNS, stored=stored)["workflow_runs"]
     except (ToolError, ValueError) as unread:
+        GUESSED.append(repo)
         print(f"reading the runs behind the failed checks of {repo}: {unread}", file=sys.stderr)
         return []
     ours = {str(run["id"]) for run in found if run.get("path") == DEPENDABOT_RUN}
@@ -1078,8 +1089,8 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
     return gh_login.without(os.environ) | (env or {})
 
 
-SESSION_HOOK = "workshop session-token"
-GUARD_HOOK = transcripts.GUARD_HOOK
+SESSION_HOOK = f"{COMMAND} session-token"
+GUARD_HOOK = f"{transcripts.GUARD_HOOK} || exit 2"  # only exit 2 stops a call
 PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
@@ -1100,7 +1111,7 @@ def with_session_hook(settings: dict[str, Any], on: bool) -> dict[str, Any]:
 def with_guard(settings: dict[str, Any], flag: Path) -> dict[str, Any]:
     """Settings with the guard on spacing, which reads the deny rules from `flag`, the file these settings go to."""
     hooks = settings.get("hooks", {})
-    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD_HOOK} {shlex.quote(str(flag))}"}]}
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{transcripts.GUARD_HOOK} {shlex.quote(str(flag))} || exit 2"}]}
     return settings | {"hooks": hooks | {"PreToolUse": [*hooks.get("PreToolUse", []), guard]}}
 
 
@@ -1330,12 +1341,16 @@ class Tools:
         # wt, not herdr's own worktree command, so the setup hooks run.
         known = subprocess.run(["git", "rev-parse", "--verify", "--quiet", branch], cwd=repo, capture_output=True)
         args = [branch] if known.returncode == 0 else ["--create", branch, "--base", base]
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        return self._wt_switch(repo, *args)
+
+    def _wt_switch(self, repo: Path, *args: str) -> Path:
+        env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
         run("git", "fetch", "origin", base, cwd=repo)
-        path = Path(run_json("wt", "switch", f"pr:{number}", "--no-cd", "--yes", "--format=json", cwd=repo)["path"])
+        path = self._wt_switch(repo, f"pr:{number}")
         return path, run("git", "branch", "--show-current", cwd=path).strip()
 
     def checkout_at(self, repo: Path, path: Path, commit: str, base: str, branch: str) -> None:
@@ -1628,6 +1643,14 @@ class Tools:
             pr["reviewDecision"] = "APPROVED" if "APPROVED" in standing and "CHANGES_REQUESTED" not in standing else ""
         return pr
 
+    def landing_look(self, url: str, item: str = "") -> dict[str, Any] | None:
+        """One read that differs once a PR the tick holds has changed, with its work item where `item` is an issue on GitHub. None where it can't hold every check."""
+        issue = bool(GITHUB_ISSUE.fullmatch(item))
+        query = f"query($url: URI!{', $item: URI!' if issue else ''}) {{ pr: resource(url: $url) {{ ... on PullRequest {{ {LANDING_LOOK} }} }}{f' item: resource(url: $item) {{ ... on Issue {{ {LANDING_ITEM} }} }}' if issue else ''} }}"
+        found = run_json("gh", "api", "graphql", "-f", f"url={url}", *(["-f", f"item={item}"] if issue else []), "-f", f"query={query}")["data"]
+        base = found["pr"]["baseRef"]["target"]["statusCheckRollup"]
+        return None if _rollup(found["pr"]) is None or base and base["contexts"]["pageInfo"]["hasNextPage"] else found
+
     def timeline(self, url: str) -> list[dict[str, Any]]:
         """Everything GitHub lists on the PR's own page, such as when it was marked ready."""
         if (hit := self._warmed("timeline", url)) is not None:
@@ -1721,6 +1744,7 @@ class Tools:
             try:
                 theirs = _paths(self._compare(url, head, found["base_commit"]["sha"]))
             except (ToolError, ValueError) as failed:  # not knowing brings the PR up to date
+                GUESSED.append(url)
                 print(f"reading what {pr['baseRefName']} changed since {url}: {failed}")
         return {"behind": found["behind_by"], "base": found["base_commit"]["sha"], "branch": pr["baseRefName"], "mergeable": pr.get("mergeable") or "UNKNOWN", "files": _paths(found), "theirs": theirs}
 
@@ -1788,18 +1812,22 @@ class Tools:
                 raise
             return []
 
+    def branch_rules(self, url: str, branch: str) -> list[Any]:
+        """The rulesets on the base, and its classic protection as read access sees it."""
+        owner, repo = url.rstrip("/").split("/")[-4:-2]
+        path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
+        rules, found = self._rules(path, name), run_json("gh", "api", f"{path}/branches/{name}")
+        return [rules, {part: found[part] for part in ("protected", "protection") if part in found}]
+
     def required_checks(self, url: str, branch: str) -> list[str]:
         """The names of the checks the base requires, by its rulesets and its classic protection. Raises where it can't tell, so that never reads as none.
 
         Classic protection is read off the branch, which read access may see, unlike its /protection.
         """
-        owner, repo = url.rstrip("/").split("/")[-4:-2]
-        path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = self._rules(path, name)
+        rules, found = self.branch_rules(url, branch)
         if any(rule["type"] == "workflows" for rule in rules):
             raise ToolError(f"{branch} requires whole workflows, whose checks can't be named before they start")
         scans = [scan["tool"] for rule in rules if rule["type"] == "code_scanning" for scan in rule["parameters"]["code_scanning_tools"]]  # GitHub names the check of each after its tool
-        found = run_json("gh", "api", f"{path}/branches/{name}")
         classic = found["protection"]["required_status_checks"]["contexts"] if found["protected"] else []
         return [check["context"] for rule in rules if rule["type"] == "required_status_checks" for check in rule["parameters"]["required_status_checks"]] + scans + classic
 
@@ -2053,7 +2081,9 @@ class Tools:
 
     def load_threads(self, work: Path) -> None:
         # Best effort, and the same script as a key: without them the review still stands.
-        subprocess.run([f"{Path.home()}/.config/herdr/bin/hunk-pr-notes", "--quiet", str(work)], capture_output=True)
+        script = Path.home() / ".config/herdr/bin/hunk-pr-notes"
+        if script.exists():
+            subprocess.run([str(script), "--quiet", str(work)], capture_output=True)
 
     def replace_notes(self, work: Path, notes: list[dict[str, Any]]) -> None:
         # Your own notes stay: clear only takes agent notes without --include-user.

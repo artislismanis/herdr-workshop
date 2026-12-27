@@ -6,8 +6,8 @@ import re
 import secrets
 import shutil
 from bisect import bisect_right
-from collections.abc import Callable, Iterator
-from itertools import product, takewhile
+from collections.abc import Callable, Iterable, Iterator
+from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -65,6 +65,12 @@ BASES = "base-merges.json"  # by PR URL: each merge workshop made, while its CI 
 MERGE_ROUNDS = 3  # updates of one branch for one go, before a base that keeps moving is yours to deal with
 
 
+def next_number(taken: Iterable[int]) -> int:
+    """The number for the next copy of a file: past the highest, and never one that is taken. A number too long for a file name doesn't count."""
+    there = set(taken)
+    return next(n for n in count(1 + max((n for n in there if n < 10**9), default=0)) if n not in there)
+
+
 def listed_prs(folder: Path) -> list[str]:
     path = folder / MERGES
     return re.findall(r"https://github\.com/[^\s/]+/[^\s/]+/pull/\d+", path.read_text(encoding="utf-8")) if path.exists() else []
@@ -100,6 +106,8 @@ CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge y
 LANDING = "landing.json"  # by PR URL, each the tick set out to merge: the head it tried, empty to try again, and its marks. features/land.md
 LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, which `workshop status` says
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
+LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
+LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
 MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind. saved_names.py has its name on disk
 
 
@@ -149,7 +157,7 @@ REFUSED_EDIT = "refused-edit.md"  # the last one that wasn't applied
 EDIT_FILE = "protected-edit.md"  # an agent's diff to a protected file: see features/protected_edit.md
 PROTECTED = (
     "\n\nA protected file is any `.mcp.json` or any file in a `.claude` folder, however deep. Never change one yourself: a person reads your diff, and workshop applies it. "
-    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Give each file its own line, as - `path`: why it needs the change. "
+    "Where the work needs one changed, write `{run}/protected-edit.md`, then end your turn without a report. Send one ask at a time: `{run}/ask.md` or `{run}/protected-edit.md`, never both in one turn. Give each file its own line, as - `path`: why it needs the change. "
     "Below those lines put one unified diff that `git apply` takes, with paths from the root of the repo. Put no other file in it, and no link or binary content. "
     "`.claude/settings.local.json` belongs to workshop and can't change. You then hear whether the diff was applied. Commit it once it is, and do this step's other work as usual."
 )

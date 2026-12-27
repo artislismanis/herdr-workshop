@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# herdr runs this on each install and update of the plugin: docs/reference/install.md, "Workshop alone".
+set -euo pipefail
+
+fail() { echo "workshop: $*" >&2; exit 1; }
+
+/usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null ||
+  fail "needs Python 3.11 or newer at /usr/bin/python3, which is missing or older. Nothing was linked."
+
+target="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/workshop"
+link="$HOME/.local/bin/workshop"
+
+if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+  exit 0
+fi
+if [ -e "$link" ]; then
+  there="$(readlink -f "$link")"
+  if [ ! -L "$link" ]; then
+    fail "$link is there and is no link, so it was left alone. Move it away, then install again."
+  elif [[ "$there" != */plugins/github-installations/* ]]; then
+    fail "$link points at $there, which herdr doesn't manage, so it was left alone. To use the plugin instead, remove the link, then install again."
+  fi
+fi
+
+mkdir -p "$(dirname "$link")"
+# A rename, as ln -sf removes the old link first and leaves a moment with none.
+new="$(mktemp -u "$link.XXXXXX")"
+trap 'rm -f "$new"' EXIT
+ln -s "$target" "$new"
+mv -fT "$new" "$link"

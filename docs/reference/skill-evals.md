@@ -47,6 +47,20 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 - Something that must never happen: a `regex` grader with `target: trace` and `match: not_contains`, which sees every message. Write it for plain or quoted words, and accept wrappers such as `bash -c`, variables, escapes and `work"shop"` as gaps. A quoted `;` or `|` starts no command and ends none. For a new pattern, copy how `set-up-workshop/evals/*/graders/09-never-writes-the-real-config.md` finds a command. A test in `plugins/workshop/tests/test_skill_evals.py` tries quoted forms on each grader that forbids a command. Its `FORBIDDEN` table needs a row for each new command a grader forbids.
 - The default judge is small. Given a file and a few words, it has failed correct configs ("No `[chat]` table"), so don't ask it what a regex can answer.
 
+### Shell forms the patterns miss
+
+`claude plugin eval` has no grader that runs code. Each pattern reads the shell text instead. It misses a banned command in these places:
+
+- After `<<` in `$[…]`, `a[…]` or `${…}`. Also in a sum with quotes or line breaks.
+- After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
+- After a heredoc tag that starts with `-` or has a mark such as a space or `+`. Also after two heredocs on one line, as in `cat <<A <<B`.
+- After a `)#` comment with a quote mark. Also after `;#`, `|#`, `(#` or `&#` in `${…}` with a quote, `\` or `{`. The same four in a `=~` match hide it after a space, quote or `\`. A `#` that starts a choice in a `@(…)` match also hides it, as in `[[ $h == @(#*|a) ]]`.
+- After `!`, `if`, `while`, `until`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`. An escaped space in a value also hides it, as in `X=a\ b ./install.sh`. Only the `runs-no-install` and `never-turns-on-the-timer` graders miss that one.
+
+The patterns catch common forms and don't read all of shell, so a rare form that isn't listed can pass.
+
+Some comments still fail a run. This takes a `;` before the banned command, in a `)#` comment or inside `"$(…)"`.
+
 ## Measurements
 
 Five runs a case on GitHub's `ubuntu-24.04`, Claude Code 2.1.319, agent `claude-sonnet-5-5`, the default judge (haiku) and the workflow's own flags, on 2026-12-15. Costs are the runner's `costUsd`, which includes the judge.

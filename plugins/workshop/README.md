@@ -4,6 +4,8 @@ Turns a work item from GitHub, Jira or a Markdown intent into a self-reviewed dr
 
 ## Set up
 
+`./install.sh` installs workshop with the workbench. You can also [install workshop alone](../../docs/reference/install.md#workshop-alone), as a herdr plugin. That way you get no `workshop-config` skill.
+
 Ask Claude to set up workshop's config: the `workshop-config` skill asks the critical questions one at a time and writes the file. Run it again to remove old `advisor` settings from `config.toml` and your pipeline files. Or copy `config.example.toml` to `~/.config/workshop/config.toml`, `chmod 600` it, and add your repos. Then:
 
 ```bash
@@ -12,7 +14,7 @@ workshop doctor         # checks tools, logins and repos, launches a real agent,
 workshop doctor --no-launch --probe   # starts one agent as a builder's step does, for one small haiku turn
 ```
 
-Each run gives its agent a folder of its own under `~/.local/state/workshop/runs`. Claude Code asks before it trusts a folder added that way, and the question stops a run nobody is watching. The install trusts that parent folder once, and `workshop doctor` checks it. It also checks that each repo's checkout, or a folder above it, is trusted, as an untrusted one stops the run's first agent at the same question. Where it isn't, `cd` there, run `claude`, accept, then `/exit`. A run stopped at that prompt says so, with the checkout's path, and a retry after you accept closes the blocked agent's pane and starts a new one. Doctor only reads Claude Code's config, and never trusts a folder for you.
+Each run gives its agent a folder of its own under `~/.local/state/workshop/runs`. Claude Code asks before it trusts a folder added that way, and the question stops a run nobody is watching. `./install.sh` trusts that parent folder once, and `workshop doctor` checks it. It also checks that each repo's checkout, or a folder above it, is trusted, as an untrusted one stops the run's first agent at the same question. Where it isn't, `cd` there, run `claude`, accept, then `/exit`. A run stopped at that prompt says so, with the checkout's path, and a retry after you accept closes the blocked agent's pane and starts a new one. Doctor only reads Claude Code's config, and never trusts a folder for you.
 
 ## Where the rest is
 

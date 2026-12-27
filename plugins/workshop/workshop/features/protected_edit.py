@@ -14,10 +14,10 @@ from typing import Any, NamedTuple
 
 from ..boardview import APPLY, digest_of, edit_card, edit_digest, edit_hooks, visible
 from ..engine import Engine
-from ..engine_base import REFUSED_EDIT, STOPS, Park
+from ..engine_base import REFUSED_EDIT, STOPS, Park, next_number
 from ..events import ID, Event, Field
 from ..review import with_own_lines
-from ..store import Run, read_state, stamp
+from ..store import Run, read_state, stamp, write_whole
 from . import Command, pre_existing
 
 YES = "A person said yes, and workshop"
@@ -201,7 +201,9 @@ def asked(engine: Engine, run: Run, step: dict[str, Any]) -> None:
         if used > run.edit_rounds:
             run.edit_told = told
             raise Park(f"{step['id']} sent {used} bad diffs for protected files. The last one: {bad}", "rounds") from bad
+        step["answered"] = told  # kept until its agent has it, as an answer is
         engine._new_turn(run, run.step_agent or run.agent, told)
+        step.pop("answered")
         return
     _show(engine, run, step, _record(engine, run, edit), edit.lines)
 
@@ -219,7 +221,14 @@ def _show(engine: Engine, run: Run, step: dict[str, Any], record: dict[str, Any]
 
 def _set_aside(engine: Engine, run: Run) -> Path:
     path = engine._edit_file(run)
-    return path.replace(path.with_name(REFUSED_EDIT)) if path.exists() else path.with_name(REFUSED_EDIT)
+    aside = path.with_name(REFUSED_EDIT)
+    if not os.path.lexists(path):
+        return aside
+    if aside.is_symlink():
+        aside.unlink()
+    if os.path.isdir(path) or os.path.isdir(aside):  # neither can take the place of the other
+        engine._to_stale(path.parent, [aside])
+    return path.replace(aside)
 
 
 def _contents(file: Path) -> list[Any]:
@@ -309,18 +318,98 @@ def _settle(engine: Engine, run: Run, step: dict[str, Any]) -> str:
         _clear(run, NOT_APPLIED.format(path=_set_aside(engine, run)))
         return f"Nothing was applied: {failed}. {run.edit_told}"
     hooks = [hashlib.sha256(edit_hooks(files).encode()).hexdigest()] if record["accepts"] else []
-    if not _logged(engine, run):
+    if not (logged := _logged(engine, run)):
         if hooks:
             engine.store.event(run, "hooks_accepted", hooks=hooks)
         engine.store.event(run, "protected_edit_applied", step=step["id"], files=list(record["reasons"]), digest=record["diff"], reasons=list(record["reasons"].values()), pr=run.pr)
-    engine._keep_earlier(engine._edit_file(run))
+    _keep_applied(engine, run, logged)
     run.hooks_accepted += hooks
     _clear(run, APPLIED)
     return APPLIED
 
 
+def _keep_applied(engine: Engine, run: Run, again: bool) -> None:
+    """Keeps the agent's text of the diff a yes applied, and sets any other diff aside. `again` says an earlier yes got as far as the log, so its copy may be there."""
+    path, digest = engine._edit_file(run), run.edit_shown["diff"]
+
+    def clear() -> None:
+        if not _has(path, digest):  # one that still has it couldn't be moved, and wasn't turned down
+            _set_aside(engine, run)
+
+    _tidy(engine, run, lambda: _keep(engine, run, digest, again), clear)
+    run.edit_left = _mark(path, digest)
+
+
+def _keep(engine: Engine, run: Run, digest: str, again: bool) -> None:
+    path = engine._edit_file(run)
+    copies = engine._numbered(path)
+    copy = path.with_stem(f"{path.stem}-{next_number(copies)}")
+    if again and any(_has(kept, digest) for kept in copies.values()):
+        if _has(path, digest):
+            path.unlink()
+    elif _has(path, digest):
+        path.rename(copy)
+    elif digest_of(run.edit_text.encode()) == digest:  # a run cut off by older code has no text
+        write_whole(copy, run.edit_text)
+
+
+def _tidy(engine: Engine, run: Run, *parts: Callable[[], None]) -> None:
+    """The edit is in place and logged by now, so a fault here goes in the log and never stops the run."""
+    for part in parts:
+        try:
+            part()
+        except OSError as failed:
+            engine.store.event(run, "check_failed", reason=f"Workshop applied the diff in `protected-edit.md`, but couldn't tidy the run folder after it: {failed}")
+
+
+def _mark(file: Path, digest: str) -> list[Any]:
+    """The hash and the write time, which tells this file from the same diff sent again later, or nothing where it holds something else. One that can't be read gets a mark too, as it may hold that diff. Its time is None where that can't be read either."""
+    written = None
+    try:
+        found = file.stat()
+        written = found.st_mtime_ns
+        holds = stat.S_ISREG(found.st_mode) and digest_of(file.read_bytes()) == digest
+    except (FileNotFoundError, NotADirectoryError):
+        holds = False
+    except OSError:
+        holds = True
+    return [digest, written] if holds else []
+
+
+def _lingers(engine: Engine, run: Run) -> bool:
+    left = run.edit_left
+    found = _mark(engine._edit_file(run), left[0]) if left else []
+    return bool(found) and (found == left or None in (found[1], left[1]))
+
+
+def sent(engine: Engine, run: Run) -> bool:
+    """Whether an agent left a diff to deal with. One that a yes applied and couldn't move isn't."""
+    return not _lingers(engine, run) and engine._edit_file(run).exists()
+
+
+def put_by(engine: Engine, run: Run) -> None:
+    """Tries again to keep the applied diff that a yes couldn't move."""
+
+    def keep() -> None:
+        engine._edit_file(run).read_bytes()  # raises where it can't be read, so the log says why it stays
+        _keep(engine, run, run.edit_left[0], True)
+
+    if _lingers(engine, run):
+        _tidy(engine, run, keep)
+    if not _lingers(engine, run):
+        run.edit_left = []
+
+
+def _has(file: Path, digest: str) -> bool:
+    """Whether this is a file with the bytes of that hash. One that can't be read isn't."""
+    try:
+        return file.is_file() and digest_of(file.read_bytes()) == digest
+    except OSError:
+        return False
+
+
 def _clear(run: Run, told: str) -> None:
-    run.edit_shown, run.edit_digest, run.edit_write, run.edit_told = {}, "", False, told
+    run.edit_shown, run.edit_digest, run.edit_write, run.edit_text, run.edit_told = {}, "", False, "", told
 
 
 def _logged(engine: Engine, run: Run) -> bool:
@@ -340,7 +429,8 @@ def _left(run: Run) -> str:
 
 def leave(engine: Engine, run: Run) -> str:
     """The run moves on without a yes to its diff, and no file of the diff is written. Returns what the next agent is told, or nothing where there was no diff."""
-    if not run.edit_digest and not engine._edit_file(run).exists():
+    put_by(engine, run)
+    if not run.edit_digest and not sent(engine, run):
         return ""
     left = _left(run) if run.edit_digest and run.edit_write else ""
     _clear(run, (PARTLY if left else NOT_APPLIED).format(left=left, path=_set_aside(engine, run)))
@@ -362,7 +452,8 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
         return STUCK.format(why="its record of that diff has changed")
     if not run.edit_write:
         try:
-            edit = check(Path(run.worktree), engine._edit_file(run).read_bytes())
+            raw = engine._edit_file(run).read_bytes()
+            edit = check(Path(run.worktree), raw)
             if (record := _record(engine, run, edit)) != run.edit_shown or edit_digest(record) != digest:
                 if engine._ask_file(run).exists():
                     raise Bad(TWO_ASKS)
@@ -375,7 +466,7 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
             engine.answer(run, f"Nothing was applied: {bad} {run.edit_told}", who=YES, guided=False, where="with workshop apply-edit")
             return f"Nothing was applied, and the agent was told why: {bad}"
         engine._log_answer(run, "protected_edit_applied")
-        run.edit_write = True
+        run.edit_write, run.edit_text = True, raw.decode()
         engine.save(run)  # before any file changes, so the card can say so after a stop partway
     try:
         told = _settle(engine, run, step)
@@ -386,7 +477,7 @@ def apply(engine: Engine, run: Run, digest: str) -> str:
             engine.store.event(run, "check_failed", reason=str(stuck))
             engine.save(run)
         return str(stuck)
-    engine.answer(run, told, who=YES, guided=False, where="with workshop apply-edit")
+    engine.answer(run, told, who=YES, guided=False, where="with workshop apply-edit", edit_done=told == APPLIED)
     return "" if told == APPLIED else told
 
 

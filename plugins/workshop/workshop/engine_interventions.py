@@ -1,6 +1,7 @@
 """What a person does to a stopped run: answer, retry, pass, drop, approve, send to a step or talk, and what each stop offers them."""
 
 import copy
+import os
 import re
 from functools import partial
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Park, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Park, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -970,15 +971,15 @@ class Interventions:
 
     def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
         """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
-        nth = 1 + max((int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name))), default=0)
-        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if path.exists()}
+        nth = next_number(int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
+        return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if os.path.exists(path)}
 
     def _is_question(self, run: Run) -> bool:
         """An agent's question: the run waits on an agent step that isn't over budget. The test answered_in_pane uses."""
         return run.stands == "wait" and not run.over_budget and run.current is not None and run.current["kind"] == "agent"
 
-    def answer(self, run: Run, text: str, who: str = "A person", person: bool = True, replied: bool = False, where: str = "with workshop answer", guided: bool = True, settles: str | None = None) -> Run:
-        """`replied` says the work item already has the reply, so the question needs no note under it. The note says `where` it was answered, never what was said, as anyone may read the work item. `settles` is as for `_intervened`."""
+    def answer(self, run: Run, text: str, who: str = "A person", person: bool = True, replied: bool = False, where: str = "with workshop answer", guided: bool = True, settles: str | None = None, edit_done: bool = False) -> Run:
+        """`replied` says the work item already has the reply, so the question needs no note under it. The note says `where` it was answered, never what was said, as anyone may read the work item. `settles` is as for `_intervened`. `edit_done` says a yes applied the diff to a protected file, so a file left behind isn't one that was turned down."""
         step = run.current
         if run.independent and run.offered and run.stands == "wait":
             return self.close_offer(run, text)
@@ -1003,7 +1004,7 @@ class Interventions:
             run.plan_clash["by"] = by
         if by == PRINCIPAL:
             who, text = "The Principal, an agent,", self._said(text)
-        if left := self._leave_edit(run):
+        if not edit_done and (left := self._leave_edit(run)):
             text = f"{text}\n\n{left}"
         self._note(run, "answers.md", f"Q: {asked}\n\nA: {text}")
         self._fresh_rounds(run)
@@ -1313,7 +1314,9 @@ class Interventions:
         return self.store.files(run) / EDIT_FILE
 
     def _asks(self, run: Run) -> bool:
-        return self._ask_file(run).exists() or self._edit_file(run).exists()
+        from .features import protected_edit  # here, as workshop update loads no feature file
+
+        return self._ask_file(run).exists() or protected_edit.sent(self, run)
 
     def _leave_edit(self, run: Run) -> str:
         from .features import protected_edit  # here, as workshop update loads no feature file

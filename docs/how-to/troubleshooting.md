@@ -185,6 +185,14 @@ Each failed check prints `FAIL`, its name and why. A `warning:` passes, so it ha
 
 A tool is missing or too old. A run would fail part way. Install the version the line names, from [tools](../reference/install.md#tools). Then run `workshop doctor --no-launch`.
 
+### `tool workshop`
+
+The link at `~/.local/bin/workshop` is missing or broken. The guard hooks of the agents run it. Without it, they refuse each Bash call. The line has two ways to install again. In a clone, run `./install.sh`. For the plugin alone, run the `herdr` command. Then run `workshop doctor --no-launch`.
+
+### `config`
+
+You have no config file yet. The command on the line copies the example. Run it and add your repos. Then run `workshop doctor --no-launch`.
+
 ### `herdr server`, `gh login`, `name resolution`
 
 Workshop runs agents through herdr and reads GitHub through `gh`. Start herdr, run `gh auth login` or fix your DNS, as the line says. Then run `workshop doctor --no-launch`.
@@ -195,7 +203,7 @@ A run can't make its worktree or commit. Fix `path` or `base` in the table of th
 
 ### `checkout trusted`, `run folder trusted`
 
-Claude Code would ask to trust the folder, which stops a run. Run `claude` in the folder the line names, accept, then `/exit`. Then run `workshop doctor --no-launch`.
+Claude Code would ask to trust the folder, which stops a run. Run the command on the line, accept, then `/exit`. Then run `workshop doctor --no-launch`.
 
 ### `config keys`, `auto_approve`, `pipelines`, `profiles`, `prompts`
 

@@ -14,7 +14,7 @@ from . import leaks
 from .events import ended_as, said_no
 from .pipeline import prompt_dirs, prompt_source, workflow_files
 from .reason_codes import kind_of
-from .review import finding_blocks, findings, load_notes, verdicts
+from .review import finding_blocks, findings, load_notes, opens, stat_of, verdicts
 from .said import said_by
 from .shell import ToolError, passes
 from .store import Run, Store, stamp
@@ -167,7 +167,7 @@ class Round(NamedTuple):
 
 def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Round]:
     """A run's rounds worth learning from."""
-    reports = {path: _read(path) for path in sorted(folder.glob("*.md")) if not path.name.startswith("prompt-") and "pr-body" not in path.name}
+    reports = {path: _read(path) for path in sorted(folder.glob("*.md")) if not path.name.startswith("prompt-") and "pr-body" not in path.name and opens(path)}
     said: Counter[str] = Counter()
     for path, text in sorted(reports.items(), key=lambda one: one[0].stat().st_mtime):  # oldest first, and by name work-item-10 would come before work-item-2
         found = verdicts(text)
@@ -184,10 +184,10 @@ def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Ro
                     continue
             yield Round(path.name, path.stat().st_mtime, text, not comments, path, part)
     # qa writes no verdict, and its exit file holds only the last one, so the log says which outputs failed.
-    outputs = sorted(((path.stat().st_mtime, path) for path in folder.glob("qa*.md")), reverse=True)
+    outputs = sorted(((stat_of(path).st_mtime, path) for path in folder.glob("qa*.md")), reverse=True)
     for event in events:
         if event["type"] == "step" and event.get("step") == "qa" and event.get("verdict") == "FAILED":
-            if found_at := next(((at, path) for at, path in outputs if at <= stamp(event["at"]) + 1), None):
+            if (found_at := next(((at, path) for at, path in outputs if at <= stamp(event["at"]) + 1), None)) and opens(found_at[1]):
                 yield Round(f"{found_at[1].name}, qa failed", found_at[0], _read(found_at[1])[-QA_TAIL:], True, found_at[1])
         elif (no := said_no(event)) or event["type"] == "overridden":
             who = said_by(event.get("who") or event.get("by"), "you")
@@ -207,7 +207,7 @@ def _of_run(store: Store, run: Run, events: list[dict[str, Any]], floor: float) 
     kept = {(one.name, one.at): one for one in found if one.at >= floor}  # two qa failures can name one output
     if any(one.failed for one in kept.values()):
         for path in folder.glob("build*.md"):
-            if (at := path.stat().st_mtime) >= floor:
+            if opens(path) and (at := path.stat().st_mtime) >= floor:
                 kept[path.name, at] = Round(path.name, at, _read(path), False, path)
     return sorted(kept.values(), key=lambda one: one.at)
 
@@ -261,7 +261,7 @@ def _keys(folder: Path, run: Run, events: list[dict[str, Any]], rounds: list[Rou
                     if file := _file(blocks[finding["id"]], run, finding["location"]):
                         named[kind].append((file, at))
     until = _posted(events) if run.reviewing else float("inf")
-    notes = [note for path in folder.glob("notes*.json") if floor <= path.stat().st_mtime <= until for note in load_notes(path)]
+    notes = [note for path in folder.glob("notes*.json") if opens(path) and floor <= path.stat().st_mtime <= until for note in load_notes(path)]
     if run.reviewing and reviewed:  # a review of someone's PR lists its findings only in its notes
         for kind in COUNTED:
             if any(str(note["note"]).lower().startswith(f"{kind}:") for note in notes):

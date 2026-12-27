@@ -233,9 +233,10 @@ def paths_of(line: str) -> list[str]:
     return [path for part in found[1].split(",") if (path := part.strip().strip("`"))] if found else []
 
 
-def _bare(raw: str) -> str:
-    """YAML text without its comments."""
-    return re.sub(rf"({QUOTED})|(?<!\S)#[^\n]*", lambda found: found[1] or "", raw, flags=re.DOTALL).strip()
+def _bare(raw: str, in_list: bool = False) -> str:
+    """YAML text without its comments. In a `[...]` list, one can also start right after `[` or `,`."""
+    before = r"[^\s\[,]" if in_list else r"\S"
+    return re.sub(rf"({QUOTED})|(?<!{before})#[^\n]*", lambda found: found[1] or "", raw, flags=re.DOTALL).strip()
 
 
 def _scalar(raw: str) -> str:
@@ -256,6 +257,8 @@ def _scalar(raw: str) -> str:
 def _list(raw: str) -> list[str]:
     """A YAML list of strings, on one line or with a line for each, or a ValueError where it isn't one."""
     text = _bare(raw)
+    if text.startswith("["):
+        text = _bare(raw, in_list=True)
     if text in ("", "~", "null"):
         return []
     if text[0] == "[" and text[-1] == "]":

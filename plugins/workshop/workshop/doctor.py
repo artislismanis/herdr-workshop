@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -27,9 +28,10 @@ from .backlog import github_repo
 from .transcripts import NOTICE
 from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
-from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
+from .pipeline import DELIVERIES, OLD_RULE_KEYS, OLD_STEPS, OLD_WORDS, PREPARES, RENAMED, RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, renamed, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
+from .schedule import TIMER
 from .scoring import scorers
 from .saved_names import OLD_TABLE
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
@@ -37,6 +39,8 @@ from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder
 from .store import Store, read_jsonl
 from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
 
+REQUIRED, OPTIONAL = "required", "optional"
+PLUGIN_INSTALL = "herdr plugin install artislismanis/herdr-workshop/plugins/workshop"
 TOOLS = ("git", "claude")
 MINIMUMS = {"herdr": "HERDR_MIN", "wt": "WT_MIN", "hunk": "HUNK_MIN", "gh": "GH_MIN"}  # tool: its line in pins
 RELEASES = {"herdr": "herdrdev/herdr", "wt": "max-sixty/worktrunk", "hunk": "modem-dev/hunk", "gh": "cli/cli"}
@@ -64,6 +68,7 @@ class Result:
     detail: str = ""  # why it failed
     note: str = ""  # what to know when it didn't
     skipped: bool = False  # not run, so it neither passed nor failed
+    need: str = ""  # REQUIRED or OPTIONAL, for a tool or a part of the install
 
 
 class _Said(list[Result]):
@@ -122,14 +127,69 @@ def _versioned(tool: str, minimum: str) -> Result:
 def _tools() -> list[Result]:
     pinned = minimums()
     return [
-        *[Result(f"tool {t}", shutil.which(t) is not None, "not on PATH") for t in TOOLS],
-        *[_versioned(t, pinned[t]) for t in MINIMUMS],
+        *[Result(f"tool {t}", shutil.which(t) is not None, "not on PATH", need=REQUIRED) for t in TOOLS],
+        *[replace(_versioned(t, pinned[t]), need=OPTIONAL if t == "hunk" else REQUIRED) for t in MINIMUMS],
+        Result("tool workshop", os.access(updates.LINK, os.X_OK), f"{updates.LINK} is missing or points at nothing, and the guard hooks of the agents run it. Install workshop again: {PLUGIN_INSTALL}, or ./install.sh in a clone", need=REQUIRED),
+        *_extras(),
     ]
 
 
 def _scanners() -> list[Result]:
     """Which of security's scanners can run. None is needed, as security notes a skipped one and goes on."""
-    return [Result(f"scanner {s.name}", True, note="" if shutil.which(s.tool) else f"{s.tool} is not on PATH, so security skips it") for s in scanners.SCANNERS]
+    return [Result(f"scanner {s.name}", True, note="" if shutil.which(s.tool) else f"{s.tool} is not on PATH, so security skips it", need=OPTIONAL) for s in scanners.SCANNERS]
+
+
+def _plannotator() -> str:
+    found = run_json("herdr", "plugin", "list", "--plugin", "annotate", "--json", timeout=VERSION_SECONDS)["result"]["plugins"]
+    if any((Path(plugin["plugin_root"]) / "bin/plannotator-tui.exe").exists() for plugin in found):
+        return ""
+    return "plannotator is not installed, so you can't comment on a plan or a report in a pane beside its agent"
+
+
+def _tick_timer() -> str:
+    shown = run("systemctl", "--user", "show", TIMER, "-p", "LoadState", "-p", "UnitFileState", timeout=VERSION_SECONDS).split()
+    effect = "so a queued work item starts only when you run `workshop tick`"
+    if "LoadState=not-found" in shown:
+        return f"{TIMER} is not installed, {effect}"
+    return "" if "UnitFileState=enabled" in shown else f"{TIMER} is off, {effect}. To turn it on: workshop schedule 5m"
+
+
+def _review_scripts() -> str:
+    missing = [name for name in ("hunk-pr-notes", "hunk-pr-push") if not (Path.home() / ".config/herdr/bin" / name).exists()]
+    return f"~/.config/herdr/bin has no {' or '.join(missing)}, so hunk doesn't show the threads of a PR, or can't post your review" if missing else ""
+
+
+def _base_hook() -> str:
+    folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "worktrunk"
+    config = folder / "config.toml"
+    hooks = tomllib.loads(config.read_text(encoding="utf-8")).get("pre-switch", "") if config.exists() else ""
+    if "sync-default-branch" in str(hooks) and (folder / "hooks/sync-default-branch").exists():
+        return ""
+    return "warning: worktrunk has no sync-default-branch hook to bring main up to date, so a run can start from an old copy of the base. Pull the base before you start one"
+
+
+def _extras() -> list[Result]:
+    """The parts `./install.sh` adds to the plugin, each with what its absence costs. No run needs one, so none fails."""
+    found = []
+    for name, check in (("plannotator", _plannotator), ("tick timer", _tick_timer), ("review scripts", _review_scripts), ("worktrunk hook", _base_hook)):
+        try:
+            note = check()
+        except (ToolError, OSError, ValueError, KeyError, TypeError) as unread:
+            note = f"can't tell whether it is there: {unread}"
+        found.append(Result(name, True, note=note, need=OPTIONAL))
+    return found
+
+
+def machine() -> Iterator[Result]:
+    """The checks on tools and parts of the install, which need no config."""
+    yield from _tools()
+    yield from _scanners()
+
+
+def no_config() -> Result:
+    path = config_path()
+    folder, example, copy = (shlex.quote(str(at)) for at in (path.parent, updates.CHECKOUT / "plugins/workshop/config.example.toml", path))
+    return Result("config", False, f"no config at {path}. Copy the example, then add your repos: mkdir -p {folder} && install -m 600 {example} {copy}")
 
 
 def _skip(name: str, host: str) -> Result:
@@ -887,6 +947,9 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     if not results[0].ok:
         return results
     results.append(repo_trusted(name, path))
+    if not shutil.which("git"):
+        results.append(Result(f"{name} git checks", True, note="skipped: git is not on PATH", skipped=True))
+        return results
     results.append(Result(f"{name} git identity", Tools().identity_ok(path), "set user.name and user.email"))
     base = repo.get("base", "main")
     found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{base}"], cwd=path, capture_output=True)
@@ -1005,7 +1068,7 @@ def up_to_date(checkout: Path = updates.CHECKOUT, store: Store | None = None) ->
         missing = updates.missing(checkout, updates.since(store, checkout) if store else "HEAD")
     except STOPS as failed:
         return Result("workshop version", True, note=f"skipped: {failed}", skipped=True)
-    return Result("workshop version", True, note=f"warning: {len(missing)} behind main: {'; '.join(missing)}. To install: workshop update" if missing else "")
+    return Result("workshop version", True, note=f"warning: {len(missing)} behind main: {'; '.join(missing)}. To install: {updates.command(checkout)}" if missing else "")
 
 
 def temp_space(folder: Path, statvfs: Callable[[Path], os.statvfs_result] = os.statvfs) -> Result:
@@ -1042,7 +1105,8 @@ def repo_trusted(name: str, path: Path) -> Result:
 
 def run_folder(runs: Path) -> Result:
     """Each run's agent gets a folder under runs with --add-dir. An untrusted one stops it at Claude Code's trust question."""
-    return Result("run folder trusted", trusted(runs), f"Claude Code will ask before each run's agent may use {runs}, which stops the run. Run the install again, or cd {runs} && claude, accept, then /exit")
+    folder = shlex.quote(str(runs))
+    return Result("run folder trusted", trusted(runs), f"Claude Code will ask before each run's agent may use {runs}, which stops the run. mkdir -p {folder} && cd {folder} && claude, accept, then /exit")
 
 
 def pending_writes(runs: Path) -> Result:
@@ -1146,8 +1210,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         return result
 
     results = _Said(show)
-    results.extend(_tools())
-    results.extend(_scanners())
+    results.extend(machine())
     if old := list(old_keys(cfg)):
         results.append(Result("config keys", False, f"config.toml has old names, which workshop ignores. Rename {', '.join(old)}"))
     if old := list(old_words(cfg)):
@@ -1196,7 +1259,7 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
         ordered += found
         used += loaded
         # One at a time and on this thread, as each starts a real agent and has to clean up on Ctrl-C.
-        if launch and name in paths and (paths[name] / ".git").exists():
+        if launch and name in paths and (paths[name] / ".git").exists() and shutil.which("git"):
             ordered.append(show(launch_test(paths[name], name, repo.get("base", "main"), token, read, lead)))
     later = _Said(show)
     later.extend(models(used, launch, token))

@@ -3,6 +3,7 @@
 from functools import cache
 from typing import Any
 
+from . import landing_reads
 from .engine import STOPS, Engine
 from .engine_base import BASES, CI_MINUTES, CI_SETTLE, unfinished
 from .tools import BASE_RED, owner_repo
@@ -32,6 +33,8 @@ def merge_commit(engine: Engine, url: str) -> str:
 
 def look(engine: Engine, on: tuple[str, str] | None = None) -> None:
     """Reads the CI of each merge that hasn't finished or is red, all of them or those into one (slug, branch)."""
+    if landing_reads.replaying(engine.tools):  # features/land.md, "What a held PR costs": the tick has looked already
+        return
     records = engine.store.read(BASES)
     before = repr(records)
     for url, entry in list(records.items()):
@@ -131,13 +134,14 @@ def unseen(engine: Engine, url: str, branch: str, tip: str) -> bool:
     return commit != tip and not holds(engine, url, commit, tip)
 
 
-def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str, checks: list[dict[str, str]] | None) -> str:
-    """Why a red base stops this merge, or nothing. checks are those of head, or None while they run, as holding the red commit is then enough to wait."""
+def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str, checks: list[dict[str, str]] | None, fresh: bool = True) -> str:
+    """Why a red base stops this merge, or nothing. checks are those of head, or None while they run, as holding the red commit is then enough to wait. Without fresh it goes by the last look at the base, and writes nothing."""
     slug = "/".join(url.split("/")[-4:-2])
     if not any(e["slug"] == slug for e in engine.store.read(BASES).values()):
         return ""
     branch = base_of(engine, url, pr.get("baseRefName") or engine.tools.against_base(url, head)["branch"], usual)
-    look(engine, (slug, branch))
+    if fresh:
+        look(engine, (slug, branch))
     reds = [(u, e) for u, e in engine.store.read(BASES).items() if (e["slug"], e["branch"]) == (slug, branch) and e["red"]]
     if not (stops := [(u, e) for u, e in reds if not (holds(engine, url, e["commit"], head) and (checks is None or lifts(checks, e["red"])))]):
         return ""
@@ -145,8 +149,8 @@ def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str,
     return f"{url} isn't merged: CI on {branch} is red after {last}, as {', '.join(entry['red'])} failed. Rerun it there, or merge a fix whose branch has that commit and passed the failed check. For a check that runs on {branch} alone, rerun it there or merge on GitHub."
 
 
-def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any]) -> dict[str, Any] | None:
-    """The gap to bring the PR up to date across, or None where it merges as it is. Anything unsure brings it up to date."""
+def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any], note: bool = True) -> dict[str, Any] | None:
+    """The gap to bring the PR up to date across, or None where it merges as it is. Anything unsure brings it up to date, with a note of why in the log."""
     mine = gap.get("files")
     required = cache(lambda: engine.tools.required_checks(url, gap["branch"]))
     tested = cache(lambda: engine.tools.tested_base(url, head, checks, required()))
@@ -172,6 +176,7 @@ def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[s
                     continue
                 return gap | {"base": entry["commit"] or gap["base"]}
     except STOPS as failed:
-        engine.store.note(repo, "merge", "check_failed", reason=f"weighing whether {url} needs {gap['branch']}: {failed}")
+        if note:
+            engine.store.note(repo, "merge", "check_failed", reason=f"weighing whether {url} needs {gap['branch']}: {failed}")
         return gap
     return None
