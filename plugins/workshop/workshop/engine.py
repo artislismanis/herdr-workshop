@@ -142,6 +142,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
             run.old_reports = [path.stat().st_mtime_ns for path in self.store.files(run).glob("*") if path.is_file()]
             run.bug = old.bug  # a redo from later on never reads the tasks
+            run.unlinked = old.unlinked
             if run.analysing:  # its cell has no risk, and its PR can still be open: features/second_check.md
                 run.risk = old.risk if old.analysing else old.risk or old.cell.partition("-")[2]
             run.hidden_laid = old.hidden_laid  # the copies are still in the worktree
