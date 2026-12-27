@@ -70,51 +70,40 @@ The first `p` drafts the requirements and ends. The next `p` runs `queue`.
 - A step with one part writes `requirements.md` or `design.md`, unless you set `output`.
 - One prompt of your own serves each value of `parts`. Start a line with `<!-- only design -->` to keep it for `["design"]` alone. `only requirements` works the same way. `only both` means the two together, and `<!-- only design, both -->` names two values.
 
-## Old step names
+## Old names
 
-Your own pipelines can still use these four old names. Rename each one to its new name:
-
-| Old name | New name | Old model | Old report |
-|---|---|---|---|
-| `requirements` | `interview-work-item-requirements` | `opus` | `requirements.md` |
-| `design` | `interview-work-item-design` | `opus` | `design.md` |
-| `grill-plan` | `interview-work-item` | `sonnet` | `grill-plan.md` |
-| `draft-plan` | `write-work-item` | `sonnet` | `draft-plan.md` |
-
-- An old name runs as its new step, with the old model and report.
-- Your `[step.<old name>]` table still applies.
-- So does a `goto` or `report` that names the old step.
-- A pipeline with an old name and its new one fails to load.
-- A new name takes the defaults of its step. Set `model` to keep `opus`.
-
-`workshop doctor` warns of each old name, and of your prompts under old names. `interview-work-item` and `write-work-item` don't read those prompts. Rename `draft-plan.md` to `write-work-item.md`.
-
-Put your `grill-*.md` prompts in one `interview-work-item.md`. Start each line from `grill-requirements.md` with `<!-- only requirements -->`. Use `<!-- only design -->` for `grill-design.md` and `<!-- only both -->` for `grill-plan.md`.
-
-## Old words
-
-Old words still work in a pipeline, a profile cell and `config.toml`. `workshop doctor` warns of each one and gives the new word:
+Workshop refuses an old name in a pipeline, a profile cell or `config.toml`, and gives the new one. `workshop doctor` fails on each. Rename them:
 
 | Where | Old | New |
 |---|---|---|
+| A step | `requirements` | `interview-work-item-requirements` |
+| A step | `design` | `interview-work-item-design` |
+| A step | `grill-plan` | `interview-work-item` |
+| A step | `draft-plan` | `write-work-item` |
+| A pipeline, by its file or in a setting | `ticket` | `delivery` |
+| A pipeline, by its file or in a setting | `ticket-solo` | `delivery-solo` |
+| A pipeline, by its file or in a setting | `prepare` | `large` |
+| A pipeline, by its file or in a setting | `prepare-medium` | `medium` |
 | `publish` of a step | `ticket` | `work_item` |
+| Key of a rule under `then` | `park` | `stop` |
 | `act` under `[operator]` | `tickets` | `work_items` |
 | `act` under `[operator]` | `land` | `merge-finished` |
-| `config.toml`: `enabled`, `model`, `daily_usd`, `stops_usd` and `act` | `[lead]` | `[operator]` |
-| `config.toml`: `name`, `mcp`, `allow`, `block_questions` and `remote_control` | `[lead]` | `[principal]` |
 | `auto_approve` of a repo | `ticket` | `work_item` |
-| Key of a rule under `then` | `park` | `stop` |
 
-A key in `[lead]` counts where its new table lacks it.
+- A gate or a command of your own can keep an old step name.
+- A new step takes the defaults of its step. Set `model` to keep the one you had.
+- In `config.toml`, `enabled`, `model`, `daily_usd`, `stops_usd` and `act` go under `[operator]`. `name`, `mcp`, `allow`, `block_questions` and `remote_control` go under `[principal]`. Workshop refuses the table that held both.
 
-A pipeline with `park` and `stop` in one rule fails to load.
+The doctor warns of a prompt of yours that an old step had, as no step reads it. Rename `draft-plan.md` to `write-work-item.md`.
+
+Put your `grill-*.md` prompts in one `interview-work-item.md`. Start each line from `grill-requirements.md` with `<!-- only requirements -->`. Use `<!-- only design -->` for `grill-design.md` and `<!-- only both -->` for `grill-plan.md`.
 
 ## Changing how a step works
 
 Every agent runs in the repo, so it sees the repo's `AGENTS.md` or `CLAUDE.md`, skills and agents, and your own under `~/.claude`. It starts in your permission mode, `permissions.defaultMode` in `~/.claude/settings.json`, or Claude Code's default without one, even where the repo sets its own, such as plan. The checks workshop runs keep their temp files in `TMPDIR`, or `CLAUDE_CODE_TMPDIR`, from the `env` in that file, as Claude's own do. That keeps them off a `/tmp` held in memory. They split like this:
 
 - **The repo's conventions apply:** code style and structure, tests, its own commands, domain rules.
-- **How the work moves is workshop's:** the steps, branches, stacks, reviews, PRs, anything posted, replies to threads and work item moves. A repo skill, plugin or hook that offers its own flow for these, such as a ticket-to-PR plugin, is declined.
+- **How the work moves is workshop's:** the steps, branches, stacks, reviews, PRs, anything posted, replies to threads and work item moves. A repo skill, plugin or hook that offers its own flow for these, such as an issue-to-PR plugin, is declined.
 - **Where workshop says nothing,** such as prose style or commit messages, the repo's guidance applies.
 
 **Your workflow choices** change any of that, in a `workflow.md` beside the `prompts/` folders above: `~/.config/workshop/workflow.md` for every repo, and for one repo `~/.config/workshop/repos/<repo>/workflow.md` or else `<repo>/.workshop/workflow.md`. A step reads the shared file first, then the repo's own. Each stays whole under a heading that names it, and where they clash the repo's wins. Plain lines, one per area:

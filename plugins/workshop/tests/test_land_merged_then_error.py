@@ -9,7 +9,7 @@ from workshop.shell import ToolError
 
 
 class MergedThenError(test_land.Lands):
-    def test_it_is_recorded_as_landed(self):
+    def test_it_is_recorded_as_merged(self):
         def merge(url, admin, sha):
             self.tools.pr["state"] = "MERGED"
             raise ToolError("gh pr merge failed: HTTP 502")

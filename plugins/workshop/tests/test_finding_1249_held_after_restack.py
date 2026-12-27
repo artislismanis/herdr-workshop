@@ -13,7 +13,7 @@ from fakes import to_draft  # noqa: E402
 from workshop import tick  # noqa: E402
 from workshop.store import Run  # noqa: E402
 
-SENT_BACK = """## Findings
+BACK = """## Findings
 
 ### F1 blocking: the edge is missed
 
@@ -40,7 +40,7 @@ class HeldAfterRestack(unittest.TestCase):
         tools.conflict, tools.ancestor = False, True
         run = case.finish_agent(run, run.step_agent, "restack", "VERDICT: DONE\n")
         self.assertEqual(run.current["id"], "ai-review")
-        run = case.finish_agent(run, run.step_agent, "ai-review", SENT_BACK)
+        run = case.finish_agent(run, run.step_agent, "ai-review", BACK)
         self.assertEqual(run.current["id"], "build")
         case.other("DE-9")
         case.labelled.add("DE-9")

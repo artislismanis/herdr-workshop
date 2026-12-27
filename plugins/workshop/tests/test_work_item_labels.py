@@ -9,7 +9,7 @@ from unittest import mock
 import test_multi_source
 from workshop import followups, launch
 from workshop.doctor import Result, _repo
-from workshop.engine import Park
+from workshop.engine import Stop
 from workshop.engine_base import Outlet
 from workshop.sources import GitHubSource, JiraSource, PrepareSource, SweepSource, bad_sources, needs_labels
 from workshop.store import Run
@@ -66,14 +66,14 @@ class Held(unittest.TestCase):
 
     def test_override_does_not_skip_it(self):
         self.unlabelled_first()
-        with self.assertRaisesRegex(Park, "no single risk label"):
+        with self.assertRaisesRegex(Stop, "no single risk label"):
             launch.begin(self.engine, self.cfg, "r", "7", override=True)
         self.github["claim"].assert_not_called()
         self.assertEqual(self.engine.store.all(), [])
 
     def test_prepare_refuses_it_before_any_label(self):
         self.unlabelled_first()
-        with mock.patch.object(GitHubSource, "in_queue", return_value=False, create=True), mock.patch.object(GitHubSource, "tag") as tag, self.assertRaisesRegex(Park, "no single risk label"):
+        with mock.patch.object(GitHubSource, "in_queue", return_value=False, create=True), mock.patch.object(GitHubSource, "tag") as tag, self.assertRaisesRegex(Stop, "no single risk label"):
             launch.begin_prepare(self.engine, self.cfg, "r/7")
         tag.assert_not_called()
 
@@ -93,7 +93,7 @@ class Held(unittest.TestCase):
     def test_jira_switched_on_is_held_with_its_estimate_set(self):
         jira = {"base_url": "https://x", "email": "e", "token": "t", "estimate": "T-Shirt Size"}
         cfg = {"repos": {"r": {"path": str(self.root), "source": "jira", "needs_labels": True}}, "jira": jira}
-        with mock.patch.object(JiraSource, "labels", return_value=["ai"]), self.assertRaisesRegex(Park, "no single size or risk label"):
+        with mock.patch.object(JiraSource, "labels", return_value=["ai"]), self.assertRaisesRegex(Stop, "no single size or risk label"):
             launch.begin(self.engine, cfg, "r", "DE-1")
         self.assertEqual(self.engine.store.all(), [])
 
@@ -166,7 +166,7 @@ class Filed(unittest.TestCase):
         self.assertNotIn("S", call.call_args_list[1].args[2]["fields"].values())
 
     def test_a_new_idea_with_no_size_or_risk_is_never_filed(self):
-        with mock.patch("workshop.launch.make_source") as made, self.assertRaisesRegex(Park, "needs a size and a risk"):
+        with mock.patch("workshop.launch.make_source") as made, self.assertRaisesRegex(Stop, "needs a size and a risk"):
             launch.begin_prepare(mock.Mock(), {"repos": {"r": {"path": "/x", "source": "github"}}}, "Greet a team")
         made.return_value.create.assert_not_called()
 

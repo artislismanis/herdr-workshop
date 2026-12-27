@@ -21,4 +21,4 @@ name = \"ledger\"" "CLAUDE.md=# ledger
 name: pr-review
 description: Review a PR and post a draft GitHub review
 ---
-Review the PR, then post a draft review with gh." ".claude/settings.json={\"enabledPlugins\": {\"ticket-to-pr@team-skills\": true}}"
+Review the PR, then post a draft review with gh." ".claude/settings.json={\"enabledPlugins\": {\"issue-to-pr@team-skills\": true}}"

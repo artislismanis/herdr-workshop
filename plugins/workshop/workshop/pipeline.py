@@ -8,21 +8,17 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, Callable
 
+from . import old_names
 from .review import section
-from .saved_names import OLD_TABLE
 
 ID = r"[\w-]+"  # a session id that is safe in a file name
 OUTER_STATE = "WORKSHOP_OUTER_STATE_ROOT"  # for an agent in a live check, the state folder of the workshop outside it
 KINDS = ("agent", "gate", "command", "proof", "draft_pr", "ci", "copilot")
 PUBLISH = ("pr", "work_item")
-OLD_WORDS = {"publish": {"ticket": "work_item"}, "act": {"tickets": "work_items", "land": "merge-finished"}, "auto_approve": {"ticket": "work_item"}}
-OLD_RULE_KEYS = {"park": "stop"}
 EFFORTS = ("low", "medium", "high", "xhigh")  # no max: the setting a resume relies on refuses it
 SUBAGENT_MODEL = "sonnet"  # what an agent's own sub-agents run on, for a step that sets none
 FIGURES = ("cost", "minutes", "rounds", "stops", "later_bugs", "ci_failures")  # what can decide or guard a trial, where lower is better: features/trial.md
 EFFORT = "medium"  # for a step that sets none, so custom steps and ones workshop slots in get it too
-DELIVERIES = {"ticket": "delivery", "ticket-solo": "delivery-solo"}  # the old names that saved runs hold too: `ROWS` in saved_names.py
-RENAMED = {"prepare": "large", "prepare-medium": "medium"} | DELIVERIES  # old pipeline names that a config may still use
 SECTIONS = ("Requirements", "Design")  # what a gate can write to a work item, in the order they read
 STAGES = ("planned", "designed")
 SIZES = ("S", "M", "L")  # how much preparing a new work item gets
@@ -65,13 +61,6 @@ PARTS = {  # what each part of a work item decides. With both, the last one does
 }
 # By id, the step of steps.toml it is and the parts it covers. An id ending in one part covers that part, so a pipeline can list both.
 PREPARES = {f"{step}{end}": (step, parts) for step in (INTERVIEW, WRITE) for end, parts in (("", list(PARTS)), *((f"-{part}", [part]) for part in PARTS))}
-# By an old step name: the step that does its work, the prompt it had and the model it ran on. Its report stays `<old name>.md`: docs/reference/run-files.md
-OLD_STEPS = {
-    "requirements": ("interview-work-item-requirements", "grill-requirements.md", "opus"),
-    "design": ("interview-work-item-design", "grill-design.md", "opus"),
-    "grill-plan": ("interview-work-item", "grill-plan.md", "sonnet"),
-    "draft-plan": ("write-work-item", "draft-plan.md", "sonnet"),
-}
 ONLY = re.compile(r"^<!-- only ((?:requirements|design|both|, ?)+) --> ?(.*)$")  # starts a line of a prompt that only some parts get. A misspelt one stays in the text, where it shows
 LENT = ("security",)  # workshop's steps where a table that sets a prompt is a step of the repo's own
 RUBRICS = ("high-risk",)  # a stricter bar a step's reviewer is also held to
@@ -296,51 +285,9 @@ def _with_parts(where: str, step: dict[str, Any], mine: dict[str, Any]) -> dict[
     return step
 
 
-def move_old_steps(steps: list[dict[str, Any]]) -> dict[str, str]:
-    """Moves each agent step under an old name to the step that does its work, and returns the ids that changed. Beside that step it keeps its id."""
-    ids = {step["id"] for step in steps}
-    names = {}
-    for step in steps:
-        if step.get("kind") != "agent" or step["id"] not in OLD_STEPS:
-            continue
-        old = step["id"]
-        new, prompt, _ = OLD_STEPS[old]
-        name, parts = PREPARES[new]
-        if step.get("prompt") == prompt:
-            step["prompt"] = blocks()[name]["prompt"]
-        step.setdefault("parts", list(parts))
-        step.setdefault("output", f"{old}.md")
-        if new not in ids:
-            names[old] = new
-
-    def moved(value: Any) -> Any:
-        return names.get(value, value) if isinstance(value, str) else value
-
-    for step in steps if names else []:
-        step.update({key: moved(step[key]) for key in ("id", "report") if key in step})
-        if "then" in step:  # copied, as a rule can be the table's own
-            step["then"] = {verdict: rule | {key: moved(rule[key]) for key in ("goto", "last") if key in rule} if isinstance(rule, dict) else rule for verdict, rule in step["then"].items()}
-    return names
-
-
 def role_settings(cfg: Mapping[str, Any], table: str) -> dict[str, Any]:
-    """The settings under `[operator]` or `[principal]`. A key that is only under the old `[lead]` still counts."""
-    old = cfg.get("lead", {})
-    return {key: old[key] for key in OLD_TABLE[table] if key in old} | cfg.get(table, {})
-
-
-def new_word(setting: str, value: Any) -> Any:
-    """The new word for an old value of `setting`. Any other value comes back as it is, so the checks still refuse it."""
-    return OLD_WORDS[setting].get(value, value) if isinstance(value, str) else value
-
-
-def _move_old_words(steps: list[dict[str, Any]]) -> None:
-    """Gives each step the new words. A rule with a key under both names keeps both, so `validate` refuses it."""
-    for step in steps:
-        if "publish" in step:
-            step["publish"] = new_word("publish", step["publish"])
-        if "then" in step:  # copied, as a rule can be the table's own
-            step["then"] = {verdict: {new if (new := OLD_RULE_KEYS.get(key, key)) not in rule else key: value for key, value in rule.items()} if isinstance(rule, dict) else rule for verdict, rule in step["then"].items()}
+    """The settings under `[operator]` or `[principal]`."""
+    return cfg.get(table, {})
 
 
 def _check_rule(where: str, rule: Any, ids: set[str]) -> None:
@@ -487,7 +434,7 @@ def validate(raw: Any) -> dict[str, Any]:
     for key, unset in (("model", None), ("effort", EFFORT), ("advisor", None), ("tools", None), ("skills", None), ("subagent_model", None), ("read_only", False)):
         if len({str(s.get(key, unset)) for s in steps if s["kind"] == "agent" and not s.get("fresh") and (key != "advisor" or key in s)}) > 1:
             raise PipelineError(f"{raw['name']}: steps that aren't fresh share an agent, so they need the same {key}")
-    return raw | {"name": DELIVERIES.get(str(raw["name"]), raw["name"])}  # last, so a fault above names your file
+    return raw
 
 
 def blocks() -> dict[str, dict[str, Any]]:
@@ -513,17 +460,10 @@ def expand(raw: dict[str, Any], name: str, lend: tuple[str, ...] = ()) -> dict[s
     steps = []
     for id in raw["steps"]:
         mine = tables.get(id, {})
-        old = OLD_STEPS.get(id) if mine.get("kind", "agent") == "agent" else None  # a gate or command of that name is yours
-        name_of, covers = PREPARES.get(old[0] if old else id, (id, []))
+        name_of, covers = PREPARES.get(id, (id, []))
         if name_of not in ours and id not in tables:
             raise PipelineError(f"{name}: workshop has no step called {id}, so define it with [step.{id}]")
         base = ours.get(name_of, {"kind": "agent"})
-        if old:
-            if old[0] in raw["steps"]:
-                raise PipelineError(f"{name}: {id} and {old[0]} do the same work, so list {old[0]} alone")
-            if "parts" in mine:
-                _check_parts(f"{name}.{id}", {"id": id} | mine)  # refused under the old name
-            base = base | PARTS[covers[-1]] | {"model": old[2]}  # your table can change any of these
         own = id in LENT and "prompt" in mine
         if own and id not in lend:
             base = {"kind": "agent"}
@@ -532,9 +472,7 @@ def expand(raw: dict[str, Any], name: str, lend: tuple[str, ...] = ()) -> dict[s
         # Workshop's rules are for workshop's verdicts, so new verdicts start without them.
         then = ({} if "verdict" in mine else base.get("then", {})) | mine.get("then", {})
         step = {"id": id} | {k: v for k, v in (base | mine).items() if k != "then"} | ({"then": then} if then else {}) | ({"own": True} if own else {})
-        steps.append(_with_parts(f"{name}.{id}", {"parts": covers} | step, mine) if covers and base and not old else step)
-    move_old_steps(steps)
-    _move_old_words(steps)
+        steps.append(_with_parts(f"{name}.{id}", {"parts": covers} | step, mine) if covers and base else step)
     return {k: v for k, v in raw.items() if k != "step"} | {"name": raw.get("name", name), "steps": steps}
 
 
@@ -556,24 +494,15 @@ def pipeline_source(name: str, path: Path | None = None, repo: str = "") -> str:
     return next((where for where, folder in folders("pipelines", path, repo) if (folder / f"{name}.toml").is_file()), "workshop")
 
 
-def under_old_name(name: str, path: Path | None = None, repo: str = "") -> str:
-    """The old name of a pipeline, where the first of `folders` with a file under either name has only the old one. Otherwise this name."""
-    names = [name, *(old for old, new in RENAMED.items() if new == name)]
-    return next((one for _, folder in folders("pipelines", path, repo) for one in names if (folder / f"{one}.toml").is_file()), name)
-
-
-def renamed(name: str, path: Path | None = None, repo: str = "") -> str:
-    """The name of the file a pipeline loads from: the new one for an old name, unless you have a file under the old one. That file also stands in for a new name of DELIVERIES. `stand_in` in profiles.py does so for the rest."""
-    if name in DELIVERIES.values():
-        return under_old_name(name, path, repo)
-    return RENAMED[name] if name in RENAMED and pipeline_source(name, path, repo) == "workshop" else name
-
-
 def raw(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
-    """A pipeline file as written, before its steps are looked up. The file is the one `renamed` says, whose name it gets."""
+    """A pipeline file as written, before its steps are looked up."""
     if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
         raise PipelineError(f"bad pipeline name: {name}")
-    asked, name = name, renamed(name, path, repo)
+    if new := old_names.saved("config_files").get(name):
+        raise PipelineError(f"{name} is the old name of the pipeline {new}, so name {new}")
+    for _, folder in folders("pipelines", path, repo):
+        for old in (old for old, new in old_names.saved("config_files").items() if new == name and (folder / f"{old}.toml").is_file()):
+            raise PipelineError(f"{folder / f'{old}.toml'} has an old name. Rename it to {name}.toml")
     where = pipeline_source(name, path, repo)
     file = (dict(folders("pipelines", path, repo))[where] if where != "workshop" else SHIPPED) / f"{name}.toml"
     if not file.exists():
@@ -582,8 +511,10 @@ def raw(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
         found = tomllib.loads(file.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as bad:
         raise PipelineError(f"{file}: {bad}") from bad  # their messages don't name the file
-    return found if name == asked else {"name": name} | found
+    if where != "workshop" and (old := old_names.in_pipeline(found)):
+        raise PipelineError(old_names.refusal(file, old))
+    return found
 
 
 def load(name: str, path: Path | None = None, repo: str = "") -> dict[str, Any]:
-    return validate(expand(raw(name, path, repo), renamed(name, path, repo)))
+    return validate(expand(raw(name, path, repo), name))

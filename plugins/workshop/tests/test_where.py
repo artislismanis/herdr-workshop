@@ -279,9 +279,9 @@ class Routes(unittest.TestCase):
             self.engine._follow(run, steps[1], steps[1]["then"]["NO"], "NO", "")
             run.step = 1
         self.assertIn("- NO: stops the run, and a person decides, as all 2 rounds are used", where.text(run, self.root))
-        from workshop.engine import Park  # noqa: PLC0415
+        from workshop.engine import Stop  # noqa: PLC0415
 
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine._follow(run, steps[1], steps[1]["then"]["NO"], "NO", "")
         self.assertIn("as all 2 rounds are used", where.text(run, self.root))
 
@@ -426,7 +426,7 @@ class Recorded(unittest.TestCase):
         self.assertIn("Now: `build`, working.", text)
         self.assertNotIn("Nothing has been built", text)
         self.assertNotIn("Not run yet: `build`", text)
-        self.engine._park(run, "build ran past its time limit.", "broken")
+        self.engine._stop_run(run, "build ran past its time limit.", "broken")
         self.engine.save(run)
         self.assertNotIn("Nothing has been built", read(self.engine, run))
 

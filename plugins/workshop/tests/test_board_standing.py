@@ -87,7 +87,7 @@ class StoppedAgain(Standing):
                     self.assertNotEqual(self.board.sidebar(found), "settled")
                     self.assertNotIn(f"r/{key}", self.store.read(SETTLED))
 
-    def test_a_landed_run_that_is_held_stays_settled(self):
+    def test_a_ended_run_that_is_held_stays_settled(self):
         self.put(make("9", "stop", left_as="closed", reason="Broke"))
         self.store.write(SETTLED, {"r/9": 1.0})
         self.store.note("r", "9", "stop", reason="Broke")

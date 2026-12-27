@@ -548,13 +548,13 @@ class CarriedOn(Case):
 
     def setUp(self):
         super().setUp()
-        self.landed, self.bases, self.heads = [], {URL: "main", LOWER: "main"}, {URL: "a1", LOWER: "a1"}
+        self.merges, self.bases, self.heads = [], {URL: "main", LOWER: "main"}, {URL: "a1", LOWER: "a1"}
         self.cfg = {"repos": {"repo": {"merge": "admin", "path": str(self.root)}}}
         self.tools.required, self.tools.open_threads, self.tools.approve = ("ci",), lambda url: 0, lambda url, body: None
-        self.tools.pr_state = lambda url, fresh=False: {"state": "MERGED" if url in dict(self.landed) else "OPEN", "isDraft": False, "baseRefName": self.bases[url], "reviewDecision": ""}
+        self.tools.pr_state = lambda url, fresh=False: {"state": "MERGED" if url in dict(self.merges) else "OPEN", "isDraft": False, "baseRefName": self.bases[url], "reviewDecision": ""}
         self.tools.checks = lambda url: (self.heads[url], [check("ci", "SUCCESS")])
         self.tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": self.bases[url], "mergeable": "MERGEABLE"}
-        self.tools.merge = lambda url, admin, sha: self.landed.append((url, self.bases[url]))
+        self.tools.merge = lambda url, admin, sha: self.merges.append((url, self.bases[url]))
         self.engine.person, self.engine.wait, self.engine.answer, self.engine.ask_again = True, lambda seconds: None, mock.Mock(), mock.Mock()
         patch = cli_patch("repo_of", return_value=("repo", "9"))
         patch.start()
@@ -578,7 +578,7 @@ class CarriedOn(Case):
     def test_a_pr_with_no_saved_merge_is_told_of_and_never_merged(self):
         self.waits(LOWER, "repo/DE-0")  # the command was killed before it reached URL
         self.cancel_other()
-        self.assertEqual(self.landed, [])
+        self.assertEqual(self.merges, [])
         self.assertIn(f"{URL}: your go for it ended before it merged", self.engine.answer.call_args.args[1])
 
     def test_a_refused_pr_is_asked_about_at_the_head_it_has_by_then(self):
@@ -587,7 +587,7 @@ class CarriedOn(Case):
         self.go()
         self.heads[URL] = "c3"
         self.cancel_other()
-        self.assertEqual((self.landed, json.loads((self.folder / "merge-heads.json").read_text())[URL]), ([], "c3"))
+        self.assertEqual((self.merges, json.loads((self.folder / "merge-heads.json").read_text())[URL]), ([], "c3"))
         self.assertIn("#9 at c3", self.engine.ask_again.call_args.args[1])
 
     def test_a_new_go_takes_up_a_refused_pr_again(self):
@@ -596,7 +596,7 @@ class CarriedOn(Case):
         self.go()
         self.heads[URL], self.bases[URL] = "a1", "release"
         self.go()
-        self.assertEqual(self.landed, [(URL, "release")])
+        self.assertEqual(self.merges, [(URL, "release")])
 
     def test_your_own_go_on_a_refused_pr_stands_apart_from_the_list(self):
         self.waits(LOWER)
@@ -607,16 +607,16 @@ class CarriedOn(Case):
         self.assertEqual(self.engine.store.read(MERGING)[URL]["run"], "")
         self.now += CI_SETTLE
         finish_merges(self.engine, self.cfg)
-        self.assertEqual(self.landed, [(URL, "main")])
+        self.assertEqual(self.merges, [(URL, "main")])
 
     def test_each_target_is_read_before_any_of_them_merges(self):
         def lands(url, admin, sha):
-            self.landed.append((url, self.bases[url]))
+            self.merges.append((url, self.bases[url]))
             self.bases[URL] = "release"
 
         self.tools.merge = lands
         self.go()
-        self.assertEqual(self.landed, [(LOWER, "main")])
+        self.assertEqual(self.merges, [(LOWER, "main")])
         self.assertIn("the PR now goes into release", self.engine.answer.call_args.args[1])
 
     def test_a_target_that_cant_be_read_merges_nothing(self):
@@ -629,7 +629,7 @@ class CarriedOn(Case):
 
         self.tools.pr_state = pr_state
         self.go()
-        self.assertEqual(self.landed, [(LOWER, "main")])
+        self.assertEqual(self.merges, [(LOWER, "main")])
         self.assertIn(f"{URL}: no network", self.engine.answer.call_args.args[1])
 
 
@@ -693,13 +693,13 @@ class Always(Waits):
         self.assertTrue(locked(self.root_, act))
 
     def test_any_order_of_looks_merges_at_most_once_and_only_what_you_saw(self):
-        rng, landed = random.Random(1269), 0
+        rng, count = random.Random(1269), 0
         for number in range(150):
             with self.subTest(number=number):
                 self.play(rng)
                 self.assertIn(self.merged, ([], ["a1"]))
-                landed += len(self.merged)
-        self.assertGreater(landed, 20)  # or the rule was never put to the test
+                count += len(self.merged)
+        self.assertGreater(count, 20)  # or the rule was never put to the test
 
     def test_only_a_holder_of_the_lock_merges_or_changes_the_saved_merges(self):
         write, land, held = self.engine.store.write, self.tools.merge, []

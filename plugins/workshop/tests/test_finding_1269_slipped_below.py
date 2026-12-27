@@ -21,7 +21,7 @@ def check(name, state):
 class SlippedBelow(Case):
     def test_a_pr_put_below_yours_while_the_merge_waits_never_lands_with_it(self):
         cfg = {"repos": {"repo": {"merge": "admin", "path": str(self.root)}}}
-        landed = []
+        merges = []
         self.tools.required, self.tools.open_threads = ("ci",), lambda url: 0
         self.tools.pr = {"isDraft": True, "baseRefName": "main", "reviewDecision": ""}
         self.tools.heads, self.tools.ci_head, self.tools.ci = ["a1"], "a1", [check("ci", "SUCCESS")]
@@ -35,7 +35,7 @@ class SlippedBelow(Case):
 
         self.tools.mark_ready, self.tools.update_branch = leave_draft, update
         self.tools.against_base = lambda url, head: {"behind": self.tools.stale, "base": "base1", "branch": self.tools.pr["baseRefName"], "mergeable": "MERGEABLE"}
-        self.tools.merge = lambda url, admin, sha: landed.extend([*self.tools.below, url])  # as GitHub merges the open layers below with it
+        self.tools.merge = lambda url, admin, sha: merges.extend([*self.tools.below, url])  # as GitHub merges the open layers below with it
         self.engine.person, self.engine.wait = True, lambda seconds: None
         with cli_patch("repo_of", return_value=("repo", "9")), mock.patch("workshop.finishing.subprocess.Popen"), contextlib.redirect_stdout(io.StringIO()):
             merge(self.engine, cfg, URL)
@@ -47,11 +47,11 @@ class SlippedBelow(Case):
             for _ in range(3):
                 self.now += CI_SETTLE + 1
                 finish_merges(self.engine, cfg)
-        self.assertEqual(landed, [])
+        self.assertEqual(merges, [])
 
     def test_a_draft_given_another_base_as_the_wait_ends_never_lands_there(self):
         cfg = {"repos": {"repo": {"merge": "admin", "path": str(self.root)}}}
-        landed = []
+        merges = []
         self.tools.required, self.tools.open_threads = ("ci",), lambda url: 0
         self.tools.pr = {"isDraft": True, "baseRefName": "main", "reviewDecision": ""}
         self.tools.heads, self.tools.ci_head, self.tools.ci = ["a1"], "a1", [check("ci", "SUCCESS")]
@@ -67,7 +67,7 @@ class SlippedBelow(Case):
 
         self.tools.mark_ready = leave_draft
         self.tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": self.tools.pr["baseRefName"], "mergeable": "MERGEABLE"}
-        self.tools.merge = lambda url, admin, sha: landed.append(self.tools.pr["baseRefName"])
+        self.tools.merge = lambda url, admin, sha: merges.append(self.tools.pr["baseRefName"])
         self.engine.person, self.engine.wait = True, lambda seconds: None
         with cli_patch("repo_of", return_value=("repo", "9")), mock.patch("workshop.finishing.subprocess.Popen"), contextlib.redirect_stdout(io.StringIO()):
             merge(self.engine, cfg, URL)
@@ -78,7 +78,7 @@ class SlippedBelow(Case):
                 self.now += CI_SETTLE + 1
                 finish_merges(self.engine, cfg)
         self.assertEqual(self.tools.pr["baseRefName"], "release")
-        self.assertEqual(landed, [])
+        self.assertEqual(merges, [])
 
 
 if __name__ == "__main__":

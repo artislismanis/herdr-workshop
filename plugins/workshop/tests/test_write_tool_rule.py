@@ -65,7 +65,7 @@ class Told(Case):
 
     def test_the_principal_brief_has_the_rule_with_and_without_work_items(self):
         for work_items in ("", "[ai]"):
-            self.assert_said(principal_brief(work_items), BOTH, f"tickets={work_items!r}")
+            self.assert_said(principal_brief(work_items), BOTH, f"work_items={work_items!r}")
             self.assertIn(f"\n- {FULL_PATHS}\n", principal_brief(work_items))
 
     def test_the_shared_rules_have_full_paths_as_a_bullet_under_running_commands(self):

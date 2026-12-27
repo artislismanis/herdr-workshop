@@ -17,7 +17,7 @@ if [ -f "$GH_DIR/reply" ]; then cat "$GH_DIR/reply"; else echo '{}'; fi
 """
 
 
-class Parks(Case):
+class Stops(Case):
     def runs_on_a_used_up_limit(self, start):
         (self.root / "gh").write_text(GH)
         (self.root / "gh").chmod(0o755)

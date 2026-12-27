@@ -85,7 +85,7 @@ class Rounds(Case):
 
     def test_a_retry_keeps_the_count_and_a_restart_clears_it(self):
         run = self.review(self.start())
-        self.engine._park(run, "stopped", "broken")
+        self.engine._stop_run(run, "stopped", "broken")
         run = self.engine.retry(run, "again")
         run = self.review(self.build(run))
         self.assertIn(ASKED, self.sent())
@@ -106,7 +106,7 @@ class Rounds(Case):
         run.step, run.stands, run.phase = run.index_of("ci"), "wait", ""
         run = self.engine.reject(run, "not yet")
         self.assertEqual((run.current["id"], run.send_backs), ("build", {}))
-        design_note.sent_back(self.engine, run, ci, {"id": "pr-text", "kind": "agent", "read_only": True}, "FAILED")
+        design_note.sent_to(self.engine, run, ci, {"id": "pr-text", "kind": "agent", "read_only": True}, "FAILED")
         self.assertEqual((run.send_backs, run.note), ({}, {}))
 
     def test_a_rule_retry_asks_again(self):
@@ -169,7 +169,7 @@ class Rounds(Case):
         run = self.build(self.review(self.build(self.review(run))), NOTE)
         run = self.review(run)
         self.assertEqual(run.stands, "stop")
-        self.assertEqual(design_note.figures(self.engine.store.events(run))["with_note"], {"rounds": 1, "sent_back_again": 1})
+        self.assertEqual(design_note.figures(self.engine.store.events(run))["with_note"], {"rounds": 1, "came_back_again": 1})
 
     def test_the_setting_moves_the_first_note(self):
         for rounds, asked in ((1, [True]), (3, [False, False, True])):
@@ -217,7 +217,7 @@ class Plain(unittest.TestCase):
 
         log = [back(), back(), event("design_note", step="build", by="ai-review", round=2), back()]
         log += [back("B"), back("B"), back("B", by="qa"), back("B", by="approve", verdict="REJECTED"), back("B", by="open-pr", step="pr-text")]
-        self.assertEqual(design_note.figures(log), {"with_note": {"rounds": 1, "sent_back_again": 1}, "without_note": {"rounds": 2, "sent_back_again": 0}})
+        self.assertEqual(design_note.figures(log), {"with_note": {"rounds": 1, "came_back_again": 1}, "without_note": {"rounds": 2, "came_back_again": 0}})
         self.assertIn("  with a design note: 1 rounds, 1 sent back again", stats(log))
         self.assertIn("  without a design note: 0 rounds, 0 sent back again", stats([back(), back(), event("design_note", step="build", by="ai-review", round=2)]))
         self.assertEqual(stats_data(log)["design_note"], design_note.figures(log))

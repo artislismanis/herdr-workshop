@@ -170,7 +170,7 @@ class Waiting(unittest.TestCase):
         run = self.after_merge()
         run.ended("after-merge", "LATER")
         run.loops["after-merge"] = 4
-        self.engine._park(run, "after-merge still says LATER after 3 tries.", "rounds")
+        self.engine._stop_run(run, "after-merge still says LATER after 3 tries.", "rounds")
         for name, value in fields.items():
             setattr(run, name, value)
         self.engine.save(run)

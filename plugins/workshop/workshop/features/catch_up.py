@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .. import saved_names, settle, transcripts
+from .. import settle, transcripts
 from ..backlog import SNAPSHOT
 from ..boardview import DONE_HOURS, Standing, heading, name, stamp
 from ..engine import Engine
@@ -50,7 +50,7 @@ def near(began: str, event: dict[str, Any]) -> bool:
 def logged(engine: Engine) -> list[dict[str, Any]]:
     """Each line of the log that can be read."""
     path = engine.store.root / "events.jsonl"
-    found = map(saved_names.reader(path.name), transcripts.entries(path)) if path.exists() else ()
+    found = transcripts.entries(path) if path.exists() else ()
     return [e for e in found if all(isinstance(e.get(key), str) for key in ("type", "repo", "key")) and dated(e.get("at"))]
 
 
@@ -116,13 +116,13 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
                 one.stopped = True
         elif kind == "guided" and event.get("comments"):
             answer(event, "work item comment")
-        elif kind == "lead_answered":
+        elif kind == "operator_answered":
             answer(event, BY_OPERATOR, choice=str(event.get("rule") or ""))
         elif kind == "rule_retried":  # its own entry, so it leaves an open act as it is
             retried.append({"ref": ref, "at": event["at"], "by": BY_RULE, "why": str(event.get("reason") or "")})
-        elif kind == "lead_retried":
+        elif kind == "operator_retried":
             retry(event, BY_OPERATOR, str(event.get("why") or ""), awaited=True)
-        elif kind == "lead_acted" and event.get("act") == "resume":
+        elif kind == "operator_acted" and event.get("act") == "resume":
             retry(event, BY_RULE, "", awaited=True)
         elif kind == "retried":
             if one and one.awaited and not one.stopped and (one.entry["by"] == BY_RULE or note.startswith(OPERATOR_NOTE)):

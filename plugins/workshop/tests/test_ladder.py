@@ -104,7 +104,7 @@ class Ladder(Case):
         self.assertEqual((self.on(run), self.ups(run)), (("sonnet", "high"), [("build", 2, "sonnet", "high", "retry")]))
         run = self.fresh_engine().advance(run)
         self.assertEqual(self.on(run), ("sonnet", "high"))
-        run = self.engine.retry(self.park_gone(run))
+        run = self.engine.retry(self.stop_gone(run))
         self.assertEqual(self.on(run), ("opus", "high"))
 
     def test_a_retry_with_a_note_starts_a_new_agent_on_the_rung(self):
@@ -141,7 +141,7 @@ class Ladder(Case):
 
     def test_the_operators_resume_after_a_usage_limit_is_no_new_attempt(self):
         self.engine.acts, self.tools.resets = frozenset({"resume"}), self.now + 3600
-        run = self.park_gone(self.begin())
+        run = self.stop_gone(self.begin())
         self.now = self.tools.resets + 3600
         run = operator.resume(self.engine, run)
         self.assertEqual((run.stands, self.on(run), self.ups(run)), ("working", ("sonnet", "medium"), []))
@@ -156,12 +156,12 @@ class Ladder(Case):
         self.assertEqual((self.on(run), [up[1] for up in self.ups(run)]), (("sonnet", "high"), [2]))
 
     def test_start_restart_begins_at_the_cells_effort(self):
-        run = self.park_gone(self.again(self.begin()))
+        run = self.stop_gone(self.again(self.begin()))
         run = self.begin(restart=True)
         self.assertEqual(self.on(run), ("sonnet", "medium"))
 
     def test_your_send_back_climbs_too(self):
-        for how, by in ((lambda run: self.engine.retry(self.park_gone(run), to="build", note="Again"), "check"), (lambda run: (run.guidance.append({"text": "Again", "read": False, "planned": False}), note.back_to_build(self.engine, run, None), self.engine.advance(run))[-1], "note")):
+        for how, by in ((lambda run: self.engine.retry(self.stop_gone(run), to="build", note="Again"), "check"), (lambda run: (run.guidance.append({"text": "Again", "read": False, "planned": False}), note.back_to_build(self.engine, run, None), self.engine.advance(run))[-1], "note")):
             with self.subTest(by=by):
                 self.setUp()
                 run = how(self.built(self.begin()))
@@ -222,7 +222,7 @@ class Ladder(Case):
         run = self.again(self.again(self.begin(rounds=1)))
         self.assertEqual((run.stands, ladder.figures(self.engine.store.events(run))), ("stop", {"2": {"taken": 1, "fixed": 0, "open": 0}}))
         self.setUp()
-        run = self.built(self.engine.retry(self.park_gone(self.begin())))
+        run = self.built(self.engine.retry(self.stop_gone(self.begin())))
         self.assertEqual(ladder.figures(self.engine.store.events(run))["2"], {"taken": 1, "fixed": 1, "open": 0})
         self.assertEqual(ladder.stats_lines([]), [])
 

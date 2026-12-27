@@ -85,7 +85,7 @@ class SessionAtTheLimitMenu(test_operator_act_done.Limited):
             for who, stands in ((OPERATOR, "stop"), ({}, "working")):
                 with self.subTest(name, who=who):
                     run = self.at_menu()
-                    self.engine._park(run, f"Agent {run.step_agent} is waiting for an answer in its pane.", "question")
+                    self.engine._stop_run(run, f"Agent {run.step_agent} is waiting for an answer in its pane.", "question")
                     self.engine.save(run)
                     self.commit()
                     run = go(run, **who)
@@ -95,7 +95,7 @@ class SessionAtTheLimitMenu(test_operator_act_done.Limited):
             with self.subTest(name, left="nothing"):
                 run = self.at_menu()
                 old = run.step_agent
-                self.engine._park(run, f"Agent {old} is waiting for an answer in its pane.", "question")
+                self.engine._stop_run(run, f"Agent {old} is waiting for an answer in its pane.", "question")
                 self.engine.save(run)
                 run = go(run, **OPERATOR)
                 self.assertEqual((run.stands, run.phase, run.step_agent != old), ("working", "prompted", True), run.reason)
@@ -118,7 +118,7 @@ class SessionAtTheLimitMenu(test_operator_act_done.Limited):
 
     def resumed(self, run):
         """A person adds a file at a stop, then resumes."""
-        self.engine._park(run, f"Agent {run.step_agent or run.agent} is waiting for an answer in its pane.", "question")
+        self.engine._stop_run(run, f"Agent {run.step_agent or run.agent} is waiting for an answer in its pane.", "question")
         self.engine.save(run)
         self.edit()
         return self.engine.resume(run, person=True)

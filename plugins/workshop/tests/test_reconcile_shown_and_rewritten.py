@@ -37,13 +37,13 @@ class Shown(Reconcile):
     def quoting(self, sibling, quote=OLD):
         return {"entries": DEVIATION["entries"], "proposals": [{"sibling": sibling, "quote": quote, "change": "Call `Table.read`.", "entry": 1}]}
 
-    def test_a_part_that_doesnt_build_on_the_landed_one_gets_no_card_for_a_design_sentence(self):
+    def test_a_part_that_doesnt_build_on_the_merged_one_gets_no_card_for_a_design_sentence(self):
         self.write("DE-3", brief())
         self.merge()
         self.look(self.quoting("repo/DE-3"))
         self.assertEqual(self.cards(), [])
 
-    def test_a_part_that_builds_on_the_landed_one_gets_its_card_for_a_design_sentence(self):
+    def test_a_part_that_builds_on_the_merged_one_gets_its_card_for_a_design_sentence(self):
         self.write("DE-2", brief())
         self.merge()
         self.look(self.quoting("repo/DE-2"))
@@ -56,7 +56,7 @@ class Shown(Reconcile):
         self.assertEqual(self.cards(), [])
         self.assertNotIn(AGREED, self.tools.asked[0]["prompt"])
 
-    def test_a_tracker_body_that_holds_the_design_is_cut_for_a_part_that_doesnt_build_on_the_landed_one(self):
+    def test_a_tracker_body_that_holds_the_design_is_cut_for_a_part_that_doesnt_build_on_the_merged_one(self):
         self.tracker.bodies["DE-3"] = f"Part three.\n\n{DESIGN}"
         self.merge()
         self.look(self.quoting("repo/DE-3"))
@@ -69,7 +69,7 @@ class Shown(Reconcile):
         self.assertEqual(self.cards(), [])
 
     def test_the_original_is_matched_by_its_work_item_not_by_its_place_in_the_parts(self):
-        # DE-1 has landed, so DE-2 is the first of the parts. Its `prep-` brief must still be read, as it isn't the original.
+        # DE-1 has merged, so DE-2 is the first of the parts. Its `prep-` brief must still be read, as it isn't the original.
         self.write("prep-DE-2", brief())
         self.tracker.bodies["DE-2"] = "See the design."  # so a card can only come from its `prep-` brief, which an index match would skip
         self.merge()
@@ -85,7 +85,7 @@ class Rewritten(Reconcile):
     def brief_of(self, key):
         return (self.store.files(self.store.load("repo", key)) / "work-item.md").read_text(encoding="utf-8")
 
-    def test_an_interface_entry_rewrites_the_brief_of_a_work_item_above_the_landed_one(self):
+    def test_an_interface_entry_rewrites_the_brief_of_a_work_item_above_the_merged_one(self):
         self.run_of("DE-2")
         self.interface()
         self.assertIn("## Changes below it", self.brief_of("DE-2"))
@@ -103,7 +103,7 @@ class Rewritten(Reconcile):
                 self.assertFalse((self.store.files(self.store.load("repo", "DE-2")) / "work-item.md").exists())
                 self.assertFalse(self.store.load("repo", "DE-2").work_item_changed)
 
-    def test_a_work_item_not_above_the_landed_one_and_a_landed_work_item_are_left_alone(self):
+    def test_a_work_item_not_above_the_merged_one_and_a_merged_work_item_are_left_alone(self):
         self.run_of("DE-3")
         self.run_of("DE-2", left_as="merged")
         self.interface()

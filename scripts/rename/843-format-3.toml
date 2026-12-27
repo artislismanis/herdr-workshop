@@ -1,12 +1,106 @@
-# Names of the step to format 3 that `ROWS` in saved_names.py can't hold. docs/reference/run-files.md, Moving saved runs to the new names.
+# The names that the saved files had before format 3, and those of the config. docs/how-to/move-saved-files.md has the steps of the move.
+
+# A name in a saved file, as `<file> <path of saved keys>`. With `=` it is a value of that key. `*` is each item of a list, or each key that no other row names.
+[saved.format_3]
+"runs/*.json plan_clash.open.*.ticket" = "work_item"
+"runs/*.json self_reviewed" = "your_reviewed"
+"runs/*.json landed" = "end_word"
+"runs/*.json landed_as" = "left_as"
+"runs/*.json sent_back" = "sender"
+"runs/*.json sent_back_by" = "sender_who"
+"runs/*.json pipeline.steps.*.publish=ticket" = "work_item"
+"runs/*.json pipeline.steps.*.then.*.park" = "stop"
+"runs/*.json pipeline.name=ticket" = "delivery"
+"runs/*.json pipeline.name=ticket-solo" = "delivery-solo"
+"runs/*.json guidance.*.by=lead" = "pick"
+"runs/*.json plan_clash.open.*.ruling.by=lead" = "pick"
+"runs/*.json plan_clash.settled.*.by=lead" = "pick"
+"runs/*/old-faults.json *.ticket" = "work_item"
+"runs/*/findings.json *.cause=ticket" = "work item"
+"runs/*/ticket.json ticket" = "work_item"
+"runs/*/lead.json park" = "stop_count"
+"events.jsonl source=ticket" = "work_item"
+"events.jsonl cause=ticket" = "work item"
+"events.jsonl causes.*=ticket" = "work item"
+"events.jsonl pipeline=ticket" = "delivery"
+"events.jsonl pipeline=ticket-solo" = "delivery-solo"
+"events.jsonl type=rejected" = "sent_to"
+"events.jsonl type=landed" = "ended"
+"events.jsonl type=landed_by_tick" = "merged_by_tick"
+"events.jsonl type=unparked" = "went_on"
+"events.jsonl type=lead_answered" = "operator_answered"
+"events.jsonl type=lead_left" = "operator_left"
+"events.jsonl type=lead_retried" = "operator_retried"
+"events.jsonl type=lead_acted" = "operator_acted"
+"events.jsonl type=independent_verdict" = "second_ai_verdict"
+"workstreams/*/record.json tickets" = "work_items"
+"workstreams/*/record.json tickets.*.ticket" = "work_item"
+"workstreams/*/record.json log.*.ticket" = "work_item"
+"workstreams/reconcile.json cards.*.landed" = "layer"
+"follow-ups.json drafts.*.ticket" = "work_item"
+"sizes.json *.ticket" = "work_item"
+"rate.json idle.tickets" = "work_items"
+"protected-files.json *.found.tickets" = "work_items"
+"merging.json *.lead" = "no_go"
+"agent-settings/goes/*.json kind=ticket" = "work_item"
+"agent-settings/goes/*.json boxes.*.kind=ticket" = "work_item"
+"test-copies/*.json ticket" = "work_item"
+
+# By the type of an event whose `by` is `lead`, the new `by`. Any other event can hold that word as the login of a person.
+[saved.by_lead]
+"note_left" = "pick"
+"plan_clash_settled" = "pick"
 
 # Files in the folder of a run, each by its whole name.
 [saved.format_3_files]
 "ticket.json" = "work-item.json"
+"lead.json" = "operator.json"
+
+# Files in the state folder.
+[saved.state_files]
+"landed.json" = "merged-prs.json"
+"lead-proposals.json" = "operator-proposals.json"
+"lead-cost.json" = "principal-cost.json"
+"wait-lead.json" = "wait-principal.json"
+
+# Folders in the state folder.
+[saved.folders]
+"lead" = "principal"
+
+# The start of the name of a click in `agent-settings/goes/`.
+[saved.clicks]
+"ticket" = "work_item"
+
+# An agent step in a run or an event. A gate or a command of that name is the person's own.
+[saved.agent_steps]
+"requirements" = "interview-work-item-requirements"
+"design" = "interview-work-item-design"
+"grill-plan" = "interview-work-item"
+"draft-plan" = "write-work-item"
+
+# The prompts of those steps.
+[saved.agent_prompts]
+"grill-requirements.md" = "interview-work-item.md"
+"grill-design.md" = "interview-work-item.md"
+"grill-plan.md" = "interview-work-item.md"
+"draft-plan.md" = "write-work-item.md"
 
 # A key in the config or a pipeline file that has a new name.
 [saved.config]
 "park" = "stop"
+
+# Each key of the old `[lead]` table, with the table it moves to.
+[saved.role_keys]
+"enabled" = "operator"
+"model" = "operator"
+"daily_usd" = "operator"
+"stops_usd" = "operator"
+"act" = "operator"
+"name" = "principal"
+"mcp" = "principal"
+"allow" = "principal"
+"block_questions" = "principal"
+"remote_control" = "principal"
 
 # The value of a key in the config, as `key=old value`. A value can have another new name under another key.
 [saved.config_values]

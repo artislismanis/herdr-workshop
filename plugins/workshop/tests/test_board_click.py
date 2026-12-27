@@ -190,7 +190,7 @@ class Rows(Case):
     def test_clicks_through_random_moves_act_on_what_was_drawn_there_or_nothing(self):
         """The rule always holds, whatever moves between the press and the release."""
         chance = random.Random(1348)
-        landed = collections.Counter()
+        hits = collections.Counter()
         for turn in range(200):
             self.board.asking = None
             self.draw()
@@ -211,12 +211,12 @@ class Rows(Case):
                 if drawn == f"key:{DROP}":
                     stopped = any((r.repo, r.key) == drawn_for and r.stands in ("stop", "wait") for r in self.board.runs)
                     self.assertEqual(self.board.asking and self.board.asking.key, "/".join(drawn_for) if stopped else None)
-                    landed["key"] += stopped
+                    hits["key"] += stopped
                 else:
                     listed = drawn in self.rows()
                     self.assertEqual((self.board.picked, self.board.asking), (drawn if listed else settled, None))
-                    landed["row"] += listed
-        self.assertGreater(min(landed["key"], landed["row"]), 10)
+                    hits["row"] += listed
+        self.assertGreater(min(hits["key"], hits["row"]), 10)
 
 
 class KeysDrawn(Case):

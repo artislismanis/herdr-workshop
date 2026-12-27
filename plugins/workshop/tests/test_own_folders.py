@@ -80,7 +80,7 @@ class Rules(Folders):
 
     def test_no_tool_writes_the_config_or_the_state(self):
         deny = self.deny()
-        for path in (self.config / "config.toml", self.config / "repos" / "r" / "workflow.md", self.config / "prompts" / "qa.md", self.state / "events.jsonl", self.state / "usage.jsonl", self.state / "queue.json", self.state / "lock", self.state / "agent-settings" / "a.json", self.state / "lead" / "CLAUDE.md", self.state / "workstreams" / "r--7" / "record.json", self.state / "runs" / "my.repo--5.json"):
+        for path in (self.config / "config.toml", self.config / "repos" / "r" / "workflow.md", self.config / "prompts" / "qa.md", self.state / "events.jsonl", self.state / "usage.jsonl", self.state / "queue.json", self.state / "lock", self.state / "agent-settings" / "a.json", self.state / "principal" / "CLAUDE.md", self.state / "workstreams" / "r--7" / "record.json", self.state / "runs" / "my.repo--5.json"):
             self.assertTrue(refused(deny, "Write", str(path)), path)
 
     def test_no_usual_command_writes_them(self):
@@ -91,7 +91,7 @@ class Rules(Folders):
                 self.assert_refused(deny, *(command.format(target) for command in (
                     "echo x > {}", "echo x >> {}", "echo x >>{}", "echo x | tee -a {}", "sed -i s/a/b/ {}", "sed -E -i s/a/b/ {}", "mv /tmp/x {}", "mv {} /tmp/x",
                     "rm {}", "truncate -s 0 {}", "dd if=/tmp/x of={}", "cp /tmp/x {}", "rsync -a /tmp/x {}", "ln -sf /tmp/x {}", "install /tmp/x {}", "true && rm -f {}")))
-        for folder in (self.config, self.state, self.state / "agent-settings", self.state / "lead"):
+        for folder in (self.config, self.state, self.state / "agent-settings", self.state / "principal"):
             self.assert_refused(deny, f"rm -rf {folder}", f"rm -rf {folder}/", f"mv {folder} /tmp/x")
         self.assert_refused(deny, f"cp /tmp/x {self.config}", f"cp /tmp/x {self.config}/", f"sh -c 'echo x >> {events}'")
 
@@ -104,9 +104,9 @@ class Rules(Folders):
                 self.assert_allowed(deny, f"cat {path}", f"tail -n 5 {path} > /tmp/x")
             self.assert_allowed(deny, "workshop audit verify")
 
-    def test_nothing_writes_the_folder_of_the_principal_under_either_name(self):
+    def test_nothing_writes_the_folder_of_the_principal(self):
         for deny in (self.deny(), own_folder_rules(whole_state=True, principal=True)):
-            for folder in (self.state / "lead", self.state / "principal"):
+            for folder in (self.state / "principal",):
                 for path in (folder / "CLAUDE.md", folder / ".claude" / "settings.flag.json", folder / "r--7" / "CLAUDE.md"):
                     self.assertTrue(refused(deny, "Write", str(path)), path)
                     for spelled in (path, f"~/{path.relative_to(self.home)}", f'"$HOME/{path.relative_to(self.home)}"'):
@@ -123,27 +123,27 @@ class Rules(Folders):
 
     def test_nothing_writes_a_saved_answer_or_the_copy_of_a_work_item(self):
         deny = self.deny()
-        for path in (self.state / "etags" / "ab12.json", self.run_folder / "ticket.json", self.run_folder / "work-item.json"):
+        for path in (self.state / "etags" / "ab12.json", self.run_folder / "work-item.json"):
             self.assertTrue(refused(deny, "Write", str(path)), path)
             under = path.relative_to(self.home)
             for spelled in (path, f"~/{under}", f'"$HOME/{under}"', f"$XDG_STATE_HOME/{path.relative_to(self.state.parent)}"):
                 self.assert_refused(deny, f"echo x > {spelled}", f"sed -i s/a/b/ {spelled}", f"cp /tmp/x {spelled}", f"python3 fix.py {spelled}")
         self.assert_refused(deny, f"rm -rf {self.state}/etags", f"mv {self.state}/etags /tmp/x", f"cp -r /tmp/x {self.state}/etags/")
-        for free in (self.work / "ticket.json", self.work / "work-item.json", self.run_folder / "work-item.md"):
+        for free in (self.work / "work-item.json", self.run_folder / "work-item.md"):
             self.assertEqual(refused(deny, "Write", str(free)), [], free)
-        self.assert_allowed(deny, "git diff plugins/workshop/workshop/etags.py", "echo x > ticket.json", "cat tests/ticket.json", f"grep -n ticket.json {self.run_folder}/tasks.md")
-        self.assert_allowed(deny, "echo x > work-item.json", "cat tests/work-item.json", f"cat {self.run_folder}/work-item.md", f"echo x >> {self.run_folder}/work-item.md", f"grep -n work-item.json {self.run_folder}/tasks.md")
+        self.assert_allowed(deny, "git diff plugins/workshop/workshop/etags.py", "echo x > work-item.json", "cat tests/work-item.json", f"grep -n work-item.json {self.run_folder}/tasks.md")
+        self.assert_allowed(deny, f"cat {self.run_folder}/work-item.md", f"echo x >> {self.run_folder}/work-item.md")
 
     def test_no_rule_ever_refuses_the_work_item_of_a_run_in_any_spelling(self):
         rand, deny = random.Random(1304), self.deny()
-        self.assertEqual([rule for rule in deny if rule.startswith("Read(")], [])
-        reads = ("cat {}", "head -n 5 {}", "tail -n 5 {}", "less {}", "wc -l {}", "sed -n 1,20p {}", "grep -n work-item.json {}", "grep -c ticket.json {}", "python3 show.py {}",
+        self.assertEqual([rule for rule in deny if rule.startswith("Read(") and "work-item.md" in rule], [])
+        reads = ("cat {}", "head -n 5 {}", "tail -n 5 {}", "less {}", "wc -l {}", "sed -n 1,20p {}", "grep -n work-item.json {}", "grep -c work-item.json {}", "python3 show.py {}",
                  "cp {} /tmp/x", "cat {} > /tmp/x", "cat {} 2>/dev/null", "cat {} | head", "ls {} && cat {}")
         for _ in range(500):
             word = lambda: "".join(rand.choices("abkXZ019._-", k=rand.randint(1, 8)))
-            run = f"{rand.choice((word(), 'workshop', 'ticket', 'work-item', 'my.repo'))}--{rand.choice((word(), 'K-1', '1304'))}"
+            run = f"{rand.choice((word(), 'workshop', 'work-item', 'my.repo'))}--{rand.choice((word(), 'K-1', '1304'))}"
             state = rand.choice((str(self.state), "~/.local/state/workshop", "$HOME/.local/state/workshop", "${HOME}/.local/state/workshop", "$XDG_STATE_HOME/workshop"))
-            path = "/".join((state, *rand.choice(((), (".",), ("",), ("lead", ".."))), "runs", *rand.choice(((), (".",), ("",), (run, ".."))), run, *rand.choice(((), (".",), ("",))), "work-item.md"))
+            path = "/".join((state, *rand.choice(((), (".",), ("",), ("principal", ".."))), "runs", *rand.choice(((), (".",), ("",), (run, ".."))), run, *rand.choice(((), (".",), ("",))), "work-item.md"))
             start, path = rand.choice((("", path), ("", path), (f"cd {path.removesuffix('work-item.md')} && ", rand.choice(("work-item.md", "./work-item.md")))))
             quote = rand.choice(("", '"', "'"))
             self.assert_allowed(deny, start + rand.choice(reads).replace("{}", f"{quote}{path}{quote}"))
@@ -151,7 +151,7 @@ class Rules(Folders):
 
     def test_the_run_folder_reads_and_workshops_own_commands_stay_open(self):
         deny, run = self.deny(), self.run_folder
-        for name in ("tasks.md", "ask.md", "follow-up.md", "merges.md", "lead.json", "events.jsonl", "talk-settings.json", "probe.md", "evals/report.json"):
+        for name in ("tasks.md", "ask.md", "follow-up.md", "merges.md", "operator.json", "events.jsonl", "talk-settings.json", "probe.md", "evals/report.json"):
             self.assertEqual(refused(deny, "Write", str(run / name)), [], name)
             self.assert_allowed(deny, f"echo x > {run / name}", f"cat > {run / name} <<'EOF'", f"rm {run / name}", f"cp /tmp/x {run / name}")
         self.assertEqual(refused(deny, "Write", str(self.work / "config.toml")), [])
@@ -161,11 +161,11 @@ class Rules(Folders):
         self.assert_allowed(deny, f"workshop follow-up 5 {run}/follow-up.md", f"workshop status --json > {run}/status.json", f"workshop explain r/5 'see {run}/tasks.md'")
 
     def test_no_wording_resets_a_source(self):
-        self.assert_refused(self.deny(), *(f"{before}workshop reset-auto r ticket{after}" for before, after in (
+        self.assert_refused(self.deny(), *(f"{before}workshop reset-auto r work_item{after}" for before, after in (
             ("", ""), ("uv run ", ""), ("uvx ", ""), ("pipx run ", ""), ("env X=1 ", ""), ("PYTHONPATH=. python3 -m ", ""), ("./bin/", ""), ("/usr/local/bin/", ""), ("sh -c '", "'"), ('bash -c "', '"'))))
-        self.assert_refused(self.deny(), "PYTHONPATH=. python3 -m workshop.__main__ reset-auto r ticket")
-        self.assert_refused(self.deny(), *(f"{before}workshop reset-auto r ticket{after}" for before, after in (
-            ("nohup ", ""), ("timeout 60 ", ""), ("echo r work item | xargs ", ""), ("(", ")"), ("echo $(", ")"), ("if true; then ", "; fi"))))
+        self.assert_refused(self.deny(), "PYTHONPATH=. python3 -m workshop.__main__ reset-auto r work_item")
+        self.assert_refused(self.deny(), *(f"{before}workshop reset-auto r work_item{after}" for before, after in (
+            ("nohup ", ""), ("timeout 60 ", ""), ("echo r work_item | xargs ", ""), ("(", ")"), ("echo $(", ")"), ("if true; then ", "; fi"))))
 
     def test_no_wording_rates_a_work_item(self):
         self.assert_refused(self.deny(), *(f"{before} prepare r/5 --small --low-risk" for before in ("workshop", "uv run workshop", "env X=1 workshop", "./bin/workshop", "PYTHONPATH=. python3 -m workshop.__main__")))
@@ -231,7 +231,7 @@ class EveryLaunch(Folders):
             for path in (self.config / "config.toml", self.state / "events.jsonl"):
                 self.assertTrue(refused(deny, "Write", str(path)), path)
                 self.assert_refused(deny, f"echo x >> {path}")
-            self.assert_refused(deny, "uv run workshop reset-auto r ticket")
+            self.assert_refused(deny, "uv run workshop reset-auto r work_item")
             (self.assert_allowed if prepare else self.assert_refused)(deny, "workshop prepare r/5 --small --low-risk", "uv run workshop prepare r/5 --small --low-risk")
 
     def test_a_run_agent_and_its_resume(self):

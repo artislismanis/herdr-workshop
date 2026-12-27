@@ -184,14 +184,14 @@ class Wait(Clashes):
         self.assertRegex(asked, r"(?s)<work_items>\n# Work item DE-2\n.*# Work item DE-1\n.*</work_items>")
 
     def test_the_other_run_ends_or_closes_its_pr_and_the_wait_ends(self):
-        for landed in ("dropped", "closed"):
-            with self.subTest(landed=landed):
+        for ended in ("dropped", "closed"):
+            with self.subTest(ended=ended):
                 self.tearDown()
                 self.doCleanups()
                 self.setUp()
                 self.clashing()
                 other = self.load("DE-1")
-                other.stands, other.left_as = "finished", landed
+                other.stands, other.left_as = "finished", ended
                 self.engine.store.save(other)
                 self.now += 61
                 run = self.engine.advance(self.load())
@@ -285,7 +285,7 @@ class Settled(Clashes):
                 self.assertEqual((run.stands, run.current["id"], run.held), ("working", "tasks", ""))
                 self.assertIn(f"The rule of DE-1 holds: {THEIRS}", self.told(run)[-1])
                 [event] = self.logged("plan_clash_settled")
-                self.assertEqual((event["by"], event["pick"], event["risk"], event["why"]), ("lead", "DE-1", risk, "It is older"))
+                self.assertEqual((event["by"], event["pick"], event["risk"], event["why"]), ("pick", "DE-1", risk, "It is older"))
                 run = self.ends(run, plan(block(risk, settled="DE-1")))
                 self.assertEqual(run.current["id"], "build")
                 self.assertEqual((self.tools.notes, len(self.logged("plan_clash_settled"))), ([], 1))
@@ -422,7 +422,7 @@ class PrincipalsNote(Clashes):
 
     def test_each_text_names_the_principal_and_rules_out_no_finding(self):
         run = self.left()
-        self.assertEqual([e.get("by") for e in self.logged("note_left", "DE-1")], ["lead"])
+        self.assertEqual([e.get("by") for e in self.logged("note_left", "DE-1")], ["pick"])
         build, review = (note.prompt_added(self.engine, run, step) for step in self.STEPS)
         ended = note.turn_ended(self.engine, run, self.STEPS[0])
         self.tools.statuses[run.step_agent or run.agent] = "working"
@@ -478,7 +478,7 @@ class Decided(Clashes):
     def test_a_no_in_an_old_log_is_a_decision_of_the_person(self):
         run = self.begin("DE-1")
         with (self.engine.store.root / "events.jsonl").open("a", encoding="utf-8") as log:
-            log.write(json.dumps({"type": "rejected", "repo": "repo", "key": "DE-1", "note": "No"}) + "\n")
+            log.write(json.dumps({"type": "sent_to", "repo": "repo", "key": "DE-1", "step": "build", "by": "board", "sender": "approve", "verdict": "REJECTED", "who": "person", "note": "No"}) + "\n")
         self.assertIn("where the log has `sent_to`", plan_clash.decided(self.engine, run))
         self.assertFalse(plan_clash.decides({"type": "sent_to", "step": "build", "by": "check"}))
 
@@ -546,7 +546,7 @@ class Decided(Clashes):
         self.assertEqual(self.weighed(("prep-DE-7", *signed)), "")
 
     def test_a_clash_you_settled_on_another_work_item_stands(self):
-        for by, pick, other, asks in (("person", "DE-1", "DE-1", True), ("person", "", "DE-1", True), ("person", "DE-5", "DE-1", False), ("lead", "DE-1", "DE-1", False), ("person", "DE-5", "DE-6", False)):
+        for by, pick, other, asks in (("person", "DE-1", "DE-1", True), ("person", "", "DE-1", True), ("person", "DE-5", "DE-1", False), ("pick", "DE-1", "DE-1", False), ("person", "DE-5", "DE-6", False)):
             with self.subTest(by=by, pick=pick, other=other):
                 said = self.weighed(("DE-5", "plan_clash_settled", {"clash": "a", "other": other, "by": by, "pick": pick, "risk": "low", "why": "x", "who": "person"}))
                 self.assertEqual("you settled its clash with DE-5" in said, asks)
@@ -594,7 +594,7 @@ class Again(Clashes):
             self.assertIn(part, run.reason)
         run = self.engine.answer(run, "No clash is left. Build it.")
         self.assertEqual(self.ends(run, plan()).current["id"], "build")
-        self.assertEqual([(e["by"], e["pick"]) for e in self.logged("plan_clash_settled")], [("lead", "DE-1"), ("person", "")])
+        self.assertEqual([(e["by"], e["pick"]) for e in self.logged("plan_clash_settled")], [("pick", "DE-1"), ("person", "")])
 
     def test_a_pick_the_person_keeps_stays_the_principals(self):
         self.clashing()
@@ -602,7 +602,7 @@ class Again(Clashes):
         run = self.ends(self.ends(self.look(), plan()), plan())
         run = self.engine.answer(run, "It holds")
         self.assertEqual(self.ends(run, plan(block(settled="DE-1"))).current["id"], "build")
-        self.assertEqual([e["by"] for e in self.logged("plan_clash_settled")], ["lead"])
+        self.assertEqual([e["by"] for e in self.logged("plan_clash_settled")], ["pick"])
 
     def test_one_rule_that_changed_is_a_new_clash(self):
         self.clashing()
@@ -643,7 +643,7 @@ class Rules(Clashes):
             seen.add((unsafe, made["by"]))
             with self.subTest(risks=self.risks, clash=clash["risk"], entry=entry, fails=fails):
                 self.assertFalse(unsafe and made["by"] != "person")
-        self.assertTrue({(False, "lead"), (False, "none"), (True, "person")} <= seen)
+        self.assertTrue({(False, "pick"), (False, "none"), (True, "person")} <= seen)
 
     def test_settling_twice_gives_one_pick_one_event_and_one_note(self):
         rand = random.Random(899)

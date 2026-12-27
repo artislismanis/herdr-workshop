@@ -15,7 +15,7 @@ status: draft
 | [Report sign-off](../reference/pipelines.md#analysis-work-items) | Where a report goes | `engine.py` | Your go | No setting | `approved`, `placed` |
 | [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes | No setting | `approved` |
 | [Rework from comments](../../plugins/workshop/workshop/features/own_rework.md#rework-that-starts-with-no-yes) | Bigger changes to a PR | `features/own_rework.py` | Your yes, bar low risk drafts | No setting | `own_rework` |
-| [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go, bar most fixes on a draft | `fix` in `[operator] act`, for conflict fixes outside a stack | `pushed`, `lead_acted` |
+| [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go, bar most fixes on a draft | `fix` in `[operator] act`, for conflict fixes outside a stack | `pushed`, `operator_acted` |
 | [Queue label](../reference/work-items.md#backlog) | What runs on a timer | `sources.py` | `ai`, sized and rated on GitHub | `label`, `needs_labels`, [`skip_statuses`](../reference/work-items.md#work-items) | nothing |
 | [CI by hand](../reference/commands.md#merging-and-prs) | When CI starts | `engine_landing.py` | Off | `commands` `ci`, `ci_by_hand` | `ci_started` |
 | [Queueing without you](../../plugins/workshop/workshop/features/without_me.md#queueing-and-merging-without-a-person) | What gets started | `without_me.py` | Nothing | `without_me.queue` | `queued` from a talk, `queued_by_go` on your click, else nothing |
@@ -27,8 +27,8 @@ status: draft
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
 | [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
-| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `lead_acted` |
-| [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `independent_verdict` |
+| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
+| [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `second_ai_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
 | [Work of others](../reference/safety.md#work-of-others-on-a-branch) | Lost commits on a force push | `tools.py` | On | No setting | `held`, `check_failed` |
@@ -43,7 +43,7 @@ status: draft
 | [Copilot threads](../how-to/connect-chat.md#chat) | Replies to a bot | `engine_keeping.py` | Off | `[review] copilot` | `step` |
 | [Chat](../how-to/connect-chat.md#chat) | Messages and reactions | `chat.py` | Off | `[chat]`, `after_post`, `claim` | `spent` |
 | [Publishers](../reference/pipelines.md#analysis-work-items) | Reports posted elsewhere | `publishers.py` | Off | `[[publishers]]` | `published` |
-| [Principal comments](../reference/operator.md#chores-the-operator-does-alone) | Comments and closes | `tools.py` | Refused | `tickets` in `[operator] act` | nothing |
+| [Principal comments](../reference/operator.md#chores-the-operator-does-alone) | Comments and closes | `tools.py` | Refused | `work_items` in `[operator] act` | nothing |
 | [Worktrees](../reference/workflow.md#the-path-of-a-work-item) | Your main checkout | `launch.py` | On | No setting | `worktree` |
 | [Leftovers](../../plugins/workshop/workshop/features/leftovers.md#leftovers) | Stopped runs and old worktrees | `features/leftovers.py` | On, hourly | No setting | `dropped`, `tidied`, `copy_removed` |
 | [Main checkout](../how-to/run-on-a-schedule.md#keep-checkouts-level) | Your files | `checkouts.py` | Fast-forward only | `update_checkouts` | `checkout_moved`, `checkout_left` |
@@ -61,7 +61,7 @@ status: draft
 | [High-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works) | The bar for high risk | `profiles.toml` | High cells | `REVIEW.md` | nothing |
 | [Tests and proof](../reference/pipelines.md#tests-for-blocking-findings) | Claims of done | `engine_proof.py` | On | `commands` `qa`, `test`, [`touched`](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches) | `proof` |
 | [Extra reviewers](../../plugins/workshop/workshop/features/panel.md#the-reviewer-panel) | Nothing yet: log only | `features/panel.py` | High cells | `reviewers` | `panel` |
-| [Second AI review](../reference/workflow.md#the-path-of-a-work-item) | A fresh read of the PR | `engine_reviews.py` | All cells but `S-low` | `second_ai_review` | `second_ai_review`, `independent_verdict` |
+| [Second AI review](../reference/workflow.md#the-path-of-a-work-item) | A fresh read of the PR | `engine_reviews.py` | All cells but `S-low` | `second_ai_review` | `second_ai_review`, `second_ai_verdict` |
 | [Shadow verdict](../reference/cost-and-trust.md#shadow-verdict) | Trust in auto-approve | `shadow.py` | On | `approvals.toml` | `shadow` |
 | [Scorers](../reference/cost-and-trust.md#scorers) | Drift in quality | `scoring.py` | Off | `[[scorers]]` with `sampling`, `max_usd` | `scored` |
 | [Run budget](../reference/cost-and-trust.md#cost) | Spend on a run | `engine_safety.py` | The cell's, `$4` to `$50`. None where the repo sets `pipeline` | `max_usd`, `budget_stop` | `budget`, `held` |
@@ -75,12 +75,12 @@ status: draft
 | [Reconcile looks](../reference/operator.md#reconcile-on-merge) | Spend on stacks and splits | `reconcile.py` | On, `$5` a day | `[reconcile]` `enabled`, `daily_usd` | `spent`, `reconciled` |
 | [Live checks](../how-to/deploy.md#deploy) | Spend on a scratch repo | `livecheck.py`, `engine_landing.py` | Off. Once on, `$10` a live check at most | `scratch`, `[live_check] max_usd` | `live_check` |
 | [Quarantine](../how-to/send-work-back.md#a-work-item-that-keeps-failing) | A work item that keeps failing | `quarantine.py` | After 3 runs | `quarantine_after` | `quarantined`, `released` |
-| [Stops](../how-to/send-work-back.md#concluding-a-stopped-run) | A failed step | `engine.py`, `engine_rules.py` | A rule or the Operator retries some, the rest wait for you | `workshop retry`, `override`, `drop` | `held`, `rule_retried`, `lead_retried`, `dropped` |
+| [Stops](../how-to/send-work-back.md#concluding-a-stopped-run) | A failed step | `engine.py`, `engine_rules.py` | A rule or the Operator retries some, the rest wait for you | `workshop retry`, `override`, `drop` | `held`, `rule_retried`, `operator_retried`, `dropped` |
 | [Test time limit](../how-to/write-a-qa-command.md#writing-a-qa-command) | Hung tests | `engine_steps.py` | `qa` 45 minutes | `qa_minutes` | `held`, `rule_retried` |
 | [Agent time limits](../reference/operator.md#what-it-keeps-and-what-it-proposes) | Hung agents | `engine_steps.py` | Quiet 20, prompt 10 minutes | `quiet_minutes`, `prompt_minutes` | `held`, `rule_retried` |
 | [Preflight](../how-to/write-a-qa-command.md#writing-a-qa-command) | An expired login | `engine_steps.py` | None | `commands.preflight` | `held` |
-| [Operator](../reference/operator.md#the-operator) | Answers and retries | `operator.py` | On | `[operator] enabled`, standing decisions | `lead_answered`, `lead_retried`, `lead_left` |
-| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, merges, retries, installs, closes by the Principal | `operator.py`, `merging.py`, `tools.py` | None | `[operator] act` | `lead_acted`, `merged_by_tick`, nothing for closes |
+| [Operator](../reference/operator.md#the-operator) | Answers and retries | `operator.py` | On | `[operator] enabled`, standing decisions | `operator_answered`, `operator_retried`, `operator_left` |
+| [Operator chores](../reference/operator.md#chores-the-operator-does-alone) | Pushes, merges, retries, installs, closes by the Principal | `operator.py`, `merging.py`, `tools.py` | None | `[operator] act` | `operator_acted`, `merged_by_tick`, nothing for closes |
 | [Event log](../reference/events.md#events) | What happened | `store.py` | On | No setting | each event |
 | [Run folders](../reference/run-files.md#run-files) | Reports and notes | `store.py` | On | No setting | nothing |
 | [Decision log](../../plugins/workshop/workshop/features/audit.md#the-decision-log) | Who approved what | `features/audit.py` | On | No setting | `audit.jsonl` |
@@ -109,7 +109,7 @@ A merge needs an approval where the base asks for one. It also needs one where w
 
 ## Speaking for you
 
-Workshop comments on your work items when a run starts, stops or has a draft. Replies on a PR wait for your go, and it posts no review without your key. Once on, Copilot replies need no go. Nor do comments and closes by the Principal with `tickets`. Workshop tags its own comments. Nothing checks the tag on those of the Principal.
+Workshop comments on your work items when a run starts, stops or has a draft. Replies on a PR wait for your go, and it posts no review without your key. Once on, Copilot replies need no go. Nor do comments and closes by the Principal with `work_items`. Workshop tags its own comments. Nothing checks the tag on those of the Principal.
 
 ## Agent isolation
 

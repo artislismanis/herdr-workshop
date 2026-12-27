@@ -141,14 +141,14 @@ class Delivery(Noted):
 
     def test_a_stopped_run_keeps_it_and_stays_stopped(self):
         run = self.to_build(PLAIN)
-        self.engine._park(run, "It broke.", "broken")
+        self.engine._stop_run(run, "It broke.", "broken")
         self.engine.save(run)
         run = self.leave("--stop", "--no-done-line")
         self.assertEqual((run.stands, run.reason, run.hold_reason, run.unread_note), ("stop", "It broke.", "", True))
 
     def test_a_line_the_principal_changes_on_a_stopped_run_never_reads_as_a_stop_of_yours(self):
         run = self.to_build()
-        self.engine._park(run, "It broke.", "broken")
+        self.engine._stop_run(run, "It broke.", "broken")
         self.engine.save(run)
         note.note(self.engine, ["note", "DE-1", SAID, "--done-line", "1", NEW], note.PICK)
         run = self.load()
@@ -248,7 +248,7 @@ class DoneLines(Noted):
                     self.setUp()
                     run = self.to_build()
                     if stopped:
-                        self.engine._park(run, stopped, "broken")
+                        self.engine._stop_run(run, stopped, "broken")
                         self.engine.save(run)
                     self.leave(*flags, "--done-line", "1", NEW)
                     self.assertEqual(answers.entries(self.engine.store)[-1]["question"], stopped)
@@ -309,7 +309,7 @@ class DoneLines(Noted):
         run = self.to_build(["tasks", "acceptance-tests", "build", "ai-review"])
         self.build(run)
         run = self.load()
-        self.engine._park(run, f"{REVIEW_CALL}.", "question")
+        self.engine._stop_run(run, f"{REVIEW_CALL}.", "question")
         self.engine.save(run)
         self.assertIn("recommendation", self.engine.choices(run)[0][0][0])
         self.assertEqual(self.engine.choices(self.leave("--done-line", "1", NEW))[0], [("Run it again", "retry", "")])
@@ -351,7 +351,7 @@ class DoneLines(Noted):
         run = self.to_build()
         self.tools.secrets = ["app.py:3"]
         before = self.build(run).reason
-        with mock.patch.object(self.engine, "_park", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(self.engine, "_stop_run", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.leave("--done-line", "1", NEW)
         started = len(self.tools.started)
         run = self.tick(2)

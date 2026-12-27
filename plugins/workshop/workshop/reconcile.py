@@ -146,7 +146,7 @@ def text_of(engine: Engine, cfg: dict[str, Any], repo: str, key: str, record: di
     text = text[:ends] + text[ends:].split("\n## What the work items before it agreed\n")[0]
     if (designs or requirements or record.get("withheld")) and layer not in workstreams.below(record, f"{repo}/{key}"):
         for design in designs:
-            text = text.replace(design, "").replace(wiki(design), "")  # first, so a design that shows a Requirements or Original ticket line goes whole; on Jira the description holds the design in wiki markup
+            text = text.replace(design, "").replace(wiki(design), "")  # first, so a design that shows a Requirements or Original work item line goes whole; on Jira the description holds the design in wiki markup
         if original and (cut := ORIGINAL_LINE.search(text)):  # then what publish shortened or a person edited: sign-off's design sits above the original work item, and a Design heading anyone else wrote stays whole
             text = DESIGN_SECTION.sub("", text[:cut.start()], count=1) + text[cut.start():]
         for design in designs:

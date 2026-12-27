@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import stopcards  # noqa: E402
 from workshop.__main__ import advance_all  # noqa: E402
-from workshop.engine import PREFIX, PROMPT_MINUTES, STEP_TIMEOUT, Engine, Park  # noqa: E402
+from workshop.engine import PREFIX, PROMPT_MINUTES, STEP_TIMEOUT, Engine, Stop  # noqa: E402
 from workshop.pipeline import expand, load, validate  # noqa: E402
 from workshop.reason_codes import PUSHED_OVER  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
@@ -259,13 +259,13 @@ class CustomSteps(unittest.TestCase):
         self.assertIn("The audit step asked for changes.", sent)
         self.assertIn(f"Its report is `{files / 'audit.md'}`.", sent)
         self.assertIn(f"write `{files / 'build.md'}` again", sent)
-        self.assertEqual(self.run.sent_back, "")
+        self.assertEqual(self.run.sender, "")
         logged = [e for e in self.engine.store.events(self.run) if e["type"] == "sent_to"]
         self.assertEqual([(e["step"], e["by"], e["sender"], e["verdict"]) for e in logged], [("build", "check", "audit", "CHANGES_NEEDED")])
 
     def test_a_prompt_that_is_nowhere_stops_the_start_before_the_claim(self):
         (self.root / ".workshop" / "prompts" / "audit.md").unlink()
-        with self.assertRaisesRegex(Park, "no prompt called audit.md"):
+        with self.assertRaisesRegex(Stop, "no prompt called audit.md"):
             self.engine.start("r", "1", self.root, "main", self.STEPS, self.source)
         self.assertEqual(self.source.claimed, [])
 
@@ -273,7 +273,7 @@ class CustomSteps(unittest.TestCase):
         steps = {"name": "x", "steps": [{"id": "qa", "kind": "command", "verdict": ["PASS", "FAILED"], "then": {"FAILED": {"goto": "build", "max": 1}}}, {"id": "build", "kind": "agent", "prompt": "build.md"}]}
         run = Run(repo="r", key="1", repo_path=str(self.root), base="main", pipeline=steps)
         self.engine._follow(run, steps["steps"][0], steps["steps"][0]["then"]["FAILED"], "FAILED", "")
-        self.assertEqual((run.next_prompt, run.sent_back), ("", ""))
+        self.assertEqual((run.next_prompt, run.sender), ("", ""))
         self.assertFalse([e for e in self.engine.store.events(run) if e["type"] == "sent_to"])
 
 class OnPr(unittest.TestCase):
@@ -364,7 +364,7 @@ class PushAfterRebase(Case):
     def test_someone_elses_push_is_never_replaced(self):
         run, self.tools.ancestor = self.opened(), False
         self.tools.tips = {"workshop/de-1": "theirs"}
-        with self.assertRaisesRegex(Park, "Someone else pushed"):
+        with self.assertRaisesRegex(Stop, "Someone else pushed"):
             self.engine._push(run, self.root)
         self.assertFalse(getattr(self.tools, "forced", []))
 
@@ -385,7 +385,7 @@ class PushAfterRebase(Case):
     def test_a_worktree_on_another_branch_stops_before_the_push(self):
         run = self.opened()
         self.tools.on_branch = "workshop/de-1-pdf"
-        with self.assertRaisesRegex(Park, "on workshop/de-1-pdf, not workshop/de-1"):
+        with self.assertRaisesRegex(Stop, "on workshop/de-1-pdf, not workshop/de-1"):
             self.engine._push(run, self.root)
         self.assertEqual((self.tools.pushes, run.pushed), (0, "old"))
 
@@ -420,7 +420,7 @@ class HappyPath(Case):
 class Restart(Case):
     def test_a_work_item_with_a_run_isnt_replaced_by_accident(self):
         self.start()
-        with self.assertRaisesRegex(Park, "already has a run"):
+        with self.assertRaisesRegex(Stop, "already has a run"):
             self.start()
         self.assertEqual(self.tools.worktrees, 1)
 
@@ -430,10 +430,10 @@ class Restart(Case):
         self.assertEqual((run.step, run.pane, run.worktree), (0, first.pane, first.worktree))
         self.assertEqual(self.tools.worktrees, 1)
 
-class Parking(Case):
+class Stopping(Case):
     def test_a_missing_git_identity_stops_before_claiming(self):
         self.tools.identity = False
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.start()
         self.assertEqual(self.source.claimed, [])
 
@@ -534,7 +534,7 @@ class Recovers(Case):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         shutil.rmtree(self.tools.work)
         self.tools.branch_kept = False
-        run = self.park_gone(run)
+        run = self.stop_gone(run)
         self.assertIn("its commits are lost", run.reason)
         self.assertEqual(self.tools.worktrees, 1)
 
@@ -558,7 +558,7 @@ class Recovers(Case):
         self.tools.statuses["ws-fd420d-de-1"] = "idle"
         advance_all(self.engine)
         run = self.engine.store.find("DE-1")
-        self.assertEqual((run.stands, run.current["id"], len(self.events("unparked")), self.events("intervened")), ("working", "build", 1, []))
+        self.assertEqual((run.stands, run.current["id"], len(self.events("went_on")), self.events("intervened")), ("working", "build", 1, []))
 
     def test_gh_unable_to_reach_github_leaves_the_step_for_the_next_tick(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft("copilot"), self.source)
@@ -583,7 +583,7 @@ class Recovers(Case):
 class Guard(Case):
     def test_a_colleagues_edit_stops_the_work_item_before_it_is_claimed(self):
         self.source.guard_reason = "last changed by bob"
-        with self.assertRaisesRegex(Park, "bob"):
+        with self.assertRaisesRegex(Stop, "bob"):
             self.start()
         self.assertEqual(self.source.claimed, [])
 
@@ -647,7 +647,7 @@ class ClosedWorkItem(Case):
 
 class Telling(Case):
     def test_a_held_run_notifies(self):
-        self.park_gone(self.start())
+        self.stop_gone(self.start())
         self.assertEqual(self.tools.notes, ["Workshop: DE-1 needs you"])
 
     def test_a_finished_run_notifies(self):

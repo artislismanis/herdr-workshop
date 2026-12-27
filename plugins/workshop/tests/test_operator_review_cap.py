@@ -78,14 +78,14 @@ class Capped(Case):
         self.assertNotIn("F2", note)
         self.assertNotIn(FIXABLE["why"], note)
         self.assertIn("add the tax", self.looks()[0])
-        self.assertEqual([e["type"] for e in self.events("lead_retried", "lead_acted", "intervened")], ["lead_retried", "lead_acted"])
-        self.assertEqual(self.events("lead_acted")[0]["act"], "fix")
+        self.assertEqual([e["type"] for e in self.events("operator_retried", "operator_acted", "intervened")], ["operator_retried", "operator_acted"])
+        self.assertEqual(self.events("operator_acted")[0]["act"], "fix")
 
     def unlooked(self, run):
         """A tick's looks leave the stop as it was: no model call, nothing written."""
         tick.ask_operator(self.engine, {})
         run = self.engine.store.load(run.repo, run.key)
-        self.assertEqual((run.stands, self.looks(), self.events("lead_retried", "lead_left")), ("stop", [], []))
+        self.assertEqual((run.stands, self.looks(), self.events("operator_retried", "operator_left")), ("stop", [], []))
         self.assertFalse((self.engine.store.files(run) / operator.SAID).exists())
 
     def test_a_high_risk_run_is_yours(self):
@@ -149,11 +149,11 @@ class Capped(Case):
         self.engine = self.fresh_engine()
         self.engine.acts = frozenset({"fix"})
         run = self.look(self.engine.store.load(run.repo, run.key))
-        self.assertEqual((run.stands, len(self.looks()), len(self.events("lead_retried"))), ("stop", 2, 2))
+        self.assertEqual((run.stands, len(self.looks()), len(self.events("operator_retried"))), ("stop", 2, 2))
         self.assertIn("2 times", operator.suggestion(self.engine, run))
         self.assertEqual(operator.seen_of(self.engine.store.files(run))["retried"], [])
         self.look(run)
-        self.assertEqual(len(self.events("lead_left")), 1)
+        self.assertEqual(len(self.events("operator_left")), 1)
 
     def test_it_neither_uses_up_the_retry_of_a_step_nor_is_used_up_by_it(self):
         run = self.at_cap()
@@ -205,7 +205,7 @@ class Capped(Case):
         run = self.at_cap()
         self.tools.claude = mock.Mock(side_effect=UsageLimit("limit", 9000.0))
         run = self.look(run)
-        self.assertEqual((run.stands, self.events("lead_left"), operator.seen_of(self.engine.store.files(run)).get("capped")), ("stop", [], None))
+        self.assertEqual((run.stands, self.events("operator_left"), operator.seen_of(self.engine.store.files(run)).get("capped")), ("stop", [], None))
         self.tools.claude = self.claude
         self.now = 9000.0
         self.look(run)
@@ -218,7 +218,7 @@ class Capped(Case):
         found = operator.consult_stopped(self.engine, run, {})
         run = self.to_cap(self.engine.retry(run))
         tick.ask_operator(self.engine, {}, [(run.repo, run.key, "stop", found)])
-        self.assertEqual(self.events("lead_retried", "lead_left"), [])
+        self.assertEqual(self.events("operator_retried", "operator_left"), [])
         self.assertEqual(self.engine.store.load(run.repo, run.key).stands, "stop")
 
 

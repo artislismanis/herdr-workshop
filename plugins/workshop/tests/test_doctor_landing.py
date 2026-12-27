@@ -13,7 +13,7 @@ from unittest import mock
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN))
 
-from workshop import doctor as module  # noqa: E402
+from workshop import doctor as module, old_names  # noqa: E402
 from workshop.doctor import REPOS_AT_ONCE, Result, _repo, doctor  # noqa: E402
 
 # For a doctor in a process of its own: nothing here asks GitHub, herdr or your tools.
@@ -33,9 +33,10 @@ show_doctor({"repos": {name: {"path": path, "commands": {"preflight": sys.argv[1
 
 class OldKeys(unittest.TestCase):
     def test_each_old_key_is_named_by_its_place_and_never_its_value(self):
-        cfg = {"throttle": {next(iter(module.OLD_KEYS)): 12345, "hold_steps_at": 90}, "repos": {"r": {"path": "/x"}}}
-        self.assertEqual(list(module.old_keys(cfg)), ["`throttle.%s` to `hold_new_at`" % next(iter(module.OLD_KEYS))])
-        self.assertEqual(list(module.old_keys({"throttle": {"hold_new_at": 80}})), [])
+        old = next(one for one, new in old_names.saved("config").items() if new == "hold_new_at")
+        cfg = {"throttle": {old: 12345, "hold_steps_at": 90}, "repos": {"r": {"path": "/x"}}}
+        self.assertEqual(old_names.in_config(cfg), [f"`throttle.{old}` to `hold_new_at`"])
+        self.assertEqual(old_names.in_config({"throttle": {"hold_new_at": 80}}), [])
 
 
 def checkout() -> str:
