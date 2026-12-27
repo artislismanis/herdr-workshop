@@ -13,6 +13,8 @@ from fakes import Case
 
 HALF = "## Goal\n\nHalf of it.\n"
 WHOLE = f"{HALF}\nVERDICT: READY\n"
+PASSES = "## Findings\n\nVERDICT: PASS\n"
+BLOCKS = "## Findings\n\n### F1 blocking: A fault\n\nIn a.py:3.\nTraced to: build\n\nVERDICT: CHANGES_NEEDED\n"
 ROWS = "## Criteria\n\n| # | Criterion | Status | Capture | What was seen |\n|---|---|---|---|---|\n| 1 | It saves | shown | `a.png` | it saved |\n\nVERDICT: PASS\n"
 TALK = {"name": "x", "steps": [{"id": "talk", "kind": "agent", "prompt": "tasks.md", "interactive": True, "verdict": ["READY"]}]}
 
@@ -157,6 +159,53 @@ class CutOff(Case):
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.reason_code, self.ruled()), ("stop", "report", []))
         self.assertIn("talk was cut off by a passing API error with its report begun", run.reason)
+
+    def cut_in_round_two(self, step, report, *lines):
+        """Round 1 of this review blocks on F1. Round 2 ends with this report and these lines, its own line notes written."""
+        self.setUp()
+        self.notes = self.kept() / ("security-notes.json" if step == "security" else "notes.json")
+        run = self.engine.start("repo", "DE-1", self.root, "main", validate(expand({"steps": ["build", step]}, "x")), self.source)
+        run = self.ends(run, "Done.\n", reply())
+        self.notes.write_text('["round 1"]', encoding="utf-8")
+        run = self.ends(self.ends(run, BLOCKS, reply()), "Done.\n", reply())
+        self.assertEqual((run.stands, run.current["id"]), ("working", step), run.reason)
+        self.notes.write_text("[]", encoding="utf-8")
+        return self.ends(run, report, *lines)
+
+    def reads_round_one_last(self, run, step, *cut):
+        """The new reviewer's prompt and files give round 1 as the last review, and each cut-off report is stale."""
+        self.assertEqual((run.stands, run.current["id"], run.phase, run.cut_report), ("working", step, "prompted", ""), run.reason)
+        self.assertIn(f"The last review is the highest numbered `{self.kept()}/{step}-*.md`", self.tools.prompts[-1][1])
+        self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in self.kept().glob(f"{step}*.md")}, {f"{step}-1.md": BLOCKS})
+        self.assertEqual([path.read_text(encoding="utf-8") for path in self.kept().glob(f"{self.notes.stem}*.json")], ['["round 1"]'])
+        self.assertEqual([path.read_text(encoding="utf-8") for path in sorted(self.kept().glob(f"stale-*.{step}.md"))], list(cut))
+        self.assertEqual((self.kept() / f"stale-1.{self.notes.name}").read_text(encoding="utf-8"), "[]")
+
+    def test_a_review_cut_off_in_round_two_leaves_round_one_as_the_last_review(self):
+        for step in ("ai-review", "security"):
+            for report in ("## Findings\n", PASSES):
+                with self.subTest(step=step, report=report):
+                    run = self.later(self.cut_in_round_two(step, report, PASSING))
+                    self.reads_round_one_last(run, step, report)
+                    run = self.ends(run, "## Findings\n\nHalf again.\n", PASSING)
+                    self.assertEqual((run.stands, run.reason_code), ("stop", "report"))
+                    run = self.engine.advance(self.engine.retry(run))
+                    self.reads_round_one_last(run, step, report, "## Findings\n\nHalf again.\n")
+                    self.assertEqual(self.ends(run, PASSES, reply()).stands, "finished", run.reason)
+
+    def test_a_retry_after_an_error_that_wont_pass_leaves_round_one_as_the_last_review(self):
+        for step in ("ai-review", "security"):
+            with self.subTest(step=step):
+                run = self.cut_in_round_two(step, PASSES, LASTING)
+                self.assertEqual((run.stands, run.reason_code), ("stop", "report"))
+                self.reads_round_one_last(self.engine.advance(self.engine.retry(run)), step, PASSES)
+
+    def test_a_whole_round_after_a_cut_off_one_keeps_its_number(self):
+        run = self.later(self.cut_in_round_two("ai-review", PASSES, PASSING))
+        run = self.ends(run, BLOCKS.replace("F1", "F2"), reply())
+        run = self.ends(self.ends(run, "Done.\n", reply()), "Done.\n", reply())  # a second send-back asks for a design note first
+        self.assertEqual(run.current["id"], "ai-review", run.reason)
+        self.assertEqual((self.kept() / "ai-review-2.md").read_text(encoding="utf-8"), BLOCKS.replace("F1", "F2"))
 
     def test_no_step_moves_on_while_its_last_reply_is_an_api_error(self):
         """A rule that always holds, on turns made from a fixed seed, for a step with a verdict and one with none."""

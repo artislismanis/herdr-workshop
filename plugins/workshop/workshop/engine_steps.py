@@ -987,6 +987,10 @@ class Steps:
             if captures.exists():
                 shutil.rmtree(captures)  # so the handover only lists this round's
             captures.mkdir(parents=True)
+        if run.cut_report == step["id"]:
+            run.cut_report = ""
+            if step.get("again") or _sorts_findings(step):  # with a number it would pass for the last review: docs/reference/run-files.md
+                self._to_stale(self.store.files(run), [self._report(run, step), self.store.files(run) / _review_files(step)[0]])
         last = self._keep_earlier(self._report(run, step))
         run.folder_ino = self.store.files(run).lstat().st_ino  # nowhere else, or a kept report could pass: features/second_check.md
         if step.get("learns") and not run.revised:  # after your guidance, the list its proposals were checked against stays
@@ -1380,6 +1384,7 @@ class Steps:
             return
         by, rest = self._broken_off(run, step)
         if by:  # before any message about its report, as the turn that starts would make a half one count
+            run.cut_report = step["id"]
             changed = step.get("read_only") and self._kept_edits(run, step)  # a retry would take what it left as there before it
             denied = self._attempt_over(run, step)
             if changed:

@@ -206,6 +206,7 @@ class Run:
     head_owed: str = ""  # the PR's head at a retry the limit held, until it's carried out
     ci_owed: bool = False  # a push is out and its ci command waits for that limit
     cut_step: str = ""  # the step that has had its one retry after a cut-off
+    cut_report: str = ""  # the step whose last turn was cut off with its report begun, until it starts again
     adr_note: str = ""  # what the builder is told once workshop has committed the agreed glossary and ADRs, which it does once
     pane_mark: str = ""  # a fingerprint of the agent's pane and branch head, last read while herdr said it was working
     moved_at: float = 0.0  # when that fingerprint last changed, or the agent was last told to carry on
@@ -563,7 +564,7 @@ def check_format(saved: Any, path: Path) -> None:
 
 
 BY_STEP = ("arms", "model_refused", "off_trial", "rungs", "denied_step", "reads", "seen_by", "passed", "loops", "send_backs", "premises", "diagnosis", "ruled", "note", "noted", "limit_cut")  # a run's fields keyed by step id, or holding one under SENT_BY
-OF_STEPS = ("sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
+OF_STEPS = ("sent_back", "senders", "last", "ran", "reworking", "told", "unvetted", "cut_step", "cut_report", "rules_from", "prompted_with", "premise_round", "restarted")  # those whose texts are step ids
 SENT_BY = ("step", "by", "sender", "replace")
 
 
