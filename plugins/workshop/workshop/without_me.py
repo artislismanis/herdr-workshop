@@ -169,8 +169,8 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     for run in runs:
         if run.wants_review and (run.reviewed_by or not checked):
             other = engine.store.load(name, run.reviewed_by) if run.reviewed_by and engine.store.exists(name, run.reviewed_by) else None
-            if not run.reviewed_by or other and other.landed in ("", "dropped") and not any(e["type"] == "independent_verdict" and e["key"] == other.key for e in history):
-                return GAVE_NONE if other and other.landed else NOT_ENDED
+            if not run.reviewed_by or other and (not other.over or other.how == "dropped") and not any(e["type"] == "independent_verdict" and e["key"] == other.key for e in history):
+                return GAVE_NONE if other and other.over else NOT_ENDED
     if by_hand:
         return "its ai-review was passed by hand"
     if not (reviewed or cell.endswith("-low") and head == left):

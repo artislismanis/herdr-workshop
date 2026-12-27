@@ -16,7 +16,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Park
-from ..engine_base import DROPPED, LANDED, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
@@ -233,7 +233,7 @@ def held_by(runs: list[Run], after: dict[str, list[str]], work_items: dict[str, 
 def ended_prs(store: Store) -> dict[str, str]:
     """Each PR that is over, and whether it `merged` or `closed`, by the files alone."""
     seen = {p["url"]: p["state"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")}
-    return seen | dict.fromkeys(read_state(store, LANDED), "merged")
+    return seen | dict.fromkeys(read_state(store, MERGED_PRS), "merged")
 
 
 def work_items_of(runs: list[Run]) -> dict[str, str]:
@@ -282,7 +282,7 @@ def to_do(row: Row, runs: list[Run]) -> Found | None:
 def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: tuple[Standing, list[Run], list[dict[str, Any]]] | None = None) -> list[Found]:
     """What waits on you by the files alone. The questions from the Principal are kept apart."""
     standing, runs, events = seen or (Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), engine.store.history())
-    landed, dropped = (read_state(engine.store, file) for file in (LANDED, DROPPED))
+    in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
@@ -317,7 +317,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: tuple[St
     for url in sorted(ready | set(dropped) | set(left)):
         pr = prs.get(url, {})
         working = any(run.pr == url and run.stands == "working" for run in runs)
-        if url in shown or (url in covered and url not in dropped) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in landed)):
+        if url in shown or (url in covered and url not in dropped) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in in_already)):
             continue
         waiting = sorted({ref for run in runs if run.pr == url for ref in behind(runs, run.repo, run.key)})
         starts = [*(name(run) for run in runs if run.pr == url and not run.on_a_pr), *waiting]
@@ -465,7 +465,7 @@ def watch(engine: Engine, cfg: dict[str, Any], store: Store, argv: list[str], vi
     before: dict[str, Found] = {}
     with unlogged_on_failure():
         before = open_now()
-    landed = read_state(store, LANDED)
+    merged_before = read_state(store, MERGED_PRS)
 
     def after(code: int) -> None:
         with unlogged_on_failure():
@@ -474,7 +474,7 @@ def watch(engine: Engine, cfg: dict[str, Any], store: Store, argv: list[str], vi
             left = open_now() if before else {}
             for ident, one in before.items():
                 # A merge that fails also forgets a dropped go, and a yes to a changed diff makes a new stop, so only a go that took counts.
-                took = not one.url and command != APPLY_EDIT or code == 0 or one.url in read_state(store, MERGING) or read_state(store, LANDED).get(one.url) != landed.get(one.url)
+                took = not one.url and command != APPLY_EDIT or code == 0 or one.url in read_state(store, MERGING) or read_state(store, MERGED_PRS).get(one.url) != merged_before.get(one.url)
                 if ident not in left and took:
                     record(engine, one, choice, via)
 

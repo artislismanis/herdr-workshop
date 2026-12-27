@@ -156,7 +156,7 @@ class FinishMerges(unittest.TestCase):
         """Your go waits on conflict-9, which pushed pushed, while the PR's head is head."""
         entry = self.engine.store.read(MERGING)[self.URL]
         self.engine.store.write(MERGING, {self.URL: entry | {"fixing": "conflict-9", "fixed": ""}})
-        fixer = mock.Mock(key="conflict-9", landed="", over=False, stands="working", pushed=pushed)
+        fixer = mock.Mock(key="conflict-9", over=False, stands="working", pushed=pushed)
         self.head = head
         with mock.patch.object(self.engine.store, "load", return_value=fixer):
             return self.finish()
@@ -372,7 +372,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_listed_ready_wait_is_merged_and_its_run_answered(self):
-        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
+        run = mock.Mock(key="DE-1", repo="r", over=False)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.find, self.engine.store.files = mock.Mock(return_value=run), mock.Mock(return_value=folder)
         self.engine.mark = "[ai] "
@@ -402,7 +402,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_listed_pr_that_goes_red_is_told_to_its_run(self):
-        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
+        run = mock.Mock(key="DE-1", repo="r", over=False)
         self.engine.store.find = mock.Mock(return_value=run)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.files = mock.Mock(return_value=folder)
@@ -417,7 +417,7 @@ class FinishMerges(unittest.TestCase):
         self.tools.merge.assert_not_called()
 
     def test_a_run_that_no_longer_lists_the_pr_is_told_to_you_once(self):
-        self.engine.store.find = mock.Mock(return_value=mock.Mock(key="DE-1", landed="", over=False))
+        self.engine.store.find = mock.Mock(return_value=mock.Mock(key="DE-1", over=False))
         self.engine.store.files = mock.Mock(return_value=Path(tempfile.mkdtemp()))
         entry = self.engine.store.read(MERGING)[self.URL]
         self.engine.store.write(MERGING, {self.URL: entry | {"run": "r/DE-1"}})
@@ -427,7 +427,7 @@ class FinishMerges(unittest.TestCase):
 
     def listed(self):
         """The entry was started for a run that lists the PR."""
-        run = mock.Mock(key="DE-1", repo="r", landed="", over=False)
+        run = mock.Mock(key="DE-1", repo="r", over=False)
         self.engine.store.find = mock.Mock(return_value=run)
         folder = Path(tempfile.mkdtemp())
         self.engine.store.files = mock.Mock(return_value=folder)
@@ -721,12 +721,12 @@ class Filling(unittest.TestCase):
         self.assertEqual(printed.getvalue().splitlines(), ["r: starting 3"])
 
     def test_a_full_pile_starts_nothing_until_it_clears(self):
-        stopped = mock.Mock(stands="stop", pr="u", preparing=False, on_data=False, landed="", over=False, merged_by="", operating=False)
+        stopped = mock.Mock(stands="stop", pr="u", preparing=False, on_data=False, over=False, merged_by="", operating=False)
         self.assertEqual(self.tick(["1"], max_waiting=1, pile=[stopped]), [])
         self.assertEqual(self.tick(["1"], max_waiting=2, pile=[stopped]), ["1"])
 
     def open_pr(self, **more):
-        return mock.Mock(**{"repo": "r", "state": "finished", "pr": "u", "preparing": False, "on_a_pr": False, "landed": "", "over": False, "merged_by": ""} | more)
+        return mock.Mock(**{"repo": "r", "state": "finished", "pr": "u", "preparing": False, "on_a_pr": False, "over": False, "merged_by": ""} | more)
 
     def test_max_open_prs_holds_a_repos_new_work_items_and_says_why(self):
         for run in (self.open_pr(), self.open_pr(stands="working", current={"kind": "ci"})):
@@ -742,7 +742,7 @@ class Filling(unittest.TestCase):
 
     def test_a_merge_frees_the_slot_on_the_same_tick(self):
         run = self.open_pr()
-        merge = lambda *_: setattr(run, "landed", "merged")
+        merge = lambda *_: setattr(run, "over", True)
         self.assertEqual(self.tick(["1"], pile=[run], repos={"r": {"max_open_prs": 1}}, check=merge), ["1"])
 
     def test_limits_are_checked_before_each_start(self):
@@ -764,7 +764,7 @@ class CheckingWorkItems(unittest.TestCase):
         for run in runs:
             store.save(run)
         engine = mock.Mock(store=store)
-        engine.land.side_effect = lambda run: store.save(cli.Run(**{**vars(runs[1]), "state": "finished", "landed": "merged", "blocked_at": 0.0}))
+        engine.land.side_effect = lambda run: store.save(cli.Run(**{**vars(runs[1]), "state": "finished", "left_as": "merged", "blocked_at": 0.0}))
         cli.check_work_items(engine)
         engine.unblock.assert_not_called()
         self.assertEqual(engine.land.call_count, 1)
@@ -772,7 +772,7 @@ class CheckingWorkItems(unittest.TestCase):
     def test_a_green_fix_is_followed_until_its_pr_ends(self):
         store = Store(Path(tempfile.mkdtemp()))
         for key, landed in (("ci-7", "green"), ("ci-8", "merged")):
-            store.save(cli.Run(repo="r", key=key, repo_path="/x", base="main", pipeline={"steps": []}, pr="u", stands="finished", fixing=True, landed=landed))
+            store.save(cli.Run(repo="r", key=key, repo_path="/x", base="main", pipeline={"steps": []}, pr="u", stands="finished", fixing=True, left_as=landed))
         engine = mock.Mock(store=store)
         cli.check_work_items(engine)
         self.assertEqual([c.args[0].key for c in engine.follow_green.call_args_list], ["ci-7"])
@@ -861,7 +861,7 @@ class Watching(unittest.TestCase):
         self.look()
         self.save("ci-7", stands="stop", fixing=True, worktree="", pane="")
         with mock.patch.object(self.tools, "checks", side_effect=ToolError("gh is down")):
-            self.assertEqual(self.engine.drop(self.engine.store.load("r", "ci-7")).landed, "dropped")
+            self.assertEqual(self.engine.drop(self.engine.store.load("r", "ci-7")).how, "dropped")
 
     def test_an_issue_back_after_its_third_push_tells_you_once(self):
         self.look()
@@ -945,7 +945,7 @@ class Watching(unittest.TestCase):
         self.assertEqual(self.engine.store.read(APPROVALS)[self.URL]["lost"], ["ana", "bo"])
 
     def test_only_an_open_delivery_is_watched(self):
-        for fields in ({"state": "working"}, {"landed": "merged"}, {"merged_by": "me"}, {"replying": True}):
+        for fields in ({"state": "working"}, {"left_as": "merged"}, {"merged_by": "me"}, {"replying": True}):
             with self.subTest(**fields):
                 self.save("7", **fields)
                 self.assertEqual((self.look(), self.entry()), ([], None))
@@ -1056,7 +1056,7 @@ class Watching(unittest.TestCase):
 
     def test_a_landed_prs_entry_is_logged_and_forgotten(self):
         self.look()
-        self.save("7", landed="merged")
+        self.save("7", left_as="merged")
         self.look()
         self.assertEqual((self.entry(), self.logged()[-1]), (None, ("watch_stopped", "merged")))
 
@@ -1616,7 +1616,7 @@ class SharedFiles(unittest.TestCase):
         self.queued("1", "src/a.py")
         run = self.started("9", talk=["src/a.py"], pr="https://x/pull/9", stands="finished")
         self.assertEqual(self.tick(overlap_waits_for="merge")[0], [])
-        run.landed, run.merged_by = "merged", "me"
+        run.left_as, run.merged_by = "merged", "me"
         self.store.save(run)
         self.assertEqual(self.tick(overlap_waits_for="merge")[0], ["1"])
 
@@ -1636,7 +1636,7 @@ class SharedFiles(unittest.TestCase):
     def test_a_dropped_or_closed_run_holds_nothing_and_a_held_one_holds(self):
         self.ready = ["1"]
         self.queued("1", "src/a.py")
-        for fields, begun in (({"state": "held", "held_as": "stop"}, []), ({"state": "finished", "landed": "dropped"}, ["1"]), ({"state": "finished", "landed": "closed", "pr": "u"}, ["1"])):
+        for fields, begun in (({"state": "held", "held_as": "stop"}, []), ({"state": "finished", "left_as": "dropped"}, ["1"]), ({"state": "finished", "left_as": "closed", "pr": "u"}, ["1"])):
             for until in ("merge", "pr"):
                 with self.subTest(fields=fields, until=until):
                     self.started("9", talk=["src/a.py"], **fields)

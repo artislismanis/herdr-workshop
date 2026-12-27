@@ -211,7 +211,8 @@ class Added(unittest.TestCase):
             self.assertEqual(run("help")[0], 0)
             code, out, _ = run("events")
         self.assertEqual(code, 0)
-        self.assertIn("## `landed`", out)
+        self.assertIn("## `ended`", out)
+        self.assertNotIn("## `landed`", out)
 
     def test_the_store_logs_its_event_and_events_prints_it(self):
         store = Store(Path(os.environ["XDG_STATE_HOME"]))
@@ -228,7 +229,7 @@ class Added(unittest.TestCase):
             ({"one": ECHO, "two": ECHO}, "`echo` is in both features/one.py and features/two.py"),
             ({"one": NOTED, "two": NOTED}, "`noted` is in both features/one.py and features/two.py"),
             ({"echo": ECHO.replace('{"echo"', '{"tick"')}, "`tick` is in both __main__.py and features/echo.py"),
-            ({"noted": NOTED.replace('{"noted"', '{"landed"')}, "`landed` is in both events.py and features/noted.py"),
+            ({"noted": NOTED.replace('{"noted"', '{"ended"')}, "`ended` is in both events.py and features/noted.py"),
         )
         for files, said in cases:
             with self.subTest(said), added(**files):

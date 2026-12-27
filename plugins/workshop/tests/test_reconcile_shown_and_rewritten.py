@@ -105,7 +105,7 @@ class Rewritten(Reconcile):
 
     def test_a_work_item_not_above_the_landed_one_and_a_landed_work_item_are_left_alone(self):
         self.run_of("DE-3")
-        self.run_of("DE-2", landed=True)
+        self.run_of("DE-2", left_as="merged")
         self.interface()
         self.assertFalse(self.store.load("repo", "DE-3").work_item_changed)
         self.assertFalse(self.store.load("repo", "DE-2").work_item_changed)

@@ -192,7 +192,7 @@ class Unasked(Reply):
                 if gone == "the state file":
                     self.engine.store.path("r", "DE-1").unlink()
                 else:
-                    self.change(**({"pr": PR + "0"} if gone == "the PR" else {"landed": "merged"}))
+                    self.change(**({"pr": PR + "0"} if gone == "the PR" else {"left_as": "merged"}))
                 self.assert_waits(self.planned(), "no one delivery run")
 
     def test_a_hold_on_the_delivery_run_stops_it(self):
@@ -386,7 +386,7 @@ class Mixes(Reply):
         broken = {
             "risk": lambda: self.change(cell="S-medium"),
             "draft": lambda: setattr(self.tools, "pr", {"isDraft": False}),
-            "delivery": lambda: self.change(landed="merged"),
+            "delivery": lambda: self.change(left_as="merged"),
             "tasks": lambda: (self.engine.store.files(self.delivery) / "tasks.md").unlink(),
             "rounds": lambda: self.change(loops={second_check.SENDER: LIMIT}),
             "person": lambda: setattr(self.tools, "comments_said", [words()]),

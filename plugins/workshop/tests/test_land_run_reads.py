@@ -10,7 +10,7 @@ import test_land
 class RunReads(test_land.Lands):
     def reads(self, extra):
         for number in range(extra):
-            self.other(f"OLD-{number}", pr=f"https://github.com/o/r/pull/{100 + number}", landed="merged")
+            self.other(f"OLD-{number}", pr=f"https://github.com/o/r/pull/{100 + number}", left_as="merged")
         with mock.patch.object(self.engine.store, "all", wraps=self.engine.store.all) as read, mock.patch("workshop.features.land.land", return_value=False):
             self.tick()
         return read.call_count

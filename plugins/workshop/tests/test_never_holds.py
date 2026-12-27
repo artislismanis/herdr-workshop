@@ -108,7 +108,7 @@ class Holds(Case):
         other = self.other("src/a.py")
         self.never = ["a.py"]
         run = self.planned("src/a.py")
-        other.landed = "merged"
+        other.left_as = "merged"
         self.engine.store.save(other)
         run.underway = ""  # a step that starts checks holds again
         self.engine._file_hold(run)

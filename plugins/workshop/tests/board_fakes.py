@@ -19,7 +19,7 @@ def run(key="1", stands="working", **fields):
 
 def as_saved(found):
     """The fields of a run as its file names them. The old names are typed here, so a test fails where a row in `saved_names.py` is wrong."""
-    named = {"your_reviewed": "self_reviewed", "left_as": "landed_as"}
+    named = {"your_reviewed": "self_reviewed", "end_word": "landed", "left_as": "landed_as"}
     return {named.get(name, name): value for name, value in found.items()}
 
 def event(kind, key="1", **fields):

@@ -21,7 +21,7 @@ class RecordField(unittest.TestCase):
             path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if k != field}), encoding="utf-8")
             with self.subTest(field=field):
                 run = case.land()
-                self.assertEqual((theirs.exists(), run.landed, bool(case.reasons())), (True, "merged", True))
+                self.assertEqual((theirs.exists(), run.how, bool(case.reasons())), (True, "merged", True))
 
 
 if __name__ == "__main__":

@@ -529,9 +529,9 @@ class StopOnMerge(OnAPr):
                 run = self.start()
                 self.tools.removed.clear()
                 fix, delivery = self.ends(state)
-                self.assertEqual((fix.stands, fix.landed, fix.worktree, delivery.landed), ("finished", state.lower(), "", state.lower()))
+                self.assertEqual((fix.stands, fix.how, fix.worktree, delivery.how), ("finished", state.lower(), "", state.lower()))
                 self.assertEqual((self.tools.closed, self.tools.removed), (["p2"], [self.root / "delivered"]))
-                self.assertEqual(self.engine.advance(fix).landed, state.lower())
+                self.assertEqual(self.engine.advance(fix).how, state.lower())
                 self.assertEqual(self.tools.pushes, 0)
 
     def test_the_end_of_a_fix_puts_the_deliverys_own_token_back_in_the_shared_settings(self):
@@ -1239,7 +1239,7 @@ class WorkItemCi(Case):
         run = self.later(self.engine.advance(run))
         self.assertTrue(self.engine.delivered(run))  # which is what the tick lands
         run = self.engine.land(run)
-        self.assertEqual((run.landed, run.deployed, self.source.moves[-1]), ("merged", "prod", "merged"))
+        self.assertEqual((run.how, run.deployed, self.source.moves[-1]), ("merged", "prod", "merged"))
         self.assertNotIn("dropped", [e["type"] for e in self.engine.store.events(run)])
 
     def test_each_check_keeps_when_it_got_to_its_state(self):
@@ -2403,7 +2403,7 @@ class Stacked(Case):
             with self.subTest("closed", wait=wait["reason_code"]):
                 self.setUp()
                 run = self.stacked(stands="wait", **wait)
-                self.below(landed="closed")
+                self.below(left_as="closed")
                 self.assert_card_kept(run, "nothing to sit on")
             with self.subTest("conflict", wait=wait["reason_code"]):
                 self.setUp()
@@ -2476,7 +2476,7 @@ class Stacked(Case):
         self.tools.tips, self.tools.ancestor = {"workshop/de-0": "new"}, False
         self.engine.restack(run)
         self.assertFalse(hasattr(self.tools, "moved"))
-        fix.landed = "green"
+        fix.left_as = "green"
         self.engine.save(fix)
         self.engine.restack(run)
         self.assertEqual(self.tools.forced, [run.branch])
@@ -2501,7 +2501,7 @@ class Stacked(Case):
 
         self.assertNotIn(("repo", "DE-1"), look())
         self.assertIn("repo/DE-1", store.read(SETTLED))
-        self.below(landed="closed")
+        self.below(left_as="closed")
         self.engine.restack(run)
         for _ in range(3):
             self.assertIn(("repo", "DE-1"), look())
@@ -2763,7 +2763,7 @@ class Stacked(Case):
 
     def test_a_closed_pr_below_stops_it(self):
         run = self.stacked()
-        self.below(landed="closed")
+        self.below(left_as="closed")
         run = self.engine.restack(run)
         self.assertEqual(run.stands, "stop")
         self.assertIn("nothing to sit on", run.reason)

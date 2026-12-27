@@ -76,7 +76,7 @@ class Concluding(Case):
 
     def test_drop_ends_the_run_and_keeps_it_on_record(self):
         run = self.engine.drop(self.held_after_rounds(), "Not needed")
-        self.assertEqual((run.stands, run.landed, run.reason, run.blocked_at, self.source.moves[-1]), ("finished", "dropped", "Not needed", 0.0, "dropped"))
+        self.assertEqual((run.stands, run.how, run.reason, run.blocked_at, self.source.moves[-1]), ("finished", "dropped", "Not needed", 0.0, "dropped"))
         self.assertIn("[ai] Dropped. Not needed", self.source.reports)
 
     def test_a_running_run_cant_be_concluded(self):
@@ -88,7 +88,7 @@ class Concluding(Case):
     def test_my_work_item_comment_can_drop_and_pass(self):
         run = self.held_after_rounds()
         self.source.said = [Comment(run.blocked_at + 1, True, "me", "/ai drop No longer needed")]
-        self.assertEqual(self.engine.unblock(run).landed, "dropped")
+        self.assertEqual(self.engine.unblock(run).how, "dropped")
 
     def test_someone_elses_command_does_nothing(self):
         run = self.held_after_rounds()
@@ -98,7 +98,7 @@ class Concluding(Case):
     def test_closing_the_work_item_drops_a_stopped_run(self):
         run = self.held_after_rounds()
         self.source.is_closed = True
-        self.assertEqual(self.engine.unblock(run).landed, "dropped")
+        self.assertEqual(self.engine.unblock(run).how, "dropped")
 
     def gate(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", load("gated"), self.source)
@@ -112,7 +112,7 @@ class Concluding(Case):
         self.assertIn("[ai] Approved.", self.source.reports)
 
     def test_a_gate_can_be_dropped(self):
-        self.assertEqual(self.engine.drop(self.gate()).landed, "dropped")
+        self.assertEqual(self.engine.drop(self.gate()).how, "dropped")
 
     def test_the_command_follows_the_prefix(self):
         engine = Engine(self.tools, self.engine.store, lambda run: self.source, self.throttle, lambda: self.now, "[bot]")
@@ -394,7 +394,7 @@ class Interventions(Case):
             self.assertEqual(acted(self.engine), [("your-review", "")])
 
 PANE_OFFER = "Auto mode works better when it knows your environment. Takes about a minute.\n\n❯ 1. Yes\n  2. Not now\n  3. Don't show again\n\nEnter to select · Esc to cancel\n\n❯\n  auto mode on"
-FACTS = {"repo", "key", "label", "state", "held_as", "reason", "held", "pr", "landed", "outcome", "outcome_text", "branch", "worktree", "begun", "your_turn", "waits_on", "held_since", "hold_reason", "unread_note", "step", "files", "why", "next", "report", "choices", "left_alone", "passed_lines", "left_out", "design_note", "own_rework", "second_check_waits", "pane", "agent", "step_pane", "step_agent", "events", "cost"}
+FACTS = {"repo", "key", "label", "state", "held_as", "reason", "held", "pr", "left_as", "outcome", "outcome_text", "branch", "worktree", "begun", "your_turn", "waits_on", "held_since", "hold_reason", "unread_note", "step", "files", "why", "next", "report", "choices", "left_alone", "passed_lines", "left_out", "design_note", "own_rework", "second_check_waits", "pane", "agent", "step_pane", "step_agent", "events", "cost"}
 
 
 class FinishedRuns(Case):
@@ -416,19 +416,19 @@ class FinishedRuns(Case):
         return failed, self.source.closed_asked, comments.call_count
 
     def test_a_merged_run_is_asked_for_nothing(self):
-        self.assertEqual(self.two_ticks(self.stale(landed="merged")), ([], 0, 0))
+        self.assertEqual(self.two_ticks(self.stale(left_as="merged")), ([], 0, 0))
 
     def test_an_ended_reply_run_whose_pr_closed_is_asked_for_nothing(self):
         self.tools.pr = {"state": "CLOSED", "headRefOid": "one"}
         run = self.stale(replying=True, replied=True)
         self.assertEqual(self.two_ticks(run), ([], 0, 0))
-        self.assertEqual(self.engine.store.load(run.repo, run.key).landed, "closed")
+        self.assertEqual(self.engine.store.load(run.repo, run.key).how, "closed")
 
     def test_a_done_run_not_yet_landed_is_followed_to_its_merge(self):
         self.tools.pr = {"state": "MERGED", "headRefOid": "one", "mergeCommit": {"oid": "abc"}}
         run = self.stale()
         self.assertEqual(self.two_ticks(run), ([], 0, 0))
-        self.assertEqual(self.engine.store.load(run.repo, run.key).landed, "merged")
+        self.assertEqual(self.engine.store.load(run.repo, run.key).how, "merged")
 
     def test_a_running_run_with_a_stale_mark_reads_no_work_item(self):
         self.assertEqual(self.two_ticks(self.stale(stands="working")), ([], 0, 0))
@@ -438,7 +438,7 @@ class FinishedRuns(Case):
             with self.subTest(**waiting):
                 run = self.stale(stands="working", **waiting)
                 check_work_items(self.engine)
-                self.assertEqual(self.engine.store.load(run.repo, run.key).landed, "dropped")
+                self.assertEqual(self.engine.store.load(run.repo, run.key).how, "dropped")
                 self.engine.store.path(run.repo, run.key).unlink()
 
     def stopped(self):
@@ -628,7 +628,7 @@ class QueuedEntry(Case):
         super().setUp()
         self.queue, self.source.is_closed = [], True  # the work item has merged
         self.source.queued = lambda: self.queue
-        run = Run("repo", "prep-DE-1", str(self.root), "main", {"name": "large", "steps": []}, stands="finished", landed="queued", preparing=True)
+        run = Run("repo", "prep-DE-1", str(self.root), "main", {"name": "large", "steps": []}, stands="finished", left_as="queued", preparing=True)
         self.engine.save(run)
         (self.engine.store.files(run) / "design.md").write_text("agreed", encoding="utf-8")
 
@@ -647,7 +647,7 @@ class QueuedEntry(Case):
         self.assertEqual((self.listed(False), self.listed(True)), (False, False))
         self.assertEqual((self.source.reports, self.source.moves, self.source.finished), ([], [], []))
         self.assertEqual((self.engine.store.files(run) / "design.md").read_text(encoding="utf-8"), "agreed")
-        self.assertEqual(self.engine.store.load("repo", "prep-DE-1").landed, "queued")
+        self.assertEqual(self.engine.store.load("repo", "prep-DE-1").how, "queued")
         self.assertNotIn("still in the queue", self.engine.explain(run))
         with self.assertRaisesRegex(KeyError, "isn't stopped"):
             self.drop()

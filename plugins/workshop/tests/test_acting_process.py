@@ -163,7 +163,7 @@ class NoRecord(Stand):
     def test_a_run_that_merged_leaves_its_folder_and_one_at_work_keeps_its_own(self):
         mine = self.work.parent / "mine"
         mine.mkdir()
-        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "delivery", "steps": []}, worktree=str(mine), branch="workshop/K-2", base="main", landed="merged"))
+        self.store.save(Run(repo="r", key="K-2", repo_path=str(self.home), pipeline={"name": "delivery", "steps": []}, worktree=str(mine), branch="workshop/K-2", base="main", left_as="merged"))
         self.assert_not_refused(self.agent(CAUSE, cwd=mine))
         self.assert_refused(self.agent(CAUSE))
 

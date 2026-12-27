@@ -86,7 +86,7 @@ class Noes(unittest.TestCase):
 class Corrections(unittest.TestCase):
     def test_open_proposals_are_listed_by_repo_and_the_rest_counted(self):
         events = [at("correction", "sweep-learn-1", 9, 10, correction=key, state=state, **fields) for key, state, fields in (("stop:ci", "proposed", {}), ("qa:a.py", "approved", {"work_item": "42"}), ("qa:b.py", "approved", {"work_item": "43"}), ("qa:c.py", "rejected", {}), ("qa:d.py", "approved", {"work_item": "44"}))]
-        events.append(at("landed", "43", 10, 10, state="merged"))
+        events.append(at("ended", "43", 10, 10, state="merged"))
         events.append(at("dropped", "44", 10, 11, reason="Not now"))
         self.assertEqual(stats_data(events)["corrections"], {"a": {"open": {"qa:a.py": "approved as 42, not landed", "stop:ci": "waiting for you"}, "landed": 1, "rejected": 1, "released": 1}})
         self.assertIn("Corrections:\n  a: 1 landed, 1 rejected, 1 released\n    qa:a.py: approved as 42, not landed\n    stop:ci: waiting for you", stats([*events, spent("1", "build")]))
@@ -195,7 +195,7 @@ class Interventions(unittest.TestCase):
             at("lead_retried", "4", 9, 9, 5),
             acted("4", 9, 16),
             at("finished", "5", 9, 9),
-            at("landed", "5", 9, 10),
+            at("ended", "5", 9, 10),
             acted("5", 9, 16),
         ]
         self.assertIn("Median wait on you: 20 min of working time, over 3 stops, 1 of them wholly out of hours", stats(events))
@@ -251,7 +251,7 @@ class ShadowVerdicts(unittest.TestCase):
         shadow("2"), merged("2", "other"),  # passed, a moved branch
         shadow("3", "asks"), merged("3"),  # asked, unchanged
         shadow("4", "asks", source="docs"), then("rework", "4"), shadow("4", source="docs"), merged("4"),  # asked, reworked
-        shadow("5"), then("landed", "5", state="closed"),
+        shadow("5"), then("ended", "5", state="closed"),
         shadow("6"), then("dropped", "6", reason=""),
         shadow("7"),  # still open
         shadow("8"), then("restacked", "8", onto="main"), merged("8", "other"),

@@ -20,7 +20,7 @@ class RecordEmpty(unittest.TestCase):
         path = case.root / "claude-config" / "sessions" / "1.json"
         record = json.loads(path.read_text(encoding="utf-8")) | changes
         path.write_text(json.dumps({k: v for k, v in record.items() if v is not None}), encoding="utf-8")
-        self.assertEqual(case.land().landed, "merged")
+        self.assertEqual(case.land().how, "merged")
         return theirs.exists(), own.exists(), bool(case.reasons())
 
     def test_a_running_sessions_scratchpad_stays_when_a_field_of_its_record_is_empty(self):

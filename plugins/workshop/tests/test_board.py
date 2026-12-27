@@ -58,7 +58,7 @@ class Text(unittest.TestCase):
         self.assertEqual(cell("日本語", 4), "日… ")
 
     def test_a_dropped_run_opens_at_the_step_it_stopped(self):
-        lines = texts(drill(run(stands="finished", landed="dropped", step=1), [], "", "", "/f", 80))
+        lines = texts(drill(run(stands="finished", left_as="dropped", step=1), [], "", "", "/f", 80))
         self.assertTrue(any(t.startswith("◐ verify") for t in lines))
 
     def test_a_wait_after_leaving_draft_doesnt_claim_the_branch_was_updated(self):
@@ -72,7 +72,7 @@ class Text(unittest.TestCase):
         self.assertIn("Merge only after: DE-1 has built in both targets.", lines)
 
     def test_a_dropped_run_shows_where_it_stopped(self):
-        found = run(stands="finished", landed="dropped", step=1)
+        found = run(stands="finished", left_as="dropped", step=1)
         self.assertEqual([stage_state(found, g)[0] for g in stage_groups(found.pipeline["steps"])][:2], ["●", "◐"])
 
     def test_the_step_strip_shows_where_a_run_is(self):
@@ -175,8 +175,8 @@ class Deliveries(unittest.TestCase):
         self.assertIn("with 9+ agents open, RAM reached 85%. Give WSL more", text)
 
     def test_finished_runs_stay_a_day_newest_first_unless_configured(self):
-        runs = [run(str(n), "finished", landed="closed") for n in range(1, 8)]
-        events = [{**event("landed", str(n)), "at": f"2026-10-0{n}T00:00:00Z"} for n in range(1, 8)]
+        runs = [run(str(n), "finished", left_as="closed") for n in range(1, 8)]
+        events = [{**event("ended", str(n)), "at": f"2026-10-0{n}T00:00:00Z"} for n in range(1, 8)]
         now = datetime(2026, 10, 7, 12, tzinfo=UTC).timestamp()
         self.assertEqual([line.run.key for line in deliveries(runs, events, lambda r: "", WIDE, now, expanded=True) if line.run], ["7"])
         self.assertEqual([line.run.key for line in deliveries(runs, events, lambda r: "", WIDE, now, keep_hours=72, expanded=True) if line.run], ["7", "6", "5"])
@@ -415,7 +415,7 @@ class Drill(unittest.TestCase):
         self.assertIn("work item", joined(self.stopped_view()))
 
     def test_a_dropped_run_still_shows_why_it_stopped(self):
-        lines = drill(run(stands="finished", landed="dropped", step=1), [], "", "", "/f", 90, ("/f/verify.md",), ("verify.md", self.report))
+        lines = drill(run(stands="finished", left_as="dropped", step=1), [], "", "", "/f", 90, ("/f/verify.md",), ("verify.md", self.report))
         self.assertIn("Nothing was built", joined(lines))
 
     def test_earlier_rounds_expand_newest_first(self):
@@ -484,7 +484,7 @@ class WatchNote(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         store = Store(Path(tmp.name))
-        runs = [run("7", "finished", pr=self.URL), run("ci-7", "finished", pr=self.URL, fixing=True, landed="green"), run("conflict-7", "finished", pr=self.URL, fixing=True, resolving=True, landed="green"), run("ci-8", "finished", pr="other", fixing=True, landed="green"), run("reply-7", "finished", pr=self.URL, replying=True, replied=True)]
+        runs = [run("7", "finished", pr=self.URL), run("ci-7", "finished", pr=self.URL, fixing=True, left_as="green"), run("conflict-7", "finished", pr=self.URL, fixing=True, resolving=True, left_as="green"), run("ci-8", "finished", pr="other", fixing=True, left_as="green"), run("reply-7", "finished", pr=self.URL, replying=True, replied=True)]
         for found in runs:
             store.save(found)
         for key, fields in events:
@@ -631,9 +631,9 @@ class PRs(unittest.TestCase):
         self.assertEqual(pull_status(pr(state="closed", move="done"), None)[0], "closed")
 
     def test_every_run_says_one_of_the_words(self):
-        for found in (run(stands="working"), run(stands="stop"), run(stands="wait"), run(stands="finished", pr="u"), run(stands="finished", pr="u", landed="merged"), run(stands="finished", pr="u", landed="merged", deployed="prod"), run(stands="finished", landed="dropped"), run(stands="finished", pr="u", reviewing=True, reviewed="a", posted="a")):
+        for found in (run(stands="working"), run(stands="stop"), run(stands="wait"), run(stands="finished", pr="u"), run(stands="finished", pr="u", left_as="merged"), run(stands="finished", pr="u", left_as="merged", deployed="prod"), run(stands="finished", left_as="dropped"), run(stands="finished", pr="u", reviewing=True, reviewed="a", posted="a")):
             self.assertIn(doing(found), WORDS)
-        self.assertEqual(doing(run(stands="finished", pr="u", landed="merged", deployed="prod")), "done")
+        self.assertEqual(doing(run(stands="finished", pr="u", left_as="merged", deployed="prod")), "done")
         self.assertEqual(doing(run(stands="finished", pr="u", deployed="preprod")), "preprod")
         self.assertEqual(doing(run(stands="working", pr="u", deployed="preprod")), "working")
         self.assertEqual(doing(run(stands="working", pr="u", deployed="preprod", wake_at=9.0)), "waiting")
@@ -730,7 +730,7 @@ class PRs(unittest.TestCase):
 
     def test_a_run_of_one_stage_shows_the_whole_journey(self):
         steps = [{"id": name, "stage": name.title(), "kind": "agent"} for name in ("requirements", "design", "queue")]
-        talk = run("prep-7", "finished", landed="designed", step=2, until=2)
+        talk = run("prep-7", "finished", left_as="designed", step=2, until=2)
         talk.pipeline = {"name": "large", "steps": steps}
         files = ("/x/work-item.md", "/x/requirements.md", "/x/design.md")
         lines = [line.text for line in timeline(talk, [], files, WIDE)]
@@ -743,13 +743,13 @@ class PRs(unittest.TestCase):
 
     def test_a_sweep_says_what_it_left_alone_on_its_row_and_detail(self):
         left = "Close 116, Say goodbye: it has a run, held."
-        found = run("sweep-docs-1", "finished", sweeping="docs", landed="swept", left_alone=[left])
+        found = run("sweep-docs-1", "finished", sweeping="docs", left_as="swept", left_alone=[left])
         row = run_item(found, "docs sweep", "")
         self.assertEqual((row.title, row.tone), ("docs sweep, left 1 alone", "yellow"))
         self.assertIn(f"Left alone: {left}", joined(drill(found, [], "docs sweep", "", "", WIDE)))
 
     def test_a_sweep_that_left_nothing_alone_looks_as_before(self):
-        found = run("sweep-docs-1", "finished", sweeping="docs", landed="swept")
+        found = run("sweep-docs-1", "finished", sweeping="docs", left_as="swept")
         row = run_item(found, "docs sweep", "")
         self.assertEqual((row.title, row.tone), ("docs sweep", ""))
         self.assertNotIn("Left alone", joined(drill(found, [], "docs sweep", "", "", WIDE)))
@@ -927,7 +927,7 @@ class Strip(unittest.TestCase):
         self.assertEqual(self.marks(stands="finished", step=4, loops={"c#": 2})[1], ("●", "green"))
 
     def test_a_dropped_stage_is_red(self):
-        self.assertEqual(self.marks(stands="finished", landed="dropped", step=2)[1], ("◐", "red"))
+        self.assertEqual(self.marks(stands="finished", left_as="dropped", step=2)[1], ("◐", "red"))
 
 class Errors(unittest.TestCase):
     def test_only_the_first_line_of_a_tools_error_shows(self):
@@ -936,7 +936,7 @@ class Errors(unittest.TestCase):
 class Statuses(unittest.TestCase):
     def test_waiting_on_people_and_finished_work_dont_look_like_buttons(self):
         self.assertEqual(run_style(run(stands="finished")), "on-others")
-        self.assertEqual(run_style(run(stands="finished", landed="dropped")), "dim")
+        self.assertEqual(run_style(run(stands="finished", left_as="dropped")), "dim")
         self.assertEqual(block("dim"), "dim")
 
 class Colours(unittest.TestCase):

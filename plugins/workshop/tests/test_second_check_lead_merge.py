@@ -240,7 +240,7 @@ class Reads(LeadMerges):
     def test_the_branch_is_read_once_however_many_runs_there_are(self):
         self.restarted()
         for number in range(2, 6):
-            self.engine.store.save(type(self.run_())(**{**self.run_().__dict__, "key": f"DE-{number}", "branch": f"workshop/de-{number}", "landed": "dropped"}))
+            self.engine.store.save(type(self.run_())(**{**self.run_().__dict__, "key": f"DE-{number}", "branch": f"workshop/de-{number}", "left_as": "dropped"}))
         self.tools.head_branch = mock.Mock(return_value=BRANCH)
         self.refused()
         self.tools.head_branch.assert_called_once_with(URL)
@@ -321,7 +321,7 @@ class AnyOrder(LeadMerges):
                 self.restart(f"S-{cell}")
             elif move == "analysis":  # it keeps the risk of the run before it
                 self.restart_as_analysis()
-            elif move == "drop" and not self.run_().landed:
+            elif move == "drop" and not self.run_().over:
                 run = self.run_()
                 run.stands = "stop"
                 self.engine.save(run)

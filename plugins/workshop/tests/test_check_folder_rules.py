@@ -50,8 +50,10 @@ class Folders(unittest.TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp()).resolve()
         env = mock.patch.dict(os.environ, {"HOME": str(root), "XDG_STATE_HOME": str(root / "state"), "WORKSHOP_CONFIG": str(root / "config" / "config.toml")})
-        env.start()
-        self.addCleanup(env.stop)
+        bases = mock.patch.object(tools, "BASES", [])  # an earlier test in the same process can leave some set
+        for patch in (env, bases):
+            patch.start()
+            self.addCleanup(patch.stop)
         runs = state_root() / "runs"
         self.own, self.check, self.review = runs / "repo--DE-1", runs / "repo--check-DE-1", runs / "repo--rev-9"
         self.other = runs / "repo--check-DE-10"
@@ -73,7 +75,7 @@ class Folders(unittest.TestCase):
     def checked(self, key, check=None, repo="repo", **delivery):
         """The folder of a check, whose own run ended unless `check` says otherwise, and the run it read."""
         self.record(key, repo, **delivery)
-        return self.record(f"check-{key}", repo, independent=True, check_of=key, **(check or {"landed": "reviewed"}))
+        return self.record(f"check-{key}", repo, independent=True, check_of=key, **(check or {"left_as": "reviewed"}))
 
     def checker(self):
         work = self.check / "checkout"
@@ -197,8 +199,8 @@ class Folders(unittest.TestCase):
             self.checked("DE-20", {"state": "working"}, pr="u/20"),
             self.checked("DE-21", {"state": "held", "held_as": "stop"}, merged_by="someone"),
             self.checked("DE-22", pr="u/22", stands="finished"),
-            self.checked("DE-23", pr="u/23", landed="dropped"),
-            self.record("rev-24", independent=True, landed="reviewed", pr="u/24"),
+            self.checked("DE-23", pr="u/23", left_as="dropped"),
+            self.record("rev-24", independent=True, left_as="reviewed", pr="u/24"),
         ]
         self.record("DE-24", pr="u/24", stands="finished")
         for settings in self.checker():
@@ -206,23 +208,23 @@ class Folders(unittest.TestCase):
                 self.assert_guards(settings, folder)
 
     def test_a_checker_has_no_rule_on_a_check_or_review_whose_pr_is_over(self):
-        over = [self.checked("DE-30", landed="merged"), self.checked("DE-31", landed="closed"), self.checked("DE-32", {"landed": "dropped"}, merged_by="someone")]
-        for number, how in ((33, {"landed": "merged"}), (34, {"merged_by": "someone"})):
+        over = [self.checked("DE-30", left_as="merged"), self.checked("DE-31", left_as="closed"), self.checked("DE-32", {"left_as": "dropped"}, merged_by="someone")]
+        for number, how in ((33, {"left_as": "merged"}), (34, {"merged_by": "someone"})):
             self.record(f"DE-{number}", pr=f"u/{number}", **how)
-            over.append(self.record(f"rev-{number}", independent=True, landed="reviewed", pr=f"u/{number}"))
+            over.append(self.record(f"rev-{number}", independent=True, left_as="reviewed", pr=f"u/{number}"))
         for settings in self.checker():
             for folder in over:
                 self.assertEqual([rule for rule in settings["permissions"]["deny"] if folder.name in rule], [])
 
     def test_a_folder_stays_guarded_where_no_record_says_what_became_of_its_pr(self):
         runs = state_root() / "runs"
-        broken, odd, gone, no_pr = (self.checked(f"DE-{number}", landed="merged") for number in range(40, 44))
+        broken, odd, gone, no_pr = (self.checked(f"DE-{number}", left_as="merged") for number in range(40, 44))
         (runs / f"{broken.name}.json").write_text("{")
         (runs / f"{odd.name}.json").write_text("null")
         (runs / "repo--DE-42.json").unlink()
         self.record("DE-43")
-        review = self.record("rev-44", independent=True, landed="reviewed")
-        self.record("DE-44", landed="merged")  # neither names a PR
+        review = self.record("rev-44", independent=True, left_as="reviewed")
+        self.record("DE-44", left_as="merged")  # neither names a PR
         for settings in self.checker():
             for folder in (self.other, broken, odd, gone, no_pr, review):
                 self.assert_guards(settings, folder)
@@ -265,9 +267,9 @@ class Folders(unittest.TestCase):
         for repo, key in (("repo", "DE-50"), ("repo", "check-51"), ("a--rev-b", "DE-52")):
             own = self.record(key, repo, pr=f"u/{key}")
             check = own.with_name(f"{repo}--check-{key}")
-            for when, known in (("before", None), ("live", {"state": "working"}), ("over", {"landed": "reviewed"})):
+            for when, known in (("before", None), ("live", {"state": "working"}), ("over", {"left_as": "reviewed"})):
                 if known:
-                    self.checked(key, known, repo, pr=f"u/{key}", landed="merged" if when == "over" else "")
+                    self.checked(key, known, repo, pr=f"u/{key}", left_as="merged" if when == "over" else "")
                 for settings in self.started("build", own, self.work, own=tools.RunFolder(own, check=check.name)):
                     with self.subTest(own.name, when=when):
                         self.assert_guards(settings, check)
@@ -282,7 +284,7 @@ class Folders(unittest.TestCase):
 
         none = written()
         for number in range(100, 200):
-            self.checked(f"DE-{number}", landed="merged", pr=f"u/{number}")
+            self.checked(f"DE-{number}", left_as="merged", pr=f"u/{number}")
         old = written()
         for name, size in zip(("flag file", "local file"), old):
             self.assertLess(size, LIMIT, f"the {name} of a checker is {size:,} bytes")
@@ -291,7 +293,7 @@ class Folders(unittest.TestCase):
     def test_a_checker_inside_a_live_check_stays_under_the_limit(self):
         def old_checks():
             for number in range(100, 200):
-                self.checked(f"DE-{number}", landed="merged", pr=f"u/{number}")
+                self.checked(f"DE-{number}", left_as="merged", pr=f"u/{number}")
 
         old_checks()
         with self.inside():

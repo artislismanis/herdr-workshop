@@ -4,7 +4,7 @@ from typing import Any
 
 from ..doctor import Result
 from ..engine import STOPS, Engine
-from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDED, LANDING, LANDING_HELD, MERGING, VERDICTS, ci_state, unfinished
+from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGED_PRS, MERGING, VERDICTS, ci_state, unfinished
 from ..events import ID, Event, Field
 from ..launch import acts_of, repo_of
 from ..merging import LANDING_LOCK, UNREAD, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
@@ -180,7 +180,7 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                 runs = [r for r in runs if r.pr not in layers]  # a stack is looked at once
                 ahead = not any(repo_of(cfg, url)[0] == name for url in engine.next_up)  # none goes past the one first in line
                 if land(engine, cfg, layers, ahead):
-                    if layers[-1] not in engine.store.read(LANDED):
+                    if layers[-1] not in engine.store.read(MERGED_PRS):
                         break
                     merged = True  # it went in at once, so the next in line can get its branch ready
             except STOPS as failed:  # one PR that can't be read holds up no other

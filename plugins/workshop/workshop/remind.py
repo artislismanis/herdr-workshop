@@ -42,8 +42,8 @@ def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, 
             key = e["repo"], e["key"], e["type"] == "finished"
             stops[key] = (stops.get(key, (0, ""))[0] + 1, e["at"])
     seen = store.read(NOTICED)
-    # Every run that hasn't landed keeps its mark, snoozed or running too, so none gets a second notice.
-    kept = {key: seen[key] for run in store.all() if not run.landed and (key := f"{run.repo}/{run.key}") in seen}
+    # Every run that isn't over keeps its mark, snoozed or running too, so none gets a second notice.
+    kept = {key: seen[key] for run in store.all() if not run.over and (key := f"{run.repo}/{run.key}") in seen}
     rows, due = {}, []
     for row, run in ((row, run) for row in standing.asks() for run in row.asking):
         if not (wait := wait_of(run, stops)):

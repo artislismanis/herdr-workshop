@@ -116,7 +116,7 @@ def shares(engine: Engine, run: Run, gate: dict[str, Any]) -> str:
         line = re.findall(r"^FILES:(.*)$", plan_of(engine, run, gate), re.MULTILINE)[-1:]
         if not (ours := named(run, talked(engine.store, run.repo, run.work_item)) or named(run, listed(line) if "".join(line).strip() else [])):
             return "not known, as the work item has no list of files"
-        others = [one for one in engine.store.all() if one.repo == run.repo and one.key != run.work_item and delivers(one) and not (one.landed or one.merged_by)]
+        others = [one for one in engine.store.all() if one.repo == run.repo and one.key != run.work_item and delivers(one) and not (one.over or one.merged_by)]
         hits = {hit.run.key: hit.path for hit in reversed(list(sharing(engine.store, engine.tools, others, ours, set(), engine.clock(), [])))}
         blank = [name(one) for one in others if one.key not in hits and not named(run, counted(engine.store, engine.tools, one)[0])]
     except Exception as failed:
@@ -161,10 +161,10 @@ def queue_rows(engine: Engine, state: dict[str, Any], runs: list[Run], old: bool
     for ref, entry in list(kept.items()):
         repo, _, key = ref.partition("/")
         prep = by.get(f"{repo}/prep-{key}")
-        if not asks.sound(entry, QUESTION) or ref in by or prep is None or prep.begun != entry["begun"] or prep.landed not in ("", "designed") or _moved(backlog.get(repo, {}), key, entry["at"]):
+        if not asks.sound(entry, QUESTION) or ref in by or prep is None or prep.begun != entry["begun"] or prep.over and prep.left_as != "designed" or _moved(backlog.get(repo, {}), key, entry["at"]):
             if not old:
                 del kept[ref]
-        elif prep.landed:
+        elif prep.over:
             options = [(1, "Queue it", "queue", ""), (2, "Leave it designed", "", "")]
             found.append(asks.Found(f"{asks.QUEUE_ROW}{ref}|{entry['at']}", "queue", entry["ask"], ref=ref, why_now=entry["why_now"], options=options, holds_up="Only this work item waits.", order=(False, rank("decide")), holds=[ref], repo=repo, key=key))
     return found

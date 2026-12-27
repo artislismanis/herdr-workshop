@@ -11,7 +11,7 @@ from workshop.board import REVIEW  # noqa: E402
 
 
 class LandedFix(unittest.TestCase):
-    """A CI fix that went green is `landed="green"` while its PR is still open, so that word isn't the state of the PR."""
+    """A CI fix that went green is `left_as="green"` while its PR is still open, so that word isn't the state of the PR."""
 
     setUp = test_board_keys.Keys.setUp
     on_pr = test_board_keys.Keys.on_pr
@@ -19,7 +19,7 @@ class LandedFix(unittest.TestCase):
     def test_m_refuses_a_draft_no_run_delivered(self):
         url = test_board_keys.Keys.DRAFT
         self.on_pr(url=url, mine=True, state="draft")
-        self.store.save(run("ci-9", stands="finished", pr=url, fixing=True, landed="green"))
+        self.store.save(run("ci-9", stands="finished", pr=url, fixing=True, left_as="green"))
         self.store.note("r", "ci-9", "claimed", override=False, restart=False)
         self.board.seen = None
         self.board.reload()

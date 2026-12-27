@@ -117,7 +117,7 @@ class Gate(Paged):
             run = self.to_gate(self.start_as(key))
             if paged:
                 self.page(run)
-            self.assertEqual(self.engine.approve(run, "wiki: Eng").landed, "done")
+            self.assertEqual(self.engine.approve(run, "wiki: Eng").how, "done")
 
     def test_a_changed_page_is_read_again_and_the_same_one_is_not(self):
         self.tools.tree = "same"  # the checkout never changes, so only the report and page can
@@ -150,7 +150,7 @@ class Wait(Paged):
         self.assertEqual((run.stands, self.comments(), self.source.finished), ("wait", [], []))
         self.assertNotIn("done", self.source.moves)
         run = self.give()
-        self.assertEqual((run.stands, run.landed, self.source.moves[-1]), ("finished", "done", "done"))
+        self.assertEqual((run.stands, run.how, self.source.moves[-1]), ("finished", "done", "done"))
         self.assertIn(f"- {SPEND}: {LINK}", self.comments()[0])
 
     def test_two_places_take_a_call_each_in_order(self):
@@ -160,7 +160,7 @@ class Wait(Paged):
         self.assertIn(OTHER, run.reason)
         with self.assertRaisesRegex(ToolError, "already has that link"):
             self.give()
-        self.assertEqual(self.give(LINK + "2").landed, "done")
+        self.assertEqual(self.give(LINK + "2").how, "done")
 
     def test_a_refused_attachment_needs_only_a_retry(self):
         self.source = FakeJira(fails=True)
@@ -172,7 +172,7 @@ class Wait(Paged):
             self.give(LINK + "2")
         self.source.fails = False
         run = self.engine.retry(run)
-        self.assertEqual((run.landed, self.links(run), len(self.comments())), ("done", links, 1))
+        self.assertEqual((run.how, self.links(run), len(self.comments())), ("done", links, 1))
         self.assertEqual([e["place"] for e in self.events(run, "published")], ["wiki: Eng", SPEND])
 
     def test_a_restart_asks_for_a_new_page_and_a_new_link(self):
@@ -209,7 +209,7 @@ class Wait(Paged):
         self.assertIn(SPEND, card.question)
         self.assertEqual((card.command, card.options), ("published", ()))
         published(self.engine, [card.command, card.key, f"artifact {LINK}"])
-        self.assertEqual(self.engine.store.find("DE-1").landed, "done")
+        self.assertEqual(self.engine.store.find("DE-1").how, "done")
 
 
 class Always(Paged):
@@ -246,7 +246,7 @@ class Always(Paged):
                 self.source.fails = self.random.random() < 0.5
                 left = {place for place in places if place.startswith("artifact")} - {found["place"] for found in self.links(run)}
                 if left:
-                    self.assertEqual((self.comments(), self.source.attached, run.landed), ([], [], ""))
+                    self.assertEqual((self.comments(), self.source.attached, run.how), ([], [], ""))
                     self.assertNotIn("done", self.source.moves)
 
     def test_an_act_done_twice_posts_nothing_twice_and_keeps_each_link(self):
