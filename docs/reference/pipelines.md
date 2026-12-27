@@ -280,7 +280,7 @@ The first step that isn't `fresh` sets the model your-review talks to, such as `
 - `## Release steps` and `## After merge` stay in the open. Each other section gets a fold, in the order of the text. The title of the fold gives a count or the first line.
 - A section stays open where it leaves a code block open. So does one with a `<details>` tag outside code.
 - A `###` heading above the first `##` starts a section too, as some templates have small headings alone. Any other `###` heading is part of the section above it.
-- `open-pr` also sends back a small heading of the template in the wrong section. It is wrong where neither `build.md` nor the template has it there. The same goes for any small heading below `## Release steps` or `## After merge`.
+- `open-pr` also sends back a small heading of the template in the wrong section. It is wrong where neither `build.md` nor the template has it there. A small heading the template doesn't have never sends a text back.
 
 The headings stay inside the folds, so workshop reads a folded text as it reads a plain one. A pipeline with no `pr-text` step sends the report of the builder as it is.
 

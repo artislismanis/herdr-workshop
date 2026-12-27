@@ -478,8 +478,8 @@ def _agreed_as(found: dict[str, Any]) -> str:
     return f"{'remove' if found.get('remove') else 'add'}: {learn.bare(found['line'])}"
 
 
-def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None, template: str = "") -> tuple[str, str, str]:
-    """The title and description pr-text wrote, and what's wrong with them, if anything."""
+def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None, template: str | None = None) -> tuple[str, str, str]:
+    """The title and description pr-text wrote, and what's wrong with them, if anything. An empty `template` means the repo has none."""
     lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
     if not lines:
         return "", "", f"`{path}` is missing or empty."

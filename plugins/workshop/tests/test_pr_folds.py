@@ -183,12 +183,20 @@ class SmallHeadings(unittest.TestCase):
                 self.assertIn(f"`### Checklist` is below `{heading}`", self.problem(described("### Changes\n\nx\n", above, "### Checklist\n\ny\n", summary=steps), template=template))
                 self.assertEqual(self.problem(described("### Changes\n\nx\n", "### Checklist\n\ny\n", above, summary=steps), template=template), "")
 
-    def test_the_steps_keep_the_small_headings_of_the_builder_and_the_template(self):
+    def test_the_steps_keep_their_small_headings(self):
+        for name in ("Release steps", "After merge"):
+            body = f"## {name}\n\n### Prod\n\n- run it\n\n#### Then\n\n- look\n"
+            text = described(body, summary=SUMMARY.replace("Nothing", "Run it"))
+            for source, given in (("none", {}), ("the builder", {"built": body}), ("the template", {"template": body}), ("a template without it", {"template": "### Changes\n"}), ("a bigger one of the template", {"template": "## Prod\n"})):
+                with self.subTest(name, source=source):
+                    self.assertEqual(self.problem(text, **given), "")
+            self.assertIn(body, on_top(fold(text)))
+
+    def test_with_no_word_on_the_template_one_in_the_steps_goes_back_unless_the_builder_has_it(self):
         body = "## Release steps\n\n### Prod\n\n- run it\n"
         text = described(body, summary=SUMMARY.replace("Nothing", "Run it"))
-        self.assertIn("`### Prod` is below `## Release steps`", self.problem(text))
-        self.assertEqual((self.problem(text, built=body), self.problem(text, template=body)), ("", ""))
-        self.assertIn(body, on_top(fold(text)))
+        self.assertIn("`### Prod` is below `## Release steps`", self.problem(text, template=None))
+        self.assertEqual(self.problem(text, built=body, template=None), "")
 
     def test_a_small_heading_in_any_other_section_passes(self):
         self.assertEqual(self.problem(described("## Notes\n\n### Below\n\ny\n")), "")
@@ -507,6 +515,34 @@ class Rounds(Case):
         self.draft(described(f"## Testing\n\n{table(('a', 'pass'))}"))
         self.assertEqual([line.partition(":**")[0] for line in self.body.splitlines()[:4]], ["**What", "**Why", "**Context", "**Check before you merge"])
         self.assertEqual(titles(self.body)[0], "Tests and acceptance criteria: 1 pass")
+
+    def test_generated_texts_go_out_whole_with_small_headings_in_the_steps(self):
+        pick = random.Random(1453)
+        for _ in range(60):
+            self.body = self.tools.pr = self.run_.pr = ""
+            some = lambda: "\n".join(pick.choices(("- one", "Plain words.", "### Below", "### Prod", "#### Then", "- [ ] look", "", "```\n## Not one\n```"), k=pick.randint(1, 6)))  # noqa: E731
+            parts = [f"## {name}\n\n{some()}\n" for name in pick.sample(("Release steps", "After merge", "Notes", "Known gaps"), k=4)]
+            text = described(*parts, summary=SUMMARY.replace("Nothing", "Run it"))
+            with self.subTest(text=text):
+                self.draft(text)
+                left = iter(self.body.splitlines())
+                self.assertTrue(all(line in left for line in text.strip().splitlines()))
+                self.assertEqual(fold(self.body), self.body)
+                held = [number for first, last in folds(self.body.splitlines()) for number in range(first, last)]
+                for name in ("Release steps", "After merge"):
+                    self.assertEqual(sections(self.body, name.lower(), blanks=True), sections(text, name.lower(), blanks=True))
+                    self.assertNotIn(self.body.splitlines().index(f"## {name}"), held)
+
+    def test_a_section_of_the_template_below_the_steps_never_goes_out(self):
+        (Path(self.run_.worktree) / "pull_request_template.md").write_text("### Changes\n\n### Checklist\n", encoding="utf-8")
+        steps, changes = "## Release steps\n\n### Prod\n\n- run it\n", "### Changes\n\nIt moves.\n\n### Checklist\n\n- [ ] y\n"
+        with self.assertRaisesRegex(AssertionError, "'pr-text' == 'pr-text'"):  # `draft` checks that no text goes back
+            self.draft(described(steps, changes, summary=SUMMARY.replace("Nothing", "Run it")))
+        said = (self.kept() / "open-pr.md").read_text(encoding="utf-8")
+        self.assertEqual((self.body, "`### Changes` is below `## Release steps`" in said, "### Prod" in said), ("", True, False))
+        self.draft(described(changes, steps, summary=SUMMARY.replace("Nothing", "Run it")))
+        self.assertEqual(titles(self.body)[:2], ["Changes: It moves.", "Checklist: 1"])
+        self.assertIn(steps, self.body)
 
     def test_an_edit_between_two_rounds_stays_and_theirs_wins(self):
         self.draft(described("## Notes\n\nFirst words.\n", "## Known gaps\n\n- one\n"))

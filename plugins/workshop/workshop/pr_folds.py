@@ -159,12 +159,12 @@ def _nested(text: str) -> list[tuple[str, str]]:
     return found
 
 
-def misplaced(text: str, built: str, template: str) -> list[str]:
-    """Each small heading that ends up in a section where neither source has it. A heading of the template can't be in another section, and the steps to do by hand take none but their own."""
+def misplaced(text: str, built: str, template: str | None) -> list[str]:
+    """Each small heading of the template that ends up in a section where neither source has it. Any other is part of the section it's in. With no word on the template, one in the steps to do by hand could be either, so it counts too."""
     words = lambda line: line.lstrip("#").strip().lower()  # noqa: E731
-    meant = {(words(above), words(line)) for source in (built, template) for above, line in _nested(source)}
-    named = {said.lower() for _, _, said in marked(template.splitlines())}
-    wrong = [(above, line) for above, line in _nested(text) if (words(above), words(line)) not in meant and (words(line) in named or _by_hand([above]))]
+    meant = {(words(above), words(line)) for source in (built, template or "") for above, line in _nested(source)}
+    named = {said.lower() for _, level, said in marked((template or "").splitlines()) if level != 2}  # `pr_text` checks the `##` ones
+    wrong = [(above, line) for above, line in _nested(text) if (words(above), words(line)) not in meant and (words(line) in named or template is None and _by_hand([above]))]
     return [f"`{line}` is below `{above}`, so it counts as part of that section. Put it above `{above}`, or write that part with no heading." for above, line in wrong]
 
 
