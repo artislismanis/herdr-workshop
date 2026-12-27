@@ -94,6 +94,30 @@ class Headings(unittest.TestCase):
             found = listed("## Release steps\n### On prod\n- Restart it.\n", f"## Release steps\n{fence}sh\nx\n")
             self.assertEqual(found, [f"{fence}sh", "x", fence, "### On prod", "- Restart it."])
 
+    def test_a_block_ends_with_its_list_item_and_closes_at_the_indent_of_the_item(self):
+        cases = {
+            "- ```sh\n  x\n  ```\n- Check it.": ["", "- ```sh", "  x", "  ```", "- Check it."],
+            "- ```sh\n  x\n- Check it.": ["", "- ```sh", "  x", "  ```", "- Check it."],
+            "- Run:\n  ```sh\n  x\nCheck it.": ["- Run:", "  ```sh", "  x", "  ```", "Check it."],
+            "- Run:\n  1. ```sh\n     x\n  - Check it.": ["- Run:", "", "  1. ```sh", "     x", "     ```", "  - Check it."],
+            "Run:\n2. ```sh\n   x\n   ```": ["Run:", "", "2. ```sh", "   x", "   ```"],
+        }
+        for text, wanted in cases.items():
+            with self.subTest(text):
+                self.assertEqual(listed(f"## Release steps\n{text}\n### On prod\n- Restart it.\n"), [*wanted, "### On prod", "- Restart it."])
+
+    def test_a_block_outside_a_list_stays_whole_after_a_list_item(self):
+        found = listed("## Release steps\n- Tell the team\n", "## Release steps\n  ```sh\nx\n  ```\n- Check it.\n")
+        self.assertEqual(found, ["- Tell the team", "```sh", "x", "```", "- Check it."])
+
+    def test_a_fence_four_spaces_in_neither_opens_nor_closes_a_block(self):
+        found = listed("## Release steps\n    ```\n- Check it.\n```\nx\n    ```\ny\n```\n### On prod\n- Restart it.\n")
+        self.assertEqual(found, ["    ```", "- Check it.", "```", "x", "    ```", "y", "```", "### On prod", "- Restart it."])
+
+    def test_one_block_on_a_list_line_in_both_texts_is_listed_once(self):
+        found = listed("## Release steps\n### On prod\n- ```sh\n  x\n  ```\n", "## Release steps\n### On prod\n- ```sh\n  x\n")
+        self.assertEqual(found, ["### On prod", "", "- ```sh", "  x", "  ```"])
+
 
 class LiveCheck(unittest.TestCase):
     URL = base.Release.URL

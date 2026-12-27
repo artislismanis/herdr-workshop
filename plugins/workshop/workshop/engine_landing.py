@@ -15,6 +15,7 @@ from .review import FENCE, HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
 
+ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4}(?=\S)")  # up to where the text of a list item starts
 
 def _commits(count: int) -> str:
     return f"{count} commit{'' if count == 1 else 's'}"
@@ -26,24 +27,44 @@ def unpushed_line(count: int, branch: str) -> str:
     return f"{_commits(count)} on {branch} {'is' if count == 1 else 'are'}n't pushed." if count else ""
 
 
+def _whole_blocks(lines: list[str]) -> list[str]:
+    """The lines, with each code block joined into one entry. A block ends where a Markdown viewer ends it. Each gets a closing line there, no later than the end of its list item."""
+    found: list[str] = []
+    wide = [line.expandtabs(4) for line in lines]
+    items: list[int] = []
+    number = 0
+    while number < len(lines):
+        line = wide[number]
+        items = [at for at in items if not line[:at].strip()]
+        at = items[-1] if items else 0
+        while mark := ITEM.match(line, at):
+            items.append(at := mark.end())
+        fence = FENCE.match("" if line.startswith("    ", at) else line[at:])
+        if not fence or not fenced([fence[0]]):
+            found.append(lines[number])
+            number += 1
+            continue
+        inside = [one[at:] for one in itertools.takewhile(lambda one: not one[:at].strip(), wide[number + 1 :])]
+        code = fenced([fence[0], *("" if one.startswith("    ") else one for one in inside)])
+        last = next((row for row, is_open in code.items() if not is_open), len(inside) + 1)
+        apart = "\n" if line[:at].strip() else ""  # after plain text, a list that starts at `2.` needs a blank line above it
+        found.append(apart + "\n".join([line[:at] + fence[0].lstrip(), *lines[number + 1 : number + last], " " * at + fence[1]]))
+        number += min(last, len(inside)) + 1
+    return found
+
+
 def _steps_by_heading(parts: list[list[str]]) -> list[str]:
     """The release lines of each part, once under each path of subheadings. Lines with no subheading come first, as nothing could end a heading above them."""
     said: list[tuple[tuple[str, ...], str]] = []  # a heading is its path and no line
     for part in parts:
-        code = fenced(part)
         path: list[tuple[int, str]] = []
-        for number, line in enumerate(part):
-            if code.get(number - 1):  # a block is one step, as dropping a line of it could leave it open
-                said[-1] = (said[-1][0], f"{said[-1][1]}\n{line}")
-                continue
-            if number not in code and (mark := HEADING.match(line)):
+        for step in _whole_blocks(part):
+            if mark := HEADING.match(step):
                 path = [above for above in path if above[0] < len(mark[1])] + [(len(mark[1]), mark[2] or "")]
-                line = ""
-            elif line.strip(" -*+.").lower() in NO_STEPS:  # agents write "None." under the heading, which isn't a step for anyone
+                step = ""
+            elif step.strip(" -*+.").lower() in NO_STEPS:  # agents write "None." under the heading, which isn't a step for anyone
                 continue
-            said.append((tuple(words for _, words in path), line))
-        if code.get(len(part) - 1) and (fence := FENCE.match(said[-1][1].split("\n")[0])):
-            said[-1] = (said[-1][0], f"{said[-1][1]}\n{fence[1]}")
+            said.append((tuple(words for _, words in path), step))
     said.sort(key=lambda one: bool(one[0]))
     top = min(3, 7 - max((len(under) for under, _ in said), default=0))  # so the deepest heading has six marks at most
     steps: list[str] = []
