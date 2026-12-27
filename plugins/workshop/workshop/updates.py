@@ -177,7 +177,7 @@ def fast_forward(checkout: Path, head: str, new: str) -> None:
 
 
 def undo_merge(checkout: Path, head: str, new: str, why: str, env: dict[str, str]) -> None:
-    """Puts the files back where git moved them but not the branch. Where `HEAD` has moved, someone else's merge landed, and its files stay."""
+    """Puts the files back where git moved them but not the branch. Where `HEAD` has moved, someone else's merge came in, and its files stay."""
     for tried in range(1, UNDO_TRIES + 1):
         if git(checkout, "rev-parse", "HEAD") != head:
             return

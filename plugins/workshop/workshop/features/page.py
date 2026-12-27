@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import where
-from ..boardview import name, number_of, title_in
+from ..boardview import data_line, name, number_of, title_in
 from ..engine import Engine
 from ..engine_base import DATA_GATES, MERGED_PRS
 from ..shell import ToolError
@@ -178,11 +178,11 @@ def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], wor
 def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[tuple[str, str, str]]:
     """Each merge the log or the saved PRs have, once: when, its heading and its link. GitHub's time wins, as a tick can log a merge late."""
     prs = {pr["url"]: pr for pr in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
-    landed = read_state(engine.store, MERGED_PRS)
+    merged = read_state(engine.store, MERGED_PRS)
     delivered = {run.pr: name(run) for run in runs if run.pr and not run.on_a_pr}
     no_work_item = {name(run) for run in runs if run.on_a_pr}
     found = {one["pr"] or one["ref"]: one for one in catch_up.merges(events, runs, by_github=True)}
-    found |= {url: {"ref": f"{pr['repo']}/{NO_RUN}", "at": pr["merged_at"], "pr": url} for url, pr in prs.items() if url not in found and pr["state"] == "merged" and pr.get("merged_at") and (pr["mine"] or url in landed)}
+    found |= {url: {"ref": f"{pr['repo']}/{NO_RUN}", "at": pr["merged_at"], "pr": url} for url, pr in prs.items() if url not in found and pr["state"] == "merged" and pr.get("merged_at") and (pr["mine"] or url in merged)}
 
     def heading(ref: str, url: str) -> str:
         ref = delivered.get(url, ref)
@@ -204,7 +204,7 @@ def done(engine: Engine, runs: list[Run], work_items: dict[str, str], label: Cal
     return [line for when, heading, what in sorted(found, key=lambda one: stamp(one[0])) if stamp(when) >= midnight for line in entry(plain(heading), what)]
 
 
-def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[str]:
+def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
     """Each run under way, a prepare and one that waits for a time or a free slot too."""
     found = []
     for run in runs:
@@ -213,7 +213,7 @@ def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], 
         ref = name(run)
         work_item = work_items.get(ref, ref)
         step = run.current["id"] if run.current else "its end"
-        waits = f", {where.state(run)}" if run.wake_at or run.queued_at else ""
+        waits = f", waiting for data: {plain(data_line(run, at))}" if run.waits_for_data else f", {where.state(run)}" if run.wake_at or run.queued_at else ""
         found += entry(plain(label(work_item)), f"At {step}{waits}" + (f", in the run {ref}" if ref != work_item else ""), f"Held: {run.held}" if run.held else "")
     return found
 
@@ -240,7 +240,7 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
         "needs-you": needs_you(engine, decisions, work_items, label, at),
         "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
         "done": done(engine, runs, work_items, label, at),
-        "now": at_work(runs, work_items, label),
+        "now": at_work(runs, work_items, label, at),
         "next": next_up(engine, label, queue, cannot),
     }
     text = ["# Now and next", "", f"Written {datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}."]

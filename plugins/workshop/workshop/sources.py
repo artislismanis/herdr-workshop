@@ -82,7 +82,7 @@ SIZE_NAMES = {"S": "small", "M": "medium", "L": "large"}  # what [backlog] calls
 WORK_ITEM_MOVES = ("queued", "working", "blocked", "review", "approved", "preprod", "merged", "dropped", "done")
 CLOSING = ("merged", "done")  # moves that end the work item: a PR in prod, or an analysis run's report posted
 ORIGINAL = "Original work item"
-MARKER = re.compile(r"\n\n<!-- workshop:(\w+) -->$")  # ends each comment, so a retry can tell it has landed
+MARKER = re.compile(r"\n\n<!-- workshop:(\w+) -->$")  # ends each comment, so a retry can tell it has arrived
 HEADING = r"(?:## |h2\. )"  # Markdown, or Jira's wiki markup
 ORIGINAL_LINE = re.compile(rf"^{HEADING}(?:{ORIGINAL}|Original ticket)[ \t]*$", re.MULTILINE)  # both headings: docs/reference/work-items.md, "Backlog"
 PREPARED = re.compile(rf"^({HEADING})({'|'.join(SECTIONS)})[ \t]*$", re.MULTILINE)
@@ -1039,7 +1039,7 @@ class CommandSource:
         (self.saved / f"{key}.open").unlink(missing_ok=True)
 
     def move(self, key: str, move: str) -> None:
-        if move in CLOSING:  # the fix has landed, or the report is posted, so an upstream item such as a Sentry issue can be resolved
+        if move in CLOSING:  # the fix has merged, or the report is posted, so an upstream item such as a Sentry issue can be resolved
             self.close(key, move)
 
     def guard(self, key: str, below: str = "") -> str:

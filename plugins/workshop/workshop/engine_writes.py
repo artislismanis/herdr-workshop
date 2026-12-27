@@ -62,8 +62,8 @@ class Writes:
     def _write(self, run: Run, entry: dict[str, Any], fresh: bool = False) -> bool:
         try:
             source = self.source_for(run)
-            # Only a new write can't have landed already: one that timed out may have.
-            if fresh or not self._landed_already(source, entry):
+            # Only a new write can't have gone through already: one that timed out may have.
+            if fresh or not self._sent_already(source, entry):
                 if entry["kind"] == "comment":
                     text = entry["text"]
                     for old, new in zip(entry.get("said", ()), engine_base.SAID):  # a retry can run in a later process, with other marks
@@ -81,7 +81,7 @@ class Writes:
             self.store.event(run, "write_retried", write=entry["kind"], tries=entry["tries"])
         return True
 
-    def _landed_already(self, source: Source, entry: dict[str, Any]) -> bool:
+    def _sent_already(self, source: Source, entry: dict[str, Any]) -> bool:
         if entry["kind"] == "comment":
             # Five minutes of slack for the source's clock. Only your own comments count, as anyone can quote one.
             return any(c.mine and entry["id"] in c.text for c in source.comments(entry["key"], entry["first_at"] - 300))

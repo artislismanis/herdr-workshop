@@ -124,6 +124,7 @@ def _advance_one(engine: Engine, found: Run) -> None:
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
+    run = engine.wait_again(run)
     if run.stands == "working":
         engine.live_tick(run)  # a live check's own step: the runs inside move, and the check can end here
     if run.stands == "working":
@@ -289,7 +290,7 @@ def count_watch(engine: Engine, watched: list[Run], calls: Counter[str], failed:
     engine.store.write(WATCH_CALLS, state)
 
 def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
-    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that landed."""
+    """Ends the watch on a PR that's over, or whose repo has turned it off, and forgets those that merged."""
     runs = {(r.repo, r.key): r for r in engine.store.all()}
     entries = engine.store.read(WATCH)
     changed = False

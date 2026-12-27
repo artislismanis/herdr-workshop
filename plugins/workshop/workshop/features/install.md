@@ -1,6 +1,6 @@
 ## Installing from the tick
 
-The tick can install a new `main` of workshop, which saves pulling by hand. Add `install` to `[lead] act` to turn it on. It is off by default, and works without `land` and `merge`.
+The tick can install a new `main` of workshop, which saves pulling by hand. Add `install` to `[lead] act` to turn it on. It is off by default, and works without `merge-finished` and `merge`.
 
 ```toml
 [lead]

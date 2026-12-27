@@ -60,7 +60,7 @@ class Lands(Case):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def cfg(self, act=("land", "merge")):
+    def cfg(self, act=("merge-finished", "merge")):
         return {"lead": {"act": list(act)}, "repos": {"repo": {"path": str(self.root), "without_me": {"merge": ["S-low", "M-medium"], "admin": ["S-low", "M-medium"]}}}}
 
     def tick(self, **how):
@@ -94,7 +94,11 @@ class Lands(Case):
 
     def test_it_merges_at_the_head_it_read_and_logs_it(self):
         self.assertEqual(self.tick(), [(URL, "a1")])
-        self.assertEqual([(e["key"], e["pr"]) for e in self.kinds("landed_by_tick")], [("DE-1", URL)])
+        self.assertEqual([(e["key"], e["pr"]) for e in self.kinds("merged_by_tick")], [("DE-1", URL)])
+        self.assertIn('"type": "landed_by_tick"', (self.engine.store.root / "events.jsonl").read_text(encoding="utf-8"))
+
+    def test_the_old_word_in_act_still_merges(self):
+        self.assertEqual(self.tick(act=("land", "merge")), [(URL, "a1")])
 
     def your_go(self, **pr):
         self.engine.person = True
@@ -138,7 +142,7 @@ class Lands(Case):
         self.tools.pr_state.assert_not_called()
 
     def test_doctor_says_whether_landing_is_on(self):
-        self.assertEqual(land.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[lead] act` leaves out land")
+        self.assertEqual(land.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[lead] act` leaves out merge-finished")
         self.assertTrue(land.doctor(self.cfg())[0].note.startswith("on:"))
 
     def other(self, key, **fields):
@@ -201,7 +205,7 @@ class Lands(Case):
                 run = self.reply(replies, **fields)
                 if why == "a PR description":
                     (self.engine.store.files(run) / "pr-body.md").write_text("New words")
-                self.assertEqual((self.tick(), self.status()), ([], ["unlanded repo/DE-1 reply-9 isn't finished with it"]))
+                self.assertEqual((self.tick(), self.status()), ([], ["unmerged repo/DE-1 reply-9 isn't finished with it"]))
 
     def test_a_reply_file_that_is_no_small_regular_file_holds_its_own_pr_only(self):
         signal.alarm(60)  # a read of the pipe never returns, so this ends a run that tries one
@@ -305,7 +309,7 @@ class Lands(Case):
     def test_work_made_after_a_reply_run_ended_holds_it_and_status_says_why(self):
         self.reply()
         self.tools.changed = [" M a.py"]
-        self.assertEqual((self.tick(), self.status()), ([], ["unlanded repo/DE-1 reply-9 has a commit or edit in its checkout that isn't on the PR"]))
+        self.assertEqual((self.tick(), self.status()), ([], ["unmerged repo/DE-1 reply-9 has a commit or edit in its checkout that isn't on the PR"]))
         with mock.patch.object(self.tools, "changes", side_effect=ToolError("no git")):
             self.assertEqual(self.tick(), [])
         self.tools.changed = []
@@ -332,14 +336,14 @@ class Lands(Case):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             show_status(self.engine, self.cfg())
-        return [line for line in out.getvalue().splitlines() if line.startswith("unlanded")]
+        return [line for line in out.getvalue().splitlines() if line.startswith("unmerged")]
 
     def test_a_gate_a_stop_or_a_lead_question_that_names_it_holds_it_and_status_says_why(self):
         for kind in ("gate", "stop", "lead"):
             for named in ("DE-1", URL, "#9"):
                 with self.subTest(kind=kind, named=named), mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
                     self.assertEqual(self.tick(), [])
-                    self.assertEqual(self.status(), [f"unlanded repo/DE-1 an open decision names it: Is {named} safe to merge?"])
+                    self.assertEqual(self.status(), [f"unmerged repo/DE-1 an open decision names it: Is {named} safe to merge?"])
         with mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", "lead", "Is DE-12 or #90 safe?")]):
             self.assertEqual((self.tick(), self.status()), ([(URL, "a1")], []))
 
@@ -351,7 +355,7 @@ class Lands(Case):
     def test_status_names_an_order_that_holds_it_and_forgets_it_once_merged(self):
         self.change(merge_after="DE-0 ships")
         self.tick()
-        self.assertEqual(self.status(), ["unlanded repo/DE-1 it merges only after: DE-0 ships"])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 it merges only after: DE-0 ships"])
         self.change(merge_after="")
         self.tick()
         self.assertEqual(self.status(), [])
@@ -459,7 +463,7 @@ class Lands(Case):
         self.tools.merge = mock.Mock(side_effect=ToolError("GitHub said no"))
         self.tick()
         self.tick()
-        self.assertEqual(self.status(), ["unlanded repo/DE-1 its last merge failed at this commit: GitHub said no"])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 its last merge failed at this commit: GitHub said no"])
         self.tools.merge, self.tools.heads, self.tools.ci_head = real, ["a2"], "a2"
         self.tools.pr["isDraft"] = True
         self.change(pushed="a2")
@@ -579,7 +583,7 @@ class Lands(Case):
         self.tools.heads, self.tools.ci_head, self.tools.notes[:] = ["a2"], "a2", []
         self.change(pushed="a2")
         self.assertEqual((self.tick(), self.tools.pr["isDraft"], self.tools.notes), ([], True, []))
-        self.assertEqual(self.status(), ["unlanded repo/DE-1 it was put back to draft"])
+        self.assertEqual(self.status(), ["unmerged repo/DE-1 it was put back to draft"])
 
     def test_events_it_cannot_read_are_a_wait(self):
         self.tools.timeline_events = ToolError("HTTP 502")
@@ -707,7 +711,7 @@ class Lands(Case):
         self.tools.open_stack = lambda url: [URL, TOP]
         self.tools.checks = mock.Mock(side_effect=AssertionError)  # local state says enough
         self.assertEqual((self.tick(), self.tools.pr["isDraft"], self.tools.notes), ([], True, []))
-        self.assertEqual(self.status(), [f"unlanded repo/DE-1 {TOP} holds its stack: no finished run delivered it"])
+        self.assertEqual(self.status(), [f"unmerged repo/DE-1 {TOP} holds its stack: no finished run delivered it"])
         self.assertEqual(self.held(), ("leave", "it is in a stack"))  # no caller vouches for the rest of it
 
     def test_status_says_why_after_a_tick_is_killed_in_its_wait(self):
@@ -715,12 +719,12 @@ class Lands(Case):
         with self.assertRaises(KeyboardInterrupt):
             self.tick()
         self.engine.holds = {}
-        self.assertEqual((self.tick(), self.status()), ([], ["unlanded repo/DE-1 the tick already tried this commit, so it is left to the Principal"]))
+        self.assertEqual((self.tick(), self.status()), ([], ["unmerged repo/DE-1 the tick already tried this commit, so it is left to the Principal"]))
 
     def test_a_merge_made_by_another_during_the_wait_is_not_the_ticks(self):
         self.engine.wait = lambda seconds: self.tools.pr.update(state="MERGED")
         self.tick()
-        self.assertEqual((self.merged, self.kinds("landed_by_tick")), ([], []))
+        self.assertEqual((self.merged, self.kinds("merged_by_tick")), ([], []))
 
     def held(self, head="a1"):
         return hold(self.engine, self.cfg(), URL, head)
@@ -908,7 +912,7 @@ class Lands(Case):
                 self.tools.pr["isDraft"] = False
                 self.engine.store.write(LANDING, {URL: {"head": ""} | mark})
                 self.assertEqual(self.tick(), [])
-                self.assertEqual(self.status(), [f"unlanded repo/DE-1 {said}, so it is left to the Principal"])
+                self.assertEqual(self.status(), [f"unmerged repo/DE-1 {said}, so it is left to the Principal"])
 
     def test_a_merge_it_sent_is_recorded_for_a_run_already_landed(self):
         def merge_then_offline(url, admin, sha):
@@ -923,7 +927,7 @@ class Lands(Case):
         self.change(left_as="merged")
         self.tick()
         finish_merges(self.engine, self.cfg())
-        self.assertEqual([e["pr"] for e in self.kinds("landed_by_tick")], [URL])
+        self.assertEqual([e["pr"] for e in self.kinds("merged_by_tick")], [URL])
 
     def test_a_waiting_merge_that_lands_behind_two_errors_is_not_told_as_unmerged(self):
         self.waits_on_checks()
@@ -938,14 +942,14 @@ class Lands(Case):
         finish_merges(self.engine, self.cfg())
         self.tools.pr_state = real
         finish_merges(self.engine, self.cfg())
-        self.assertEqual((self.tools.notes, self.engine.store.read(DROPPED), [e["pr"] for e in self.kinds("landed_by_tick")]), ([], {}, [URL]))
+        self.assertEqual((self.tools.notes, self.engine.store.read(DROPPED), [e["pr"] for e in self.kinds("merged_by_tick")]), ([], {}, [URL]))
 
     def test_a_merge_github_did_not_take_is_not_credited_to_the_tick_later(self):
         self.tools.merge = mock.Mock(side_effect=Offline("offline"))
         self.tick()
         self.tools.pr["state"] = "MERGED"  # by you, on GitHub
         finish_merges(self.engine, self.cfg())
-        self.assertEqual(self.kinds("landed_by_tick"), [])
+        self.assertEqual(self.kinds("merged_by_tick"), [])
 
     def test_checks_that_never_end_are_told_and_give_up_the_turn(self):
         self.tools.mark_ready = lambda work, url: self.tools.pr.update(isDraft=False)

@@ -128,6 +128,7 @@ SIZE_CHOICES = {"S": ("S  No talk unless the risk is high", "--small"), "M": ("M
 RISK_CHOICES = {level: (level, f"--{level}-risk") for level in RISKS}
 ANSWER = ord("a")
 DROP = ord("d")
+LOOK = ord("n")  # a look at once, on a run that waits for data
 
 
 class Board:
@@ -158,7 +159,7 @@ class Board:
         self.message, self.said, self.refreshing, self.seen, self.reopen = "", 0.0, False, None, False
         self.pending: list[tuple[str, ...]] = []  # commands in the order you gave them, the running one first
         self.sending = threading.Lock()
-        self.grab: tuple[int, int] | None = None  # where a press landed, until its release
+        self.grab: tuple[int, int] | None = None  # where a press was, until its release
         self.reach: tuple[int, int] | None = None  # how far the drag has got
         self.painted: dict[int, list[tuple[int, str]]] = {}  # what's on each row, since a drag selects what's drawn
         self.edge, self.right, self.rows = 0, 0, 0
@@ -399,7 +400,7 @@ class Board:
         if run is None:
             return []
         events = list(self.log.by_run.get(ref, ()))
-        return drill(run, events, self.title(run), "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
+        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)
@@ -610,6 +611,8 @@ class Board:
         if (run := self.target(lines)) and key in self.run_actions(run):
             if key == ANSWER:
                 self.begin_series(run)
+            elif key == LOOK:
+                self.send("retry", named(run), stop=self.stop_of(run))
             else:
                 self.begin_note(self.drop_ask(run))
             return True
@@ -877,6 +880,8 @@ class Board:
         """The same two keys wherever a run stops. The box says what an answer does there."""
         if run is not None and run.your_turn:
             return {DROP: "d drop"}
+        if run is not None and run.waits_for_data:
+            return {LOOK: "n look now", DROP: "d drop"}
         if run is None or run.stands not in ("stop", "wait"):
             return {}
         return {ANSWER: "a answer", DROP: "d drop"}
@@ -1454,7 +1459,7 @@ class Board:
         ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")])]
         age = ", ".join(ages) or "not updated yet"
         failed = [name for name, found in sources.items() if found.get("error")]
-        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working"])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
+        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)

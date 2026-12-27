@@ -61,7 +61,7 @@ These features add their own lines:
 - `retried_by_rule`: the rule to a count.
 - `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes` and `stops_measured`.
 - `board`: what you did on the board, each figure with the count it rests on.
-- `corrections`: repo to `open`, `landed`, `rejected` and `released`.
+- `corrections`: repo to `open`, `merged`, `rejected` and `released`.
 
 ### Reviews and scores
 

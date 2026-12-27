@@ -124,6 +124,8 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 `workshop answer`: Answers an agent's question. Where the step ended with the question, it starts again with your words in its prompt. An agent still in its pane gets them there, unless [a prompt is up](#a-prompt-in-the-pane). If another step has to run first, your words wait for the step that asked. Every gate refuses it, and the message gives the `approve` or `send-to` for your words.
 
+A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. It takes `retry`, `drop` and `override`. `retry` looks at once and keeps the count of tries. `drop` ends the looks and leaves the run merged. A run past its budget still stops. [Deploy](../how-to/deploy.md#deploy) says how often it looks.
+
 `workshop resume`: Carries on a stopped run at the same step, with no note.
 
 `workshop retry`: Runs a stopped step again. A note, if you give one, guides it. Where a `ci` step stopped because someone else pushed, it takes the PR's head as it is and watches its checks. If the fix hasn't been pushed, workshop first merges that head into it and pushes. Where a talk has your yes and the write to the work item failed, a retry with no note finishes that write from the saved report. With a note, the talk goes on, and nothing is written until your next yes. A retry accepts [changed hooks](safety.md#safety) only where it [counts as yours](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours).
@@ -134,7 +136,7 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 `workshop drop`: Ends a stopped run. Its worktree, local branch and workspace go, unless they [hold work](workflow.md#answering) or another run uses them.
 
-`workshop tidy`: Tries again to remove the worktree and workspace of a landed or dropped run that kept them, and says why if it still keeps them. A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
+`workshop tidy`: Tries again to remove the worktree and workspace of an ended or dropped run that kept them, and says why if it still keeps them. A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
 
 `workshop cause`: Tags why your latest your-review send-back came back, from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, one or several. A word outside the list counts as `other`. With no cause, a cheap read of your note suggests one and prints the command that confirms it. The send-back never waits on this. `stats` counts the causes.
 
@@ -219,7 +221,7 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 `needs-you`, `explain` and `list` take `--json`, before or after their other words, and print one JSON object. So do [`status`](../../plugins/workshop/workshop/features/status.md#json-output), [`stats`](../../plugins/workshop/workshop/features/stats.md#json-output) and [`catch-up`](../../plugins/workshop/workshop/features/catch_up.md#json-output), with their fields on their own pages. A session that drives workshop reads these rather than the text, which changes its wording. The `use-workshop` skill (see [Install](install.md#claude-code)) tells such a session which commands only read and which act for you. New fields may be added. A field changes name only when workshop renames the thing it holds. The old name then stops working. Every other field stays.
 
-Every run has the same fields wherever it appears: `repo`, `key`, `label`, `state`, `held_as`, `step`, `reason`, `held`, `pr`, `outcome`, `outcome_text`, `left_as`, `branch`, `worktree`, `begun`, `your_turn`, `waits_on`, `held_since`, `hold_reason` and `unread_note`.
+Every run has the same fields wherever it appears: `repo`, `key`, `label`, `state`, `held_as`, `step`, `reason`, `held`, `pr`, `outcome`, `outcome_text`, `left_as`, `branch`, `worktree`, `begun`, `your_turn`, `waits_on`, `held_since`, `hold_reason`, `unread_note`, `waiting_for`, `progress` and `next_look`. The last three are for a run that [waits for data](board.md#what-waits-but-not-for-you). `next_look` is in seconds since 1970. Any other run has `""`, `""` and `0.0`.
 
 `outcome` and `left_as` hold what `landed` held. A run has ended where `outcome` has a word. `left_as` can have one before that, as with a green fix or an open talk. For each word in the two fields, see [The outcome of a run](run-files.md#the-outcome-of-a-run). In `events`, the type `ended` is what `landed` was.
 

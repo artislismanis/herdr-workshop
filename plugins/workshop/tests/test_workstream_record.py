@@ -27,7 +27,7 @@ FIXED = json.dumps({
     "budget": 1,
 }, indent=2)
 CARD = {"id": 1, "workstream": "r--7", "sibling": "r/8", "landed": "r/7", "how": "merged", "pr": "https://example.test/pr/1", "entry": 0, "quote": "Call it.", "change": "Call the other.", "state": "pending"}
-STATE = json.dumps({"since": "2026-12-25T10:00:00Z", "looked": ["r/7"], "after": 0, "tries": {}, "cards": [CARD]}, indent=2)
+STATE = json.dumps({"since": "2026-12-25T10:00:00Z", "looked": ["r/7"], "after": 0, "tries": {}, "cards": [CARD, CARD | {"id": 2, "how": "moved"}]}, indent=2)
 
 
 class Record(unittest.TestCase):

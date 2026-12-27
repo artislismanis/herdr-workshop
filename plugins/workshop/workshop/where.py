@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from .pipeline import FAILS
-from .store import Run
+from .store import Run, utc
 
 WHERE = "where.md"
 REASON = 400  # a waiting run's reason can be a whole brief
@@ -64,6 +64,8 @@ def _plain(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | 
     if "hand" in rule:
         return f"waits for a person, in a step called {step['id']}-by-hand"
     if "wait" in rule:
+        if step["id"] == "after-merge":  # never out of tries
+            return f"runs {step['id']} again after a wait"
         return HOLDS + f", as all {rule['max']} tries are used" if _spent(run, step, rule) else f"runs {step['id']} again after a wait ({_used(run, step, rule)})"
     ends = f", and the run ends after {rule['last']}" if "last" in rule else ""
     if "goto" not in rule:
@@ -106,6 +108,8 @@ def state(run: Run) -> str:
         return "waiting for a person"
     if run.queued_at:
         return "waiting for a free slot"
+    if run.waits_for_data:
+        return "waiting for data"
     if run.wake_at:
         return "waiting to run again later"
     return "working" if run.phase else "not started"  # the phases between are a step under way: prompted, a check running, a push watched
@@ -128,6 +132,10 @@ def text(run: Run, folder: Path) -> str:
         lines.append(f"Now: `{step['id']}`, {state(run)}.")
         if reason and run.stands in ("stop", "wait"):
             lines.append(f"Why: {reason}")
+        if run.waits_for_data:
+            facts = run.data_facts()
+            when = "The merge to prod comes before the next look." if run.waits_for_prod else f"The next look is due from {utc(run.wake_at)}."
+            lines.append(f"It waits for {facts['waiting_for']}{', ' + facts['progress'] if facts['progress'] else ''}. {when}")
         if run.reworking and (note := _sent_back(run)):
             lines.append(note)
     started = bool(run.phase) or run.stands in ("wait", "stop") or bool(run.wake_at)  # a step under way, stopped partway or waiting has begun

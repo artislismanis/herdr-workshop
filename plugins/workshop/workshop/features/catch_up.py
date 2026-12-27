@@ -23,7 +23,7 @@ WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
 BY_LEAD, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or lead", "unknown"
 LEAD_NOTE = "The Operator: "
-NAMES_PR = ("finished", "landed_by_tick", "merged_early", "second_ai_review", "independent_reply")
+NAMES_PR = ("finished", "merged_by_tick", "merged_early", "second_ai_review", "independent_reply")
 FILED = {"file": "filed", "File it": "filed", "skip": "skipped", "Skip it": "skipped"}
 
 
@@ -73,11 +73,11 @@ def merges(events: list[dict[str, Any]], runs: list[Run], by_github: bool = Fals
         ref, kind = ref_of(event), event["type"]
         if kind in NAMES_PR and event.get("pr"):
             known[ref] = str(event["pr"])
-        if kind not in ("merged", "landed_by_tick", "merged_early") and not (kind == "ended" and event.get("state") == "merged"):
+        if kind not in ("merged", "merged_by_tick", "merged_early") and not (kind == "ended" and event.get("state") == "merged"):
             continue
         pr = str(event.get("pr") or known.get(ref) or prs.get(ref, ""))
         one = found.setdefault(pr or ref, {"ref": ref, "at": event["at"], "pr": pr})
-        if kind in ("merged", "landed_by_tick"):  # the delivery's, where a helper run's end was logged first
+        if kind in ("merged", "merged_by_tick"):  # the delivery's, where a helper run's end was logged first
             one["ref"] = ref
         if by_github and kind == "merged" and event.get("merged_at"):
             one["at"] = utc(event["merged_at"])
@@ -178,11 +178,18 @@ def report(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
     events, runs = logged(engine), runs_of(engine)
     retried, answered = retries_and_answers(events)
     new = {part: sorted((one for one in found if one["at"] >= since), key=lambda one: one["at"]) for part, found in (("merged", merges(events, runs)), ("retried", retried), ("answered", answered))}
-    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs)}
+    waiting = [{"ref": name(run)} | run.data_facts() | {"next_look": utc(run.wake_at or engine.clock())} for run in runs if run.waits_for_data and not run.cleared]
+    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs), "waiting": waiting}
 
 
 def part(title: str, lines: list[str]) -> list[str]:
     return [f"{title}:", *(f"  {line}" for line in lines)] if lines else [f"{title}: none."]
+
+
+def waits(one: dict[str, Any]) -> str:
+    far = f", {quoted(one['progress'])}" if one["progress"] else ""
+    when = "" if one["waiting_for"] == "prod" else f", next look from {one['next_look']}"
+    return f"{one['ref']} waits for {quoted(one['waiting_for'])}{far}{when}"
 
 
 def text_of(found: dict[str, Any]) -> str:
@@ -199,6 +206,7 @@ def text_of(found: dict[str, Any]) -> str:
             *part("Retried", [f"{one['ref']} at {one['at']} by {one['by']}: {quoted(one['why'])}" for one in found["retried"]]),
             *part("Answered", answers),
             *part("Still stuck", [f"{one['ref']} since {one['at']}: {quoted(one['why'])}" + (f" Operator: {quoted(one['suggest'])}" if "suggest" in one else "") for one in found["stuck"]]),
+            *part("Waiting for data", [waits(one) for one in found["waiting"]]),
         ]
     )
 
