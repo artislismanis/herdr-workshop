@@ -54,8 +54,10 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 - After `<<` in `$[…]`, `a[…]` or `${…}`. Also in a sum with quotes or line breaks.
 - After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
 - After a heredoc tag that starts with `-` or has a mark such as a space or `+`. Also after two heredocs on one line, as in `cat <<A <<B`.
-- After a `)#` comment with a quote mark. Also after `;#`, `|#` or `(#` in `${…}` with a quote, `\` or `{`. The same three in a `=~` match hide it after a space, quote or `\`.
-- After `!`, `if`, `while`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`.
+- After a `)#` comment with a quote mark. Also after `;#`, `|#`, `(#` or `&#` in `${…}` with a quote, `\` or `{`. The same four in a `=~` match hide it after a space, quote or `\`. A `#` that starts a choice in a `@(…)` match also hides it, as in `[[ $h == @(#*|a) ]]`.
+- After `!`, `if`, `while`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`.
+
+The patterns catch common forms and don't read all of shell, so a rare form that isn't listed can pass.
 
 Some comments still fail a run. This takes a `;` before the banned command, in a `)#` comment or inside `"$(…)"`.
 
