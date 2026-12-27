@@ -918,7 +918,7 @@ class FakeTools:
         return list(self.check_files)
 
     def check_edits(self, work, old):
-        return list(self.edited_checks.get(old, []))
+        return list(self.edited_checks.get(old.removeprefix("refs/remotes/"), []))
 
     def read_file(self, path):
         return self.files_on_disk.get(path)

@@ -270,8 +270,11 @@ class Keeping:
         run.loops.pop("qa", None)  # else `qa` of the build starts with rounds used
 
     def _fix_checks(self, run: Run, work: Path) -> list[str]:
-        """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own."""
-        found = self.tools.check_edits(work, f"origin/{run.branch}")
+        """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own. The agent can write the local copy of the branch, so it's fetched first."""
+        tip, ours = self.tools.tip(work, run.branch), tracking_ref(run.branch)
+        if not self.tools.contains(work, tip) and self._workshops_update(run, tip, partial(self.tools.contains, work)):
+            ours = self.tools.fork_point(work, run.branch)  # else config the update brought in counts as the fix's
+        found = self.tools.check_edits(work, ours)
         if found and run.base_tip:
             new = set(self.tools.check_edits(work, self._merged_base(run, work)))
             found = [path for path in found if path in new]

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import test_engine_dropping as dropping
 from test_reply_pushes import PushTools
+from workshop.engine_base import UPDATES
 from workshop.pipeline import load
 from workshop.tools import Tools
 
@@ -58,6 +59,9 @@ class FixMovedBase(dropping.Case):
     def start(self):
         return self.engine.start("r", "conflict-7", self.repo, "main", load("fix-conflict"), self.source, pr=dropping.PR, fixing=True, resolving=True)
 
+    def start_ci_fix(self):
+        return self.engine.start("r", "ci-7", self.repo, "main", load("fix-ci"), self.source, pr=dropping.PR, fixing=True)
+
     def merge(self, *how):
         """What the prompt tells the agent to do: fetch the base again, then merge it."""
         git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
@@ -106,6 +110,43 @@ class FixMovedBase(dropping.Case):
         self.merge()
         git(self.work, "update-ref", "refs/remotes/origin/main", self.commit(self.work, {WORKFLOW: "mine\n"}))
         self.assert_gate(self.finish(run), was)
+
+    def test_a_name_git_reads_first_hides_no_config_edit(self):
+        for name in ("origin/main", "refs/origin/main", "origin/workshop/7", "refs/origin/workshop/7"):
+            with self.subTest(name):
+                self.setUp()
+                run, was = self.start(), self.on_github()
+                git(self.work, "update-ref", name, self.commit(self.work, {WORKFLOW: "mine\n"}))
+                self.commit(self.work, {"app.py": "more\n"})
+                self.assert_gate(self.finish(run), was)
+
+    def test_a_name_git_reads_ahead_of_the_base_hides_no_skip(self):
+        for name in ("origin/main", "refs/origin/main"):
+            with self.subTest(name):
+                self.setUp()
+                run, was = self.start(), self.on_github()
+                git(self.work, "update-ref", name, self.commit(self.work, {TESTS: f"import unittest\n{SKIP}"}))
+                run = self.finish(run)
+                self.assertEqual((run.current["id"], run.flagged_tests, self.on_github()), ("fix-conflict", [f"{TESTS}: {SKIP.strip()}"], was))
+
+    def test_config_an_update_by_workshop_puts_on_the_pr_during_a_ci_fix_is_not_the_fixs(self):
+        run, was = self.start_ci_fix(), self.on_github()
+        self.commit(self.work, {"app.py": "fixed\n"})
+        main = self.main_gets({WORKFLOW: "later\n"})
+        git(self.repo, "checkout", "-q", "--detach", was)
+        git(self.repo, "merge", "-q", "--no-edit", main)
+        git(self.repo, "push", "-q", str(self.origin), "HEAD:workshop/7")  # by path, so the local copy stays put
+        self.tools.parented = {self.on_github(): [was, main]}
+        self.engine.store.write(UPDATES, {run.pr: [[was, main]]})
+        self.assertEqual(self.engine._fix_checks(run, self.work), [])
+
+    def test_a_ci_fix_that_rewrites_the_branch_to_drop_its_config_edit_is_seen(self):
+        before = git(self.work, "rev-parse", "HEAD")
+        self.branch_gets({WORKFLOW: "ours\n"})
+        run = self.start_ci_fix()
+        git(self.work, "reset", "-q", "--keep", before)
+        self.commit(self.work, {"app.py": "fixed\n"})
+        self.assertEqual(self.engine._fix_checks(run, self.work), [WORKFLOW])
 
     def test_only_config_that_differs_from_both_sides_opens_the_gate(self):
         """One file for each way the branch, the merged base and the fix can hold it, None where they don't."""
