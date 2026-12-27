@@ -123,6 +123,15 @@ class Properties(unittest.TestCase):
                     self.assertIn("- new", section(own, "old faults"))
                     self.assertEqual(with_own_lines(own, "Old faults", lambda line: line == "- new", ["- new"]), own)
 
+    def test_a_new_section_in_a_folded_text_gets_a_fold_with_its_count(self):
+        for text in self.texts():
+            for form in (fold(text), fold(text).replace("\n", "\r\n")):
+                for name, add in (("Known gaps", lambda form: with_gaps(form, ["- new"])), ("Protected files", lambda form: with_own_lines(form, "Protected files", lambda line: line == "- new", ["- new"]))):
+                    if section(form, name.lower()) or f"# {name}" in form:
+                        continue
+                    with self.subTest(form=form, name=name):
+                        self.assertIn(f"<details><summary>{name}: 1</summary>\n\n## {name}\n\n- new\n\n</details>", add(form).replace("\r\n", "\n"))
+
     def test_what_a_person_added_or_changed_stays(self):
         pick = random.Random(1453)
         texts = [fold(text) for text in self.texts()]
@@ -185,7 +194,7 @@ class Checked(unittest.TestCase):
 
     def test_the_prompt_asks_for_the_summary_and_each_departure_to_weigh(self):
         said = contract_text("pr-text.md")
-        for part in ("`**What:**`", "`**Why:**`", "`**Context:**`", "`**Check before you merge:**`", "one bullet for each departure in", "that a person must weigh"):
+        for part in ("`**What:**`", "`**Why:**`", "`**Context:**`", "`**Check before you merge:**`", "Add one line above the folds for each departure the person must weigh."):
             self.assertIn(part, said)
 
 
@@ -250,6 +259,31 @@ class Added(unittest.TestCase):
         self.assertEqual((section(both, "old faults"), section(both, "protected files")), (["- `7`: an old one"], [line]))
         self.assertEqual(self.files(both, {"work_items": self.FAULTS, "lines": {".mcp.json": line}, "branch": [".mcp.json"]}), both)
         self.assertEqual(titles(self.files(both, {"lines": {}, "branch": []})), ["Old faults: 1", "How to revert: Revert the squash commit."])
+
+    def test_a_second_file_or_old_fault_goes_in_the_fold_that_is_there(self):
+        body, faults, files, listed = fold(described("## Notes\n\nx\n")), {}, {}, []
+        for number, name in enumerate((".mcp.json", "a/.mcp.json", "b/.mcp.json"), 1):
+            faults[f"- `{number}`:"] = f"- `{number}`: an old one"
+            files[name] = f"- `{name}`: it moved"
+            body = self.files(body, {"work_items": dict(faults), "lines": dict(files), "branch": list(files)})
+            listed.append(titles(body))
+            self.assertEqual((section(body, "old faults"), section(body, "protected files")), (list(faults.values()), list(files.values())))
+        self.assertEqual(listed, [["Notes: x", f"Old faults: {n}", f"Protected files: {n}", "How to revert: Revert the squash commit."] for n in (1, 2, 3)])
+        files.popitem()
+        self.assertIn("Protected files: 2", titles(self.files(body, {"lines": files, "branch": list(files)})))
+
+    def test_a_line_with_a_tag_of_its_own_stays_in_its_fold(self):
+        line, shown = "- it closes </details> twice", "- it closes &lt;/details> twice"
+        for had in ("", "## Known gaps\n\n- one\n"):
+            with self.subTest(had):
+                text = with_gaps(fold(described(had)), [line])
+                self.assertEqual(titles(text), [f"Known gaps: {2 if had else 1}", "How to revert: Revert the squash commit."])
+                self.assertEqual(section(text, "known gaps")[-1], shown)
+                self.assertEqual(with_gaps(text, [line]), text)
+                self.assertNotIn(shown, with_gaps(text, [], {line}))
+        own = [with_own_lines(fold(described()), "Old faults", lambda said: said.startswith("- it"), [line])]
+        own.append(with_own_lines(own[0], "Old faults", lambda said: said.startswith("- it"), [line]))
+        self.assertEqual((own[1], section(own[0], "old faults")), (own[0], [shown]))
 
     def test_an_old_pr_keeps_its_text_and_line_ends_and_a_new_section_is_folded(self):
         old = "It does.\n\n## Known gaps\n\n- one\n\n## How to revert\n\nRevert.\n".replace("\n", "\r\n")

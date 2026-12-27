@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .proof import criteria
-from .review import fenced, fold_title, folded, folds, marked, retitled, sections, tags
+from .review import fenced, fold_title, folded, folds, marked, retitled, sections, tagless, tags
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -69,8 +69,7 @@ def _not_passed(lines: list[str]) -> list[str]:
     for row in list(rows.values())[:MOST_NAMED]:
         words = row["criterion"].split()
         text = " ".join(words[:MOST_CRITERION]) + ("…" if len(words) > MOST_CRITERION else "")
-        text = text.replace("<", "&lt;") if tags(text) else text
-        said.append(f"- {STATUS.get(row['status'], 'no valid status').capitalize()}: {text}")
+        said.append(f"- {STATUS.get(row['status'], 'no valid status').capitalize()}: {tagless(text)}")
     return said + ([f"- {len(rows) - MOST_NAMED} more that did not pass are in the table below"] if len(rows) > MOST_NAMED else [])
 
 

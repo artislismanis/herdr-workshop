@@ -21,7 +21,7 @@ Write `{run}/pr.md`:
   - `**Why:**` and one sentence on what goes wrong without the change.
   - `**Context:**` and one or two sentences that stand on their own.
   - `**Check before you merge:**` and a decision, a risk or a release step. Write `Nothing` only where there is no such item and each criterion is a `pass`.
-- Below the `**Check before you merge:**` line, add one bullet for each departure in `{run}/build.md` that a person must weigh before they merge. Leave out the ones that change nothing for them.
+- Add one line above the folds for each departure the person must weigh. Take them from `{run}/build.md`. Write each as a bullet below the `**Check before you merge:**` line. Leave out a departure that changes nothing for the person.
 - Add no line there for a criterion that is `fail` or `unverified`. Workshop adds those from the table, and they count towards the limit of 100 words above the first `##` heading.
 - Then the sections. Keep every `##` heading of the template, in its order, and fill each one as its comment asks. Drop the template's comments. Keep its checklists. Workshop puts each section in a fold and writes its title, so write no `<details>` line and close each code block.
 - Put `## Release steps` and `## After merge` first of the sections, unless the template gives them a place. Workshop keeps those two out of the folds.

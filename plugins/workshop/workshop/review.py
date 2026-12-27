@@ -75,6 +75,11 @@ def tags(line: str) -> list[int]:
     return [-1 if closing else 1 for closing in TAG.findall(CODE_SPAN.sub("", line))]
 
 
+def tagless(line: str) -> str:
+    """The line, where a `<details>` tag of its own shows as text. It would end or open a fold."""
+    return line.replace("<", "&lt;") if tags(line) else line
+
+
 def folds(lines: list[str]) -> list[tuple[int, int]]:
     """The first and last line of each fold in the text of a PR, which has a section straight below its title. One never closed ends past the last line."""
     if not any(map(FOLD.match, lines)):
@@ -300,8 +305,8 @@ def with_verdict(text: str, verdict: str) -> str:
     return f"{text[: last.start(1)]}{verdict}{text[last.end(1) :]}"
 
 
-def _into_section(text: str, title: str, added: list[str], before: str = "") -> str:
-    """The report with these lines at the end of a section, which it gains if there's none, ahead of the `before` section or the verdict. The verdict stays the last line."""
+def _into_section(text: str, title: str, added: list[str], before: str = "", in_fold: bool = False) -> str:
+    """The report with these lines at the end of a section, which it gains if there's none, in a fold where asked, ahead of the `before` section or the verdict. The verdict stays the last line."""
     lines = text.rstrip().splitlines()
     marks = headings(lines)
     code = fenced(lines) if marks is not None else {}  # a block left open would take in the verdict too
@@ -312,6 +317,8 @@ def _into_section(text: str, title: str, added: list[str], before: str = "") -> 
         at = next((number for number, level, words in marks if level == 2 and words.lower() == before), verdict)
         at = next((first for first, last in folds(lines) if first < at < last), at)
         added = [f"## {title}", "", *added]
+        if in_fold:
+            added = [folded(fold_title(added)), "", *added, "", "</details>"]
     else:
         at = _section_end(lines, start, marks)
         at = min(at, verdict) if verdict > start else at
@@ -335,22 +342,29 @@ def _above_open_block(text: str) -> tuple[str, str]:
     return "\n".join(lines[:start]), "\n".join(lines[start:])
 
 
+def _has_folds(text: str) -> bool:
+    """Whether workshop wrote this description with a summary and folds, even where each section so far stays in the open."""
+    return text.startswith("**What:**") or bool(folds(text.splitlines()))
+
+
 def with_gaps(text: str, added: list[str], gone: Collection[str] = ()) -> str:
     """The text of a PR with these lines at the end of its `## Known gaps`, bar those it has, and with no line in `gone`. The rest stays as it was, line endings included."""
-    has = {line.strip() for line in section(text, "known gaps")}
-    new = [line for line in dict.fromkeys(added) if line.strip() not in has]
+    has = {tagless(line.strip()) for line in section(text, "known gaps")}
+    new = [line for line in dict.fromkeys(map(tagless, added)) if line.strip() not in has]
+    gone = {*gone, *map(tagless, gone)}
     whole = text.replace("\r\n", "\n")
     left = "\n".join(line for line in whole.split("\n") if line not in gone)
     if not new and left == whole:
         return text
     if new:
         head, tail = _above_open_block(left)
-        left = "\n".join([_into_section(head, "Known gaps", new, before="how to revert"), *([tail] if tail else [])])
+        left = "\n".join([_into_section(head, "Known gaps", new, before="how to revert", in_fold=_has_folds(text)), *([tail] if tail else [])])
     return retitled(left, lambda name, _: name.lower() == "known gaps").replace("\n", "\r\n" if "\r\n" in text else "\n")
 
 
 def with_own_lines(text: str, title: str, stale: Callable[[str], Any], added: list[str]) -> str:
     """The text of a PR where the section holds these lines in place of the stale ones, and goes once nothing is in it. The rest stays as it was, line endings included."""
+    added = [tagless(line) for line in added]
     head, tail = _above_open_block(text.replace("\r\n", "\n"))
     if tail and set(added) <= set([*head.split("\n"), *tail.split("\n")]):
         return text
@@ -362,14 +376,14 @@ def with_own_lines(text: str, title: str, stale: Callable[[str], Any], added: li
     if [line.strip() for line in body if stale(line)] == added:
         return text
     kept = [line for line in body if not stale(line)]
-    if any(line.strip() for line in kept):
+    if any(line.strip() for line in kept) or added and start < len(lines):
         lines[start:end] = [lines[start], *kept]
     else:
         around = next((fold for fold in folds(lines) if end == fold[1] and not any(line.strip() for line in lines[fold[0] + 1 : start])), None)
         first, last = (around[0], max(_mark_lines(lines, around)) + 1) if around else (start, end)
         lines[first:last] = []
     bare = "\n".join(lines)
-    done = _into_section(bare, title, added, before="how to revert") if added else bare
+    done = _into_section(bare, title, added, before="how to revert", in_fold=_has_folds(text)) if added else bare
     done = retitled(done, lambda name, _: name.lower() == title.lower())
     return "\n".join([done, *([tail] if tail else [])]).replace("\n", "\r\n" if "\r\n" in text else "\n")
 
