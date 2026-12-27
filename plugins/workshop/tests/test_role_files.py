@@ -29,7 +29,7 @@ class Table(unittest.TestCase):
         self.assertEqual({new: saved_names.on_disk(new) for new in NAMES}, NAMES)
 
     def test_no_other_module_spells_an_old_one(self):
-        old = re.compile(r"""["'/](?:lead|wait-lead|lead-cost|lead-proposals)\.(?:json|lock)\b|lead-(?:cost|proposals)|wait-lead|/ ["']lead["']""")
+        old = re.compile(r"""(?<![\w-])lead(?:/|\.(?:json|lock)\b)|lead-(?:cost|proposals)|wait-lead|/ ["']lead["']""")
         found = [f"{path.relative_to(PACKAGE)}: {line.strip()}" for path in PACKAGE.rglob("*.py") if path.name != "saved_names.py" for line in path.read_text(encoding="utf-8").splitlines() if old.search(line)]
         self.assertEqual(found, [])
 

@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import copy
 import json
 import random
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,6 +20,7 @@ SET = {
     "principal": {"name": "Boss", "mcp": ["slack"], "allow": ["gh pr merge"], "block_questions": False, "remote_control": True},
 }
 OLD = {"lead": SET["operator"] | SET["principal"]}
+REPO = Path(__file__).parents[3]
 
 
 def old_check(cfg):
@@ -162,6 +164,18 @@ class Doctor(unittest.TestCase):
                 found = [one for one in doctor.doctor(cfg | {"repos": {}}, launch=False) if one.name == "config tables"]
                 self.assertEqual(([one.ok for one in found], [one.note.startswith("warning: ") for one in found]), ([True] * notes, [True] * notes))
                 self.assertFalse([one for one in found if "Boss" in one.note or "1.5" in one.note])
+
+
+class Pages(unittest.TestCase):
+    def test_the_list_of_old_words_alone_has_the_old_table(self):
+        pages = [REPO / "plugins/workshop/config.example.toml", *(path for folder in ("docs", "claude/skills", "plugins/workshop") for path in (REPO / folder).rglob("*.md"))]
+        self.assertEqual([str(path.relative_to(REPO)) for path in pages if "[lead]" in path.read_text(encoding="utf-8")], ["docs/how-to/change-a-pipeline.md"])
+
+    def test_the_example_has_each_key_under_its_new_table(self):
+        text = (REPO / "plugins/workshop/config.example.toml").read_text(encoding="utf-8")
+        for table, keys in OLD_TABLE.items():
+            part = text.partition(f"\n# [{table}]\n")[2].partition("\n\n")[0]
+            self.assertEqual(re.findall(r"^# (\w+) = ", part, re.MULTILINE), list(keys))
 
 
 if __name__ == "__main__":

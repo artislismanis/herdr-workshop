@@ -1537,7 +1537,7 @@ class Tools:
         settings = with_guard(settings, home / LEAD_FLAG)
         folders = [str(home.parent), *(str(Path(f.replace("~", str(Path.home()), 1))) for f in LEAD_READS)]
         local = settings | {"model": "opus", "permissions": settings["permissions"] | {"defaultMode": permission_mode(), "additionalDirectories": folders}}
-        if not resume:  # lead/ holds the Principal's own brief, which Claude Code would load from above this folder and which says to act without asking
+        if not resume:  # keeps out the brief of the Principal in the folder above, which says to act without asking
             local["claudeMdExcludes"] = [str(home.parent / name) for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")]
         text = json.dumps(local, indent=2) + "\n"
         write_private(home / LOCAL_SETTINGS, text)

@@ -117,7 +117,7 @@ A machine with files in format 1 must keep its old code until #1315 has merged. 
 
 An older workshop refuses the moved files, so the code with the new names has to be there first. `otel.json` says how far into `events.jsonl` the sends to your telemetry store have got. The move changes the size of lines in that log. It corrects `otel.json` to match, so each event goes out once.
 
-The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule and a key under `[lead]`. The script lists each one as a change by hand.
+The config changes before the code does. `workshop update` runs the doctor of the new code, which fails on an old name in the config. The update then puts the old code back. For an old value of `publish`, `act` or `auto_approve`, the doctor only warns. It does the same for a `park` rule and [a key in an old table](../how-to/change-a-pipeline.md#old-words). The script lists each one as a change by hand.
 
 An older workshop refuses the new words, such as `work_items`, so step 8 would fail. Run `workshop update` on each machine before #1315 merges.
 
