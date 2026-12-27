@@ -92,6 +92,7 @@ NEEDS_NONE = {
     "engine_steps.py:_rules": "wording, which goes through `step_prompt`",
     "events.py:": "the table of events",
     "features/gate_pick.py:settled": "words a pick for `approve`",
+    "features/late_findings.py:by_hand_and_tests": "names who passed a step from its `by`, and leaves the words out",
     "features/note.py:_owed": "gives each note whole, with its `by`",
     "features/note.py:prompt_added": "words notes with `_worded`",
     "features/panel.py:": "copies files whole, and prompts with `step_prompt`",

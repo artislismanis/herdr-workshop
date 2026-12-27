@@ -1,0 +1,341 @@
+"""What a second AI review found and a reply run did about it goes on the PR in one comment: features/late_findings.md."""
+
+import isolation  # noqa: F401
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_land
+import test_reply_landing as landing
+from test_reply_pushes import OnRealGit, git
+from workshop import launch
+from workshop.engine_base import LATE_FINDINGS, PENDING, PR_BODY
+from workshop.features import late_findings
+from workshop.followups import private_in
+from workshop.review import findings
+from workshop.shell import ToolError
+from workshop.sources import ReplySource
+
+FIX, OLD = "c0ffee1234567890", "0dd0dd1234567890"
+FOUND = "### F1 blocking: the total is wrong\n\nIn `total.py:12`, a zero total divides.\n\n### F2 note: a name could be clearer\n\nOn `names.py:3`."
+ONE = "### F1 blocking: the total is wrong\n\nIn `total.py:12`."
+FIXED, KEPT = {"id": "F1", "commit": FIX[:8]}, {"id": "F2", "reason": "The name matches the page."}
+SECRET, HOME = "ghp_" + "a1B2" * 9, "/home/someone/notes.txt"
+
+
+class Gh:
+    """GitHub as `gh` gives it: the comments of one PR. `fails` holds what each next post does, `lands` first or not."""
+
+    def __init__(self):
+        self.comments, self.fails = [], []
+
+    def run(self, *args, **how):
+        if args[:3] == ("gh", "api", "user"):
+            return "me\n"
+        assert args[:3] == ("gh", "pr", "comment"), args
+        fail = self.fails.pop(0) if self.fails else ""
+        if fail != "refused":
+            self.comments.append(args[-1])
+        if fail:
+            raise ToolError("no answer")
+        return ""
+
+    def run_json(self, *args, **how):
+        return {"comments": [{"author": {"login": "me"}, "body": body} for body in self.comments]}
+
+
+class Late(landing.Replied):
+    def setUp(self):
+        super().setUp()
+        self.gh = Gh()
+        for name in ("run", "run_json"):
+            patch = mock.patch(f"workshop.sources.{name}", getattr(self.gh, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.engine.source_for = lambda run: self.engine.outlet(run, ReplySource(self.root)) if run.replying else self.source
+        push = self.tools.push
+        self.tools.push = lambda *args: (push(*args), setattr(self.tools, "behind", 0))
+
+    def ends(self, answers=(FIXED,), found=ONE, events=(), replies="[]", draft=True, head=FIX, **fields):
+        """A reply run, from its last step to its end. Its fix goes out early on a draft."""
+        run = self.other("reply-9", state="working", replying=True, wants_review=False, review_findings=found, began_level=True, step=len(self.run_.pipeline["steps"]), begun=self.now, pushed_commits=[], cell="", **fields)
+        self.engine.store.event(run, "claimed", override=False, restart=False)
+        for kind, said in events:
+            self.engine.store.event(run, kind, **said)
+        folder = self.engine.store.files(run)
+        (folder / "replies.json").write_text(replies)
+        if answers is not None:
+            (folder / LATE_FINDINGS).write_text(answers if isinstance(answers, str) else json.dumps(list(answers)))
+        self.at_head(head)
+        self.tools.behind, self.tools.pr["isDraft"] = 1, draft
+        run = self.engine.advance(run)
+        self.assertEqual(run.stands, "finished", run.reason)
+        return run
+
+    def now_(self):
+        return self.engine.store.load("repo", "reply-9")
+
+    def look(self, **how):
+        landing.review_tick(self, **how)
+        return self.gh.comments
+
+    def said(self, *args, **how):
+        """The one comment of a fresh run, less its mark."""
+        self.doCleanups()
+        self.setUp()
+        self.ends(*args, **how)
+        (text,) = self.look()
+        return text
+
+
+class Comment(Late):
+    def test_it_names_each_finding_with_its_commit_or_reason_and_ends_with_the_tests(self):
+        passed = ("step", {"step": "qa", "state": "done", "verdict": "PASS"})
+        text = self.said((FIXED, KEPT), FOUND, [passed])
+        self.assertTrue(text.startswith("[ai] "))
+        body = text.partition("\n\n<!-- workshop:")[0].split("\n")
+        self.assertEqual(body[2:], [f"- F1 (blocking): the total is wrong. Fixed in {FIX[:7]}.", "- F2 (note): a name could be clearer. No fix: The name matches the page.", "", "The last test run passed."])
+
+    def test_the_last_line_says_where_no_tests_ran_or_someone_passed_them(self):
+        qa = lambda verdict: ("step", {"step": "qa", "state": "done", "verdict": verdict})  # noqa: E731
+        by = lambda who: ("overridden", {"step": "qa", "note": "a private word", "by": who})  # noqa: E731
+        for events, last in (([], "No tests ran."), ([qa("SKIPPED")], "No tests ran."), ([qa("FAILED"), by("person")], "The last test run failed, and the person passed it by hand."), ([qa("PASS"), by("principal")], "No test run passed, as the Principal passed `qa` by hand."), ([qa("FAILED"), by("person"), qa("PASS")], "The last test run passed.")):
+            with self.subTest(last):
+                self.assertIn(f"\n\n{last}\n\n<!--", self.said(events=events))
+
+    def test_it_names_who_passed_each_step_of_this_round_alone(self):
+        passed = lambda step, who: ("overridden", {"step": step, "note": "a private word", "by": who})  # noqa: E731
+        text = self.said(events=[passed("build", "person"), ("claimed", {"override": False, "restart": True}), passed("qa", "person"), passed("ai-review", "principal")])
+        self.assertIn("- The person passed `qa` by hand.\n- The Principal passed `ai-review` by hand.", text)
+        for gone in ("`build`", "private word"):
+            self.assertNotIn(gone, text)
+
+    def test_a_security_fault_is_one_line_with_none_of_its_words(self):
+        for answer, end in (({"id": "F1", "commit": FIX}, f"Fixed in {FIX[:7]}."), ({"id": "F1", "reason": "Tokens rotate"}, "It has no fix.")):
+            for start in ("Security: ", "Unconfirmed: Security: "):
+                with self.subTest(end, start=start):
+                    text = self.said([answer], f"### F1 (login.py:4) blocking: {start}anyone can log in\n\nIn `login.py:4`.")
+                    self.assertIn(f"- A security fault. {end}", text)
+                    for word in ("log in", "login", "rotate"):
+                        self.assertNotIn(word, text)
+
+    def test_a_finding_with_a_secret_or_a_home_path_is_named_as_left_out(self):
+        for bad in (SECRET, HOME):
+            for found, reason in ((f"### F1 blocking: it logs {bad}", "Fine."), (ONE, f"It is in {bad}")):
+                with self.subTest(bad, reason=reason):
+                    text = self.said([{"id": "F1", "reason": reason}], found)
+                    self.assertIn("- F1 (blocking): left out, as its text looks to hold", text)
+                    self.assertNotIn(bad, text)
+
+    def test_a_missing_broken_or_short_answer_file_is_said_and_the_run_waits(self):
+        for answers in (None, "[", "{}", "[" * 100_000, "[1, null]", [KEPT]):
+            with self.subTest(str(answers)[:9]):
+                self.assertIn("the total is wrong. No answer was recorded for it.", self.said(answers))
+                self.assertTrue(self.now_().with_you)
+
+    def test_only_a_commit_this_run_pushed_is_a_fix(self):
+        for claim in (OLD, "deadbeef", "c0f", "", 7, HOME, SECRET, "the fix"):
+            with self.subTest(claim):
+                text = self.said([{"id": "F1", "commit": claim}])
+                self.assertNotIn("Fixed in", text)
+                self.assertNotIn(str(claim or "Fixed"), text.partition("<!--")[0])
+                self.assertEqual((self.now_().with_you, self.tick()), (True, []))
+
+
+class Hold(Late):
+    def passes(self):
+        """The review of the head the reply pushed."""
+        self.look()
+        self.report(landing.CLEAN)
+
+    def test_the_tick_merges_once_the_comment_is_up_and_the_new_head_has_its_review(self):
+        self.assertTrue(self.ends().with_you)
+        self.assertEqual((len(self.look()), self.now_().findings_told, self.now_().with_you), (1, "settled", False))
+        self.assertEqual((self.tick(), self.saved()), ([], ("wait", landing.RUNNING)))
+        self.report(landing.CLEAN)
+        self.assertEqual(self.tick(), [(test_land.URL, FIX)])
+
+    def test_at_medium_risk_it_needs_a_pass_on_that_commit(self):
+        self.labels = ["size-m", "risk-medium"]
+        self.ends()
+        self.look()
+        self.assertEqual((self.now_().findings_told, self.tick()), ("settled", []))
+        self.verdict("PASS", FIX)
+        self.assertEqual(self.tick(), [(test_land.URL, FIX)])
+
+    def test_it_waits_where_the_settings_leave_the_merge_out_and_goes_on_once_they_do_not(self):
+        for labels, how in ((["size-l", "risk-high"], {}), (["size-s", "risk-low"], {"act": ("merge-finished",)})):
+            with self.subTest(labels):
+                self.doCleanups()
+                self.setUp()
+                self.labels = labels
+                self.ends()
+                self.assertEqual((len(self.look(**how)), self.now_().with_you, self.tick(**how)), (1, True, []))
+                self.labels = ["size-s", "risk-low"]
+                self.assertEqual((len(self.look()), self.now_().with_you), (1, False))
+
+    def test_it_waits_for_you_with_a_finding_not_fixed_or_words_drafted(self):
+        for why, how in (("no fix", {"answers": (FIXED, KEPT), "found": FOUND}), ("a reply", {"replies": '[{"comment": 12, "reply": "Fixed"}]'}), ("a description", {})):
+            with self.subTest(why):
+                self.doCleanups()
+                self.setUp()
+                if why == "a description":
+                    self.engine.store.files(self.other("reply-9")).joinpath(PR_BODY).write_text("New words")
+                self.ends(**how)
+                self.assertEqual((len(self.look()), self.now_().with_you, self.tick()), (1, True, []))
+
+    def test_a_fix_that_waits_for_your_go_gets_its_comment_after_it(self):
+        self.ends(draft=False)
+        self.assertEqual((self.look(), self.now_().with_you), ([], True))
+        self.engine.send_replies(self.now_())
+        self.assertEqual((self.now_().owes_comment, self.now_().owes_replies), (True, True))
+        self.tools.pr["isDraft"] = True
+        self.assertEqual((self.tick(), self.saved()), ([], ("held", "reply-9 isn't finished with it")))
+        (text,) = self.look()
+        self.assertIn(f"Fixed in {FIX[:7]}.", text)
+        self.assertFalse(self.now_().owes_replies)
+
+    def test_an_edit_after_the_comment_holds_the_merge(self):
+        run = self.ends(worktree=str(self.root))
+        self.passes()
+        self.tools.changed = [" M a.py"]
+        self.assertEqual((self.tick(), self.saved()[0]), ([], "held"), run.key)
+
+    def test_a_run_from_before_this_waits_and_posts_nothing(self):
+        self.reply(review_findings=ONE)
+        self.assertEqual((self.look(), self.now_().with_you, self.tick()), ([], True, []))
+
+
+class Retries(Late):
+    def later(self):
+        self.now += 3 * 3600
+        return self.look() if not self.engine.retry_writes() else None
+
+    def test_a_post_that_landed_with_no_answer_is_not_sent_again(self):
+        self.gh.fails = ["landed"]
+        self.ends()
+        self.assertEqual((len(self.look()), self.now_().owes_comment), (1, True))
+        self.assertEqual((len(self.later()), self.now_().findings_told), (1, "settled"))
+
+    def test_ten_refusals_leave_it_with_you_and_your_go_tries_again(self):
+        self.gh.fails = ["refused"] * 10
+        self.ends()
+        self.look()
+        for _ in range(9):
+            self.assertEqual((self.now_().findings_told, self.tick()), ("owed", []))
+            self.later()
+        self.assertEqual((self.now_().findings_told, self.now_().with_you, self.later()), ("gave up", True, []))
+        told = [body for title, body in zip(self.tools.notes, self.tools.bodies) if "couldn't comment on the PR" in title]
+        self.assertEqual((len(told), test_land.URL in told[0]), (1, True))
+        self.engine.send_replies(self.now_())
+        self.assertEqual((len(self.later()), self.now_().owes_comment), (1, False))
+
+    def test_a_kill_after_the_post_leaves_one_comment_and_the_next_tick_ends_the_hold(self):
+        self.ends()
+        with mock.patch.object(self.engine, "_told", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.look()
+        self.assertEqual((len(self.gh.comments), self.now_().owes_comment), (1, True))
+        self.assertEqual((len(self.later()), self.now_().findings_told), (1, "settled"))
+
+    def test_any_mix_of_faults_and_ticks_leaves_one_comment(self):
+        """Same result when run twice: the code that posts the comment."""
+        rand = random.Random(1413)
+        for case in range(30):
+            faults = [rand.choice(["", "landed", "refused", "kill"]) for _ in range(rand.randint(1, 7))]
+            with self.subTest(case=case, faults=faults):
+                self.doCleanups()
+                self.setUp()
+                self.ends()
+                for fault in faults:
+                    self.gh.fails = [fault] if fault in ("landed", "refused") else []
+                    spoil = rand.choice(["_told", "_settled"])
+                    with mock.patch.object(self.engine, spoil, side_effect=KeyboardInterrupt) if fault == "kill" else mock.MagicMock():
+                        try:
+                            self.later()
+                        except KeyboardInterrupt:
+                            pass
+                    self.assertTrue(self.gh.comments or self.now_().owes_comment)  # the hold never ends ahead of the comment
+                self.gh.fails = []
+                self.later()
+                self.assertEqual((len(self.gh.comments), self.now_().findings_told, self.engine.store.read(PENDING)["writes"]), (1, "settled", []))
+
+
+class Rounds(Late):
+    def test_a_second_round_gets_a_comment_of_its_own(self):
+        self.ends()
+        first = list(self.look())
+        self.now += 60
+        self.ends([{"id": "F1", "commit": OLD}], "### F1 blocking: the date is off", head=OLD)
+        self.assertEqual((self.look()[:1], len(self.gh.comments)), (first, 2))
+        self.assertIn(f"the date is off. Fixed in {OLD[:7]}.", self.gh.comments[1])
+
+    def test_the_next_run_gets_what_is_still_open_and_not_the_comment(self):
+        for answers, brings in (([FIXED, KEPT], ["F2 note"]), ([FIXED, {"id": "F2", "commit": FIX}], [])):
+            with self.subTest(brings):
+                self.doCleanups()
+                self.setUp()
+                self.ends(answers, FOUND)
+                (ours,) = self.look()
+                with mock.patch("workshop.launch.repo_of", return_value=("repo", "9")), mock.patch("workshop.launch.tag_cell", return_value=""), mock.patch.object(ReplySource, "details", return_value={"baseRefName": "main"}), mock.patch.object(self.engine, "start") as start:
+                    launch.begin_reply(self.engine, self.cfg(), test_land.URL)
+                found = start.call_args.kwargs["review_findings"]
+                self.assertEqual([f"{f['id']} {f['kind']}" for f in findings(f"## Findings\n\n{found}") or []], brings)
+                node = lambda who, body: {"databaseId": 1, "body": body, "author": {"login": who, "__typename": "User"}}  # noqa: E731
+                talk = {"viewer": "me", "reviews": {"nodes": []}, "reviewThreads": {"nodes": []}, "comments": {"nodes": [node("me", ours), node("me", "Mine"), node("them", ours)]}}
+                with mock.patch.object(ReplySource, "trusted", return_value=True):
+                    said, rest = ReplySource(self.root).said("reply-9", talk)
+                self.assertEqual(([c["body"] for c in said["comments"]], rest["comments"]), (["Mine", ours], []))
+
+
+class NoSecret(unittest.TestCase):
+    def test_no_line_of_the_comment_holds_a_secret_or_a_home_path(self):
+        """A rule that always holds: the code that builds the comment."""
+        rand = random.Random(1413)
+        bad = [SECRET, HOME, str(Path.home() / "x"), "~/notes", "a@b.example", "password = 'x9Kd83jfQ0plMz72bV'", "password:", "x9Kd83jfQ0plMz72bV", "/Users/me/x"]
+        plain = ["the total", "is wrong", "`a.py:3`", "Security:", "\n", ".", FIX, "F2 note:"]
+        words = lambda: " ".join(rand.choice(bad if rand.random() < 0.3 else plain) for _ in range(rand.randint(1, 6)))  # noqa: E731
+        path = Path(tempfile.mkdtemp()) / LATE_FINDINGS
+        for case in range(2000):
+            path.write_text(json.dumps([{"id": rand.choice(["F1", words()]), "reason": rand.choice([words(), None, [words()]]), "commit": rand.choice([FIX, words(), None])}]))
+            answer = late_findings.answers(path).get("F1", {})
+            line = late_findings.line_of({"id": "F1", "kind": "note", "summary": words().replace("\n", " ")}, answer, late_findings.fixed_in(answer.get("commit"), [FIX]))
+            self.assertEqual((private_in([line]), line.count("\n")), ("", 0), (case, line))
+
+
+class Pushed(OnRealGit):
+    """With real git, the run saves each commit its push took to the PR, and no older one."""
+
+    replies = "[]"
+
+    def test_the_commits_of_the_push_are_saved(self):
+        def fix():
+            for n in range(2):
+                git(self.work, "commit", "-q", "--allow-empty", "-m", f"fix {n}")
+
+        self.fix = fix
+        run = self.finish(self.repo)
+        self.assertEqual(run.stands, "finished", run.reason)
+        self.assertEqual((len(run.pushed_commits), run.pushed_commits[0], self.was in run.pushed_commits), (2, self.head(), False))
+
+
+for name in [name for name in dir(OnRealGit) if name.startswith("test_")]:
+    setattr(Pushed, name, None)  # they run in their own file
+
+
+class FailedPush(Late):
+    def test_a_commit_whose_push_failed_is_not_counted(self):
+        run = self.other("reply-9", replying=True)
+        with mock.patch.object(self.tools, "push", side_effect=ToolError("refused")), self.assertRaises(ToolError):
+            self.engine._push_own(run, self.root)
+        self.assertEqual(run.pushed_commits, [])
+
+
+class Prompts(unittest.TestCase):
+    def test_the_reviewer_marks_a_security_fault_and_each_reply_prompt_names_the_file(self):
+        folder = Path(late_findings.__file__).parents[1] / "prompts"
+        self.assertIn("### F1 blocking: Security: one line", (folder / "second-ai-review.md").read_text(encoding="utf-8"))
+        for name in ("reply-pr.md", "reply-replan.md", "reply-rework.md"):
+            self.assertIn(f"`{{run}}/{LATE_FINDINGS}`", (folder / name).read_text(encoding="utf-8"))

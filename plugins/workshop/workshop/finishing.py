@@ -132,7 +132,7 @@ def offer_reply(run: Run, source: Any, chat: Chat | None, started: float) -> Non
 
 def awaits_go(engine: Engine, run: Run) -> bool:
     """A reply run with its fixes and replies drafted, waiting on your go to send them."""
-    return run.replying and engine.review_ready(run) and not run.replied
+    return run.replying and engine.review_ready(run) and (not run.replied or run.with_you)
 
 def finish_reply(engine: Engine, run: Run, path: str, root: Path) -> int:
     """Shows everything that would leave this machine, then one go for all of it."""

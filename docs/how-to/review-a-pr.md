@@ -31,7 +31,9 @@ A reply run can end with nothing to send. It then needs no go from you, holds no
 - Git counts no commit left to push.
 - Workshop kept no fix back for your go.
 - The run drafted no new PR description.
-- No [second AI review](../reference/workflow.md#the-path-of-a-work-item) started the run. Its findings are never on the PR, so you have to settle them.
+- No [second AI review](../reference/workflow.md#the-path-of-a-work-item) started the run, or [each of its findings is settled on the PR](../../plugins/workshop/workshop/features/late_findings.md).
+
+A second AI review can start a reply run. Once the fixes of that run are pushed, workshop puts one comment on the PR with no go from you. It has each finding, with the commit that fixed it or the reason nothing changed. Your replies to people still wait for your go.
 
 Workshop records whether a run ended with a reply or new PR description. If so, the run waits for your go. Emptying `replies.json` or deleting `pr-body.md` later changes nothing.
 

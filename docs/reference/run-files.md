@@ -44,6 +44,8 @@ A step can set `output`, the file it writes, and `publish`: `pr` makes it the PR
 
 An analysis run can hold `page/`, with an `index.html` and its files. It is the [page the Principal publishes](../../plugins/workshop/workshop/features/published.md) as an artifact, for a publisher with `lead = true`. A restart sets it aside as `page-<n>/`. `places.md` holds the places you confirmed. `links.json` holds the link each one has. For an artifact, the run waits until `workshop published` adds its link.
 
+`late-findings.json` holds what a reply agent says became of [each finding of a second AI review](../../plugins/workshop/workshop/features/late_findings.md). Each entry has the `id` of a finding, and a `commit` or a `reason`.
+
 `protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. An applied one stays as `protected-edit-<n>.md`, and the last one not applied is `refused-edit.md`.
 
 ## The decision log

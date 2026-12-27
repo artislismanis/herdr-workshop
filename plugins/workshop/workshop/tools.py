@@ -2883,6 +2883,9 @@ class Tools:
     def unpushed(self, work: Path, branch: str, tip: str = "HEAD") -> int:
         return int(run("git", "rev-list", "--count", f"origin/{branch}..{tip}", cwd=work).strip())
 
+    def unpushed_commits(self, work: Path, branch: str) -> list[str]:
+        return run("git", "rev-list", f"origin/{branch}..HEAD", cwd=work).split()
+
     def delete_branch(self, repo: Path, branch: str, at: str) -> None:
         """Deletes the branch only while it's still at `at` and checked out nowhere."""
         ref = f"refs/heads/{branch}"

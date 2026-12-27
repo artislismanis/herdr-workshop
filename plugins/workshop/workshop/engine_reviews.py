@@ -419,8 +419,7 @@ class Reviews:
             if waits := self._reply_waits(run):  # again, as the commit's hooks can take minutes
                 run.push_waits = waits
                 return
-            self.tools.push(work, run.branch)
-            self.store.event(run, "pushed", commit=(head := self.tools.head(work)))  # ahead of the read back, as a retry has nothing left to log
+            head = self._push_own(run, work)
             if (tip := self.tools.remote_tip(work, run.branch)) != head:
                 raise Park(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed")
         except (Park, *STOPS) as failed:
@@ -428,6 +427,19 @@ class Reviews:
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
         protected_edit.list_files(self, run)
+
+    def _push_own(self, run: Run, work: Path) -> str:
+        """Pushes a reply's commits and gives the head. They are saved first, as a kill can follow the push."""
+        before = run.pushed_commits
+        run.pushed_commits = before + self.tools.unpushed_commits(work, run.branch)
+        self.save(run)
+        try:
+            self.tools.push(work, run.branch)
+        except STOPS:
+            run.pushed_commits = before
+            raise
+        self.store.event(run, "pushed", commit=(head := self.tools.head(work)))  # ahead of any read back, as a retry has nothing left to log
+        return head
 
     def _hold_reply_approvals(self, run: Run) -> None:
         """Under the delivery's key where there is one, as the layers above sit on it."""
@@ -443,8 +455,7 @@ class Reviews:
         self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
         if self.tools.unpushed(work, run.branch):
             self._hold_reply_approvals(run)
-            self.tools.push(work, run.branch)
-            self.store.event(run, "pushed", commit=self.tools.head(work))
+            self._push_own(run, work)
         run.left_unpushed = 0
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
@@ -460,6 +471,7 @@ class Reviews:
             source.reply(run.key, reply["comment"], self._marked(reply["reply"]) + (f"\n\nFixed in {fix}." if reply.get("fixed") else ""))
             run.sent += 1
             self.save(run)
+        self.record_again(run)
         run.replied = True
         self.store.event(run, "replied", replies=run.sent, **run.conclude())
         self.save(run)
