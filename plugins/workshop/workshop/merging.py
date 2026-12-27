@@ -96,6 +96,18 @@ def end_ticks(engine: Engine, named: dict[str, str | None]) -> None:
             look_again(engine, saved.get(top, {}).get("stack", [top]))
 
 
+def left_to_person(engine: Engine, cfg: dict[str, Any], url: str) -> bool:
+    """Whether the Principal is refused this merge where the go of the person gets past that: "A PR that only the person can merge" in features/principal_wait.md."""
+    name = repo_of(cfg, url)[0]
+    if not alone(engine, engine.store.read(MERGING).get(saved_under(engine, url))):
+        return False
+    why, cells = merge_check(engine, cfg, name, url)
+    if why:
+        return True
+    why = not_ready(engine, url, set(cells) <= set(allowed(cfg, name, "admin")))
+    return cfg["repos"][name].get("merge") == "admin" and why.endswith(("has changes requested", "isn't approved"))
+
+
 def read_by_name(engine: Engine, cfg: dict[str, Any], url: str, pr: dict[str, Any]) -> tuple[Any, ...]:
     """What look_alikes() takes for a merge: the clone, the base of the PR, the foot of its stack and the branch of each run on it."""
     table = cfg["repos"][repo_of(cfg, url)[0]]

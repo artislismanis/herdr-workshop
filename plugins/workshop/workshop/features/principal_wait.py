@@ -12,6 +12,7 @@ from typing import Any
 from .. import cost, features, transcripts, updates, workstream_lead, workstreams
 from ..engine import Engine
 from ..launch import config, config_path
+from ..merging import left_to_person
 from ..shell import ToolError
 from ..store import Log, Run
 from ..tools import HANDED_ON, handover
@@ -71,8 +72,16 @@ def concerns(text: str, ours: set[str]) -> bool:
     return any(re.search(rf"(?<![\w/.-]){re.escape(name)}(?![\w/-])", text) for name in ours)
 
 
-def looked(engine: Engine, cfg: dict[str, Any], name: str) -> Iterator[tuple[str, str]]:
-    """What the focus checks say now, each with what makes two lines the same thing."""
+def person_only(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bool:
+    """Whether the line is on a checked and green PR that only the person can merge. False where that can't be read, so the line comes back."""
+    try:
+        return line["check"] == "ready" and not line["unread"] and left_to_person(engine, cfg, line["text"].split()[0])
+    except focus.BROKEN:
+        return False
+
+
+def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """What the focus checks say now, each with what makes two lines the same thing. It adds what is told only once to `once` in the state."""
     engine.tools.cool()
     cfg = config() if config_path().exists() else cfg  # it can have changed since the wait began
     if bad := features.bad_settings(cfg):
@@ -82,7 +91,12 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str) -> Iterator[tuple[str
     for line in focus.report(engine, cfg)["lines"]:
         text = line["text"]
         if not name or (any(cannot in text for cannot in unread) if line["unread"] else concerns(text, ours)):
-            yield f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}", text
+            what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
+            if what not in state["told"] and person_only(engine, cfg, line):
+                if text in state["once"]:  # the text holds the PR and its head
+                    continue
+                state["once"].append(text)
+            yield what, text
 
 
 def logged(engine: Engine, events: list[Any], name: str) -> Iterator[tuple[str, str]]:
@@ -132,7 +146,7 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
     store, log = engine.store, Log(engine.store.root / "events.jsonl")
     me = {"pid": os.getpid(), "began": transcripts.started(os.getpid())}
     version = store.read(updates.INSTALLED_STATE).get("commit")
-    state = {"read": len(log.read()), "looked": -EVERY, "told": {}} | store.read(file) | me
+    state = {"read": len(log.read()), "looked": -EVERY, "told": {}, "once": []} | store.read(file) | me
     store.write(file, state)
 
     def newest() -> bool:
@@ -142,6 +156,7 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
         if store.read(updates.INSTALLED_STATE).get("commit") != version:
             os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])  # the same wait on the new code, which wakes no model
         now, found = engine.clock(), []
+        state["told"] = {what: at for what, at in state["told"].items() if 0 <= now - at < QUIET}
         try:
             events = log.read()
             found += logged(engine, events[state["read"]:], name)
@@ -151,10 +166,9 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
         if due := not 0 <= now - state["looked"] < EVERY:
             state["looked"] = now
             try:
-                found += looked(engine, cfg, name)
+                found += looked(engine, cfg, name, state)
             except focus.BROKEN as failed:
                 found.append(("unread look", f"Can't tell what needs you: {failed}"))
-        state["told"] = {what: at for what, at in state["told"].items() if 0 <= now - at < QUIET}
         new = {what: text for what, text in found if what not in state["told"]}
         state["told"] |= dict.fromkeys(new, now)
         if not newest():  # one began during the look, which can take long, and tells all this itself

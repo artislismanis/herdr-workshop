@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import json
 import os
+import random
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -241,6 +242,140 @@ class Once(Wait):
             principal_wait.command(self.engine, self.cfg, ["wait"], self.locks.append)
         again.assert_called_once_with(sys.executable, [sys.executable, "/bin/workshop", "wait"])
         self.assertEqual(out.getvalue(), "")
+
+
+class Ready(Wait):
+    """A checked and green PR that isn't merged, through the real `ready` check and the real rules on who may merge."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake, self.rated, self.review, self.asked = None, ["S", "low"], "APPROVED", 0
+        self.engine.person = False
+        tools = self.engine.tools
+        tools.open_below, tools.blockers, tools.review_asked = lambda url: [], lambda url: [], lambda url, base: True
+        tools.pr_state = lambda url, fresh=False: {"reviewDecision": self.review, "isDraft": False, "baseRefName": "main"}
+        for patch in (
+            mock.patch.object(focus, "CHECKS", [pair for pair in focus.CHECKS if pair[0].__name__ == "ready"]),
+            mock.patch("workshop.launch.github_repo", lambda path: "o/r"),
+            mock.patch("workshop.without_me.review_base", lambda *a: "main"),
+            mock.patch("workshop.without_me.prepare_source", lambda *a: SimpleNamespace(work_item=SimpleNamespace(labels=self.labels), held=lambda labels: {"size": {labels[0]}, "risk": {labels[1]}})),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.cfg["operator"] = {"act": ["merge"]}
+        self.pr_run()
+        self.green("abc")
+
+    def labels(self, key):
+        if not self.rated:
+            raise ToolError("GitHub gave no answer")
+        return self.rated
+
+    def green(self, head):
+        self.health |= {"head": head, "checks": [{"name": "test", "state": "SUCCESS"}]}
+        self.verdict(10, head=head)
+
+    def allow(self, *cells, **repo):
+        self.cfg["repos"]["r"] |= {"without_me": {"merge": list(cells), "admin": []}} | repo
+
+    def hear(self, minutes, *argv, end=""):
+        """The minute of each time the line is told in that span, with a new wait after each wake."""
+        self.asked += 1
+        end, said = end or f"end{self.asked}", []
+        self.later(minutes, lambda: self.waiting(end))
+        while True:
+            out = self.wait(*argv)
+            said += [int(self.now - NOW) // 60] * out.count("is checked and green but not merged")
+            if f"r/{end} waits" in out:
+                return said
+
+    def test_a_line_only_the_person_can_act_on_is_told_once_for_a_head(self):
+        self.assertEqual(self.hear(100), [0])
+        self.assertEqual(self.hear(40), [])  # a new wait for the same chat
+
+    def test_each_rule_that_leaves_the_merge_to_the_person(self):
+        cases = {
+            "the size and risk aren't listed": lambda: self.allow("S-medium"),
+            "act leaves out merge": lambda: (self.allow("S-low"), self.cfg.update(operator={"act": []})),
+            "a review is missing": lambda: (self.allow("S-low", merge="admin"), setattr(self, "review", "REVIEW_REQUIRED")),
+            "a review asks for changes": lambda: (self.allow("S-low", merge="admin"), self.cfg.update(operator={"act": ["merge"]}), setattr(self, "review", "CHANGES_REQUESTED")),
+        }
+        for n, (why, arrange) in enumerate(cases.items()):
+            with self.subTest(why):
+                self.cfg["operator"] = {"act": ["merge"]}
+                arrange()
+                self.green(f"head{'abcd'[n]}")
+                self.assertEqual(len(self.hear(45)), 1)
+
+    def test_a_line_the_principal_can_act_on_comes_back_after_30_minutes(self):
+        self.allow("S-low")
+        self.assertEqual(self.hear(65), [0, 30, 60])
+
+    def test_a_missing_review_that_stops_the_person_too_comes_back(self):
+        self.allow("S-low")
+        self.review = "REVIEW_REQUIRED"
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_merge_the_person_gave_a_go_for_comes_back_as_the_tick_makes_it(self):
+        self.store.write("merging.json", {PR: {"approved": "abc", "from": "abc"}})
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_line_comes_back_where_who_may_merge_cannot_be_read(self):
+        self.allow("S-medium")
+        self.rated = []
+        self.assertEqual(self.hear(35), [0, 30])
+
+    def test_a_new_head_is_told_once_it_is_green(self):
+        self.hear(10)
+        self.green("def")
+        self.health["checks"][0]["state"] = "IN_PROGRESS"
+        self.assertEqual(self.hear(10), [])
+        self.health["checks"][0]["state"] = "SUCCESS"
+        self.assertEqual(len(self.hear(50)), 1)
+
+    def test_a_check_that_runs_again_does_not_bring_the_line_back(self):
+        self.hear(10)
+        self.health["checks"][0]["state"] = "IN_PROGRESS"
+        self.assertEqual(self.hear(40), [])
+        self.health["checks"][0]["state"] = "SUCCESS"
+        self.assertEqual(self.hear(40), [])
+
+    def test_focus_gives_the_line_at_each_call_after_the_wait_told_it(self):
+        before = self.said("ready")
+        self.assertIn("is checked and green but not merged", before)
+        self.hear(40)
+        self.assertEqual([self.said("ready"), self.said("ready")], [before, before])
+
+    def test_a_record_from_before_the_rule_still_loads(self):
+        self.store.write("wait-principal.json", {"read": 0, "looked": NOW - 600, "told": {}, "pid": 1, "began": "0"})
+        self.assertEqual(self.hear(40), [0])
+
+    def test_a_lead_hears_it_once_too_with_a_record_of_its_own(self):
+        workstreams.split(self.store, "r", [("1", "")], "The design.")
+        self.assertEqual(self.hear(10), [0])
+        self.assertEqual(len(self.hear(40, "r/1", end="prep-1")), 1)
+        self.assertEqual(self.hear(40, "r/1", end="check-1"), [])
+
+    def test_a_person_only_line_is_told_at_most_once_for_each_head_whatever_changes(self):
+        line, heard = self.said("ready"), 0
+        for seed in range(60):
+            pick = random.Random(seed)
+            self.now, self.after, self.asked, told = NOW, {}, 0, {}
+            self.store.write("wait-principal.json", {})
+            with mock.patch.object(principal_wait, "PAUSE", principal_wait.EVERY):
+                for _ in range(pick.randint(3, 7)):
+                    who = pick.choice(("person", "person", "principal", "unread"))
+                    self.rated = [] if who == "unread" else ["S", "low"]
+                    self.allow("S-medium" if who == "person" else "S-low")
+                    head = pick.choice(("abc", "def", "fed"))
+                    self.fake = [("ready", line.replace("abc", head), False)] * pick.choice((1, 1, 0))
+                    count = len(self.hear(pick.choice((5, 20, 35))))
+                    if who == "person":
+                        told[head] = told.get(head, 0) + count
+            heard += sum(told.values())
+            with self.subTest(seed=seed):
+                self.assertLessEqual(max(told.values(), default=0), 1)
+        self.assertGreater(heard, 60)
 
 
 class Unread(Wait):

@@ -45,6 +45,19 @@ The record also holds how far the wait has read and when it last looked. The nex
 
 A failed read gives a line that starts `Can't tell`, under the same rule. The wait reads the config again at each look. After an install of workshop it starts again on the new code, which wakes nobody.
 
+### A PR that only the person can merge
+
+The wait tells the `ready` line of such a PR once for each head commit. The record of the chat keeps each such line under `once`. A restart or a fresh chat doesn't bring the line back. A new head commit gets a new line when it is checked and green. `workshop focus` still prints the line at each call.
+
+Some PRs only the person can merge. `workshop merge` refuses them to the Principal for one of these:
+
+- The PR, or one below it in its stack, has no size or no risk
+- [`without_me.merge`](without_me.md) leaves out the size and risk of one of them
+- `[operator] act` leaves out `merge`
+- A review is missing or asks for changes. This counts only where the repo has `merge = "admin"`, as the merge of the person then skips the review
+
+Any other `ready` line comes back after 30 minutes. An open thread alone doesn't change that. A PR comes back too where the go of the person is saved, unless a conflict fix came after it. So does a PR where workshop can't tell whether one of these cases holds.
+
 ### A fresh chat past 300,000 tokens
 
 Past that size, the wait adds a line on it to what it prints. The size is the input of the last turn. The Principal or Lead then writes a handover file and starts a fresh chat from it.
