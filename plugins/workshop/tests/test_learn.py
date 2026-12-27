@@ -1,10 +1,12 @@
 import isolation  # noqa: F401
 import json
 import os
+import random
 import re
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -12,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import learn  # noqa: E402
+from workshop.events import ended_as  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
@@ -59,6 +62,47 @@ def failed_rounds(store, root, now):
     a_run(store, root, "15", repo="other", files=[("ai-review.md", "Another repo's.\n\nVERDICT: CHANGES_NEEDED\n", now - DAY)])
     a_run(store, root, "16", files=[("ai-review.md", "All good.\n\nVERDICT: PASS\n", now - DAY)])
     a_run(store, root, "17", files=[("ai-review.md", "Long ago.\n\nVERDICT: CHANGES_NEEDED\n", now - 91 * DAY)])
+
+
+def old_ledger(history, repo, own=""):
+    """`learn.ledger` as it was while its state was `landed`."""
+    records = defaultdict(list)
+    landed, merged = set(), set()
+    ended = {}
+    for event in history:
+        if event["repo"] != repo:
+            continue
+        kind, key, outcome = event["type"], event["key"], ended_as(event)
+        if kind == "correction" and event["state"] == "released":
+            ended[event["work_item"]] = event["at"]
+        elif kind == "correction" and not (key == own and event["state"] == "proposed"):
+            records[event["correction"]].append(event)
+            if event["state"] == "approved":
+                ended.pop(event.get("work_item"), None)
+        elif outcome in ("dropped", "swept"):
+            for found in records.values():
+                found[:] = [one for one in found if (one["key"], one["state"]) != (key, "proposed")]
+            if outcome == "dropped":
+                ended[key] = event["at"]
+        elif kind == "claimed":
+            ended.pop(key, None)
+        elif kind == "merged":
+            merged.add(key)
+        elif outcome in ("merged", "released"):
+            landed.add(key)
+    latest = {}
+    for correction, found in records.items():
+        if not found:
+            continue
+        one = found[-1]
+        if one["state"] == "approved":
+            work_item = one.get("work_item")
+            if work_item in landed:
+                one = {**one, "state": "landed"}
+            elif work_item in ended and work_item not in merged:
+                one = {**one, "state": "released", "at": ended[work_item]}
+        latest[correction] = one
+    return latest
 
 
 class Gathering(unittest.TestCase):
@@ -163,9 +207,29 @@ class Gathering(unittest.TestCase):
         log(self.store, "sweep-learn-1", "swept", NOW - 60)  # ended with no answer for it
         self.assertEqual(self.held(), "yes")
         self.record(NOW - 50, "approved", work_item="42")
-        self.assertIn("approved as 42", self.held())
+        self.assertIn("approved as 42, which hasn't ended", self.held())
         log(self.store, "42", "landed", NOW - 30, state="merged")
-        self.assertIn("landed", self.held())
+        self.assertIn("its guard has merged", self.held())
+
+    def test_property_the_ledger_is_the_old_one_with_its_word_changed(self):
+        dice = random.Random(1313)
+
+        def event():
+            key, work_item = dice.choice(("sweep-learn-1", "sweep-learn-2", "41", "42")), dice.choice(("41", "42"))
+            common = {"at": stamp(NOW - dice.randrange(1000)), "repo": dice.choice(("r", "r", "r", "other")), "key": key}
+            kind = dice.choice(("correction", "correction", "dropped", "swept", "claimed", "merged", "ended"))
+            if kind == "correction":
+                return {**common, "type": kind, "correction": dice.choice("ab"), "state": dice.choice(("proposed", "approved", "rejected", "released")), "work_item": work_item}
+            return {**common, "type": kind, **({"state": dice.choice(("merged", "closed"))} if kind == "ended" else {})}
+
+        seen = set()
+        for case in range(500):
+            history, own = [event() for _ in range(dice.randrange(12))], dice.choice(("", "sweep-learn-2"))
+            old = {key: {**one, "state": "merged"} if one["state"] == "landed" else one for key, one in old_ledger(history, "r", own).items()}
+            with self.subTest(case=case):
+                self.assertEqual(learn.ledger(history, "r", own), old)
+            seen |= {one["state"] for one in old.values()}
+        self.assertEqual(seen, {"proposed", "approved", "rejected", "released", "merged"})
 
     RELEASED = "its work item 42 was closed or dropped"
 

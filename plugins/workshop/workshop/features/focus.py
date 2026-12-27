@@ -175,7 +175,7 @@ class Look:
 
     @cached_property
     def prs(self) -> dict[str, str]:
-        """Your open PRs and those of unlanded runs, by URL, each with its repo's name in the config."""
+        """Your open PRs and those of runs not yet ended or merged, by URL, each with its repo's name in the config."""
         items = self.polled_prs()
         found = {run.pr: run.repo for run in self.runs if run.pr and delivers(run) and not (run.over or run.merged_by)}
         names = {slug: name for name, slug in self.slugs.items()}
@@ -278,7 +278,7 @@ def top(look: Look) -> Iterator[str]:
             yield "No top item is set: `workshop focus --top <repo>/<key>`"
         return
     if own and (own.how == "merged" or own.merged_by):
-        yield f"Top item {item} has landed. Set the next: `workshop focus --top <repo>/<key>`"
+        yield f"Top item {item} has merged. Set the next: `workshop focus --top <repo>/<key>`"
         return
     if own and not own.over:
         if waits_on_person(run, own):
@@ -447,8 +447,8 @@ def unreviewed(look: Look) -> Iterator[str | ToolError]:
     judged = if_written(look.engine.store.root / VERDICTS, lambda found: dict(found["prs"].items()))
     for url, verdict in judged.items():
         runs = look.on(url)
-        landed = not any(delivers(run) and not (run.over or run.merged_by) for run in runs)
-        if verdict["kind"] != "leave" or verdict["why"] not in UNREVIEWED or landed:
+        ended = not any(delivers(run) and not (run.over or run.merged_by) for run in runs)
+        if verdict["kind"] != "leave" or verdict["why"] not in UNREVIEWED or ended:
             continue
         if not any(snoozed(look, run, url, aside) for run in [*runs, None]):
             yield f"{url} is left to you, as {verdict['why']}: read it, then `workshop merge {url}`"
@@ -531,7 +531,7 @@ CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),
     (slow_step, "which steps are slow"), (cap, "how many runs are going"), (load_high, "how high the load is"),
-    (early, "which passes came early"), (ready, "which PRs are ready to land"), (unreviewed, "which PRs lack a review"), (not_installed, "whether workshop is installed"),
+    (early, "which passes came early"), (ready, "which PRs are ready to merge"), (unreviewed, "which PRs lack a review"), (not_installed, "whether workshop is installed"),
     (old_plugins, "whether the plugins are installed"), (unlabelled, "which queued work items lack labels"),
     (queue, "what starts by itself"), (free_slot, "whether a slot is free"),
 )

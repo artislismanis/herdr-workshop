@@ -130,6 +130,8 @@ class FindingTests(Case):
         run = self.ran(self.ran(self.rework(self.review()), 1), 0)
         self.assertEqual(run.current["id"], "ai-review")
         self.assertIn("+def test_lines(): pass", self.report())
+        self.assertIn("## F1: the builder's copy differs from the reviewer's, which is what ran", self.report())
+        self.assertIn(f"+++ builder's {PATH}", self.report())
 
     def test_a_disputed_finding_is_not_run_that_round_and_is_required_next(self):
         run = self.rework(self.review(), "## Disputed\n\n- F1: the caller keeps them\n")

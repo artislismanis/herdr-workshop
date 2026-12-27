@@ -111,7 +111,7 @@ def named(run: Run, paths: list[str]) -> list[str]:
 
 
 def shares(engine: Engine, run: Run, gate: dict[str, Any]) -> str:
-    """Which deliveries that haven't landed share the work item's files, whether or not the file hold would wait for them. `nothing` is only for a list that matched none."""
+    """Which deliveries not yet ended or merged share the work item's files, whether or not the file hold would wait for them. `nothing` is only for a list that matched none."""
     try:
         line = re.findall(r"^FILES:(.*)$", plan_of(engine, run, gate), re.MULTILINE)[-1:]
         if not (ours := named(run, talked(engine.store, run.repo, run.work_item)) or named(run, listed(line) if "".join(line).strip() else [])):

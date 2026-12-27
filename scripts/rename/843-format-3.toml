@@ -12,6 +12,7 @@
 [saved.config_values]
 "publish=ticket" = "work_item"
 "act=tickets" = "work_items"
+"act=land" = "merge-finished"
 "auto_approve=ticket" = "work_item"
 "prepare=prepare" = "large"
 "prepare=prepare-medium" = "medium"

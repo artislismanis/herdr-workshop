@@ -284,7 +284,7 @@ class Focus(GitHub, test_focus.World):
     def test_a_refused_query_is_said_once_and_no_pr_is_called_ready(self):
         save(self.store.root, NOW - FOCUS_AGE - 1, a=node(test_focus.PR), b=node(self.OTHER))
         self.answer(lambda *_, **__: (_ for _ in ()).throw(ToolError("502")))
-        self.assertEqual([line["text"] for line in self.lines()], ["Can't tell which PRs clash, which passes came early, which PRs are ready to land: 502"])
+        self.assertEqual([line["text"] for line in self.lines()], ["Can't tell which PRs clash, which passes came early, which PRs are ready to merge: 502"])
         self.assertEqual((self.asked.call_count, self.live.call_count), (1, 0))
 
     def test_a_pr_the_answer_lacks_is_read_live_and_the_other_is_not(self):

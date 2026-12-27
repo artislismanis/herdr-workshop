@@ -17,7 +17,7 @@ from workshop.shell import ToolError
 from workshop.store import Run, stamp
 
 LISTED = ["S-low", "M-medium"]
-CFG = {"lead": {"act": ["land", "merge"]}, "repos": {"r": {"without_me": {"merge": LISTED}}}}
+CFG = {"lead": {"act": ["merge-finished", "merge"]}, "repos": {"r": {"without_me": {"merge": LISTED}}}}
 AT = "2026-12-01T12:00:00+00:00"
 PR = "https://github.com/o/r/pull/1"
 
