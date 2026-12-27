@@ -121,7 +121,7 @@ class View(Case):
 
     def test_an_empty_log_a_dropped_run_and_a_closed_pr_have_no_line(self):
         self.assertEqual(self.view(), ["  Nothing shipped yet."])
-        self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("landed", "2", state="closed"))
+        self.log(spent("1", 1.0), event("dropped", "1"), *delivery("2", 12)[:-1], event("ended", "2", state="closed"))
         self.assertEqual(self.view(), ["  Nothing shipped yet."])
 
     def test_an_unpriced_round_marks_the_line_the_week_and_the_digest(self):
@@ -296,12 +296,12 @@ def generated(seed):
             add("spent", key, step="build", usd=pick.choice((None, 0.25, 0.5, 2.0)), tokens_in=1, tokens_out=1, minutes=1.0)
 
     for _ in range(pick.randrange(1, 25)):
-        kind, digit = pick.choice(("ticket", "analysis", "sweep")), pick.randrange(6)
+        kind, digit = pick.choice(("work_item", "analysis", "sweep")), pick.randrange(6)
         key, number, ended = f"sweep-docs-{digit}" if kind == "sweep" else str(digit), digit + 10, pick.random() < 0.8
         spend(f"prep-{key}")
         add("claimed", key)
         spend(key)
-        if kind == "ticket":
+        if kind == "work_item":
             add("finished", key, pr=PR.format(number), pipeline="delivery")
             for _ in range(pick.choice((1, 1, 2)) if ended else 0):
                 spend(key)

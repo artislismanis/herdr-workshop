@@ -45,7 +45,7 @@ def guard(flag: Path, stdin: str) -> tuple[int, str]:
 
 def lead(workstream: bool, work_items: str = "") -> Path:
     """The folder of a lead that has started, with both its settings files."""
-    home = Path(tempfile.mkdtemp()) / "lead"
+    home = Path(tempfile.mkdtemp()) / "principal"
     with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, *([] if workstream else [{"result": {"tabs": []}}]), MADE]), mock.patch("workshop.tools.run"):
         Tools().open_workstream_lead(home, "Brief.", [], [], "Lead x") if workstream else Tools().open_principal(home, work_items=work_items)
     return home

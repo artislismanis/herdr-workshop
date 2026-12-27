@@ -195,7 +195,7 @@ class Review(Case):
         self.assertIn("a name could be clearer", run.reason)
         _, cards, problems = parse(run.reason, words=False)
         self.assertEqual((len(cards), problems, cards[0].picked()), (1, [], 1))
-        verdict = [e for e in self.engine.store.history() if e["type"] == "independent_verdict"]
+        verdict = [e for e in self.engine.store.history() if e["type"] == "second_ai_verdict"]
         self.assertEqual([(e["verdict"], e["blocking"], e["head"]) for e in verdict], [("PASS", [], run.read_head)])
         self.assertEqual(self.replies, [])
 

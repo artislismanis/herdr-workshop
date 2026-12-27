@@ -10,7 +10,7 @@ from unittest import mock
 import test_engine_keeping as keeping
 import test_engine_planning as planning
 from workshop.boardview import Standing
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.remind import notice
 
 PR = "https://example.test/pr/1"
@@ -49,7 +49,7 @@ class BackFromARestack(keeping.Case):
 
         self.tools.tips, self.tools.ancestor, self.tools.conflict = {"workshop/de-0": "new"}, False, True
         run = self.engine.advance(self.engine.restack(run))
-        self.engine._park(run, "The conflict needs a look.", "conflict")
+        self.engine._stop_run(run, "The conflict needs a look.", "conflict")
         self.engine.save(run)
         age(self.engine, "stop", 3600)
         self.assertEqual(look(self.engine).count("The conflict needs a look."), 1)
@@ -70,7 +70,7 @@ class BackFromAStoppedTalk(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertEqual(look(self.engine).count(TURN), 1)
 
-        with mock.patch.object(self.engine, "_prepare", side_effect=Park("The pane is lost.")):
+        with mock.patch.object(self.engine, "_prepare", side_effect=Stop("The pane is lost.")):
             run = self.engine.advance(run)
         self.assertEqual(run.stands, "stop")
         age(self.engine, "stop", 3600)

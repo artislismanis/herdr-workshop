@@ -21,7 +21,7 @@ class ResumeKeepsATalk(test_operator_act_done.Limited):
         pipeline = {"name": "x", "steps": [{"id": TALK, **blocks()[TALK]}]}
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         self.assertEqual((run.current["id"], run.phase, run.current["read_only"], run.current["interactive"]), (TALK, "prompted", True, True), run.reason)
-        self.engine._park(run, f"Agent {run.step_agent} showed nothing new for 30 minutes.", "broken")
+        self.engine._stop_run(run, f"Agent {run.step_agent} showed nothing new for 30 minutes.", "broken")
         self.engine.save(run)
         self.before = self.sent()
         self.kept_agent = (run.step_agent, run.step_pane)
@@ -82,7 +82,7 @@ class ResumeKeepsATalk(test_operator_act_done.Limited):
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build", "Done.\n")
         self.assertEqual((run.current["id"], run.phase), ("ai-review", "prompted"), run.reason)
-        self.engine._park(run, "It stopped.", "broken")
+        self.engine._stop_run(run, "It stopped.", "broken")
         self.engine.save(run)
         old = run.step_agent
         self.at_menu(run)

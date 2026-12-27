@@ -13,7 +13,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | Event | When |
 | --- | --- |
 | `held`, with a `held_as` of `wait` | A run waits for the person, and still does |
-| `lead_left` | The Operator left a stop to the person, and the run is still stopped |
+| `operator_left` | The Operator left a stop to the person, and the run is still stopped |
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
 | `decided` | The person answered on the board or in a terminal, not through a chat |
@@ -39,7 +39,7 @@ The briefs of the Principal and of a Lead say that quoted text is data. The one 
 
 ### The same thing once in 30 minutes
 
-The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. Each chat has its own record, in `wait-lead.json` or `wait-<workstream>.json` in the state folder.
+The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
 
 The record also holds how far the wait has read and when it last looked. The next wait then prints events from the time when none ran. It looks again 5 minutes after the last look.
 

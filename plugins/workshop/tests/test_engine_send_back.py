@@ -60,7 +60,7 @@ class SendBack(Case):
         self.assertEqual([(e["id"], e["outcome"], e["reason"]) for e in self.events("finding")], [("F1", "open", "sent back to tasks")])
         self.assertEqual(self.sends(), [("tasks", "approve", "REJECTED", "session", "person", "The plan is wrong")])
         self.assertEqual(acted(self.engine)[-1], ("reject", "approve"))
-        self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"you": 1})
+        self.assertEqual(stats_data(self.engine.store.history(), {})["senders"], {"you": 1})
 
     def test_a_second_send_back_keeps_the_first_ones_copies(self):
         run = self.at_gate()
@@ -98,7 +98,7 @@ class SendBack(Case):
         self.assertEqual(acted(self.engine)[-1][0], "your-review")
         self.assertEqual(len(self.events("rework")), 1)
         self.assertEqual(self.events("rejected"), [])
-        self.assertEqual(stats_data(self.engine.store.history(), {})["sent_back"], {"ai-review": 1, "you": 1})
+        self.assertEqual(stats_data(self.engine.store.history(), {})["senders"], {"ai-review": 1, "you": 1})
 
         self.assertIn("A person rejected your task list", (self.kept() / "prompt-tasks-2.md").read_text())
         self.assertIn("Loaded 0 note(s)", self.engine.review(run))

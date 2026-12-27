@@ -159,7 +159,7 @@ class PassedByCommand(test_principal_words.Sent, Late):
             ids = [step["id"] for step in run.pipeline["steps"]]
             for step, by in sent:
                 run.step, run.stands = ids.index(step), "working"
-                self.engine._park(run, "It broke.", "broken")
+                self.engine._stop_run(run, "It broke.", "broken")
                 self.engine.save(run)
                 if by == "comment":
                     self.engine._act(run, "override", "a private word")
@@ -186,7 +186,7 @@ class PassedByCommand(test_principal_words.Sent, Late):
     def test_each_step_a_send_to_goes_past_is_credited_too(self):
         def passes(run):
             run.step, run.stands = [step["id"] for step in run.pipeline["steps"]].index("qa"), "working"
-            self.engine._park(run, "It broke.", "broken")
+            self.engine._stop_run(run, "It broke.", "broken")
             self.engine.accept(run, to=len(run.pipeline["steps"]) - 1, past=[step for step in run.pipeline["steps"] if step["id"] == "ai-review"])
             run.step, run.phase, run.stands = len(run.pipeline["steps"]), "", "working"
             return run
@@ -266,8 +266,8 @@ class Retries(Late):
         self.now += 3 * 3600
         return self.look() if not self.engine.retry_writes() else None
 
-    def test_a_post_that_landed_with_no_answer_is_not_sent_again(self):
-        self.gh.fails = ["landed"]
+    def test_a_post_that_went_up_with_no_answer_is_not_sent_again(self):
+        self.gh.fails = ["went up"]
         self.ends()
         self.assertEqual((len(self.look()), self.now_().owes_comment), (1, True))
         self.assertEqual((len(self.later()), self.now_().findings_told), (1, "settled"))
@@ -296,13 +296,13 @@ class Retries(Late):
         """Same result when run twice: the code that posts the comment."""
         rand = random.Random(1413)
         for case in range(30):
-            faults = [rand.choice(["", "landed", "refused", "kill"]) for _ in range(rand.randint(1, 7))]
+            faults = [rand.choice(["", "went up", "refused", "kill"]) for _ in range(rand.randint(1, 7))]
             with self.subTest(case=case, faults=faults):
                 self.doCleanups()
                 self.setUp()
                 self.ends()
                 for fault in faults:
-                    self.gh.fails = [fault] if fault in ("landed", "refused") else []
+                    self.gh.fails = [fault] if fault in ("went up", "refused") else []
                     spoil = rand.choice(["_told", "_settled"])
                     with mock.patch.object(self.engine, spoil, side_effect=KeyboardInterrupt) if fault == "kill" else mock.MagicMock():
                         try:

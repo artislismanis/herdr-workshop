@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..boardview import visible
-from ..engine_base import RULED, Park
+from ..engine_base import RULED, Stop
 from ..events import Event, Field
 from ..pipeline import _repos
 from ..shadow import only_globs, path_glob
@@ -140,7 +140,7 @@ def find(engine: Engine, run: Run, step: dict[str, Any], quiet: bool = False) ->
         if run.rules_hit.get(fault):
             return []
         run.rules_hit[fault] = False
-        raise Park(f"{step['id']} ended, but {RULED} can't be checked: {bad}. Put that right, then retry.", "rule") from bad
+        raise Stop(f"{step['id']} ended, but {RULED} can't be checked: {bad}. Put that right, then retry.", "rule") from bad
     if not rules or not run.rules_from:
         return []
     since = run.rules_from[1]

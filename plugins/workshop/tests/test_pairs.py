@@ -121,7 +121,7 @@ class Changes(Repo):
 
 
 class Base(Repo):
-    def test_a_change_that_landed_on_the_base_since_is_not_blamed_on_the_branch(self):
+    def test_a_change_that_merged_on_the_base_since_is_not_blamed_on_the_branch(self):
         git(self.work, "checkout", "-q", "main")
         self.write({"api.py": API.replace("users", "people")})
         self.commit()

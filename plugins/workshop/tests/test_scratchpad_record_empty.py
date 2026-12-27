@@ -8,8 +8,8 @@ import test_scratchpads
 class RecordEmpty(unittest.TestCase):
     """What a session record must prove before its scratchpad, or every scratchpad, is left or taken."""
 
-    def landed(self, **changes):
-        """A run landed beside a running session's record with these changes: whether that session's scratchpad is there, whether the run's own is, and what was logged."""
+    def ended(self, **changes):
+        """A run ended beside a running session's record with these changes: whether that session's scratchpad is there, whether the run's own is, and what was logged."""
         case = test_scratchpads.Scratchpads()
         case.setUp()
         self.addCleanup(case.doCleanups)
@@ -26,11 +26,11 @@ class RecordEmpty(unittest.TestCase):
     def test_a_running_sessions_scratchpad_stays_when_a_field_of_its_record_is_empty(self):
         for field in ("procStart", "sessionId", "cwd"):
             with self.subTest(field=field):
-                theirs, _, logged = self.landed(**{field: ""})
+                theirs, _, logged = self.ended(**{field: ""})
                 self.assertEqual((theirs, logged), (True, True))
 
     def test_a_record_whose_pid_was_reused_stops_no_cleanup_when_it_lacks_a_field(self):
-        _, own, logged = self.landed(procStart="1", cwd=None)  # a live pid, started at another time, so its session has ended
+        _, own, logged = self.ended(procStart="1", cwd=None)  # a live pid, started at another time, so its session has ended
         self.assertEqual((own, logged), (False, False))
 
 

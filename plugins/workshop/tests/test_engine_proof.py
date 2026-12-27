@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from fakes import Case, WorkItem, edited, to_draft
-from workshop.engine_base import CI_SETTLE, Park, pr_text
+from workshop.engine_base import CI_SETTLE, Stop, pr_text
 from workshop.pipeline import load, prompt_text
 
 WEAKENED = {
@@ -47,7 +47,7 @@ class Table(Case):
     def file(self, name):
         return (self.kept() / name).read_text(encoding="utf-8")
 
-    def sent_back(self, rows, form=True):
+    def goes_back(self, rows, form=True):
         """What the proof said, having sent this table's report back to the builder. A fault of form gets its short turn first."""
         run = self.to_proof(built(rows))
         if form:
@@ -66,7 +66,7 @@ class Table(Case):
 
     def test_a_fail_row_is_sent_back_and_stops_after_two_rounds(self):
         failing = "| Keeps the lines | fail | `test_keeps` |"
-        self.assertIn("Keeps the lines: the row says fail.", self.sent_back(failing, form=False))
+        self.assertIn("Keeps the lines: the row says fail.", self.goes_back(failing, form=False))
         run = self.engine.store.load("repo", "DE-1")
         run = self.finish_agent(run, run.step_agent, "build", built(failing))
         run = self.finish_agent(run, run.step_agent, "build", built(failing))
@@ -74,10 +74,10 @@ class Table(Case):
         self.assertIn("after 2 rounds", run.reason)
 
     def test_a_pass_with_no_evidence_is_sent_back(self):
-        self.assertIn("Keeps the lines: a pass needs evidence.", self.sent_back("| Keeps the lines | pass | — |"))
+        self.assertIn("Keeps the lines: a pass needs evidence.", self.goes_back("| Keeps the lines | pass | — |"))
 
     def test_an_unknown_status_is_sent_back(self):
-        self.assertIn("the status is done", self.sent_back("| Keeps the lines | done | `test_keeps` |"))
+        self.assertIn("the status is done", self.goes_back("| Keeps the lines | done | `test_keeps` |"))
 
     def test_a_fault_of_form_gets_one_short_turn_and_no_send_back(self):
         for name, report, fault in (("no table", "Done.", "has no table"), ("no rows", built(""), "has no rows"), ("no status", built("| Keeps the lines | | `x` |"), "the status is empty"), ("no evidence", built("| Keeps the lines | pass | |"), "a pass needs evidence")):
@@ -95,7 +95,7 @@ class Table(Case):
                 self.assertFalse([e for e in self.engine.store.events(run) if e["type"] == "sent_to" or e.get("verdict") == "FAILED"])
 
     def test_a_fail_row_gets_no_short_turn_even_beside_a_fault_of_form(self):
-        said = self.sent_back("| Keeps the lines | fail | `test_keeps` |\n| Says so | pass | |", form=False)
+        said = self.goes_back("| Keeps the lines | fail | `test_keeps` |\n| Says so | pass | |", form=False)
         self.assertIn("Keeps the lines: the row says fail.", said)
         self.assertIn("Says so: a pass needs evidence.", said)
 
@@ -124,7 +124,7 @@ class Table(Case):
         ):
             with self.subTest(name):
                 self.setUp()
-                self.assertIn(said, self.sent_back(f"{PASSING}\n\n{table}", form=False))
+                self.assertIn(said, self.goes_back(f"{PASSING}\n\n{table}", form=False))
 
     def test_a_good_table_moves_on_with_evidence_and_no_verdicts(self):
         run = self.to_proof()
@@ -244,7 +244,7 @@ class Weakened(Case):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", f"Bug: {bug}\nVERDICT: READY\n")
         return self.finish_agent(run, run.step_agent, "build", built(regression=TEST))
 
-    def assert_sent_back(self, run, line):
+    def assert_went_back(self, run, line):
         self.assertEqual((run.current["id"], run.stands), ("build", "working"))
         self.assertIn("The proof of the change didn't stand", self.tools.prompts[-1][1])  # fix-proof.md
         self.assertIn(f"`{line}`", (self.kept() / "proof.md").read_text(encoding="utf-8"))
@@ -254,7 +254,7 @@ class Weakened(Case):
             with self.subTest(kind=kind):
                 self.setUp()
                 self.tools.test_diff = edited(line)
-                self.assert_sent_back(self.to_proof(), line)
+                self.assert_went_back(self.to_proof(), line)
                 self.assertIn(f"tests/test_a.py: {kind} added to an existing test", (self.kept() / "proof.md").read_text(encoding="utf-8"))
 
     def test_each_weakening_blocks_a_bug_before_any_test_runs(self):
@@ -262,7 +262,7 @@ class Weakened(Case):
             with self.subTest(kind=kind):
                 self.setUp()
                 self.tools.test_diff = edited(line)
-                self.assert_sent_back(self.to_proof(bug="yes"), line)
+                self.assert_went_back(self.to_proof(bug="yes"), line)
                 self.assertEqual((self.tools.commands, self.tools.laid), ([], []))
 
     def test_a_passed_line_stays_passed_after_a_ci_fix_and_a_new_one_doesnt(self):
@@ -335,7 +335,7 @@ class Proving(Case):
     def file(self, name):
         return (self.kept() / name).read_text(encoding="utf-8")
 
-    def sent_back(self, run):
+    def goes_back(self, run):
         """What the proof said, having sent the work back to the builder."""
         self.assertEqual((run.current["id"], run.stands), ("build", "working"))
         self.assertIn("The proof of the change didn't stand", self.tools.prompts[-1][1])
@@ -361,7 +361,7 @@ class Bugs(Proving):
             with self.subTest(marked=marked, said=said):
                 self.setUp()
                 self.marked = marked
-                self.assertIn("no `## Regression test`", self.sent_back(self.to_proof(built(), bug=said)))
+                self.assertIn("no `## Regression test`", self.goes_back(self.to_proof(built(), bug=said)))
                 self.assertEqual("The tracker marks this work item a bug." in self.file("work-item.md"), marked)
 
     def test_work_that_isnt_a_bug_runs_no_test(self):
@@ -374,7 +374,7 @@ class Bugs(Proving):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: yes\nVERDICT: READY\n")
         (self.kept() / "tasks.md").write_text("Bug: no\nVERDICT: READY\n", encoding="utf-8")
         run = self.finish_agent(run, run.step_agent, "build", built())
-        self.assertIn("no `## Regression test`", self.sent_back(run))
+        self.assertIn("no `## Regression test`", self.goes_back(run))
 
     def test_a_solo_run_proves_its_bug_and_fixes_it_in_the_one_agent(self):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
@@ -451,11 +451,11 @@ class Bugs(Proving):
         run = self.restart(at=1)
         self.assertEqual((run.bug, run.current["id"]), (True, "build"))
         run = self.finish_agent(run, run.step_agent or run.agent, "build", built())
-        self.assertIn("no `## Regression test`", self.sent_back(run))
+        self.assertIn("no `## Regression test`", self.goes_back(run))
 
     def test_a_listed_file_that_isnt_there_blocks(self):
         self.tools.missing = ["tests/test_a.py"]
-        self.assertIn("lists tests/test_a.py", self.sent_back(self.to_proof()))
+        self.assertIn("lists tests/test_a.py", self.goes_back(self.to_proof()))
         self.assertEqual(self.tools.laid, [])
 
     def test_a_file_of_yours_where_the_base_has_one_stops_the_run_before_anything_is_laid(self):
@@ -497,10 +497,10 @@ class Bugs(Proving):
         self.assertNotIn("test_b", proof)
 
     def test_green_at_the_base_blocks(self):
-        self.assertIn("proves nothing", self.sent_back(self.proved(0, 0)))
+        self.assertIn("proves nothing", self.goes_back(self.proved(0, 0)))
 
     def test_red_with_the_change_blocks(self):
-        self.assertIn("fails, with exit code 2", self.sent_back(self.proved(1, 2)))
+        self.assertIn("fails, with exit code 2", self.goes_back(self.proved(1, 2)))
 
     def test_a_base_run_past_its_limit_is_red_and_marked_so(self):
         run = self.past_the_limit(self.to_proof())
@@ -575,7 +575,7 @@ class Bugs(Proving):
     def test_a_bad_table_is_still_sent_back_without_a_test_command(self):
         self.commands = {}
         run = left_as_it_is(self, self.to_proof("Done."))
-        self.assertIn("has no table", self.sent_back(run))
+        self.assertIn("has no table", self.goes_back(run))
         self.assertIn("FAILED", [e.get("verdict") for e in self.events(run, "step")])
 
     def test_the_shipped_proof_step_sends_a_failure_to_the_builder(self):
@@ -650,7 +650,7 @@ class Interrupted(Proving):
         run = self.engine.accept(run)
         self.assertEqual((run.current["id"], run.proof_laid, self.tools.laid[-1], self.tools.stopped), ("ai-review", False, "head-tree", [4242]))
 
-    def test_an_error_mid_proof_puts_the_files_back_before_parking(self):
+    def test_an_error_mid_proof_puts_the_files_back_before_stopping(self):
         def fails(*args, **kwargs):
             raise OSError("no sh")
 
@@ -664,7 +664,7 @@ class Interrupted(Proving):
         run = self.ran(run, "base", 1)
         self.assertEqual((run.stands, run.proof_laid), ("stop", True))
         self.assertIn("git checkout head-tree -- .", run.reason)
-        with self.assertRaises(Park):
+        with self.assertRaises(Stop):
             self.engine._commit(run, self.tools.work, "DE-1")
         run = self.engine.accept(run)
         self.assertEqual((run.stands, self.tools.commits), ("stop", []))

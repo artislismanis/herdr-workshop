@@ -1032,12 +1032,12 @@ class TokenChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".git").mkdir()
             passed = Result("p", True)
-            for repo, times in (({"path": tmp}, 0), ({"path": tmp, "auto_approve": []}, 0), ({"path": tmp, "auto_approve": ["ticket"]}, 1)):
+            for repo, times in (({"path": tmp}, 0), ({"path": tmp, "auto_approve": []}, 0), ({"path": tmp, "auto_approve": ["work_item"]}, 1)):
                 with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.ready_merges", return_value=passed) as asked:
                     _repo("r", repo, {}, [])
                 self.assertEqual(asked.call_count, times, repo)
             with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value=""), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None):
-                found = {r.name: r.note for r in _repo("r", {"path": tmp, "auto_approve": ["ticket"]}, {}, [])}
+                found = {r.name: r.note for r in _repo("r", {"path": tmp, "auto_approve": ["work_item"]}, {}, [])}
             self.assertIn("no GitHub origin", found["r marking ready"])
 
     def test_a_base_with_no_required_check_warns_or_fails_in_admin_mode(self):
@@ -1085,7 +1085,7 @@ class TokenChecks(unittest.TestCase):
                     self.assertEqual(asked.call_args.args[4], "admin")
 
     def test_a_wrong_auto_approve_fails(self):
-        for value, ok in ((["ticket", "docs"], True), ("ticket", False), (["made-up"], False)):
+        for value, ok in ((["work_item", "docs"], True), ("work_item", False), (["made-up"], False)):
             with mock.patch("workshop.doctor._repo", return_value=[]), mock.patch("workshop.doctor.unresolved", return_value=[]), mock.patch("workshop.doctor._tools", return_value=[]), mock.patch("workshop.doctor._try", return_value=Result("x", True)), mock.patch("workshop.doctor.models", return_value=[]):
                 found = {r.name: r.ok for r in doctor({"repos": {"r": {"auto_approve": value}}}, False)}
             self.assertEqual(found["r auto_approve"], ok, value)
@@ -1484,7 +1484,7 @@ class Order(unittest.TestCase):
                      "prose_skill_check": result("prose skill"), "_repo": lambda name, *_, **__: [Result(f"{name} repo", True)], "models": result_list("models"), "probe_run": result("probe")}
             with mock.patch.multiple("workshop.doctor", **stubs):
                 found = doctor({"repos": {"a": {"path": "/a", "auto_approve": []}, "b": {"path": "/b"}}}, launch=False, runs=Path(tmp), probe=True)
-        self.assertEqual([r.name for r in found if "without you" not in r.name], ["tools", "scanners", "claude settings", "temp", "run folder", "name resolution", "gh login", "herdr server", "other server", "workshop version", "work item writes", "quarantined", "prose skill", "a auto_approve", "a repo", "b repo", "models", "probe"])
+        self.assertEqual([r.name for r in found if "without you" not in r.name], ["tools", "scanners", "saved files", "claude settings", "temp", "run folder", "name resolution", "gh login", "herdr server", "other server", "workshop version", "work item writes", "quarantined", "prose skill", "a auto_approve", "a repo", "b repo", "models", "probe"])
 
 
 def result_list(name):
@@ -1565,7 +1565,7 @@ class NameResolution(unittest.TestCase):
         self.assert_skipped(next(r for r in results if r.name == "r Principal token checks"), "api.github.com")
 
     def test_the_marking_ready_check_is_skipped_without_github(self):
-        repo = self.cfg["repos"]["github"] | {"auto_approve": ["ticket"]}
+        repo = self.cfg["repos"]["github"] | {"auto_approve": ["work_item"]}
         with mock.patch("workshop.doctor.ready_merges") as checked, mock.patch("workshop.doctor.github_repo", return_value="o/r"):
             results = _repo("r", repo, {}, [], missing=["api.github.com"])
         checked.assert_not_called()
@@ -1617,21 +1617,21 @@ class OldSteps(unittest.TestCase):
         with mock.patch("workshop.doctor.source_check", return_value=Result("s", True)):
             return {result.name: result for result in _repo("r", {"path": str(self.path)}, {}, [])}
 
-    def test_it_warns_of_each_old_step_with_its_file_and_new_name_and_passes(self):
+    def test_it_fails_on_each_old_step_with_its_file_and_new_name(self):
         file = self.own / "mine.toml"
         file.write_text(f"steps = {json.dumps(list(self.NAMES))}\n")
-        result = self.found()["r old step names"]
-        self.assertTrue(result.ok)
-        self.assertTrue(result.note.startswith("warning: "), result.note)
+        result = self.found()["r old names"]
+        self.assertFalse(result.ok)
+        self.assertIn(f"{file} has old names", result.detail)
         for old, new in self.NAMES.items():
-            self.assertIn(f"`{old}` to `{new}` in `{file}`", result.note)
+            self.assertIn(f"`{old}` to `{new}`", result.detail)
 
     def test_it_says_nothing_of_a_pipeline_with_no_old_step(self):
         (self.own / "mine.toml").write_text('steps = ["build", "design"]\n\n[step.design]\nkind = "gate"\nreport = "build"\n')
         (self.own / "broken.toml").write_text("steps = [[")
         (self.own / "odd.toml").write_text('steps = "design"\nstep = 1\n')
         found = self.found()
-        self.assertNotIn("r old step names", found)
+        self.assertNotIn("r old names", found)
         self.assertNotIn("r old prompt names", found)
 
     def test_it_warns_of_your_prompt_under_an_old_name_with_the_new_file_name(self):

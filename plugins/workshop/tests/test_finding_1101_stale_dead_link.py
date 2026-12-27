@@ -35,7 +35,7 @@ class StaleDeadLinkAndANote(Case):
 
     def test_the_builder_is_still_asked_for_a_design_note(self):
         run = self.qa(self.start(), 0)
-        self.engine._park(run, "stopped", "broken")
+        self.engine._stop_run(run, "stopped", "broken")
         (self.kept() / "ai-review.md").symlink_to(self.root / "gone.md")
         run = self.engine.retry(run, "Build it again.", to="build")
         run = self.review(self.build(run))

@@ -8,7 +8,7 @@ from unittest import mock
 import test_operator_act_done
 import test_pre_existing_tests as base
 from workshop import operator
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 from workshop.engine_steps import STEP_TIMEOUT
 from workshop.shell import ToolError, Unanswered
 
@@ -74,15 +74,15 @@ class Turn(test_operator_act_done.Case):
         for name, (by_itself, by_person) in goes.items():
             for left in (self.commit, self.edit):
                 with self.subTest(name, left=left.__name__):
-                    run = self.park_gone(self.reading())
+                    run = self.stop_gone(self.reading())
                     left()
                     self.held(by_itself(run))
-                    run = self.park_gone(self.reading())
+                    run = self.stop_gone(self.reading())
                     left()
                     self.assertEqual(by_person(run).stands, "working")
                     self.assertFalse(hasattr(self.tools, "discarded"))
             with self.subTest(name, left="nothing"):
-                self.assertEqual(by_itself(self.park_gone(self.reading())).stands, "working")
+                self.assertEqual(by_itself(self.stop_gone(self.reading())).stands, "working")
 
     def test_an_answer_that_is_no_persons_stops_where_the_agent_has_gone(self):
         run = self.asked(self.reading())
@@ -186,7 +186,7 @@ class Turn(test_operator_act_done.Case):
                 return self.finish_agent(run, run.step_agent, "ai-review", PASSED)
 
         for check in ("_check_premise", "_check_blocking", "_verdict_disagrees", "_left_problems"):
-            for failed in (ToolError("odd"), ValueError("odd"), Park("odd", "report")):
+            for failed in (ToolError("odd"), ValueError("odd"), Stop("odd", "report")):
                 with self.subTest(check, failed=type(failed).__name__):
                     run = ended(self.commit, check, failed)
                     self.held(run)

@@ -26,7 +26,7 @@ def opened(open_tab, tabs: bool = True) -> tuple[list[dict], str]:
     """The flag settings and the local settings of a new tab, and its brief."""
     made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
     with tempfile.TemporaryDirectory() as folder:
-        home = Path(folder) / "lead"
+        home = Path(folder) / "principal"
         with mock.patch.object(Tools, "open_board"), mock.patch("workshop.tools.run_json", side_effect=[SPACES, *([{"result": {"tabs": []}}] if tabs else []), made]), mock.patch("workshop.tools.run") as called, mock.patch("workshop.tools.Path.home", return_value=Path(folder)):
             open_tab(Tools(), home)
         local = json.loads((home / ".claude" / "settings.local.json").read_text())
@@ -88,13 +88,21 @@ class RunAgents(unittest.TestCase):
 
 class Command(unittest.TestCase):
     def test_the_config_value_opens_the_principal_with_the_lift(self):
-        for act, prefix in (("work_items", "[ai]"), ("tickets", "[ai]"), ("fix", "")):
-            with self.subTest(act=act), tempfile.TemporaryDirectory() as home:
-                config = Path(home) / "config.toml"
-                config.write_text(f'[operator]\nact = ["{act}"]\n[repos]\n', encoding="utf-8")
-                with mock.patch.dict("os.environ", {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": home}), cli_patch("Engine") as engine:
-                    self.assertEqual(main(["lead"]), 0)
-                self.assertEqual(engine.return_value.tools.open_principal.call_args.args[4], prefix)
+        for act, prefix in (("work_items", "[ai]"), ("fix", "")):
+            with self.subTest(act=act):
+                code, principal = self.lead(act)
+                self.assertEqual((code, principal.call_args.args[4]), (0, prefix))
+
+    def test_the_old_config_value_opens_nothing(self):
+        code, principal = self.lead("tickets")
+        self.assertEqual((code, principal.called), (1, False))
+
+    def lead(self, act):
+        with tempfile.TemporaryDirectory() as home:
+            config = Path(home) / "config.toml"
+            config.write_text(f'[operator]\nact = ["{act}"]\n[repos]\n', encoding="utf-8")
+            with mock.patch.dict("os.environ", {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": home}), cli_patch("Engine") as engine:
+                return main(["lead"]), engine.return_value.tools.open_principal
 
 
 class Doctor(unittest.TestCase):

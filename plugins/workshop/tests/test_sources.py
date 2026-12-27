@@ -120,7 +120,7 @@ class OriginalHeading(unittest.TestCase):
             self.assertEqual(ORIGINAL_LINE.split(body), before.split(body), repr(body))
 
 
-class LandedWrites(unittest.TestCase):
+class MergedWrites(unittest.TestCase):
     def jira(self):
         return JiraSource("repo", "ai", [], {"base_url": "https://x.test", "email": "a@b", "token": "t", "moves": {"review": "In Review"}})
 
@@ -135,7 +135,7 @@ class LandedWrites(unittest.TestCase):
             self.jira().report("DE-1", "[ai] Hello\n\n<!-- workshop:abc123 -->")
         self.assertTrue(call.call_args.args[2]["body"].endswith("Hello\n\nref abc123"))
 
-    def test_a_github_merge_has_landed_once_the_issue_is_closed(self):
+    def test_a_github_merge_has_merged_once_the_issue_is_closed(self):
         source = GitHubSource(mock.Mock(), "ai")
         with mock.patch.object(source, "labels", return_value=["ai-merged"]), mock.patch.object(source, "closed", side_effect=[False, True]):
             self.assertEqual([source.at("1", "merged"), source.at("1", "merged")], [False, True])

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.__main__ import main  # noqa: E402
 from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING  # noqa: E402
-from workshop.engine import Park  # noqa: E402
+from workshop.engine import Stop  # noqa: E402
 from workshop.features.without_me import check_config, doctor, queue  # noqa: E402
 from workshop.launch import begin_prepare  # noqa: E402
 from workshop.merging import finish_merges, merge, merge_listed  # noqa: E402
@@ -195,7 +195,7 @@ class Merges(Case):
 
     def test_a_merge_that_waited_is_weighed_again_and_a_persons_is_not(self):
         self.labels("size-l", "risk-low")
-        self.engine.store.write(MERGING, {URL: WAITS | {"lead": True}})
+        self.engine.store.write(MERGING, {URL: WAITS | {"no_go": True}})
         finish_merges(self.engine, self.cfg(BOTH))
         self.assertIn("DE-1 is L-low", self.engine.store.read(DROPPED)[URL]["why"])
         self.assertEqual(self.merged, [])
@@ -214,7 +214,7 @@ class Merges(Case):
         self.engine.store.write(MERGING, {URL: WAITS | {"fixing": "conflict-9", "fixed": "a1"}})
         finish_merges(self.engine, self.cfg(BOTH))
         entry = self.engine.store.read(MERGING)[URL]
-        self.assertEqual((entry["rounds"], entry.get("lead")), (1, True))
+        self.assertEqual((entry["rounds"], entry.get("no_go")), (1, True))
         self.tools.stale = 0
         self.labels("size-l", "risk-high")
         self.engine.store.write(MERGING, {URL: entry | {"ready": True, "since": 0.0, "rounds": 0}})
@@ -225,9 +225,9 @@ class Merges(Case):
     def test_a_draft_the_principal_merges_is_saved_as_the_principals_until_you_press_m(self):
         self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda work, url: self.tools.ci.append({"name": "e2e", "state": "IN_PROGRESS", "link": ""})
         self.assertIn("Marked #9 ready", self.go())
-        self.assertTrue(self.engine.store.read(MERGING)[URL]["lead"])
+        self.assertTrue(self.engine.store.read(MERGING)[URL]["no_go"])
         self.go(person=True)
-        self.assertFalse(self.engine.store.read(MERGING)[URL]["lead"])
+        self.assertFalse(self.engine.store.read(MERGING)[URL]["no_go"])
 
     def test_the_principal_never_approves_a_listed_pr_in_your_name(self):
         folder = self.engine.store.files(self.run_)
@@ -317,7 +317,7 @@ class Queue(Case):
             with self.subTest(table=table, labels=labels):
                 self.on(*labels)
                 if why:
-                    with self.assertRaisesRegex((ToolError, Park), why):
+                    with self.assertRaisesRegex((ToolError, Stop), why):
                         ask(self.cfg(table))
                     self.assertEqual(self.work_items.held, list(labels))
                 else:
@@ -335,7 +335,7 @@ class Queue(Case):
 
     def test_a_prepare_that_needs_no_talk_is_held_to_it_before_any_label(self):
         self.on("size-s", "risk-low")
-        with self.assertRaisesRegex(Park, "allows no queueing"):
+        with self.assertRaisesRegex(Stop, "allows no queueing"):
             begin_prepare(self.engine, self.cfg(None), "repo/7")
         self.assertEqual(self.work_items.held, ["size-s", "risk-low"])
 

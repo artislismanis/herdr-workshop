@@ -230,7 +230,7 @@ class SecondEnter(unittest.TestCase):
         self.assert_takes_enter()
 
     def test_the_size_card_holds_enter(self):
-        self.store.write(SIZING, {"9": {"ask": True, "ticket": "9", "size": "", "label": False}})
+        self.store.write(SIZING, {"9": {"ask": True, "work_item": "9", "size": "", "label": False}})
         self.board.sizing = ["9"]
         self.board.carry_on()
         self.assertEqual(self.board.asking.question, "What size is it?")

@@ -15,7 +15,7 @@ class EachActOnAStoppedRun(test_early_reset.EarlyReset):
     turn, to_cap, at_cap = (getattr(test_operator_review_cap.Capped, name) for name in ("turn", "to_cap", "at_cap"))
 
     def retry(self):
-        self.park_gone(self.start())
+        self.stop_gone(self.start())
         return lambda: self.tick([])
 
     def fix(self):
@@ -36,7 +36,7 @@ class EachActOnAStoppedRun(test_early_reset.EarlyReset):
         return self.resume_after_an_early_reset("blocked")
 
     def acts(self):
-        return [e["type"] for e in self.engine.store.history() if e["type"] in ("lead_retried", "lead_acted", "retried")]
+        return [e["type"] for e in self.engine.store.history() if e["type"] in ("operator_retried", "operator_acted", "retried")]
 
     def test_it_waits_while_the_question_is_open_and_goes_ahead_once_it_is_not(self):
         looks, rules = (self.retry, self.fix), (self.resume_at_the_planned_reset, self.resume_after_an_early_reset, self.resume_at_the_limit_menu)

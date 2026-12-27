@@ -42,8 +42,8 @@ class Score(unittest.TestCase):
         auth = [("app/auth/guard.py", 0, 1)]
         self.assertEqual(Policy().never_auto(auth[0][0]), ["auth"])
         self.assertGreater(score(auth, Policy()), self.of(("docs/guide.md", 300, 0)))
-        self.assertEqual(decide(Policy(), auth, 0.0, "ticket", LOW)[0], "asks")
-        self.assertEqual(decide(Policy(), SMALL, 0.0, "ticket", LOW | {"risk": "high"}), ("asks", ["the reviewer rated the risk high"]))
+        self.assertEqual(decide(Policy(), auth, 0.0, "work_item", LOW)[0], "asks")
+        self.assertEqual(decide(Policy(), SMALL, 0.0, "work_item", LOW | {"risk": "high"}), ("asks", ["the reviewer rated the risk high"]))
 
 
 class Percentile(unittest.TestCase):
@@ -133,18 +133,18 @@ class Rules(unittest.TestCase):
     def test_the_strictest_rule_wins(self):
         policy = self.load(self.rule("approves") + self.rule(override="{ percentile = 3 }") + self.rule(override="{ confidence = 10 }"))
         files = [("src/a.py", 1, 0)]
-        self.assertEqual(decide(policy, files, 3, "ticket", LOW | {"confidence": 10}), ("passes", []))
-        self.assertEqual(len(decide(policy, files, 4, "ticket", LOW | {"confidence": 9})[1]), 2)
+        self.assertEqual(decide(policy, files, 3, "work_item", LOW | {"confidence": 10}), ("passes", []))
+        self.assertEqual(len(decide(policy, files, 4, "work_item", LOW | {"confidence": 9})[1]), 2)
         strict = self.load(self.rule("approves") + self.rule())
-        self.assertEqual(decide(strict, files, 0, "ticket", LOW), ("asks", ["never_auto: src/a.py (Mine)"]))
+        self.assertEqual(decide(strict, files, 0, "work_item", LOW), ("asks", ["never_auto: src/a.py (Mine)"]))
         self.assertGreater(score(files, strict), 1000)
 
     def test_your_file_cant_loosen_a_built_in(self):
         policy = self.load(self.rule("approves", '["**"]') + self.rule(paths='["app/auth/**"]', override="{ percentile = 100, confidence = 1 }"))
         self.assertEqual(policy.error, "")
-        self.assertEqual(decide(policy, [("app/auth/a.py", 1, 0)], 0, "ticket", LOW)[0], "asks")
+        self.assertEqual(decide(policy, [("app/auth/a.py", 1, 0)], 0, "work_item", LOW)[0], "asks")
         looser = self.load(self.rule(override="{ percentile = 100, confidence = 1 }"))
-        self.assertEqual(len(decide(looser, [("src/a.py", 1, 0)], 6, "ticket", LOW | {"confidence": 7})[1]), 2)
+        self.assertEqual(len(decide(looser, [("src/a.py", 1, 0)], 6, "work_item", LOW | {"confidence": 7})[1]), 2)
 
     def test_a_file_that_doesnt_load_asks_and_says_why(self):
         for text in (
@@ -152,7 +152,7 @@ class Rules(unittest.TestCase):
             self.rule(paths='["/src/**"]'), self.rule(paths='["*.{js,ts}"]'), self.rule() + "overide = 1\n", self.rule(override="{}"),
             self.rule(override="{ percentile = 101 }"), self.rule(override="{ confidence = 8.5 }"), '[[rules]]\npaths = ["a"]\nverdict = "comments"\n',
         ):
-            verdict, why = decide(self.load(text), SMALL, 0, "ticket", LOW)
+            verdict, why = decide(self.load(text), SMALL, 0, "work_item", LOW)
             self.assertEqual((verdict, "didn't load" in why[0]), ("asks", True), text)
         self.assertTrue(load_policy(self.root / "missing.toml").error)
         self.assertEqual(load_policy(None), Policy(BUILT_IN))
@@ -167,7 +167,7 @@ class Rules(unittest.TestCase):
 
 class Decide(unittest.TestCase):
     def test_all_of_it_in_order_passes(self):
-        self.assertEqual(decide(Policy(), SMALL, 5, "ticket", LOW), ("passes", []))
+        self.assertEqual(decide(Policy(), SMALL, 5, "work_item", LOW), ("passes", []))
 
     def test_each_condition_alone_makes_it_ask(self):
         for change in (
@@ -182,12 +182,12 @@ class Decide(unittest.TestCase):
             {"reviewer": LOW | {"safe": []}},
             {"reviewer": LOW | {"confidence": 7}},
         ):
-            given = {"policy": Policy(), "files": SMALL, "ranked": 5, "source": "ticket", "reviewer": LOW} | change
+            given = {"policy": Policy(), "files": SMALL, "ranked": 5, "source": "work_item", "reviewer": LOW} | change
             verdict, why = decide(**given)
             self.assertEqual((verdict, len(why)), ("asks", 1), change)
 
     def test_every_reason_is_listed(self):
-        why = decide(Policy(), [("auth.py", 1, 0)], 90, "ticket", {"risk": "high", "safe": [], "confidence": 2})[1]
+        why = decide(Policy(), [("auth.py", 1, 0)], 90, "work_item", {"risk": "high", "safe": [], "confidence": 2})[1]
         self.assertEqual(len(why), 5)
 
     def test_each_source_has_its_bar(self):
@@ -197,9 +197,9 @@ class Decide(unittest.TestCase):
 
     def test_only_a_small_or_unsized_work_item_can_pass(self):
         for size in ("S", ""):
-            self.assertEqual(decide(Policy(), SMALL, 5, "ticket", LOW, size), ("passes", []))
+            self.assertEqual(decide(Policy(), SMALL, 5, "work_item", LOW, size), ("passes", []))
         for size in ("M", "L"):
-            self.assertEqual(decide(Policy(), SMALL, 5, "ticket", LOW, size), ("asks", [f"it's sized {size}, and only S is a candidate"]))
+            self.assertEqual(decide(Policy(), SMALL, 5, "work_item", LOW, size), ("asks", [f"it's sized {size}, and only S is a candidate"]))
 
     def test_a_gate_goes_by_the_source_alone(self):
         self.assertEqual((at_gate("work_item")[0], at_gate("docs")), ("asks", ("passes", [])))

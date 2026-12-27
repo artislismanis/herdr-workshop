@@ -44,7 +44,7 @@ class Digest(unittest.TestCase):
         return found
 
     def test_names_your_review_send_backs_first_with_one_action(self):
-        self.log([rework("1"), rework("2"), rework("3"), spent("1", "build", 1.0), spent("1", "qa", 1.0), spent("1", "design", 1.0), {"at": "2026-12-01T10:00:00Z", "type": "sent_back", "repo": "a", "key": "1", "step": "build", "by": "qa", "verdict": "FAILED"}])
+        self.log([rework("1"), rework("2"), rework("3"), spent("1", "build", 1.0), spent("1", "qa", 1.0), spent("1", "design", 1.0), {"at": "2026-12-01T10:00:00Z", "type": "sent_to", "repo": "a", "key": "1", "step": "build", "by": "check", "sender": "qa", "verdict": "FAILED"}])
         first = self.week()["findings"][0]
         self.assertEqual(first["source"], "send-backs")
         self.assertIn("Your review feedback", first["finding"])
@@ -57,21 +57,21 @@ class Digest(unittest.TestCase):
         self.log(events)
         shares = self.engine.store.root / "shares"
         shares.mkdir()
-        (shares / "stats-share-2026-12-01.json").write_text(json.dumps({"shadow": [{"source": "ticket", "judged": 9, "matched": 3, "false_approvals": 4, "missed_savings": 2, "agreement": 0.33}]}), encoding="utf-8")
+        (shares / "stats-share-2026-12-01.json").write_text(json.dumps({"shadow": [{"source": "work_item", "judged": 9, "matched": 3, "false_approvals": 4, "missed_savings": 2, "agreement": 0.33}]}), encoding="utf-8")
         found = self.week()["findings"]
         self.assertEqual(len(found), 5)
         self.assertEqual({one["source"] for one in found}, {"send-backs", "spend", "stops", "shadow", "outliers"})
         self.assertEqual([one["id"] for one in found], [1, 2, 3, 4, 5])
 
-    def test_names_the_dear_work_item_and_reads_a_shared_file_with_the_old_names(self):
+    def test_names_the_dear_work_item_and_reads_a_shared_file(self):
         self.log([spent("1", "build", 1.0), spent("2", "design", 1.0), spent("9", "qa", 30.0)])
         shares = self.engine.store.root / "shares"
         shares.mkdir()
-        old = {"schema": 2, "tickets": {"finished": 3}, "shadow": [{"source": "ticket", "judged": 9, "agreement": 0.33, "false_approvals": 4, "missed_savings": 2}]}
-        (shares / "stats-share-2026-12-01.json").write_text(json.dumps(old), encoding="utf-8")
+        shared = {"schema": 2, "work_items": {"finished": 3}, "shadow": [{"source": "work_item", "judged": 9, "agreement": 0.33, "false_approvals": 4, "missed_savings": 2}]}
+        (shares / "stats-share-2026-12-01.json").write_text(json.dumps(shared), encoding="utf-8")
         found = {one["source"]: one["finding"] for one in self.week()["findings"]}
         self.assertIn("`a/9` cost $30.00", found["outliers"])
-        self.assertIn("33% of 9 verdicts for `ticket`", found["shadow"])
+        self.assertIn("33% of 9 verdicts for `work_item`", found["shadow"])
 
     def test_quiet_log_adds_no_finding_and_no_notice(self):
         self.log([spent("1", "build", 1.0), spent("2", "design", 1.0), spent("3", "qa", 1.0)])

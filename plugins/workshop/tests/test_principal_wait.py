@@ -105,7 +105,7 @@ class Ends(Wait):
         one = json.dumps(" ".join(forged.split()))
         cases = {
             "wait": ({"reason": forged}, "wait", f"r/1 waits for the person: {one}"),
-            "lead_left": ({"suggest": forged}, "stop", f"r/1 is stopped, and the Operator left it: {one}"),
+            "operator_left": ({"suggest": forged}, "stop", f"r/1 is stopped, and the Operator left it: {one}"),
             "write_gave_up": ({"write": "comment", "reason": forged}, "working", f"r/1: workshop gave up on a comment for its work item: {one}"),
             "decided": ({"via": "card", "ask": forged, "choice": "no"}, "working", f'r/1: the person answered {one} with "no"'),
         }
@@ -148,7 +148,7 @@ class Stops(Wait):
         self.addCleanup(self.quiet.stop)
 
     def test_a_stop_retried_by_the_tick_a_rule_or_the_operator_does_not_end_it(self):
-        for kind, fields in (("resumed", {}), ("rule_retried", {"rule": "lint"}), ("lead_acted", {"what": "retry"})):
+        for kind, fields in (("resumed", {}), ("rule_retried", {"rule": "lint"}), ("operator_acted", {"what": "retry"})):
             with self.subTest(kind):
                 self.store.write("wait-principal.json", {})
                 self.later(1, lambda: (self.run_(stands="stop"), self.event("stop", (NOW - self.now) / 60, reason="CI failed", step="ci")))
@@ -157,12 +157,12 @@ class Stops(Wait):
                 self.assertEqual(self.wait(), 'r/3 waits for the person: "A question"')
 
     def test_a_stop_the_operator_left_ends_it_at_once(self):
-        self.later(1, lambda: (self.run_(stands="stop"), self.event("lead_left", 0, suggest="Split it")))
+        self.later(1, lambda: (self.run_(stands="stop"), self.event("operator_left", 0, suggest="Split it")))
         self.assertEqual(self.wait(), 'r/1 is stopped, and the Operator left it: "Split it"')
         self.assertEqual(self.now - NOW, 60)
 
     def test_a_stop_the_operator_left_that_moved_on_is_not_told(self):
-        self.later(1, lambda: (self.run_(stands="working"), self.event("lead_left", 0, suggest="Split it")))
+        self.later(1, lambda: (self.run_(stands="working"), self.event("operator_left", 0, suggest="Split it")))
         self.later(20, lambda: self.waiting("3"))
         self.assertEqual(self.wait(), 'r/3 waits for the person: "A question"')
 
@@ -573,7 +573,7 @@ class Size(Wait):
         (folder / f"{name}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def test_a_chat_over_the_size_is_told_and_one_at_it_is_not(self):
-        home = self.store.root / "lead"
+        home = self.store.root / "principal"
         for size, told in ((principal_wait.FULL, False), (principal_wait.FULL + 1, True)):
             with self.subTest(size):
                 self.store.write("wait-principal.json", {})
@@ -588,7 +588,7 @@ class Size(Wait):
                         self.assertIn(wanted, lines[1])
 
     def test_with_no_chat_id_the_last_chat_written_to_counts(self):
-        home = self.store.root / "lead"
+        home = self.store.root / "principal"
         self.fake = [("held", "r/1 is held", False)]
         self.chat(home, principal_wait.FULL + 1, name="last")
         self.chat(home, 900_000, name="older")
@@ -598,14 +598,14 @@ class Size(Wait):
 
     def test_a_chat_that_cannot_be_read_is_told(self):
         self.fake = [("held", "r/1 is held", False)]
-        self.chat(self.store.root / "lead", 1000)
+        self.chat(self.store.root / "principal", 1000)
         with mock.patch.object(principal_wait.transcripts, "turns", side_effect=OSError("sealed")):
             self.assertEqual(self.wait().splitlines(), ["r/1 is held", "Can't tell how much this chat holds: sealed"])
 
     def test_a_workstream_lead_is_told_to_ask_for_a_new_session(self):
         workstreams.split(self.store, "r", [("1", "")], "The design.")
         self.fake = [("held", "r/1 is held", False)]
-        self.chat(self.store.root / "lead" / WORKSTREAM, principal_wait.FULL + 1)
+        self.chat(self.store.root / "principal" / WORKSTREAM, principal_wait.FULL + 1)
         said = self.wait("r/1")
         self.assertIn(f"lead-handover/{WORKSTREAM}.md", said)
         self.assertIn("ask the person to close this tab", said)
@@ -619,7 +619,7 @@ class Holds(Wait):
 
     def setUp(self):
         super().setUp()
-        self.home = self.store.root / "lead"
+        self.home = self.store.root / "principal"
         self.chat(self.home, principal_wait.FULL + 1)
 
     def wrote(self, minutes_ago, text="Hold on", home=None):
@@ -683,7 +683,7 @@ class Holds(Wait):
 
     def test_a_workstream_lead_is_held_by_its_own_chat_and_by_a_question(self):
         workstreams.split(self.store, "r", [("1", "")], "The design.")
-        own = self.store.root / "lead" / WORKSTREAM
+        own = self.store.root / "principal" / WORKSTREAM
         self.chat(own, principal_wait.FULL + 1)
         self.wrote(1)  # in the Principal chat, not its own
         self.assertIn("This chat holds", self.told("r/1"))

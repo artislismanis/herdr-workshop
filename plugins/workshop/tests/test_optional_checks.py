@@ -59,7 +59,7 @@ class OptionalChecks(Case):
             self.assertIn(line, self.report(run))
             self.assertIn(line, self.source.reports[-1])
 
-    def assert_sent_back(self, run):
+    def assert_went_back(self, run):
         self.assertEqual((run.current["id"], self.tools.reruns), ("build", []))
 
     def test_it_is_rerun_and_not_sent_back(self):
@@ -84,11 +84,11 @@ class OptionalChecks(Case):
         self.assertEqual(len(self.tools.reruns), 1)
 
     def test_a_required_one_goes_back_at_once_with_an_optional_one_beside_it(self):
-        self.assert_sent_back(self.seen(check("test", "FAILURE"), RED))
+        self.assert_went_back(self.seen(check("test", "FAILURE"), RED))
 
     def test_the_fix_is_told_which_red_ones_the_base_doesnt_require(self):
         run = self.seen(check("test", "FAILURE"), RED, check("lint"))
-        self.assert_sent_back(run)
+        self.assert_went_back(run)
         self.assertEqual([line for line in self.report(run).splitlines() if "require" in line], [f"- Failed, though main doesn't require it: evals {OTHER_RUN}"])
         self.assertTrue(self.report(run).endswith("VERDICT: FAILED\n"))
         self.assertEqual(run.left_red, {})  # only a pass leaves one red
@@ -99,7 +99,7 @@ class OptionalChecks(Case):
                 self.setUp()
                 self.tools.required = ["test", "build"]
                 run = self.seen(check("test", state), check("build", "SKIPPED"), RED, check("docs", "SKIPPED"))
-                self.assert_sent_back(run)
+                self.assert_went_back(run)
                 self.assertEqual([line for line in self.report(run).splitlines() if "require" in line], [f"- Failed, though main doesn't require it: evals {OTHER_RUN}", f"- Skipped, though main requires it: build {RUN}"])
 
     def test_no_red_one_is_named_as_not_required_where_it_may_be(self):
@@ -108,11 +108,11 @@ class OptionalChecks(Case):
                 self.setUp()
                 self.tools.required_checks = mock.Mock(side_effect=[required] * 9)
                 run = self.seen(*needed, RED)
-                self.assert_sent_back(run)
+                self.assert_went_back(run)
                 self.assertNotIn("doesn't require it", self.report(run))
 
     def test_a_skipped_required_one_beside_a_red_one_goes_back(self):
-        self.assert_sent_back(self.seen(check("test", "SKIPPED"), RED))
+        self.assert_went_back(self.seen(check("test", "SKIPPED"), RED))
 
     def test_a_skipped_required_one_with_nothing_red_passes(self):
         run = self.seen(check("test", "SKIPPED"), check("evals"))
@@ -139,12 +139,12 @@ class OptionalChecks(Case):
 
     def test_a_failed_read_of_the_required_checks_sends_it_back(self):
         self.tools.required_checks = mock.Mock(side_effect=ToolError("404"))
-        self.assert_sent_back(self.seen(NEEDED, RED))
+        self.assert_went_back(self.seen(NEEDED, RED))
         self.assertIn("required checks: 404", self.logged("check_failed"))
 
     def test_a_base_that_requires_nothing_sends_it_back(self):
         self.tools.required = []
-        self.assert_sent_back(self.seen(NEEDED, RED))
+        self.assert_went_back(self.seen(NEEDED, RED))
 
     def test_a_dropped_connection_or_the_limit_waits_for_the_read(self):
         for failed in (Offline("no route"), Limited("used up")):

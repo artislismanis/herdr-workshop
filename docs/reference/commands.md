@@ -13,6 +13,18 @@ Commands that act on a run take the lock in the order they asked, `workshop adva
 
 `workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. It must be the first word after the command. `rerequest <url>` asks for a review again after changes or a lost approval. The notes below add what `help` does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
 
+### One advance waits at a time
+
+Herdr starts a `workshop advance` each time an agent changes status. A command that a step runs, such as its tests, starts one as it ends. Each `advance` looks at every run, so only one needs to wait.
+
+While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit. It lives on when workshop stops the command of a step that started it.
+
+A new `advance` can wait as soon as this one has the lock. This one has read no run yet, so no change is lost. The new one joins the end of the line.
+
+If the code of workshop changed during the wait, it starts again on the new code. It then waits at the end of the line. If it can't start again, it says so on stderr and exits with code 1. The next tick picks the runs up.
+
+The log of the tick has one entry on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held is only the time with the lock. It leaves out each pause where a merge lets go of the lock.
+
 ### Feature files
 
 A file in `features/` can hold any of these names:
@@ -27,14 +39,14 @@ A file in `features/` can hold any of these names:
 - `tick_done(engine, cfg)`: work once a timed tick has got to its end, outside the lock. It runs after the look at the backlog. A tick that fails skips it.
 - `tick_last(engine, cfg, root)`: work after all else in a timed tick, outside the lock. `root` is the folder of the lock.
 - `pr_opened(engine, run, work)`: work as a run opens its PR. Workshop calls it again for a new PR.
-- `sent_back(engine, run, step, target, verdict)`: a verdict has sent the work from `step` back to `target`. It is `REJECTED` for your no.
+- `sent_to(engine, run, step, target, verdict)`: a verdict has sent the work from `step` back to `target`. It is `REJECTED` for your no.
 - `prompt_added(engine, run, step)`: text to add to the end of the prompt of `step`, or an empty string.
 - `turn_ended(engine, run, step)`: what to tell the agent before its step ends, or an empty string.
 - `step_finished(engine, run, step)`: work once a step's agent has finished.
 - `step_passed(engine, run, step)`: work when you pass a stopped step by hand.
 - `stats_lines(events)` and `stats_figures(events)`: lines for `workshop stats`, and a dict to add to its `--json`.
 
-An error in a hook costs that feature alone. This holds for `consult`, `settle`, `tick_ended`, `tick_done`, `tick_last`, `pr_opened`, `prompt_added`, `turn_ended`, `step_finished`, `step_passed` and `sent_back`. Workshop prints it and logs `check_failed`. For `consult`, `settle`, `tick_ended`, `tick_done` and `tick_last`, a repeat of an error is not logged. Workshop logs again when the message differs, or when it comes back after the hook has worked. An error in `doctor` is a failed result, and the rest still print. An error in `check_settings` or `check_config` stops most commands. Workshop prints the file and the error. `workshop doctor` carries on and shows a failed result. A file that won't import still stops `workshop` commands with its name.
+An error in a hook costs that feature alone. This holds for `consult`, `settle`, `tick_ended`, `tick_done`, `tick_last`, `pr_opened`, `prompt_added`, `turn_ended`, `step_finished`, `step_passed` and `sent_to`. Workshop prints it and logs `check_failed`. For `consult`, `settle`, `tick_ended`, `tick_done` and `tick_last`, a repeat of an error is not logged. Workshop logs again when the message differs, or when it comes back after the hook has worked. An error in `doctor` is a failed result, and the rest still print. An error in `check_settings` or `check_config` stops most commands. Workshop prints the file and the error. `workshop doctor` carries on and shows a failed result. A file that won't import still stops `workshop` commands with its name.
 
 ### Marks on a feature command
 
@@ -223,7 +235,7 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 Every run has the same fields wherever it appears: `repo`, `key`, `label`, `state`, `held_as`, `step`, `reason`, `held`, `pr`, `outcome`, `outcome_text`, `left_as`, `branch`, `worktree`, `begun`, `your_turn`, `waits_on`, `held_since`, `hold_reason`, `unread_note`, `waiting_for`, `progress` and `next_look`. The last three are for a run that [waits for data](board.md#what-waits-but-not-for-you). `next_look` is in seconds since 1970. Any other run has `""`, `""` and `0.0`.
 
-`outcome` and `left_as` hold what `landed` held. A run has ended where `outcome` has a word. `left_as` can have one before that, as with a green fix or an open talk. For each word in the two fields, see [The outcome of a run](run-files.md#the-outcome-of-a-run). In `events`, the type `ended` is what `landed` was.
+A run has ended where `outcome` has a word. `left_as` can have one before that, as with a green fix or an open talk. For each word in the two fields, see [The outcome of a run](run-files.md#the-outcome-of-a-run).
 
 | Command | Top-level keys | Each entry |
 |---|---|---|

@@ -260,7 +260,7 @@ class AStoppedRun(EarlyReset):
         self.stop_on_second_cut(act=["resume"])
         run = self.beat(0, ["resume"])
         self.transcript(weekly=SECOND)
-        self.engine._park(run, "tasks finished without writing tasks.md.", "report")
+        self.engine._stop_run(run, "tasks finished without writing tasks.md.", "report")
         self.engine.save(run)
         self.assertEqual(self.beat(99, ["resume"]).stands, "stop")
         self.now = SECOND + RETRY_AFTER
@@ -497,7 +497,7 @@ class Properties(EarlyReset):
     def test_without_resume_in_act_a_stopped_run_stays_with_you(self):
         for seed in range(40):
             rng = random.Random(seed)
-            act = rng.sample(["fix", "merge-finished", "merge", "tickets"], rng.randint(0, 4))
+            act = rng.sample(["fix", "merge-finished", "merge", "work_items"], rng.randint(0, 4))
             with self.subTest(seed=seed, act=act):
                 self.setUp()
                 status = rng.choice(["idle", "blocked"])

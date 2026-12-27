@@ -9,7 +9,7 @@ from unittest import mock
 import test_finding_1268_edit_in_a_copy_skipped as copies
 from fakes import to_draft
 from test_engine_dropping import git
-from workshop.engine_base import Park
+from workshop.engine_base import Stop
 
 
 class MarkOutlivesTheLog(copies.EditInACopySkipped):
@@ -42,7 +42,7 @@ class MarkOutlivesTheLog(copies.EditInACopySkipped):
         was = self.tip()
         self.assertIn("their-edit", self.on_origin())
         git(self.work, "rebase", "-q", "--onto", self.below_head, "HEAD~1")  # leaves out "all of it"
-        with self.assertRaisesRegex(Park, "drop work that isn't clearly this run's"):
+        with self.assertRaisesRegex(Stop, "drop work that isn't clearly this run's"):
             self.engine._push(run, self.work)
         self.assertEqual(self.tip(), was)
 

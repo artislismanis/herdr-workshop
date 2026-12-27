@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_leftovers as leftovers_tests  # noqa: E402
 from test_engine_dropping import git  # noqa: E402
-from workshop.engine_base import Park  # noqa: E402
+from workshop.engine_base import Stop  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.store import Run  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
@@ -47,7 +47,7 @@ class RestartOntoANewPrBelow(leftovers_tests.ClosedWorkItems):
         return self.engine.start("r", "7", self.repo, "workshop/6", load("delivery"), self.source, restart=True, below="6")
 
     def test_a_branch_with_commits_of_its_own_is_refused(self):
-        with self.assertRaisesRegex(Park, "commits of its own"):
+        with self.assertRaisesRegex(Stop, "commits of its own"):
             self.restart_onto_6(own=True)
 
     def test_a_branch_with_none_moves_onto_the_new_pr_below(self):

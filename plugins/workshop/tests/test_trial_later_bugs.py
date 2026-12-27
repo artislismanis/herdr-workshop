@@ -28,10 +28,10 @@ LOG = [
     step("ci", verdict="FAILED"), step("ci", verdict="PASS"), step("ci", verdict="FAILED"),
     *built("main", "2", "https://github.com/o/r/pull/8"),
     # The second check, a restart and the fix are each logged under another key or claim.
-    ev("independent_verdict", "rev-7", 11, blocking=["F1", "F2"], head="a"),
-    ev("independent_verdict", "rev-7", 11, blocking=["F1"], head="a"),
-    ev("independent_verdict", "rev-7", 11, blocking=["F1"], head="b"),
-    ev("independent_verdict", "rev-8", 11, blocking=[], head="c"),
+    ev("second_ai_verdict", "rev-7", 11, blocking=["F1", "F2"], head="a"),
+    ev("second_ai_verdict", "rev-7", 11, blocking=["F1"], head="a"),
+    ev("second_ai_verdict", "rev-7", 11, blocking=["F1"], head="b"),
+    ev("second_ai_verdict", "rev-8", 11, blocking=[], head="c"),
     ev("claimed", day=12),
     ev("followed_up", day=12, pr=PR, fix="https://github.com/o/r/pull/9"),
     ev("followed_up", "2", 12, pr=PR, fix="https://github.com/o/r/pull/9"),
@@ -51,9 +51,9 @@ class LaterBugs(unittest.TestCase):
     def test_a_check_made_before_a_rebuild_stays_with_the_run_that_had_built_the_pr(self):
         log = [
             *built("trial", "1", PR),
-            ev("independent_verdict", "rev-7", 11, blocking=["F1"], head="a"),
+            ev("second_ai_verdict", "rev-7", 11, blocking=["F1"], head="a"),
             ev("claimed", day=12), step("open-pr", pr=PR),
-            ev("independent_verdict", "rev-7", 13, blocking=["F1"], head="b"),
+            ev("second_ai_verdict", "rev-7", 13, blocking=["F1"], head="b"),
         ]
         row = trial.rows(log)[0]
         self.assertEqual((row["second_checks"], row["second_check_bugs"]), (1, 1))
@@ -62,7 +62,7 @@ class LaterBugs(unittest.TestCase):
         leaving = ev("trial_left", step="ai-review", reason="the work item is high risk")
         for arm in ("trial", "main"):
             with self.subTest(arm=arm):
-                log = [*built(arm, "1", PR)[:3], leaving, *built(arm, "1", PR)[3:], step("ci", verdict="FAILED"), ev("independent_verdict", "rev-7", 11, blocking=["F1"], head="a")]
+                log = [*built(arm, "1", PR)[:3], leaving, *built(arm, "1", PR)[3:], step("ci", verdict="FAILED"), ev("second_ai_verdict", "rev-7", 11, blocking=["F1"], head="a")]
                 self.assertEqual(trial.rows(log), [])
                 pipelines = [{"steps": [{"id": "ai-review", "trial": {"runs": 0}}]}]
                 self.assertEqual(trial.overdue(pipelines, log), {})

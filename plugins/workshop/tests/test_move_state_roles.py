@@ -5,14 +5,16 @@ import json
 import os
 import random
 import re
+import time
 import unittest
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import test_move_state_format_3 as three
-from workshop import saved_names
-from workshop.saved_names import OLD_TABLE
+from workshop import without_me
+from workshop.engine_base import MERGING
 
 move_state = three.move_state
 RUN = "runs/shop--K-1"
@@ -24,7 +26,7 @@ MOVES = FILES | {name: name.replace("lead", "principal", 1) for name in FOLDER}
 class Roles(three.Format3):
     def setUp(self):
         super().setUp()
-        for patch in (mock.patch.object(saved_names, "ROWS", three.SHIPPED), *(mock.patch.object(os, name, lambda *_: None) for name in ("sync", "fsync"))):
+        for patch in (three.shipped(), *(mock.patch.object(os, name, lambda *_: None) for name in ("sync", "fsync"))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -188,6 +190,133 @@ class Undoes(Roles):
             at.write_text(json.dumps(listed | {"folders": folders}))
             self.stops("`folders` holds what no move writes", "Nothing is written.")
 
+    def test_a_list_with_a_wrong_name_for_the_rules_of_agents_is_refused(self):
+        """An undo builds the deny rules of agents from these names."""
+        self.roles()
+        self.write("agent-settings/builder.json", {"permissions": {"deny": ["Edit(~/.local/state/workshop/lead/**)", "Edit(~/.local/state/workshop/runs/*/ticket.json)"]}})
+        self.apply()
+        at = self.last() / move_state.LIST
+        listed = json.loads(at.read_text())
+        self.assertEqual({"lead", "ticket.json"} - {*listed["guarded"]}, set())
+        for guarded in ({"../ticket.json": "work-item.json"}, {"": "principal"}, *({"lead": new} for new in ("../principal", "a/b", "*", "", 1, None))):
+            with self.subTest(guarded):
+                at.write_text(json.dumps(listed | {"guarded": guarded}))
+                self.stops("`guarded` holds what is no name of a file or folder", "Nothing is written.")
+
+
+class Merges(Roles):
+    """`merging.json` has each merge that waits. A lost mark would make one that no person allowed look like one they did."""
+
+    def begun(self):
+        self.run_2()
+        self.write(MERGING, {"u/1": {"lead": True, "at": 1}, "u/2": {"at": 2}})
+        before = self.snap()
+        self.apply()
+        return before
+
+    def test_the_mark_that_no_person_gave_a_go_moves_and_an_undo_gives_the_file_back(self):
+        before = self.begun()
+        found = self.read(MERGING)
+        self.assertEqual(found, {"u/1": {"no_go": True, "at": 1}, "u/2": {"at": 2}})
+        self.assertEqual([without_me.alone(SimpleNamespace(person=False), entry) for entry in found.values()], [True, False])
+        self.undo()
+        self.assertEqual(self.snap(), before)
+
+    def test_an_undo_keeps_what_changed_since_with_the_old_mark(self):
+        self.begun()  # since then the go for `u/1` has ended, a person gave one for `u/2`, and `u/3` came
+        self.write(MERGING, {"u/2": {"no_go": False, "at": 2}, "u/3": {"no_go": True}})
+        self.undo()
+        self.assertEqual(self.read(MERGING), {"u/2": {"lead": False, "at": 2}, "u/3": {"lead": True}})
+
+    def test_an_undo_never_brings_back_a_file_that_is_gone(self):
+        self.begun()
+        (self.root / MERGING).unlink()
+        self.undo()
+        self.assertFalse((self.root / MERGING).exists())
+
+    def test_a_file_nobody_can_read_stops_the_undo(self):
+        self.begun()
+        self.write(MERGING, "{")
+        self.stops(f"{MERGING}: can't be read", "Nothing is written.")
+
+
+class Outside(Roles):
+    """What an undo leaves alone: a click that no longer counts, a note that changed and a file behind a link."""
+
+    def copy(self):
+        path = Path(move_state.COPIES).expanduser() / "one.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"repo": "shop", "ticket": "K-1"}')
+        return path
+
+    def test_a_click_that_changed_since_or_holds_no_click_never_comes_back(self):
+        old, new = (f"agent-settings/goes/{kind}-a.json" for kind in ("ticket", "work_item"))
+        click = {"kind": "ticket", "at": time.time(), "said": "Yes"}
+        for before, after in ((click, click | {"said": "No"}), ([1], [1])):
+            with self.subTest(before):
+                self.fresh()
+                self.run_2()
+                self.write(old, before)
+                self.apply()
+                self.write(new, after)
+                there = (self.root / new).read_bytes()
+                self.undo()
+                self.assertEqual([(self.root / name).exists() for name in (old, new)], [False, False])
+                self.assertEqual(self.split()[1], {new: there})
+
+    def test_a_note_of_a_test_copy_that_changed_since_or_is_a_link_stays_as_it_is(self):
+        self.run_2()
+        note, away = self.copy(), self.temp / "away.json"
+        self.apply()
+        moved = note.read_text()
+        self.assertEqual(json.loads(moved), {"repo": "shop", "work_item": "K-1"})
+        note.write_text(changed := '{"repo": "shop", "work_item": "K-2"}')
+        self.undo()
+        self.assertEqual(note.read_text(), changed)
+        self.copy()
+        self.apply()
+        note.rename(away)
+        note.symlink_to(away)
+        self.undo()
+        self.assertEqual((note.is_symlink(), away.read_text()), (True, moved))
+
+    def test_a_list_with_a_wrong_note_of_a_test_copy_is_refused(self):
+        self.roles()
+        self.copy()
+        self.apply()
+        at = self.last() / move_state.LIST
+        listed = json.loads(at.read_text())
+        (whole,) = listed["copies"]
+        for entry, said in (
+            (whole | {"old": "../../../away.json"}, "`copies` holds what is no name of a file"),
+            *((whole | {key: 1}, f"`{key}` is missing or has a wrong type") for key in ("old", "old_sha256", "new_sha256")),
+        ):
+            with self.subTest(entry):
+                at.write_text(json.dumps(listed | {"copies": [entry]}))
+                self.stops(said, "Nothing is written.")
+
+    def test_a_settings_file_that_is_a_link_or_in_a_linked_folder_stays_as_it_is(self):
+        rule = lambda folder: json.dumps({"permissions": {"deny": [f"Edit(~/.local/state/workshop/{folder}/**)"]}})
+        whole, inside, plain = (self.temp / f"tree-{name}" for name in ("file", "folder", "plain"))
+        away = self.temp / "away"
+        for folder in (away, whole / ".claude", inside, plain / ".claude"):
+            folder.mkdir(parents=True)
+        for tree in (whole, inside, plain):
+            self.run_2(tree.name, worktree=str(tree))
+        (self.root / "agent-settings").mkdir()
+        links = {self.root / "agent-settings/builder.json": away / "builder.json", whole / ".claude/settings.local.json": away / "whole.json", inside / ".claude": away}
+        for link, target in links.items():
+            link.symlink_to(target)
+        behind, control = [away / name for name in ("builder.json", "whole.json", "settings.local.json")], plain / ".claude/settings.local.json"
+        for step, old, new in ((self.apply, "lead", "principal"), (self.undo, "principal", "lead")):
+            for path in (*behind, control):
+                path.write_text(rule(old))
+            step()
+            with self.subTest(old):
+                self.assertEqual([path.read_text() for path in behind], [rule(old)] * 3)
+                self.assertTrue(all(link.is_symlink() for link in links))
+                self.assertIn(f"workshop/{new}/**", control.read_text())
+
 
 class Rules(Roles):
     """Each rule on states made from a fixed seed, with the shipped rows."""
@@ -274,14 +403,16 @@ class OldTable(Roles):
         return re.findall(rf"^Change by hand: {re.escape(str(path))}: (.*)$", out, re.MULTILINE)
 
     def test_each_key_is_printed_with_its_new_table_and_no_value(self):
-        for table, keys in OLD_TABLE.items():
-            for key in keys:
-                self.assertEqual(self.said(f'[lead]\n{key} = "s3cret"\n'), [f"`lead.{key}` becomes `{table}.{key}`"])
+        for key, table in move_state.load(move_state.TABLES)["role_keys"].items():
+            self.assertEqual(self.said(f'[lead]\n{key} = "s3cret"\n'), [f"`lead.{key}` becomes `{table}.{key}`"])
         for text in ('lead.name = "s3cret"\n', 'lead = { name = "s3cret" }\n', '["lead"]\n"name" = "s3cret"\n'):
             self.assertEqual(self.said(text), ["`lead.name` becomes `principal.name`"], text)
 
-    def test_the_new_tables_another_key_and_a_broken_file_print_nothing(self):
-        for text in ('[operator]\nmodel = "s3cret"\n[principal]\nname = "s3cret"\n', '[lead]\nother = "s3cret"\n', "lead = 1\n", '# [lead]\n# name = "s3cret"\n', '[lead\nname = "s3cret"\n', '[[publishers]]\nname = "s3cret"\nlead = true\n'):
+    def test_an_old_table_with_no_known_key_is_printed_with_both_new_ones(self):
+        self.assertEqual(self.said('[lead]\nother = "s3cret"\n'), ["`[lead]` becomes `[operator]` or `[principal]`"])
+
+    def test_the_new_tables_and_a_broken_file_print_nothing(self):
+        for text in ('[operator]\nmodel = "s3cret"\n[principal]\nname = "s3cret"\n', "lead = 1\n", '# [lead]\n# name = "s3cret"\n', '[lead\nname = "s3cret"\n', '[[publishers]]\nname = "s3cret"\nlead = true\n'):
             self.assertEqual(self.said(text), [], text)
 
 
