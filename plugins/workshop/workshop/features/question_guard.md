@@ -31,7 +31,7 @@ The Principal alone has this hook. The agents of a run keep their dialogs. So do
 
 ### The background of a gate
 
-Workshop writes these lines from the files in the folder of the run. They are part of [the short text](question_first.md#the-short-text), so the box, the board and `workshop needs-you` all get them. The card from `a` cuts each line after a few rows.
+Workshop writes these lines from the files in the folder of the run. They go into [the short text](question_first.md#the-short-text) of the box, the board and `workshop needs-you`. A long `What it does` line is cut or left out there. The card from `a` cuts each line after a few rows.
 
 - `What it does` is the first paragraph of the PR text in `pr.md`. With no text there, it comes from `work-item.md`. With neither, the line is left out. A sweep proposal has no such line.
 - `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. Workshop gives a heading a line of its own only where a step sits under it. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.

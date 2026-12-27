@@ -29,11 +29,11 @@ It comes in this order:
 
 All that comes before the options has 60 words at most. The place, the reference and the release steps don't count. Where the text is too long, the last background line goes first. Then the reasons are cut, and the question last. A cut ends at a whole word with `…`. No release step is ever cut.
 
-The labels `Why it matters:` and `Background:` go where they would pass the 60 words.
+The labels `Why it matters:` and `Background:` are left off where they would take the text past 60 words.
 
 Workshop hides each token before it cuts a line. It leaves out a fact it can't read, unless you need to know that.
 
-An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. With no mark, `yes` still takes the first option of a stop.
+An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. With no mark, `yes` still takes the first option of a stop, except on [a stop a guard made](#a-stop-a-guard-made).
 
 What a pick sends comes from the full card. So does the check that [holds a merge](question_guard.md#the-background-of-a-gate).
 
