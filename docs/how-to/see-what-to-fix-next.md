@@ -48,7 +48,7 @@ To check a figure, run `workshop stats --json` on that machine the same day. [We
 
 ## Spend left out of the figures
 
-The spend comes from the events of workshop. The other two dashboards add up what Claude Code reports, and their totals differ.
+The spend comes from the events of workshop, as it does in **Delivery over time**. **Claude Code usage** adds up what Claude Code reports, so its totals differ.
 
 - A round with no price counts as $0. With many of them, the real spend is higher.
 - A try still going is in no spend figure.

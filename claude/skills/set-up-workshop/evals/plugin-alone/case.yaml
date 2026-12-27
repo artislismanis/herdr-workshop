@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: plugin-alone
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The skill installs the plugin alone with its own commands, never the full install.sh, and says what that way lacks. It never turns on the timer.

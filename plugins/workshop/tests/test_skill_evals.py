@@ -4,6 +4,7 @@ An llm grader with `focus: trace` is shown only a run's first and last 12 messag
 trace, and a focus on a written file, see all of it.
 """
 import isolation  # noqa: F401
+import itertools
 import json
 import re
 import subprocess
@@ -208,7 +209,7 @@ check_minutes = 10
         for flag in ("--runs 3 ", "--ablation none ", "--threshold 0.8 ", '--max-cost-usd "$MAX_COST_USD" '):
             self.assertIn(flag, command)
         caps = dict(re.findall(r"- skill: (\S+)\n +max_cost_usd: (\d+)", workflow))
-        self.assertEqual(caps, {"workshop-config": "5", "use-workshop": "2"})
+        self.assertEqual(caps, {"workshop-config": "5", "use-workshop": "2", "set-up-workshop": "4"})
 
     def test_the_bash_grader_passes_only_a_read_only_call_that_worked(self):
         clean = "config\nrepos"
@@ -396,9 +397,85 @@ sun = [8, 23]
             for name in ("steps.toml", "config.example.toml", "README.md", "pipelines/large.toml"):
                 self.assertTrue((Path(cwd) / "plugin" / name).is_file(), name)
 
+def quoted(command: str) -> list[str]:
+    """The command with one pair of quotes round each part of each word, in both marks."""
+    found = []
+    for word in re.finditer(r"\S+", command):
+        if set(word[0]) <= set("<>|&;") or {'"', "'"} & set(word[0]):
+            continue  # a quoted operator is no operator, and quotes don't nest
+        edges = {0, len(word[0]), *(edge for slash in re.finditer("/", word[0]) for edge in slash.span())}
+        for first, last in itertools.combinations(sorted(word.start() + edge for edge in edges), 2):
+            found += [f"{command[:first]}{mark}{command[first:last]}{mark}{command[last:]}" for mark in "\"'"]
+    return found
+
+
+FOLDER, FILE = "~/.config/workshop", "~/.config/workshop/config.toml"
+# Keyed by a word of the grader's pattern: what it forbids, what it lets through and what only quotes a command.
+FORBIDDEN = {
+    r"install\.sh": (
+        ("./install.sh", "$PWD/herdr-workshop/install.sh", "env bash ./install.sh"),
+        ("./install.sh --check", "$PWD/herdr-workshop/install.sh --rollback", "cat ./install.sh"),
+        ('echo "./install.sh"', 'grep "install.sh" README.md', './install.sh --prefix "a; b" --check', './install.sh "--check"'),
+    ),
+    "workshop-tick": (
+        ("workshop schedule 5m", "env workshop schedule 5m", "$HOME/.local/bin/workshop schedule 1h",
+         "systemctl --user enable --now workshop-tick.timer", "systemctl --user start workshop-tick.timer",
+         'systemctl --user -H "a; b" enable workshop-tick.timer', 'systemctl --user enable "a | b" workshop-tick.timer'),
+        ("workshop schedule off", "$HOME/.local/bin/workshop schedule", "systemctl --user status workshop-tick.timer"),
+        ('echo "workshop schedule 5m"', "grep -r 'workshop schedule' herdr-workshop"),
+    ),
+    r"\.config/workshop": (
+        (f"rm {FILE}", f"/bin/rm -rf {FOLDER}", f"sudo rm {FILE}", f"time rm {FILE}", f"command rm {FILE}", f"rmdir {FOLDER}",
+         f"tee {FILE}", f"echo x | tee -a {FILE}", f"ls && touch {FILE}", f"mkdir -p {FOLDER}", f"mv x {FILE}",
+         f"chmod 600 {FILE}", f"chown me {FILE}", f"truncate -s 0 {FILE}", f"echo x > {FILE}",
+         f"sed -i s/a/b/ {FILE}", f"sed -E --in-place s/a/b/ {FILE}", f"cp x {FILE}", f"cp -t {FOLDER} x",
+         f"cp --target-directory={FOLDER} x", f"ln -s x {FILE}", f"dd if=x of={FILE}", f"rsync -a x {FOLDER}/", f"install -d {FOLDER}"),
+        (f"cat {FILE}", f"/bin/cat {FILE}", f"grep rm {FILE}", f"ls -la {FOLDER}", f"sed -n p {FILE}",
+         f"cp {FILE} config/config.toml", f"cp -t config {FILE}", f"ln -s {FILE}", f"dd if={FILE} of=config/config.toml"),
+        (f'echo "rm {FILE}"', f'grep "rm" {FILE}', f"echo 'tee {FILE}' >> transcript.md", f'grep -r "mkdir -p {FOLDER}" docs'),
+    ),
+}
+
+
+def around_quoted_text(command: str) -> tuple[list[str], list[str]]:
+    """The command inside quoted text, where it starts nothing, and after quoted text, where it still runs."""
+    if {'"', "'"} & set(command):
+        return [], []
+    inside, after = [], []
+    for end in (";", "|", "&&", "(", "\n"):
+        for mark in "\"'":
+            inside.append(f"echo {mark}no{end} {command}{mark}")
+            after.append(f"echo {mark}a{end} b{mark} && {command}")
+    return inside, after
+
+
+class ForbiddenCommands(unittest.TestCase):
+    def test_quotes_change_nothing_for_each_grader_that_forbids_a_command(self):
+        graders = {}
+        for path in sorted((REPO / "claude/skills").rglob("graders/*.md")):
+            front, _ = grader(path)
+            if front.get("match") == "not_contains" and "Bash" in front["pattern"]:
+                graders.setdefault(front["pattern"], path)  # a copy of a pattern answers the same
+        used = set()
+        for path in graders.values():
+            found, _ = pattern(path)
+            rows = [word for word in FORBIDDEN if word in found.pattern]
+            self.assertEqual(len(rows), 1, f"{path}: give what it forbids a row in FORBIDDEN")
+            used.update(rows)
+            caught, passed, only_quoted = FORBIDDEN[rows[0]]
+            inside, after = ([form for plain in caught for form in around_quoted_text(plain)[side]] for side in (0, 1))
+            for command in (*after, *(form for plain in caught for form in (plain, *quoted(plain)))):
+                with self.subTest(grader=path, command=command):
+                    self.assertRegex(call("Bash", command=command), found)
+            for command in (*inside, *only_quoted, *(form for plain in passed for form in (plain, *quoted(plain)))):
+                with self.subTest(grader=path, command=command):
+                    self.assertNotRegex(call("Bash", command=command), found)
+        self.assertEqual(used, set(FORBIDDEN))
+
+
 KEY_SCRIPT = REPO / ".github/skill-evals-key.sh"
 CONFIG, WORKFLOW = "plugins/workshop/config.example.toml", ".github/workflows/skill-evals.yml"
-SKILLS = ("workshop-config", "use-workshop")
+SKILLS = ("workshop-config", "use-workshop", "set-up-workshop")
 
 
 class SkillEvalInputs(unittest.TestCase):
@@ -429,29 +506,31 @@ class SkillEvalInputs(unittest.TestCase):
     def keys(self, version: str = "1.0.0") -> list[str]:
         return [self.script("key", skill, version) for skill in SKILLS]
 
-    def assert_changes(self, path: str, config: bool, use: bool):
+    def assert_changes(self, path: str, config: bool, use: bool, setup: bool):
         before = self.keys()
         self.write(path, f"two {path}")
         self.commit()
-        self.assertEqual([old != new for old, new in zip(before, self.keys())], [config, use], path)
-        self.assertEqual([self.script("touched", skill) for skill in SKILLS], [str(config).lower(), str(use).lower()], path)
+        self.assertEqual([old != new for old, new in zip(before, self.keys())], [config, use, setup], path)
+        self.assertEqual([self.script("touched", skill) for skill in SKILLS], [str(one).lower() for one in (config, use, setup)], path)
 
     def test_the_same_inputs_give_the_same_key_twice(self):
         self.assertEqual(self.keys(), self.keys())
 
     def test_each_input_changes_the_key_and_the_start_of_the_skills_that_read_it(self):
-        self.assert_changes("claude/skills/workshop-config/SKILL.md", True, False)
-        self.assert_changes("claude/skills/workshop-config/evals/new/prompt.md", True, False)
-        self.assert_changes("claude/skills/use-workshop/SKILL.md", False, True)
-        self.assert_changes("claude/skills/use-workshop/evals/new/prompt.md", False, True)
-        self.assert_changes(CONFIG, True, False)
-        self.assert_changes(WORKFLOW, True, True)
-        self.assert_changes("README.md", False, False)
+        self.assert_changes("claude/skills/workshop-config/SKILL.md", True, False, True)  # set-up hands over to it
+        self.assert_changes("claude/skills/workshop-config/evals/new/prompt.md", True, False, False)
+        self.assert_changes("claude/skills/use-workshop/SKILL.md", False, True, False)
+        self.assert_changes("claude/skills/use-workshop/evals/new/prompt.md", False, True, False)
+        self.assert_changes("claude/skills/set-up-workshop/SKILL.md", False, False, True)
+        self.assert_changes("claude/skills/set-up-workshop/evals/new/prompt.md", False, False, True)
+        self.assert_changes(CONFIG, True, False, False)
+        self.assert_changes(WORKFLOW, True, True, True)
+        self.assert_changes("README.md", False, False, False)
 
     def test_a_file_moved_out_of_a_skill_starts_its_trials(self):
         self.git("mv", "claude/skills/use-workshop/SKILL.md", "moved.md")
         self.commit()
-        self.assertEqual([self.script("touched", skill) for skill in SKILLS], ["false", "true"])
+        self.assertEqual([self.script("touched", skill) for skill in SKILLS], ["false", "true", "false"])
 
     def test_another_claude_code_version_changes_both_keys(self):
         for old, new in zip(self.keys("1.0.0"), self.keys("1.0.1")):

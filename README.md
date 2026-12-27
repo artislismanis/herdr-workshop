@@ -68,6 +68,15 @@ Plenty of tools help you run more agents. Workshop helps you **finish more work*
 
 You need Linux or WSL, a Claude plan, a GitHub login and [a few tools](docs/reference/install.md). Pick a small ticket you've been putting off.
 
+**Want a guide?** The `set-up-workshop` skill leads you to your first ticket. It asks one question at a time. Open herdr, then run this in a pane:
+
+```bash
+git clone https://github.com/artislismanis/herdr-workshop.git && cd herdr-workshop
+claude "Read claude/skills/set-up-workshop/SKILL.md and follow it"
+```
+
+Or do it by hand.
+
 **1. Install it.** Open herdr, then run this in a pane.
 
 ```bash
