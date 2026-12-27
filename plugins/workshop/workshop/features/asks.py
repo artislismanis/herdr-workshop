@@ -167,7 +167,7 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> li
         runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked]
-        merge_clash.mark(engine, found)
+        merge_clash.mark(engine, found, runs)
         rows = state["rows"]
         for one in found:
             one.since = one.since or rows.get(one.ident, {}).get("since") or now()
