@@ -271,11 +271,33 @@ class Keeping:
 
     def _fix_checks(self, run: Run, work: Path) -> list[str]:
         """The check config the fix itself changes. A conflict's is what differs from both sides, as the merge brings in the base's own."""
-        found = self.tools.check_edits(work, f"origin/{run.branch}")
-        if run.base_tip:
-            new = set(self.tools.check_edits(work, run.base_tip))
+        found = self.tools.check_edits(work, self._on_github(run, work))
+        if found and run.base_tip:
+            new = set(self.tools.check_edits(work, self._merged_base(run, work)))
             found = [path for path in found if path in new]
         return found
+
+    def _on_github(self, run: Run, work: Path) -> str:
+        """What a fix is compared with to see what it adds: the branch on GitHub. The agent can write the local copy of the branch, so it's fetched on each look. It can write the log of that copy too, so a rewritten branch is told from the commits the run recorded."""
+        tip = self.tools.tip(work, run.branch)
+        if not self.tools.contains(work, tip) and (self._workshops_update(run, tip, partial(self.tools.contains, work)) or not self.tools.made_here(work, tip)):
+            fork, ours = self.tools.fork_point(work, run.branch), run.pushed or (run.start if run.began_level else "")
+            if ours and self.tools.contains(work, ours) and (self.tools.fork_point(work, run.branch, ours) == fork or self._on_base(run, work, fork)):
+                return ours  # where someone else rewrote the branch, the fork is older than the PR's own work
+            return fork  # else what someone else pushed counts as the fix's
+        return tracking_ref(run.branch)
+
+    def _on_base(self, run: Run, work: Path, commit: str) -> bool:
+        """Whether the base on GitHub holds this commit. The agent can write the local copy of the base, so it's fetched on each look."""
+        self.tools.tip(work, run.base)
+        return self.tools.fork_point(work, run.base, commit) == commit
+
+    def _merged_base(self, run: Run, work: Path) -> str:
+        """The newest commit of the base on GitHub that the conflict fix has merged, or `base_tip` until that one is in. The agent can write the local copy of the base, so it's fetched on each look."""
+        if not self.tools.contains(work, run.base_tip):
+            return run.base_tip
+        self.tools.tip(work, run.base)
+        return self.tools.fork_point(work, run.base)
 
     def _ci(self, run: Run, step: dict[str, Any]) -> None:
         """Pushes the fix and watches the PR's checks. A draft is yours alone, so its fix goes straight out. Once your team can see the PR, it waits for your go."""
@@ -293,20 +315,12 @@ class Keeping:
                 raise Stop(f"A conflict needs your call: the fix rewrote the history of {run.branch}, so nothing was pushed. Check the branch still has all its work. Then run git merge -s ours {run.clash_head} in {work} and retry.", "conflict")
             what, message = ("conflict", f"Resolve conflicts on {run.key.removeprefix('conflict-')}") if run.base_tip else ("CI", f"Fix CI on {run.key.removeprefix('ci-')}")
             self._commit(run, work, message)
-            unpushed = self.tools.unpushed(work, run.branch)
-            config = self._fix_checks(run, work) if unpushed and run.fixing else []  # a delivery's handover names its own
-            shown = bool(unpushed) and not config and not self.tools.pr_state(run.pr)["isDraft"]
+            shown = bool(self.tools.unpushed(work, run.branch)) and not self.tools.pr_state(run.pr)["isDraft"]
             alone = shown and run.resolving and "fix" in self.acts and not self._stacked(run)
-            if config or shown and not alone:  # a draft too, as a fix has no handover to carry it
-                why = f"changes check config: {', '.join(config)}" if config else "is ready, and the PR is open to your team"
-                self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate")
-                try:
-                    self.tools.open_review(run.pane, work, f"origin/{run.branch}", True)
-                except STOPS as failed:  # the diff is in the workspace either way
-                    self.store.event(run, "review_failed", reason=str(failed))
+            if shown and not alone:
+                self._gate_fix(run, work, what, (self._push_adds(run, work) if run.fixing else "") or "is ready, and the PR is open to your team")  # a delivery's handover names its own
                 return
-            self._push_ci(run)
-            if alone:
+            if self._push_ci(run) and alone:
                 self.store.event(run, "operator_acted", act="fix", pr=run.pr)
             return
         if run.ci_owed:  # GitHub's limit refused the call just ahead of the command
@@ -676,7 +690,21 @@ class Keeping:
         what = "the conflict" if run.resolving else "CI"
         return f"watch: three pushes haven't settled {what}{so}. See {report}."
 
-    def _push_ci(self, run: Run, theirs: bool = False) -> None:
+    def _push_adds(self, run: Run, work: Path) -> str:
+        """The look right before each push of a fix: what goes up is held against the branch on GitHub at that moment. A merge of someone else's push can put back what they took out."""
+        config, tests = self._fix_checks(run, work), self._weakened(run, work, self._on_github(run, work))
+        said = [f"changes check config: {', '.join(config)}"] if config else []
+        return " and ".join(said + ([f"weakens tests: {'; '.join(tests)}"] if tests else []))
+
+    def _gate_fix(self, run: Run, work: Path, what: str, why: str) -> None:
+        self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate")
+        try:
+            self.tools.open_review(run.pane, work, f"origin/{run.branch}", True)
+        except STOPS as failed:  # the diff is in the workspace either way
+            self.store.event(run, "review_failed", reason=str(failed))
+
+    def _push_ci(self, run: Run, theirs: bool = False, approved: bool = False) -> bool:
+        """Whether the push went ahead, or had nothing to send. A fix that needs your go waits at a gate. `approved` is that go, and covers what the gate named."""
         self._stop_look_alikes(run)
         work = Path(run.worktree)
         pushed = bool(self.tools.unpushed(work, run.branch))
@@ -686,8 +714,8 @@ class Keeping:
             if not run.fixing:
                 self._push(run, work)
                 self.store.event(run, "pushed")
-            else:
-                self._push_fix(run, work, theirs)
+            elif not self._push_fix(run, work, theirs, approved):
+                return False
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
         protected_edit.list_files(self, run)  # on a retry too, as a stop can come between the push and this
@@ -696,6 +724,7 @@ class Keeping:
         run.phase, run.started_at, run.watch_until, run.clash_head = "pushed", self.clock(), 0.0, ""
         if run.base_tip and not run.resolving:
             self._drop_clash_fix(run)
+        return True
 
     def _start_draft_ci(self, run: Run, work: Path) -> None:
         """Some repos' CI skips drafts. Their ci command starts it, so a draft meets the bar a ready PR does."""
@@ -710,12 +739,15 @@ class Keeping:
             return
         run.ci_owed = False
 
-    def _push_fix(self, run: Run, work: Path, theirs: bool) -> None:
-        """A fix's push counts against its issue on a watched PR, however the fix was started, and says how to undo it."""
+    def _push_fix(self, run: Run, work: Path, theirs: bool, approved: bool) -> bool:
+        """A fix's push counts against its issue on a watched PR, however the fix was started, and says how to undo it. Whether it pushed, as a fix can wait for your go."""
         entry, issue = self.watched(run.pr), self._issue(run)
         if entry and len(tries := entry["pushes"].get(issue, [])) >= PUSHES:
             raise Stop(self._three_pushes(run, tries, ", so workshop won't push a fourth"), "rounds")
         self._take_in(run, work, theirs)
+        if (why := self._push_adds(run, work)) and not (approved and f" fix {why}. Check it" in run.reason):  # a draft too, as a fix has no handover to carry it
+            self._gate_fix(run, work, "conflict" if run.base_tip else "CI", why)
+            return False
         old = self.tools.remote_tip(work, run.branch)
         if entry:
             self._hold_approvals(entry["repo"], entry["key"], run.pr)  # under the delivery's key, as the layers above sit on it, not on the fix
@@ -728,6 +760,7 @@ class Keeping:
             entry["heads"] += [sha for sha in (old, commit) if sha]
             self.keep_watched(run.pr, entry)
         self.store.event(run, "pushed", issue=issue, commit=commit, undo=self.tools.undo(work, old) if old else [])
+        return True
 
     def _list_red(self, run: Run) -> None:
         """The failing checks and their links, for the first fix of a PR's CI. After a push, the ci step's report has them."""

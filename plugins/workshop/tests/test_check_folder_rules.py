@@ -43,6 +43,7 @@ def writes(path):
 
 
 LIMIT = 200_000  # bytes. Auto mode refused a checker at 339,064 and took one at 198,320: features/second_check.md
+TEMP = os.fsencode(Path(isolation.ROOT).parent)  # its length would change the size of the file: features/second_check.md
 WRAPS = ("env {}", "env GH_HOST=x {}", "sh -c '{}'", 'bash -c "{}"', "bash -lc '{}'", "zsh -c '{}'")
 
 
@@ -103,7 +104,7 @@ class Folders(unittest.TestCase):
             called.side_effect = lambda *a, **k: str(work / ".git") if a[0] == "git" else ""
             Tools().start_agent("a", "p1", files, work=work, launch=launch, before=before, flag=flag, **({"own": own} if own else {}))  # the base has no `own`
         local = work / ".claude" / "settings.local.json"
-        self.sizes = [flag.stat().st_size, local.stat().st_size]
+        self.sizes = [len(path.read_bytes().replace(TEMP, b"/tmp")) for path in (flag, local)]
         return json.loads(flag.read_text()), json.loads(local.read_text())
 
     def assert_kept_out(self, settings):
@@ -310,7 +311,7 @@ class Folders(unittest.TestCase):
             for settings in self.checker():
                 for check in (checks / "a", checks / "b"):
                     state = check / "state" / "workshop"
-                    folders = [state / name for name in ("agent-settings", "lead", "workstreams")]
+                    folders = [state / name for name in ("agent-settings", "principal", "workstreams")]
                     files = [check / name for name in livecheck.GUARDED] + [state / "events.jsonl", state / "lock"]
                     for path in (*files, *(folder / "x.json" for folder in folders)):
                         self.assertTrue(cant_edit(settings, path), path)

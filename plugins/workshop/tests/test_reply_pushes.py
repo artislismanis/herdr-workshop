@@ -6,6 +6,7 @@ import test_engine_dropping as dropping
 from fakes import FakeTools
 from workshop.engine_base import APPROVALS
 from workshop.pipeline import load
+from workshop.shell import ToolError
 from workshop.store import Run
 from workshop.tools import Tools
 
@@ -13,7 +14,7 @@ git = dropping.git
 
 
 class PushTools(dropping.RealGit):
-    unpushed, push, remote_tip, contains, fork_point = Tools.unpushed, Tools.push, Tools.remote_tip, Tools.contains, Tools.fork_point
+    unpushed, unpushed_commits, push, remote_tip, contains, fork_point = Tools.unpushed, Tools.unpushed_commits, Tools.push, Tools.remote_tip, Tools.contains, Tools.fork_point
     commit_all, made_here, merging, stage, force_push = Tools.commit_all, Tools.made_here, Tools.merging, Tools.stage, Tools.force_push
 
 
@@ -112,6 +113,38 @@ class OnRealGit(ReplyCase):
         run = self.finish(self.repo)
         self.assertEqual((run.stands, git(self.origin, "log", "-1", "--format=%s", "workshop/7")), ("stop", "theirs"))
         self.assertIn("git push failed", run.reason)
+
+    def leave_config_on_the_branch(self, *checkout):
+        """An agent commits a workflow edit, thinks better of it and fixes elsewhere."""
+        (self.work / ".github/workflows").mkdir(parents=True)
+        (self.work / ".github/workflows/ci.yml").write_text("mine\n")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "config")
+        git(self.work, "checkout", "-q", *checkout, self.was)
+        git(self.work, "commit", "-q", "--allow-empty", "-m", "the fix")
+
+    def test_a_fix_off_the_branch_pushes_nothing_until_the_branch_has_it(self):
+        for on, checkout in (("a detached HEAD", ["--detach"]), ("other", ["-b", "other"])):
+            with self.subTest(on):
+                self.setUp()
+                self.fix = lambda checkout=checkout: self.leave_config_on_the_branch(*checkout)
+                run = self.finish(self.repo)
+                self.assertEqual((run.stands, self.on_origin()), ("stop", self.was), run.reason)
+                self.assertIn(f"The worktree is on {on}, not workshop/7", run.reason)
+                git(self.work, "checkout", "-q", "-B", "workshop/7")
+                run = self.engine.retry(run)
+                self.assertEqual((run.stands, self.on_origin()), ("finished", self.head()), run.reason)
+
+    def test_your_go_on_a_fix_off_the_branch_pushes_and_posts_nothing(self):
+        for on, checkout in (("a detached HEAD", ["--detach"]), ("other", ["-b", "other"])):
+            with self.subTest(on):
+                self.setUp()
+                run, source = self.finish(self.repo, isDraft=False), mock.Mock()
+                git(self.work, "reset", "-q", "--keep", self.was)
+                self.leave_config_on_the_branch(*checkout)
+                with mock.patch.object(self.engine, "source_for", return_value=source), self.assertRaisesRegex(ToolError, f"on {on}, not workshop/7"):
+                    self.engine.send_replies(run)
+                self.assertEqual((self.on_origin(), source.reply.called), (self.was, False))
 
     def test_a_pr_marked_ready_since_the_tick_began_gets_no_push(self):
         asked = mock.Mock(return_value={"state": "OPEN", "isDraft": False, "reviewDecision": "APPROVED"})

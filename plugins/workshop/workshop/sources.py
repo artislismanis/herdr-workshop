@@ -1204,7 +1204,8 @@ class ReplySource(PullRequestSource):
         split: list[dict[str, Any]] = [{"reviews": [], "comments": [], "threads": []} for _ in range(2)]
         for kind in ("reviews", "comments"):
             for node in found[kind]["nodes"]:
-                if node["body"].strip():
+                ours = kind == "comments" and _who(node) == found.get("viewer") and MARKER.search(node["body"])  # workshop's own on late findings, which nobody answers
+                if node["body"].strip() and not ours:
                     split[not self.trusted(node)][kind].append(node)
         for thread in found["reviewThreads"]["nodes"]:
             notes = thread["comments"]["nodes"]
@@ -1238,6 +1239,12 @@ class ReplySource(PullRequestSource):
         context = [f"{_who(n)} on the PR: {n['body']}" for n in [*others["reviews"], *others["comments"]]]
         context += [f"{_who(n)} on {t['path']}:{t['line'] or 'outdated'}: {n['body']}" for t in others["threads"] for n in t["notes"]]
         return WorkItem(key, pr["title"], "\n\n".join(parts), pr["url"], "\n\n".join(context))
+
+    def posted(self, key: str, ident: str) -> bool:
+        """Whether a comment of your own on the PR has this mark. `comments` stays empty, as the engine takes a comment there for an answer."""
+        found = run_json("gh", "pr", "view", number_of(key), "--json", "comments", cwd=self.repo)["comments"]
+        me = run("gh", "api", "user", "--jq", ".login", cwd=self.repo).strip()
+        return any(_who(c) == me and ident in c["body"] for c in found)
 
     def reply(self, key: str, comment: int | None, text: str) -> None:
         if comment is None:

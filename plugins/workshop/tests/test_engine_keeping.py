@@ -645,7 +645,9 @@ class FixingConflicts(OnAPr):
     SIDES = "## Needs you\n- app.py: main has `retry(3)`, this branch `retry(5)`. Both change the same behaviour. I'd keep 5.\n"
 
     def start(self, **extra):
-        return self.engine.start("r", "conflict-7", self.root, "main", load("fix-conflict"), self.source, pr=self.URL, fixing=True, resolving=True, **extra)
+        run = self.engine.start("r", "conflict-7", self.root, "main", load("fix-conflict"), self.source, pr=self.URL, fixing=True, resolving=True, **extra)
+        self.tools.fork = run.base_tip  # the fix merges that commit, and none newer
+        return run
 
     def agent_says(self, run, verdict, report="Merged.\n"):
         (self.engine.store.files(run) / "fix-conflict.md").write_text(f"{report}\nVERDICT: {verdict}\n")
@@ -1444,6 +1446,7 @@ class WorkItemCi(Case):
     def test_a_skip_the_merge_adds_to_a_test_is_sent_back(self):
         run = self.later(self.clashing())
         skip = edited("@unittest.skip('mine')")
+        self.tools.fork = "newbase"
         self.tools.test_diffs = {run.clash_head: skip, "newbase": skip}  # `origin` shows nothing where the agent pushed
         run = self.resolved(run)
         self.assertEqual((run.current["id"], run.flagged_tests), ("fix-conflict", ["tests/test_a.py: @unittest.skip('mine')"]))

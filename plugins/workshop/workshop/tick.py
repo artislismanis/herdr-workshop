@@ -531,8 +531,9 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
 
 def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     """The second checks, then one second AI review for each other drafted PR that's due one, then a reply run for each blocking verdict. All obey max_active and the usage limits, and none needs the watch."""
-    from .features import second_check
+    from .features import late_findings, second_check
 
+    hooked(engine, "late_findings", "tick_reviews", partial(late_findings.tick_reviews, engine, cfg))  # first, as a reply run it settles holds no review
     hooked(engine, "second_check", "tick_reviews", partial(second_check.tick_reviews, engine, cfg))
     landing = saved_landing(engine.store, cfg).repos
     history = engine.store.history() if landing else []

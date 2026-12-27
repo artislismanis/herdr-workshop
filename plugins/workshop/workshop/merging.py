@@ -673,7 +673,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
             continue
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
-        unsent = other.left_unpushed or other.on_a_pr and other.with_you
+        unsent = other.left_unpushed or other.owes_comment or other.on_a_pr and other.with_you
         if not other.over and (other.stands != "finished" or unsent) and not offers(engine, other, url, reviewed, run.pushed):
             why = review_hold(engine, name, url, pr_cell(engine, cfg, name, url)[1], reviewed, head, run.pushed) if other.key == run.reviewed_by else ""
             if why in (RUNNING, NO_VERDICT):

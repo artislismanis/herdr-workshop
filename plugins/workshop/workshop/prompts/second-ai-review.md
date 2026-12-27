@@ -18,5 +18,6 @@ Write your report to `{run}/second-ai-review.md`:
 
 - What you checked.
 - A `## Findings` section with what is wrong, or nothing under it. Each finding is a heading such as `### F1 blocking: one line`, with free text below that gives the file and line as `path:line` and says what you ran and what it showed. An id is `F` and a number. Put no other `###` heading in the section. The kinds are `blocking` and `note`.
+- Start the one line of a security fault with `Security:`, as in `### F1 blocking: Security: one line`. A note you couldn't confirm is `### F2 note: Unconfirmed: Security: one line`. That keeps its words out of the comment on the PR.
 - Probe a suspected fault before you file it. A fault you reproduced is `blocking`. One you couldn't confirm is a `note` headed `### F2 note: Unconfirmed: one line`.
 - A last line that is exactly `VERDICT: CHANGES_NEEDED` where any finding is `blocking`, else `VERDICT: PASS`.

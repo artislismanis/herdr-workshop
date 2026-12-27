@@ -219,7 +219,7 @@ EVENTS = {
     "part_linked": Event("2026-12-27", "A sign-off gave a split's work item its blocker, which the comment on a split names.", {"part": Field("its key", mark=ID), "blocker": Field("the key of the work item it waits for, or empty for none", mark=ID)}),
     "stalled": Event("2026-12-21", "A working agent made no commit for `stall_minutes`, so the board marks the run. It logs once for each stall and never stops the run.", {"step": STEP, "minutes": Field("the `stall_minutes` setting", mark=NUMBER)}),
     "unanswered": Event("2026-12-17", "herdr gave no answer about an agent or its pane, which is not a death, so the step stays where it was for the next tick.", {"step": STEP, "reason": REASON}),
-    "overridden": Event("2026-10-31", "A step was taken as good enough by hand: the one the run stopped at, or one that `send-to` went past.", {"step": STEP, "note": NOTE}, BY),
+    "overridden": Event("2026-10-31", "A step was taken as good enough by hand: the one the run stopped at, or one that `send-to` went past.", {"step": STEP, "note": NOTE}, {**BY, "passed_by": Field("`person` where a person passed it, or `principal` for anyone else. `by` is for the words of the note", "2026-12-27", mark=NAME)}),
     "posted": Event("2026-11-01", "A review was posted to its PR.", optional=ENDED),
     "pr_body_updated": Event("2026-12-06", "A new PR description a reply run drafted went out on your go, before its replies."),
     "premise_checked": Event("2026-12-13", "A diagnostic run after two fixes failed on one premise was checked, before any third fix.", {"step": STEP, "supported": Field("whether the fix went ahead", mark=NUMBER), "reason": Field("why, from the judge or workshop's own check")}),

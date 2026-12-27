@@ -570,8 +570,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.pushed = self.tools.head(work)
 
     def _stop_off_branch(self, run: Run, work: Path) -> None:
-        if (on := self.tools.current_branch(work)) and on != run.branch:
-            raise Stop(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits on {on}. Move {run.branch} to that work, check it out, then retry.", "changed")
+        """A push sends the branch, and the checks before it read `HEAD`."""
+        if not self.tools.checked_out(work, run.branch):
+            on = self.tools.current_branch(work) or "a detached HEAD"
+            raise Stop(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits there. Move {run.branch} to that work, check it out, then retry.", "changed")
 
     def _stop_lost(self, run: Run, work: Path, tip: str) -> None:
         """The last look before each force push over `tip`: it stops where the branch lacks a change of someone else."""
@@ -671,6 +673,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self.store.event(run, "check_failed", reason=str(failed))
         if run.replying:
             run.left_drafts = run.holds_drafts  # now, as any agent can empty the file later
+            run.findings_told = "owed" if run.review_findings else ""
         verdict = self._shadow(run, "handover") if not run.on_a_pr else ""  # before the post, as the handover shows its percentile
         self._post(run, "\n\n".join(part for part in (f"Draft PR ready: {run.pr}", self.handover(run), summary(self.store.events(run))) if part))
         self.source_for(run).finish(run.key)

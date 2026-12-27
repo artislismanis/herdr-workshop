@@ -120,6 +120,7 @@ def drop_merge(store: Any, url: str, why: str, repo: str, key: str) -> None:
 
 WATCH = "watch.json"  # by PR URL: what the watch has tried and pushed. Not on a run, as a fix's push would change the delivery while a tick holds an older copy
 APPROVALS = "approvals.json"  # by PR URL: who approved before a push of workshop's, and who lost that since. Not on a run, for the reason WATCH isn't
+LATE_FINDINGS = "late-findings.json"  # what a reply agent says became of each finding of a second AI review: features/late_findings.md
 PENDING = "pending.json"  # work item writes the source hasn't confirmed, oldest first. Not on a run, for the reason WATCH isn't
 GIVE_UP = 10  # failures before a write is yours
 RETRY_MOST = 2 * 3600  # seconds, the longest wait between tries of a write
