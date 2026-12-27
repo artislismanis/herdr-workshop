@@ -395,6 +395,15 @@ class SecondWeeklyCutOffResumes(Limited):
         self.assertIn("tasks", self.resumes()[0])
         self.assertEqual(self.model_calls(run), [])
 
+    def test_one_that_fails_is_logged_under_the_operator(self):
+        second = 4 * 86400.0
+        run = self.held_on_second_weekly(3 * 86400.0, second)
+        self.usage(100, second)
+        self.now = second + RETRY_AFTER
+        with mock.patch.object(self.engine, "retry", side_effect=tools.ToolError("no pane")):
+            self.assertEqual(self.tick(["resume"]).stands, "stop")
+        self.assertIn("Operator resume: no pane", [e.get("reason") for e in self.engine.store.events(run) if e["type"] == "check_failed"])
+
     def test_without_resume_it_stays_held(self):
         for act in (None, [], ["fix", "merge"]):
             with self.subTest(act=act):

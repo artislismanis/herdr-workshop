@@ -404,7 +404,7 @@ def resume(engine: Engine, run: Run) -> Run:
     def log() -> None:
         engine.store.event(run, "lead_acted", act="resume", step=run.current["id"] if run.current else "")
 
-    return act(engine, run, marks, log, "The usage limit has reset, so the step runs again.", "lead resume", attempt=False, who="Workshop")
+    return act(engine, run, marks, log, "The usage limit has reset, so the step runs again.", "Operator resume", attempt=False, who="Workshop")
 
 
 def put_off(engine: Engine, run: Run, files: Path, limited: UsageLimit) -> None:
