@@ -35,23 +35,23 @@ def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
     return unread if builds(step) else [one for one in unread if not one["planned"]] if step["id"] == PLANNER else []
 
 
-def _worded(notes: list[dict[str, Any]], yours: str, leads: str, chats: str) -> str:
+def _worded(notes: list[dict[str, Any]], yours: str, principals: str, chats: str) -> str:
     """The notes of a person, the picks of the Principal and what it sent by command, each under its own opening."""
     kinds = (
         (yours, [one["text"] for one in notes if one.get("by") not in (PICK, CHAT)]),
-        (leads, [one["text"] for one in notes if one.get("by") == PICK]),
+        (principals, [one["text"] for one in notes if one.get("by") == PICK]),
         (chats, [one["text"] for one in notes if one.get("by") == CHAT]),
     )
     return "\n\n".join("\n\n".join([opening, *texts]) for opening, texts in kinds if texts)
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    leads = f"## Notes of the Principal on this run\n\n{WEIGHED}"
+    principals = f"## Notes of the Principal on this run\n\n{WEIGHED}"
     chats = f"## Notes from the Principal on this run\n\n{FROM_PRINCIPAL}"
     if notes := _owed(run, step):
-        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{leads} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.")
+        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{principals} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.")
     if run.guidance and (is_security(step) or step["id"] == "ai-review"):
-        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{leads} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.")
+        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{principals} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.")
     return ""
 
 
