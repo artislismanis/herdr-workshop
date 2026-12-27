@@ -665,7 +665,7 @@ class AlwaysHolds(test_land.Lands):
 
     def land_it(self, url, admin, sha):
         self.passes_every_rule(url)
-        self.assertEqual(sha, self.prs[url]["head"])
+        self.assertEqual((sha, self.prs[url]["merged"]), (self.prs[url]["head"], False))
         self.prs[url]["merged"], self.tip, self.merges = True, RUNNING, self.merges + 1
         for pr in self.prs.values():
             pr["behind"] = 1
@@ -673,12 +673,21 @@ class AlwaysHolds(test_land.Lands):
     def step(self, rand, number):
         url = rand.choice((URL, TOP))
         pr = self.prs[url]
-        what = rand.choice(("tick", "tick", "tick", "base", "checks", "thread", "review", "lands", "lands", "push"))
+        what = rand.choice(("tick", "tick", "tick", "base", "checks", "thread", "review", "lands", "lands", "push", "ends", "ends"))
         if what == "tick":
             self.now += CI_SETTLE
             with contextlib.redirect_stdout(io.StringIO()):
                 finish_merges(self.engine, self.cfg())
                 land.tick_ended(self.engine, self.cfg())
+        elif what == "ends":
+            before = self.merges
+            self.now += CI_SETTLE
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(land_soon, "config", self.cfg), mock.patch.object(land_soon, "on_its_own"):
+                for run in rand.choices([run for run in self.engine.store.all() if run.pr], k=2):  # the same one twice, or both
+                    land_soon.run_ended(self.engine, run)
+                for _ in range(2):
+                    tick.between_runs(self.engine, self.cfg())
+            self.at_ends += self.merges - before
         elif what == "base":
             self.tip = rand.choice((GREEN, GREEN, RUNNING, RED))
         elif what == "checks":
@@ -697,7 +706,7 @@ class AlwaysHolds(test_land.Lands):
 
     def test_one_merge_waits_at_a_time_and_nothing_is_marked_ready_or_merged_unless_every_rule_passes(self):
         rand = random.Random(1374)
-        self.merges = self.readied = early = 0
+        self.merges = self.readied = self.at_ends = early = 0
         for trial in range(30):
             with self.subTest(trial=trial):
                 self.world()
@@ -709,7 +718,7 @@ class AlwaysHolds(test_land.Lands):
                         if entry.get("draft") and not self.prs[url]["merged"]:
                             early += 1
                             self.assertTrue(self.prs[url]["draft"])
-        self.assertTrue(self.merges and self.readied and early, (self.merges, self.readied, early))
+        self.assertTrue(self.merges and self.readied and self.at_ends and early, (self.merges, self.readied, self.at_ends, early))
 
 
 for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:

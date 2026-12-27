@@ -16,6 +16,7 @@ from ..store import Run
 from ..without_me import allowed, pr_cell
 
 NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the checks on its base alone, for features/land_soon.md
+LOOK = "landing-look.json"  # that a run ended green and no pick has been made since, for features/land_soon.md
 
 EVENTS = {
     "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
@@ -154,6 +155,7 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
     """
     with sole(engine, LANDING_LOCK) as mine:
         if mine:  # else the process that has it writes these
+            engine.store.write(LOOK, {})  # first, so a pick that dies is left to the next tick
             cells = start_merges(engine, cfg) if landing_on(cfg) else {}
             engine.store.write(LANDING_HELD, engine.holds)
             engine.store.write(VERDICTS, {"at": engine.clock(), "prs": engine.verdicts, "cells": cells})

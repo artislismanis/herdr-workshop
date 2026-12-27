@@ -243,6 +243,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                     else:
                         self._park(run, str(stop), code_of(stop))
                     self.save(run)
+                else:
+                    from .features import land_soon  # here, as `workshop update` loads no feature file
+
+                    self._feature_hook(run, "land_soon", "run_ended", partial(land_soon.run_ended, self, run))
                 break
             if run.underway != run.step:
                 run.underway = -1  # or a send-back to that step would pass as a restart of it
