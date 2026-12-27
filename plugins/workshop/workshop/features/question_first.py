@@ -1,22 +1,11 @@
 """What a row asks of you, at the top of its detail: question_first.md."""
 
-from collections.abc import Iterator
-from typing import NamedTuple
-
-from ..boardview import Line, Span, Standing, plain, rule, wrapped
-from ..stopcards import ANSWERS, REPORT_ABOVE, numbered, with_talk
+from ..boardview import FOLD, Line, Span, Standing, plain, rule, wrapped
+from ..short import BOARD_ONLY
 from .asks import Found
 
 WHOLE = ("lead", "red")  # the kinds whose question holds all there is
 BELOW = "Steps, log and cost"
-
-
-class Part(NamedTuple):
-    question: str
-    why: list[str]
-    options: list[tuple[int, str]]
-    recommended: bool  # the first option is the one to take
-    advice: list[str]
 
 
 def asked(standing: Standing, ref: tuple[str, str] | None) -> Found | None:
@@ -24,19 +13,6 @@ def asked(standing: Standing, ref: tuple[str, str] | None) -> Found | None:
     rows = [row for row in standing.rows if row.asked]
     mine = next((row.asked for row in rows if row.ref == ref), None)
     return mine or next((row.asked for row in rows if row.asked.run and (row.asked.run.repo, row.asked.run.key) == ref), None)
-
-
-def parts(one: Found) -> Iterator[Part]:
-    """Each question with its own options, numbered and ordered as its card has them."""
-    if not one.cards:
-        ranked = sorted(one.options, key=lambda option: option[0] != one.picked)
-        options = [(n, f"{text} (recommended)" if n == one.picked else text) for n, text, _, _ in ranked]
-        advice = [f"Recommendation: {one.why}"] * bool(one.why) + [f"Holds up: {one.holds_up}"] * (one.kind == "lead")
-        yield Part(one.ask, [f"Why now: {line}" for line in one.why_now], options, one.picked is not None, advice)
-    for card in map(with_talk, one.cards):
-        advice = [line for line in card.context if line.startswith(("Recommendation: ", ANSWERS))]
-        why = [line.replace("above", "below") if line in REPORT_ABOVE else line for line in card.context if line not in advice]
-        yield Part(card.question, why, list(zip(numbered(card), (label for label, _, _ in card.options))), card.recommended, advice)
 
 
 def hung(lead: str, text: str, width: int, style: str = "") -> list[Line]:
@@ -48,18 +24,31 @@ def key_line(keys: list[tuple[str, int]]) -> list[Line]:
     return [Line([span for label, key in keys for span in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))])] if keys else []
 
 
-def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], width: int) -> list[Line]:
+def on_the_card(one: Found) -> str:
+    """The rows that only the card of the board has, as `decide` can't send them."""
+    rows = [label.partition(": ")[0] if command != "apply-edit" else label for card in one.cards[:1] for label, command, _ in card.options if command in BOARD_ONLY]
+    return f"The card on `a` also has: {'; '.join(rows)}." if rows else ""
+
+
+def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], width: int, unfolded: bool = False, typing: bool = False) -> list[Line]:
+    """The short text, then the rest under a line that opens and folds it. While you are typing that line takes no click, as its key would add a letter."""
     lines: list[Line] = []
-    for n, part in enumerate(parts(one)):
-        number = f"{one.number}  "
-        lines += [plain()] * bool(n) + hung(" " * len(number) if n else number, part.question, width, "bold")
-        lines += wrapped(about, width, "dim") if n == 0 else []
-        lines += [plain()] * bool(part.why) + [row for line in part.why for row in wrapped(line, width)]
+    number = f"{one.number}  "
+    for n, part in enumerate(one.shorts):
+        lines += [plain()] * bool(n) + hung(" " * len(number) if n else number, part.ask, width, "bold")
+        lines += wrapped(one.label(part.place), width, "dim")
+        lines += [plain()] * bool(part.below()) + [row for line in part.below() for row in wrapped(line, width)]
         lines += [plain()] * bool(part.options)
-        for place, (at, text) in enumerate(part.options):
-            first = part.recommended and place == 0
-            lines += hung(f"{'›' if first else ' '} {at}. ", text, width, "bold" if first else "")
-        lines += [plain()] * bool(part.advice) + [row for line in part.advice for row in wrapped(line, width)]
+        for at, text in part.rows():
+            lines += hung(f"{'›' if at == part.picked else ' '} {at}. ", text, width, "bold" if at == part.picked else "")
+        lines += [plain()] * bool(part.advice()) + [row for line in part.advice() for row in wrapped(line, width)]
+    more = [*filter(None, (on_the_card(one), about))]
+    lines += [plain()] * bool(more) + [row for line in more for row in wrapped(line, width, "dim")]
     if keys:
         lines += [plain(), *key_line(keys)]
-    return [*lines, plain(), rule(BELOW, width), *rest] if rest else lines
+    full = [row for part in one.shorts for line in part.whole for row in wrapped(line, width)]
+    below = [*full, *[plain()] * bool(full and rest), *rest]
+    if not below:
+        return lines
+    spans = [*rule(BELOW, width - 9).spans, Span(" f folds " if unfolded else " f opens ", "button")]
+    return [*lines, plain(), Line([span._replace(action="" if typing else f"key:{FOLD}") for span in spans]), *(below if unfolded else [])]

@@ -23,6 +23,7 @@ AGREED_RATING = re.compile(r"\b(size|risk)\s*[=:]\s*([^,]*?)\s*(?=,|$|\s(?:size|
 TOPIC = re.compile(r"^TOPIC:(.*)$", re.MULTILINE)
 TOPIC_STEP = re.compile(r"(light|explore)-(\d+)")  # a sub-topic's step, by its depth and its place in the outline
 DEPTHS = ("settled", "light", "explore")
+WRITES = ("Add the standing decision: ", "Remove the standing decision: ")  # the line after it is what a yes adds or removes, so no text cuts it: features/question_first.md
 
 
 def _listed(paths: list[str]) -> str:
@@ -369,6 +370,8 @@ class Planning:
                 # It goes into a file as one line, and a second could add anything unseen.
                 if not isinstance(found["line"], str) or found["line"].splitlines() != [found["line"]] or not learn.bare(found["line"]):
                     raise ValueError(f"proposal {number}'s line isn't one line of text")
+                if learn.unseen(found["line"]):
+                    raise ValueError(f"proposal {number}'s line has a character that doesn't show")
                 if not isinstance(found.get("remove", False), bool):
                     raise ValueError(f"proposal {number}'s remove isn't true or false")
         return proposals
@@ -384,7 +387,7 @@ class Planning:
         line = found.get("line", "")
         if not found.get("remove"):  # asked about and noted, so never shown
             line = learn.masked(str(line))
-        decision = f"{'Remove' if found.get('remove') else 'Add'} the standing decision: {line}"  # in full, as it's what your yes writes
+        decision = f"{WRITES[bool(found.get('remove'))]}{line}"  # in full, as it's what your yes writes
         return {"create": f"Create a work item: {found.get('title', '')}", "close": f"Close {name}", "comment": f"Comment on {name}", "decision": decision, "skip": "Skip this"}[found["action"]]
 
     def _work_item_name(self, run: Run, key: str) -> str:
