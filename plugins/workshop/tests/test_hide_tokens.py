@@ -153,7 +153,8 @@ class Doctor(unittest.TestCase):
             self.assertTrue(all(one.ok for one in found))
             return "".join(one.note for one in found)
 
-        for quiet in ({}, [], {"hooks": 3}, {"hooks": {"PostToolUse": 3, "Stop": [mine]}}, {"hooks": agent_settings()["hooks"]}):
+        bare = {"hooks": [{"type": "command", "command": "workshop hide-tokens"}]}
+        for quiet in ({}, [], {"hooks": 3}, {"hooks": {"PostToolUse": 3, "Stop": [mine]}}, {"hooks": agent_settings()["hooks"]}, {"hooks": {"PostToolUse": [bare]}}):
             self.assertEqual(look(quiet, quiet), "")
         note = look({"hooks": {"PostToolUse": [mine]}}, {"hooks": {"PostToolUse": [{"hooks": [{"type": "http", "url": "x"}]}]}})
         for said in ("warning: ", str(home / "settings.json"), str(checkout / ".claude" / "settings.json"), "updatedToolOutput"):
@@ -201,6 +202,11 @@ class SaysSo(unittest.TestCase):
             out.write('cancelled", "hookEvent": "PostToolUse"}}\n')
         look()
         self.assertEqual(len(engine.store.history()), 4)
+        with log.open("a") as out:
+            out.writelines(json.dumps({"attachment": note | {"command": "workshop hide-tokens"}}) + "\n" for note in notes[1:3])
+        look()
+        self.assertEqual([e["why"] for e in engine.store.history()[4:]], ["broke", "failed call"])
+        self.assertEqual(engine.tools.notify.call_count, 3)
 
 
 class Settings(unittest.TestCase):
