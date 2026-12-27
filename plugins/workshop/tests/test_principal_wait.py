@@ -256,6 +256,7 @@ class Ready(Wait):
         tools.open_below, tools.blockers, tools.review_asked = lambda url: [], lambda url: [], lambda url, base: True
         tools.pr_state = lambda url, fresh=False: {"reviewDecision": self.review, "isDraft": False, "baseRefName": "main"}
         tools.required_checks = lambda url, branch: ["test"]
+        tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
         tools.open_threads, tools.stale_below, tools.look_alikes = lambda url: 0, lambda url: None, lambda *named: None
         for patch in (
             mock.patch.object(focus, "CHECKS", [pair for pair in focus.CHECKS if pair[0].__name__ == "ready"]),
@@ -365,6 +366,45 @@ class Ready(Wait):
                 self.now, self.after = NOW, {}
                 self.store.write("wait-principal.json", {})
                 self.assertEqual(len(self.hear(34)), times)
+
+    def waits_first(self, what):
+        """Makes the PR one that `merge` starts new checks on before it merges: a draft, or one behind its base."""
+        tools, state = self.engine.tools, self.engine.tools.pr_state
+        if what == "draft":
+            tools.pr_state = lambda url, fresh=False: state(url) | ({"isDraft": True} if url == PR else {})
+        else:
+            tools.against_base = lambda url, head: {"behind": 1, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
+
+    def test_a_required_check_that_has_not_started_stops_nobody_where_the_merge_starts_it(self):
+        self.engine.tools.required_checks = lambda url, branch: ["test", "e2e"]
+        tools = dict(vars(self.engine.tools))
+        cases = (("draft", "S-medium", [0]), ("behind", "S-medium", [0]), ("draft", "S-low", [0, 30, 60]), ("behind", "S-low", [0, 30, 60]), ("", "S-medium", [0, 30, 60]))
+        for n, (what, cell, told) in enumerate(cases):
+            with self.subTest(what, cell=cell):
+                vars(self.engine.tools).update(tools)
+                if what:
+                    self.waits_first(what)
+                self.allow(cell)
+                self.now, self.after = NOW, {}
+                self.store.write("wait-principal.json", {})
+                self.green(f"head{'abcde'[n]}")
+                self.assertEqual(self.hear(65), told)
+
+    def test_what_new_checks_cannot_lift_still_leaves_the_merge_to_the_person(self):
+        self.allow("S-low")
+        tools = dict(vars(self.engine.tools))
+        for n, (what, why) in enumerate((what, why) for what in ("draft", "behind") for why in ("skipped below", "rules unread")):
+            with self.subTest(what, why=why):
+                vars(self.engine.tools).update(tools)
+                if why == "skipped below":
+                    self.below(skipped=True)
+                else:
+                    self.engine.tools.required_checks = self.fails("main requires whole workflows")
+                self.waits_first(what)
+                self.now, self.after = NOW, {}
+                self.store.write("wait-principal.json", {})
+                self.green(f"head{'abcd'[n]}")
+                self.assertEqual(self.hear(65), [0])
 
     def test_what_stops_the_person_too_brings_the_line_back_though_the_principal_may_not_merge(self):
         self.allow("S-medium")

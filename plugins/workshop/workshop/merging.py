@@ -105,7 +105,7 @@ def left_to_person(engine: Engine, cfg: dict[str, Any], url: str) -> bool:
 def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
-    A draft below stops neither, as the tick marks it ready.
+    A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither.
     """
     engine = copy(engine)
     engine.person = person
@@ -128,7 +128,12 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     if why := basewatch.refusal(engine, url, pr, head, usual, checks, fresh=False) or review_stop(engine, url, pr, admin, pending, drafts=True) or pr_stop(engine, url, checks):
         return why
     base = proving(engine, cfg, name, url, branch, pending)
-    return checks_stop(engine, cfg, name, url, checks, required_by(engine, name, url, base, note=False), base, branch, pending)
+    required = required_by(engine, name, url, base, note=False)
+    why = checks_stop(engine, cfg, name, url, checks, required, base, branch, pending)
+    if why and (pr["isDraft"] or basewatch.catch_up(engine, name, url, head, checks, engine.tools.against_base(url, head), note=False)):
+        passed = [{"name": check, "state": "SUCCESS"} for check in required or ()]
+        return checks_stop(engine, cfg, name, url, passed, required, base, branch, pending) if alone(engine, pending) else ""
+    return why
 
 
 def review_stop(engine: Engine, url: str, pr: dict[str, Any], admin: bool, pending: dict[str, Any] | None, drafts: bool = False) -> str:

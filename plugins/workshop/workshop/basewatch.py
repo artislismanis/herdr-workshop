@@ -136,8 +136,8 @@ def refusal(engine: Engine, url: str, pr: dict[str, Any], head: str, usual: str,
     return f"{url} isn't merged: CI on {branch} is red after {last}, as {', '.join(entry['red'])} failed. Rerun it there, or merge a fix whose branch has that commit and passed the failed check. For a check that runs on {branch} alone, rerun it there or merge on GitHub."
 
 
-def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any]) -> dict[str, Any] | None:
-    """The gap to bring the PR up to date across, or None where it merges as it is. Anything unsure brings it up to date."""
+def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str, str]], gap: dict[str, Any], note: bool = True) -> dict[str, Any] | None:
+    """The gap to bring the PR up to date across, or None where it merges as it is. Anything unsure brings it up to date, with a note of why in the log."""
     mine = gap.get("files")
     required = cache(lambda: engine.tools.required_checks(url, gap["branch"]))
     tested = cache(lambda: engine.tools.tested_base(url, head, checks, required()))
@@ -163,6 +163,7 @@ def catch_up(engine: Engine, repo: str, url: str, head: str, checks: list[dict[s
                     continue
                 return gap | {"base": entry["commit"] or gap["base"]}
     except STOPS as failed:
-        engine.store.note(repo, "merge", "check_failed", reason=f"weighing whether {url} needs {gap['branch']}: {failed}")
+        if note:
+            engine.store.note(repo, "merge", "check_failed", reason=f"weighing whether {url} needs {gap['branch']}: {failed}")
         return gap
     return None
