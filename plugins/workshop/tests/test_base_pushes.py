@@ -59,8 +59,8 @@ class BasePushes(unittest.TestCase):
         made = {"result": {"root_pane": {"pane_id": "p1"}}}
         for allow, held in (([], True), (["push *:trunk"], False)):
             with tempfile.TemporaryDirectory() as home, mock.patch("workshop.tools.run"), mock.patch("workshop.tools.run_json", return_value=made), mock.patch.object(tools, "BASES", ["main", "trunk"]):
-                tools.Tools()._lead_tab("w", Path(home) / "lead", "brief", [], allow, "Principal", "Principal", resume=True)
-                deny = json.loads((Path(home) / "lead" / ".claude" / "settings.flag.json").read_text())["permissions"]["deny"]
+                tools.Tools()._lead_tab("w", Path(home) / "principal", "brief", [], allow, "Principal", "Principal", resume=True)
+                deny = json.loads((Path(home) / "principal" / ".claude" / "settings.flag.json").read_text())["permissions"]["deny"]
             self.check(deny)
             self.assertEqual(bool(refused(deny, "Bash", "git push origin HEAD:trunk")), held)
 

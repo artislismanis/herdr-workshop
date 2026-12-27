@@ -291,7 +291,7 @@ class Ends(MergedPr):
         self.assertFalse(self.review().offered)
 
     def test_a_review_that_failed_to_start_ends(self):
-        with mock.patch("workshop.engine.Engine.advance", lambda engine, run: engine._park(run, "wt switch failed", "broken") or engine.save(run) or run):
+        with mock.patch("workshop.engine.Engine.advance", lambda engine, run: engine._stop_run(run, "wt switch failed", "broken") or engine.save(run) or run):
             self.begin()
         self.assertEqual((self.review().stands, self.review().worktree, len(self.cards())), ("stop", "", 1))
         self.tick()
@@ -424,7 +424,7 @@ class Findings(MergedPr):
     def test_a_stopped_review_with_a_finding_reaches_you(self):
         run = self.begin()
         self.report(BLOCKED)
-        self.engine._park(run, "The worktree has gone.", "changed")
+        self.engine._stop_run(run, "The worktree has gone.", "changed")
         self.engine.save(run)
         self.merged()
         self.tick()

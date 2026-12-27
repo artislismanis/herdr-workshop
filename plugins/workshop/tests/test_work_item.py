@@ -1,4 +1,4 @@
-"""interview-work-item and write-work-item, with each value of `parts`. The old steps they replace are in test_old_steps.py."""
+"""interview-work-item and write-work-item, with each value of `parts`. The old steps they replace are in test_moved_steps.py."""
 
 import isolation  # noqa: F401
 import tempfile

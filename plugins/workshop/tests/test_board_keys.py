@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
-from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, USUAL, WHEEL, Ask, Board  # noqa: E402
+from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, WHEEL, Ask, Board  # noqa: E402
 from workshop.boardview import backlog, waiting, columns, deliveries, drill, refs  # noqa: E402
 from workshop.engine import APPROVALS, Engine  # noqa: E402
 from workshop.engine_base import BASES  # noqa: E402
@@ -195,12 +195,13 @@ class Keys(unittest.TestCase):
         report.write_text("## Needs you\n\n- Something from the report\n", encoding="utf-8")
         self.board.engine.budget.return_value = (23.1, 20.0)
         self.board.reload()
+        self.board.unfolded = (found.repo, found.key)
         text = joined(self.board.detail((found.repo, found.key), 100))
         self.assertIn("It has spent $23.10 of its $20.00 budget", text)
         self.assertIn("$23.10 of $20.00 budget", text.replace("It has spent $23.10 of its $20.00 budget", ""))
         self.board.engine.budget_for.return_value = 20
         [card] = self.board.cards(found)
-        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, ("Why now: It waits for you at plan.", USUAL), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
+        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, ("Why now: It waits for you at plan.",), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
         self.assertEqual(self.board.stop_report(found), ("", ""))
 
     def notified(self, key, at):
@@ -343,7 +344,7 @@ class Keys(unittest.TestCase):
     def test_what_a_step_was_told_stays_off_the_board(self):
         found = run("1", "stop")
         self.store.save(found)
-        for name in ("build.md", "prompt-build.md", "ticket.json"):
+        for name in ("build.md", "prompt-build.md", "work-item.json"):
             (self.store.files(found) / name).write_text("x", encoding="utf-8")
         self.assertEqual([Path(p).name for p in self.board.reports(found)], ["build.md"])
 
@@ -763,6 +764,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.assertEqual(self.board.advice(self.board.run_of(self.board.picked)), "AI: approve")
+        self.board.unfolded = self.board.picked
         self.assertIn(" check ", joined(self.board.detail(self.board.picked, WIDE)))
 
     def test_a_delivered_draft_is_drafted_until_you_let_it_go(self):
@@ -1107,14 +1109,14 @@ class Keys(unittest.TestCase):
         self.board.tab, self.board.picked = DELIVERY, ("r", "9")
         self.told("The board hasn't read #9 yet. Press r.")
 
-    def test_m_on_a_landed_run_says_how_it_ended(self):
-        for landed, why in (("merged", "#9 is already merged."), ("closed", "#9 is closed."), ("dropped", f"The run of #9 was dropped. Merge it with: workshop merge {self.DRAFT}")):
-            with self.subTest(landed):
-                self.store.save(run("9", stands="finished", pr=self.DRAFT, left_as=landed))
+    def test_m_on_a_ended_run_says_how_it_ended(self):
+        for ended, why in (("merged", "#9 is already merged."), ("closed", "#9 is closed."), ("dropped", f"The run of #9 was dropped. Merge it with: workshop merge {self.DRAFT}")):
+            with self.subTest(ended):
+                self.store.save(run("9", stands="finished", pr=self.DRAFT, left_as=ended))
                 self.store.note("r", "9", "claimed", override=False, restart=False)
                 self.board.seen = None
                 self.board.reload()
-                self.board.tab, self.board.shown, self.board.picked = OPERATE if landed == "merged" else DELIVERY, True, ("r", "9")
+                self.board.tab, self.board.shown, self.board.picked = OPERATE if ended == "merged" else DELIVERY, True, ("r", "9")
                 self.assertEqual(self.board.selected(self.board.lines(120)), ("r", "9"))
                 self.told(why)
 
@@ -1364,7 +1366,7 @@ class Keys(unittest.TestCase):
         self.board.refreshing = False  # the thread was stubbed, so nothing else clears it
         self.board.pending.clear()
         if entry:
-            self.store.write(SIZING, {"7": {"ticket": "r/7", "size": "", "why": "", "label": False, "ask": True} | entry})
+            self.store.write(SIZING, {"7": {"work_item": "r/7", "size": "", "why": "", "label": False, "ask": True} | entry})
 
     def sizes(self):
         return [label.split()[0] for label, _, _ in self.board.asking.options]
@@ -1463,7 +1465,7 @@ class Keys(unittest.TestCase):
         self.type_in("7")
         with mock.patch("workshop.board.threading.Thread"):
             self.board.press(10)
-        self.store.write(SIZING, {"7": {"ticket": "r/7", "size": "S", "why": "", "label": False, "ask": True}})
+        self.store.write(SIZING, {"7": {"work_item": "r/7", "size": "S", "why": "", "label": False, "ask": True}})
         self.board.begin_note(Ask("r/1", "Run it again?", (), (("Yes", "retry", ""),), "", "retry"))
 
         def said(*args):
@@ -1554,6 +1556,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.board.tab = DELIVERY
+        self.board.unfolded = (found.repo, found.key)
         return found
 
     def test_a_change_at_a_gate_can_go_back_to_a_step_you_choose(self):
@@ -1613,7 +1616,7 @@ class Keys(unittest.TestCase):
         found = self.at_gate()
         found.sweeping = "docs"
         self.store.save(found)
-        (self.store.files(found) / "work-item.md").write_text("# k\n\nOpen tickets:\n- 1: One\n", encoding="utf-8")
+        (self.store.files(found) / "work-item.md").write_text("# k\n\nOpen work items:\n- 1: One\n", encoding="utf-8")
         self.board.seen = None
         self.board.reload()
         self.assertNotIn("The work item", joined(self.board.detail((found.repo, found.key), 100)))
@@ -1636,7 +1639,7 @@ class Keys(unittest.TestCase):
         self.board.press(ord("a"))
         text = joined(self.board.note(100))
         self.assertEqual(self.board.asking.question, "Build it this way?")
-        for line in ("Why now: People asked for a flag.", "Why now: Nothing parses arguments yet.", "Use argparse. Standard, but heavier.", "Read argv by hand."):
+        for line in ("Why it matters: People asked for a flag.", "Background: Nothing parses arguments yet.", "Use argparse. Standard, but heavier.", "Read argv by hand."):
             self.assertIn(line, text)
         self.assertNotIn("Long version", text)
 
@@ -1706,11 +1709,11 @@ class Keys(unittest.TestCase):
     def test_a_good_card_shows_its_parts_and_opens_on_the_recommendation(self):
         self.asked(f"plan asks: {self.CARD}")
         text = joined(self.board.note(100))
-        for part in ("Why now: Two APIs exist.", "Why now: Only v2 is kept.", "Use v1. Old, but it works."):
+        for part in ("Why it matters: Two APIs exist.", "Background: Only v2 is kept.", "Use v1. Old, but it works."):
             self.assertIn(part, text)
         self.assertLess(text.index("Use v2"), text.index("Use v1"))
         self.assertIn("› 2. Use v2. New, so it needs a port. (recommended)\n", text)
-        self.assertIn("Recommendation: as v1 is going.", text)
+        self.assertIn("Recommendation: 2, as v1 is going.", text)
         self.assertTrue(self.board.asking.recommended)
         self.assertEqual(self.sent(), ("answer", "r/1", "Use v2. New, so it needs a port."))
 
@@ -1796,7 +1799,8 @@ class Keys(unittest.TestCase):
         self.board.reload()
         self.board.press(ord("a"))
         text = joined(self.board.note(100))
-        self.assertIn("1 of 2: Close 3?", text)
+        self.assertIn("Close 3?", text)
+        self.assertEqual(text.count("1 of 2"), 1)
         self.assertIn("Already done.", text)
         self.assertIn("Close it", text)
         self.assertIn("Skip it", text)
@@ -1807,7 +1811,7 @@ class Keys(unittest.TestCase):
         steps = {
             "sweep-docs": {"id": "decide", "kind": "gate", "report": "write-up", "proposals": True},
             "analysis": {"id": "approve", "kind": "gate", "report": "write-up", "go": "Post it", "then": {"REJECTED": {"goto": "write-up"}}},
-            "ticket": {"id": "release", "kind": "gate", "report": "write-up", "go": "They're done"},
+            "release": {"id": "release", "kind": "gate", "report": "write-up", "go": "They're done"},
         }
         self.board.engine.proposal.return_value = "Why: Already done."
         self.board.engine._proposals.return_value = [{"action": "close", "key": "3", "why": "Already done."}]
@@ -1817,8 +1821,8 @@ class Keys(unittest.TestCase):
             ("sweep-docs", "Keep it", ("send-to", "r/1", "Keep it")),
             ("analysis", "places: none", ("approve", "r/1", "places: none")),
             ("analysis", "Post it", ("approve", "r/1")),
-            ("ticket", "waiting on data", ("approve", "r/1", "Waiting on data")),
-            ("ticket", "It failed", ("send-to", "r/1", "It failed")),
+            ("release", "waiting on data", ("approve", "r/1", "Waiting on data")),
+            ("release", "It failed", ("send-to", "r/1", "It failed")),
         ):
             with self.subTest(pipeline=pipeline, typed=typed):
                 made = {"name": pipeline, "steps": [{"id": "investigate", "kind": "agent"}, {"id": "write-up", "kind": "agent"}, steps[pipeline]]}
@@ -2138,11 +2142,13 @@ class Panel(Mouse):
     def test_the_selected_item_shows_beside_the_list(self):
         self.assertIn("Workflow", joined(self.board.panel(self.wide())))
 
-    def test_a_stopped_run_explains_itself_with_no_click(self):
+    def test_a_stopped_run_explains_itself_under_its_decision(self):
         self.store.save(run("1", "stop", pane="w1:p1", reason="Stuck"))
         (self.store.files(run("1")) / "plan.md").write_text("The real reason\n", encoding="utf-8")
         self.board.seen = None
         self.board.reload()
+        self.assertIn("Stuck", joined(self.board.panel(self.wide())))
+        self.board.press(ord("f"), self.wide())
         self.assertIn("The real reason", joined(self.board.panel(self.wide())))
 
     def test_a_narrow_window_keeps_one_column(self):

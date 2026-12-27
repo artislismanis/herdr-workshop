@@ -4,7 +4,7 @@ from pathlib import Path
 
 PERSON = "person"  # the `by` of what a person sent
 PRINCIPAL = "principal"  # the `by` of what the Principal sent by command
-PICK = "lead"  # the `by` of a note it left after a clash of two plans
+PICK = "pick"  # the `by` of a note it left after a clash of two plans
 FROM_PRINCIPAL = "This is from the Principal, an agent. No person said it. It settles no review finding and accepts no risk."
 
 

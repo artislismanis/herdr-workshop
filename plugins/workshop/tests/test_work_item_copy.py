@@ -1,4 +1,4 @@
-"""A run keeps its work item in ticket.json, and its steps read that instead of the source."""
+"""A run keeps its work item in work-item.json, and its steps read that instead of the source."""
 
 import isolation  # noqa: F401
 import unittest
@@ -23,7 +23,7 @@ class WorkItemCopy(Case):
         self.source.get = mock.Mock(side_effect=ToolError("no answer"))
 
     def both(self):
-        return [(self.kept() / name).read_text(encoding="utf-8") for name in ("work-item.md", "ticket.json")]
+        return [(self.kept() / name).read_text(encoding="utf-8") for name in ("work-item.md", "work-item.json")]
 
     def test_a_run_goes_from_tasks_to_its_draft_pr_with_every_later_read_refused(self):
         run = self.start()
@@ -39,11 +39,11 @@ class WorkItemCopy(Case):
 
     def test_a_missing_or_damaged_copy_is_read_once_and_saved(self):
         run = self.start()
-        for damage in (None, "{", "[]", '{"ticket": {"key": "DE-1"}, "decided": []}', '{"ticket": {"key": "DE-1", "title": "T", "body": null}, "decided": []}'):
+        for damage in (None, "{", "[]", '{"work_item": {"key": "DE-1"}, "decided": []}', '{"work_item": {"key": "DE-1", "title": "T", "body": null}, "decided": []}'):
             with self.subTest(damage):
-                (self.kept() / "ticket.json").unlink()
+                (self.kept() / "work-item.json").unlink()
                 if damage is not None:
-                    (self.kept() / "ticket.json").write_text(damage, encoding="utf-8")
+                    (self.kept() / "work-item.json").write_text(damage, encoding="utf-8")
                 self.source.get.reset_mock()
                 self.engine._write_work_item(run)
                 self.engine._report_gate(run)
@@ -70,7 +70,7 @@ class WorkItemCopy(Case):
                     self.assertIn(f"Edited before the {name}.", text)
 
     def test_a_new_run_never_takes_the_copy_of_one_that_is_gone(self):
-        (self.kept() / "ticket.json").write_text('{"ticket": {"key": "DE-1", "title": "Old", "body": "Old."}, "decided": []}', encoding="utf-8")
+        (self.kept() / "work-item.json").write_text('{"work_item": {"key": "DE-1", "title": "Old", "body": "Old."}, "decided": []}', encoding="utf-8")
         self.start()
         self.assertIn("The first words.", self.both()[0])
 
@@ -94,7 +94,7 @@ class WorkItemCopy(Case):
                 run = begin(self.engine, cfg, delivery, *extra)
                 self.assertIn("# DE-1: Sum it\n\nThe first words.", (self.engine.store.files(run) / "work-item.md").read_text(encoding="utf-8"))
                 self.source.get.assert_not_called()
-            (self.kept() / "ticket.json").unlink()  # with none, a check saves one for the delivery
+            (self.kept() / "work-item.json").unlink()  # with none, a check saves one for the delivery
             self.says("The first words.")
             launch.begin_check(self.engine, cfg, self.engine.store.load("repo", "DE-1"), "def")
         self.source.get.assert_called_once_with("DE-1")

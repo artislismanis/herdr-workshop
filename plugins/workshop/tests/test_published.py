@@ -90,7 +90,7 @@ class Doctor(Paged):
         return next(r for r in found if r.name == "publisher artifact")
 
     def test_it_warns_until_the_principal_has_been_opened(self):
-        lead = self.root / "workshop" / "lead"
+        lead = self.root / "workshop" / "principal"
         (lead / "web").mkdir(parents=True)  # the lead of a workstream has its folder in there
         said = self.result()
         self.assertTrue(said.ok and said.note.startswith("warning: artifact"), said)
@@ -285,7 +285,7 @@ class CommandLine(Paged):
         [entry] = json.loads(self.main("needs-you", "--json")[1])["decisions"]
         self.assertIn(SPEND, entry["ask"])
         self.assertIn(str(self.engine.store.files(run) / "page" / "index.html"), " ".join(entry["why_now"]))
-        self.assertIn('workshop published repo/DE-1 artifact "<link>"', " ".join(entry["why_now"]))
+        self.assertIn('workshop published repo/DE-1 artifact "<link>"', " ".join(entry["background"]))
 
     def test_the_command_logs_the_link_and_finishes_the_run(self):
         run = self.waiting(f"wiki: Eng;{SPEND}")

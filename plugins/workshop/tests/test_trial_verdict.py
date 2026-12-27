@@ -48,7 +48,7 @@ def run(key, arm, usd=10.0, bugs=0, red=0, checked=True, ended=True, rounds=1, o
     if ended:
         found.append(ev("finished", key, pr=pr))
     if checked:
-        found.append(ev("independent_verdict", f"rev-{key}", verdict="PASS", blocking=[f"F{n}" for n in range(bugs)], head="h"))
+        found.append(ev("second_ai_verdict", f"rev-{key}", verdict="PASS", blocking=[f"F{n}" for n in range(bugs)], head="h"))
     return found
 
 

@@ -23,7 +23,7 @@ class Start(unittest.TestCase):
     def test_a_fresh_session_with_the_leads_deny_list_and_no_last_talk(self):
         made = {"result": {"root_pane": {"pane_id": "w2:p5"}}}
         with tempfile.TemporaryDirectory() as folder:
-            home = Path(folder) / "state" / "lead" / "repo--DE-1"
+            home = Path(folder) / "state" / "principal" / "repo--DE-1"
             talks = Path(folder) / ".claude" / "projects" / "".join(c if c.isalnum() else "-" for c in str(home))
             talks.mkdir(parents=True)
             (talks / "a.jsonl").write_text("{}")  # an earlier talk, which this start must not continue

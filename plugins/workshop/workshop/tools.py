@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, saved_names, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
@@ -512,6 +512,9 @@ def _strays(work: Path, tree: str, paths: list[str]) -> list[tuple[str, str]]:
     return found
 
 
+RECORDED: list[Path] = []  # the records of the sessions this process started, which the doctor takes away
+
+
 def _session_records() -> Path:
     return gh_login.session_records(state_root())
 
@@ -753,7 +756,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
                 folders.append(folder)
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
-        folders += [state / "agent-settings", state / saved_names.on_disk("principal"), state / workstreams.FOLDER]
+        folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER]
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -762,7 +765,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             here = Path(os.path.abspath(state_root())).parent.parent
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
-            folders += [other / "agent-settings", other / saved_names.on_disk("principal"), other / workstreams.FOLDER]
+            folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER]
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -773,13 +776,10 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         *(f"Edit(/{folder}/**)" for folder in folders),
         *(f"Edit(/{file})" for file in files),
         # Edit only, as a Bash rule's * crosses /, so these would take in the run folders.
-        *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", *(f"runs/*/{copy}" for copy in work_item_copy.FILES))),
+        *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", f"runs/*/{work_item_copy.FILE}")),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
-        *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", *(f"runs/*/{copy}*" for copy in work_item_copy.FILES))),
-        # The name the Principal's folder moves to, so nothing sits in its way: docs/reference/run-files.md, How a file gets its row.
-        *(f"Edit(/{state}/principal/**)" for state in states),
-        *_check_bash("workshop/principal/"),
-        *(f"Bash({verb} *workshop/principal{end})" for verb in ("mv", "rm", "cp", "rsync", "ln") for end in ("", '"', "'")),
+        *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", f"runs/*/{work_item_copy.FILE}*")),
+        *(f"Read(/{state}/runs/*/{work_item_copy.FILE})" for state in states),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
@@ -1258,6 +1258,7 @@ class Tools:
         session = str(uuid.uuid4())
         folder = _session_records()
         folder.mkdir(parents=True, exist_ok=True)
+        RECORDED.extend(folder / f"{session}{end}" for end in ("", ".env", ".guard"))
         if kind:
             write_private(folder / session, kind)
         if own:
@@ -2683,7 +2684,8 @@ class Tools:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
             run_it = f'env $4 {path}"$5" -P -c "$6" "$7" "$8" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
-            wrapper = f'{run_it}; echo $? > "$2"; sh -c "$3" >/dev/null 2>&1'
+            # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
+            wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
             pid = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env).pid

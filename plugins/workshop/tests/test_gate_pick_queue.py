@@ -12,7 +12,7 @@ from fakes import FakeWorkItems  # noqa: E402
 from test_gate_pick import Gate, card, report  # noqa: E402
 from workshop import launch, workstreams  # noqa: E402
 from workshop.board import Board  # noqa: E402
-from workshop.features import asks, gate_pick, without_me  # noqa: E402
+from workshop.features import asks, gate_pick, question_guard, without_me  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
 from workshop.store import run_fields  # noqa: E402
@@ -191,7 +191,7 @@ class Settles(Planning):
                 self.builds("9", ["src/a.py"], **fields)
                 self.assertEqual(self.shares(), "Shares files with: r/9 over `src/a.py`.")
 
-    def test_a_run_that_landed_shares_nothing(self):
+    def test_a_run_that_ended_shares_nothing(self):
         self.builds("9", ["src/a.py"], left_as="merged")
         self.assertEqual(self.shares(), "Shares files with: nothing.")
 
@@ -230,9 +230,18 @@ class Settles(Planning):
     def test_the_plain_list_holds_each_fact(self):
         self.picked()
         [one] = self.questions()
-        said = asks.text_of(one)
-        for fact in one.why_now:
-            self.assertIn(fact, said)
+        for fact in ("Size: M. Risk: low.", "Waits on: nothing.", "Workshop can't tell what it clashes with."):
+            self.assertIn(fact, asks.text_of(one))
+        self.assertNotIn("not known", asks.text_of(one))
+
+    def test_the_box_has_the_rating_of_now_where_the_saved_one_changed(self):
+        """A click is tied to the title and the rating, so the person must see the ones it is tied to."""
+        self.picked()
+        self.assertIn("Size: M. Risk: low.", question_guard.check_work_item(self.engine, self.cfg, "r/7", [{}])[0])
+        self.work_items.labelled = ["size-l", "risk-high"]
+        said = question_guard.check_work_item(self.engine, self.cfg, "r/7", [{}])[0]
+        self.assertIn("Size: L. Risk: high.", said)
+        self.assertNotIn("Risk: low.", said)
 
     def test_a_run_that_asks_later_or_took_no_pick_gets_no_question(self):
         self.designs({"id": "queue", "kind": "agent", "prompt": "queue.md", "queues": True})

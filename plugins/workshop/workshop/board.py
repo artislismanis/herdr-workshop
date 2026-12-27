@@ -13,17 +13,17 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
-from .card import joined, spell
+from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
@@ -32,7 +32,7 @@ from .review import read_agent_file
 from .prs import FAILING
 from . import settle
 from .settle import SETTLED, SNOOZED, Hold
-from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, USUAL, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
+from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
@@ -96,9 +96,28 @@ ENTERS = (10, 13, curses.KEY_ENTER)
 BACKSPACES = (8, 127, curses.KEY_BACKSPACE)
 TALK_FIRST = ord("t")
 REPORT = ord("v")
+ANYWHERE = (TAB_KEY, SHOW, FIND, UPDATE_KEY, PHONE, PRINCIPAL, ESCAPE, ord("r"), ord("q"))  # keys that do the same whichever row is selected
 Action = str | tuple[str, str]
 
 
+class Frame(NamedTuple):
+    """One screen as drawn, so a click is judged by what the person saw."""
+
+    regions: list[tuple[int, int, int, Action]] = []
+    painted: dict[int, list[tuple[int, str]]] = {}
+    view: tuple[Any, ...] = ()
+    ref: tuple[str, str] | None = None  # what the keys on it act on
+    card: Ask | None = None
+    edge: int = 0
+    right: int = 0
+    rows: int = 0
+    story: tuple[str, str] | None = None  # the row whose story was open on it
+
+
+class Target(NamedTuple):
+    action: Action
+    label: str
+    frame: Frame
 
 
 class Keys(Protocol):
@@ -156,11 +175,16 @@ class Board:
         self.viewing = ""
         self.side = 0  # how far the panel has scrolled
         self.earlier = False  # older rounds' reports showing
+        self.unfolded: tuple[str, str] | None = None  # the row whose story you opened under its decision. Any other row starts folded
         self.message, self.said, self.refreshing, self.seen, self.reopen = "", 0.0, False, None, False
         self.pending: list[tuple[str, ...]] = []  # commands in the order you gave them, the running one first
         self.sending = threading.Lock()
         self.grab: tuple[int, int] | None = None  # where a press was, until its release
         self.reach: tuple[int, int] | None = None  # how far the drag has got
+        self.lit = False  # whether a redraw has shown that drag
+        self.pressed: Target | None = None  # what was drawn under that press
+        self.frame = Frame()
+        self.before: Frame | None = None  # the screen that queued input was aimed at, or None once the queue is empty
         self.painted: dict[int, list[tuple[int, str]]] = {}  # what's on each row, since a drag selects what's drawn
         self.edge, self.right, self.rows = 0, 0, 0
         self.asking: Ask | None = None
@@ -364,6 +388,7 @@ class Board:
 
         one = question_first.asked(self.standing(), ref)
         if one is None:
+            self.unfolded = None
             keys = question_first.key_line(self.question_keys(ref, None))
             return [*keys, *[plain()] * bool(keys), *self.story(ref, width)]
         rest: list[Line] = []
@@ -372,8 +397,16 @@ class Board:
                 rest = self.story(ref, width)
             except asks.UNREADABLE as failed:
                 rest = wrapped(f"The rest can't be read: {failed}", width, "yellow")
-        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else one.ref
-        return question_first.view(one, about, self.question_keys(ref, one), rest, width)
+        about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
+        self.unfolded = ref if self.unfolded == ref else None
+        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
+
+    def told(self, ref: tuple[str, str] | None, width: int) -> tuple[str, str] | None:
+        """The row, where its story shows: you opened it, or it has no decision to fold it under."""
+        from .features import question_first  # here, as `workshop update` loads no feature file
+
+        shows = (self.open or self.panelled(width)) and (self.unfolded == ref or question_first.asked(self.standing(), ref) is None)
+        return ref if shows else None
 
     def question_keys(self, ref: tuple[str, str] | None, one: Any) -> list[tuple[str, int]]:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
@@ -566,14 +599,14 @@ class Board:
         to = next((n for n, rows in enumerate(sections) if chosen in rows), 0) + by
         if 0 <= to < len(sections):
             self.picked = sections[to][0]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
 
     def move(self, by: int, lines: list[Line]) -> None:
         choices = self.choices(lines)
         if choices:
             index = choices.index(self.selected(lines)) + by
             self.picked = choices[max(0, min(index, len(choices) - 1))]
-            self.viewing, self.side, self.earlier = "", 0, False
+            self.viewing, self.side, self.earlier, self.unfolded = "", 0, False, None
             # The digest and repeated lines can't be picked, so a key past either end moves the window: shipped.md.
             if self.tab == SHIPPED and index >= len(choices):
                 self.offset += 1
@@ -689,6 +722,9 @@ class Board:
             self.back()
         elif key == ord("e"):
             self.earlier = not self.earlier
+        elif key == FOLD and (self.open or self.panelled(width)):
+            ref = self.open or self.selected(lines)
+            self.unfolded = None if self.unfolded == ref else ref
         elif key == PHONE:
             self.phone, self.offset, self.side = not self.phone, 0, 0
         elif key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
@@ -895,14 +931,23 @@ class Board:
         options = sorted(one.options, key=lambda option: option[0] != one.picked)
         rows = tuple((f"{text} (recommended)" if n == one.picked else text, DECIDE, str(n)) for n, text, _, _ in options)
         context = (*(f"Why now: {line}" for line in one.why_now), *([f"Recommendation: {one.why}"] if one.why else []))
-        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,))
+        [part], says = one.shorts, dict(one.shorts[0].options)
+        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,), says=tuple(says[n] for n, *_ in options), short=part)
 
     def drop_ask(self, run: Run) -> Ask:
         return Ask(named(run), f"Drop {run.key}?", (), (("Drop it", "drop", ""),), "Drop it, and say why", "drop", stop=self.stop_of(run))
 
     def answers(self, run: Run) -> list[Ask]:
         links, stop = self.links(run), self.stop_of(run)
-        return [with_talk(found)._replace(counted=True, links=links, stop=stop) for found in self.cards(run)]
+        found = self.cards(run)
+        return [with_talk(card)._replace(counted=True, links=links, stop=stop, short=part) for card, part in zip(found, self.shorts(run, found))]
+
+    def shorts(self, run: Run, found: list[Ask]) -> list[Any]:
+        """The short text of the cards of a run, as they are now, with what the list adds to them."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        listed = next((one for one in self.decisions if one.run and named(one.run) == named(run)), None)
+        return asks.Found("", "", "", run=run, cards=found, holds_up=listed.holds_up if listed else "", dropped=listed.dropped if listed else [], clash=listed.clash if listed else [], risk=listed.risk if listed else "").shorts
 
     def cards(self, run: Run) -> list[Ask]:
         return stopcards.cards(self.engine, run)
@@ -1479,6 +1524,10 @@ class Board:
             return Line([Span(self.message, "yellow")])
         if self.finding:
             return Line([Span(f" / {self.filter}{CURSOR}", "bold"), Span("   enter keeps it, esc clears it", "dim")])
+        return Line(busy + self.buttons(width))
+
+    def buttons(self, width: int) -> list[Span]:
+        """The keys along the bottom for what's selected."""
         lines = self.lines(width)
         moves = [("esc back", ESCAPE)] if self.open else [("tab switch", TAB_KEY), *[("enter run now" if (self.selected(lines) or ("",))[0] == "#sweep" else "enter open", 10)] * bool(self.choices(lines))]
         run = self.target(lines)
@@ -1497,7 +1546,7 @@ class Board:
         offers += [("u update", UPDATE_KEY)] * self.behind()
         offers += [(f"esc clear /{self.filter}", ESCAPE)] if self.filter and not self.open else [("/ filter", FIND)] * (self.tab != USAGE and not self.open)
         common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L lead", PRINCIPAL), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
-        return Line(busy + [part for label, key in (stopped or moves) + offers + common for part in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))])
+        return [part for label, key in (stopped or moves) + offers + common for part in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))]
 
     def note(self, width: int, height: int | None = None) -> list[Line]:
         """Grows upward as you type, so what you're answering stays in view. A card taller than `height` gives up rows in the order docs/reference/board.md lists."""
@@ -1509,17 +1558,24 @@ class Board:
         asking, room = self.asking, max(width - 4, 20)
         typing = self.choice == len(asking.options)
         keep = asking.command == "keep"
-        head = [rule(cell(f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", width - 6).rstrip(), width), *wrapped(asking.question, width - 1, "bold")]
+        part = asking.short
+        title = " ".join(filter(None, (f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", part.place if part else "")))
+        head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
-        for line in asking.context:
+        context = [*part.below(), *part.advice()] if part else asking.context
+        for line in context:
             if not line.startswith(ANSWERS):
                 ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
         ranked.append((6, plain()))
-        for i, (number, (label, _, _)) in enumerate(zip(numbered(asking), asking.options)):
+        texts = dict(part.options) if part else {}
+        said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
+        if part and part.picked is not None and said:
+            said[0] += RECOMMENDED
+        for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
                 parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
-            ranks = (0, 4) if i == self.choice else (3, 5)
+            ranks = (0, 1 if part and part.long_ask else 4) if i == self.choice else (3, 5)  # the end of a long question is in there
             ranked += [(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)]
         if asking.links:
             buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
@@ -1555,24 +1611,73 @@ class Board:
 
     def click(self, x: int, y: int, width: int) -> bool:
         """Does what the thing under the pointer does. False means leave."""
-        for top, left, right, action in self.regions:
-            if y != top or not left <= x < right:
-                continue
-            if isinstance(action, tuple):
-                if self.panelled(width) and action[0] != "#file":
-                    self.peek(action, width)
-                    self.picked, self.viewing, self.side, self.earlier = action, "", 0, False  # the panel shows it, so there's nothing to open
-                else:
-                    self.enter(action)
-                return True
-            return self.click_action(action, width)
-        return True
+        return self.act(self.aimed(x, y), width)
 
-    def peek(self, ref: tuple[str, str], width: int) -> None:
-        """A click that picks another row counts for the run whose question it brings up."""
+    def view(self) -> tuple[Any, ...]:
+        return self.tab, self.open, self.viewing, self.filter, self.finding
+
+    def aimed(self, x: int, y: int) -> Target | None:
+        """What was drawn at a place on the screen the person was looking at."""
+        frame = self.before if self.before is not None else self.frame._replace(regions=self.regions)
+        for top, left, right, action in frame.regions:
+            if y == top and left <= x < right:
+                return Target(action, next((text for at, text in frame.painted.get(y, []) if at == left), ""), frame)
+        return None
+
+    def act(self, target: Target | None, width: int) -> bool:
+        """Does what a thing said when it was pressed, or nothing if that has gone. False means leave."""
+        if target is None:
+            return True
+        action, label, frame = target
+        if isinstance(action, tuple):
+            if action[0] == "#file":
+                if self.stands(frame, width):
+                    self.enter(action)
+            elif action not in self.choices(self.lines(width)):
+                pass  # its row has left the list
+            elif self.panelled(width):
+                self.peek(action, frame.ref)
+                self.unfolded = action if action == frame.story else None
+                self.picked, self.viewing, self.side, self.earlier = action, "", 0, False  # the panel shows it, so there's nothing to open
+            elif self.asking is frame.card:
+                self.enter(action)
+            return True
+        kind, _, value = action.partition(":")
+        if kind == "filter":
+            if not any(span.action == action for line in self.lines(width) for span in line.spans):
+                return True
+            self.filter = frame.view[3]  # so the chip turns on or off as it did on that screen
+        if kind == "key" and not self.stands(frame, width, int(value), label):
+            return True
+        return self.click_action(action, width)
+
+    def stands(self, frame: Frame, width: int, key: int = 0, label: str = "") -> bool:
+        """Whether a key or link drawn on `frame` still does what it said. Where it acts on a row, that row is selected again."""
+        if self.view() != frame.view or self.asking is not frame.card:
+            return False
+        if key and self.asking:  # any other key would type into the card or close it: docs/reference/board.md
+            return any(LINK_KEYS[kind][0] == key for kind, _ in self.asking.links)
+        if key in ANYWHERE:
+            return True
+        was, self.unfolded = (self.picked, self.side, self.earlier, self.unfolded), frame.story
+        lines = self.lines(width)  # in the full page this is the story, so the fold comes first
+        selected = frame.ref == (self.open or self.selected(lines))
+        if selected or frame.ref in self.choices(lines):
+            if not selected:
+                self.picked, self.side, self.earlier = frame.ref, 0, False
+            if not key:
+                return True
+            offered = [Line(self.buttons(width)), *lines, *(self.panel(width) if self.panelled(width) else [])]
+            if any(span.action == f"key:{key}" and clean(span.text) == label for line in offered for span in line.spans):
+                return True
+        self.picked, self.side, self.earlier, self.unfolded = was
+        return False
+
+    def peek(self, ref: tuple[str, str], shown: tuple[str, str] | None) -> None:
+        """A click on a new row counts for the run whose question it brings up. `shown` is the row selected at the press."""
         from .features import question_first  # here, as `workshop update` loads no feature file
 
-        one = question_first.asked(self.standing(), ref) if ref != self.selected(self.lines(width)) else None
+        one = question_first.asked(self.standing(), ref) if ref != shown else None
         if one and one.run and ANSWER in self.run_actions(one.run):
             self.record.peeked(one.run)
 
@@ -1587,9 +1692,6 @@ class Board:
             return True
         return self.press(int(value), width)
 
-    def tab_at(self, x: int, y: int) -> bool:
-        return any(y == top and left <= x < right and isinstance(action, str) and action.startswith("tab:") for top, left, right, action in self.regions)
-
     def mouse(self, x: int, y: int, state: int, width: int) -> bool:
         if state & (curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED):
             by = -WHEEL if state & curses.BUTTON4_PRESSED else WHEEL
@@ -1599,15 +1701,16 @@ class Board:
                 self.wheel(by, width)
         elif state & curses.BUTTON1_PRESSED:
             self.record.acted()
-            if self.tab_at(x, y):  # a tab switches on the press, so a hand that moves before the release still lands
-                return self.click(x, y, width)
-            self.grab, self.reach = (x, y), None
+            target = self.aimed(x, y)
+            if target and isinstance(target.action, str) and target.action.startswith("tab:"):  # a tab switches on the press, so a hand that moves before the release still lands
+                return self.act(target, width)
+            self.grab, self.reach, self.pressed, self.lit = (x, y), None, target, False
         elif state & curses.REPORT_MOUSE_POSITION and self.grab:
             self.reach = (x, y)
         elif state & curses.BUTTON1_RELEASED and self.grab:
-            start, self.grab, self.reach = self.grab, None, None
+            start, target, self.grab, self.reach, self.pressed = self.grab, self.pressed, None, None, None
             if y == start[1] and abs(x - start[0]) < JITTER:
-                return self.click(start[0], start[1], width)
+                return self.act(target, width)
             self.copy_selection(start, (x, y))
         return True
 
@@ -1623,10 +1726,21 @@ class Board:
             self.took("keys", started)
         return stays
 
-    def drain(self, screen: Keys, width: int) -> None:
-        """A drag sends an event per cell and a wheel one per notch, and a redraw for each falls behind the hand, so all that's waiting is one redraw. A press waits a moment for its release, so a click draws once."""
+    def next_key(self, screen: Keys, wait: int) -> int:
+        """Input already waiting after a redraw was aimed at the screen before it. An empty queue ends that."""
+        screen.timeout(0)
+        key = screen.getch()
+        screen.timeout(wait)
+        if key == curses.ERR:
+            self.before = None
+            key = screen.getch()
+        return key
+
+    def drain(self, screen: Keys, width: int) -> bool:
+        """A drag sends an event per cell and a wheel one per notch, and a redraw for each falls behind the hand, so all that's waiting is one redraw. A press waits a moment for its release, so a click draws once. A stream that never ends still gets its redraws. False means leave."""
+        key, stays, until = curses.KEY_MOUSE, True, time.perf_counter() + RELEASE_WAIT / 1000
         screen.timeout(RELEASE_WAIT if self.grab and not self.reach else 0)
-        while (key := screen.getch()) == curses.KEY_MOUSE:
+        while stays and time.perf_counter() <= until and (key := screen.getch()) == curses.KEY_MOUSE:
             screen.timeout(0)
             try:
                 _, x, y, _, state = curses.getmouse()
@@ -1635,23 +1749,28 @@ class Board:
             if state & curses.REPORT_MOUSE_POSITION and self.grab:
                 self.reach = (x, y)
             else:
-                self.timed_mouse(x, y, state, width)
-        if key not in (curses.ERR, curses.KEY_MOUSE):
+                stays = self.timed_mouse(x, y, state, width)
+        if key == curses.ERR:
+            self.before = None
+        elif key != curses.KEY_MOUSE:
             curses.ungetch(key)
         screen.timeout(1000)
+        return stays
 
-    def selection(self, start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int, int]]:
+    def selection(self, start: tuple[int, int], end: tuple[int, int], frame: Frame | None = None) -> list[tuple[int, int, int]]:
         """Rows as (y, from, to), held to the column the drag began in, so the list and panel never mix."""
-        left, right = (0, self.edge or self.right) if not self.edge or start[0] < self.edge else (self.edge + 2, self.right)
-        first, last = TOP + 2, self.rows - 4
+        shown = frame or self
+        left, right = (0, shown.edge or shown.right) if not shown.edge or start[0] < shown.edge else (shown.edge + 2, shown.right)
+        first, last = TOP + 2, shown.rows - 4
         (top, x1), (bottom, x2) = sorted(((min(max(y, first), last), max(min(x, right - 1), left)) for x, y in (start, end)))
         return [(y, x1 if y == top else left, x2 + 1 if y == bottom else right) for y in range(top, bottom + 1)]
 
-    def row_text(self, y: int, left: int, right: int) -> str:
-        if right >= self.right:  # a command or URL can run past the edge of the board
-            right = max([right, *(at + columns(text) for at, text in self.painted.get(y, []))])
+    def row_text(self, y: int, left: int, right: int, frame: Frame | None = None) -> str:
+        shown = frame or self
+        if right >= shown.right:  # a command or URL can run past the edge of the board
+            right = max([right, *(at + columns(text) for at, text in shown.painted.get(y, []))])
         cells = [" "] * right
-        for at, text in self.painted.get(y, []):
+        for at, text in shown.painted.get(y, []):
             for letter in text:
                 wide = columns(letter)
                 if wide and left <= at < right:
@@ -1664,7 +1783,8 @@ class Board:
         return "".join(cells[left:right]).rstrip()
 
     def copy_selection(self, start: tuple[int, int], end: tuple[int, int]) -> None:
-        text = "\n".join(self.row_text(*row) for row in self.selection(start, end)).strip("\n")
+        frame = None if self.before == Frame() and self.lit else self.before  # two redraws behind, only a drag that shows on screen has text to copy
+        text = "\n".join(self.row_text(*row, frame) for row in self.selection(start, end, frame)).strip("\n")
         if not text:
             return
         try:
@@ -1743,8 +1863,10 @@ class Board:
         for y, line in enumerate(status, rows - len(status)):
             self.put(screen, y, line, styles, width)  # under the keys, out of the way of the page
         if self.grab and self.reach:
+            self.lit = True
             for y, left, right in self.selection(self.grab, self.reach):
                 screen.chgat(y, left, max(right - left, 0), curses.A_REVERSE)
+        self.frame = Frame(self.regions, self.painted, self.view(), self.open or chosen, self.asking, self.edge, self.right, self.rows, self.told(self.open or chosen, width - 1))
         screen.refresh()
 
     def colours(self) -> dict[str, int]:
@@ -1783,14 +1905,15 @@ class Board:
             if self.reload():  # the idle look each second would hide the slow reads
                 self.took("reads", started)
             self.carry_on()
-            screen.timeout(100 if (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000)  # the next question shouldn't wait for the redraw
+            wait = 100 if (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000  # the next question shouldn't wait for the redraw
             started = time.perf_counter()
+            self.before = self.frame if self.before is None else Frame()  # two redraws behind, nobody can say which one a click was on
             self.draw(screen, styles)
             self.took("draws", started)
             if failed := self.timing.hourly(len(self.runs), len(self.events)):
                 self.say(failed)
                 self.failed = True
-            key, width = screen.getch(), self.size(screen)[1]
+            key, width = self.next_key(screen, wait), self.size(screen)[1]
             if key == ESCAPE:
                 key = self.paste(screen)
             if key == curses.KEY_MOUSE:
@@ -1800,7 +1923,8 @@ class Board:
                     continue  # an event curses couldn't read, such as one past the edge
                 if not self.timed_mouse(x, y, state, width - 1):
                     return
-                self.drain(screen, width - 1)
+                if not self.drain(screen, width - 1):
+                    return
             elif key not in (curses.ERR, curses.KEY_RESIZE):
                 started = time.perf_counter()
                 if not self.press(key, width - 1):

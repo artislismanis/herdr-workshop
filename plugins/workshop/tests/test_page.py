@@ -187,6 +187,22 @@ class Page(unittest.TestCase):
         self.assertRegex(by["Fix me"], rf"  - Do: .*`workshop (reply|fix-ci) {PR}`")
         self.assertIn(f"  - For: {PR}", by["Fix me"])
 
+    def test_an_entry_says_what_it_holds_up_and_what_to_pick_with_the_reason(self):
+        card = self.config.parent / "card.md"
+        card.write_text("Ask: Which table?\nWhy now: Two could hold it.\nOption 1: The old one.\nOption 2: A new one.\nRecommendation: 2, it is apart.\nHolds up: r/1 waits.\n", encoding="utf-8")
+        self.run_main("ask", str(card))
+        self.save("2", at="build", stands="stop", reason="The build failed.")
+        self.run_main("page")
+        by = {title: next(one for one in re.split(r"(?m)^(?=- )", self.part("Needs you")) if title in one) for title in ("Which table?", "The build failed.")}
+        self.assertIn("  - Holds up: r/1 waits.\n  - Recommendation: 2. A new one. it is apart.\n", by["Which table?"])
+        self.assertIn("  - Holds up: Only this run waits.\n", by["The build failed."])
+        self.assertNotIn("Recommendation: ", by["The build failed."])  # no reason, so no pick
+
+    def test_a_queue_question_has_its_facts_as_background(self):
+        one = asks.Found("queue|r/7", "queue", "Queue r/7: Title?", ref="r/7", why_now=["Size: M. Risk: low.", "Waits on: not known, as it can't be read: no network."], holds_up="Only this work item waits.", since="2026-11-01T10:00:00Z")
+        lines = page.needs_you(self.engine(), [one], {}, str, time.time())
+        self.assertEqual([line for line in lines if "Background" in line], ["  - Background: Size: M. Risk: low.", "  - Background: Workshop can't tell what it waits on."])
+
     def test_coming_to_you_has_the_high_risk_work_items_alone_in_the_order_they_start(self):
         self.board(
             {"key": "1", "size": "L", "risk": "low", "title": "Low"},
@@ -395,17 +411,17 @@ class Page(unittest.TestCase):
             "touched today, merged before": (self.merge(**merged | {"merged_at": "2026-01-01T10:00:00Z"}, updated=now), True, True, False),
             "a saved PR with no time": (self.merge(move="done", state="merged", updated=now), False, True, False),
         }
-        for case, (pr, logged, landed, there) in cases.items():
+        for case, (pr, logged, noted, there) in cases.items():
             with self.subTest(case):
                 self.reset()
                 self.board(prs=[pr])
-                self.store.write(MERGED_PRS, {PR: "abc1234"} if landed else {})
+                self.store.write(MERGED_PRS, {PR: "abc1234"} if noted else {})
                 if logged:
                     self.store.note("r", "merge", "merged_by_tick", pr=PR)
                 self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: A change\n  - Merged: {PR}" if there else "Nothing.")
 
     def test_done_today_has_one_line_for_a_merge_an_older_workshop_logged(self):
-        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "landed_by_tick", "repo": "r", "key": "merge", "pr": PR}
+        line = {"at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "type": "merged_by_tick", "repo": "r", "key": "merge", "pr": PR}
         with (self.store.root / "events.jsonl").open("a", encoding="utf-8") as out:
             out.write(f"{json.dumps(line)}\n" * 2)
         self.assertEqual(self.part("Done today", self.tick()), f"- PR r#9: title not known\n  - Merged: {PR}")

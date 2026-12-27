@@ -138,7 +138,7 @@ class OnTheEngine(Case):
         self.assertIn("features/abad.py pr_opened failed: ValueError: boom", [line.get("reason") for line in self.engine.store.history()])
 
     def test_a_run_hook_that_raises_leaves_the_others_and_the_run_goes_on(self):
-        for hook in ("prompt_added", "turn_ended", "step_finished", "sent_back"):
+        for hook in ("prompt_added", "turn_ended", "step_finished", "sent_to"):
             with self.subTest(hook):
                 self.setUp()
                 good = f"CALLS = []\n\ndef {hook}(*args):\n    CALLS.append(1)\n"
@@ -212,7 +212,6 @@ class Added(unittest.TestCase):
             code, out, _ = run("events")
         self.assertEqual(code, 0)
         self.assertIn("## `ended`", out)
-        self.assertNotIn("## `landed`", out)
 
     def test_the_store_logs_its_event_and_events_prints_it(self):
         store = Store(Path(os.environ["XDG_STATE_HOME"]))
@@ -265,7 +264,7 @@ class Added(unittest.TestCase):
         self.assertFalse(result.wasSuccessful())
 
     def test_the_scan_for_stop_reasons_reads_feature_files(self):
-        with added(odd='def stop(Park):\n    raise Park("Something no one wrote a kind for.")\n'):
+        with added(odd='def stop(Stop):\n    raise Stop("Something no one wrote a kind for.")\n'):
             self.assertIn(("odd.py:2", "Something no one wrote a kind for."), test_stop_kinds.reasons())
 
     def test_a_command_must_not_both_read_and_act(self):

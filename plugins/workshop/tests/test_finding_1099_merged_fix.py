@@ -10,7 +10,7 @@ from board_fakes import run  # noqa: E402
 from workshop.board import REVIEW  # noqa: E402
 
 
-class LandedFix(unittest.TestCase):
+class MergedFix(unittest.TestCase):
     """A CI fix that went green is `left_as="green"` while its PR is still open, so that word isn't the state of the PR."""
 
     setUp = test_board_keys.Keys.setUp

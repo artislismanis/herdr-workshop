@@ -580,9 +580,9 @@ class Places(Undo):
         server = test_otel.serve(self)
         settings = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOGS_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{server.server_port}"}
         (self.temp / "settings.json").write_text(json.dumps({"env": settings}))
-        patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.temp)})
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.temp)}), mock.patch.object(Store, "check_moved", lambda self: None)):  # a Store here stands in for the older code too
+            patch.start()
+            self.addCleanup(patch.stop)
 
         def send(past=False):
             with contextlib.redirect_stdout(io.StringIO()):

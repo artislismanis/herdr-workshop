@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import answers, leaks, learn, saved_names
+from . import answers, leaks, learn
 from .engine import STOPS, Engine
 from .learn import add_decision
 from .pipeline import workflow_files, workflow_source
@@ -20,7 +20,7 @@ from .shell import ToolError
 from .store import Run, write_json
 from .tools import UsageLimit
 
-SAID = saved_names.on_disk("operator.json")  # the question the Operator looked at, and what it said
+SAID = "operator.json"  # the question the Operator looked at, and what it said
 MODEL = "claude-opus-5-5"
 DAILY_USD = 5.0
 STOPS_USD = 5.0  # looks at stops have their own, so drafts and questions never use it up
@@ -174,7 +174,7 @@ def still(engine: Engine, run: Run, seen: dict[str, Any]) -> bool:
     """Whether the run is at the stop a look was made at: you may have answered meanwhile."""
     if "stop" in seen:
         return capped(engine, run) == seen["question"] and stop_count(engine, run) == seen["stop"]
-    return stopped(run) == seen["question"] and stop_count(engine, run) == seen["park"]
+    return stopped(run) == seen["question"] and stop_count(engine, run) == seen["stop_count"]
 
 
 def set_aside(engine: Engine, run: Run) -> bool:
@@ -285,7 +285,7 @@ def consult_stopped(engine: Engine, run: Run, settings: dict[str, Any]) -> dict[
     named = re.search(r"See (\S+?)\.?$", reason)
     report = Path(named[1]) if named else files / f"{step}.md"
     listing = "\n".join(sorted(p.name for p in files.iterdir())) if files.is_dir() else ""
-    seen: dict[str, Any] = {"question": reason, "answer": "", "rule": "", "suggest": "", "park": stop}
+    seen: dict[str, Any] = {"question": reason, "answer": "", "rule": "", "suggest": "", "stop_count": stop}
     prompt = STOPPED.format(step=step, reason=reason, folder=files, files=listing, report=report, tail=read(report)[-TAIL:] or "None.")
     found = judge_stop(engine, run, settings, step, prompt)
     if found is None:
@@ -402,7 +402,7 @@ def resume(engine: Engine, run: Run) -> Run:
     marks = seen_of(files) | ({"early": run.started_at} if early else {"resumed": [*seen.get("resumed", []), at]})
 
     def log() -> None:
-        engine.store.event(run, "lead_acted", act="resume", step=run.current["id"] if run.current else "")
+        engine.store.event(run, "operator_acted", act="resume", step=run.current["id"] if run.current else "")
 
     return act(engine, run, marks, log, "The usage limit has reset, so the step runs again.", "Operator resume", attempt=False, who="Workshop")
 
@@ -418,14 +418,14 @@ def settle_stopped(engine: Engine, run: Run, found: dict[str, Any]) -> Run:
     files = engine.store.files(run)
     if not retry:
         write(files, seen)
-        engine.store.event(run, "lead_left", suggest=seen["suggest"])
+        engine.store.event(run, "operator_left", suggest=seen["suggest"])
         return run
     at_cap = "stop" in seen
 
     def log() -> None:
-        engine.store.event(run, "lead_retried", step=step, why=seen["suggest"])
+        engine.store.event(run, "operator_retried", step=step, why=seen["suggest"])
         if at_cap:
-            engine.store.event(run, "lead_acted", act="fix", step=step)
+            engine.store.event(run, "operator_acted", act="fix", step=step)
 
     if at_cap:  # the reviewer reads the note as a person's word, so it asks for the fixes alone
         marks, said = {"capped": seen_of(files).get("capped", 0) + 1}, f"The Operator: {note}"
@@ -473,9 +473,9 @@ def consult(engine: Engine, run: Run, settings: dict[str, Any]) -> dict[str, str
 def settle(engine: Engine, run: Run, seen: dict[str, str]) -> Run:
     write(engine.store.files(run), seen)
     if not seen["answer"]:
-        engine.store.event(run, "lead_left", suggest=seen["suggest"])
+        engine.store.event(run, "operator_left", suggest=seen["suggest"])
         return run
-    engine.store.event(run, "lead_answered", rule=seen["rule"])
+    engine.store.event(run, "operator_answered", rule=seen["rule"])
     engine._post(run, f"The Operator answered from the standing decisions: {seen['answer']}\n\nFrom: {seen['rule']}")
     return engine.answer(run, seen["answer"], who="The Operator, from the standing decisions,", person=False, replied=True)
 
@@ -485,7 +485,7 @@ def suggestion(engine: Engine, run: Run, log: list[dict[str, Any]] | None = None
     if again := repeated(engine, run):
         return again
     seen = seen_of(engine.store.files(run))
-    current = seen.get("question") == run.reason and seen.get("stop", seen.get("park")) in (None, stop_count(engine, run, log))
+    current = seen.get("question") == run.reason and seen.get("stop", seen.get("stop_count")) in (None, stop_count(engine, run, log))
     return seen.get("suggest", "") if current else ""
 
 
@@ -547,7 +547,7 @@ def settle_proposals(engine: Engine, found: dict[str, Any]) -> None:
     new = 0
     for one in found.get("proposals", []):
         line, cites = one.get("line"), one.get("answers")
-        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or not isinstance(cites, list):
+        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or learn.unseen(line) or not isinstance(cites, list):
             continue
         cites = list(dict.fromkeys(str(cite) for cite in cites))
         if not cites or any(cite not in log for cite in cites):
@@ -601,8 +601,7 @@ def decide(engine: Engine, word: str, number: str) -> str:
     said = "Skipped. It won't be proposed again."
     if word == "go":
         line, target = one["line"], Path(one["into"])
-        if kind := leaks.kind_of(line):  # before the file is made
-            raise leaks.SecretRefused(leaks.refusal(kind))
+        learn.refuse(line)  # before the file is made
         if not target.is_file():
             if str(target) != one["shared"]:  # a repo's own file made anew would hide the shared one
                 raise ToolError(f"{target} has gone, so add `- {line}` under {learn.DECISIONS} by hand, or say no.")

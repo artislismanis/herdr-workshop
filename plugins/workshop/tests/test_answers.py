@@ -36,7 +36,7 @@ class Recording(Case):
         return self.engine.advance(run)
 
     def held(self):
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def gate(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", load("gated"), self.source)
@@ -175,7 +175,7 @@ class Proposals(Case):
         self.look(self.proposal([]), self.proposal([9]), self.proposal([1]), self.proposal([1], line="Two\nlines", beyond="x"), self.proposal("1"))
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
-        self.look()  # a ticket-specific answer, and a model that proposes nothing
+        self.look()  # an answer for one work item, and a model that proposes nothing
         self.assertEqual(operator.pending(self.engine), [])
         self.answered()
         self.look(self.proposal([1], beyond="It's how the team names every one."))
@@ -253,6 +253,20 @@ class Proposals(Case):
             operator.decide(self.engine, "go", "1")
         self.assertFalse(self.shared.exists())
 
+    def test_a_line_with_a_character_that_doesnt_show_is_neither_asked_nor_written(self):
+        self.twice()
+        self.look(self.proposal([1, 2], line=f"{LINE}\U000e004d"))
+        self.assertEqual(operator.pending(self.engine), [])
+        self.answered("vault", "9")
+        self.look(self.proposal([1, 2, 3]))
+        state = self.engine.store.read(operator.PROPOSED)
+        state["proposals"][0]["line"] = f"{LINE}\u200b"  # saved by a workshop with no such check
+        self.engine.store.write(operator.PROPOSED, state)
+        with self.assertRaisesRegex(ToolError, "a character that doesn't show"):
+            operator.decide(self.engine, "go", "1")
+        self.assertFalse(self.shared.exists())
+        self.assertEqual(len(operator.pending(self.engine)), 1)
+
     def test_the_commands_show_the_log_and_take_your_go(self):
         self.twice()
         self.look(self.proposal([1, 2]))
@@ -320,7 +334,7 @@ class Proposals(Case):
         self.tools.replies = [json.dumps({"answer": "By date.", "rule": f"- {LINE}", "suggest": ""})]
         run = operator.look(self.engine, self.engine.advance(run), {})
         self.assertIn(f"- {LINE}", self.tools.asked[-1]["prompt"])
-        answered = self.events("lead_answered")[0]
+        answered = self.events("operator_answered")[0]
         self.assertEqual((run.stands, answered["repo"], answered["rule"]), ("working", "vault", f"- {LINE}"))
 
     def test_the_question_look_never_reads_the_log(self):

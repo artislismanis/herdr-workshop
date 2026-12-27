@@ -9,16 +9,18 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from .. import acting, stops
+from .. import acting, short, stops
 from .. import without_me as rules
 from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
+from ..gate_background import tidy
 from ..engine_base import at_gate, holding, sharing
 from ..launch import never_holds
-from ..pipeline import ID, role_settings
+from ..pipeline import ID, RISKS, role_settings
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -30,10 +32,12 @@ from .hide_tokens import MANAGED, hide
 
 GOES = "agent-settings/goes"  # under a folder the Principal is already refused writes to
 LASTS = 24 * 3600  # seconds a click counts
-NOT_NOW = "Not now"
+NOT_NOW, LATER = "Not now", "asks again later"
+CHANGES = "Changes:"
+HEADER = "Go"  # over each question. The tool wants one, and any other could say something of the decision
+ASKS, OFFERS = {"question", "header", "options", "multiSelect"}, {"label", "description"}  # all that a question and an option may hold
 MARK = re.compile(r"\s*\(recommended\)\s*$", re.I)
 QUEUE_IT = re.compile(r"Queue (\S+/\S+)")
-NO_MERGE = "Merging the listed PRs is left out, as a click here merges nothing."
 CLICK = dict.fromkeys(("kind", "ref", "title", "rated", "stop", "card", "command", "words", "said"), str)
 
 
@@ -47,8 +51,7 @@ def unmarked(label: object) -> str:
 
 def file_of(kind: str, ref: str) -> str:
     """One file for each work item or gate, so a new click takes the place of the last."""
-    named = "ticket" if kind == "work_item" else kind  # the name on disk, which a click saved before still has
-    return f"{GOES}/{named}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
+    return f"{GOES}/{kind}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
 
 
 def noted(call: object) -> str:
@@ -122,24 +125,49 @@ def gate_row(engine: Engine, run: Run) -> asks.Found:
     return asks.run_row(engine, run, engine.store.history(), engine.store.all(), False)
 
 
+def listed_row(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> asks.Found | None:
+    """The decision as `needs-you` lists it, so the box says the same."""
+    return next((one for one in asks.listing(engine, cfg) if (one.kind, one.ref) == (kind, ref)), None)
+
+
+def queue_row(engine: Engine, cfg: dict[str, Any], ref: str, facts: dict[str, str]) -> asks.Found:
+    """The question on the list, where its title and rating still hold, as the click is tied to those. Any other work item is read now."""
+    listed, ask = listed_row(engine, cfg, "queue", ref), f"Queue {facts['title']}?"
+    if listed and listed.ask == ask and short.known(facts["rated"]) in short.facts(listed.why_now):
+        return listed
+    name, _, key = ref.partition("/")
+    why = [facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
+    return asks.Found(f"{asks.QUEUE_ROW}{ref}", "queue", ask, ref=ref, why_now=why)
+
+
 def gate_cards(one: asks.Found) -> list[asks.Found]:
     """A row for each question of the gate, with the options a click may send. A merge is never one."""
     return [asks.Found(one.ident, one.kind, flat(card.question), ref=one.ref, why_now=[flat(line) for line in asks.reasons(card)], options=[o for o in asks.choices_of(card) if o[2] != "merge-listed"], background=[*card.background], picked=asks.numbered(card)[0] if card.recommended else None, cards=[card], run=one.run) for card in one.cards]
 
 
-def labelled(one: asks.Found) -> list[tuple[str, str, str]]:
-    """Each option as its whole text, a short label and its gain and cost. An agent writes the gain after the first full stop, and workshop writes its own after a colon. What a pick at a gate does comes after the gain. A label gives way to the whole text where another option reads the same or starts with a label that was cut short, and where it ends in `(Recommended)`, which `lacks` leaves out."""
+def labelled(one: asks.Found) -> list[tuple[str, str]]:
+    """Each option as its whole text and a short label. An agent writes the gain after the first full stop, and workshop writes its own after a colon. A label gives way to the whole text where another option reads the same or starts with a label that was cut short, and where it ends in `(Recommended)`, which `lacks` leaves out."""
     found = []
     for _, text, _, words in one.options:
-        whole = flat(text.replace(" (recommended)", ""))
-        does = flat(text.removeprefix(words)) if text != words and bare(text) == words else ""
+        whole = tidy(text.replace(" (recommended)", ""))
+        does = tidy(text.removeprefix(words)) if text != words and bare(text) == words else ""
         label, gain = (whole.removesuffix(does).strip().split(". " if does or text == words else ": ", 1) + [""])[:2]
-        found.append((whole, label.rstrip("."), f"{gain} {does}".strip(), words, bool(gain)))
+        found.append((whole, label.rstrip("."), words, bool(gain)))
     rows = []
-    for whole, label, more, _, cut in found:
+    for whole, label, _, cut in found:
         read = asks.plain(label)
-        alike = [other for other, _, _, words, _ in found if (asks.plain(other).startswith(read) if cut else read in (asks.plain(other), asks.own(other, words)))]
-        rows.append((whole, label, more) if len(alike) == 1 and label == unmarked(label) else (whole, whole, ""))
+        alike = [other for other, _, words, _ in found if (asks.plain(other).startswith(read) if cut else read in (asks.plain(other), asks.own(other, words)))]
+        rows.append((whole, label) if len(alike) == 1 and label == unmarked(label) else (whole, whole))
+    return rows
+
+
+def offered(one: asks.Found, part: short.Short) -> list[tuple[str, str]]:
+    """Each option of the box as a label and what stands beside it. Together they are the one line of the option, then the reason for the pick."""
+    says, rows = dict(part.options), []
+    for (_, label), (number, *_) in zip(labelled(one), one.options):
+        line = says[number]
+        beside = line.removeprefix(label).lstrip(" .:") if line.startswith(label) else line
+        rows.append((label, ". ".join(filter(None, (beside.rstrip("."), f"Recommendation: {part.reason}"))) if number == part.picked and part.reason else beside))
     return rows
 
 
@@ -162,47 +190,59 @@ def options_of(question: dict[str, Any]) -> list[dict[str, Any]]:
     return [fields(one) for one in found] if isinstance(found, list) else []
 
 
-def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, str, str]]) -> bool:
-    """Whether a question leaves out a line workshop gave, or offers other options than these. `Not now` may join them. The gain and cost of an option can be in its description or in the question."""
-    text = str(question.get("question", ""))
-    said = {flat(line) for line in text.splitlines()}
-    offered = {unmarked(one.get("label")): flat(one.get("description", "")) for one in options_of(question)}
-    ours = [next((name for name in (label, whole) if name in offered and (name == whole or gain in offered[name] or gain in flat(text))), None) for whole, label, gain in options]
-    return bool(question.get("multiSelect")) or not set(map(flat, lines)) <= said or None in ours or bool(set(offered) - {*ours, NOT_NOW})
+def lacks(question: dict[str, Any], lines: list[str], options: list[tuple[str, str]], room: int = 0, pick: str = "") -> bool:
+    """Whether a question holds anything but these lines, these options in this order and the header. `Not now` may come last. With `room`, one line may join on what a work item changes, of that many words. Only the label of the pick may have a mark."""
+    said = [flat(line) for line in str(question.get("question", "")).splitlines() if line.strip()]
+    more = [line for line in said if line.startswith(CHANGES)] if room else []
+    if len(more) == 1 and len(more[0].split()) <= room and more[0] not in map(flat, lines):
+        said.remove(more[0])
+    found = options_of(question)
+    given = [(flat(one.get("label")), flat(one.get("description", ""))) for one in found]
+    if NOT_NOW not in dict(options) and given[-1:] in ([(NOT_NOW, "")], [(NOT_NOW, LATER)]):
+        given.pop()
+    same = len(given) == len(options) and all(told == flat(beside) and (label == name or name == pick == unmarked(label)) for (label, told), (name, beside) in zip(given, options))
+    plain = not question.get("multiSelect") and question.get("header", HEADER) == HEADER and question.keys() <= ASKS and all(one.keys() <= OFFERS for one in found)
+    return not (same and plain) or said != [flat(line) for line in lines]
 
 
-def should_say(lines: list[str], options: list[tuple[str, str, str]], more: str = "") -> str:
-    listed = "\n".join(f"- `{label}`" + (f", described as: {gain}" if gain else "") for _, label, gain in options)
-    return "\n".join(["", *lines, *([more] if more else []), "Its options:", listed, *([] if NOT_NOW in {label for _, label, _ in options} else [f"- `{NOT_NOW}`, where there is room for it"])])
+def should_say(lines: list[str], options: list[tuple[str, str]]) -> str:
+    listed = "\n".join(f"- `{label}`" + (f", described as: {beside}" if beside else "") for label, beside in options)
+    return "\n".join(["", *lines, "Its options:", listed, *([] if NOT_NOW in dict(options) else [f"- `{NOT_NOW}`, where there is room for it"])])
 
 
-def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """What the box should say where it doesn't, or nothing, and what to note of each question."""
-    name, _, key = ref.partition("/")
+def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
+    """What the box should say where it doesn't, or nothing, what to note of each question, and the words left for a line on what the work item changes."""
     facts = work_item_facts(engine, cfg, ref)
-    lines = [facts["title"], facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
-    options = [(f"Queue {ref}",) * 2 + ("",), (NOT_NOW, NOT_NOW, "")]
-    if len(questions) > 1 or lacks(questions[0], lines, options):
-        return should_say(lines, options, "Then a line that starts `Changes:`, on what the work item changes."), []
-    return "", [facts | {"kind": "work_item", "ref": ref, "question": questions[0]["question"]}]
+    one = queue_row(engine, cfg, ref, facts)
+    [part] = one.shorts
+    lines = [one.label(), part.ask, *part.below()]
+    options = [(f"Queue {ref}", asks.SAYS["Queue it"]), (NOT_NOW, LATER)]
+    room = short.LIMIT - sum(len(line.split()) for line in lines[1:])
+    if len(questions) > 1 or lacks(questions[0], lines, options, room):
+        return should_say(lines, options), [], room
+    return "", [facts | {"kind": "work_item", "ref": ref, "question": questions[0]["question"]}], room
 
 
-def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
     run = engine.store.find(ref)
-    one = gate_row(engine, run)
+    one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
+    risk = facts["rated"].partition(".")[0].removeprefix("Risk: ")
+    one = replace(one, risk=risk) if risk in RISKS else one  # whatever the run saved, as the click is tied to this one: question_guard.md
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
-        return f"\n{facts['title']}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", []
+        return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
     merges = any(command == "merge-listed" for card in one.cards for _, command, _ in card.options)
-    texts = []
-    for card in cards:
-        shown = labelled(card)
-        typed = [f"Type it to pick it: {whole}" for whole, _, _ in shown[4:]]  # a question takes four options
-        texts.append(([facts["title"], facts["rated"], card.ask, *card.why_now, *card.background, flat(one.holds_up), *([NO_MERGE] if merges else []), *typed], shown[:4]))
-    if len(questions) != len(cards) or any(lacks(question, *text) for question, text in zip(questions, texts)):
-        return "\n".join(should_say(*text) for text in texts), []
-    return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions]
+    texts, picks = [], []
+    for card, part in zip(cards, one.shorts):
+        shown = offered(card, part)
+        picks.append(next((label for (label, _), (number, *_) in zip(shown, card.options) if number == part.picked), ""))
+        typed = [f"Type it to pick it: {label}{': ' * bool(beside)}{beside}" for label, beside in shown[4:]]  # a question takes four options
+        advice = part.advice() if part.picked not in [number for number, *_ in card.options[:4]] else part.after
+        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed], shown[:4]))
+    if len(questions) != len(cards) or any(lacks(question, *text, pick=pick) for question, text, pick in zip(questions, texts, picks)):
+        return "\n".join(should_say(*text) for text in texts), [], 0
+    return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
 
 def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[int, str]:
@@ -226,16 +266,18 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
         return 0, ""
     if "answers" in call:
         return 0, "Refused: only the person answers this box. Open it again with no `answers`."
-    wrong, notes = [], []
+    wrong, notes, rooms = [], [], []
     for kind, ref in dict.fromkeys(one for one in about if one[0]):
         try:
-            bad, noting = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
+            bad, noting, room = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
         except STOPS as failed:
-            bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", []
+            bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", [], 0
         wrong += [bad] if bad else []
+        rooms += [room] if bad and room > 1 else []
         notes += noting
     if wrong:
-        return 0, "Refused: the box must say what workshop read. Give each line below a line of its own in the question, and open it again." + "\n".join(wrong)
+        more = f" You can add one line that starts `{CHANGES}`, on what a work item changes, of {min(rooms)} words at most." if rooms else ""  # up here, as a box holds all that comes below
+        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again. The `header` is `{HEADER}`. Give the options in this order, each with a label and a description alone. Only one with a `Recommendation:` can end in `(Recommended)`.{more}" + "\n".join(wrong)
     if not (file := noted(event.get("tool_use_id"))):
         print("workshop question-guard: the call has no id to tie a click to, so no click is saved", file=sys.stderr)
         return 1, ""
@@ -272,8 +314,9 @@ def answer_to(response: dict[str, Any], question: str) -> str:
 
 def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
     """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words don't say which option they mean. The Principal can put `(Recommended)` after a label, so a yes must be that yes without the mark too: docs/reference/commands.md, How typed words pick an option."""
-    rows = [(name, command, words, label) for (whole, label, _), (_, text, command, words) in zip(labelled(card), card.options) for name in (label, whole, text)]
-    hit = asks.matched(rows, said)
+    rows = [(name, command, words, label) for (whole, label), (_, text, command, words) in zip(labelled(card), card.options) for name in (label, whole, text)]
+    lines = [] if asks.fitting(rows, said) else [(f"{label}: {beside}", command, words, label) for (label, beside), (_, _, command, words) in zip(offered(card, card.shorts[0]), card.options)]
+    hit = asks.matched(rows, said) or asks.matched(lines, said)
     if hit and not (hit[1] == "approve" and any(row[1:3] != hit[1:3] for row in asks.fitting(rows, unmarked(said)))):
         return hit[3], hit[1], hit[2]
     names = {asks.plain(name) for name in (NOT_NOW, *(row[0] for row in rows))}

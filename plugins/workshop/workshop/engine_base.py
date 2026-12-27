@@ -108,7 +108,7 @@ LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, whic
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
 LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
 LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
-MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind. saved_names.py has its name on disk
+MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
 
 
 def drop_merge(store: Any, url: str, why: str, repo: str, key: str) -> None:
@@ -170,9 +170,9 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     """The text of a step's prompt, for the engine and the evals. `after` goes in once the marks are filled, so it keeps its own."""
     text = asked = method.replace("{weakening}", WEAKENING)
     folder = fills.get("{run}", "")
-    for said, principals, plain in SENDER_WORDING if run.sent_back_by != PERSON else ():
-        text = text.replace(said, principals if run.sent_back_by == PRINCIPAL else plain)
-    mixed = text != asked or run.sent_back_by == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
+    for said, principals, plain in SENDER_WORDING if run.sender_who != PERSON else ():
+        text = text.replace(said, principals if run.sender_who == PRINCIPAL else plain)
+    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
     for said, true in NOTES_WORDING if mixed else ():
         text = text.replace(said, true)
     if "rubric" in step:
@@ -198,8 +198,8 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
         text = text.replace("{tests}", tests)  # before the fills, as it has marks of its own
     text += told
     if run.heed_note and "feedback.md" not in text:
-        sent = {PERSON: MIXED_SENT_BACK if mixed else SENT_BACK, PRINCIPAL: PRINCIPAL_SENT_BACK}
-        text += f"\n\n{sent.get(run.sent_back_by, PLAIN_SENT_BACK)}"
+        sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
+        text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
     if holds_principal_words(folder):
         text += f"\n\n{PRINCIPAL_ENTRIES}"
     for mark, value in fills.items():
@@ -291,12 +291,12 @@ PRINCIPAL_ENTRIES = (
     "Where a person and the Principal both answered one question, the answer of the person holds, whichever came last. "
     "Where you write who said or accepted something in it, say the Principal did, never a person."
 )
-SENT_BACK = "A person sent the work back. Their note is in `{run}/feedback.md`, newest last: follow it."
+PERSON_SENT = "A person sent the work back. Their note is in `{run}/feedback.md`, newest last: follow it."
 # A send-back can hold no note, so these never say whose the notes in the file are.
 NOTES_SO_FAR = "`{run}/feedback.md`, where it exists, holds the notes left on this run so far, newest last: follow them."
-MIXED_SENT_BACK = f"A person sent the work back. {NOTES_SO_FAR}"
-PRINCIPAL_SENT_BACK = f"The Principal, an agent, sent the work back. No person did. {NOTES_SO_FAR}"
-PLAIN_SENT_BACK = f"The work was sent back. {NOTES_SO_FAR}"
+MIXED_SENT = f"A person sent the work back. {NOTES_SO_FAR}"
+PRINCIPAL_SENT = f"The Principal, an agent, sent the work back. No person did. {NOTES_SO_FAR}"
+PLAIN_SENT = f"The work was sent back. {NOTES_SO_FAR}"
 # What a prompt says of a person who sent the work there, what it says where the Principal did, and what it says with no sender saved.
 SENDER_WORDING = (
     ("A person rejected your task list.", "The Principal, an agent, rejected your task list. No person did.", "Your task list was sent back."),
@@ -568,7 +568,7 @@ def owned_files(lines: list[str], count: int) -> dict[int, list[str]]:
                 raise ValueError(f"gives no PR number from 1 to {count}")
             owned.setdefault(int(number), []).extend(map(bare, listed(words)))
         except ValueError as wrong:
-            raise Park(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report") from wrong
+            raise Stop(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report") from wrong
     return owned
 
 
@@ -825,7 +825,7 @@ def check_overlap(parts: list[tuple[str, str, bool]], owned: dict[int, list[str]
             if m in waits_on[n]:
                 continue
             if both := shared(owned.get(m, []), owned.get(n, [])):
-                raise Park(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report")
+                raise Stop(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report")
 
 
 def size_named(choice: str) -> str:
@@ -856,7 +856,7 @@ def _risk_line(rated: dict[str, Any]) -> str:
     return f"- Risk: {nth}{suffix} percentile of {rated['past']} past runs here"
 
 
-class Park(Exception):
+class Stop(Exception):
     """Stop here for a person. The message says why, and the code says it for other code to read. One that refuses a command has no run to stop, so it needs none."""
 
     def __init__(self, message: str, code: str = UNKNOWN, denied: bool = False) -> None:

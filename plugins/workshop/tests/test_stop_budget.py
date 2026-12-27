@@ -32,7 +32,7 @@ class TickOnABudget(Case):
         self.reply = {"retry": True, "note": "", "why": "The agent went away."}
 
     def held(self):
-        return self.park_gone(self.start())
+        return self.stop_gone(self.start())
 
     def load(self, run):
         return self.engine.store.load(run.repo, run.key)

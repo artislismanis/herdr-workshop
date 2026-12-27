@@ -28,7 +28,7 @@
       "agent": {
         "tasks": [
           {
-            "tasks.md": "## Needs you\n\nThe ticket doesn't say which list.\n\nVERDICT: BLOCKED\n"
+            "tasks.md": "## Needs you\n\nThe work item doesn't say which list.\n\nVERDICT: BLOCKED\n"
           }
         ]
       }

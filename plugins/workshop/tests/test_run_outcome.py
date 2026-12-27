@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from board_fakes import event  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools, to_draft  # noqa: E402
+from test_move_state import moved_log  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop.boardview import WORK, doing, run_style, stage_state  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
@@ -228,14 +229,14 @@ class Ends(unittest.TestCase):
         run = self.judged(BLOCKING)
         self.merges(state="OPEN")
         self.engine._finish(run)
-        self.check(run, "reviewed", "independent_verdict", "The second AI review asked for changes.")
+        self.check(run, "reviewed", "second_ai_verdict", "The second AI review asked for changes.")
         self.engine.card_late(run, BLOCKING)  # its PR merged since, so it goes to you
         saved = self.store.load("r", run.key)
         self.assertEqual((saved.stands, saved.how, saved.outcome, saved.outcome_text), ("wait", "", "", ""))
         self.setUp()
         run = self.judged(SAFE, check_of="7")
         self.engine._finish(run)
-        self.check(run, "reviewed", "independent_verdict", "The second check said safe.")
+        self.check(run, "reviewed", "second_ai_verdict", "The second check said safe.")
 
     def test_a_review_whose_pr_merged_first_waits_for_you(self):
         run = self.judged(BLOCKING)
@@ -342,7 +343,7 @@ class Loads(unittest.TestCase):
                 self.assertEqual((run.outcome, self.store.load("r", "7")), (outcome, run))
 
     def test_a_closed_pr_is_not_marked_as_a_drop(self):
-        marks = {landed: stage_state(made({"state": "working", "left_as": landed, "pr": URL}), [0]) for landed in ("closed", "dropped")}
+        marks = {ended: stage_state(made({"state": "working", "left_as": ended, "pr": URL}), [0]) for ended in ("closed", "dropped")}
         self.assertEqual(marks, {"closed": ("◐", "green", "working"), "dropped": ("◐", "red", "dropped")})
 
     def test_the_three_json_commands_hold_both_fields(self):
@@ -387,7 +388,7 @@ def log(outcomes):
         return event(kind, key, **fields, **({"outcome": outcome} if outcomes and outcome else {}))
 
     def handed(key):
-        return [event("shadow", key, step="handover", verdict="passes", source="ticket", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="delivery"), event("intervened", key, what="your-review", step="")]
+        return [event("shadow", key, step="handover", verdict="passes", source="work_item", head="h"), event("finished", key, pr=f"{URL}{key}", pipeline="delivery"), event("intervened", key, what="your-review", step="")]
 
     def merge(key):
         return event("merged", key, by="me", approved=False, head="h")
@@ -401,7 +402,7 @@ def log(outcomes):
         "5": [*handed("5"), merge("5"), event("dropped", "5", reason="after the merge"), end("ended", "5", "merged", state="merged")],
         "pr-6": [event("finished", "pr-6", pr=URL), end("posted", "pr-6", "reviewed"), event("ended", "pr-6", state="merged")],
         "reply-7": [event("finished", "reply-7", pr=URL), end("replied", "reply-7", "reviewed", replies=1), event("ended", "reply-7", state="closed")],
-        "rev-8": [end("independent_verdict", "rev-8", "reviewed", verdict="CHANGES_NEEDED", blocking=["F1"], head="h")],
+        "rev-8": [end("second_ai_verdict", "rev-8", "reviewed", verdict="CHANGES_NEEDED", blocking=["F1"], head="h")],
         "9": [end("finished", "9", "analysed", pr="", pipeline="analysis")],
         "prep-10": [event("wait", "prep-10", reason="x"), end("prepared", "prep-10", "analysed"), event("intervened", "prep-10", what="drop", step="")],
         "ci-11": [event("green", "ci-11"), end("ended", "ci-11", "merged", state="merged")],
@@ -447,7 +448,7 @@ class Readers(unittest.TestCase):
         "merged_without_approval": {"r": 3},
         "corrections": {"r": {"open": {}, "merged": 1,"rejected": 0, "released": 2}},
         "waits": (7, 6),
-        "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (ticket)", "Shadow verdict on handovers, by source:", "  ticket: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
+        "shadow": ["Shadow false approvals, passed and then changed by you:", "  r/3 at handover (work_item)", "Shadow verdict on handovers, by source:", "  work_item: 4 judged, 3 matched, 1 false approvals, 0 missed savings", "Interventions an automatic approval would have saved: 5", "  5 x your-review"],
         "shipped": [("1", "merged", 1.0), ("2", "merged", 1.0), ("5", "merged", 1.0), ("9", "finished", 1.0), ("learn", "swept", 1.0)],
         "ledger": {"b": "merged","c": "released", "d": "released"},
     }
@@ -457,16 +458,16 @@ class Readers(unittest.TestCase):
         self.assertEqual(figures(log(True)), self.FIGURES)
         self.assertEqual(stats_data(log(True)), stats_data(log(False)))
 
-    def test_a_log_on_disk_with_old_landed_lines_gives_each_reader_the_same_figures(self):
-        kept = [e for e in log(False) if e["type"] != "shadow"]  # the source of a verdict has a saved name of its own
+    def test_a_moved_log_with_old_landed_lines_gives_each_reader_the_same_figures(self):
+        kept = log(False)
+        old = [e | ({"type": "landed"} if e["type"] == "ended" else {"source": "ticket"} if e.get("source") == "work_item" else {}) for e in kept]
+        self.assertGreater(sum(e["type"] == "landed" for e in old), 5)
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder))
-            text = "".join(json.dumps(e | ({"type": "landed"} if e["type"] == "ended" else {})) + "\n" for e in kept)
-            (store.root / "events.jsonl").write_text(text, encoding="utf-8")
-            self.assertGreater(text.count('"type": "landed"'), 5)
+            (store.root / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in moved_log(old)), encoding="utf-8")
             found = catch_up.logged(mock.Mock(store=store))
             self.assertEqual((found, store.history()), (kept, kept))
-        self.assertEqual({name: value for name, value in figures(found).items() if name != "shadow"}, {name: value for name, value in self.FIGURES.items() if name != "shadow"})
+        self.assertEqual(figures(found), self.FIGURES)
         self.assertEqual([one["ref"] for one in catch_up.merges(found, [])], ["r/1", "r/2", "r/5", "r/pr-6", "r/ci-11"])
 
     def test_any_log_gives_the_same_stats_with_and_without_the_field(self):
@@ -544,7 +545,7 @@ class Readers(unittest.TestCase):
 
     def test_workshop_events_lists_the_field_on_each_event_that_ends_a_run(self):
         listed = {part.split("`")[1] for part in render().split("\n## ") if "`outcome` | sometimes" in part}
-        self.assertEqual(listed, {"answered", "dropped", "finished", "independent_verdict", "ended", "posted", "prepared", "replied", "swept"})
+        self.assertEqual(listed, {"answered", "dropped", "finished", "second_ai_verdict", "ended", "posted", "prepared", "replied", "swept"})
 
 
 if __name__ == "__main__":

@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from . import adr, leaks, learn, workstreams
-from .engine_base import AFTER_BRANCH, AGENT_NAME, NOTHING_QUEUED, OUTLINE, PROPOSAL_FIELDS, Park, QUEUE, STOPS, SWEEPS, _agreed_as, blocked_by, check_overlap, estimating, owned_files, part, size_named
+from .engine_base import AFTER_BRANCH, AGENT_NAME, NOTHING_QUEUED, OUTLINE, PROPOSAL_FIELDS, Stop, QUEUE, STOPS, SWEEPS, _agreed_as, blocked_by, check_overlap, estimating, owned_files, part, size_named
 from .outcomes import merged_prs
-from .pipeline import OLD_STEPS, RISKS, SIZES, blocks, workflow_source
+from .pipeline import RISKS, SIZES, blocks, workflow_source
 from .review import decisions
 from .shell import ToolError
 from .sources import MultiSource, Source, filing
@@ -23,6 +23,7 @@ AGREED_RATING = re.compile(r"\b(size|risk)\s*[=:]\s*([^,]*?)\s*(?=,|$|\s(?:size|
 TOPIC = re.compile(r"^TOPIC:(.*)$", re.MULTILINE)
 TOPIC_STEP = re.compile(r"(light|explore)-(\d+)")  # a sub-topic's step, by its depth and its place in the outline
 DEPTHS = ("settled", "light", "explore")
+WRITES = ("Add the standing decision: ", "Remove the standing decision: ")  # the line after it is what a yes adds or removes, so no text cuts it: features/question_first.md
 
 
 def _listed(paths: list[str]) -> str:
@@ -58,10 +59,10 @@ class Planning:
             depth, _, rest = line.strip().partition(" | ")
             title, _, question = rest.partition(" | ")
             if depth not in DEPTHS or not title.strip() or not question.strip():
-                raise Park(f"This TOPIC line in {report} can't be used: `TOPIC:{line}`. Write it as `TOPIC: <settled, light or explore> | <title> | <open question>`, then retry.", "report")
+                raise Stop(f"This TOPIC line in {report} can't be used: `TOPIC:{line}`. Write it as `TOPIC: <settled, light or explore> | <title> | <open question>`, then retry.", "report")
             found.append((depth, title.strip(), question.strip()))
         if not found:
-            raise Park(f"{report} lists no sub-topics. Add a `TOPIC:` line for each, then retry.", "report")
+            raise Stop(f"{report} lists no sub-topics. Add a `TOPIC:` line for each, then retry.", "report")
         return found
 
     def _add_topics(self, run: Run) -> None:
@@ -118,9 +119,8 @@ class Planning:
         if len(parts) > 1 and 1 in owned:
             text = text.rstrip() + f"\n\n### Files for PR 1\n\nThe plan for this work item's own PR, not a limit: {_listed(owned[1])}.\n"
         source.publish(run.key, step["section"], text, step["label"])
-        names = [step["id"], *(old for old, (new, _, _) in OLD_STEPS.items() if new == step["id"])]  # docs/reference/run-files.md, An old step in a saved run
-        said, *before = [hashlib.sha256(f"{name}{report.read_text(encoding='utf-8')}".encode()).hexdigest() for name in names]
-        if run.signed not in (said, *before):  # a wait part way through this signs off again
+        said = hashlib.sha256(f"{step['id']}{report.read_text(encoding='utf-8')}".encode()).hexdigest()
+        if run.signed != said:  # a wait part way through this signs off again
             gone = self.store.parts(run.repo, run.key.removeprefix("prep-")) if step.get("queues") and len(parts) <= 1 else []  # `_split` names them for a longer design
             source.signed(run.key, f"{self.mark}Signed off the {step['section'].lower()}.{_dropped(gone)}")
             run.signed = said
@@ -144,7 +144,7 @@ class Planning:
         try:
             return adr.agreed(report.read_text(encoding="utf-8"), glossary.read_text(encoding="utf-8", errors="replace") if glossary.is_file() else "")
         except ValueError as wrong:
-            raise Park(f"The report's glossary or ADR proposals can't be used: {wrong}. Fix it in {report}, then retry.", "report") from wrong
+            raise Stop(f"The report's glossary or ADR proposals can't be used: {wrong}. Fix it in {report}, then retry.", "report") from wrong
 
     def _keep_agreed(self, run: Run, record: dict[str, Any]) -> None:
         """In workshop's own state, as the work item's text can be changed by others after your yes. A later talk replaces it."""
@@ -161,14 +161,14 @@ class Planning:
         if not record:
             if not run.adr_note and adr.agreed_on(self._work_item(run)[0]):
                 run.adr_note = adr.UNSAVED  # so a retry goes on, and stops here only once
-                raise Park(f"The work item's design has a glossary or ADRs, but workshop has no saved copy of them in {adr.AGREED}, so it can't commit them. Copy the entry from the machine that had the talk and retry. Or check the design's text and retry, and the builder writes them from it.", "broken")
+                raise Stop(f"The work item's design has a glossary or ADRs, but workshop has no saved copy of them in {adr.AGREED}, so it can't commit them. Copy the entry from the machine that had the talk and retry. Or check the design's text and retry, and the builder writes them from it.", "broken")
             return
         try:
             written, left = adr.write(work, record)
         except (OSError, ValueError) as wrong:
-            raise Park(f"The agreed glossary and ADRs weren't written: {wrong}. Fix that in {work}, then retry.", "broken") from wrong
+            raise Stop(f"The agreed glossary and ADRs weren't written: {wrong}. Fix that in {work}, then retry.", "broken") from wrong
         if held := self.tools.commit_all(work, f"Record the glossary terms and ADRs agreed for {run.key}"):
-            raise Park(f"The agreed glossary and ADRs look like they hold a secret: {', '.join(held)}. Take it out in {work}, then retry.", "rule")
+            raise Stop(f"The agreed glossary and ADRs look like they hold a secret: {', '.join(held)}. Take it out in {work}, then retry.", "rule")
         run.adr_note = adr.builder_note(written, left)
         self.store.event(run, "adrs_written", paths=written)
 
@@ -204,7 +204,7 @@ class Planning:
             if fresh:
                 words = AGREED_RATING.sub("", target).replace(",", " ").split()
             if not fresh and not re.fullmatch(prefix + r"(?:#?[A-Za-z][\w]*-\d+|#?\d+)", target) and not source.names_file(run.key, target):
-                raise Park(f"A HANDOFF line names {target!r}, which is neither a work item key nor new. Fix that line in the report, then retry.", "report")
+                raise Stop(f"A HANDOFF line names {target!r}, which is neither a work item key nor new. Fix that line in the report, then retry.", "report")
             what = " | ".join(rest[1:] if fresh else rest)
             if line not in done:
                 if fresh:
@@ -283,7 +283,7 @@ class Planning:
             try:
                 getattr(source, "set_estimate", lambda key, value: None)(key, size)
             except ValueError as refused:
-                raise Park(f"PR {n}'s size wasn't set on {key}: {refused}. Fix that `PR:` line in the report, then retry.", "report") from refused
+                raise Stop(f"PR {n}'s size wasn't set on {key}: {refused}. Fix that `PR:` line in the report, then retry.", "report") from refused
 
     def in_order(self, repo: str, keys: list[str]) -> list[str]:
         return sorted(keys, key=lambda key: self.queue_place(repo, key))
@@ -370,6 +370,8 @@ class Planning:
                 # It goes into a file as one line, and a second could add anything unseen.
                 if not isinstance(found["line"], str) or found["line"].splitlines() != [found["line"]] or not learn.bare(found["line"]):
                     raise ValueError(f"proposal {number}'s line isn't one line of text")
+                if learn.unseen(found["line"]):
+                    raise ValueError(f"proposal {number}'s line has a character that doesn't show")
                 if not isinstance(found.get("remove", False), bool):
                     raise ValueError(f"proposal {number}'s remove isn't true or false")
         return proposals
@@ -385,7 +387,7 @@ class Planning:
         line = found.get("line", "")
         if not found.get("remove"):  # asked about and noted, so never shown
             line = learn.masked(str(line))
-        decision = f"{'Remove' if found.get('remove') else 'Add'} the standing decision: {line}"  # in full, as it's what your yes writes
+        decision = f"{WRITES[bool(found.get('remove'))]}{line}"  # in full, as it's what your yes writes
         return {"create": f"Create a work item: {found.get('title', '')}", "close": f"Close {name}", "comment": f"Comment on {name}", "decision": decision, "skip": "Skip this"}[found["action"]]
 
     def _work_item_name(self, run: Run, key: str) -> str:
@@ -541,7 +543,7 @@ class Planning:
         if stops:
             was = answered or proposals  # named as you saw it
             named = " ".join(f"You approved proposal {place + 1}, {self._what(run, was[place])}, but its rework isn't backed: {why[place]}." for place in stops)
-            raise Park(f"{named} Drop the sweep, or put the version you approved back in {self.store.files(run) / 'proposals.json'} and retry.", "changed")
+            raise Stop(f"{named} Drop the sweep, or put the version you approved back in {self.store.files(run) / 'proposals.json'} and retry.", "changed")
         for place in approved:  # added by the rework, or it would have stopped above
             run.left_alone.append(f"{self._what(run, proposals[place])}: you approved it, but it isn't backed: {why[place]}.")
         if approved:
@@ -593,10 +595,10 @@ class Planning:
             try:
                 self.tools.delete_branch(repo, old.branch, at)
             except ToolError as failed:
-                raise Park(f"{old.branch} holds no work, and workshop can't make it afresh: {failed}") from failed
+                raise Stop(f"{old.branch} holds no work, and workshop can't make it afresh: {failed}") from failed
         elif below != old.below:  # it holds the commits of the PR it sat on too
             onto = f"{base} for {below}" if below else f"{base}, with no PR below it"
-            raise Park(f"{old.branch} has commits of its own on {old.base}, so it can't move onto {onto}. Rename the branch to keep them, or delete it. Then start the work item again.")
+            raise Stop(f"{old.branch} has commits of its own on {old.base}, so it can't move onto {onto}. Rename the branch to keep them, or delete it. Then start the work item again.")
 
     def _onto_new_base(self, old: Run, base: str, below: str) -> str:
         """Where a restarted branch sits on the PR below it. A restart that brings a new PR below moves the branch onto it, but only while the branch holds no commits of its own."""
@@ -606,15 +608,15 @@ class Planning:
         self.tools.look_alikes(Path(old.repo_path), old.base, base)  # a tag counts 0 commits here, and the reset drops them
         if not self.tools.contains(work, self.tools.tip(work, base)):  # moved by hand already, or by a restart that stopped part way
             if self.tools.own_commits(work, old.below_head or f"origin/{old.base}"):
-                raise Park(f"{old.branch} has commits of its own on {old.base}, so it can't move onto {base} for {below}. Move it by hand, or drop the run and start it again.")
+                raise Stop(f"{old.branch} has commits of its own on {old.base}, so it can't move onto {base} for {below}. Move it by hand, or drop the run and start it again.")
             self.tools.reset_onto(work, base)
         return self.tools.fork_point(work, base)
 
     def _prepare(self, run: Run) -> None:
         if not run.command_pid:  # a command under way is left to end, and the next step looks
             try:
-                self._park_look_alikes(run)
-            except Park:
+                self._stop_look_alikes(run)
+            except Stop:
                 if run.phase == "prompted":
                     run.phase = ""  # or a resume would take the report written while the name was there
                 raise
@@ -632,7 +634,7 @@ class Planning:
                 run.branch = f"workshop/{slug(run.key)}" + (AFTER_BRANCH if run.merged_by else "")  # the PR's branch has merged
                 path = self.tools.worktree(Path(run.repo_path), run.branch, run.base)
             self._keep_earlier(self.store.files(run) / "work-item.md")
-            self._park_look_alikes(run)  # the branch is known now, and ahead of the save so a retry comes back here
+            self._stop_look_alikes(run)  # the branch is known now, and ahead of the save so a retry comes back here
             run.worktree = str(path)
             if self.tools.local_settings(path) is None:  # a new checkout, even where an earlier one had this path
                 self._forget_settings(run.worktree)
