@@ -49,7 +49,7 @@ flowchart TD
     classDef you stroke-width:4px
 ```
 
-Workshop plans, builds, tests and reviews a draft, and you act at each thick outline.
+You pick tickets, approve plans for big risky ones, answer when workshop is stuck and merge or request changes.
 
 Tickets move side by side, and one board says which of them need you.
 
