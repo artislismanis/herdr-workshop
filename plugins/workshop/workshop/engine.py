@@ -567,8 +567,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.pushed = self.tools.head(work)
 
     def _park_off_branch(self, run: Run, work: Path) -> None:
-        if (on := self.tools.current_branch(work)) and on != run.branch:
-            raise Park(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits on {on}. Move {run.branch} to that work, check it out, then retry.", "changed")
+        """A push sends the branch, and the checks before it read `HEAD`."""
+        if not self.tools.checked_out(work, run.branch):
+            on = self.tools.current_branch(work) or "a detached HEAD"
+            raise Park(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits there. Move {run.branch} to that work, check it out, then retry.", "changed")
 
     def _park_lost(self, run: Run, work: Path, tip: str) -> None:
         """The last look before each force push over `tip`: it stops where the branch lacks a change of someone else."""

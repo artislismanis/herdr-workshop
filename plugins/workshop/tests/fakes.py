@@ -979,7 +979,7 @@ class FakeTools:
         return getattr(self, "on_branch", getattr(self, "made_branch", ""))
 
     def checked_out(self, work, branch):
-        return True  # runs share the one checkout here, so it's on each one's branch
+        return getattr(self, "on_branch", "") in ("", branch)  # runs share the one checkout here, so it's on each one's branch unless a test says
 
     branch_kept = True
 
