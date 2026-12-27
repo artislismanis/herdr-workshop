@@ -5,7 +5,6 @@ import json
 import os
 import random
 import sys
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +17,7 @@ from workshop.engine_landing import Landing  # noqa: E402
 from workshop.features import protected_edit, second_check  # noqa: E402
 from workshop.gate_background import first_paragraph  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
-from workshop.pr_folds import SENT, fold, fold_new, squash_message, with_edits  # noqa: E402
+from workshop.pr_folds import SENT, fold, fold_new, lines_on_top, squash_message, with_edits  # noqa: E402
 from workshop.review import fenced, folds, section,sections, with_gaps, with_own_lines  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 
@@ -301,77 +300,34 @@ class Merged(unittest.TestCase):
                     self.assertEqual(new - set(section(kept, name.lower())), set(), kept)
 
 
-class Hidden(unittest.TestCase):
-    """GitHub hides what's in a comment or a tag, so a person's line may leave neither open."""
+class OnTop(unittest.TestCase):
+    """What goes above the text of a person, once they have edited a description."""
 
-    OURS = "- one\n\n<!--\nleft by the template\n-->\n\nRead `<!--` marks."
+    def test_the_steps_are_whole_with_no_heading_and_no_open_code_block(self):
+        text = fold(described("## Release steps\n\n### Prod\n\n- run it\n\n```\n### Not one\n```\n", "## After merge\n\nlook\n"))
+        self.assertEqual(lines_on_top(text), "**Release steps:**\n\n**Prod**\n\n- run it\n\n```\n### Not one\n```\n\n")
+        self.assertEqual(lines_on_top(f"{SUMMARY}\n## Release steps\n\n```\nrun it"), "**Release steps:**\n\n```\nrun it\n```\n\n")
 
-    def shown(self, line):
-        return with_edits("- one\n", f"- one\n{line}", "- one\n").removeprefix("- one\n")
+    def test_a_text_with_neither_has_nothing_on_top(self):
+        for part in ("## Notes\n\nx\n", "## Release steps\n\nNone.\n", "## Release steps\n\n- n/a\n", "## Protected files\n"):
+            with self.subTest(part):
+                self.assertEqual(lines_on_top(fold(described(part))), "")
 
-    def test_a_mark_of_ours_stays_until_a_person_edits_the_text(self):
-        after = "- one\n\n&lt;!--\nleft by the template\n-->\n\nRead `&lt;!--` marks."
-        self.assertEqual(with_edits(self.OURS, self.OURS.replace("\n", "\r\n"), self.OURS), self.OURS)
-        self.assertEqual(with_edits(self.OURS, after, self.OURS), self.OURS)
-        for name, change, shown in (
-            ("the end taken out", lambda text: text.replace("\n-->", ""), after.replace("\n-->", "")),
-            ("a copy", lambda text: f"<!--\n{text}", f"&lt;!--\n{after}"),
-            ("a tag above", lambda text: f"<pre>\n{text}", f"<pre>\n{after}"),
-        ):
-            for ours, more in ((self.OURS, ""), (f"{self.OURS}\n- new", "\n- new")):
-                with self.subTest(name, more=more):
-                    text = with_edits(self.OURS, change(self.OURS), ours)
-                    self.assertEqual(text, shown + more)
-                    self.assertEqual(with_edits(ours, text, ours), text)
+    def test_the_gate_and_the_squash_message_read_the_text_as_without_it(self):
+        text = fold(described("## Release steps\n\n### Prod\n\n- run it\n", "## Protected files\n\n- `.mcp.json`: it moved\n"))
+        both = f"{lines_on_top(text)}By hand.\n\n{text}"
+        self.assertEqual(lines_on_top(text).count("\n- "), 2)
+        for name in ("release steps", "protected files", "how to revert"):
+            self.assertEqual(section(both, name), section(text, name))
+        self.assertEqual(folds(both.splitlines())[0][0] - folds(text.splitlines())[0][0], len(both.splitlines()) - len(text.splitlines()))
+        self.assertEqual(squash_message(both, []), SUMMARY.strip())
 
-    def test_a_mark_with_no_end_on_its_line_shows_as_text(self):
-        for line, shown in (
-            ("<!--", "&lt;!--"),
-            ("a <!-- b --> c <!-- d", "a <!-- b --> c &lt;!-- d"),
-            ("--> <!--", "--> &lt;!--"),
-            ("<!-->", "&lt;!-->"),
-            ("<!--\u2028-->", "&lt;!--\n-->"),
-            ("<!<!--", "&lt;!&lt;!--"),
-            ("<?php >", "&lt;?php >"),
-            ("<!X", "&lt;!X"),
-            ("<![CDATA[ >", "&lt;![CDATA[ >"),
-            ("</ div", "&lt;/ div"),
-            ("<div", "&lt;div"),
-            ('<div title="', '&lt;div title="'),
-            ('<div title=">', '&lt;div title=">'),
-            ('<div x=a" y=">', '&lt;div x=a" y=">'),
-            ('<div a=b\u00a0c=" d=">', '&lt;div a=b\u00a0c=" d=">'),
-            ('<!--> <div title=" -->', '<!--> &lt;div title=" -->'),
-            ('<!-- --!> <div title=" -->', '<!-- --!> &lt;div title=" -->'),
-        ):
-            with self.subTest(line):
-                self.assertEqual(self.shown(line), shown)
-                self.assertEqual(self.shown(shown), shown)
-
-    def test_a_mark_that_ends_on_its_line_stays(self):
-        for line in ("<!-- mine -->", "<!-- a <b> -->", "<? x ?> <!X y> <![CDATA[ z ]]>", '<img src="a>b.png" alt=\'c\' width=3 hidden />', "<b>x</b>", "<https://x.test/?a=b>", "<a@x.test>", "1 < 2 <3 <- x"):
-            with self.subTest(line):
-                self.assertEqual(self.shown(line), line)
-
-    def test_a_long_line_of_open_marks_takes_little_time(self):
-        for mark in ("<!--", "<![", "<!", "<?", "<a", '<a b="'):
-            with self.subTest(mark):
-                before = time.process_time()
-                self.shown(mark * (65_000 // len(mark)))
-                self.assertLess(time.process_time() - before, 2)
-
-    def test_no_mark_a_person_adds_hides_a_line_of_ours(self):
-        pick = random.Random(1453)
+    def test_the_old_lines_on_top_leave_nothing_behind(self):
         texts = [fold(text) for text in Properties().texts()]
         for sent, ours in zip(texts, texts[1:]):
-            lines = sent.splitlines()
-            first, last = sorted(pick.choices(range(len(lines) + 1), k=2))
-            opened, closed = pick.choice((("<!--", "-->"), ("<?", "?>"), ("<!X", ">"), ("<![CDATA[", "]]>"), ('<div title="', '">')))
-            theirs = "\n".join([*lines[:first], opened, *lines[first:last], *([closed] if pick.random() < 0.8 else []), *lines[last:]])
-            with self.subTest(sent=sent, theirs=theirs, ours=ours):
-                shown = with_edits(sent, theirs, ours).splitlines()
-                self.assertNotIn(opened, shown)
-                self.assertIn(f"&lt;{opened[1:]}", shown)
+            top = lines_on_top(sent)
+            with self.subTest(sent=sent, ours=ours):
+                self.assertEqual(with_edits(top + sent, f"{top}By hand.\n\n{sent}", ours), with_edits(sent, f"By hand.\n\n{sent}", ours))
 
 
 class Checked(unittest.TestCase):
@@ -613,27 +569,25 @@ class Rounds(Case):
                     self.assertEqual((section(self.body, "protected files"), section(self.body, "old faults")), (lines, [fault]))
                     self.assertIn(f"Protected files: {len(lines)}", titles(self.body))
 
-    def test_no_open_mark_hides_a_protected_file_or_a_release_step(self):
-        moved, other = "- `.mcp.json`: it moved", "- `.claude/settings.json`: a new right"
-        found = lambda *lines: {"lines": dict(zip((".mcp.json", ".claude/settings.json"), lines)), "branch": [".mcp.json", ".claude/settings.json"][: len(lines)]}  # noqa: E731
+    def test_no_edit_hides_a_protected_file_or_a_release_step(self):
+        moved, other, third = "- `.mcp.json`: it moved", "- `.claude/settings.json`: a new right", "- `a/.mcp.json`: a new one"
+        found = lambda *lines: {"lines": dict(zip((".mcp.json", ".claude/settings.json", "a/.mcp.json"), lines)), "branch": [".mcp.json", ".claude/settings.json", "a/.mcp.json"][: len(lines)]}  # noqa: E731
         steps = lambda *said: described("## Release steps\n\n" + "\n".join(said) + "\n", summary=SUMMARY.replace("Nothing", "Run it"))  # noqa: E731
+        block = lambda files, said: "\n".join([f"<details><summary>Protected files: {len(files)}</summary>", "", *files, "", "</details>", "", "**Release steps:**", "", *said, "", ""])  # noqa: E731
         whole = lambda text: text[text.index("<details><summary>Protected") : text.index("<details><summary>How")]  # noqa: E731
         around = lambda opened, closed: lambda text: text.replace(moved, f"{opened}\n{moved}\n{closed}")  # noqa: E731
-        for name, opened, change in (
-            ("the fold", "<!--", lambda text: text.replace(whole(text), f"<!--\n{whole(text)}-->\n\n")),
-            ("the line", "<!--", around("<!--", "-->")),
-            ("a reworded line below a heading", "<!--", lambda text: text.replace(moved, "<!--\n## Mine\n\n- `.mcp.json`: a typo\n-->")),
-            ("the steps", "<!--", lambda text: text.replace("## Release steps\n\n- run 1\n", "<!-- ## Release steps\n\n- run 1\n-->\n")),
-            ("all of it", "<!--", lambda text: f"<!--\n{text}"),
-            ("a fence in a list", "<!--", lambda text: f"- a\n  ~~~\n\n<!--\n{text}"),
-            ("a fence of backticks in a list", "<!--", lambda text: f"- a\n  ```\n\n<!--\n{text}"),
-            ("a fence in a list, in the section", "<!--", lambda text: text.replace(moved, f"- a\n  ~~~\n\n<!--\n{moved}")),
-            ("a fence in a list, round the line", "<!--", lambda text: text.replace(moved, f"- a\n  ~~~\n\n<!--\n{moved}\n-->")),
-            ("a fence in a div", "<!--", lambda text: f"<div>\n~~~\n</div>\n\n<!--\n{text}"),
-            ("<?", "<?", around("<?", "?>")),
-            ("<!X", "<!X", around("<!X", ">")),
-            ("CDATA", "<![CDATA[", around("<![CDATA[", "]]>")),
+        drawn = "```mermaid\nflowchart LR\n  a-->b\n  accDescr {"
+        for name, theirs, change in (
+            ("<rp> above it all", "<rp>", lambda text: f"<rp>\n\n{text}"),
+            ("<rp> round the line", "<rp>", around("<rp>", "</rp>")),
+            ("a drawn block round the line", drawn, around(drawn, "}\n```")),
+            ("a drawn block above it all", drawn, lambda text: f"{drawn}\n    ```\n{text}"),
+            ("a drawn block in a list", "- ```mermaid\n  accDescr {", lambda text: text.replace(moved, f"- ```mermaid\n  accDescr {{\n  {moved}\n  }}\n  ```")),
+            ("a comment round the fold", "<!--", lambda text: text.replace(whole(text), f"<!--\n{whole(text)}-->\n\n")),
+            ("a comment round the steps", "<!-- ## Release steps", lambda text: text.replace("## Release steps\n\n- run 1\n", "<!-- ## Release steps\n\n- run 1\n-->\n")),
+            ("a comment above it all", "<!--", lambda text: f"<!--\n{text}"),
             ("a split title", '<div title="', around('<div title="', '">')),
+            ("the lines taken out", "By hand.", lambda text: text.replace(moved, "By hand.").replace("- run 1\n", "")),
         ):
             with self.subTest(name):
                 self.body = self.tools.pr = self.run_.pr = ""
@@ -642,19 +596,58 @@ class Rounds(Case):
                 self.body = change(self.body).replace("\n", "\r\n")
                 with mock.patch.object(protected_edit, "_lines", return_value=found(moved, other)):
                     self.draft(steps("- run 1", "- run 2"))
-                self.assertNotIn(opened, self.body)
-                self.assertEqual({moved, other, "- run 1", "- run 2"} - set(self.body.splitlines()), set())
+                    top = block([moved, other], ["- run 1", "- run 2"])
+                    self.assertEqual(self.body[: len(top)], top)
+                    self.assertIn(theirs, self.body[len(top) :])
+                    once = self.body
+                    self.draft(steps("- run 1", "- run 2"))
+                    self.assertEqual(self.body.rstrip(), once.rstrip())
+                self.body = f"<rp>\n{self.body}"
+                with mock.patch.object(protected_edit, "_lines", return_value=found(moved, other, third)):
+                    self.draft(steps("- run 3"))
+                top = block([moved, other, third], ["- run 3"])
+                self.assertEqual(self.body[: len(top)], top)
+                self.assertTrue(self.body[len(top) :].startswith("<rp>\n"))
+                self.assertIn(theirs, self.body[len(top) :])
+                self.assertEqual(self.body.count("**Release steps:**"), 1)
 
-    def test_a_mark_in_the_reason_for_a_protected_file_hides_nothing_below_an_edit(self):
-        line = "- `.mcp.json`: it reads `<!--` marks"
-        with mock.patch.object(protected_edit, "_lines", return_value={"lines": {".mcp.json": line}, "branch": [".mcp.json"]}):
+    def test_the_lines_on_top_go_once_the_edit_does(self):
+        text = described("## Release steps\n\n- run it\n", summary=SUMMARY.replace("Nothing", "Run it"))
+        for _ in range(2):
+            self.draft(text)
+            self.assertEqual(self.body, fold(text.strip()))
+        self.body = f"By hand.\n\n{self.body}"
+        self.draft(text)
+        self.assertEqual(self.body, f"**Release steps:**\n\n- run it\n\nBy hand.\n\n{fold(text.strip())}")
+        self.body = self.body.replace("By hand.\n\n", "")
+        self.draft(text)
+        self.assertEqual(self.body, fold(text.strip()))
+
+    def test_an_edit_of_a_line_on_top_moves_below_ours(self):
+        text = described("## Release steps\n\n- run it\n", summary=SUMMARY.replace("Nothing", "Run it"))
+        self.draft(text)
+        self.body = f"By hand.\n\n{self.body}"
+        self.draft(text)
+        self.body = self.body.replace("- run it", "- run it, done", 1)
+        self.draft(text)
+        top = "**Release steps:**\n\n- run it\n\n"
+        self.assertTrue(self.body.startswith(top))
+        self.assertIn("- run it, done\n", self.body[len(top) : self.body.index("**What:**")])
+
+    def test_a_file_a_push_added_goes_on_top_in_the_next_round(self):
+        lines = {".mcp.json": "- `.mcp.json`: it moved", "a/.mcp.json": "- `a/.mcp.json`: a new one"}
+        found = lambda *paths: mock.patch.object(protected_edit, "_lines", return_value={"lines": {path: lines[path] for path in paths}, "branch": list(paths)})  # noqa: E731
+        with found(".mcp.json"):
             self.draft(described())
+            self.body = f"<rp>\n\n{self.body}"
             self.draft(described())
-            self.assertIn(line, self.body)
-            self.body = f"<pre>\n{self.body}"
-            for _ in range(2):
-                self.draft(described())
-                self.assertEqual(section(self.body, "protected files"), [line.replace("<", "&lt;")])
+        with found(*lines):
+            protected_edit.list_files(self.engine, self.run_)
+            self.assertEqual(section(self.body, "protected files"), list(lines.values()))
+            self.draft(described())
+        top = "\n".join(["<details><summary>Protected files: 2</summary>", "", *lines.values(), "", "</details>", "", ""])
+        self.assertTrue(self.body.startswith(f"{top}<rp>\n"), self.body)
+        self.assertEqual(titles(self.body), ["Protected files: 2", "Protected files: 2", "How to revert: Revert the squash commit."])
 
     def test_a_line_workshop_added_since_is_not_taken_for_theirs(self):
         self.draft(described())

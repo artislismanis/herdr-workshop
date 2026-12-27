@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from .proof import criteria
-from .review import FENCE, TESTS, fenced, fold_title, folded, folds, marked, retitled, sections, starts, tagless, tags
+from .review import FENCE, ITEM, TESTS, fenced, fold_title, folded, folds, marked, retitled, section, sections, starts, tagless, tags
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -28,8 +28,6 @@ REVERTS = re.compile(r"\bThis reverts commit [0-9a-f]{7,}|\bReverts [\w.-]+/[\w.
 CO_AUTHOR = re.compile(r"^co-authored-by: .+$", re.IGNORECASE | re.MULTILINE)
 HTML = re.compile(r"<!--.*?-->|</?[a-z][\w-]*(?:\s[^<>]*)?/?>", re.IGNORECASE | re.DOTALL)
 CODE_OR_HTML = re.compile(rf"(`[^`\n]+`)|{HTML.pattern}", re.IGNORECASE | re.DOTALL)
-ENDS = {"<!--": "-->", "<![": "]]>", "<!": ">", "<?": "?>"}
-MARK = re.compile(r"""<!--|<!\[|<!|<\?|<(?=[a-z/])(?![a-z/][^<>"']*>|[a-z][\w-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|"[^"<]*"|'[^'<]*'))?)*\s*/?>)""", re.IGNORECASE | re.ASCII)  # one of `ENDS`, or the start of a tag with no end on its line
 KEPT = re.compile(r"\n|^\s*(?:[-*+]|\d{1,9}[.)])\s|^\s*\|")  # a code block, an item or a row: both stay where a person and workshop changed one
 ALIKE = 0.6  # how much of a line stays where a rewrite of it is still the same line
 
@@ -214,14 +212,24 @@ def _without_broken_folds(text: str, known: set[str]) -> str:
     return "\n".join(line for number, line in enumerate(lines) if number not in gone)
 
 
-def closed(text: str) -> str:
-    """The text, where the start of each comment or tag with no end on its line shows as text. GitHub could hide what's below it. In code it shows as `&lt;`, as no parser here can tell what GitHub reads as code."""
+def _ended(lines: list[str]) -> list[str]:
+    """The lines, with an end for a code block left open. It would take in what's below."""
+    left_open = fenced(lines).get(len(lines) - 1) and FENCE.match(_units(lines)[-1].splitlines()[0])
+    return [*lines, left_open[1]] if left_open else lines
 
-    def shown(line: str) -> str:
-        last = {end: line.rfind(end) for end in ENDS.values()}
-        return MARK.sub(lambda found: found[0] if found[0] in ENDS and last[ENDS[found[0]]] >= found.end() else f"&lt;{found[0][1:]}", line)
 
-    return "\n".join(map(shown, text.splitlines()))
+def lines_on_top(ours: str) -> str:
+    """The line of each protected file and each release step in our text, to go above all that a person wrote. Their text can hide only what's below it. No line here is a heading, as a reader of sections would take it for one."""
+    from .engine_base import NO_STEPS  # here, as that module imports this one
+
+    files = [tagless(line) for line in section(ours, "protected files") if ITEM.match(line)]
+    steps = [line for part in sections(ours, "release steps", blanks=True) for line in [*part, ""]]
+    for number, _, words in marked(steps):
+        steps[number] = f"**{words}**"
+    said = [folded(f"Protected files: {len(files)}"), "", *files, "", "</details>", ""] if files else []
+    if any(line.strip(" -*+.").lower() not in {"", *NO_STEPS} for line in steps):
+        said += ["**Release steps:**", "", *_ended("\n".join(steps).strip("\n").split("\n")), ""]
+    return "".join(f"{line}\n" for line in said)
 
 
 def _blocks(text: str) -> dict[tuple[str, int], Block]:
@@ -321,21 +329,22 @@ def _in_order(first: Iterable[tuple[str, int]], other: Iterable[tuple[str, int]]
 
 
 def with_edits(sent: str, theirs: str, ours: str) -> str:
-    """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks. With an edit, our own open marks show as text too: a person can copy one, or take out its end."""
-    whole = ours
-    sent, theirs, ours = map(closed, (sent, theirs, ours))
-    if sent == theirs:
-        return whole
+    """Our new text with what a person changed in the one we sent last. It goes section by section, so a line never lands in another section and each fold keeps both its marks. It has none of the lines workshop put on top last time, as they go on afresh."""
+    theirs, top = theirs.replace("\r\n", "\n"), lines_on_top(sent)
+    if sent.startswith(top) and top in theirs:  # where a person changed them, the merge takes them out line by line
+        sent, theirs = sent.removeprefix(top), theirs.replace(top, "", 1)
+    if sent.splitlines() == theirs.splitlines():
+        return ours
     if sent == ours:
-        return theirs
+        return "\n".join(theirs.splitlines())
     old, new = _blocks(sent), _blocks(ours)
     edited = _blocks(_without_broken_folds(theirs, {name for name, _ in [*old, *new]}))
     moved = [key for key in edited if key in old] != [key for key in old if key in edited]
     merged: list[str] = []
     for key in _in_order(edited, new) if moved else _in_order(new, edited):
         block = _merged_block(old.get(key), edited.get(key), new.get(key))
-        if block and fenced(merged).get(len(merged) - 1) and (mark := FENCE.match(_units(merged)[-1].splitlines()[0])):
-            merged.append(mark[1])  # a code block left open would take in this section
+        if block:
+            merged = _ended(merged)
         merged += [*([""] if block and merged and block[0].strip() and merged[-1].strip() else []), *block]
     lines = {*sent.splitlines(), *ours.splitlines()}
     return retitled("\n".join(merged), lambda _, line: line in lines, title)

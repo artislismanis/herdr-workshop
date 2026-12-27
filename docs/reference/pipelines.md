@@ -293,9 +293,13 @@ A later round of `open-pr` keeps each line you added or changed on GitHub. Works
 - If you and the new text change the same list item, table row or code block, the PR gets both versions. That also holds for any line under `## Release steps` or `## After merge`.
 - If you reword or remove [the line for a protected file](../../plugins/workshop/workshop/features/protected_edit.md#the-pr-text-names-each-file-a-yes-changed), workshop puts its own back. It does the same for an old fault.
 - Workshop removes the marks of a fold with no end. It also removes them where a section workshop wrote is in a fold below another section.
-- An HTML comment or tag must end on the line it starts on. If yours doesn't, workshop writes its `<` as `&lt;` and all its words show. It can't hide what's below.
 
-Workshop doesn't check if that comment or tag is in code. In a code block or between backticks, you then see `&lt;`. Once you edit the text, this holds for the lines workshop wrote too.
+Your text can hide what's below it, such as with an open HTML comment. Where an edit of yours stays, each round of `open-pr` repeats two things on top. They are a fold of protected files and the release steps.
+
+- Workshop writes these lines afresh each round. If you edit one, yours moves below them.
+- A small heading among the steps is bold there and not a heading.
+- A round that finds no edit of yours takes the copies off the top.
+- A push adds a new file under `## Protected files` only. The next round puts it on top too.
 
 A PR from before the folds has no such copy, so its next round of `open-pr` replaces the whole text. Until then it keeps its text. Workshop adds each new line to the section that is there. Only a new section gets a fold.
 
