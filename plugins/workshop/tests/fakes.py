@@ -210,7 +210,7 @@ class FakeTools:
         self.prompts, self.lines, self.started, self.closed = [], [], [], []
         self.told = []
         self.commands, self.stopped, self.limits = [], [], []
-        self.asked, self.stopped_started = [], []  # the start times `running` and `stop_command` were given
+        self.running_started, self.stopped_started = [], []  # the start times `running` and `stop_command` were given
         self.envs, self.laid, self.proof_trees, self.missing, self.lay_fails, self.blocked, self.edited_under = [], [], [], [], False, [], []
         self.dead = set()  # pids of commands that were killed
         self.lined = []  # the start and end of each wait in line for a full suite
@@ -339,7 +339,7 @@ class FakeTools:
         return suite.in_line(self.lined, since, until)
 
     def running(self, pid, started=""):
-        self.asked.append((pid, started))
+        self.running_started.append((pid, started))
         return pid not in self.dead
 
     def stop_command(self, pid, grace=0, started=""):

@@ -216,7 +216,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(rules.match(run.reason, run.reason_code), rules.DIED)
         self.assertTrue(operator.stopped(run))
         self.assertFalse([e for e in self.engine.store.events(run) if e.get("verdict") == "FAILED"])
-        self.assertEqual((set(self.tools.asked), self.tools.stopped_started), ({(4242, "began-1")}, ["began-1"]))
+        self.assertEqual((set(self.tools.running_started), self.tools.stopped_started), ({(4242, "began-1")}, ["began-1"]))
         self.tools.dead = set()
         run = self.engine.retry(run)
         self.assertEqual((run.stands, run.phase, self.tools.commands), ("working", "prompted", ["x", "x"]))

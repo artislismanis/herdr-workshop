@@ -234,7 +234,7 @@ class Failing(Panel):
         run = self.first_done()
         self.answer(0, report())
         self.tick()
-        self.assertEqual(self.tools.asked[-1], (5002, "began-5002"))
+        self.assertEqual(self.tools.running_started[-1], (5002, "began-5002"))
         self.now += run.panel["limit"]
         self.tick()
         self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([5002], ["began-5002"]))

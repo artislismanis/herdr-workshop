@@ -660,7 +660,7 @@ class Interrupted(Proving):
 
     def test_a_test_past_its_limit_is_looked_for_and_stopped_by_its_start_time(self):
         run = self.past_the_limit(self.to_proof())
-        self.assertEqual((self.tools.asked[0], self.tools.stopped_started), ((4242, "began-1"), ["began-1"]))
+        self.assertEqual((self.tools.running_started[0], self.tools.stopped_started), ((4242, "began-1"), ["began-1"]))
 
     def test_a_stop_just_after_the_test_began_ends_it_by_its_start_time(self):
         logged = self.engine.store.event
