@@ -125,6 +125,16 @@ def left_to_person(engine: Engine, cfg: dict[str, Any], url: str) -> bool:
     return bool(refused_to(engine, cfg, url, person=False)) and not refused_to(engine, cfg, url, person=True)
 
 
+def own_link(engine: Engine, cfg: dict[str, Any], url: str) -> str:
+    """one_spelling(), but in the case it was given where no repo in the config has the case saved on the run."""
+    link = one_spelling(url, engine.store.all())
+    try:
+        repo_of(cfg, link)
+    except KeyError:
+        return one_spelling(url, [])
+    return link
+
+
 def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
@@ -132,7 +142,7 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     """
     engine = copy(engine)
     engine.person = person
-    url = one_spelling(url, engine.store.all())
+    url = own_link(engine, cfg, url)
     name = repo_of(cfg, url)[0]
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
     admin = table.get("merge") == "admin"
@@ -173,9 +183,9 @@ def pr_stop(engine: Engine, url: str, checks: list[dict[str, str]]) -> str:
     """What stops a merge whoever asks for it. Admin override skips GitHub's own rules, so these stand in for them."""
     if ci_state(checks) == "failed":
         return f"{url} has checks failed. Merge once they pass."
-    if below := next((r.below for r in engine.store.all() if r.pr == url and r.below), ""):
+    if below := next((r.below for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.below), ""):
         return f"{url} sits on the PR for {below}. Merge that one first."
-    if order := next((r for r in engine.store.all() if r.pr == url and r.merge_after), None):
+    if order := next((r for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.merge_after), None):
         return f"{order.key} merges only after: {order.merge_after} Once that's true, clear it with workshop merge-after {order.repo}/{order.key}."
     if threads := engine.tools.open_threads(url):
         return f"{url} has {threads} open thread{'s' * (threads > 1)}. Resolve them first."
@@ -223,7 +233,7 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
     tick is given for a merge the tick starts: the head of each layer that lands, foot first, which is this PR alone outside a stack. reviewed is as in hold(). bound is as in attempt().
     Where your go leaves draft and then merges nothing, the PR goes back to draft.
     """
-    url, left = one_spelling(url, engine.store.all()), {}
+    url, left = own_link(engine, cfg, url), {}
     try:
         try:
             said = attempt(engine, cfg, url, sha, run, tries, tick, left, reviewed, bound)
@@ -750,7 +760,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     With ahead, a PR outside a stack that waits for the running checks on its base alone gets "ahead" rather than "wait".
     """
     engine.tools.cool()  # a merge turns on what is true now
-    url = one_spelling(url, engine.store.all())
+    url = own_link(engine, cfg, url)
     name, reviewed = repo_of(cfg, url)[0], reviewed or head
     if landing_on(cfg) and (why := shared_hold(engine, cfg, url, tick=True)):  # first, so no hold of the tick alone words it otherwise
         return "held", why
@@ -1250,7 +1260,7 @@ def forget_drop(engine: Engine, url: str) -> None:
 
 def cancel(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     """Ends a waiting merge at your word, that of its whole stack too. The run that listed the PR is answered, and no notice is left, as you asked."""
-    url, why = one_spelling(url, engine.store.all()), "you cancelled the merge"
+    url, why = own_link(engine, cfg, url), "you cancelled the merge"
     if not (entry := end_go(engine.store, saved_under(engine, url), why)):
         raise ToolError(f"{url} has no merge waiting.")
     forget_drop(engine, url)

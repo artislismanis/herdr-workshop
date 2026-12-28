@@ -10,10 +10,12 @@ import unittest
 from unittest import mock
 
 import test_land
+from cli_patch import cli_patch
 from test_land import GREEN, RUNNING, URL
 from workshop.boardview import Standing
 from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING, listed_prs, one_spelling
 from workshop.features import asks
+from workshop.launch import repo_of
 from workshop.merging import CANCEL_SAID, Updating, cancel, finish_merges, hold, merge, refused_to, saved_landing
 from workshop.shell import ToolError
 
@@ -130,10 +132,10 @@ class Both(Holds):
 
     def test_a_security_step_that_send_to_went_past_counts_as_passed_by_hand(self):
         steps = self.run_.pipeline["steps"]
-        steps.insert(self.run_.index_of("ai-review") + 1, {"id": "security", "kind": "agent", "prompt": "security.md", "read_only": True, "verdict": ["PASS"]})
-        self.change(pr="", stands="stop", step=self.run_.index_of("qa"), phase="")
+        steps += [{"id": "security", "kind": "agent", "prompt": "security.md", "read_only": True, "verdict": ["PASS"]}, {"id": "pr-text", "kind": "agent", "prompt": "pr-text.md", "read_only": True}]  # after `ai-review`, as in delivery.toml
+        self.change(stands="stop", step=self.run_.index_of("ai-review"), phase="")
         with mock.patch.object(self.engine, "advance", lambda run: run):
-            self.run_ = self.engine.send_to(self.run_, "open-pr", "Go on")
+            self.run_ = self.engine.send_to(self.run_, "pr-text", "Go on")
         self.change(pr=URL, stands="finished", pushed="a1", opened=False, step=len(self.run_.pipeline["steps"]))
         with self.assertRaisesRegex(ToolError, SECURITY):
             self.principal()
@@ -435,6 +437,17 @@ class OneSpelling(Holds):
         runs = self.engine.store.all()
         self.assertEqual({one_spelling(link, runs) for link in self.LINKS}, {self.run_.pr})
         self.assertEqual(one_spelling("https://github.com/o/R/pull/08", runs), "https://github.com/o/R/pull/8")
+
+    def test_a_link_in_the_case_of_the_repo_works_where_the_run_has_another(self):
+        for order, merged in (("", [(URL, "a1")]), ("the release is out.", [])):
+            with self.subTest(order=order):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.change(pr="https://github.com/O/r/pull/9", merge_after=order)
+                with mock.patch("workshop.launch.github_repo", return_value="o/r"), cli_patch("repo_of", repo_of), self.assertRaisesRegex(ToolError, "merges only after") if order else contextlib.nullcontext():
+                    self.principal(URL)
+                self.assertEqual(self.merged, merged)
 
     def test_a_link_to_another_host_or_with_other_digits_stays_as_it_is(self):
         runs = self.engine.store.all()
