@@ -873,6 +873,11 @@ def unfinished(checks: list[dict[str, str]]) -> bool:
     return any(c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS) for c in checks)
 
 
+def unproven_by(checks: list[dict[str, str]], required: set[str]) -> list[str]:
+    """The required checks that are missing, or have a run that didn't pass."""
+    return sorted(name for name in required if {c["state"] for c in checks if c["name"] == name} != {"SUCCESS"})
+
+
 def check_lines(checks: list[dict[str, str]]) -> str:
     return "\n".join(f"- {c['name']}: {c['state']} {c['link']}".rstrip() for c in checks)
 
