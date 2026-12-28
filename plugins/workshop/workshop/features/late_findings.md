@@ -36,7 +36,7 @@ The reply run holds the merge until all of these are true:
 - [`without_me.merge`](without_me.md) allows the size and risk, and `[operator] act` has `merge`.
 - Nothing else [waits for your go](../../../../docs/how-to/review-a-pr.md#answering-comments-on-your-pr).
 
-Otherwise the run waits for you. The tick still needs [a review of the new head](land.md#landing-from-the-tick) to merge it, at any risk.
+Otherwise the run waits for you. The tick still needs [a review of the new head](land.md#merges-by-the-tick) to merge it, at any risk.
 
 ## When the tick posts the drafted description
 

@@ -36,7 +36,7 @@ The rules go in order. The first one that favours a PR decides.
 3. It holds up more [work items](asks.md#the-list-of-open-decisions).
 4. It has the lower number.
 
-The tick works this out, so a merge you start counts from the next tick. It picks what to merge by [its own rules](land.md#landing-from-the-tick). That can be the second PR of a pair.
+The tick works this out, so a merge you start counts from the next tick. It picks what to merge by [its own rules](land.md#merges-by-the-tick). That can be the second PR of a pair.
 
 ## A clash holds no merge
 
@@ -44,7 +44,7 @@ The list also adds the clash to `why_now` of each entry for either PR, such as a
 
 The Principal reads the clashes before it asks you for a merge. It then asks for the PR to merge first and leaves out the other.
 
-The tick [holds a merge](land.md#landing-from-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
+The tick [holds a merge](land.md#merges-by-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
 
 Workshop keeps the clash off the cards of a run. So your click in a question box for a gate still counts. Each decision also keeps its number.
 

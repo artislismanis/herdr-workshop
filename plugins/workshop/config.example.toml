@@ -35,7 +35,7 @@
 # One [repos.<name>] table per repo. <name> is how workshop and the board name it.
 #
 #   path      required. A git checkout. Run `cd <path> && claude` once to accept folder trust
-#   source    required, unless the repo lists sources. Where work items come from: github (issues), jira, or markdown (intent files). A command source is listed under sources
+#   source    required, unless the repo lists sources. Where work items come from: github (issues), jira, or markdown (Markdown work items). A command source is listed under sources
 #   label     default "ai". The label that queues a work item for delivery. Moves show as <label>-<move> on GitHub
 #   base      default "main". The branch work starts from and PRs target. Needs origin/<base>
 #
@@ -338,7 +338,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # or checks always does. workshop/features/key_files.md
 # second_check = ["medium", "high"]
 #                             # default: off. Takes medium and high. A fresh agent checks each PR a build run opens
-#                             # at these risks, and the tick lands it only on safe. workshop/features/second_check.md
+#                             # at these risks, and the tick merges it only on safe. workshop/features/second_check.md
 # decisions = true            # default: false. Design talks propose a glossary and ADRs, committed in the PR and read by
 #                             # tasks and ai-review. Not workflow.md's standing decisions. docs/reference/glossary-and-adrs.md, Glossary and ADRs
 # watch = true                # default: off. Each tick fixes conflicts and failing CI on PRs workshop delivered,

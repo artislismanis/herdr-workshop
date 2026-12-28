@@ -34,7 +34,7 @@ AFTER_A_STOP = (("lead_answered", {"rule": "x"}), ("lead_left", {"suggest": "x"}
 # Each name in the output of the older version that has a new one.
 RENAMED = {
     "requirements": "interview-work-item-requirements", "design": "interview-work-item-design", "grill-plan": "interview-work-item", "draft-plan": "write-work-item",
-    "sent_back": "senders", "sent_back_again": "came_back_again",
+    "sent_back": "senders", "sent_back_again": "came_back_again", "Lead cost per merged work item": "Chat cost per merged work item",
 }
 IN_WORDS = re.compile(rf"(?<![\w-])({'|'.join(sorted(RENAMED, key=len, reverse=True))})(?![\w-]| note)")
 

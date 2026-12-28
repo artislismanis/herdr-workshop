@@ -11,7 +11,8 @@ from workshop import old_names
 REPO = Path(__file__).resolve().parents[3]
 WORDS = re.compile(
     r"tickets?(?![a-z])|\bpark\b|parked|_park(?![a-z])|\bPark\b|landed|self[-_ ]review(?!ed)|self_reviewed|independent[-_ ](?:review|verdict)(?!er)"
-    r"|grill-|draft[-_]plan|\bimplement\b|pause_(?:new|steps)_at|sent_back|prepare-medium|saved_names|lead_(?:answered|left|retried|acted)|(?-i:\[lead\])|\blead\.json|lead-proposals|lead-cost|wait-lead",
+    r"|grill-|draft[-_]plan|\bimplement\b|pause_(?:new|steps)_at|sent_back|prepare-medium|saved_names|lead_(?:answered|left|retried|acted)|(?-i:\[lead\])|\blead\.json|lead-proposals|lead-cost|wait-lead"
+    r"|markdown intent|intent file|landing[- ]from[- ]the[- ]tick",
     re.IGNORECASE,
 )
 SENT_BACK = re.compile(r"(def test_\w*?)sent_back")  # plain words, as in the text on the screen
@@ -78,7 +79,8 @@ class OldWords(unittest.TestCase):
 
     def test_the_search_finds_each_word(self):
         for word in ("tickets", "OLD_TICKET", "Park", "_park", "_park_lost", "parked", "unparked", "then.park", "landed", "landed_by_tick", "landed_as", "self-review", "self_review", "self_reviewed", "independent review", "independent_verdict", "independent-review",
-                     "grill-plan", "draft-plan", "implement", "pause_new_at", "pause_steps_at", "sent_back", "sent_back_by", "ticket-solo", "prepare-medium", "saved_names", "lead_answered", "lead_left", "lead_retried", "lead_acted"):
+                     "grill-plan", "draft-plan", "implement", "pause_new_at", "pause_steps_at", "sent_back", "sent_back_by", "ticket-solo", "prepare-medium", "saved_names", "lead_answered", "lead_left", "lead_retried", "lead_acted",
+                     "Markdown intent", "intent files", "Landing from the tick", "landing-from-the-tick"):
             with self.subTest(word):
                 self.assertTrue(WORDS.search(word))
         for word in ("parking", "sparkle", "send_backs", "send_back_cause", "implementation", "sent back", "lead_token_file", "work_item", "spark"):
