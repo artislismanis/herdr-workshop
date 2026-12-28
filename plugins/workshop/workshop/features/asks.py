@@ -91,6 +91,8 @@ class Found:
     clash: list[str] = field(default_factory=list)  # apart from why_now, which `open_decision` searches
     dropped: list[str] = field(default_factory=list)  # each go of yours that was dropped, which `why_now` holds too
     risk: str = ""  # at a gate, the one the run began with
+    owner: str = ""  # who settles it, and why: owners.py
+    owner_why: str = ""
 
     @cached_property
     def shorts(self) -> list[short.Short]:
@@ -123,7 +125,7 @@ class Found:
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions}
+        return {"number": self.number, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -201,6 +203,7 @@ class Seen(NamedTuple):
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
     """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
+    from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
     with locked_state(engine, seen.wrote if seen else None) as state:
@@ -221,6 +224,9 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> li
             row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
             one.number = row["number"]
             one.choice, one.your_key = row.get("choice", ""), row.get("your_key", "")
+    saved = owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    for one in found:
+        one.owner, one.owner_why = owners.owner_of(saved, one)
     return found
 
 
