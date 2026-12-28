@@ -25,7 +25,7 @@ from cli_patch import cli_patch  # noqa: E402
 
 
 class Several(unittest.TestCase):
-    """A repo with a GitHub source and a folder of intent files. GitHub's calls are stubbed, and the folder is real."""
+    """A repo with a GitHub source and a folder of Markdown work items. GitHub's calls are stubbed, and the folder is real."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -138,7 +138,7 @@ class Several(unittest.TestCase):
                 with self.subTest(typed):
                     self.assertEqual(cli.find_work_item(self.engine, self.cfg, typed), ("r", key))
         create.assert_called_once()
-        for typed, why in (("7", "gh:7"), ("md:nothing", "no intent file")):
+        for typed, why in (("7", "gh:7"), ("md:nothing", "no Markdown work item named")):
             with self.subTest(typed), self.assertRaisesRegex(KeyError, why):
                 cli.find_work_item(self.engine, self.cfg, typed)
 

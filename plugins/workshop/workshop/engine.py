@@ -709,8 +709,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=str(failed))
             return
-        if run.merged_by and run.pipeline["steps"][-1]["id"].startswith("after-merge"):
-            run.stands = "finished"  # the next tick follows the PR on to prod, as before the checks
+        if run.merged_by and run.pipeline["steps"][-1]["id"].startswith(("after-merge", LIVE_CHECK_STEP["id"])):
+            run.stands = "finished"  # the next tick lands the PR again, as before the checks
             self.save(run)
             return
         if run.deployed:

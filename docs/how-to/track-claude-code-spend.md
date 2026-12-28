@@ -75,7 +75,7 @@ The `host` variable at the top of the dashboard is multi-select, and All is the 
 
 The dashboard asks five questions, one panel each. The panels read the `spend_day` events of [workshop](#workshops-events). Their counting rules are in [the spend of each day](../../plugins/workshop/workshop/features/spend_day.md).
 
-- **What did we spend, and is it more than the week before?** The spend of the last 7 whole days, up to yesterday. Beside it is the change from the 7 days before. Both stay the same in each range, with one exception. With fixed dates that end in the past, the panel has `No figure`.
+- **What did we spend, and is it more than the week before?** The spend of 7 UTC days. They end on the newest day logged by the machines you pick. Beside it is the change from the 7 days before. In both weeks, a day with no events counts as $0. Where all logging stops, the panel keeps showing the last week logged. The spend and the change stay the same in each range, with one exception. With fixed dates that end in the past, the panel has `No figure`.
 - **What does the money go on?** A bar a day in six groups: `plan`, `build`, `review`, `Principal`, `own sessions` and `other`.
 - **Which work items cost the most?** The ten with the most spend in the range, each with its repo. Spend with no work item is left out.
 - **How much goes on doing work again?** The share of all spend in a day that went on work sent back. The Principal and your own sessions never count as rework, so they lower it.
@@ -92,15 +92,18 @@ In a range that ends now, yesterday is the last bar. Today has an empty place, a
 ## Gaps in the figures
 
 - The totals can be more than 5% under the telemetry, as [some requests are missed](../../plugins/workshop/workshop/features/spend_day.md#gaps-in-the-figures).
-- Workshop logs a day on the first tick at least an hour after it ends. Where a machine is off then, the day comes later.
-- The change from the week before is blank until a day 14 or more days back is logged.
+- Workshop logs a day on the first tick at least an hour after it ends. Where a machine is off then, the day comes later. A machine that is behind makes recent days read low.
+- A machine with no workshop logs no `spend_day` events. It is missing from the five question panels and **Spend by host**.
+- The change from the week before is blank until the log goes back far enough. It must reach 13 or more days older than the newest day.
 - A day logged over 30 days after the range ended is left out.
 
 ## Limits on the range
 
 Pick a range of up to 30 days. Loki refuses a longer one, so the panels that follow your range show an error.
 
-Loki also gives an error past 20,000 work items in a range. To fix it, raise `max_query_series` in `telemetry/compose.yaml`. Then [recreate the containers](#change-the-set-up).
+Loki also gives an error past 20,000 series from one query. Events don't count, as each query adds them up first.
+
+In **Which work items cost the most?**, each work item of a repo is one series. That panel fails past 20,000 of them in a range. To fix it, raise `max_query_series` in `telemetry/compose.yaml`. Then [recreate the containers](#change-the-set-up).
 
 ## The detail row
 

@@ -1,6 +1,6 @@
 # Workshop
 
-Turns a work item from GitHub, Jira or a Markdown intent into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
+Turns a work item from GitHub, Jira or a Markdown work item into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
 
 ## Set up
 
@@ -25,7 +25,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Write a qa command](../../docs/how-to/write-a-qa-command.md) | Writing a qa command |
 | [Troubleshooting](../../docs/how-to/troubleshooting.md) | Stops · `workshop doctor` checks |
 | [Change a pipeline](../../docs/how-to/change-a-pipeline.md) | Your own pipelines and step files · Changing a pipeline · Changing how a step works |
-| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
+| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown work items with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
 | [Deploy](../../docs/how-to/deploy.md) | Deploy |
 | [Run an experiment](../../docs/how-to/run-an-experiment.md) | Write it down first · Test agent output offline · Test in the field · Stop when more stops helping · Record the result |
 | [Run on a schedule](../../docs/how-to/run-on-a-schedule.md) | Running it on a schedule · Maintain |
@@ -57,7 +57,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [The start of a release step](workshop/features/release_steps.md) | The Principal settles a gate · Steps that wait for data |
-| [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
+| [Chat cost](workshop/features/principal_cost.md) | Chat cost per merged work item |
 | [The spend of each day](workshop/features/spend_day.md) | `workshop fill-spend` and the `spend_day` events |
 | [Pairs of hand-copied values](workshop/features/pairs.md) | `workshop pairs` and its map, `.workshop/pairs.toml` or `pairs.toml` in your config folder |
 | [What happened since you last spoke](workshop/features/catch_up.md) | `workshop catch-up` and its JSON |

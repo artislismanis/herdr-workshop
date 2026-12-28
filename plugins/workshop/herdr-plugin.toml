@@ -2,7 +2,7 @@ id = "workshop"
 name = "Workshop"
 version = "0.1.0"
 min_herdr_version = "0.9.0"
-description = "Turns a work item from Jira, GitHub or a Markdown intent into a reviewed draft PR."
+description = "Turns a work item from Jira, GitHub or a Markdown work item into a reviewed draft PR."
 platforms = ["linux"]
 
 [[build]]
