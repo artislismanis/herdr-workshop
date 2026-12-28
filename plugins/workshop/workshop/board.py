@@ -38,7 +38,7 @@ from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
-from .store import FOCUS, HERDR, SIZING, Log, Run
+from .store import FOCUS, HERDR, SIZING, Run
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
@@ -205,7 +205,7 @@ class Board:
         self.events: list[dict[str, Any]] = []
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.last: dict[tuple[str, str], str] = {}
-        self.log, self.restarts = Log(self.store.root / "events.jsonl"), 0
+        self.log, self.restarts = self.store.log, 0  # the one `Store.history` reads, so the log is kept once
         self.parsed: dict[str, tuple[tuple[int, int, int], Run]] = {}  # what each run file gave, for `Store.all`
         self.reading = threading.Lock()  # one read at a time, as they share the log and the parsed runs
         self.aside: Aside | None = None  # the read at work beside the keys
@@ -313,8 +313,9 @@ class Board:
         """Reads what changed and works out the numbered list. It can run beside the keys, so it changes nothing that shows."""
         with self.reading:
             started = time.perf_counter()
-            events = self.log.read()
-            by_run, restarts = self.log.by_run, self.log.restarts
+            with self.log.reading:  # `Store.history` reads this log in other threads
+                events = self.log.read()
+                by_run, restarts = self.log.by_run, self.log.restarts
             fields: dict[str, Any] = {}
             standing = None
             if was.put_off or self.moves_the_list(was, stamp, events, restarts):

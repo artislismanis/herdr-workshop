@@ -518,7 +518,7 @@ class Unread(Wait):
         self.ends(minutes=1)
         self.wait()
         self.waiting()
-        with mock.patch.object(principal_wait.Log, "read", side_effect=[[], OSError("sealed")]):
+        with mock.patch.object(self.store.log, "read", side_effect=[[], OSError("sealed")]):
             self.assertEqual(self.wait(), "Can't tell what was logged: sealed")
         self.assertEqual(self.wait(), 'r/1 waits for the person: "A question"')
 

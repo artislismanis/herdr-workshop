@@ -56,6 +56,23 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 `audit.jsonl` in the state folder has an entry for each verdict and each yes or no. `audit.json` beside it holds the count and the last hash. [The decision log](../../plugins/workshop/workshop/features/audit.md) says what `workshop audit verify` checks.
 
+## What Store keeps
+
+`Store` in `plugins/workshop/workshop/store.py` holds in memory what it has read. That covers run files and `events.jsonl`. Each call checks the files first.
+
+It reads a run file again once the write time, size or file number changes. It also reads one again after it saves that run itself.
+
+Of the log, it reads the new lines. It reads the whole log where the file is new or shorter. It does so too where the first 64 bytes differ.
+
+Each call gives a copy of a run, as the caller can change it. A copy costs less than a fresh read. The board is the exception: it gets the same object until the file changes.
+
+Each call also gives a new list of events. All calls share the events inside, so never change an event.
+
+Two rare edits stay unseen:
+
+- Another process saves a run file with the same write time, size and file number
+- Someone edits the log in place past byte 64, and it gets no shorter
+
 ## The format number of a run
 
 The state of each run is in `~/.local/state/workshop/runs/<repo>--<key>.json`, beside its folder. `format` in that file says which shape it has. Workshop reads format 3. A file with no `format` has format 1.

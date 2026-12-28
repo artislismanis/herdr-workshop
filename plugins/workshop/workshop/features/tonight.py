@@ -114,14 +114,13 @@ def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
     live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not landing.entry(run.pr)) and not run.over and (run.repo, run.key) not in settled]
     found = []
-    with engine.store.log_kept():  # each run and queued item asks the log
-        profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
-        for run in live:
-            given = built and run.pr and landing.entry(run.pr)
-            steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
-            replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
-            found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
-        return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
+    profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
+    for run in live:
+        given = built and run.pr and landing.entry(run.pr)
+        steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+        replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
+        found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
+    return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
 
 
 def full_text(one: asks.Found) -> str:

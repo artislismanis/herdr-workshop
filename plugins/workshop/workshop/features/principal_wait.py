@@ -14,7 +14,7 @@ from ..engine import Engine
 from ..launch import config, config_path
 from ..merging import left_to_person
 from ..shell import ToolError
-from ..store import Log, Run
+from ..store import Run
 from ..tools import HANDED_ON, handover
 from . import Command, asks, focus
 
@@ -146,7 +146,7 @@ def full(engine: Engine, home: Path, name: str) -> list[str]:
 
 
 def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
-    store, log = engine.store, Log(engine.store.root / "events.jsonl")
+    store, log = engine.store, engine.store.log
     me = {"pid": os.getpid(), "began": transcripts.started(os.getpid())}
     version = store.read(updates.INSTALLED_STATE).get("commit")
     state = {"read": len(log.read()), "looked": -EVERY, "told": {}, "once": []} | store.read(file) | me

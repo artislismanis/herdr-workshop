@@ -17,7 +17,7 @@ import test_land as lands  # noqa: E402
 from fakes import Case, stacked_on_a_conflict, to_draft  # noqa: E402
 from workshop.engine_base import VERDICTS  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
-from workshop.store import Run  # noqa: E402
+from workshop.store import Run, write_whole  # noqa: E402
 from workshop.without_me import review_hold  # noqa: E402
 
 LINE = "- An agent worked on a conflict, and no `ai-review` of this run has passed since."
@@ -138,7 +138,7 @@ class Tick(unittest.TestCase):
         ops = ("restack", "fix-conflict", "ai-review", "reply review", "clean move", "independent")
         for seed in range(200):
             rng = random.Random(seed)
-            self.engine.store.root.joinpath("events.jsonl").write_text("", encoding="utf-8")
+            write_whole(self.engine.store.root / "events.jsonl", "")  # a new file, as the store reads only what a log gains: docs/reference/run-files.md
             head, read, alone, unread, done = "h0", "", "", False, []
             for n in range(rng.randint(1, 7)):
                 op = rng.choice(ops)

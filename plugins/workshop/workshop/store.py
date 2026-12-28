@@ -3,8 +3,10 @@
 import contextlib
 import json
 import os
+import pickle
 import sys
 import tempfile
+import threading
 from dataclasses import InitVar, asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
@@ -670,6 +672,7 @@ class Log:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.reading = threading.RLock()  # the board reads in a thread beside its keys
         self.restarts = 0  # how often it has started over, so a caller can tell that from a log that grew
         self.reset()
 
@@ -680,6 +683,10 @@ class Log:
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     def read(self) -> list[dict[str, Any]]:
+        with self.reading:
+            return self._read()
+
+    def _read(self) -> list[dict[str, Any]]:
         try:
             with self.path.open("rb") as log:
                 info = os.fstat(log.fileno())
@@ -731,10 +738,23 @@ def write_json(path: Path, data: dict[str, Any]) -> int:
     return write_whole(path, json.dumps(data, indent=2))
 
 
+Mark = tuple[int, int, int]  # the change time, size and file number of a run file
+
+
+def _current(kept: dict[str, tuple[Mark, Any]], path: str, info: os.stat_result, read: Callable[[Path], Any]) -> tuple[Mark, Any]:
+    """What `kept` has for a run file, read again once the file has changed. `info` is from before the read, so a save in between is read next time."""
+    mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+    found = kept.get(path)
+    return found if found and found[0] == mark else (mark, read(Path(path)))
+
+
 class Store:
     def __init__(self, root: Path, make: bool = True) -> None:
         """With `make` off it leaves a missing folder missing, for the doctor, which writes nothing."""
         self.root, self.moved = root, False
+        self.kept: dict[str, tuple[Mark, bytes]] = {}  # each run as last parsed
+        self.reading = threading.RLock()  # for `kept`, as two threads can read one store
+        self.log = Log(root / "events.jsonl")
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
         if make and not next(old_names.unmoved(root, FORMAT), ""):
             (root / "runs").mkdir(parents=True, exist_ok=True)
@@ -774,7 +794,9 @@ class Store:
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
-        write_json(path, {"format": FORMAT} | run.saved())
+        with self.reading:  # or a read under way could keep the old file again
+            write_json(path, {"format": FORMAT} | run.saved())
+            self.kept.pop(str(path), None)  # the new file can have the mark of the old one
         if (run.over or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
             self.write(LABELS, known)
 
@@ -789,23 +811,33 @@ class Store:
         path = self.state_path(name)
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
-
     def load(self, repo: str, key: str) -> Run:
-        return self._run(self.path(repo, key))
+        path = self.path(repo, key)
+        with self.reading:
+            self.kept[str(path)] = found = _current(self.kept, str(path), path.stat(), self._packed)
+        return pickle.loads(found[1])
 
-    def all(self, kept: dict[str, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
-        """`kept` is for a caller that stays open. It holds what each file gave, so only a changed one is parsed again."""
-        if kept is None:
-            return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
+    def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
+        """Each run is the caller's own copy. With `kept`, unchanged runs are the same objects as last time, which costs a caller that only reads them no copy."""
+        if kept is not None:
+            return self._changed(kept, self._run)
+        if not (self.root / "runs").is_dir():  # the doctor's store makes no folder
+            return []
+        with self.reading:
+            return [pickle.loads(packed) for packed in self._changed(self.kept, self._packed)]
+
+    def _changed(self, kept: dict[str, tuple[Mark, Any]], read: Callable[[Path], Any]) -> list[Any]:
+        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again."""
         found = {}
         with os.scandir(self.root / "runs") as files:
             for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
-                info = file.stat()  # before the read, so a save in between is parsed again next time
-                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
-                found[file.path] = kept[file.path] if file.path in kept and kept[file.path][0] == mark else (mark, self._run(Path(file.path)))
+                found[file.path] = _current(kept, file.path, file.stat(), read)
         kept.clear()
         kept.update(found)
-        return [run for _, run in found.values()]
+        return [value for _, value in found.values()]
+
+    def _packed(self, path: Path) -> bytes:
+        return pickle.dumps(self._run(path))  # a copy from these costs less than a parse: docs/reference/run-files.md, What Store keeps
 
     def readable(self) -> list[Run]:
         """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""
@@ -897,22 +929,13 @@ class Store:
         return next((e[field] for e in reversed(self.history() if events is None else events) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
 
     def history(self) -> list[dict[str, Any]]:
-        return read_jsonl(self.root / "events.jsonl")
-
-    @contextlib.contextmanager
-    def log_kept(self) -> Iterator[None]:
-        """Each `history` inside reads the new lines alone, for work that asks for the log many times."""
-        if "history" in vars(self):  # kept already, further out
-            yield
-            return
-        self.history = Log(self.root / "events.jsonl").read  # type: ignore[method-assign]
-        try:
-            yield
-        finally:
-            del self.history
+        """A new list each time, of events that every call shares, so never change one."""
+        return list(self.log.read())
 
     def events(self, run: Run) -> list[dict[str, Any]]:
-        return [e for e in self.history() if e["repo"] == run.repo and e["key"] == run.key]
+        with self.log.reading:  # so no other read starts the log over between these two lines
+            self.log.read()
+            return list(self.log.by_run.get((run.repo, run.key), ()))
 
 
 def read_state(store: Store, file: str) -> dict[str, Any]:
