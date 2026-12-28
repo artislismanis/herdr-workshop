@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from test_focus import NOW, PR, World  # noqa: E402
+from test_focus import GATE, NOW, PR, World  # noqa: E402
 
 from workshop import transcripts, updates, workstreams  # noqa: E402
 from workshop.engine_base import pr_key  # noqa: E402
@@ -182,7 +182,8 @@ class Once(Wait):
         self.assertEqual(self.now - NOW, 30 * 60)
 
     def test_a_gate_the_principal_can_settle_is_told_once_and_not_again_by_a_later_wait(self):
-        self.later(1, lambda: (self.run_(stands="wait", principal_gate="low"), self.event("wait", 0, reason="Steps are left", step="release")))
+        read = {"step": "approve", "unread": "", "by_you": False, "high": "", "risk": "low", "opened": "low"}
+        self.later(1, lambda: (self.run_(step=GATE, stands="wait", gate_read=read),self.event("wait", 0, reason="Steps are left", step="release")))
         said = self.wait()
         self.assertIn("r/1 waits at a gate you can settle", said)
         self.assertNotIn("waits for the person", said)

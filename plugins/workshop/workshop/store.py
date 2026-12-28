@@ -220,7 +220,7 @@ class Run:
     github_until: float = 0.0  # set while a step waits for GitHub's hourly limit: features/github_limit.md
     data_wait: str = ""  # the `WAITS:` line of a check after the merge that said `LATER`: what it waits for, then `|` and how far it is
     measure_ready: bool = False  # the data of each measure step is in, so no look is due: features/release_steps.md
-    principal_gate: str = ""  # the risk a gate after the merge opened at, where the Principal can settle it: features/release_steps.md
+    gate_read: dict[str, Any] = field(default_factory=dict)  # what workshop last read of the steps and the risk of a gate after the merge, for `gate_no`: features/release_steps.md
     unlinked: str = ""  # a part of a split whose issue exists and whose links aren't made yet
     head_owed: str = ""  # the PR's head at a retry the limit held, until it's carried out
     ci_owed: bool = False  # a push is out and its ci command waits for that limit
@@ -523,9 +523,35 @@ class Run:
         return looked and self.stands == "working" and not (self.phase or self.queued_at or self.on_hold)
 
     @property
+    def gate_no(self) -> str:
+        """Why the Principal can't settle the gate this run is at, or nothing where it can. Worked out here alone, from the run as it stands: features/release_steps.md."""
+        step, read = self.current or {}, self.gate_read
+        if self.stands != "wait":
+            return "it waits at no gate"
+        if self.hold_reason:
+            return f"it is on hold: {self.hold_reason}"
+        if self.on_data:
+            return "the person said it waits on data"
+        if step and self.last == [step["id"], "REJECTED"]:
+            return "the person said no at this gate"
+        if step.get("trouble"):
+            return step["trouble"]
+        if not read or read["step"] != step.get("id"):
+            return "it opened as a gate for the person"
+        if read["unread"]:
+            return read["unread"]
+        if read["by_you"]:
+            return "a step of it starts `By you:`"
+        if read["high"]:
+            return f"its risk is high: {read['high']}"
+        if read["risk"] not in ("low", "medium"):
+            return "it has no risk label"
+        return "its risk has risen to medium" if (read["opened"], read["risk"]) == ("low", "medium") else ""
+
+    @property
     def for_principal(self) -> bool:
-        """At a gate the Principal can settle, so it waits on nothing of yours: features/release_steps.md."""
-        return bool(self.principal_gate) and self.stands == "wait" and not self.on_data
+        """At a gate the Principal can settle, so it waits on nothing of yours."""
+        return not self.gate_no
 
     @property
     def waits_for_prod(self) -> bool:

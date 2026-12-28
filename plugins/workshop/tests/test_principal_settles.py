@@ -167,7 +167,7 @@ class Gates(unittest.TestCase):
 
     def test_a_gate_that_opened_before_stays_with_the_person(self):
         run = self.at_release()
-        run.principal_gate = ""
+        run.gate_read = {}
         self.engine.save(run)
         with self.assertRaisesRegex(ToolError, "opened as a gate for the person"):
             self.prove("a", "b")

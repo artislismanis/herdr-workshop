@@ -21,7 +21,6 @@ MARKS = re.compile(r"[*_`~]")
 STARTS = {"before": re.compile(r"before\s+the\s+merge(?![a-z])", re.I), "you": re.compile(r"by\s+you\s*:", re.I), "measure": re.compile(r"measure\s*:", re.I)}
 LABEL = re.compile(r"(?<![a-z])(aim|ready)\s*:", re.I)
 CHECKBOX = re.compile(r"^\s*[-*] \[ \] after (?:the )?merge\W*", re.IGNORECASE)
-RISKS = ("low", "medium")  # the ones the Principal can settle, lowest first
 
 
 def start(line: str) -> str:
@@ -124,29 +123,26 @@ def _listed(engine: Engine, run: Run) -> tuple[list[str], list[str], bool]:
     return [said for group in grouped(lines) if (said := step_body(group))], [*lines, *listed], unread
 
 
-def _judge(engine: Engine, run: Run) -> tuple[list[str], str, str]:
-    """The steps of the gate, its risk, and why it is for the person alone. The risk is empty where the reason isn't."""
-    if why := run.current.get("yours"):  # set as the gate opened, whatever its steps say
-        return [], "", why
+def _look(engine: Engine, run: Run) -> list[str]:
+    """The steps of the gate. What they and the risk say goes on the run, where `Run.gate_no` works out who settles it."""
+    steps: list[str] = []
+    found = {"step": run.current["id"], "unread": "", "by_you": False, "high": "", "risk": ""}
     try:
         steps, lines, unread = _listed(engine, run)
-        if unread or not steps:
-            return steps, "", "workshop can't read its list of steps"
-        if any(start(line) == "you" for line in lines):
-            return steps, "", "a step of it starts `By you:`"
         high, rated = engine.high_risk(run)
+        found |= {"unread": "workshop can't read its list of steps" if unread or not steps else "", "by_you": any(start(line) == "you" for line in lines), "high": high, "risk": "high" if high else rated[-1]}
     except STOPS as failed:
         engine.store.event(run, "check_failed", reason=f"who settles the gate: {failed}")
-        return [], "", "workshop can't read its risk or its list of steps"
-    if high:
-        return steps, "", f"its risk is high: {high}"
-    label = rated[-1]
-    return (steps, label, "") if label in RISKS else (steps, "", "it has no risk label")
+        found["unread"] = "workshop can't read its risk or its list of steps"
+    run.gate_read = found | {"opened": run.gate_read.get("opened", found["risk"])}
+    return steps
 
 
-def opens(engine: Engine, run: Run) -> str:
-    """The risk, where the gate that opens is one the Principal can settle. Nothing for any other wait."""
-    return _judge(engine, run)[1] if run.current and run.current["id"] in DATA_GATES else ""
+def opens(engine: Engine, run: Run) -> None:
+    """Reads a gate after the merge as it opens. Any other wait has nothing to read."""
+    run.gate_read = {}
+    if run.current and run.current["id"] in DATA_GATES and not run.current.get("trouble"):
+        _look(engine, run)
 
 
 def _only_principal(engine: Engine, command: str) -> None:
@@ -166,17 +162,12 @@ def prove(engine: Engine, argv: list[str]) -> str:
     ref, step = f"{run.repo}/{run.key}", run.current
     if not (at_gate(run) and step["id"] in DATA_GATES):
         raise ToolError(f"{ref} isn't at release steps or checks after the merge.")
-    if run.on_data:
-        raise ToolError(f"The person said {ref} waits on data, so this gate is theirs.")
-    steps, risk, why = _judge(engine, run)
-    if not why and not run.principal_gate:
-        why = "it opened as a gate for the person"
-    elif not why and RISKS.index(risk) > RISKS.index(run.principal_gate):
-        why = f"its risk has risen to {risk}"
-    if why:
-        if run.principal_gate:  # it goes back on the list of the person
-            run.principal_gate = ""
-            engine.save(run)
+    ours, before = run.for_principal, run.gate_read
+    steps = _look(engine, run) if before else []
+    if run.gate_read != before:
+        engine.save(run)
+    if why := run.gate_no:
+        if ours:  # it goes back on the list of the person
             engine._notify(run, "needs you", f"{run.reason} It needs you, as {why}.")
         raise ToolError(f"{ref} takes the answer of the person, as {why}. They answer on the board, at a terminal or with a click. {to_the_box(ref)}")
     proofs = [tidy(proof) for proof in argv[2:]]
@@ -186,7 +177,7 @@ def prove(engine: Engine, argv: list[str]) -> str:
         raise ToolError(f"{ref} needs {len(steps)} proofs, one for each step, in the order listed. {missing}")
     proved = [{"step": said, "proof": proof} for said, proof in zip(steps, proofs)]
     engine.store.decided(run.worktree, run.repo, run.key, "approved", step=step["id"], by=PRINCIPAL, proofs=proved)  # first: features/audit.md
-    run.stands, run.reason, run.principal_gate = "working", "", ""
+    run.stands, run.reason, run.gate_read = "working", "", {}
     engine.store.event(run, "gate_proved", step=step["id"], proofs=proved)
     engine.store.event(run, "step", step=step["id"], state="done", verdict="APPROVED", **engine._peak_context(run, step))
     run.step, run.phase = run.step + 1, ""

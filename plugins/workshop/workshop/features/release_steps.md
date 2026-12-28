@@ -23,13 +23,23 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 - Workshop reads the risk again as the command runs. Where the risk has risen, the gate goes back to you.
 - The first answer holds, whether you or the Principal gave it.
 
-You also keep the gate after some [live checks](../../../../docs/how-to/deploy.md#deploy). Those are checks that failed, ran over budget or did not start. [An edit after your yes](#an-edit-after-your-yes) keeps the gate yours too.
+## You also keep the gate in these cases
+
+- The run is on [hold](hold.md). `workshop hold off <[repo/]key>` ends the hold.
+- You said no at the gate. `workshop retry` opens it for you alone.
+- You answered that the gate waits on data.
+- The [live check](../../../../docs/how-to/deploy.md#deploy) of the run failed, ran over budget or did not start.
+- Someone off the `steers` list [edited the title or description after your yes](#an-edit-after-your-yes).
+
+`Run.gate_no` in `store.py` decides who settles the gate. `workshop prove`, the board, `workshop status` and `workshop wait` ask it. Of these, `workshop prove` alone reads the risk and the steps again first.
+
+A run you drop after the merge starts no later step, `Measure:` steps included.
 
 ## An edit after your yes
 
 Someone off the `steers` list can edit the title or description after your yes. Workshop checks for that right after it reads the release steps. [Safety](../../../../docs/reference/safety.md#safety) says which edits and runs count.
 
-Where it finds an edit, all the steps wait at the `release` gate for you. That holds whatever word they start with. The Principal can't settle that gate, and no agent gets a `Measure:` step.
+Where it finds an edit, all the steps wait at the `release` gate for you. That holds whatever word they start with. No agent gets a `Measure:` step.
 
 `release.md` says who made the edit. A new yes changes nothing at that gate. Read each step before you do it.
 

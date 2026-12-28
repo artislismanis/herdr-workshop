@@ -886,8 +886,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.store.event(run, "wait", reason=spoken(run.said_outside) or reason, reason_code=code)
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
-        run.principal_gate = release_steps.opens(self, run)
-        if run.principal_gate:  # it is none of yours, so no notice goes to your desktop
+        release_steps.opens(self, run)
+        if run.for_principal:  # it is none of yours, so no notice goes to your desktop
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record

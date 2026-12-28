@@ -173,10 +173,11 @@ class Landing:
             self._reach(run, "preprod")
             self._move(run, "preprod")
             self.save(run)
-        if run.worktree and not self._dropped(run):  # what a drop kept is yours until `workshop tidy`
+        dropped = self._dropped(run)  # it starts no later step, and what it kept is yours until `workshop tidy`
+        if run.worktree and not dropped:
             # The checkout for the checks after the merge never held the PR's commits. wt still keeps it if it holds work.
             self._tidy(run, "" if run.branch.endswith(AFTER_BRANCH) else pr["headRefOid"])
-        if self._check_after_merge(run, pr):
+        if not dropped and self._check_after_merge(run, pr):
             return
         if place == "preprod":
             run.prod_checked = self.clock()
@@ -186,12 +187,12 @@ class Landing:
         if place:
             self._reach(run, "prod")
         self.save(run)
-        if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
+        if place and not dropped and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
             edited = self._edited(run)  # after that read, or an edit in between would pass as read with a yes: features/release_steps.md
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
-            yours = "its live check did not start" if steps != found[0] else ""
-            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand.", yours, edited):
+            trouble = "its live check did not start" if steps != found[0] else ""
+            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand.", trouble, edited):
                 return
         self._end_merged(run)
 
@@ -203,17 +204,17 @@ class Landing:
             return str(held)
         return ""
 
-    def _release_gate(self, run: Run, lines: list[str], reason: str, yours: str = "", edited: str = "") -> bool:
-        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left. `yours` says why the gate is for the person alone. With `edited`, so is every step."""
+    def _release_gate(self, run: Run, lines: list[str], reason: str, trouble: str = "", edited: str = "") -> bool:
+        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left. `trouble` says what went wrong before the gate, which `Run.gate_no` reads. With `edited`, every step is in the gate."""
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         gate, measures = release_steps.gate(lines), release_steps.measures(lines)
         if edited:
-            yours = "someone who doesn't steer changed its work item"
+            trouble = "someone who doesn't steer changed its work item"
             gate, measures = [f"The work item changed after your yes: {edited} A yes given now changes nothing here, so read each step before you do it.", *lines], []
         if gate:
             (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *gate, ""]), encoding="utf-8")
-            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}) | ({"yours": yours} if yours else {}))
+            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}) | ({"trouble": trouble} if trouble else {}))
             run.step = len(run.pipeline["steps"]) - 1
             self._wait(run, reason, "gate")
             self.save(run)
@@ -424,10 +425,10 @@ class Landing:
             self._end_merged(run)
 
     def _end_merged(self, run: Run) -> None:
-        """Ends the run, unless the `Measure:` steps its `release` gate left still wait on their data."""
+        """Ends the run, unless the `Measure:` steps its `release` gate left still wait on their data. A drop ends those too."""
         steps = run.pipeline["steps"]
         measures = next((s["measures"] for s in steps if s["id"] == "release" and "measures" in s), None)
-        if measures and not any(s["id"] == "measure" for s in steps):
+        if measures and not any(s["id"] == "measure" for s in steps) and not self._dropped(run):
             self._await_data(run, measures)
             return
         self.store.event(run, "ended", state="merged", **run.conclude("merged"))
