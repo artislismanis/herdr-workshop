@@ -197,4 +197,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     print("The wait runs." if state and transcripts.started(state["pid"]) == state["began"] else "No wait runs.")
 
 
-COMMANDS = {"wait": Command("wait [<repo>/<key>] [--running]", 0, command)}
+COMMANDS = {"wait": Command("wait [<repo>/<key>] [--running]", 0, command, does="What it does: It touches no run. It waits until something needs the Principal or a Lead, then prints that. A wait that runs already for the same chat ends.\nNext: No run moves.\nUndo: Stop the command. Start it again to wait on.")}

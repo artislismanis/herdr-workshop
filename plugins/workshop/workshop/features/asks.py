@@ -230,6 +230,15 @@ def question(store: Store, number: str) -> str:
     return next((ident for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and ("card" in row or ident.startswith(QUEUE_ROW)) and str(row["number"]) == number), "")
 
 
+def about(store: Store, number: str) -> list[str]:
+    """Each run or PR that the decision with this number is about. Read with no lock, as in `held_up`. A follow-up is about none, as its answer changes no run."""
+    rows = read_state(store, STATE).get("rows")
+    ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
+    if "card" in row:
+        return sorted(named_in(LINK.sub("", row["card"]["holds_up"])))
+    return [] if ident.startswith("follow|") else ident.split("|")[1:2]
+
+
 def held_up(store: Store) -> set[str]:
     """The runs that an open question from the Principal names. Read with no lock, so a tick never waits or writes."""
     rows = read_state(store, STATE).get("rows")
@@ -846,7 +855,10 @@ def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Ca
     print(drop(engine, argv[2]) if argv[1] == "drop" else add(engine, argv[1]))
 
 
-COMMANDS = {"decide": Command("decide <number> <choice>", 2, decide_command), "ask": Command("ask <file> | ask drop <number>", 1, ask_command)}
+COMMANDS = {
+    "decide": Command("decide <number> <choice>", 2, decide_command, does="What it does: Answers a decision on the list as the person. It sends the command of the option, such as `approve`, `send-to`, `retry`, `merge` or `queue`. `yes` takes the recommended one. Words that fit no option can be sent too, as your own answer or change. `File it` on a follow-up makes a new work item. `talk` opens a talk on a stopped run. On a question of the Principal it opens nothing, and the question stays open.\nNext: Where that command sends the run. Read `--help` of that command first.\nUndo: As for that command. A merge can't be undone."),
+    "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A stopped run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume it. It also starts no fix of a conflict with the PR below. A finished run isn't held. Such a fix can start there and push. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
+}
 EVENTS = {
     "decided": Event(
         "2026-12-22",

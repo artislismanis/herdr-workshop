@@ -354,4 +354,4 @@ def doctor(cfg: dict[str, Any]) -> list[Result]:
     return [Result("events go to the telemetry store", True, note=note)]  # a store that is down must not fail an update
 
 
-COMMANDS = {"send-past": Command("send-past", 0, send_past)}
+COMMANDS = {"send-past": Command("send-past", 0, send_past, does="What it does: It touches no run. It sends the past events of every run to the telemetry store that is set up.\nNext: No run moves. Where it stops partway, run it again to carry on.\nUndo: Workshop can't take events back out of the store.")}

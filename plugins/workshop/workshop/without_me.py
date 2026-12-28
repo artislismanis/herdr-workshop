@@ -275,5 +275,7 @@ def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
         return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
     final = proven(str(event.get("session_id", "")))
     if not adds_label(command, labels_in(cfg), final):
-        return slow_calls.message(event) or short_paths.message(event)
+        from .features import first_use  # here, as `workshop update` loads no feature file
+
+        return slow_calls.message(event) or short_paths.message(event) or first_use.message(event)
     return REFUSED if final else f"{REFUSED} Write any other `gh issue` or `gh pr` command with no variable outside its title and body."

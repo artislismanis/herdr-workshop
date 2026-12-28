@@ -213,4 +213,4 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         on_its_own("rate")
 
 
-COMMANDS = {"rate": Command(USAGE, 0, rate_command)}
+COMMANDS = {"rate": Command(USAGE, 0, rate_command, does="What it does: It touches no run. A cheap AI read adds the size or risk label that a queued work item lacks. With no work item named, it takes the next one.\nNext: With both labels on, the work item can start at the next tick.\nUndo: Take the label off the work item by hand.")}

@@ -129,8 +129,8 @@ def _full(folder: str, raw: str) -> str:
     return _quoted(f"{folder.rstrip('/')}/{re.sub(r'^([.]/+)+', '', value)}")
 
 
-def _walk(command: str, call: str, folder: str | None, moved: bool, variables: dict[str, str], found: list[tuple[str, str]]) -> None:
-    """Adds to `found` each short path after a `cd`, beside its full path. `call` is the whole text the hook got."""
+def _walk(command: str, call: str, folder: str | None, moved: bool, variables: dict[str, str], found: list[tuple[str, str]], ran: list[tuple[list[str], str]]) -> None:
+    """Adds to `found` each short path after a `cd`, beside its full path, and to `ran` the words of each command, beside its folder. `call` is the whole text the hook got."""
     words: list[str] = []
     targets: list[tuple[str, str]] = []
     outer: list[tuple[str, str | None, bool, dict[str, str], bool, bool, bool]] = []
@@ -160,7 +160,9 @@ def _walk(command: str, call: str, folder: str | None, moved: bool, variables: d
             for raw in [*words, *(target for _, target in targets)]:
                 for inside in SUBSTITUTION.finditer(raw):
                     if inside[1]:
-                        _walk(inside[1][2:-1], call, here, moved, dict(variables), found)
+                        _walk(inside[1][2:-1], call, here, moved, dict(variables), found, ran)
+            if program and here:
+                ran.append(([_read(word, {}) or word for word in words[start:]], here))
             if moved and here:
                 named = [(raw, "", raw) for opener, raw in targets if opener not in ("<<", "<<-", "<<<") and not (opener in (">&", "<&") and re.fullmatch(r"\d+-?|-", raw))]
                 named += _paths(program, args) if program in ("sed", "cp", "mv", "rm") else []
@@ -200,14 +202,26 @@ def _walk(command: str, call: str, folder: str | None, moved: bool, variables: d
         raise ValueError("a bracket never closes")
 
 
+def _walked(command: str, cwd: object) -> tuple[list[tuple[str, str]], list[tuple[list[str], str]]]:
+    found: list[tuple[str, str]] = []
+    ran: list[tuple[list[str], str]] = []
+    if not ("~" in command and _named("HOME", command)):
+        _walk(command, command, cwd if isinstance(cwd, str) and cwd.startswith("/") else None, False, {}, found, ran)
+    return found, ran
+
+
+def commands(command: str, cwd: object) -> list[tuple[list[str], str]]:
+    """The words of each command in this call, beside the folder it runs in. One whose folder is in doubt is left out."""
+    try:
+        return _walked(command, cwd)[1]
+    except ValueError:
+        return []
+
+
 def message(event: Mapping[str, Any]) -> str:
     """What to say instead of running this Bash call, or nothing. It starts no program. At any doubt it says nothing."""
     try:
-        command, cwd = event["tool_input"]["command"], event.get("cwd")
-        found: list[tuple[str, str]] = []
-        if "~" in command and _named("HOME", command):
-            return ""
-        _walk(command, command, cwd if isinstance(cwd, str) and cwd.startswith("/") else None, False, {}, found)
+        found, _ = _walked(event["tool_input"]["command"], event.get("cwd"))
         return "\n".join([MESSAGE, *(f"  {raw} -> {full}" for raw, full in dict.fromkeys(found))]) if found else ""
     except ValueError:  # the check is in doubt
         return ""

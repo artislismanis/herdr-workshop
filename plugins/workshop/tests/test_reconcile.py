@@ -324,6 +324,17 @@ class Reconcile(Case):
         for name in ("work-item.md", "work-item.json"):
             self.assertIn("Since the design: repo/DE-1", (self.store.files(run) / name).read_text(encoding="utf-8"))
 
+    def test_the_number_of_a_card_leads_to_the_run_of_its_sibling_until_it_is_answered(self):
+        self.merge()
+        self.look(DEVIATION)
+        self.assertEqual(reconcile.about(self.store, "1"), [])  # no run yet
+        self.run_of("prep-DE-2")
+        self.assertEqual(reconcile.about(self.store, "1"), ["repo/prep-DE-2"])
+        self.engine.start("repo", "DE-2", self.root, "main", to_draft(), self.source)
+        self.assertEqual(reconcile.about(self.store, "1"), ["repo/DE-2"])
+        reconcile.decide(self.engine, CFG, "apply", "1")
+        self.assertEqual(reconcile.about(self.store, "1"), [])
+
     def test_skip_marks_the_card_and_writes_nothing_else(self):
         self.merge()
         self.look(DEVIATION)
