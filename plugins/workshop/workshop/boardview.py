@@ -18,7 +18,7 @@ from typing import Any, NamedTuple
 from . import settle
 from .backlog import COLUMNS, SNAPSHOT
 from .edit_rights import NONE, counted, rights
-from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
+from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, KEY_HELD, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
 from .pipeline import shipped
 from .prs import FAILING
 from .review import section, stat_of
@@ -735,6 +735,7 @@ class Landing:
     verdicts: dict[str, Any] = field(default_factory=dict)
     repos: Collection[str] = ()
     allows: Callable[[Run], bool] = lambda run: False
+    cell: Callable[[Run], str] = lambda run: ""
 
     @cached_property
     def given(self) -> dict[str, str]:
@@ -751,8 +752,9 @@ class Landing:
         return verdict["why"] if verdict.get("kind") in ("leave", "refuse") else ""
 
     def left(self, url: str) -> str:
-        """Why a PR that has left draft gets no merge until you give a go, or nothing. One the tick never marked ready is with people."""
-        why = self.refused(url) if self.marks.get(url, {}).get("ready") else ""
+        """Why a PR gets no merge until you give a go, or nothing. One the tick never marked ready is with people, but for a key file."""
+        why = self.refused(url)
+        why = why if self.marks.get(url, {}).get("ready") or KEY_HELD in why else ""
         if entry := self.entry(url):
             return why if entry.get("tick") else self.refused(url) if entry.get("aside") else ""
         if url in self.dropped:

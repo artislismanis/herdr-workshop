@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from itertools import product, takewhile
+from itertools import groupby, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
@@ -296,6 +296,36 @@ def _paths(compared: dict[str, Any]) -> list[str] | None:
     """The files a compare lists, a rename as both its names. None where it lists none, or as many as GitHub ever gives, so may be cut short."""
     files = compared.get("files")
     return None if files is None or len(files) >= 300 else [path for f in files for path in (f["filename"], f.get("previous_filename")) if path]
+
+
+# A `uses:` line of a workflow: all before the @, then the version and a comment.
+USES_LINE = re.compile(r"""(\s*(?:- )?uses:[ \t]+["']?[\w./-]+)@[^\s"'#]+["']?(?:[ \t]+#.*)?\s*""")
+
+
+def _only_bumps(compared: dict[str, Any]) -> bool:
+    """Whether a compare lists each commit, and each changed line moves an action to another version: features/key_files.md."""
+    files = compared.get("files") or []
+    if not files or len(compared.get("commits") or []) != compared.get("total_commits"):
+        return False
+    for file in files:
+        if file["status"] != "modified" or not file.get("patch"):
+            return False
+        lines = [line for line in file["patch"].split("\n") if not line.startswith("\\")]
+        for changed, block in groupby(lines, lambda line: line[:1] in ("-", "+")):
+            if not changed:
+                continue
+            actions: dict[str, list[str | None]] = {"-": [], "+": []}
+            for line in block:
+                one = len(line.splitlines()) == 1  # YAML ends a line at more than "\n": features/key_files.md, "Dependabot"
+                actions[line[0]].append(found[1] if one and (found := USES_LINE.fullmatch(line[1:])) else None)
+            if None in actions["-"] or actions["-"] != actions["+"]:
+                return False
+    return True
+
+
+def _by_dependabot(commit: dict[str, Any]) -> bool:
+    wrote, signed = (commit.get("author") or {}).get("login"), (commit.get("committer") or {}).get("login")
+    return (wrote, signed) == ("dependabot[bot]", "web-flow") and commit["commit"]["verification"]["verified"]  # features/key_files.md, "Dependabot"
 
 
 def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
@@ -1763,6 +1793,36 @@ class Tools:
                 GUESSED.append(url)
                 print(f"reading what {pr['baseRefName']} changed since {url}: {failed}")
         return {"behind": found["behind_by"], "base": found["base_commit"]["sha"], "branch": pr["baseRefName"], "mergeable": pr.get("mergeable") or "UNKNOWN", "files": _paths(found), "theirs": theirs}
+
+    def key_changes(self, url: str, head: str) -> dict[str, Any]:
+        """What the key file rule reads of the PR at head: features/key_files.md.
+
+        paths is None where GitHub may have cut the list. sectioned has the files whose check sections differ. Raises where a copy of one can't be read.
+        bumps says the PR is from Dependabot and only moves actions to other versions. others then has the sha and parents of each commit Dependabot didn't write.
+        """
+        pr = run_json("gh", "pr", "view", url, "--json", "baseRefName,author")
+        compared = self._compare(url, pr["baseRefName"], head)
+        if (paths := _paths(compared)) is None:
+            return {"paths": None, "sectioned": [], "bumps": False}
+        bumps = (pr.get("author") or {}).get("login") == "app/dependabot" and _only_bumps(compared)
+        others = [[commit["sha"], [parent["sha"] for parent in commit["parents"]]] for commit in compared["commits"] if not _by_dependabot(commit)] if bumps else []
+        return {"paths": paths, "sectioned": self._sections_changed(url, compared, head), "bumps": bumps, "others": others, "base": pr["baseRefName"]}
+
+    def _sections_changed(self, url: str, compared: dict[str, Any], head: str) -> list[str]:
+        def copy(path: str, ref: str) -> str | None:
+            return run("gh", "api", f"repos/{owner_repo(url)}/contents/{quote(path)}?ref={ref}", "-H", "Accept: application/vnd.github.raw+json") if path else None
+
+        found = []
+        for file in compared["files"]:
+            path, status = file["filename"], file.get("status")
+            sides = [(path, "" if status in ("added", "copied") else path, "" if status == "removed" else path)]
+            if status == "renamed":
+                sides = [(file["previous_filename"], file["previous_filename"], ""), (path, "", path)]
+            for named, before, after in sides:
+                name = named.rsplit("/", 1)[-1].lower()
+                if name in SECTIONED and sections_differ(name, copy(before, compared["merge_base_commit"]["sha"]), copy(after, head)):
+                    found.append(named)
+        return found
 
     def behind(self, url: str, base: str, head: str) -> int:
         return self._compare(url, base, head)["behind_by"]

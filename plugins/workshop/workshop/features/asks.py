@@ -19,7 +19,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
-from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
@@ -91,6 +91,8 @@ class Found:
     clash: list[str] = field(default_factory=list)  # apart from why_now, which `open_decision` searches
     dropped: list[str] = field(default_factory=list)  # each go of yours that was dropped, which `why_now` holds too
     risk: str = ""  # at a gate, the one the run began with
+    owner: str = ""  # who settles it, and why: owners.py
+    owner_why: str = ""
 
     @cached_property
     def shorts(self) -> list[short.Short]:
@@ -123,7 +125,7 @@ class Found:
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions}
+        return {"number": self.number, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -201,6 +203,7 @@ class Seen(NamedTuple):
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
     """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
+    from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
     with locked_state(engine, seen.wrote if seen else None) as state:
@@ -221,6 +224,9 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> li
             row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
             one.number = row["number"]
             one.choice, one.your_key = row.get("choice", ""), row.get("your_key", "")
+    saved = owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    for one in found:
+        one.owner, one.owner_why = owners.owner_of(saved, one)
     return found
 
 
@@ -392,6 +398,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)
+    prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+    on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
+    over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
+    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.landing.left(url))}
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
     shown: set[str] = set()  # PRs a run's row names, so they get no row of their own
@@ -407,6 +417,8 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         for run in row.people:
             if heading(run) != "Needs you":
                 continue
+            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in (dropped[run.pr]["why"] if run.pr in dropped else left.get(run.pr, "")):
+                continue  # the merge of its PR is what waits, so the row for that stands for it
             covered.add(run.pr)
             folder = engine.store.files(run)
             if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
@@ -419,11 +431,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             one.names = sorted(names)
             shown |= names
             found.append(one)
-    prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
     ready = {url for url, pr in prs.items() if pr["mine"] and pr["move"] != "done" and YOUR_MOVE.get(pr["state"]) == "merge"}
-    on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
-    over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
-    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.landing.left(url))}
     for url in sorted(ready | set(dropped) | set(left)):
         pr = prs.get(url, {})
         working = any(run.pr == url and run.stands == "working" for run in runs)

@@ -683,6 +683,10 @@ class FakeTools:
     def against_base(self, url, head):
         return {"behind": self.stale, "base": "base1", "branch": "main", "mergeable": self.mergeable}
 
+    def key_changes(self, url, head):
+        """The files of against_base(), with no check section changed. test_key_files.py has the real one."""
+        return {"paths": self.against_base(url, head).get("files", []), "sectioned": [], "bumps": False}
+
     required = ()  # the checks the base requires
 
     def required_checks(self, url, branch):

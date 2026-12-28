@@ -351,7 +351,7 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
 
 ## Test copies
 
