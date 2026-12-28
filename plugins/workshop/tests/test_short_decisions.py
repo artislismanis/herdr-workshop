@@ -101,6 +101,7 @@ class SameText(Kinds):
         why = "".join(f"Why now: {' '.join([word] * 14)}.\n" for word in ("one", "two", "three"))
         card = test_principal_box.TWO.replace("Why now: Two could hold it.\n", why).replace("Which table?", f"Which table {'of ' * 12}it?")
         self.gate(PLAN, reason=f"plan asks: {card}{card.replace('table', 'name')}", work_item_md=f"# 1: T\n\n{LONG}.\n", merges_md=f"{test_asks.PR}\n")
+        self.file("merge-heads.json", json.dumps({test_asks.PR: "a1"}))
 
     def no_pick(self):
         """A bottom line that names no option, so a box has it before the options."""

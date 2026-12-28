@@ -252,10 +252,14 @@ GitHub can answer a merge with an error though the PR merged. Workshop reads the
 
 `merge-listed` deletes the list once the run has the answer. It keeps a list that the run writes in the meantime.
 
-Where the answer fails, the list stays until the run next stops or asks. Until then, `workshop merge-listed <[repo/]key>` is a new go for unmerged PRs. After that the list is gone.
+Where the answer fails, the list stays until the run next stops or asks. Until then, run `workshop merge-listed <[repo/]key>` again. It asks you by name about each unmerged PR. Where all of them merged, it answers the run.
 
-Your go for a listed PR can end before it merges, as when you cancel or someone pushes. Workshop then drops its saved commit too. A yes to something else can't merge that PR. It needs a new yes that names it.
+When a run asks, workshop saves the commit of each listed PR. Your go merges that commit once. A cancel, a push or a failed merge ends the go. Workshop then drops the saved commit. To merge the PR, give a new go that names it.
 
-A list also stays while a PR on it waits. If the merge of another PR there fails, its commit stays as well. `workshop merge-listed` tries that merge again until the run next stops or asks.
+A list also stays while a PR on it waits for checks. Workshop keeps the saved commit of that PR, whatever the run asks next. No card offers the PR in that time. A yes to something else gives it no new go.
+
+A card offers to merge a listed PR only where workshop saved its commit. A blocked report saves none. A question saves none while GitHub can't be reached. `workshop merge-listed` then asks about the PR by name.
+
+That question never replaces a gate, or a question that came after your go. In those cases workshop asks nothing. It tells you why the PR isn't merged. The run gets that reason as the answer to its open question. At a gate, you alone get it.
 
 A listed PR with a new head waits while others merge. Workshop then asks you once more, unless a second AI review made the offer. If the run is over by then, workshop tells you unless it merged.

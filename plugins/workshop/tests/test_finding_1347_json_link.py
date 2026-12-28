@@ -36,6 +36,7 @@ class JsonLink(unittest.TestCase):
         store.save(run)
         store.event(run, "wait", reason=run.reason)
         (store.files(run) / "merges.md").write_text(PR + "\n", encoding="utf-8")
+        (store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["needs-you", "--tonight", "--json"]), 0)

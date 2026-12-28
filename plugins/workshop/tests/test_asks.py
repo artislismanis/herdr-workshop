@@ -318,6 +318,7 @@ class Listed(unittest.TestCase):
             with self.subTest(argv[0]):
                 run = self.stop("1", stands="wait", step=2, reason="Merge these?")
                 (self.store.files(run) / "merges.md").write_text(f"{PR}\n", encoding="utf-8")
+                (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
                 one = self.only()
                 words = {"NUMBER": str(one["number"]), "OPTION": str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))}
                 before = len(self.decided())
@@ -399,6 +400,7 @@ class Listed(unittest.TestCase):
         run = self.stop("1", stands="wait", step=2, reason="Merge these?")
         listed = self.store.files(run) / "merges.md"
         listed.write_text(f"{PR}\n", encoding="utf-8")
+        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
         one = self.only()
         number = next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge"))
         with mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge_listed") as merged:
@@ -548,6 +550,7 @@ class Listed(unittest.TestCase):
     def test_a_pr_a_run_lists_and_that_is_ready_shows_once(self):
         run = self.stop("1", stands="wait", step=2, reason="Merge these?")
         (self.store.files(run) / "merges.md").write_text(f"{PR}\n", encoding="utf-8")
+        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
         self.pr()
         self.assertEqual(self.only()["ref"], "r/1")
         self.store.write("dropped-merges.json", {PR: {"why": "a check failed", "run": "r/1", "told": True}})

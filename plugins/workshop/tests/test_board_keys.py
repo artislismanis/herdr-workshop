@@ -460,9 +460,9 @@ class Keys(unittest.TestCase):
         (self.store.files(self.board.runs[0]) / "merges.md").write_text("https://github.com/o/r/pull/1\nhttps://github.com/o/r/pull/2\n", encoding="utf-8")
         (self.store.files(self.board.runs[0]) / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "abc1234def"}', encoding="utf-8")
         self.board.press(ord("a"))
-        self.assertEqual(self.board.asking.options[0][:2], ("Approve and merge the 2 PRs listed", "merge-listed"))
+        self.assertEqual(self.board.asking.options[0][:2], ("Approve and merge the 1 PR listed", "merge-listed"))
         self.assertIn("#1 at abc1234", self.board.asking.context)
-        self.assertIn("#2 with no commit recorded, so it asks again", self.board.asking.context)
+        self.assertNotIn("#2", " ".join(self.board.asking.context))  # no commit was saved for it, so no yes here is for it
         self.assertEqual(self.sent(), ("merge-listed", "r/1"))
 
     def test_heads_that_changed_under_an_open_card_arent_merged(self):

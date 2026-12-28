@@ -106,18 +106,23 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
     return entry
 
 
-def hold_listed(folder: Path, url: str, why: str, tried: bool = False) -> None:
-    """Records why a listed PR isn't merged, so merge_listed() leaves it. Its commit goes in the same write, unless a merge was tried and failed: features/land.md."""
+def hold_listed(folder: Path, url: str, why: str) -> None:
+    """Records why a listed PR isn't merged, so merge_listed() leaves it. Its commit goes in the same write, as a go is spent once: features/land.md."""
     heads = merge_heads(folder)
-    kept = {key: value for key, value in heads.items() if tried or key != url}
+    kept = {key: value for key, value in heads.items() if key != url}
     (folder / MERGE_HEADS).write_text(json.dumps(kept | {"held": ended_goes(heads).get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
 
 
+def running_goes(store: Any, run: Run) -> set[str]:
+    """The PRs whose merge waits on a go you gave to the list of this run."""
+    return {url for url, entry in store.read(MERGING).items() if entry["run"] == f"{run.repo}/{run.key}"}
+
+
 def offered_prs(folder: Path, runs: list[Run]) -> list[str]:
-    """The listed PRs that a card offers to merge. One whose go has ended with its commit is left out."""
+    """The listed PRs with a saved commit whose go hasn't ended. A card offers those of them that no go is running for: features/land.md."""
     heads = merge_heads(folder)
     ended = {url for found in ended_goes(heads).values() for url in found}
-    return [url for url in listed_prs(folder, runs) if heads.get(url) or url not in ended]
+    return [url for url in listed_prs(folder, runs) if heads.get(url) and url not in ended]
 
 
 def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -126,14 +131,13 @@ def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def forget_settled(folder: Path) -> None:
-    """Ends each go that is over, before the next stop or question of the run: features/land.md. A list that merge_listed() has settled has no time, and is deleted. In any other, a PR whose go has ended loses its commit."""
+    """Before the next stop or question of the run, deletes a list that merge_listed() has settled, which has no time. In any other, a go you gave is from an earlier question from here on: features/land.md."""
     for path in (folder / MERGES, folder / MERGE_HEADS):
         with suppress(FileNotFoundError):  # a tick that saw the merge first has closed the offer
             if not path.stat().st_mtime_ns:
                 path.unlink()
-    heads = merge_heads(folder)
-    if ended := {url for found in ended_goes(heads).values() for url in found if url in heads}:
-        (folder / MERGE_HEADS).write_text(json.dumps({key: value for key, value in heads.items() if key not in ended}, indent=2), encoding="utf-8")
+    if (heads := merge_heads(folder)).get("go") == "given":
+        (folder / MERGE_HEADS).write_text(json.dumps(heads | {"go": "earlier"}, indent=2), encoding="utf-8")
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md

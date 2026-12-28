@@ -14,7 +14,7 @@ from test_board_keys import Screen
 from test_card import GOOD
 from workshop import stopcards
 from workshop.boardview import columns, wrapped
-from workshop.engine_base import DROPPED, MERGES, MERGING
+from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING
 from workshop.short import BOARD_ONLY
 from workshop.stopcards import ACCEPTS_HOOKS, numbered
 
@@ -219,6 +219,7 @@ class Side(World):
     def test_a_pr_that_a_fix_lists_has_no_question_of_the_fix(self):
         fix = self.add("ci-7", stands="wait", reason="tasks asks: " + GOOD, fixing=True, pr=url(7))
         (self.store.files(fix) / MERGES).write_text(url(8) + "\n", encoding="utf-8")
+        (self.store.files(fix) / MERGE_HEADS).write_text(json.dumps({url(8): "a1"}), encoding="utf-8")
         self.pr(7, mine=True, state="open"), self.pr(8, mine=True, state="approved")
         board = self.board()
         self.assertIn("Store widgets", self.question(board, ("#pr", url(7))))

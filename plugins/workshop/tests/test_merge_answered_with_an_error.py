@@ -218,13 +218,14 @@ class Answered(test_merge_wait.Waits):
         run = self.engine.store.find(run.key)
         self.assertEqual((run.stands, self.left(run), self.offers(run)), ("stop", [], False))
 
-    def test_a_list_the_run_writes_after_a_failed_delete_is_offered(self):
-        for how in ("question", "blocked"):
+    def test_a_list_the_run_writes_after_a_failed_delete_is_kept_and_offered_with_a_commit_alone(self):
+        for how in ("question", "blocked"):  # a blocked report saves no commit
             with self.subTest(how):
                 self.setUp()
                 run = self.answered_then(OSError)
                 (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n", encoding="utf-8")
-                self.assertTrue(self.offers(self.stops_next(run, how)))
+                run = self.stops_next(run, how)
+                self.assertEqual((MERGES in self.left(run), self.offers(run)), (True, how == "question"))
 
     def test_a_cancelled_pr_beside_one_that_waits_is_asked_about_by_name(self):
         waits, cancelled = URL, "https://github.com/o/r/pull/10"
@@ -244,14 +245,14 @@ class Answered(test_merge_wait.Waits):
                 draft[cancelled] = False
                 for how in stops:
                     run = self.stops_next(run, how)
-                    self.assertTrue(self.offers(run))
-                    self.press(run)
+                    self.assertFalse(self.offers(run))
+                    self.press(run)  # the command, as no card offers it
                     self.engine.answer(self.engine.store.find(run.key), "Carry on.")
                     run = self.engine.store.find(run.key)
                 self.tools.merge.assert_not_called()
 
-    def two(self, *urls):
-        """A run whose go on these PRs waits on checks, and which you have since answered in words, so it's back at work."""
+    def two(self, *urls, refused=False, fails=False):
+        """A run whose go on these PRs waits on checks, and which you have since answered in words, so it's back at work. With refused, GitHub turned the merge of URL down as you gave the go. With fails, the answer to that failed."""
         world = {"draft": dict.fromkeys(urls, True), "state": dict.fromkeys(urls, "OPEN"), "head": dict.fromkeys(urls, "a1"), "ci": dict.fromkeys(urls, "SUCCESS")}
         self.approved, self.landed = [], []
         self.tools.pr_state = lambda url, fresh=False: {"state": world["state"][url], "isDraft": world["draft"][url], "baseRefName": "main", "reviewDecision": ""}
@@ -264,12 +265,17 @@ class Answered(test_merge_wait.Waits):
             self.landed.append((url, sha))
             world["state"][url] = "MERGED"
 
-        self.tools.merge = land
+        self.tools.merge = mock.Mock(side_effect=ToolError(ERROR)) if refused else land
+        world["draft"][URL] = not refused
         run = self.listing(*urls, pipeline=GATED)
         del self.engine.answer
         run = self.asks(run, UNRELATED.partition("\n\n")[0])
-        self.press(run)
-        self.engine.answer(self.engine.store.find(run.key), "Carry on.")
+        with mock.patch.object(self.engine, "answer", side_effect=OSError("no answer") if fails else self.engine.answer), contextlib.suppress(OSError):
+            self.press(run)
+        self.tools.merge = land
+        run = self.engine.store.find(run.key)
+        if run.stands == "wait":
+            self.engine.answer(run, "Carry on.")
         if WAITS in urls:
             world["ci"][WAITS] = "PENDING"
         return self.engine.store.find(run.key), world
@@ -284,23 +290,30 @@ class Answered(test_merge_wait.Waits):
                 cancel(self.engine, self.cfg, WAITS)
             elif how == "dropped":
                 drop_merge(self.engine.store, URL, "its run went back to work", "repo", "9")
+            elif how == "refused by command":  # two() saw to it
+                pass
+            elif how == "refused":
+                land = self.tools.merge
+                self.tools.merge = mock.Mock(side_effect=ToolError(ERROR))
+                self.tick(CI_SETTLE)
+                self.tools.merge = land
             else:
                 part, value = {"draft again": ("draft", True), "closed": ("state", "CLOSED"), "red": ("ci", "FAILURE"), "pushed to": ("head", "b2")}[how]
                 was, world[part][URL] = world[part][URL], value
         self.tick(CI_SETTLE)
         self.assertIsNone(self.saved(), how)
-        if how not in ("cancelled", "lost", "dropped"):
+        if how not in ("cancelled", "lost", "dropped", "refused", "refused by command"):
             world[part][URL] = was
         world["draft"][URL] = False
 
     def test_a_yes_to_something_else_never_merges_a_pr_whose_go_has_ended(self):
-        ways, states = ("cancelled", "dropped", "draft again", "closed", "red", "pushed to", "lost"), ("gate", "question", "blocked", "at work")
+        ways, states = ("cancelled", "dropped", "draft again", "closed", "red", "pushed to", "lost", "refused", "refused by command"), ("gate", "question", "blocked", "at work")
         for how, state, beside, fails in itertools.product(ways, states, (False, True), (False, True)):
             if how == "lost" and not beside:
                 continue
             with self.subTest(how=how, state=state, beside=beside, fails=fails):
                 self.setUp()
-                run, world = self.two(URL, *[WAITS] * beside)
+                run, world = self.two(URL, *[WAITS] * beside, refused=how == "refused by command", fails=fails and how == "refused by command")
                 if state != "at work":
                     run = self.stops_next(run, state)
                 real = self.engine.answer
@@ -309,18 +322,74 @@ class Answered(test_merge_wait.Waits):
                 run = self.engine.store.find(run.key)
                 if run.stands == "working":
                     run = self.stops_next(run, "question")
-                asked = how == "pushed to" and not beside  # workshop's own question, about the new head
-                self.assertEqual(self.offers(run), asked or beside and how != "lost")
+                asked = how == "pushed to" and state == "at work" and not beside  # workshop's own question, about the new head
+                self.assertEqual(self.offers(run), asked)
                 with contextlib.suppress(ToolError, KeyError):  # with no offer it's the command, which no list or a gate refuses
                     self.press(run)
-                self.assertEqual(([url for url, _ in self.landed], self.approved.count(URL)), ([], 1))
+                self.assertEqual(([url for url, _ in self.landed], self.approved.count(URL)), ([], 1 + (how == "refused")))  # the merge that was refused approved it too
+
+    def test_a_yes_to_something_else_gives_no_go_to_a_pr_that_waits(self):
+        for change, state, first in itertools.product(("pushed to", "new target", "cancelled"), ("gate", "question", "blocked"), (False, True)):
+            with self.subTest(change=change, state=state, first=first):
+                self.setUp()
+                run, world = self.two(URL)
+                read, base = self.tools.pr_state, {URL: "main"}
+                self.tools.pr_state = lambda url, fresh=False: read(url) | {"baseRefName": base[url]}
+                was = self.engine.store.read(MERGING)
+                if not first:
+                    run = self.stops_next(run, state)
+                if change == "pushed to":
+                    world["head"][URL] = "b2"
+                elif change == "new target":
+                    base[URL] = "release"
+                else:
+                    with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(self.engine, "answer", side_effect=OSError("no answer")):
+                        cancel(self.engine, self.cfg, URL)
+                if first:
+                    run = self.stops_next(run, state)
+                self.assertFalse(self.offers(run))
+                if change != "cancelled":
+                    self.assertEqual((merge_heads(self.engine.store.files(run))[URL], self.engine.store.read(MERGING)), ("a1", was))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.tick(CI_SETTLE)
+                self.assertEqual((self.landed, self.approved, self.saved()), ([], [URL], None))
+
+    def test_asking_by_name_never_hides_what_the_run_waits_on(self):
+        for state in ("gate", "question", "blocked"):
+            with self.subTest(state):
+                self.setUp()
+                run, world = self.two(URL)
+                run = self.stops_next(run, state)
+                reason = run.reason
+                world["head"][URL] = "b2"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.tick(CI_SETTLE)
+                run = self.engine.store.find(run.key)
+                self.assertEqual((run.stands, run.reason), ("wait", reason) if state == "gate" else ("working", ""))
+                self.assertIn("changed since you approved it", self.engine.store.read(DROPPED)[URL]["why"])
+                self.assertEqual([url for url, _ in self.held()], [URL])
+                if state == "gate":
+                    with self.assertRaisesRegex(KeyError, f"isn't waiting for an answer.*Not merged: {URL}: .*changed since you approved it"):
+                        self.press(run)
+                    self.assertEqual(self.engine.store.find(run.key).reason, reason)
+                else:
+                    self.assertIn("changed since you approved it", (self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"))
+
+    def test_a_go_that_fails_is_spent_and_asked_about_by_name(self):
+        run = self.listing()
+        with mock.patch.object(self.tools, "merge", side_effect=ToolError(ERROR)), mock.patch.object(self.engine, "answer", side_effect=OSError), self.assertRaises(OSError):
+            self.press(run)
+        self.press(run)
+        self.assertEqual((self.merged, self.answers), ([], []))
+        self.assertIn(f"#9 wasn't merged ({ERROR}), now at a1.", self.engine.store.find(run.key).reason)
+        self.press(run)
+        self.assertEqual((self.merged, self.answers), (["a1"], [TOLD]))
 
     def test_the_question_about_a_pr_whose_go_has_ended_says_why(self):
         for how, says, head in (("cancelled", "#9 wasn't merged (you cancelled the merge), now at a1.", "a1"), ("pushed to", "#9 changed since you approved it, now at b2.", "b2")):
             with self.subTest(how), mock.patch("workshop.basewatch.catch_up", return_value=None):  # or the second merge waits on the first
                 self.setUp()
                 run, world = self.two(URL, WAITS)
-                run = self.stops_next(run, "question")
                 self.ends(how, world)
                 world["head"][URL], world["ci"][WAITS] = head, "SUCCESS"
                 self.press(run)
@@ -363,6 +432,7 @@ class Answered(test_merge_wait.Waits):
         with mock.patch.object(self.tools, "merge", side_effect=ToolError(ERROR)), self.assertRaises(OSError):
             self.press(run)
         self.tools.pr["isDraft"] = True
+        self.press(run)  # which asks about it by name
         self.press(run)  # a new go, which waits on the checks
         self.engine._record_heads(run)
         self.assertEqual((self.left(run), bool(self.saved())), (LISTS, True))
@@ -423,11 +493,12 @@ class Answered(test_merge_wait.Waits):
                 self.setUp()
                 urls, fate, _, calls = self.several(random_, ("lands", "502", "refused"))
                 run = self.listing(*urls)
-                self.broken = failures = random_.randint(1, 3)
-                for _ in range(failures):
-                    with self.assertRaises(OSError):
+                self.broken, presses = random_.randint(1, 3), 0
+                while not self.answers:
+                    presses += 1
+                    self.assertLess(presses, 12)
+                    with contextlib.suppress(OSError):
                         self.press(run)
-                self.press(run)
                 gone_in = [url for url in urls if fate[url] != "refused"]
                 self.assertEqual([calls.count(url) for url in gone_in], [1] * len(gone_in))
                 self.assertTrue(self.answers[0].startswith(f"Approved and merged: {', '.join(gone_in) or 'none'}."), self.answers)

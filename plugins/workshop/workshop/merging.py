@@ -24,7 +24,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, forget_settled, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, at_gate, end_go, forget_settled, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -52,10 +52,6 @@ class StackChanged(ToolError):
 
 class ReadyFault(ToolError):
     """A fault that passes kept GitHub from marking a PR ready on each try: features/land.md."""
-
-
-class GoEnded(ToolError):
-    """Your go for a listed PR ended before any merge was tried."""
 
 
 class BaseMoved(ToolError):
@@ -1363,7 +1359,8 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
             before = stopped | {url: why for url, (_, why) in moved.items()}
             stopped, moved = {}, {}
             heads = {key: value for key, value in heads.items() if key not in ("held", "moved")}
-            (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
+        heads = {"go": "given"} | heads
+        (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
         for url in urls:
             try:
                 if (pr := engine.tools.pr_state(url))["state"] != "MERGED":
@@ -1400,7 +1397,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     waiting.append(url)
                     continue
                 if old_go and url != ready:
-                    raise GoEnded("your go for it ended before it merged. Give a new one.")
+                    raise ToolError("your go for it ended before it merged. Give a new one.")
                 approved, head = heads.get(url, ""), engine.tools.checks(url)[0]
                 if not approved:
                     moved[url] = head, before.get(url, NO_COMMIT)
@@ -1447,7 +1444,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                 leave_notice(engine, url, stopped[url], f"{run.repo}/{run.key}")
             if url not in merge_heads(folder).get("held", {}):  # else a go that merge() dropped has logged it
                 engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=stopped[url])
-                hold_listed(folder, url, stopped[url], tried=not isinstance(failure, GoEnded))
+                hold_listed(folder, url, stopped[url])
         if pending:
             drop(engine, url)
     done = list(dict.fromkeys(done))
@@ -1459,7 +1456,8 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
             os.utime(folder / MERGES)  # an earlier go can have settled it: features/land.md
         return "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", f"Waiting on checks: {', '.join(waiting)}. {run.key}'s agent is answered once they're done.", *unread])
     failed += [f"{url}: {why}" for url, why in stopped.items()]
-    if moved and not heads.get("reasked") and not run.independent:  # a second AI review's offer is for the commit it read, so a moved head ends it
+    busy = at_gate(run) or run.stands in ("wait", "stop") and heads.get("go") == "earlier"  # it waits on something else, which a question about these would hide
+    if moved and not busy and not heads.get("reasked") and not run.independent:  # a second AI review's offer is for the commit it read, so a moved head ends it
         (folder / MERGES).write_text("".join(f"{url}\n" for url in moved), encoding="utf-8")
         record = {url: head for url, (head, _) in moved.items()} | {"reasked": True, "done": done, "failed": failed}
         (folder / MERGE_HEADS).write_text(json.dumps(record, indent=2), encoding="utf-8")
@@ -1467,12 +1465,17 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
         engine.ask_again(run, brief, "question")
         return brief
     failed += [f"{url}: {why}" for url, (_, why) in moved.items()]
-    end_moved(engine, cfg, folder, heads | {"held": stopped, "moved": moved})
+    for url, why in end_moved(engine, cfg, folder, heads | {"held": stopped, "moved": moved}).items():
+        if busy:  # nobody asks you about it
+            leave_notice(engine, url, why, f"{run.repo}/{run.key}")
     text = "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", *([f"Not merged: {'; '.join(failed)}"] if failed else [])])
     for path in (folder / MERGES, folder / MERGE_HEADS):
         with suppress(FileNotFoundError):
             os.utime(path, ns=(0, 0))
-    engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
+    try:
+        engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
+    except KeyError as closed:  # as at a gate, so you hear here what became of each
+        raise KeyError(f"{closed.args[0]}. {' '.join(text.split())}") from closed
     forget_settled(folder)
     return text
 

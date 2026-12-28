@@ -521,6 +521,7 @@ class Card(unittest.TestCase):
                 found = self.stopped(**fields)
                 (self.store.files(found) / "proposals.json").write_text("[]", encoding="utf-8")
                 (self.store.files(found) / "merges.md").write_text("https://github.com/o/r/pull/1\n", encoding="utf-8")
+                (self.store.files(found) / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "a1"}', encoding="utf-8")
                 if name != "merge":
                     (self.store.files(found) / "merges.md").unlink()
                 self.opened()
@@ -531,6 +532,7 @@ class Card(unittest.TestCase):
         offer = "Ask: Approve and merge it?\nWhy now: The review is clean.\nOption 1: Approve and merge it.\nOption 2: Leave it, and say what to change.\nRecommendation: 1, as the review is clean.\n"
         found = self.stopped(stands="wait", reason=offer, offered=True)
         (self.store.files(found) / "merges.md").write_text("https://github.com/o/r/pull/1\n", encoding="utf-8")
+        (self.store.files(found) / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "a1"}', encoding="utf-8")
         self.opened()
         text = joined(self.board.note(120))
         self.assertNotIn("Option 2", text)
