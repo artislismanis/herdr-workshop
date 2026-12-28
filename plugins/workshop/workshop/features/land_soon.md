@@ -16,6 +16,10 @@ The PR has to pass [the rules for a merge by the tick](land.md#landing-from-the-
 
 One pick clears all requests made before it. A tick at work makes the pick itself, between two runs. The process then finds nothing left to pick.
 
+Only one process at a time works on the merges of the tick. It holds `landing.lock` meanwhile. While another process has it, the tick makes no pick between two runs. The request and the waiting merges stay saved for later.
+
+Another process can also take the lock just before a pick. The request then stays saved, and the tick waits 20 seconds to try it again. A new request is tried at once. A waiting merge that comes due can try the old one sooner, and so can the end of the tick.
+
 The request is in `landing-look.json`. A file that is missing, empty or broken counts as no request.
 
 Where the process can't start, the event log says why. The run still ends as it would, and the next tick picks the PR.
