@@ -73,11 +73,13 @@ Operate holds what comes after the merge: work items waiting to reach `preprod` 
 
 The Backlog is one list the width of the window. Its sections are `Next, in order`, `Designed`, `Planned` and `New`. The first is the queue, in the order work starts.
 
-Work items [labelled `priority`](work-items.md#putting-a-work-item-first) come first, from any repo. Then the rest go repo by repo, each in the order of its queue. A row in the queue starts with its place there, which a filter doesn't change.
+Work items free to start come first, then those that wait on a blocker. Within each group, those [labelled `priority`](work-items.md#putting-a-work-item-first) lead. Then those that [unblock more](work-items.md#start-work-in-the-order-of-its-links) go earlier. Ties go repo by repo, each in the order of its queue.
+
+A row in the queue starts with its place there, which a filter doesn't change.
 
 Each row ends with the size and risk from the labels of the work item. With no size label, or two, the size is blank. Risk works the same way. On a narrow window the board cuts the title and keeps the size and risk. A `repo/key` over 24 characters is cut at any width, the repo name first.
 
-A skipped work item says why after its title. A work item in a talk has the state of the talk there. Open a skipped work item to read a long reason in full.
+A queued work item that waits on a blocker [names it](../../plugins/workshop/workshop/features/queue_order.md#the-text-of-a-wait) after its title. A skipped work item says why there. A work item in a talk has the state of the talk there. Open a skipped work item to read a long reason in full.
 
 - Up and down go through every row.
 - Left and right go to the first row of the section before or after.

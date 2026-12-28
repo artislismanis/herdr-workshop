@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
-from . import etags
+from . import blocking, etags
 from .chat import Chat
 from .engine_base import PRIORITY, STOPS
 from .prs import FAILING
@@ -225,6 +225,7 @@ def taken_over(body: str, origin: str, what: str) -> str:
 GITHUB_HISTORY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
     issue(number: $number) {
       state createdAt lastEditedAt
       author { login __typename }
@@ -232,7 +233,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       someEdits: userContentEdits(first: 100) { nodes { editedAt editor { login __typename } } }
       otherEdits: userContentEdits(last: 100) { nodes { editedAt editor { login __typename } } }
       labels(first: 100) { nodes { name } }
-      blockedBy(first: 20) { nodes { number state } }
+      blockedBy(first: 20) { nodes { number state repository { nameWithOwner } } }
       comments(last: 100) { nodes {
         createdAt lastEditedAt body
         author { login __typename }
@@ -247,6 +248,30 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }
 """
+
+
+# The open blockers of every open issue, a hundred issues to a call.
+GITHUB_LINKS = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    issues(states: OPEN, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number blockedBy(first: 20) { nodes { number title state repository { nameWithOwner } } } }
+    }
+  }
+}
+"""
+
+
+def _gh_blockers(issue: dict[str, Any], own: str | None) -> list[dict[str, str]]:
+    """The open ones. One in another repo than `own` is keyed `owner/name#5`, so no run or work item here is taken for it."""
+    found = []
+    for node in issue["blockedBy"]["nodes"]:
+        where = (node.get("repository") or {}).get("nameWithOwner")
+        if node["state"] == "OPEN":
+            found.append({"key": str(node["number"]) if where == own else f"{where}#{node['number']}", "title": node.get("title", "")})
+    return found
 
 
 # `gh issue view` names no editor of a comment, so a brief reads them here, every page.
@@ -304,6 +329,21 @@ class GitHubSource:
         self.yes = ""  # when this work item was last started with --over-cap
         self.since = ""  # when the run that reads the work item again began. Then guard looks for later edits alone
         self.guarded: dict[str, list[str]] = {}  # each work item's labels, as guard read them. A closed one is out of the queue, so its delivery label is left out
+        self.merged: Callable[[str], bool] = lambda key: False  # whether the run of a blocker has merged, set by `make_source`
+
+    def links(self) -> dict[str, list[dict[str, str]]]:
+        """The open blockers of each open work item that has one, among the 200 newest, as `backlog` lists them."""
+        fields = ["-F", "owner={owner}", "-F", "name={repo}"]
+        found: dict[str, list[dict[str, str]]] = {}
+        after: list[str] = []
+        for _ in range(2):
+            repository = run_json("gh", "api", "graphql", "-f", f"query={GITHUB_LINKS}", *fields, *after, cwd=self.repo)["data"]["repository"]
+            page = repository["issues"]
+            found |= {str(issue["number"]): blockers for issue in page["nodes"] if (blockers := _gh_blockers(issue, repository["nameWithOwner"]))}
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = ["-f", f"after={page['pageInfo']['endCursor']}"]
+        return found
 
     def _me(self) -> str:
         return etags.read("user", {"login": str}, self.repo)["login"]
@@ -490,9 +530,9 @@ class GitHubSource:
 
     def _history(self, key: str) -> tuple[dict[str, Any], str]:
         fields = ["-F", "owner={owner}", "-F", "name={repo}", "-F", f"number={key}"]
-        issue = run_json("gh", "api", "graphql", "-f", f"query={GITHUB_HISTORY}", *fields, cwd=self.repo)
+        repository = run_json("gh", "api", "graphql", "-f", f"query={GITHUB_HISTORY}", *fields, cwd=self.repo)["data"]["repository"]
         me = etags.read("user", {"login": str}, self.repo)["login"]
-        return issue["data"]["repository"]["issue"], me
+        return repository["issue"] | {"nameWithOwner": repository.get("nameWithOwner")}, me
 
     def timeline(self, key: str) -> list[dict[str, Any]]:
         """Everything GitHub lists on the issue's page, as a later fix may mention the work item rather than its PR."""
@@ -517,9 +557,9 @@ class GitHubSource:
             self.guarded[key] = [name for name in labels if issue.get("state") != "CLOSED" or name.lower() != self.label.lower()]
         if label_for(self.label) in labels and not self.since:
             return refusal(self.label)
-        open_blockers = [str(b["number"]) for b in issue["blockedBy"]["nodes"] if b["state"] == "OPEN" and str(b["number"]) != below]
+        open_blockers = [b["key"] for b in _gh_blockers(issue, issue.get("nameWithOwner")) if b["key"] != below and not self.merged(b["key"])]
         if open_blockers and not self.since:
-            return f"blocked by #{', #'.join(open_blockers)}."
+            return blocking.blocked_by(open_blockers)
         changes = _gh_change(issue["createdAt"], issue["author"]) + _gh_change(issue["lastEditedAt"], issue["editor"])
         for comment in issue["comments"]["nodes"]:
             changes += _gh_change(comment["createdAt"], comment["author"])
@@ -571,6 +611,7 @@ class JiraSource:
         self.estimate = cfg.get("estimate", "")  # the name of the field that holds the team's estimate, such as T-Shirt Size
         self.base = cfg["base_url"].rstrip("/")
         self.guarded: dict[str, list[str]] = {}  # each work item's labels, as guard read them
+        self.merged: Callable[[str], bool] = lambda key: False  # as on `GitHubSource`
         self.email, self.token = cfg["email"], os.environ.get("JIRA_TOKEN") or cfg["token"]
         pair = f"{self.email}:{self.token}".encode()
         self.auth = "Basic " + base64.b64encode(pair).decode()
@@ -967,6 +1008,7 @@ class JiraSource:
             and link["inwardIssue"]["fields"]["status"]["statusCategory"]["key"] != "done"
             and link["inwardIssue"]["fields"]["status"]["name"] not in self.unblocked
             and link["inwardIssue"]["key"] != below
+            and not self.merged(link["inwardIssue"]["key"])
         ]
         if blockers and not self.since:
             return f"blocked by {', '.join(blockers)}."
@@ -1856,6 +1898,7 @@ class MultiSource:
         self.failed: dict[str, str] = {}  # why each source the last ready, held or backlog couldn't read failed
         self.guarded: dict[str, list[str]] = {}  # each work item's labels, as its source's guard read them
         self.yes = self.since = ""  # as on each source, for the one that guards the key
+        self.merged: Callable[[str], bool] = lambda key: False  # as on `GitHubSource`, by the key with its prefix
 
     def child(self, prefix: str) -> EditableSource:
         return make_source(self.name, self.tables[prefix], self.jira)
@@ -1898,6 +1941,11 @@ class MultiSource:
         """The taken work items of the GitHub sources alone."""
         return [self.key(prefix, bare) for prefix, bare in self._each(lambda source: source.taken(), "github")]  # type: ignore[attr-defined]
 
+    def links(self) -> dict[str, list[dict[str, str]]]:
+        """Those of the GitHub sources alone. A blocker in another repo keeps its key as it is."""
+        read = self._each(lambda source: list(source.links().items()), "github")  # type: ignore[attr-defined]
+        return {self.key(prefix, bare): [one if "/" in one["key"] else one | {"key": self.key(prefix, one["key"])} for one in blockers] for prefix, (bare, blockers) in read}
+
     def backlog(self, *, stored: bool = True, every: bool = False) -> list[Item]:
         return [Item(self.key(prefix, i.key), i.title, i.labels, i.queued, i.url) for prefix, i in self._each(lambda source: _backlog(source, stored=stored, every=every))]
 
@@ -1929,7 +1977,9 @@ class MultiSource:
 
     def guard(self, key: str, below: str = "") -> str:
         source, bare = self.owner(key)
+        prefix = key.partition(":")[0]
         source.yes, source.since = self.yes, self.since  # type: ignore[attr-defined]
+        source.merged = lambda one: self.merged(f"{prefix}:{one}")  # type: ignore[attr-defined]
         if not below:
             reason = source.guard(bare)
         else:
@@ -2103,6 +2153,14 @@ def folder_gone(source: Any) -> str:
 
 
 def make_source(name: str, repo: dict[str, Any], jira: dict[str, Any]) -> EditableSource:
+    """A source whose guard knows which blockers have a merged run in the repo."""
+    source = _source(name, repo, jira)
+    if isinstance(source, GitHubSource | JiraSource | MultiSource):
+        source.merged = functools.partial(blocking.merged, name)
+    return source
+
+
+def _source(name: str, repo: dict[str, Any], jira: dict[str, Any]) -> EditableSource:
     if "sources" in repo:
         return MultiSource(name, repo, jira)
     if repo.get("source") == "command" and "prefix" not in repo:  # a listed source's table has its prefix

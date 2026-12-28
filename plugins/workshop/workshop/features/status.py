@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .. import followups, operator, reconcile, suite, where
+from ..blocking import queue_of
 from ..boardview import ago, data_line
 from ..engine import Engine
 from ..engine_base import LANDING_HELD
@@ -20,7 +21,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     held = engine.throttle.hold_new(len(running(engine))) or your_pile(engine, cfg) or load_held(cfg)
     file = state_root() / "skipped.json"
     found = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
-    skipped = {work_item: reason for work_item, reason in found.items() if not engine.store.exists(*work_item.split("/", 1))}
+    skipped = queue_of(engine, cfg).reasons({work_item: reason for work_item, reason in found.items() if not engine.store.exists(*work_item.split("/", 1))})
     copies = leftovers.kept(engine.store)
     kept = {f"{run.repo}/{run.key}": f"{run.worktree or run.branch}: {why}" for run in runs if (why := engine.kept_why(run))}
     unpushed = {f"{run.repo}/{run.key}": left for run in runs if run.stands == "finished" and (left := engine.unpushed_left(run))}

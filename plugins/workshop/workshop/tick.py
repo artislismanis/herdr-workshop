@@ -6,11 +6,13 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
 from . import features, followups, landing_reads, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
+from .blocking import queue_of
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
@@ -880,17 +882,12 @@ def why_unstarted(pipeline: str, failed: Exception) -> str:
     named = said.startswith((f"{pipeline}:", f"{pipeline}.", "profiles.", "profiles ")) or f"{pipeline}.toml" in said or said.endswith(f" {pipeline}")
     return f"{pipeline} pipeline: {said}" if faulty and not named else said
 
-def priority_split(saved: dict[str, Any], name: str, keys: list[str]) -> tuple[list[str], list[str]]:
-    """A repo's keys labelled `priority` in the saved backlog, and the rest."""
-    ahead = {item["key"] for item in saved.get(name, {}).get("items", []) if item.get("priority")}
-    return [key for key in keys if key in ahead], [key for key in keys if key not in ahead]
-
 def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tuple[list[tuple[str, Any, list[str]]], Exception | None]:
-    """The ready work items of each repo in the order of its queue, with those labelled `priority` in any repo ahead of the rest. The label is as the last poll saw it, so it costs no call. Also what stopped a repo being read, to raise once the others have started."""
-    saved = engine.store.read(SNAPSHOT).get("repos", {})
-    first, rest, broken = [], [], None
+    """The ready work items in the order they start, in batches by repo: blocking.py. Labels and links are as the last poll saw them, so the order costs no call. Also what stopped a repo being read, to raise once the others have started."""
+    found: list[str] = []
+    sources, broken = {}, None
     for name, repo in cfg["repos"].items():
-        source = make_source(name, repo, cfg.get("jira", {}))
+        source = sources[name] = make_source(name, repo, cfg.get("jira", {}))
         try:
             keys = engine.in_order(name, source.ready())
         except STOPS as failed:
@@ -898,10 +895,9 @@ def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tup
             continue
         # A repo with several sources notes each that failed, and starts from the rest.
         skipped |= {f"{name}/{prefix}": why for prefix, why in failures(source).items()}
-        ahead, behind = priority_split(saved, name, keys)
-        first.append((name, source, ahead))
-        rest.append((name, source, behind))
-    return first + rest, broken
+        found += [f"{name}/{key}" for key in keys]
+    batches = groupby(queue_of(engine, cfg).order(found), key=lambda work_item: work_item.partition("/")[0])
+    return [(name, sources[name], [work_item.partition("/")[2] for work_item in batch]) for name, batch in batches], broken
 
 def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
     """A work item or a repo that can't start says why in skipped.json, and the rest go on."""
