@@ -55,7 +55,7 @@ The limit counts from the first look, saved in `lost.json` in the state folder. 
 
 ### When no tick gets through
 
-A good tick takes the lock and ends with no error. A tick with no lock does not count. A tick also stops early when a host name won't resolve, and that does not count.
+A good tick takes the lock and ends with no error. A tick with no lock does not count. Nor does one that [ends in a pause](../../../../docs/reference/commands.md#when-a-pause-ends-the-tick), and such a tick saves no error. A tick also stops early when a host name won't resolve, and that does not count.
 
 A hung tick of the timer ends by itself. Many calls end at [a limit](call_limits.md), and the tick ends at 90 minutes.
 

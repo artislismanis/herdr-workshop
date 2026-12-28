@@ -23,7 +23,35 @@ A new `advance` can wait as soon as this one has the lock. This one has read no 
 
 If the code of workshop changed during the wait, it starts again on the new code. It then waits at the end of the line. If it can't start again, it says so on stderr and exits with code 1. The next tick picks the runs up.
 
-The log of the tick has one entry on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held is only the time with the lock. It leaves out each pause where a merge lets go of the lock.
+### When the tick lets go
+
+The tick lets go of the lock at a safe point, which makes a pause. It does so only where a command waits in the line. The tick must also have had the lock for 10 seconds in a row. These are the safe points:
+
+- between two runs, as it moves them on and as it checks their work items
+- between two saved merges that wait for checks
+- between two of its phases, such as before it starts work items
+
+It never lets go in the middle of one run or one merge. Nor does it between one start and the next. So these can hold the lock for more than 10 seconds. `workshop advance` and `workshop refresh` never let go as they look at the runs.
+
+The tick joins the back of the line, so all that wait go first. Once it has the lock again, it reads each run and saved list afresh. It skips a run whose file has gone. It asks GitHub again for what it read before. It forgets why it held a merge that changed in the pause.
+
+A merge that waits for its checks to start lets go too, even where no command waits. The tick then waits up to 15 minutes for the lock. A change of code or config doesn't end it there.
+
+### When a pause ends the tick
+
+The tick ends in a pause at a safe point where one of these is true:
+
+- it can't get the lock back in 3 minutes
+- the code of workshop changed
+- `config.toml` says something else than when the tick began, or can't be read
+
+It then starts and merges nothing more, and runs no `tick_ended` hook. It counts as a tick that got no lock. The tick still looks at the backlog, syncs the checkouts and scores. `tick_done` and `tick_last` still run.
+
+### What the logs say about the lock
+
+The log of the tick has one entry on the lock. It reads like `Held the lock for 12.0s, after a wait of 3.0s for it. Longest hold: 8.0s. Pauses: 1`. The first figure is the total time with the lock. `Pauses` counts each time it let go, at a safe point or for a merge.
+
+The [event log](events.md) has a `lock_waited` line for `advance` and most commands that wait. It gives the command and the seconds it waited, even where it gave up. `workshop finish` logs none, and nor does the tick.
 
 ### Feature files
 
@@ -35,7 +63,7 @@ A file in `features/` can hold any of these names:
 - `doctor(cfg)`: a list of results, printed after those of workshop.
 - `consult(engine, cfg)`: work on each tick, outside the lock. A timed tick keeps the result as [a saved look](operator.md#saved-looks). Return only what JSON can hold. A tuple reads back as a list.
 - `settle(engine, found)`: gets what `consult` returned, inside the lock. An empty return skips it.
-- `tick_ended(engine, cfg)`: work at the end of each tick, inside the lock, once it has started what it can.
+- `tick_ended(engine, cfg)`: work at the end of each tick, inside the lock, once it has started what it can. A tick that [ends in a pause](#when-a-pause-ends-the-tick) skips it.
 - `tick_done(engine, cfg)`: work once a timed tick has got to its end, outside the lock. It runs after the look at the backlog. A tick that fails skips it.
 - `tick_last(engine, cfg, root)`: work after all else in a timed tick, outside the lock. `root` is the folder of the lock.
 - `pr_opened(engine, run, work)`: work as a run opens its PR. Workshop calls it again for a new PR.
