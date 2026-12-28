@@ -515,6 +515,8 @@ class Deleted(Repo):
         with (self.page_file.parent / "page.lock").open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             runs = [subprocess.Popen([command, *argv], cwd=self.work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for argv in (["pairs"], ["pairs"], ["page", "add", "next", "Feed the cat"])]
+            with self.assertRaises(subprocess.TimeoutExpired, msg="a run ended while the test held the lock"):
+                runs[0].communicate(timeout=5)
         for run in runs:
             out, err = run.communicate(timeout=60)
             self.assertEqual((run.returncode, err), (0, ""), out)
