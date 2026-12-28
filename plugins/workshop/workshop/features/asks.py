@@ -230,6 +230,15 @@ def question(store: Store, number: str) -> str:
     return next((ident for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and ("card" in row or ident.startswith(QUEUE_ROW)) and str(row["number"]) == number), "")
 
 
+def about(store: Store, number: str) -> list[str]:
+    """Each run or PR that the decision with this number is about. Read with no lock, as in `held_up`. A follow-up is about none, as its answer changes no run."""
+    rows = read_state(store, STATE).get("rows")
+    ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
+    if "card" in row:
+        return sorted(named_in(LINK.sub("", row["card"]["holds_up"])))
+    return [] if ident.startswith("follow|") else ident.split("|")[1:2]
+
+
 def held_up(store: Store) -> set[str]:
     """The runs that an open question from the Principal names. Read with no lock, so a tick never waits or writes."""
     rows = read_state(store, STATE).get("rows")

@@ -71,13 +71,46 @@ class FirstUse(unittest.TestCase):
             ("workshop hold off r/9", 'r/9 is at `build` and works. On hold: "later".'),
             ("workshop start r 5 6", "r/6 is at `build`"),
             ("workshop workstream on r/6", "r/6 is at `build`"),
-            ("workshop decide 5 yes", "The state of the run is unknown, as the call names none."),
             ("workshop rate r 5", "r/5 is at `qa`"),
             ("workshop focus --top r/5", "r/5 is at `qa`"),
             ("workshop merge https://github.com/o/r/pull/9 abc", "r/5 is at `qa`"),
         ):
             with self.subTest(command):
                 self.assertIn(wanted, self.guard(command)[1])
+
+    def test_the_number_of_a_decision_leads_to_its_run(self):
+        merges, card = "https://github.com/o/r/pull/8", self.home / "card.md"
+        self.save("7", "wait", reason="Which?")
+        self.save("8", "finished", pr=merges, opened=True)
+        Store(self.root).write("board.json", {"prs": {"items": [{"repo": "r", "number": 8, "title": "A change", "url": merges, "head": "abc1234", "mine": True, "move": "you", "state": "approved", "checks": "SUCCESS", "updated": "2026-11-01T10:00:00Z"}]}})
+        card.write_text("Ask: Which table?\nWhy now: Two could hold it.\nOption 1: The old one.\nOption 2: A new one.\nRecommendation: 2, it keeps them apart.\nHolds up: r/5 and r/7 wait.\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["ask", str(card)]), 0)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["needs-you", "--json"]), 0)
+        number = {"lead" if one["kind"] == "lead" else one["ref"]: one["number"] for one in json.loads(out.getvalue())["decisions"]}
+        before = snapshot(self.root)
+        stopped, waits = 'r/5 is at `qa` and is stopped. Why: "qa failed".', 'r/7 is at `build` and waits for the person. Why: "Which?".'
+        for at, (command, wanted) in enumerate((
+            (f"workshop decide {number['r/5']} yes", [stopped]),
+            (f"workshop decide {number['r/7']} {number['r/5']}", [waits]),
+            (f"workshop decide {number[merges]} yes", ["r/8 is at `build` and has finished its steps."]),
+            (f"workshop decide {number['lead']} 2", [stopped, waits]),
+            (f"workshop ask drop {number['lead']}", [stopped, waits]),
+        )):
+            with self.subTest(command):
+                self.assertEqual(self.guard(command, session=f"n{at}")[1].strip().split("\n\n")[-1].splitlines(), wanted)
+        self.assertEqual({path: held for path, held in snapshot(self.root).items() if "first-use" not in path}, before)
+
+    def test_a_number_that_leads_to_no_run_says_the_state_is_unknown(self):
+        rows = {"queue|r/6|1": {"number": 1}, "follow|5": {"number": 2}, "odd": {"number": 3}, "run|r/5|1": {"number": "4"}}
+        for at, state in enumerate(({"rows": rows}, {"rows": []}, {})):
+            Store(self.root).write("asks.json", state)
+            for number in ("1", "2", "3", "4", "9", "$n"):
+                with self.subTest(state=state, number=number):
+                    said = self.assert_once(f"workshop decide {number} yes", "decide", session=f"u{at}-{number.strip('$')}")
+                    self.assertIn("is unknown", said)
+                    self.assertNotIn("r/5", said)
 
     def test_a_run_that_cannot_be_read_still_gets_the_text(self):
         (self.root / "runs" / "r--8.json").write_text("{", encoding="utf-8")

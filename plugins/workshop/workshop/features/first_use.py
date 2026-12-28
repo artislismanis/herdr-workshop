@@ -75,16 +75,21 @@ def _acts(words: list[str]) -> bool:
     return words[0] == "follow-up" or any(map(tools.refuses_words, (words, [word for word in words if word != "--json"])))
 
 
-def _named(words: list[str], usage: str) -> list[str]:
-    """Each run or PR the words name, going by where the usage of the command has it. The number of a decision is neither."""
+def _named(store: Store, words: list[str], usage: str) -> list[str]:
+    """Each run or PR the words name, going by where the usage of the command has it. The number of a decision stands for what that decision is about."""
+    from .asks import about  # here, as only a stopped call needs it
+
     plain = [word for word in words[1:] if not word.startswith("--")]
+    first = plain[1:2] if words[0] == "workstream" or plain[:1] in (["off"], ["drop"]) else plain[:1]
+    if words[0] in ("decide", "ask"):
+        return [ref for number in first for ref in about(store, number)]
     if not re.search("key|url", usage):
         return []
     if re.search(r"<repo> \[?<key>", usage):
         return [f"{plain[0]}/{key}" for key in plain[1:]]
     if words[0] == "merge":
         return [word for word in plain if word.startswith("http")]
-    return plain[1:2] if words[0] == "workstream" or plain[:1] == ["off"] else plain[:1]
+    return first
 
 
 def _find(store: Store, ref: str) -> Run | None:
@@ -135,6 +140,6 @@ def message(event: Mapping[str, Any]) -> str:
     except (OSError, ToolError):  # with a broken feature file, the command says so itself
         return ""
     store = Store(state_root(), make=False)
-    refs = dict.fromkeys(ref for words in calls if words[0] in new for ref in _named(words, texts[words[0]].partition("\n")[0]))
-    states = [_state(store, ref) for ref in refs] or ["The state of the run is unknown, as the call names none."]
+    refs = dict.fromkeys(ref for words in calls if words[0] in new for ref in _named(store, words, texts[words[0]].partition("\n")[0]))
+    states = [_state(store, ref) for ref in refs] or ["The state of the run is unknown, as this call leads to none."]
     return "\n\n".join([OPENING, *texts.values(), "\n".join(states)])

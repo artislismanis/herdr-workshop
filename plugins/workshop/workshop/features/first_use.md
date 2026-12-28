@@ -16,6 +16,14 @@ These pass:
 
 The hook can't read some calls, such as one with an open quote. It stops one of those once where it names such a command. Every older check of the hook comes first. A call that one of them stops doesn't count as a use.
 
+`decide` sends another command, such as `send-to`. The hook gives only the text of `decide`. That text says to read `--help` of the other command first.
+
+## Which run the state is for
+
+The hook looks for the run or PR in the call. `workshop decide <number>` and `workshop ask drop <number>` have only a number. The hook looks that up in [the list of open decisions](asks.md). For a question from the Principal, it gives the state of each run on the `Holds up:` line. Runs that wait on those are left out.
+
+Some calls lead to no run. `workshop update` is one. So is a decision on a follow-up, on a PR with no run or on a number that has left the list. The hook then says the state is unknown.
+
 ## When it asks again
 
 Each text comes once in a chat. After a summary of the chat or a `/clear`, each comes once more. A resumed chat keeps what it was shown. An `Agent` helper has its own record, so it gets each text at its own first use.
