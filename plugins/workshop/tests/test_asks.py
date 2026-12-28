@@ -621,7 +621,7 @@ class Listed(unittest.TestCase):
     def test_a_merge_the_principal_may_make_is_made(self):
         self.pr()
         number = str(self.only()["number"])
-        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged.") as merged:
+        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "principal_hold", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged.") as merged:
             code, _, err = self.run_main("decide", number, "yes")
         self.assertEqual(code, 0, err)
         self.assertEqual(merged.call_args.args[2:], (PR, "abc1234"))

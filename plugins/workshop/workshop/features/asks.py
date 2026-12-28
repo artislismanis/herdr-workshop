@@ -22,7 +22,7 @@ from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
-from ..merging import saved_landing
+from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
@@ -257,6 +257,27 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
     named = sorted(named_in(LINK.sub("", card["holds_up"])))
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
+
+
+def holding(engine: Engine, strict: bool) -> list[Found]:
+    """Each open gate and question from the Principal, for the holds of a merge in merging.py. It takes no lock and writes nothing, unlike `listing`. With `strict`, a STATE that can't be read raises, as it can't tell there is no question. Without, it counts as empty."""
+    store = engine.store
+    path = store.state_path(STATE)
+    try:
+        empty = path.exists() and not path.stat().st_size
+        state = {} if empty else store.read(STATE) if strict else read_state(store, STATE)
+        rows = state.get("rows", {})
+        if strict and not all(map(sound_row, rows.values())):
+            raise ValueError("a row has the wrong shape")
+    except (OSError, ValueError, AttributeError) as failed:
+        raise ToolError(f"{STATE} can't be read, so nothing merges: {failed}") from failed
+    asked = [principal_row(ident, {"since": "", **row}) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and "card" in row]
+    runs = store.all()
+    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you"]
+    if not gates:
+        return asked
+    log = by_run(store.history())
+    return [*(run_row(engine, run, log.get((run.repo, run.key), []), runs, False, logged=log) for run in gates), *asked]
 
 
 def waiting_on(runs: list[Run]) -> dict[tuple[str, str], list[str]]:
@@ -762,7 +783,7 @@ def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: s
 
 
 def send_merge(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) -> int:
-    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url)):
+    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url) or principal_hold(engine, cfg, one.url)):
         hold(engine, one, choice, MERGE_KEY)
         print(f"Only you can merge this: {why}. Press {MERGE_KEY} on it on the board.")
         return 0

@@ -1,0 +1,371 @@
+"""The holds that the tick and the Principal share, each on both routes: features/land.md."""
+
+import isolation  # noqa: F401
+import contextlib
+import io
+import json
+import random
+import time
+import unittest
+from unittest import mock
+
+import test_land
+from test_land import GREEN, RUNNING, URL
+from workshop.boardview import Standing
+from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING
+from workshop.features import asks
+from workshop.merging import CANCEL_SAID, Updating, finish_merges, hold, merge, refused_to, saved_landing
+from workshop.shell import ToolError
+
+LOWER = "https://github.com/o/r/pull/8"
+HOLDS = ("gate", "question", "cancel", "security")
+SECURITY = "its security step was passed by hand"
+GATE = {"name": "delivery", "steps": [{"id": "approve", "kind": "gate"}]}
+
+
+class Fixture(test_land.Lands):
+    """test_land's finished run and its green draft, with none of its tests."""
+
+
+for _name in dir(test_land.Lands):
+    if _name.startswith("test_"):
+        setattr(Fixture, _name, None)
+
+
+class Holds(Fixture):
+    def gate(self, text, key="DE-7", **fields):
+        return self.other(key, pr="", stands="wait", reason=text, pipeline=GATE, step=0, **fields)
+
+    def question(self, holds_up="repo/DE-1"):
+        card = {"ask": "Is it safe?", "why_now": ["It is new."], "options": [[1, "Yes"], [2, "No"]], "picked": 1, "why": "", "holds_up": holds_up}
+        self.engine.store.write(asks.STATE, {"rows": {"lead|1|now": {"number": 1, "since": "2026-11-01T10:00:00Z", "card": card}}, "next": 2})
+
+    def passed_security(self):
+        self.engine.store.event(self.run_, "overridden", step="security", note="")  # as saved before the log said who passed it
+
+    def put(self, kind):
+        {"gate": lambda: self.gate("Is DE-1 safe to merge?"), "question": self.question, "cancel": lambda: self.engine.store.write(CANCELLED, {URL: CANCEL_SAID}), "security": self.passed_security}[kind]()
+
+    def principal(self, url=URL):
+        self.engine.person = False
+        return merge(self.engine, self.cfg(), url)
+
+    def person(self):
+        self.engine.person = True
+        said = merge(self.engine, self.cfg(), URL)
+        self.engine.person = False
+        if URL in self.engine.store.read(MERGING):
+            self.waited()
+        return said
+
+    def ticked(self):
+        self.engine.person = False
+        return self.tick()
+
+    def tick_says(self):
+        self.assertEqual(self.ticked(), [])
+        [line] = self.status()
+        return line.removeprefix("unmerged repo/DE-1 ")
+
+    def ready(self):
+        self.tools.pr.update(isDraft=False)
+
+    def saved(self):
+        return sorted((path, path.read_bytes()) for path in self.engine.store.root.rglob("*") if path.is_file())
+
+
+class Both(Holds):
+    def test_each_hold_stops_the_tick_and_the_principal_with_the_same_reason(self):
+        for kind in HOLDS:
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.put(kind)
+                why = self.tick_says()
+                with self.assertRaises(ToolError) as refused:
+                    self.principal()
+                self.assertEqual(str(refused.exception), f"{URL} isn't merged: {why}.")
+                self.assertEqual((self.merged, self.tools.pr["isDraft"], self.engine.store.read(MERGING)), ([], True, {}))
+
+    def test_no_hold_stops_your_own_merge(self):
+        for kind in HOLDS:
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.put(kind)
+                self.person()
+                self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_no_hold_stops_your_own_merge_listed(self):
+        for kind in HOLDS:
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.put(kind)
+                self.engine.person, self.tools.approve = True, mock.Mock()
+                self.give_listed(self.listed("a1"))
+                self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_refused_to_gives_the_principal_the_reason_and_you_none_and_writes_nothing(self):
+        for kind in HOLDS:
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.put(kind)
+                saved = self.saved()
+                said = refused_to(self.engine, self.cfg(), URL, person=False)
+                self.assertEqual((refused_to(self.engine, self.cfg(), URL, person=True), self.saved()), ("", saved))
+                with self.assertRaises(ToolError) as refused:
+                    self.principal()
+                self.assertEqual(said, str(refused.exception))
+
+    def test_a_stop_holds_the_tick_and_not_the_principal(self):
+        self.ready()
+        self.engine.store.write("landing.json", {URL: {"head": "", "ready": "a1"}})
+        self.other("DE-7", pr="", stands="stop", reason="DE-1 broke it")
+        self.assertIn("an open decision names it", self.tick_says())
+        self.principal()
+        self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_a_security_step_that_send_to_went_past_counts_as_passed_by_hand(self):
+        steps = self.run_.pipeline["steps"]
+        steps.insert(self.run_.index_of("ai-review") + 1, {"id": "security", "kind": "agent", "prompt": "security.md", "read_only": True, "verdict": ["PASS"]})
+        self.change(pr="", stands="stop", step=self.run_.index_of("qa"), phase="")
+        with mock.patch.object(self.engine, "advance", lambda run: run):
+            self.run_ = self.engine.send_to(self.run_, "open-pr", "Go on")
+        self.change(pr=URL, stands="finished", pushed="a1", opened=False, step=len(self.run_.pipeline["steps"]))
+        with self.assertRaisesRegex(ToolError, SECURITY):
+            self.principal()
+        self.assertEqual(self.merged, [])
+
+    def test_the_board_lists_a_pr_held_over_security_under_needs_you(self):
+        self.passed_security()
+        self.tick_says()
+        landing = saved_landing(self.engine.store, self.cfg())
+        standing = Standing.of(self.engine.store, self.engine.reviewable, time.time(), 24, landing)
+        self.assertEqual([row.group for row in standing.rows if row.url == URL], ["Needs you"])
+
+    def test_a_go_of_the_principal_lifts_no_cancel(self):
+        self.put("cancel")
+        self.ready()
+        with self.assertRaises(ToolError):
+            self.principal()
+        self.tools.approve = mock.Mock()
+        self.give_listed(self.listed("a1"))
+        self.assertEqual((self.engine.store.read(CANCELLED), self.merged), ({URL: CANCEL_SAID}, []))
+
+    def test_the_gate_of_the_run_that_lists_the_pr_does_not_hold_its_merge_listed(self):
+        self.ready()
+        listing = self.gate(f"Merge {URL}?", key="DE-5")
+        folder = self.engine.store.files(listing)
+        (folder / MERGES).write_text(f"{URL}\n", encoding="utf-8")
+        (folder / "merge-heads.json").write_text(json.dumps({URL: "a1"}), encoding="utf-8")
+        with self.assertRaisesRegex(ToolError, "an open decision names it"):
+            self.principal()
+        self.give_listed(listing)
+        self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_a_pr_no_run_opened_is_held_by_its_url_its_number_or_a_work_item_it_closes(self):
+        self.ready()
+        self.change(pr="")
+        self.tools.closes = lambda url: {"5": ["size-s", "risk-low"]}
+        for named in (URL, "#9", "#5", "repo/5"):
+            with self.subTest(named):
+                self.question(named)
+                self.assertEqual(hold(self.engine, self.cfg(), URL, "a1"), ("held", "an open decision names it: Is it safe?"))
+                with self.assertRaisesRegex(ToolError, "an open decision names it"):
+                    self.principal()
+        self.question("5 things")
+        self.principal()
+        self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_decide_by_the_principal_merges_nothing_and_says_to_press_m(self):
+        for kind in HOLDS:
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.put(kind)
+                self.engine.person = False
+                one = asks.Found("pr|x", "merge", "Merge #9?", url=URL, head="a1", number=1)
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    self.assertEqual(asks.send_merge(self.engine, self.cfg(), one, "Merge it"), 0)
+                self.assertRegex(said.getvalue(), r"Only you can merge this: .+ Press M on it on the board\.")
+                self.assertEqual(self.merged, [])
+
+
+class TwoActors(Holds):
+    def waiting_go(self):
+        """A merge of the Principal that left draft and waits for the checks that started."""
+        self.tools.mark_ready = lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", RUNNING))
+        self.assertIsInstance(self.principal(), Updating)
+
+    def look(self):
+        self.now += CI_SETTLE
+        finish_merges(self.engine, self.cfg())
+
+    def test_a_question_that_opens_as_the_merge_goes_in_stops_it(self):
+        self.ready()
+        self.tools.cool = self.question  # read as close to the merge call as a go gets
+        with self.assertRaisesRegex(ToolError, "an open decision names it"):
+            self.principal()
+        self.assertEqual(self.merged, [])
+
+    def test_a_saved_merge_of_the_principal_waits_out_a_hold_and_then_goes_in(self):
+        for kind in ("gate", "question"):
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                self.waiting_go()
+                self.put(kind)
+                self.look()
+                self.assertTrue(self.engine.store.read(MERGING)[URL]["aside"], "it gives up its turn")
+                self.tools.ci = GREEN
+                self.look()
+                self.assertEqual((self.merged, list(self.engine.store.read(MERGING)), self.engine.store.read(DROPPED)), ([], [URL], {}))
+                if kind == "gate":
+                    self.engine.store.path("repo", "DE-7").unlink()
+                else:
+                    self.engine.store.write(asks.STATE, {})
+                self.look()
+                self.assertEqual((self.merged, self.engine.store.read(MERGING)), ([(URL, "a1")], {}))
+
+    def test_your_go_that_met_a_conflict_fix_ends_where_security_was_passed_by_hand(self):
+        self.ready()
+        self.passed_security()
+        entry = {"approved": "a0", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now, "rounds": 0, "run": "", "ready": True, "fixing": "conflict-9", "fixed": "a1"}
+        self.engine.store.write(MERGING, {URL: entry})
+        self.engine.person = False
+        self.look()
+        why = self.engine.store.read(DROPPED)[URL]["why"]
+        self.assertEqual((self.engine.store.read(MERGING), self.merged), ({}, []))
+        self.assertIn(SECURITY, why)
+        self.assertIn("Press M", why)
+
+
+class BrokenFiles(Holds):
+    def write(self, name, text):
+        self.engine.store.state_path(name).write_text(text, encoding="utf-8")
+
+    def test_a_cancel_file_that_cannot_be_read_stops_the_principal_and_names_itself(self):
+        self.ready()
+        for text in ("{", "[]"):
+            with self.subTest(text):
+                self.write(CANCELLED, text)
+                with self.assertRaisesRegex(ToolError, "cancelled.json can't be read"):
+                    self.principal()
+        self.assertEqual(self.merged, [])
+
+    def test_no_list_of_questions_and_an_empty_one_hold_neither_route(self):
+        for text in (None, "", "{}"):
+            for route in (self.ticked, self.principal):
+                with self.subTest(text=text, route=route.__name__):
+                    self.doCleanups()
+                    self.setUp()
+                    if text is not None:
+                        self.write(asks.STATE, text)
+                    {"ticked": self.ticked, "principal": lambda: (self.ready(), self.principal())}[route.__name__]()
+                    self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_a_list_of_questions_that_cannot_be_read_stops_the_principal(self):
+        self.ready()
+        for text in ("{", "[]", '{"rows": []}', '{"rows": {"lead|1|x": {}}}'):
+            with self.subTest(text):
+                self.write(asks.STATE, text)
+                with self.assertRaisesRegex(ToolError, "asks.json can't be read"):
+                    self.principal()
+        self.assertEqual(self.merged, [])
+
+
+class Rules(Holds):
+    """The two rules of the shared holds, on states made from a fixed seed."""
+
+    def states(self, count=40):
+        made = random.Random(1489)
+        for at in range(count):
+            self.doCleanups()
+            self.setUp()
+            kinds = made.sample(HOLDS, made.randint(1, len(HOLDS)))
+            for kind in kinds:
+                if kind == "gate":
+                    self.gate(f"Is {made.choice(['DE-1', URL, '#9'])} safe?")
+                elif kind == "question":
+                    self.question(made.choice(["repo/DE-1", "DE-1", "#9"]))
+                else:
+                    self.put(kind)
+            self.tools.pr.update(isDraft=made.random() < 0.5)
+            yield f"{at} {kinds}", made
+
+    def test_hold_attempt_and_refused_to_give_the_same_words(self):
+        for state, made in self.states():
+            with self.subTest(state):
+                kind, why = hold(self.engine, self.cfg(), URL, "a1")
+                self.assertEqual(kind, "held")
+                if saved := made.random() < 0.5:
+                    self.engine.store.write(MERGING, {URL: {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": -CI_SETTLE, "rounds": 0, "run": "", "ready": True, "no_go": True}})
+                self.assertEqual(refused_to(self.engine, self.cfg(), URL, person=False), f"{URL} isn't merged: {why}.")
+                if saved and "cancel" not in state:  # a cancel ends a saved merge, so the two never meet
+                    self.assertEqual(self.principal(), f"{URL} waits: {why}.")
+                elif not saved:
+                    with self.assertRaises(ToolError) as refused:
+                        self.principal()
+                    self.assertEqual(str(refused.exception), f"{URL} isn't merged: {why}.")
+                self.assertEqual(self.merged, [])
+
+    def test_refused_to_writes_nothing_and_starts_nothing_however_often_it_runs(self):
+        for state, made in self.states():
+            with self.subTest(state):
+                started = mock.Mock()
+                self.tools.merge = self.tools.mark_ready = self.tools.mark_draft = self.tools.update_branch = started
+                saved = self.saved()
+                said = {refused_to(self.engine, self.cfg(), URL, person=False) for _ in range(made.randint(2, 4))}
+                self.assertEqual((len(said), self.saved(), started.call_count), (1, saved, 0))
+
+
+class LeftToThePrincipal(Holds):
+    """Each case that features/land.md leaves to the Principal, which a merge of the Principal takes as before."""
+
+    def lower(self):
+        self.tools.below, self.tools.stacked, self.tools.pr["baseRefName"] = (LOWER,), True, "layer1"
+        self.tools.against_base = lambda url, head: {"behind": 0, "base": "b1", "branch": "layer1", "mergeable": "MERGEABLE", "files": ["a.py"]}
+        self.tools.required_checks = lambda url, branch: ["ci"] if branch == "main" else []
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-low"]}
+        self.tools.author = lambda url: "app/dependabot"
+
+    def cases(self):
+        return {
+            "a stack with a layer on the list": self.lower,
+            "Dependabot": lambda: setattr(self.tools, "author", lambda url: "app/dependabot"),
+            "a change to CI": lambda: setattr(self, "files", [".github/workflows/x.yml"]),
+            "release steps": lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh it.\n"),
+            "files that cannot be read": lambda: setattr(self, "files", None),
+            "an ai-review passed by hand": lambda: self.engine.store.event(self.run_, "overridden", step="ai-review", note=""),
+            "a push by someone else": lambda: self.change(pushed="a0"),
+            "work on a conflict": lambda: setattr(self.engine, "unread_fix", lambda runs, history: True),
+            "no verdict on a reply push": lambda: (self.engine.store.note("repo", "reply-9", "pushed", commit="a1"), self.change(review_head="a1")),
+            "marked ready by you": lambda: None,
+            "put back to draft": lambda: setattr(self.tools, "timeline", lambda url: test_land.TO_DRAFT),
+            "no finished run": lambda: (self.change(pr=""), setattr(self.tools, "closes", lambda url: {"5": ["size-s", "risk-low"]})),
+        }
+
+    def test_each_case_left_to_the_principal_still_merges(self):
+        for name in self.cases():
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.cases()[name]()
+                self.principal()
+                self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_a_conflict_left_to_the_principal_gets_no_plain_merge(self):
+        self.ready()
+        self.tools.against_base = lambda url, head: {"behind": 1, "base": "b2", "branch": "main", "mergeable": "CONFLICTING", "files": ["a.py"], "theirs": ["a.py"]}
+        self.tools.strict = lambda url, branch: True
+        with self.assertRaisesRegex(ToolError, "conflicts with main"):
+            self.principal()
+        self.assertEqual(self.merged, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

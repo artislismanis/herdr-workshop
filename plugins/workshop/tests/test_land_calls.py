@@ -143,7 +143,7 @@ class Calls(test_land.Lands):
         for patch in (
             mock.patch("workshop.tools.run_json", self.hub.json), mock.patch("workshop.sources.run_json", self.hub.json), mock.patch("workshop.etags.read", etags), mock.patch("workshop.tools.run", self.hub.run),
             mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: PrepareSource(self.source, {})), mock.patch("workshop.merging.land_now"), mock.patch("workshop.tick.no_room", return_value=False),
-            mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: self.asked), mock.patch("workshop.features.second_check.holds", side_effect=lambda *_: self.second[0] if self.second else ""),
+            mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: []), mock.patch("workshop.features.asks.holding", side_effect=lambda engine, strict: self.asked),mock.patch("workshop.features.second_check.holds", side_effect=lambda *_: self.second[0] if self.second else ""),
         ):
             patch.start()
             self.addCleanup(patch.stop)

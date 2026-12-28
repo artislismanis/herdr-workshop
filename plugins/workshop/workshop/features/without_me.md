@@ -115,6 +115,17 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 
 The tick holds its own merges to [a few rules more](land.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
 
+### Shared holds
+
+These four holds stop the tick and the Principal alike:
+
+- An open gate names the work item or the PR.
+- An open question from the Principal names the work item or the PR.
+- You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
+- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass lifts this.
+
+[Landing from the tick](land.md#shared-holds) says how each one behaves.
+
 ### A PR with no run
 
 Some PRs come from no run of a work item. Workshop rates such a PR by the work items GitHub says it closes. With more than one, the highest size and the highest risk count. The merge waits for you where the PR:

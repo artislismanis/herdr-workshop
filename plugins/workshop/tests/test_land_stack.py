@@ -40,7 +40,7 @@ class Stack(test_land.Lands):
         self.on_ready = lambda url: None
         work_item = mock.Mock(**{"labels.side_effect": lambda key: self.labelled.get(key, ["size-s", "risk-low"])})
         self.asks = []
-        for patch in (mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: test_land.PrepareSource(work_item, {})), mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: self.asks)):
+        for patch in (mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: test_land.PrepareSource(work_item, {})), mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: []), mock.patch("workshop.features.asks.holding", side_effect=lambda engine, strict: self.asks)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -143,6 +143,26 @@ class Stack(test_land.Lands):
             ("a past return to draft", lambda: self.events.update({URL: TO_DRAFT}), "put back to draft"),
             ("events that can't be read", lambda: self.events.update({URL: ToolError("HTTP 502")}), "HTTP 502"),
         )
+
+    def test_a_shared_hold_on_the_lower_layer_stops_the_whole_stack_for_both(self):
+        holds = {
+            "gate or question": lambda: self.asks.append(asks.Found("x", "lead", "Is DE-1 safe?")),
+            "cancel": lambda: self.engine.store.write(CANCELLED, {URL: "it waits for a new go"}),
+            "security": lambda: self.engine.store.event(self.run_, "overridden", step="security", note=""),
+        }
+        for kind, put in holds.items():
+            with self.subTest(kind):
+                self.doCleanups()
+                self.setUp()
+                put()
+                self.tick()
+                why = self.engine.store.read(LANDING_HELD)[TOP]
+                self.assertIn(f"{URL} holds its stack: ", why)
+                self.engine.person = False
+                with self.assertRaises(ToolError) as refused:
+                    merge(self.engine, self.cfg(), TOP)
+                self.assertEqual(str(refused.exception), f"{TOP} isn't merged: {why}.")
+                self.assertEqual((self.readied, self.merges), ([], []))
 
     def test_each_rule_broken_on_the_lower_layer_alone_stops_the_whole_stack(self):
         for at in range(len(self.rules())):

@@ -413,6 +413,25 @@ class Ready(Wait):
         self.engine.tools.open_threads = lambda url: 0
         self.assertEqual(self.hear(65), [60])
 
+    def test_a_shared_hold_gets_no_line_until_it_clears_for_the_principal_or_a_lead(self):
+        workstreams.split(self.store, "r", [("1", ""), ("2", ""), ("3", "")], "The design.")
+        for n, (allowed, argv) in enumerate((("S-low", ()), ("S-medium", ()), ("S-low", ("r/1",)), ("S-medium", ("r/1",)))):
+            with self.subTest(allowed, argv=argv):
+                self.allow(allowed)
+                self.green(f"head{'abcd'[n]}")
+                self.now, self.after = NOW, {}
+                for file in ("wait-principal.json", f"wait-{WORKSTREAM}.json"):
+                    self.store.write(file, {})
+                self.store.write("cancelled.json", {PR: "it waits for a new go"})
+                self.assertEqual(self.hear(34, *argv, end="2"), [])
+                self.store.write("cancelled.json", {})
+                self.assertEqual(len(self.hear(10, *argv, end="3")), 1)
+
+    def test_a_line_is_told_as_before_where_the_holds_cannot_be_read(self):
+        self.allow("S-low")
+        (self.store.root / "cancelled.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.hear(35), [0, 30])
+
     def test_branch_rules_on_a_review_that_cannot_be_read_leave_an_admin_merge_to_the_person(self):
         self.allow("S-low", merge="admin")
         self.review = ""
