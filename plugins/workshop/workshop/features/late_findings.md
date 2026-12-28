@@ -46,7 +46,7 @@ A reply run can draft a new PR description in `pr-body.md`. The tick posts it wi
 - `replies.json` is there and empty. It was already empty when the run ended. Emptying it later doesn't let the description out.
 - Each finding has a fix, and the comment is on the PR. No fix or edit waits in the checkout.
 - `pr-body.md` reads as it did when the run ended. It has text and is a plain file of 1 MB at most.
-- Workshop finds no secret, email address or home path in the text. It first hides known kinds of token, which don't stop the post. The log gives the kind and leaves out the text.
+- Workshop finds no secret, email address or home path in the text. It first hides known kinds of token, which don't stop the post. The log gives the kind and leaves out the text. A path that starts with `~/` holds no user name, so it doesn't stop the post. Nor does a name with a version of two or three numbers, such as `ruff@0.17.6`. With four numbers it's an IP address, so it counts as an email address.
 - Nobody changed the description after the run began. Lines that workshop adds for protected files or old faults don't count. Nor do line endings or blank space at the end.
 
 Otherwise the new description waits for your go. A [second check](second_check.md) can add notes to the PR description after the run began. Those count as a change. Where a post fails, each tick tries again.

@@ -429,8 +429,9 @@ class Draft(Drafted):
         self.assertEqual((self.posted, [e["sent_by"] for e in self.kinds("pr_body_updated")]), ([("Their words", NEW)], ["go"]))
 
     def test_a_draft_that_looks_to_hold_private_text_waits_for_your_go_and_the_log_names_the_kind_alone(self):
-        for held, kind in ((HOME, "a path under the home folder"), ("a@b.example", "an email address")):
-            with self.subTest(kind):
+        home, email = "a path under the home folder", "an email address"
+        for held, kind in ((HOME, home), ("~/x of /home/ann/x", home), ("~ann/x", home), ("a@b.example", email), ("a@10.0.0.1", email), ("a@1.2.example", email)):
+            with self.subTest(held):
                 self.fresh()
                 self.drafts(text=f"{NEW}\n\nSee {held}")
                 self.left_alone()

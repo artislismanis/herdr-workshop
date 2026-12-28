@@ -19,6 +19,7 @@ from ..without_me import merge_check
 
 WHO = {PERSON: "The person", PRINCIPAL: "The Principal"}
 MOST = 300  # characters of a summary or a reason, as each is one sentence
+NAMES_NOBODY = re.compile(r"(?<![\w~])~/|@(?=v?\d+(?:\.\d+){1,2}(?![\w-]|\.\w))")  # four numbers are an IP address: late_findings.md
 
 
 def answers(path: Path) -> dict[str, dict[str, Any]]:
@@ -139,7 +140,7 @@ def post_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, h
             listed = fold_new(begun, protected_edit.added_to(engine, reply, begun))  # as workshop lists files on an open PR
             if current not in (plain(begun), plain(engine._scrub(reply, listed))):
                 return "someone changed the description after the run began"
-            if private := private_in([sent]):
+            if private := private_in([NAMES_NOBODY.sub(" ", sent)]):
                 return f"its drafted description looks to hold {private}"
             engine.tools.edit_pr_body(Path(reply.worktree or reply.repo_path), delivery.pr, text)
     except STOPS as failed:
