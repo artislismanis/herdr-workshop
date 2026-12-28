@@ -83,7 +83,7 @@ Known limits:
 | Deleting on GitHub | `gh repo delete`, `gh release delete`, and writes through `gh api` |
 | Changing what workshop decides from | writes to workshop's config folder, to its state folder except the run folders under `runs/`, to `work-item.json` in a run folder, and to `~/.local/state/workshop-suite`. The Bash part is best-effort |
 | Writing the verdict of a check | writes to the run folder of a second check or a second AI review, by all but its own agent. The Bash part is best-effort |
-| Clicking for you | the Principal is refused `workshop question-guard`. It is also refused `herdr agent send-keys`, `herdr agent prompt`, `herdr pane run` and `herdr pane send*` to its own pane. [Your click](../../plugins/workshop/workshop/features/without_me.md#what-proves-the-click) lets it queue a work item the list leaves out, or settle a gate |
+| Clicking for you | the Principal is refused `workshop question-guard`. It is also refused `herdr agent send-keys`, `herdr agent prompt`, `herdr pane run` and `herdr pane send*` to its own pane. [Your click](../../plugins/workshop/workshop/features/without_me.md#what-proves-the-click) lets it queue a work item the list leaves out. No Claude session settles a gate without that click |
 | Lifting this list | edits to Claude's settings files |
 | Widening its own rights | edits by the file tools of a run agent to any `.mcp.json` and any file in a `.claude` folder, at any depth in the worktree |
 

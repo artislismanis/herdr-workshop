@@ -34,7 +34,10 @@ LETTERS = ["a", "b", " ", "\n", "\r", "\t", '"', "'", "\\", "`", "$", "|", "{", 
 
 
 class MovedStop(unittest.TestCase):
-    setUp = test_asks.Listed.setUp
+    def setUp(self):
+        test_asks.Listed.setUp(self)
+        os.environ["CLAUDECODE"] = ""  # a script, which needs no click at a gate
+
     save = test_asks.Listed.save
     stop = test_asks.Listed.stop
     run_main = test_asks.Listed.run_main
