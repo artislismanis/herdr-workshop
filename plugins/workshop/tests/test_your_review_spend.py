@@ -66,8 +66,8 @@ class YourReview(Shared):
         self.says("fix", "fix1", 1200)
         self.step(self.run_of("ci-7", fixing=True), 1150, 1300)
         self.your_review(1400)
-        self.assertEqual(self.counted(), Counter(["talk1", "fix1"]))
         self.assertEqual(sum(e["turns"] for e in self.rounds()), 2)
+        self.assertEqual(self.counted(), Counter(["talk1", "fix1"]))
         self.assertEqual([e["ids"] for e in self.rounds("your-review")], [["talk1"]])
 
     def test_a_fix_billed_after_your_review_gets_the_same_total(self):
