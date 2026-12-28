@@ -248,7 +248,7 @@ class Clock(Home):
 
         self.held_for(40)
         engine = mock.MagicMock()
-        engine.tools.reads = {}
+        engine.tools.reads, engine.store.root = {}, self.root
         with cli_patch("name_check", return_value=False), cli_patch("warm_watched", return_value={}), cli_patch("consult_operator"), cli_patch("check_chat"), cli_patch("poll"), \
                 mock.patch("workshop.tick.score"), mock.patch("workshop.tick.open_health", return_value=(0, 0)), cli_patch("tick", side_effect=tick), mock.patch("workshop.workstream_lead.collect"), \
                 contextlib.redirect_stdout(io.StringIO()) as out:

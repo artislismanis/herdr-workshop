@@ -4,7 +4,7 @@ import contextlib
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -99,7 +99,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
     return {"id": ref, "reply": reply["result"], "failed": failed, "open": list(work_items)}
 
 
-def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """A look at each run that merged after the feature first ran, which changes nothing but its spend and the first mark, so it runs outside the lock."""
     settings = role_settings(cfg, "operator")
     if settings.get("enabled") is False:
@@ -108,9 +108,9 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
     if "since" not in state:
         engine.store.write(STATE, state | {"since": now()})  # only what merges after this counts. The one write outside the lock: it happens once, and only where no mark exists
         return []
-    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps():
+    if max([state.get("after", 0), *(one.get("after", 0) for one in saved)]) > engine.clock() or engine.throttle.hold_steps():
         return []
-    looked, found = set(state.get("looked", [])), []
+    looked, found = {*state.get("looked", []), *(one["id"] for one in saved if "id" in one)}, []
     for event in engine.store.history():
         ref = f"{event['repo']}/{event['key']}"
         if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not engine.store.exists(event["repo"], event["key"]):
@@ -170,6 +170,8 @@ def settle(engine: Engine, found: dict[str, Any]) -> None:
     if found["failed"]:
         engine.store.note(repo, key, "check_failed", reason=found["failed"])
         engine.store.write(STATE, state | {"looked": looked, "after": 0})
+        return
+    if not engine.store.exists(repo, key):
         return
     run = engine.store.load(repo, key)
     follow_ups = follow_ups_of(state)

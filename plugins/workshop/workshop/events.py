@@ -381,6 +381,8 @@ EVENTS = {
     "went_on": Event("2026-12-01", "A run held on a prompt in its agent's pane went on by itself, as the agent had since finished its step.", {"step": STEP, "reason": Field("why it had held")}),
     "unresolved": Event("2026-12-14", "A tick found a host that doesn't resolve, so it did nothing, or found that names resolve again. Logged when that changes, not every tick.", {"reason": Field("which hosts and nameservers, empty once names resolve again")}),
     "watch_stopped": Event("2026-11-30", "The watch on a delivery's PR ended.", {"reason": Field("`merged`, `closed`, `dropped`, `removed`, `turned off` or `days up`", mark=NAME)}),
+    "looks_saved": Event("2026-12-28", "A timed tick ended with no lock, so what the Operator found waits for a later tick.", {"looks": Field("how many looks this tick saved", mark=NUMBER)}),
+    "looks_used": Event("2026-12-28", "A tick applied looks that an earlier tick saved.", {"looks": Field("how many it applied", mark=NUMBER)}),
     "watch_read": Event("2026-12-08", "What the PR watch read from GitHub for a repo in about an hour of ticks.", {"ticks": Field("how many ticks had a watched PR", mark=NUMBER), "calls": Field("the GitHub reads the watch made in them, batched queries included and the shared read of the open PRs left out", mark=NUMBER), "fell_back": Field("the ticks whose batched query failed, so each PR was read on its own", mark=NUMBER)}),
     "watching": Event("2026-11-30", "The watch began on a delivery's PR, or began again after it was turned off."),
     "write_dropped": Event("2026-12-07", "A pending work item write was dropped, as its run's file had gone.", {"write": Field("`comment` or `move`", mark=NAME)}),
