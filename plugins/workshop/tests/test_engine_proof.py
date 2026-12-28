@@ -5,7 +5,7 @@ import shutil
 import unittest
 from unittest import mock
 
-from fakes import Case, WorkItem, edited, to_draft
+from fakes import SUMMARY, Case, WorkItem, edited, to_draft
 from workshop.engine_base import CI_SETTLE, Stop, pr_text
 from workshop.pipeline import load, prompt_text
 
@@ -113,7 +113,7 @@ class Table(Case):
         self.assertIn("| Keeps the lines | `test_keeps` |", self.file("evidence.md"))
         self.assertNotIn("test_one", self.file("evidence.md"))
         described = self.kept() / "pr.md"
-        described.write_text(f"DE-1 Keep the lines\n\n{built()}", encoding="utf-8")
+        described.write_text(f"DE-1 Keep the lines\n\n{SUMMARY.replace('Nothing.', 'One line.')}\n{built()}", encoding="utf-8")
         self.assertEqual(pr_text(described, "DE-1", [], text)[2], "")
 
     def test_a_failed_row_near_a_finding_column_is_sent_back(self):

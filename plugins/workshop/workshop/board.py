@@ -28,6 +28,7 @@ from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
+from .pr_folds import SENT
 from .where import WHERE
 from .review import read_agent_file
 from .prs import FAILING
@@ -446,7 +447,7 @@ class Board:
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
     def reports(self, run: Run) -> tuple[str, ...]:
-        found = [p for p in self.store.files(run).iterdir() if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE)]
+        found = [p for p in self.store.files(run).iterdir() if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
         return tuple(str(p) for p in sorted(found, key=lambda p: p.lstat().st_mtime, reverse=True))
 
     def panelled(self, width: int) -> bool:

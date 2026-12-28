@@ -8,6 +8,7 @@ from .boardview import BLANK, clean
 from .engine_base import NO_STEPS, is_step
 from .hidden import _rule
 from .livecheck import LINE as LIVE_CHECK
+from .pr_folds import what
 from .review import HEADING, VERDICT, fenced, read_agent_file, sections
 from .store import Run
 from .tools import STOCK
@@ -62,7 +63,7 @@ def table_rule(line: str) -> bool:
 
 
 def first_paragraph(text: str) -> str:
-    """The first one below the title, past any heading and comment."""
+    """The first one below the title, past any heading and comment, and of a summary its `What` line alone."""
     lines = text.strip().splitlines()[1:]
     code, found, comment = fenced(lines), [], False
     for number, line in enumerate(lines):
@@ -73,7 +74,7 @@ def first_paragraph(text: str) -> str:
                 break
         elif not fence_line(code, number):
             found.append(line)
-    return "\n".join(found)
+    return what("\n".join(found)) or "\n".join(found)
 
 
 def change(run: Run, folder: Path) -> str:

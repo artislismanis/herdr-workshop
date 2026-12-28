@@ -55,6 +55,7 @@ class Criteria(unittest.TestCase):
             "after a line of prose": report(f"{ours}\n\nEach finding of the review has a test:\n\n{self.FINDINGS}"),
             "after a blank line": report(f"{ours}\n\n{self.FINDINGS}"),
             "under a subheading": report(f"{ours}\n\n### Findings\n{self.FINDINGS}"),
+            "with a line of dashes between its rows": report(f"{ours}\n\n{self.FINDINGS}\n|---|---|\n| F3 | `test_three` |\n|-|\n| F4 | `test_four` |"),
             "with a status column": report(f"{ours}\n\n| # | **Finding** | Status |\n|:--|---|--:|\n| 1 | F1 | fixed |"),
             "before it": report(ours).replace(HEAD, f"{self.FINDINGS}\n\n{HEAD}"),
         }.items():

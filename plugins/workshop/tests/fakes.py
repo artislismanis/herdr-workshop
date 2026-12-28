@@ -1107,6 +1107,7 @@ class Case(unittest.TestCase):
         self.assertEqual(run.stands, "stop")
         return run
 
+SUMMARY = "**What:** Moves the facts.\n**Why:** Nobody could find them.\n**Context:** One page holds them all.\n**Check before you merge:** Nothing.\n"  # what pr-text writes on top of each description
 TEMPLATE = "## Description\n<!-- what and why -->\n\n## Related Issue\n<!-- the work item -->\n"
 
 HOOKS = '{"hooks": {"Stop": ["x"]}}'

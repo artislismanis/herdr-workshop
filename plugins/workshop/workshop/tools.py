@@ -355,6 +355,14 @@ def fix_reason(fix: dict[str, Any]) -> str:
     return f"{fix['title']}\n\n{fix['body']}".strip()
 
 
+def _summary_of(url: str) -> str:
+    """The message of a squash: the summary on top of the PR as GitHub has it. Nothing where it has none, and GitHub then writes the message."""
+    from .pr_folds import squash_message  # here, as proof.py imports this module
+
+    pr = run_json("gh", "pr", "view", url, "--json", "body,commits")
+    return squash_message(pr.get("body") or "", [commit.get("messageBody") or "" for commit in pr.get("commits") or []])
+
+
 class CommitRefused(ToolError):
     """The repo's own commit checks said no. Their output says why."""
 
@@ -1691,9 +1699,10 @@ class Tools:
         """By the first method the repo allows, squash before a merge commit before a rebase. GitHub refuses it if the PR's head isn't sha."""
         allowed = run_json("gh", "repo", "view", url.split("/pull/")[0], "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
         method = next(flag for key, flag in (("squashMergeAllowed", "--squash"), ("mergeCommitAllowed", "--merge"), ("rebaseMergeAllowed", "--rebase")) if allowed[key])
+        said = _summary_of(url) if method == "--squash" else ""
         try:
             try:
-                run("gh", "pr", "merge", url, method, "--match-head-commit", sha, *(["--admin"] if admin else []))
+                run("gh", "pr", "merge", url, method, "--match-head-commit", sha, *(["--admin"] if admin else []), *(["--body", said] if said else []))
             except ToolError as refused:
                 if "part of a stack" not in str(refused):
                     raise

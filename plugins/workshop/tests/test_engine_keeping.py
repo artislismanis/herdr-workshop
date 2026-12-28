@@ -26,7 +26,7 @@ from workshop.pipeline import load  # noqa: E402
 from workshop.settle import SETTLED  # noqa: E402
 from workshop.shell import Limited, Offline, ToolError, on_screen  # noqa: E402
 from workshop.store import Run  # noqa: E402
-from fakes import Case, FakeSource, OnAPr, acted, edited, stacked_on_a_conflict, to_draft  # noqa: E402
+from fakes import SUMMARY, Case, FakeSource, OnAPr, acted, edited, stacked_on_a_conflict, to_draft  # noqa: E402
 
 NASTY = "feat;touch${IFS}pwned;x"  # git allows it as a branch name
 
@@ -1162,7 +1162,7 @@ class WorkItemCi(Case):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build")
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
-        (self.kept() / "pr.md").write_text("DE-1 Move the facts\n\nWhy.\n\n## How to revert\n\nRevert the squash commit.", encoding="utf-8")
+        (self.kept() / "pr.md").write_text(f"DE-1 Move the facts\n\n{SUMMARY}\nWhy.\n\n## How to revert\n\nRevert the squash commit.", encoding="utf-8")
         run = self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
         self.assertEqual((run.stands, run.current["id"], run.phase), ("working", "ci", "pushed"))
         return run

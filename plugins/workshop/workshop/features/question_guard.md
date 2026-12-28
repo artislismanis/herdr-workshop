@@ -53,7 +53,7 @@ Where workshop can't work out the risk this way, the box has the same line as th
 
 Workshop writes these lines from the files in the folder of the run. They go into [the short text](question_first.md#the-short-text) of the box, the board and `workshop needs-you`. A long `What it does` line is cut or left out there. The card from `a` cuts each line after a few rows.
 
-- `What it does` is the first paragraph of the PR text in `pr.md`. With no text there, it comes from `work-item.md`. With neither, the line is left out. A sweep proposal has no such line.
+- `What it does` is the `What` line of the summary in `pr.md`. Where `pr.md` has no summary, workshop takes its first paragraph. Where `pr.md` has no text, it comes from `work-item.md`. Where neither file has text, the line is left out. A sweep proposal has no such line.
 - `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. Workshop gives a heading a line of its own only where a step sits under it. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
 - `Release steps` says why `build.md` gives no step, or gives the path of a file that can't be read. Steps can still be left to do.
 
