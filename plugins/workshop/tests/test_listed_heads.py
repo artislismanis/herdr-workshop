@@ -18,7 +18,7 @@ STOPS = ({}, {"stands": "wait", "step": 1, "reason": "Accept the plan?"}, {"reas
 def heads_before(engine, run):
     folder = engine.store.files(run)
     heads = merge_heads(folder)
-    return tuple(f"#{url.rsplit('/', 1)[-1]} at {heads[url][:7]}" for url in listed_prs(folder, engine.store.all()) if heads.get(url))
+    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder, engine.store.all()))
 
 
 class ListedHeads(unittest.TestCase):
@@ -59,7 +59,7 @@ class ListedHeads(unittest.TestCase):
         self.write(run, MERGES, "https://github.com/own/repo/pull/7\nhttps://github.com/own/repo/pull/8\n")
         self.write(run, MERGE_HEADS, json.dumps({"https://github.com/Own/Repo/pull/7": "abc1234def"}))
         engine = mock.Mock(store=self.store, choices=lambda run: ([], "", "retry"))
-        lines = ("#7 at abc1234",)
+        lines = ("#7 at abc1234", "#8 with no commit recorded, so it asks again")
         self.assertEqual(stopcards.listed_heads(engine, run), lines)
         self.assertLessEqual(set(lines), {line for card in stopcards.plain_cards(engine, run) for line in card.context})
 

@@ -9,7 +9,6 @@ Your go covers the code you saw. A PR turned back into a draft, or with a run at
 
 import fcntl
 import json
-import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
@@ -24,7 +23,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, at_gate, end_go, forget_settled, hold_listed, listed_prs, merge_heads, named_at, one_spelling, pr_key, running_goes, unfinished, unproven_by
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -38,7 +37,6 @@ from .without_me import ASKS_CHANGES, DUE, NOT_ENDED, NO_VERDICT, RUNNING, allow
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 UNPASSED = "its checks haven't passed"
 DEPENDABOT, TO_DRAFT = "it is from Dependabot", "it was put back to draft"  # neither ever clears
-NO_COMMIT = "no commit was recorded when you were asked"
 LANDING_LOCK = "landing.lock"  # held by the one process at work on the tick's merges: features/land_soon.md
 
 
@@ -441,11 +439,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         log_refusal(engine, repo, refusal)
         raise
     except ToolError as refused:  # GitHub can still be settling the merge before this one, so everything is looked at again
-        try:
-            state = engine.tools.pr_state(url, fresh=True)["state"]
-        except STOPS as unread:  # the tick's `sent` mark stays, so settle_sent() asks again
-            raise refused from unread
-        if state != "MERGED":  # a 502 can follow the merge itself
+        if not (tick and engine.tools.pr_state(url, fresh=True)["state"] == "MERGED"):  # a 502 can follow the merge itself
             if tick:
                 unsend(engine, heads)
             if tries <= 1 or "Base branch was modified" not in str(refused):
@@ -1323,14 +1317,12 @@ def drop(engine: Engine, url: str) -> None:
     engine.store.write(MERGING, {other: entry for other, entry in engine.store.read(MERGING).items() if other != url})
 
 
-def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "", old_go: bool = False, named: list[str] | None = None) -> str:
+def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "", old_go: bool = False) -> str:
     """The PRs a run listed, approved and merged on your go. The agent never does it, so auto mode has nothing to refuse.
 
     Each merges only at the head recorded when you were asked. One that has moved, or has none, is asked about again, once. A second AI review's offer isn't: a moved head ends it.
     One being brought up to date is waited for, and the agent is answered once none is. ready is the one whose checks the tick has seen pass.
     old_go says no command gave this, as an earlier go is carried on. That finishes the merge of ready and starts none. Without it, this is a new go for each PR listed, for the target each has before any merges.
-    named is for a yes on a card: each PR it named, as named_at() words it. The go is for those alone, and with none of them it's refused.
-    A run that is owed its answer gets that alone, whoever sends the command.
     """
     folder = engine.store.files(run)
     if not (urls := listed_prs(folder, engine.store.all())):
@@ -1340,36 +1332,22 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     stopped: dict[str, str] = dict(heads.get("held", {}))  # why each one isn't merged, kept while others are waited for
     moved: dict[str, tuple[str, str]] = {url: (head, why) for url, (head, why) in heads.get("moved", {}).items()}  # each one's head now, and why it wasn't merged, kept too
     aims: dict[str, dict[str, Any] | Exception] = {}  # the target of your go for each, or why it can't be read
-    before: dict[str, str] = {}  # why an earlier go ended, for the question about a PR that lost its commit with it
     waiting: list[str] = []
     unread: list[str] = []
-    unnamed: set[str] = set()  # what your card leaves out, so your yes gives these nothing: features/land.md
-    if named is not None:
-        at = {named_at(url, heads[url]): url for url in urls if heads.get(url)}
-        if not named or not at.keys() >= set(named):
-            raise ToolError("The PRs listed changed since that card opened, so nothing was merged. Open it again.")
-        unnamed = set(urls) - {at[pr] for pr in named} | running_goes(engine.store, run)  # one that waits had its yes on this card already
-    owed = not (folder / MERGES).stat().st_mtime_ns and run.stands in ("wait", "stop") and (run.current or {}).get("kind") == "agent"  # each PR has its result, and only the answer failed: features/land.md
-    old_go = old_go or bool(ready) or owed
+    old_go = old_go or bool(ready)
     if not old_go:
         engine._log_answer(run, "approved")
         try:
-            end_ticks(engine, {url: heads.get(url, "") for url in urls if url not in unnamed})
+            end_ticks(engine, {url: heads.get(url, "") for url in urls})
         except Offline:
             raise
         except STOPS:  # the loop meets it again, and the run is answered
             pass
         if engine.person and (stopped or moved):  # why your earlier go ended says nothing of this one, which is taken by now
-            before = stopped | {url: why for url, (_, why) in moved.items()}
             stopped, moved = {}, {}
             heads = {key: value for key, value in heads.items() if key not in ("held", "moved")}
-        merged = engine.store.read(MERGED_PRS)
-        if "go" not in heads or any(heads.get(url) and url not in unnamed and url not in merged for url in urls):  # a go that gives no PR anything leaves an older one its place
-            heads = heads | {"go": "given"}
-        (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
+            (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
         for url in urls:
-            if url in unnamed:
-                continue
             try:
                 if (pr := engine.tools.pr_state(url))["state"] != "MERGED":
                     aims[url] = target_of(engine, url, pr["baseRefName"], cfg["repos"][repo_of(cfg, url)[0]].get("base", "main"))
@@ -1390,7 +1368,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
             pending = pending | {"run": f"{run.repo}/{run.key}"}
             engine.store.write(MERGING, engine.store.read(MERGING) | {url: pending})
         try:
-            if url not in engine.store.read(MERGED_PRS) and (pr := engine.tools.pr_state(url))["state"] != "MERGED":
+            if (pr := engine.tools.pr_state(url))["state"] != "MERGED":
                 if url in stopped:
                     continue
                 if url in moved:  # refused already, so you're asked about the head it has by then
@@ -1398,9 +1376,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                         moved[url] = engine.tools.checks(url)[0], moved[url][1]
                     continue
                 if pending and url != ready:
-                    if engine.person and url in unnamed:
-                        unread.append(f"{url} keeps the go it had. For a new one, run `workshop merge {url}`.")
-                    elif engine.person and not old_go:  # a new go, which counts where it is for the commit that waits
+                    if engine.person and not old_go:  # a new go, which counts where it is for the commit that waits
                         approved, head = heads.get(url, ""), engine.tools.checks(url)[0]
                         if approved in (pending["approved"], head):
                             take_over(engine, url, pending, head, aim(), seen=approved == head)
@@ -1409,8 +1385,8 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                 if old_go and url != ready:
                     raise ToolError("your go for it ended before it merged. Give a new one.")
                 approved, head = heads.get(url, ""), engine.tools.checks(url)[0]
-                if not approved or url in unnamed:
-                    moved[url] = head, before.get(url, NO_COMMIT)
+                if not approved:
+                    moved[url] = head, "no commit was recorded when you were asked"
                     if pending:
                         drop(engine, url)
                     continue
@@ -1430,10 +1406,8 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     continue
                 if pending and pending.get("fixed"):
                     engine.store.note(run.repo, run.key, "operator_acted", act="merge", pr=url)
-            engine.store.write(MERGED_PRS, {url: ""} | engine.store.read(MERGED_PRS))  # one merged by hand on GitHub is on offer no longer
             done.append(url)
             moved.pop(url, None)
-            stopped.pop(url, None)  # it can merge after it was told as failed
         except tools.HeadMoved as refusal:
             moved[url] = refusal.head, str(refusal)
             if pending and (run.independent or heads.get("reasked")):  # nothing asks you again
@@ -1446,71 +1420,37 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     unread.append(f"{url} keeps the go it had. Where its base has changed, give yours again: {failure}")
                 waiting.append(url)
                 continue
-            if url in stopped or url in moved:  # it has its reason, and a failed read changes nothing
-                continue
             stopped[url] = " ".join(str(failure).split())
             if pending and pending.get("drafted"):
                 stopped[url] += back_to_draft(engine, url)
             if pending:
                 leave_notice(engine, url, stopped[url], f"{run.repo}/{run.key}")
-            if url not in merge_heads(folder).get("held", {}):  # else a go that merge() dropped has logged it
-                engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=stopped[url])
-                hold_listed(folder, url, stopped[url])
         if pending:
             drop(engine, url)
     done = list(dict.fromkeys(done))
-    heads = merge_heads(folder)  # read again, as a go that ended meanwhile took its commit with it
     if waiting:
-        kept = {key: value for key, value in heads.items() if key not in moved}
-        (folder / MERGE_HEADS).write_text(json.dumps(kept | {"held": stopped, "moved": moved}, indent=2), encoding="utf-8")
-        with suppress(FileNotFoundError):
-            os.utime(folder / MERGES)  # an earlier go can have settled it: features/land.md
+        (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": stopped, "moved": moved}, indent=2), encoding="utf-8")
         return "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", f"Waiting on checks: {', '.join(waiting)}. {run.key}'s agent is answered once they're done.", *unread])
     failed += [f"{url}: {why}" for url, why in stopped.items()]
-    busy = at_gate(run) or run.stands in ("wait", "stop") and heads.get("go") == "earlier"  # it waits on something else, which a question about these would hide
-    if moved and not busy and not heads.get("reasked") and not run.independent:  # a second AI review's offer is for the commit it read, so a moved head ends it
+    if moved and not heads.get("reasked") and not run.independent:  # a second AI review's offer is for the commit it read, so a moved head ends it
         (folder / MERGES).write_text("".join(f"{url}\n" for url in moved), encoding="utf-8")
         record = {url: head for url, (head, _) in moved.items()} | {"reasked": True, "done": done, "failed": failed}
         (folder / MERGE_HEADS).write_text(json.dumps(record, indent=2), encoding="utf-8")
-        brief = asked_again(run, {url: head for url, (head, _) in moved.items()}, {url: why for url, (_, why) in moved.items()}, done, failed)
+        brief = asked_again(run, {url: head for url, (head, _) in moved.items()}, heads, done, failed)
         engine.ask_again(run, brief, "question")
         return brief
     failed += [f"{url}: {why}" for url, (_, why) in moved.items()]
-    for url, why in end_moved(engine, cfg, folder, heads | {"held": stopped, "moved": moved}).items():
-        if busy:  # nobody asks you about it
-            leave_notice(engine, url, why, f"{run.repo}/{run.key}")
+    (folder / MERGES).unlink(missing_ok=True)  # a tick that saw the merge first has closed the offer
+    (folder / MERGE_HEADS).unlink(missing_ok=True)
     text = "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", *([f"Not merged: {'; '.join(failed)}"] if failed else [])])
-    for path in (folder / MERGES, folder / MERGE_HEADS):
-        with suppress(FileNotFoundError):
-            os.utime(path, ns=(0, 0))
-    try:
-        engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
-    except KeyError as closed:  # as at a gate, so you hear here what became of each
-        raise KeyError(f"{closed.args[0]}. {' '.join(text.split())}") from closed
-    forget_settled(folder)
+    engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
     return text
 
 
-def end_moved(engine: Engine, cfg: dict[str, Any], folder: Path, heads: dict[str, Any]) -> dict[str, str]:
-    """Ends each listed PR whose head moved and that nobody is asked about again, and returns why by URL. Each is held from here on, so it's logged once."""
-    if ended := {url: why for url, (_, why) in heads.get("moved", {}).items()}:
-        for url, why in ended.items():
-            engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
-        kept = {key: value for key, value in heads.items() if key not in ended}
-        (folder / MERGE_HEADS).write_text(json.dumps(kept | {"held": heads.get("held", {}) | ended, "moved": {}}, indent=2), encoding="utf-8")
-    return ended
-
-
-def asked_again(run: Run, moved: dict[str, str], whys: dict[str, str], done: list[str], failed: list[str]) -> str:
-    """A whole brief, or the card would fall back on the step's report, which asks about the old commits. whys says why each one isn't merged."""
-
-    def since(why: str) -> str:
-        if tools.HeadMoved.SAID.search(why):
-            return "changed since you approved it"
-        return "had no commit recorded" if why == NO_COMMIT else f"wasn't merged ({' '.join(why.split()).rstrip('.')})"
-
+def asked_again(run: Run, moved: dict[str, str], heads: dict[str, Any], done: list[str], failed: list[str]) -> str:
+    """A whole brief, or the card would fall back on the step's report, which asks about the old commits."""
     number = {url: f"#{url.rsplit('/', 1)[-1]}" for url in moved}
-    changed = [f"{number[url]} {since(whys.get(url, NO_COMMIT))}, now at {head[:7]}." for url, head in moved.items()]
+    changed = [f"{number[url]} {'changed since you approved it' if heads.get(url) else 'had no commit recorded'}, now at {head[:7]}." for url, head in moved.items()]
     merged = f"Merged: {', '.join(done) or 'none'}."
     others = [f"Also not merged: {'; '.join(failed)}."] if failed else []
     asks = " and ".join(f"{number[url]} at {head[:7]}" for url, head in moved.items())
@@ -1668,19 +1608,15 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             return
         if (kind == "held") != pending.get("aside", False):  # kept, as a new try would need a new review: features/land.md
             wait_for(engine, url, pending := pending | {"aside": kind == "held"})
-    over = listed and run_over(engine, listed)  # then its go is too
-    if state == "CLOSED" and not tick:
+    if listed and engine.store.find(listed).over:  # dropped or over, so its go is too
+        drop(engine, url)
+    elif state == "CLOSED" and not tick:
         engine.store.write(UPDATES_CHECKED, engine.store.read(UPDATES_CHECKED) | {url: engine.clock()})  # or forget_updates takes the notice off at once
         give_up(engine, cfg, url, pending | {"drafted": False}, "Your go ended, as someone closed the PR.")
     elif state != "OPEN":
         drop(engine, url)
-        if over:
-            tell_moved(engine, cfg, listed)
-        elif listed:
+        if listed:
             tell_run(engine, cfg, url, listed)
-    elif over:
-        pushed = head != pending["from"] and not updated
-        give_up(engine, cfg, url, pending | ({"drafted": False} if pushed else {}), f"Your go ended, as {listed}, the run that listed it, is over.")
     elif elsewhere:
         give_up(engine, cfg, url, pending, elsewhere)
     elif pending.get("fixing") and "merge" not in acts_of(cfg):
@@ -1774,41 +1710,15 @@ def leave_notice(engine: Engine, url: str, why: str, run: str = "") -> None:
 
 def give_up(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], why: str) -> None:
     """Ends a saved merge and tells you. One of the tick has each layer marked as tried by now, so no failed read here can lose that: features/land.md."""
-    end_go(engine.store, url, why)
+    drop(engine, url)
     if pending.get("drafted"):
         why += back_to_draft(engine, url)
-    listed = "" if pending["run"] and run_over(engine, pending["run"]) else pending["run"]
-    leave_notice(engine, url, why, listed)
+    leave_notice(engine, url, why, pending["run"])
     engine.verdicts.update({layer: {"kind": "leave", "why": why} for layer in pending.get("stack") or [url]})
     engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
     engine.tools.notify(f"Workshop: #{url.rsplit('/', 1)[-1]} wasn't merged", f"{why} {url}")
-    if listed:
-        tell_run(engine, cfg, url, listed, why)
-    elif pending["run"]:
-        tell_moved(engine, cfg, pending["run"])
-
-
-def run_over(engine: Engine, ref: str) -> bool:
-    """Whether the run that listed a PR takes no answer: it's over, or its file is gone."""
-    try:
-        return engine.store.find(ref).over
-    except KeyError:
-        return True
-
-
-def tell_moved(engine: Engine, cfg: dict[str, Any], ref: str) -> None:
-    """Tells you of each listed PR whose head moved, once the run that would ask about it again is over. One that has merged since is left out."""
-    repo, _, key = ref.rpartition("/")
-    folder = engine.store.path(repo, key).with_suffix("")  # the file of the run can be gone
-    heads, moved = merge_heads(folder), {}
-    for url, found in heads.get("moved", {}).items():
-        with suppress(*STOPS):
-            if engine.tools.pr_state(url)["state"] == "MERGED":
-                continue
-        moved[url] = found
-    for url, why in end_moved(engine, cfg, folder, heads | {"moved": moved}).items():
-        leave_notice(engine, url, why)
-        engine.tools.notify(f"Workshop: #{url.rsplit('/', 1)[-1]} wasn't merged", f"{why} {url}")
+    if pending["run"]:
+        tell_run(engine, cfg, url, pending["run"], why)
 
 
 def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str = "") -> None:
@@ -1819,9 +1729,9 @@ def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str =
         if url not in listed_prs(folder, engine.store.all()):
             raise ToolError(f"{ref} no longer lists {url}.")
         if why:
-            hold_listed(folder, url, why)
+            heads = merge_heads(folder)
+            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
         print(merge_listed(engine, cfg, run, "" if why else url, old_go=True))
     except STOPS as failed:
-        with suppress(*STOPS):
-            end_go(engine.store, url, " ".join(str(failed).split()))  # or every tick would try again
+        drop(engine, url)  # or every tick would try again
         engine.tools.notify(f"Workshop: {ref} needs you", f"Its listed merges couldn't be finished: {failed}")

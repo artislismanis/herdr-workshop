@@ -15,7 +15,7 @@ from unittest import mock
 import test_land
 from fakes import Case
 from workshop import __main__ as cli, open_prs, tick
-from workshop.engine_base import LANDING, MERGE_HEADS, MERGES, MERGING
+from workshop.engine_base import LANDING, MERGES, MERGING
 from workshop.features import asks, merge_clash, question_guard
 from workshop.shell import Offline, ToolError
 from workshop.tools import NoCommit, Tools
@@ -556,7 +556,6 @@ class Decisions(World):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "ask.md").write_text("Ask: Merge these?\nWhy now: They are ready.\nOption 1: Merge them. Fast.\nOption 2: Wait. Slow.\nRecommendation: 1, as both passed.\n", encoding="utf-8")
         (folder / MERGES).write_text(f"{url(1)}\n", encoding="utf-8")
-        (folder / MERGE_HEADS).write_text(json.dumps({url(1): "h1"}), encoding="utf-8")
         return run
 
     def test_a_merge_decision_and_a_list_to_merge_say_the_clash_and_keep_their_numbers(self):
@@ -665,7 +664,6 @@ class Landing(test_land.Lands):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "ask.md").write_text("Ask: Merge these?\nWhy now: They are ready.\nOption 1: Merge them. Fast.\nOption 2: Wait. Slow.\nRecommendation: 1, as both passed.\n", encoding="utf-8")
         (folder / MERGES).write_text(f"{test_land.TOP}\n", encoding="utf-8")
-        (folder / MERGE_HEADS).write_text(json.dumps({test_land.TOP: "a1"}), encoding="utf-8")
         merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
         row = next(one for one in asks.listing(self.engine, self.cfg()) if one.run and one.run.key == "DE-3")
         self.assertIn(test_land.URL, " ".join(row.entry()["why_now"]))

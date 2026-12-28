@@ -720,8 +720,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "merge-listed":
                 from .features import land_soon  # here, as `workshop update` loads no feature file
 
-                on_card = via == "board" or decided or engine.expected
-                waited(root, lambda: print(merge_listed(engine, cfg, engine.store.find(argv[1]), named=argv[2:] if on_card or argv[2:] else None)))
+                waited(root, lambda: print(merge_listed(engine, cfg, engine.store.find(argv[1]))))
                 land_soon.after_merge(engine, cfg)
             case "merge-cancel":
                 waited(root, lambda: print(cancel(engine, cfg, argv[1])))

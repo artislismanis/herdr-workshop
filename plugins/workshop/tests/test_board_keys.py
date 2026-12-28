@@ -460,10 +460,10 @@ class Keys(unittest.TestCase):
         (self.store.files(self.board.runs[0]) / "merges.md").write_text("https://github.com/o/r/pull/1\nhttps://github.com/o/r/pull/2\n", encoding="utf-8")
         (self.store.files(self.board.runs[0]) / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "abc1234def"}', encoding="utf-8")
         self.board.press(ord("a"))
-        self.assertEqual(self.board.asking.options[0][:2], ("Approve and merge the 1 PR listed", "merge-listed"))
+        self.assertEqual(self.board.asking.options[0][:2], ("Approve and merge the 2 PRs listed", "merge-listed"))
         self.assertIn("#1 at abc1234", self.board.asking.context)
-        self.assertNotIn("#2", " ".join(self.board.asking.context))  # no commit was saved for it, so no yes here is for it
-        self.assertEqual(self.sent(), ("merge-listed", "r/1", "#1 at abc1234"))  # the yes hands over what the card named
+        self.assertIn("#2 with no commit recorded, so it asks again", self.board.asking.context)
+        self.assertEqual(self.sent(), ("merge-listed", "r/1"))
 
     def test_heads_that_changed_under_an_open_card_arent_merged(self):
         self.stopped(stands="wait")
@@ -472,18 +472,6 @@ class Keys(unittest.TestCase):
         (folder / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "abc1234def"}', encoding="utf-8")
         self.board.press(ord("a"))
         (folder / "merge-heads.json").write_text('{"https://github.com/o/r/pull/1": "def5678abc"}', encoding="utf-8")
-        self.board.press(10)
-        self.tools.workshop.assert_not_called()
-        self.assertIn("changed since this card opened", self.board.message)
-
-    def test_a_card_whose_prs_have_a_go_by_now_gives_no_second_one(self):
-        self.stopped(stands="wait")
-        run, url = self.board.runs[0], "https://github.com/o/r/pull/1"
-        folder = self.store.files(run)
-        (folder / "merges.md").write_text(f"{url}\n", encoding="utf-8")
-        (folder / "merge-heads.json").write_text(f'{{"{url}": "abc1234def"}}', encoding="utf-8")
-        self.board.press(ord("a"))
-        self.store.write("merging.json", {url: {"run": "r/1"}})
         self.board.press(10)
         self.tools.workshop.assert_not_called()
         self.assertIn("changed since this card opened", self.board.message)

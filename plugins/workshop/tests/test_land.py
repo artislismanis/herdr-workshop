@@ -967,15 +967,15 @@ class Lands(Case):
         self.tick()
         self.assertEqual((len(self.tools.notes), self.merged), (1, []))
 
-    def test_a_merge_of_yours_that_errors_after_landing_is_told_as_merged_and_not_credited_to_the_tick(self):
+    def test_a_merge_of_yours_that_errors_after_landing_still_raises(self):
         def merge_then_fail(url, admin, sha):
             self.tools.pr["state"] = "MERGED"
             raise ToolError("HTTP 502")
 
         self.tools.merge, self.engine.person, self.tools.pr["reviewDecision"] = merge_then_fail, True, "APPROVED"
         self.tools.pr["isDraft"] = False
-        self.assertIn(f"Merged {URL}", merge(self.engine, self.cfg(), URL))
-        self.assertEqual(self.kinds("merged_by_tick"), [])
+        with self.assertRaises(ToolError):
+            merge(self.engine, self.cfg(), URL)
 
 
 if __name__ == "__main__":

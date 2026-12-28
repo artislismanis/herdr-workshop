@@ -37,11 +37,8 @@ class SecondListedGo(Waits):
         self.release()
         config = self.root / "config.toml"
         config.write_text(f'[repos.repo]\npath = "{self.root}"\nmerge = "admin"\n', encoding="utf-8")
-        env = {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": str(self.root)}
-        with mock.patch.dict(os.environ, env), cli_patch("Engine", return_value=self.engine), cli_patch("by_person", return_value=True), contextlib.redirect_stdout(io.StringIO()):
-            with mock.patch.dict(os.environ, {"WORKSHOP_VIA": "board"}), contextlib.redirect_stderr(io.StringIO()) as refused:  # a yes that hands over no PR is no go by hand
-                self.assertEqual(main(["merge-listed", "repo/DE-0"]), 1)
-            self.assertEqual((self.saved()["target"]["onto"], "Open it again" in refused.getvalue()), ("main", True))
+        env = {"WORKSHOP_CONFIG": str(config), "XDG_STATE_HOME": str(self.root), "WORKSHOP_VIA": "board"}
+        with mock.patch.dict(os.environ, env), cli_patch("Engine", return_value=self.engine), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["merge-listed", "repo/DE-0"]), 0)
         self.background()
         self.assertEqual((self.merged, self.notice()), (["a1"], ""))

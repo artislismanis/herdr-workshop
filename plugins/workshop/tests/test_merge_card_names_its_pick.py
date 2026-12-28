@@ -15,7 +15,6 @@ class MergeCardPick(unittest.TestCase):
         brief = asked_again(found, {"https://github.com/o/r/pull/9": "abcdef123"}, {}, [], [])
         self.stopped(stands="wait", reason=brief, offered=True)
         (self.store.files(found) / "merges.md").write_text("https://github.com/o/r/pull/9\n", encoding="utf-8")
-        (self.store.files(found) / "merge-heads.json").write_text('{"https://github.com/o/r/pull/9": "abcdef123"}', encoding="utf-8")
         self.opened()
         said = next(line for line in self.board.asking.context if line.startswith("Recommendation:"))
         marked = any("(recommended)" in label for label, _, _ in self.board.asking.options)

@@ -7,7 +7,6 @@ import secrets
 import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -90,61 +89,20 @@ def merge_heads(folder: Path) -> dict[str, Any]:
 
 
 def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
-    """Takes a PR out of MERGING and returns its entry. The run that listed it holds it first, as merge_listed would otherwise merge it from the heads it recorded."""
+    """Takes a PR out of MERGING and returns its entry. The run that listed it holds it too, as merge_listed would otherwise merge it from the heads it recorded."""
     entry = store.read(MERGING).get(url)
     if entry is None:
         return None
-    try:
-        if entry["run"]:
+    store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
+    if entry["run"]:
+        try:
             folder = store.files(store.find(entry["run"]))
-            if url in listed_prs(folder, store.all()):
-                hold_listed(folder, url, why)
-    except KeyError:  # the run is gone, so there's nothing for it to merge
-        pass
-    finally:
-        store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
+        except KeyError:  # the run is gone, so there's nothing for it to merge
+            return entry
+        if url in listed_prs(folder, store.all()):
+            heads = merge_heads(folder)
+            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
     return entry
-
-
-def hold_listed(folder: Path, url: str, why: str) -> None:
-    """Records why a listed PR isn't merged, so merge_listed() leaves it. Its commit goes in the same write, as a go is spent once: features/land.md."""
-    heads = merge_heads(folder)
-    kept = {key: value for key, value in heads.items() if key != url}
-    (folder / MERGE_HEADS).write_text(json.dumps(kept | {"held": ended_goes(heads).get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
-
-
-def running_goes(store: Any, run: Run) -> set[str]:
-    """The PRs whose merge waits on a go you gave to the list of this run."""
-    return {url for url, entry in store.read(MERGING).items() if entry["run"] == f"{run.repo}/{run.key}"}
-
-
-def offered_prs(store: Any, run: Run, runs: list[Run]) -> list[str]:
-    """The listed PRs a card offers to merge, by the files alone: features/land.md."""
-    heads = merge_heads(folder := store.files(run))
-    if not (saved := [url for url in listed_prs(folder, runs) if heads.get(url)]):
-        return []
-    left_out = {*running_goes(store, run), *read_state(store, MERGED_PRS), *(url for found in ended_goes(heads).values() for url in found)}
-    return [url for url in saved if url not in left_out]
-
-
-def named_at(url: str, head: str) -> str:
-    """A listed PR as a card names it, which its yes hands to merge_listed()."""
-    return f"#{url.rsplit('/', 1)[-1]} at {head[:7]}"
-
-
-def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """What merge_listed() recorded of each listed PR whose go has ended, under its two keys. The agent can write this file, so any other shape is left out."""
-    return {key: found for key in ("held", "moved") if isinstance(found := heads.get(key), dict)}
-
-
-def forget_settled(folder: Path) -> None:
-    """Before the next stop or question of the run, deletes a list that merge_listed() has settled, which has no time. In any other, a go you gave is from an earlier question from here on: features/land.md."""
-    for path in (folder / MERGES, folder / MERGE_HEADS):
-        with suppress(FileNotFoundError):  # a tick that saw the merge first has closed the offer
-            if not path.stat().st_mtime_ns:
-                path.unlink()
-    if (heads := merge_heads(folder)).get("go") == "given":
-        (folder / MERGE_HEADS).write_text(json.dumps(heads | {"go": "earlier"}, indent=2), encoding="utf-8")
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md
@@ -153,7 +111,7 @@ LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, whic
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
 LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
 LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
-MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind. Empty for a listed PR that merge_listed() found merged
+MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
 
 
 def drop_merge(store: Any, url: str, why: str, repo: str, key: str) -> None:

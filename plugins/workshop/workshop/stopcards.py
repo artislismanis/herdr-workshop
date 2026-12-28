@@ -9,7 +9,7 @@ from . import gate_background, stops
 from .boardview import EDIT_HALF, asked_of_you, edit_counts, files_name
 from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
-from .engine_base import COMMITTED_SECRET, DATA_WAIT, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads, named_at, offered_prs
+from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
 from .gate_background import shown
 from .operator import current_look, question, read, repeated, suggestion
 from .reason_codes import leaked, moved, pushed_over, read_waits
@@ -52,7 +52,7 @@ ACCEPTS_HOOKS = "accepts the new hooks, which skip the deny list"
 KEEPS_SECRET = "keeps the secret if it's still committed"
 ACCEPTS_PUSH = "accepts the commits someone else pushed"
 STOPS_AGAIN = "accepts nothing, and stops again until the worktree has their work"
-HEAD = re.compile(r"#\d+ at [0-9a-f]{7}")  # as `listed_heads` words it
+HEAD = re.compile(r"#\d+ (?:at [0-9a-f]{7}|with no commit recorded, so it asks again)")  # as `listed_heads` words it
 GAINS = frozenset((*WEIGHED.values(), CARRY_ON, MERGE_ROW, GO_ON, ALL_DONE, ACCEPTS_HOOKS, KEEPS_SECRET, ACCEPTS_PUSH, STOPS_AGAIN))  # all that `weighed` can put after a label
 AGREES = "Agree picks option "
 TURNS = re.compile(r"\?|\b(?:if|unless|until|but|however|except|provided)\b|(?:^|[.!;]\s+)(?:no|not|never|don.t|only|or|though|although|once|when|after|rather|instead)\b", re.IGNORECASE)  # words after an option that turn it round or limit it: features/question_first.md
@@ -147,7 +147,7 @@ def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
     if not listed_prs(folder, []):
         return ()
     heads = merge_heads(folder)
-    return tuple(named_at(url, heads[url]) for url in offered_prs(engine.store, run, engine.store.all()))
+    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder, engine.store.all()))
 
 
 def cards(engine: Engine, run: Run) -> list[Ask]:
@@ -212,7 +212,8 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
         rows = (*[(f"Read the diff and answer in a terminal: `workshop {APPLY_EDIT} {named(run)}`", APPLY_EDIT, "")] * stops.fits(engine, run, APPLY_EDIT), ("Drop it", DROP_IT, ""))
         return [Ask(named(run), asked, (*[EDIT_HALF] * run.edit_write, *edit_counts(run), *reasons), rows, typed, command)]
     merge, own = [], options
-    if count := len(listed_heads(engine, run)):
+    if (engine.store.files(run) / MERGES).exists():
+        count = len(listed_prs(engine.store.files(run), []))
         merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
     if guarded(run) or read_waits(run):  # after a read, the report of the step is of an older round

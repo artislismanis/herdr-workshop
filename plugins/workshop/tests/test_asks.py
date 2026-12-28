@@ -252,7 +252,7 @@ class Listed(unittest.TestCase):
         option = str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))
         github = FakeTools(self.tmp)
         with cli_patch("Tools", return_value=github), mock.patch.object(github, "pr_state", return_value={"state": "OPEN"}), mock.patch.object(github, "checks", return_value=("bbbbbbb", [])), mock.patch.object(github, "approve", create=True) as approved, mock.patch.object(github, "merge", create=True) as merged, mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch("workshop.merging.repo_of", return_value=("r", "9")), mock.patch.object(asks, "repo_of", return_value=("r", "9")):
-            code, _, err = self.overtaken(("merge-listed", "r/1", "#9 at aaaaaaa"), "decide", str(one["number"]), option)
+            code, _, err = self.overtaken(("merge-listed", "r/1"), "decide", str(one["number"]), option)
         self.assertEqual(code, 1, err)
         self.assertIn("is gone", err)
         approved.assert_not_called()
@@ -314,12 +314,10 @@ class Listed(unittest.TestCase):
         self.assertEqual([e["via"] for e in self.decided()], ["card"])
 
     def test_your_merge_of_listed_prs_takes_the_row_off(self):
-        for argv in (("decide", "NUMBER", "OPTION"), ("merge-listed", "r/1", "#9 at a1")):
+        for argv in (("decide", "NUMBER", "OPTION"), ("merge-listed", "r/1")):
             with self.subTest(argv[0]):
                 run = self.stop("1", stands="wait", step=2, reason="Merge these?")
                 (self.store.files(run) / "merges.md").write_text(f"{PR}\n", encoding="utf-8")
-                (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
-                self.store.write("merged-prs.json", {})  # the first of the two merged it
                 one = self.only()
                 words = {"NUMBER": str(one["number"]), "OPTION": str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))}
                 before = len(self.decided())
@@ -401,7 +399,6 @@ class Listed(unittest.TestCase):
         run = self.stop("1", stands="wait", step=2, reason="Merge these?")
         listed = self.store.files(run) / "merges.md"
         listed.write_text(f"{PR}\n", encoding="utf-8")
-        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
         one = self.only()
         number = next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge"))
         with mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge_listed") as merged:
@@ -551,20 +548,10 @@ class Listed(unittest.TestCase):
     def test_a_pr_a_run_lists_and_that_is_ready_shows_once(self):
         run = self.stop("1", stands="wait", step=2, reason="Merge these?")
         (self.store.files(run) / "merges.md").write_text(f"{PR}\n", encoding="utf-8")
-        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
         self.pr()
         self.assertEqual(self.only()["ref"], "r/1")
         self.store.write("dropped-merges.json", {PR: {"why": "a check failed", "run": "r/1", "told": True}})
         self.assertIn("Your go on #9 was dropped: a check failed", self.only()["why_now"])
-
-    def test_a_listed_pr_whose_go_has_ended_has_a_row_of_its_own(self):
-        run, other = self.stop("1", stands="wait", step=2, reason="Merge these?"), "https://github.com/o/r/pull/8"
-        (self.store.files(run) / "merges.md").write_text(f"{other}\n{PR}\n", encoding="utf-8")
-        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({other: "a1", "held": {PR: "a check failed"}}), encoding="utf-8")
-        self.pr()
-        self.store.write("dropped-merges.json", {PR: {"why": "a check failed", "run": "r/1", "told": True}})
-        rows = {one["ref"]: " ".join(one["why_now"]) for one in self.listed()}
-        self.assertEqual((sorted(rows), "was dropped" in rows["r/1"]), ([PR, "r/1"], False))
 
     def test_a_dropped_go_stays_while_the_run_of_its_pr_is_stopped(self):
         self.stop("1", pr=PR)
@@ -646,20 +633,6 @@ class Listed(unittest.TestCase):
         (self.store.files(run) / "merges.md").write_text(f"{PR}\n{other}\n", encoding="utf-8")
         self.store.write("merging.json", {other: {"run": "r/1"}})
         self.assertEqual(self.listed(), [])
-
-    def test_decide_gives_no_go_to_a_list_with_one_still_waiting(self):
-        run = self.stop("1", stands="wait", step=2, reason="Merge these?")
-        other = "https://github.com/o/r/pull/10"
-        (self.store.files(run) / "merges.md").write_text(f"{PR}\n{other}\n", encoding="utf-8")
-        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1", other: "a1"}), encoding="utf-8")
-        one = self.only()
-        option = str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))
-        self.store.write("merging.json", {other: {"run": "r/1"}})
-        with cli_patch("merge_listed") as merged:
-            code, _, err = self.run_main("decide", str(one["number"]), option, via="board")
-        self.assertEqual(code, 1)
-        self.assertIn("is gone", err)
-        merged.assert_not_called()
 
     def test_a_push_to_a_dropped_go_gets_a_new_number(self):
         self.store.write("dropped-merges.json", {PR: {"why": "checks failed", "run": "", "told": True}})

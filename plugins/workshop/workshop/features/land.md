@@ -247,25 +247,3 @@ You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 
 `merge-listed` reads the head of every PR the tick waits on before it ends any of those merges. Where GitHub is offline then, it keeps the list for your next go. Once it takes your go, the run that listed the PRs gets an answer.
-
-GitHub can answer a merge with an error though the PR merged. Workshop reads the PR once, and a merged one counts as done. Where that read fails too, you get the first error.
-
-`merge-listed` deletes the list once the run has the answer. It keeps a list that the run writes in the meantime.
-
-Where the answer fails, the list stays until the run next stops or asks. If the run waits for that answer, use `workshop merge-listed <[repo/]key>` again.
-
-The command sends that answer with the saved reason for each unmerged PR. It merges nothing and asks you nothing. Once the run is back at work, the command is a new go.
-
-When a run asks, workshop saves the commit of each listed PR. Your go merges that commit once. A cancel, a push or a failed merge ends the go. Workshop then drops the saved commit. To merge the PR, give a new go that names it.
-
-A list also stays while a PR on it waits for checks. Workshop keeps the saved commit of that PR, whatever the run asks next. No card offers the PR in that time.
-
-Your yes on a card counts only for the PRs named on it. One already waiting on a go from this list keeps its commit and target. Where a commit on the card has changed, workshop refuses your yes.
-
-Unless the run waits for a failed answer, `workshop merge-listed` by hand is a new go for each open PR on the list. That includes a waiting PR, where the list has the commit that waits. A merged PR on the list changes nothing for the others.
-
-A card leaves out merged PRs that workshop knows of, and PRs with no saved commit. A blocked report saves no commit, nor does a question while GitHub is offline. `workshop merge-listed` by hand then asks about such a PR by name.
-
-That question never replaces a gate, or a question that came after your go. In those cases workshop asks nothing. It tells you why the PR isn't merged. The run gets that reason as the answer to its open question. At a gate, you alone get it.
-
-A listed PR with a new head waits while others merge. Workshop then asks you once more, unless a second AI review made the offer. If the run is over by then, workshop tells you unless it merged.

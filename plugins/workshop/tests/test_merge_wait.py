@@ -594,12 +594,7 @@ class CarriedOn(Case):
         self.waits(LOWER)
         self.heads[URL] = "b2"
         self.go()
-        self.heads[URL] = "a1"
-        self.go()
-        self.assertEqual(self.merges, [])  # its commit went with the go, so it's asked about by name
-        self.cancel_other()
-        self.assertIn("#9 at a1", self.engine.ask_again.call_args.args[1])
-        self.bases[URL] = "release"
+        self.heads[URL], self.bases[URL] = "a1", "release"
         self.go()
         self.assertEqual(self.merges, [(URL, "release")])
 

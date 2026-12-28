@@ -24,7 +24,7 @@ from test_own_folders import refused  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop import followups  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import AFTER_MERGE_STEP, MERGED_PRS, MERGE_HEADS, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
+from workshop.engine_base import AFTER_MERGE_STEP, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
 from workshop.features import asks, page, question_guard  # noqa: E402
 from workshop.reason_codes import COMMITTED_SECRET  # noqa: E402
 from workshop.store import SNAPSHOT  # noqa: E402
@@ -167,7 +167,6 @@ class Page(unittest.TestCase):
         self.board(prs=[self.merge()])
         run = self.save("2", at="build", stands="stop", reason="Two PRs wait.")
         (self.store.files(run) / MERGES).write_text(f"{OTHER}\n", encoding="utf-8")
-        (self.store.files(run) / MERGE_HEADS).write_text(json.dumps({OTHER: "a1"}), encoding="utf-8")
         self.run_main("page")
         found = self.part("Needs you")
         self.assertIn(f"  - PR: {PR}\n", found)
