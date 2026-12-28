@@ -56,6 +56,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [The start of a release step](workshop/features/release_steps.md) | The Principal settles a gate · Steps that wait for data |
 | [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
+| [The spend of each day](workshop/features/spend_day.md) | `workshop fill-spend` and the `spend_day` events |
 | [Pairs of hand-copied values](workshop/features/pairs.md) | `workshop pairs` and its map, `.workshop/pairs.toml` or `pairs.toml` in your config folder |
 | [What happened since you last spoke](workshop/features/catch_up.md) | `workshop catch-up` and its JSON |
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |

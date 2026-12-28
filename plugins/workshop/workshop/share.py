@@ -284,7 +284,7 @@ def build(events: list[dict[str, Any]], since: str, today: str, workshop: str | 
         rows = [by_work_item[f"{repo}/{key}"] for repo, key in runs]
         return {"cost_usd": spread([_totals(some)["usd"] for some in rows if any(e["usd"] is not None for e in some)]), "rounds": spread([_count([e for e in some if not e["key"].startswith("prep-")]) for some in rows]), "minutes": spread([_totals(some)["minutes"] for some in rows])}
 
-    days = sorted(e["at"][:10] for e in inside)
+    days = sorted(e["at"][:10] for e in inside if e["type"] != "spend_day")  # logged on idle days too, and for days long past
     models: Counter[str] = Counter()
     for e in inside:
         if e["type"] == "spent" and e.get("model"):

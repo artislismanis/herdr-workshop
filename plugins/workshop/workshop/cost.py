@@ -44,6 +44,11 @@ def usd(model: str, usage: dict[str, Any]) -> float | None:
     return total * 5 if model == "claude-haiku-5-5" and sum(counts[:4]) > HAIKU_LONG else total
 
 
+def dearest(usage: dict[str, Any]) -> float:
+    """The price at the dearest rate, for a model not listed."""
+    return max(usd(model, usage) or 0 for model in RATES)
+
+
 def messages(folder: Path, since: float, until: float, pattern: str = "**/*.jsonl", skip: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
     """Each message sent in this window, by id. The default pattern takes in subagents' transcripts, which `*.jsonl` leaves out. With `skip`, every message not in it counts whatever its time, as a line is written some seconds after the time it carries and a window can't tell which are in yet."""
     found: dict[str, dict[str, Any]] = {}
@@ -106,7 +111,7 @@ def spent(work: Path, since: float, until: float, skip: Collection[str] | None =
     else:  # two rounded running totals, so the passes add up to the same sum whenever they run
         before, after = (round(session_seconds(folder, ids) / 60, 1) for ids in (set(skip), set(skip) | {m["id"] for m in sent}))
         minutes = round(after - before, 1)
-    capped = priced + sum(max(usd(model, m.get("usage", {})) or 0 for model in RATES) for m, price in zip(sent, prices, strict=True) if price is None)
+    capped = priced + sum(dearest(m.get("usage", {})) for m, price in zip(sent, prices, strict=True) if price is None)
     return {
         "ids": sorted(every),  # what this pass read, so the caller marks exactly those
         "turns": len(sent),
