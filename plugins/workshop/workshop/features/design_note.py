@@ -49,7 +49,7 @@ def _owed(run: Run, step: dict[str, Any]) -> bool:
 def _reports(engine: Any, run: Run, by: str) -> list[Path]:
     from ..boardview import latest_name  # it imports the engine, which loads this file
 
-    sender = run.pipeline["steps"][run.index_of(by)]
+    sender = next((s for s in run.pipeline["steps"] if s["id"] == by), {"id": by, "kind": "agent"})  # a second check is no step
     names = {engine._report(run, sender).name} | ({FINDING_TESTS_REPORT} if sender["kind"] in ("command", "proof") else set())
     return sorted((path for path in engine.store.files(run).glob("*") if latest_name(path.name) in names and stat_of(path).st_mtime_ns not in run.old_reports), key=lambda path: stat_of(path).st_mtime_ns)
 

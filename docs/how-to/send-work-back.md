@@ -39,6 +39,8 @@ Where a check fails at the step the run leaves, the run stops there again. Works
 - The step you name needs a PR, and the run has none.
 - The run leaves or skips a talk or an outline you agreed. Use `workshop override` there, as your answer sets the next step.
 
+A run stopped after a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) waits for the Principal. `workshop retry` starts the step the work went to, and gives no fresh rounds. `workshop send-to <key> tasks "<note>"` plans it again.
+
 ## Answering a stopped review
 
 The card of a stopped review can hold a line such as `Fixes: 1, 3`. It gives the options that ask for a fix. Pick one of those and the run goes to the build, with the findings and your words. No review runs first. Any other option runs the review again with your words. With no such line, every option runs the review again. With two cards or more, pick a fix on any one. All your answers then go to the build.

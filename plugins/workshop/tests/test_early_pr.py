@@ -35,6 +35,7 @@ TEXT = f"DE-1 Move the facts\n\n{SUMMARY.replace('Nobody could find them.', 'Why
 
 class Early(Case):
     writes_notes = True
+    no_fresh_read = True
 
     def setUp(self):
         super().setUp()
