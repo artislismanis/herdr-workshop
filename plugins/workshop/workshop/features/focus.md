@@ -20,6 +20,7 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 
 | Check | It prints when | What to do |
 | --- | --- | --- |
+| `stale_tick` | No [tick has got through](#when-no-tick-gets-through) for over 30 minutes | Read `journalctl --user -u workshop-tick` to find why |
 | `top` | The top item has merged or has no live run. A run at work on it has not moved for longer than `top_item`. An [open PR built outside a run](#a-pull-request-built-outside-a-run) stops `has no live run`. It stays quiet while [the item waits on you](#when-the-top-item-waits-on-you). With none set, a run is going or waiting, or a work item is queued | Unblock it, start it or set the next |
 | `red_base` | A base branch has a failed check. A failed update job of Dependabot [doesn't count](../../../../docs/how-to/deploy.md) | Fix it before any merge |
 | `stopped` | A run has been stopped for longer than `stopped`, and isn't snoozed, settled or waiting on data. A run [on hold or named by an open question](hold.md) is left out | `workshop retry` with a note |
@@ -42,6 +43,20 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 | `unlabelled` | A queued work item lacks a size or risk label | Add them |
 | `queue` | Queued work items would take the runs past `max_active` | Check you want them all |
 | `free_slot` | Fewer [agents are at work](#agents-at-work-and-free-slots) than `max_active` and the load is low. Nothing queued can start by itself, and an open work item outside the queue has no run | Start the next work item |
+
+### When no tick gets through
+
+A good tick takes the lock and ends with no error. A tick with no lock does not count. A tick also stops early when a host name won't resolve, and that does not count.
+
+`tick-health.json` in the state folder holds the last good tick and the last error. `stale_tick` gives the time of that tick, in UTC. It adds any later error, [in quotes](principal_wait.md#quotes-mark-text-from-an-agent) and cut short, with tokens hidden.
+
+There is no line:
+
+- while `workshop schedule` is off
+- with no good tick saved yet
+- in the first 30 minutes after a boot
+
+The 30 minutes are fixed. After a sleep, the line can print until a tick ends. An error before the tick starts is not saved. A config that can't be read is one.
 
 ### Agents at work and free slots
 

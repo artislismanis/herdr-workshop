@@ -26,7 +26,7 @@ COUNT = re.compile(r"(?<![\w/#.-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the num
 NUMBERED = re.compile(r"(?<!\S)[^\s/]*\d[^\s/]*(?!\S)")  # any word with a digit, such as the id of a failed request, but no path or work item
 COUNTED = ("base_red", "write_gave_up")  # the events whose text is a fault. A number in what an agent or a person wrote makes it another thing
 # The checks that never name a work item, so a Lead isn't told that one can't be read.
-OVERALL = ("red_base", "rework", "cap", "load_high", "not_installed", "old_plugins", "queue", "free_slot")
+OVERALL = ("stale_tick", "red_base", "rework", "cap", "load_high", "not_installed", "old_plugins", "queue", "free_slot")
 
 
 def quoted(text: str) -> str:
@@ -92,6 +92,8 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]
         text = line["text"]
         if not name or (any(cannot in text for cannot in unread) if line["unread"] else concerns(text, ours)):
             what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
+            if line["check"] == "stale_tick" and not line["unread"]:
+                what = line["check"]  # one thing, whatever its last error says
             if what not in state["told"] and (only := person_only(engine, cfg, line)) is not False:
                 if text in state["once"]:  # the text holds the PR and its head
                     continue
