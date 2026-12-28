@@ -324,8 +324,8 @@ class Interventions:
             raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
         agreed = not note and not run.queued_at and run.phase == "finished" and not run.over_budget and run.current is not None and self._talk_agreed(run, run.current)  # only the write to the work item failed
         settles = self._settles(run)
-        if run.queued_at:  # the answer is in answers.md, and the step starts again below
-            run.queued_at, run.queued_prompt, run.stands = 0.0, "", "stop"
+        if run.queued_at:  # the answer is in answers.md, and the step starts again below. No hook warning shows now, so none are accepted
+            run.queued_at, run.queued_prompt, run.stands, accept_hooks = 0.0, "", "stop", False
         if to:
             return self._send_back(run, note, to, stopped=True, accept_hooks=accept_hooks, settles=settles)
         if person and self._watching_stopped(run) and moved(run):  # running it again would only stop here again
