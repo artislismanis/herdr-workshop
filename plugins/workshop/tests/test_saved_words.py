@@ -81,6 +81,7 @@ NEEDS_NONE = {
     "answers.py:record": "saves the `by` it is given",
     "answers.py:entries": "gives each entry whole, with its `by`",
     "boardview.py:": "names of files. `file_row` words each label",
+    "effects.py:": "help texts. One says which file an answer goes to",
     "engine.py:start": "sets files aside, and keeps notes whole",
     "engine_base.py:": "wording, which `step_prompt` picks from",
     "engine_interventions.py:_cut_off_attempt": "says in its docstring what stays",
