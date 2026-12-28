@@ -24,7 +24,8 @@ def unquoted(path: str) -> str:
 
 def added_lines(work: Path, *args: str) -> list[tuple[str, dict[int, str], dict[int, str] | None]]:
     """The lines a git diff or log adds, by number, and all it gives of the new side, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. A file git calls binary has None for all."""
-    command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
+    # Not -U0: in a merge, git then leaves out lines that the hunk header counts.
+    command = ["git", "-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", args[0], "-p", "-U1", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
     done = subprocess.run(command, cwd=work, capture_output=True)
     if done.returncode != 0:
         raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")

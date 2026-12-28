@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -101,6 +100,13 @@ class Refusals(Repo):
         self.write("a.py", "x = 1", SECRET_LINES[0], "y = 2", SECRET_LINES[1])
         self.write("b/c.py", SECRET_LINES[1])
         self.assert_refused(["a.py:2", "a.py:4", "b/c.py:1"])
+
+    def test_a_setting_that_strips_blank_lines_keeps_the_numbers_right(self):
+        self.write("a.py", "", "x = 1", "", "")
+        self.assert_committed()
+        git(self.main, "config", "diff.suppressBlankEmpty", "true")
+        self.write("a.py", "", SECRET_LINES[0], "", SECRET_LINES[1], "")
+        self.assert_refused(["a.py:2", "a.py:4"])
 
     def test_the_message_says_what_to_do_and_its_placeholder_passes(self):
         self.write("a.py", *SECRET_LINES)
@@ -318,11 +324,8 @@ class GeneratedHistories(Repo):
         ends = Tools().secrets_committed(self.work, since, "main")
         if mode == "plain":
             self.assertEqual(sorted(found), ends)
-        elif mode == "amend":
+        else:
             self.assertLessEqual(set(found), set(ends))
-        else:  # git can number a line of a merge's combined diff wrongly, so only the count in each file is compared
-            per_file = lambda lines: Counter(line.rsplit(":", 1)[0] for line in lines)
-            self.assertLessEqual(per_file(found), per_file(ends))
         return bool(found)
 
 
