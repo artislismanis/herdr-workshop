@@ -50,7 +50,9 @@ A card at a gate can name the option [the plan is built on](gate_pick.md). Each 
 
 You can type the label of an option in place of its number, with or without that text. `talk it through` counts as `talk`. At a gate, words that name no option reject it, apart from `yes` and `talk`. `decide` refuses words such as "approve the plan". It knows a list of them, so check how you phrase a change. For `Drop it` or a send back, it names the command to run.
 
-Your words can fit two options that send different things. At a gate, `decide` then refuses them: see [How typed words pick an option](../../../../docs/reference/commands.md#how-typed-words-pick-an-option). On a question from the Principal, `decide` records them as you typed them. It does the same with words that name no option.
+Your words can fit two options that send different things. At a gate, `decide` then refuses them: see [How typed words pick an option](../../../../docs/reference/commands.md#how-typed-words-pick-an-option).
+
+On a question from the Principal, `decide` records such words as you typed them. It does the same with words that name no option. But `yes` in any case and with any end mark picks the recommended option.
 
 What `decide` sends counts as the word of the person. That holds when the Principal runs it. It [marks the text of some other commands](note.md#text-the-principal-sends-on-its-own) that the Principal sends on its own.
 

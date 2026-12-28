@@ -58,7 +58,7 @@ You can drop the run as ever. The Principal needs your yes first, which it gets 
 
 Any words can follow `Drop it.` in an option, as in `Drop it. The branch is lost.` The option `Drop it only if the tests fail` is no yes.
 
-A typed `yes` picks the option the Principal recommends. A question asked after your yes ends it, even if the Principal takes that question back.
+A [typed `yes`](asks.md#answering-by-number) picks the option the Principal recommends. A question asked after your yes ends it, even if the Principal takes that question back.
 
 ## A failed read
 

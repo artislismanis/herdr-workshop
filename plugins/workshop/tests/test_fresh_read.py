@@ -568,6 +568,8 @@ class Choosing(Reading):
 
 
 class AtTheCommandLine(unittest.TestCase):
+    YES = ("yes", "YES", "Yes.", "Yes!", "yes?", "yes (recommended)")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -616,7 +618,7 @@ class AtTheCommandLine(unittest.TestCase):
 
     def test_a_whole_yes_to_the_set_question_lets_the_principal_drop(self):
         cases = {
-            "yes": ({}, "yes"),
+            **{typed: ({}, typed) for typed in self.YES},
             "the number of the option": ({}, "1"),
             "the words of the option": ({}, "drop it"),
             "drop, typed": ({"first": "Yes"}, "Drop."),
@@ -646,12 +648,18 @@ class AtTheCommandLine(unittest.TestCase):
             "an option with a condition": ({"first": "Drop it only if the tests fail"}, "1"),
             "an option that goes on": ({"first": "Yes, go on"}, "1"),
             "an option with its cost, not picked": ({"first": "Drop it. The branch is lost."}, "2"),
+            **{f"{typed} to a card that advises to go on": ({"first": "Go on"}, typed) for typed in self.YES},
         }
         for name, (card, choice) in cases.items():
             with self.subTest(name):
                 self.setUp()
                 self.decide(self.ask(**card), choice)
                 self.assertFalse(self.dropped())
+
+    def test_a_yes_in_any_form_is_logged_as_the_option_advised(self):
+        for typed in self.YES:
+            self.decide(self.ask(first="Go on"), typed)
+        self.assertEqual([(e["choice"], e.get("option")) for e in self.store.history() if e["type"] == "decided"], [("Go on", 1)] * len(self.YES))
 
     def test_a_new_question_on_the_run_ends_an_older_yes(self):
         later = {

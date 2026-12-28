@@ -818,7 +818,7 @@ def decide_principal(engine: Engine, one: Found, choice: str) -> int:
     if choice == "talk":
         print(f"Decision {one.number} stays open while you talk it through.")
         return 0
-    found = option(one, spelled(one, choice))
+    found = option(one, "yes" if plain(choice) == "yes" else spelled(one, choice))
     said = found[1] if found else choice
     with locked_state(engine) as state:
         if not state["rows"].pop(one.ident, None):

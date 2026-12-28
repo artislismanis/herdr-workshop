@@ -123,7 +123,7 @@ class OldText(unittest.TestCase):
 
 class NewWording(unittest.TestCase):
     def test_a_stop_lands_in_the_group_of_its_code(self):
-        groups = {"budget": "budget", "report": "report", "gate": "rejected", "denied": "question", "rule": "safety", "rounds": "round cap", "conflict": "conflict", "question": "question"}
+        groups = {"budget": "budget", "report": "report", "gate": "rejected", "denied": "question", "rule": "safety", "rounds": "round cap", "conflict": "conflict", "question": "question", "fresh-read": "fresh read"}
         for code in CODES:
             with self.subTest(code):
                 self.assertEqual(stats._stops([event("stop", "Said another way.", code)]), {groups.get(code, "other"): 1})
