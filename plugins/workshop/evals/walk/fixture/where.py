@@ -28,7 +28,7 @@ def stop(case: str, folder: Path) -> Run:
     run = Run(repo="", key="", repo_path="", base="main", pipeline=pipeline)
     run.step = {"after-tasks": 1, "failed-qa": 1, "changes-needed": 1, "held-fix": 0}[case]
     run.last = {"after-tasks": ["tasks", "READY"], "failed-qa": ["qa", "FAILED"], "changes-needed": ["ai-review", "CHANGES_NEEDED"], "held-fix": ["fix-ci", "NEEDS_YOU"]}[case]
-    run.ran = {"after-tasks": ["tasks"], "failed-qa": ["tasks", "build", "qa"], "changes-needed": ["tasks", "build", "qa", "proof", "ai-review"], "held-fix": ["fix-ci"]}[case]
+    run.ran = {"after-tasks": ["tasks"], "failed-qa": ["tasks", "build", "qa"], "changes-needed": ["tasks", "build", "qa", "open-pr", "proof", "ai-review"], "held-fix": ["fix-ci"]}[case]
     if case in ("failed-qa", "changes-needed"):
         run.reworking = [run.last[0], "build"]
         run.loops[run.last[0]] = 1

@@ -34,7 +34,7 @@ The Principal looks at the next tick, so this works while you are away. `worksho
 - Where the Principal sees no clash at low or medium risk, the run goes on.
 - The wait ends if you drop the other run. It also ends if its PR closes or it returns to `tasks`.
 
-The Principal can pick the rule of the waiting run. The other run then gets a [note](note.md). Where its PR is open or merged, you get the clash instead.
+The Principal can pick the rule of the waiting run. The other run then gets a [note](note.md). Where its PR is merged, or open with its reviews over, you get the clash instead.
 
 Where you pick the rule of the waiting run yourself, tell the other run with `workshop note`.
 

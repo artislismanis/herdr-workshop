@@ -526,6 +526,7 @@ CI_SETTLE = 90  # seconds after a push or rerun before the checks count, so ones
 READY_POLL = 10  # seconds between looks for a check that marking a draft ready starts, for up to CI_SETTLE
 PROD_CHECK = 30 * 60  # seconds between looks for a preprod merge in prod, as each look fetches and diffs
 CI_MINUTES = 60
+BESIDE = "checks"  # the phase of a review that has ended with findings, while the checks beside it finish
 COPILOT_MINUTES = 20
 CI_NONE = 600  # seconds with no checks at all before a delivery counts the repo as having no CI
 PASSED_CHECKS = ("SUCCESS", "NEUTRAL", "SKIPPED")
@@ -687,8 +688,8 @@ def planned(run: Run) -> bool:
 
 
 def holding(store: Store, repo: str, until: str, tools: Any) -> list[Run]:
-    """The started deliveries in a repo whose files others wait for: not ended or merged, and with `pr`, no PR yet. One at a gate with a plan from tasks and no code yet is left out."""
-    return [r for r in store.all() if r.repo == repo and delivers(r) and not (r.over or r.merged_by or (until == "pr" and r.pr) or (r.stands == "wait" and r.current and r.current["kind"] == "gate" and planned(r) and unbuilt(tools, r)))]
+    """The started deliveries in a repo whose files others wait for: not ended or merged, and with `pr`, no PR yet whose reviews are over. One at a gate with a plan from tasks and no code yet is left out."""
+    return [r for r in store.all() if r.repo == repo and delivers(r) and not (r.over or r.merged_by or (until == "pr" and r.pr_settled) or (r.stands == "wait" and r.current and r.current["kind"] == "gate" and planned(r) and unbuilt(tools, r)))]
 
 
 def awaits_files(run: Run) -> bool:
@@ -1019,6 +1020,13 @@ class Outlet:
         if name not in TEXT_WRITES:
             return found
         return lambda *args, **kwargs: found(*self.clean(dict(enumerate(args))).values(), **self.clean(kwargs))
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """A setting goes to the source, as a read comes from it."""
+        if name in ("source", "clean"):
+            super().__setattr__(name, value)
+        else:
+            setattr(self.source, name, value)
 
 
 def refused_note(denied: list[str], worktree: str) -> str:

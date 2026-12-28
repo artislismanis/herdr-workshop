@@ -55,7 +55,7 @@ This holds wherever the builder changes code or looks into a failed fix. `worksh
 
 With `touched` set, `qa` runs outside the line for full suites. Several can run at once, so cap the workers of each, such as `-n 4`. Keep any command that takes the line itself out of it: here, `LINT_IN_LINE=1 ./lint.sh`.
 
-- `qa.md` counts the test files and names the covering ones past the 30. A command with no files is skipped, and `qa.md` says that too.
+- In `qa.md` you find a count of the test files. For covering ones past the 30, you get a count and up to ten paths. A list of them all can be too long to start `qa`. A command with no files is skipped, and `qa.md` says that too.
 - Prompts tell agents to run test files by name and never the full suite.
 - The builder gets your `touched` commands. It puts its own test files in `{files}`.
 - A work item won't start on a pipeline with no `ci` step after `qa`.

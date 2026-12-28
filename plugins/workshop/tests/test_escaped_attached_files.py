@@ -14,9 +14,9 @@ class AttachedFiles(unittest.TestCase):
     def brief(self, fields, comments):
         """The work item of the draft, from a run that read it off Jira. Asking Jira again fails."""
         files = {item["filename"]: item["text"] for item in fields["attachment"]}
-        with mock.patch.object(JiraSource, "_call", return_value={"fields": fields | {"comment": {"comments": comments}}}), mock.patch.object(JiraSource, "_attached", return_value=files):
+        with mock.patch.object(JiraSource, "_call", return_value={"accountId": "me", "fields": fields | {"comment": {"comments": comments}}}), mock.patch.object(JiraSource, "_attached", return_value=files):
             source = JiraSource.__new__(JiraSource)
-            source.base = "https://jira"
+            source.base, source.steers = "https://jira", ()
             read = source.get("7")
         (self.folder / "work-item.md").write_text(f"# 7: Count\n\n{read.body}\n\n## Changes below it\n\nbob: a\n")
         (self.folder / "work-item.json").write_text(json.dumps({"work_item": vars(read), "decided": []}))

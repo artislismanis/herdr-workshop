@@ -35,6 +35,8 @@ Say a person outside those three opened the work item. The tick, `workshop rate`
 
 A Jira rating reads every comment.
 
+A repo that sets [`steers`](../../../../docs/reference/safety.md#whose-comments-steer-a-build) goes by that list instead, on GitHub and Jira. The rating reads the comments of those people. "Outside" then means off the list.
+
 ## The tick rates queued work items where `needs_labels` is on
 
 A tick ends by starting `workshop rate` as its own process. It does that where a queued work item has a label to add. The tick doesn't wait for it.

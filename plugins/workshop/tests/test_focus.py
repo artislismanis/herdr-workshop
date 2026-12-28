@@ -27,7 +27,7 @@ from workshop import features, tools  # noqa: E402
 from github_fakes import CODEQL, DEPENDABOT, OWN, github, job  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import VERDICTS  # noqa: E402
+from workshop.engine_base import BESIDE, VERDICTS  # noqa: E402
 from workshop.without_me import DUE, NO_VERDICT, RUNNING, UNREVIEWED  # noqa: E402
 from workshop.features import focus  # noqa: E402
 from workshop.launch import running  # noqa: E402
@@ -213,8 +213,16 @@ def judged_and_snoozed(w):
     w.store.write("snoozed.json", {PR: {"until": NOW + 60, "change": ""}})
 
 
+def last_good(w, minutes):
+    w.store.write("tick-health.json", {"good": ago(minutes)})
+    for patch in (mock.patch.object(focus.time, "clock_gettime", lambda clock: 3600.0), mock.patch.object(focus.schedule, "show", lambda: "on, every 5min")):
+        patch.start()
+    w.addCleanup(mock.patch.stopall)
+
+
 # By check: the setups that show its line, then those that don't.
 CASES = {
+    "stale_tick": ([lambda w: last_good(w, 31)], [lambda w: last_good(w, 29), lambda w: None]),
     "top": (
         [lambda w: (w.top(), w.event("step", 11)), lambda w: w.store.write(focus.TOP, {"item": "r/1"}), lambda w: w.top(stands="stop"), lambda w: w.top(stands="finished", left_as="merged"), lambda w: w.run_(), lambda w: w.run_(step=GATE, stands="wait"), lambda w: w.poll(("9", "queued"))],
         [lambda w: (w.top(), w.event("step", 1)), lambda w: w.poll(("9", "new"))],
@@ -233,7 +241,7 @@ CASES = {
     ),
     "quiet": (
         [lambda w: quiet(w, 16)],
-        [lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
+        [lambda w: w.run_(step=SECURITY, phase=BESIDE, worktree="/w", started_at=ago(60)), lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
     ),
     "double": ([lambda w: (w.run_(pr=PR), w.run_("2", pr=PR))], [lambda w: (w.run_(pr=PR), w.run_("2", pr=PR, stands="finished"))]),
     "clash": (

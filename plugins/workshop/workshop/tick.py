@@ -2,7 +2,8 @@
 
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -26,7 +27,7 @@ from .review import finding_blocks, needs_you
 from .scoring import score
 from .shell import ToolError, dns_failure, hosts, limited_by
 from .sources import failures, for_key, left_queue, make_source, needs_labels
-from .store import HERDR, SNAPSHOT, Run, read_state
+from .store import HERDR, SNAPSHOT, TICK_HEALTH, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
 from .without_me import reply_pushes
 
@@ -713,43 +714,67 @@ def name_check(engine: Engine, cfg: dict[str, Any]) -> bool:
         print(f"{reason}, so this tick did nothing" if reason else "DNS resolves again")
     return bool(missing)
 
+def keep_tick(engine: Engine, failed: Exception | None = None) -> None:
+    """Saves how this tick ended, for the `stale_tick` check in features/focus.md. A failed save only prints, so the tick ends as it would."""
+    try:
+        from .features.hide_tokens import hide  # here, as features load this module
+
+        ended = {"good": engine.clock()} if failed is None else {"failed": engine.clock(), "error": hide(f"{type(failed).__name__}: {failed}").encode(errors="backslashreplace").decode()}
+        engine.store.write(TICK_HEALTH, read_state(engine.store, TICK_HEALTH) | ended)
+    except (OSError, ImportError, SyntaxError, ToolError) as unsaved:
+        print(f"workshop: can't save how the tick ended: {type(unsaved).__name__}: {unsaved}")
+
+@contextmanager
+def keeps_health(engine: Engine) -> Iterator[list[bool]]:
+    """Saves how the tick inside it ended. A tick that adds nothing to the list and raises nothing saves nothing."""
+    got_through: list[bool] = []
+    try:
+        yield got_through
+    except Exception as failed:
+        keep_tick(engine, failed)
+        raise
+    if got_through:
+        keep_tick(engine)
+
 def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Reads that change nothing run outside the lock, so what you ask for meanwhile waits less. The board polls after, even when the workshop is full. Nothing runs while a host doesn't resolve."""
-    # Outside the lock, as a lookup has no timeout of its own.
-    if name_check(engine, cfg):
-        return
-    def last() -> None:
-        for name, module in features.having("tick_last").items():
-            hooked(engine, name, "tick_last", partial(module.tick_last, engine, cfg, root))
+    with keeps_health(engine) as got_through:
+        # Outside the lock, as a lookup has no timeout of its own.
+        if name_check(engine, cfg):
+            return
+        def last() -> None:
+            for name, module in features.having("tick_last").items():
+                hooked(engine, name, "tick_last", partial(module.tick_last, engine, cfg, root))
 
-    try:
-        read_limits(engine)
-        warm_work_items(engine)
-        before = Counter(engine.tools.reads)
-        failed = warm_watched(engine, cfg)
-        batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
-        consulted = consult_operator(engine, cfg)
-        check_chat(engine, cfg, root)
-        waited, turns = [], []
+        try:
+            read_limits(engine)
+            warm_work_items(engine)
+            before = Counter(engine.tools.reads)
+            failed = warm_watched(engine, cfg)
+            batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
+            consulted = consult_operator(engine, cfg)
+            check_chat(engine, cfg, root)
+            waited, turns = [], []
 
-        def turn() -> None:
-            turns.append(HOLDING[-1])
-            if waited:
-                engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
-            tick(engine, cfg, consulted, batch)
-            workstream_lead.collect(engine)
+            def turn() -> None:
+                turns.append(HOLDING[-1])
+                if waited:
+                    engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
+                tick(engine, cfg, consulted, batch)
+                workstream_lead.collect(engine)
 
-        if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-            print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
-        poll(cfg, engine.store)
-        sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
-        score(engine, cfg, root)  # this late, as its model calls delay only the install
-    except Exception:
-        last()  # an error mustn't block a fix to workshop: features/install.md
-        raise
-    for name, module in features.having("tick_done").items():  # only a tick that got this far, and before an install
-        hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
-    last()
+            if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
+                print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
+                got_through.append(True)
+            poll(cfg, engine.store)
+            sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
+            score(engine, cfg, root)  # this late, as its model calls delay only the install
+        except Exception:
+            last()  # an error mustn't block a fix to workshop: features/install.md
+            raise
+        for name, module in features.having("tick_done").items():  # only a tick that got this far, and before an install
+            hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
+        last()
 
 def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None, batch: Batch | None = None) -> None:
     """Move every run on, then start ready work items while there's room. Polling costs no tokens, except the Operator's look at a new question or stop. Given what the Operator found outside the lock, the chat check ran there too."""

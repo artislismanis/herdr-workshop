@@ -146,7 +146,7 @@ class Several(unittest.TestCase):
         self.repo["stack"] = True
         self.start_ready()
         below = self.engine.store.load("r", "gh:7")
-        below.pr = "https://github.com/o/r/pull/1"
+        below.pr = below.text_up = "https://github.com/o/r/pull/1"  # its reviews are over
         self.engine.store.save(below)
         self.assertEqual(cli.stack_on(self.engine, self.repo, "r", "blocked by #7.", "gh:9").key, "gh:7")
         make_source("r", self.repo, {}).guard("gh:9", "gh:7")

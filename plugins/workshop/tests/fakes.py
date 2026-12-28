@@ -179,6 +179,16 @@ def to_draft(*kept):
     pipeline = load("delivery")
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 
+def old_order(pipeline):
+    """The pipeline with its PR opened after the reviews, as a repo of its own list or an old saved run has it. One that opens no PR stays as it is."""
+    steps = pipeline["steps"]
+    opener = next((s for s in steps if s["kind"] == "draft_pr"), None)
+    if opener is None:
+        return pipeline
+    rest = [s for s in steps if s is not opener]
+    at = max(n for n, s in enumerate(rest) if s["id"] in ("ai-review", "security", "pr-text")) + 1
+    return pipeline | {"steps": [*rest[:at], opener, *rest[at:]]}
+
 class FakeTools:
     """Agents are scripted: status says what each one is doing, write_on_prompt what it leaves."""
 
@@ -645,8 +655,10 @@ class FakeTools:
         self.notes.append(title)
         self.bodies = [*getattr(self, "bodies", []), body]
 
+    body = ""  # the description of the PR
+
     def pr_state(self, url, fresh=False):
-        return {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": ""} | (self.pr if isinstance(self.pr, dict) else {})
+        return {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": "", "body": self.body} | (self.pr if isinstance(self.pr, dict) else {})
 
     in_merge = False
 
@@ -929,6 +941,11 @@ class FakeTools:
         self.secret_checks.append((since, base))
         return list(self.secrets)
 
+    leaked = ([], "")
+
+    def scan_commits(self, work, base):
+        return self.leaked
+
     def rule_changes(self, work, base):
         return list(self.rules)
 
@@ -1021,15 +1038,16 @@ class FakeTools:
 
     def create_pr(self, work, branch, base, title, body):
         self.created += 1
-        self.created_with = (title, body)
+        self.created_with, self.body = (title, body), body
         self.pr = "https://example.test/pr/1"
         return self.pr
 
     def edit_pr(self, work, pr, title, body):
         self.edited = [*getattr(self, "edited", []), (pr, title)]
+        self.edited_with, self.body = (title, body), body
 
     def edit_pr_body(self, work, pr, body):
-        self.pr_bodies = [*getattr(self, "pr_bodies", []), (pr, body)]
+        self.pr_bodies, self.body = [*getattr(self, "pr_bodies", []), (pr, body)], body
 
     tips, conflict = {}, False
 
