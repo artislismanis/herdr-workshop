@@ -159,6 +159,19 @@ class Brief(unittest.TestCase):
         self.assertNotIn("orphan", body)
         self.assertIn("2 comments.", body)
 
+    def test_a_deleted_account_on_jira_stops_neither_the_start_nor_an_answer(self):
+        orphan, unsigned, touched = remark("orphan", None, at=T3), remark("unsigned", at=T3), remark("touched", at=T3)
+        del unsigned["author"], unsigned["updateAuthor"]
+        touched["updateAuthor"] = None
+        nameless = remark("nameless", at=T3) | {"author": {"displayName": "Former user"}}
+        nameless["updateAuthor"] = nameless["author"]
+        source = Jira(remark("kept"), orphan, unsigned, touched, nameless).source(self)
+        self.assertEqual(source.guard("DE-1"), "")
+        self.assertEqual([(c.mine, c.text) for c in source.comments("DE-1", 0)], [(True, "kept"), (False, "orphan"), (False, "unsigned"), (False, "touched"), (False, "nameless")])
+        body = source.get("DE-1").body
+        self.assertIn("kept", body)
+        self.assertIn("4 comments.", body)
+
     def test_every_page_of_comments_is_read(self):
         hub = GitHub(*[said(f"theirs-{n}", "bob") for n in range(150)], said("last and mine"))
         body = self.body(hub)
@@ -292,6 +305,14 @@ class Opener(unittest.TestCase):
         self.assertIn("after your yes", Jira(creator="eve", history=[added, edit("eve", T3), kept]).source(self).guard("DE-1"))
         again = [edit("me", T4, "labels", "", "ai-override"), edit("me", T4, "labels", "ai-override")]
         self.assertEqual(Jira(creator="eve", history=[added, edit("eve", T3), *again]).source(self).guard("DE-1"), "")
+        theirs = edit("eve", T2, "labels", "ai-override")
+        self.assertIn("taking it off first", Jira(creator="eve", history=[theirs]).source(self).guard("DE-1"))
+        self.assertEqual(Jira(creator="eve", history=[theirs, *again]).source(self).guard("DE-1"), "")
+
+    def test_an_edit_from_a_deleted_account_on_jira_waits_for_a_yes(self):
+        gone = edit("eve", T3) | {"author": None}
+        self.assertIn("last changed by a deleted account", Jira(history=[gone]).source(self).guard("DE-1"))
+        self.assertIn("a deleted account changed", Jira(creator="eve", history=[edit("me", T2, "labels", "ai-override"), gone]).source(self).guard("DE-1"))
 
     def reread(self, source, since=T2):
         source.since = since

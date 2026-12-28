@@ -21,7 +21,7 @@ def opened(opener: str, edits: list[Change], yeses: list[str], label: str) -> st
     `edits` are the changes to its title or description by people off the list. A yes covers what came before it, to the second.
     """
     if not yeses:
-        return f"opened by {opener}, who doesn't steer this repo. Read it, then add the {label}-override label, or start it with --over-cap."
+        return f"opened by {opener}, who doesn't steer this repo. Read it, then add the {label}-override label, taking it off first if it's on. Or start it with --over-cap."
     return f"opened by {opener}, and {later}" if (later := edited(edits, yeses, label)) else ""
 
 

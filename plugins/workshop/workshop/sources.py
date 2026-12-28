@@ -887,9 +887,9 @@ class JiraSource:
         me = self._call("GET", "myself")["accountId"]
         found = []
         for c in self._call("GET", f"issue/{key}?fields=comment")["fields"]["comment"]["comments"]:
-            mine = c["author"]["accountId"] == me and c["updateAuthor"]["accountId"] == me
+            mine = all((c.get(role) or {}).get("accountId") == me for role in ("author", "updateAuthor"))
             if (at := stamp(c["created"])) > since:
-                found.append(Comment(at, mine, c["author"]["displayName"], c["body"]))
+                found.append(Comment(at, mine, (c.get("author") or {}).get("displayName", GONE), c["body"]))
         return found
 
     def _history(self, key: str) -> list[dict[str, Any]]:
@@ -936,7 +936,7 @@ class JiraSource:
             return f"blocked by {', '.join(blockers)}."
 
         def person(user: dict[str, str]) -> tuple[str, bool]:
-            return user["accountId"], user.get("accountType") != "app"  # automation and apps don't count
+            return user.get("accountId", GONE), user.get("accountType") != "app"  # automation and apps don't count
 
         def named(user: dict[str, str]) -> str:
             return " ".join(filter(None, (user.get("displayName"), f"({user['accountId']})"))) if user.get("accountId") else GONE
@@ -945,17 +945,17 @@ class JiraSource:
         creator = f.get("creator") or {}
         changes = [Change(f["created"], *person(creator))] if creator else []
         for comment in f["comment"]["comments"]:
-            changes.append(Change(comment["created"], *person(comment["author"])))
-            changes.append(Change(comment["updated"], *person(comment["updateAuthor"])))
+            changes += [Change(comment[at], *person(comment[role])) for at, role in (("created", "author"), ("updated", "updateAuthor")) if (comment.get(role) or {}).get("accountId")]
         overrides, edits = [], []
         for entry in self._history(key):
+            author = entry.get("author") or {}
             for item in entry["items"]:
                 if item["field"] in ("description", "summary"):
-                    changes.append(Change(entry["created"], *person(entry["author"])))
-                    if entry["author"]["accountId"] not in steering:
-                        edits.append(Change(entry["created"], named(entry["author"]), person(entry["author"])[1]))
+                    changes.append(Change(entry["created"], *person(author)))
+                    if author.get("accountId") not in steering:
+                        edits.append(Change(entry["created"], named(author), person(author)[1]))
                 elif item["field"] == "labels" and f"{self.label}-override" in set((item.get("toString") or "").split()) - set((item.get("fromString") or "").split()):
-                    if entry["author"]["accountId"] == me:  # someone else's label counts for nothing
+                    if author.get("accountId") == me:  # someone else's label counts for nothing
                         overrides.append(entry["created"])
         outside = creator.get("accountId") not in steering
         if self.since:
