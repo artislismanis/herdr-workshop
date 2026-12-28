@@ -522,7 +522,7 @@ class Board:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
         if self.asking or self.finding:
             return []
-        if one and one.kind == "lead":
+        if one and one.kind in ("lead", "suggestion"):
             return [("a answer", ANSWER)]
         run, row = self.run_of(ref), self.standing().row_of(ref)
         if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", "Snoozed")):

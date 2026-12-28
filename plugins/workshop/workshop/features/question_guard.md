@@ -8,7 +8,7 @@ A run is live while its state is `working`. A `held` or `finished` run doesn't c
 
 ### One box opens while a run is live
 
-A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. Each question in it must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
+A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. So does a box for a [suggestion from a comment](other_comments.md), with the options `Add suggestion <n>` and `Leave suggestion <n>`. Each question in a box must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
 
 The first line has the `<repo>/<key>` and a reference in brackets. The reference changes with the stop and with any word of its card. A box with an old one is refused. A box for the queue can add one `Changes:` line within the 60 words. The first line of the refusal says how many words are left for it.
 

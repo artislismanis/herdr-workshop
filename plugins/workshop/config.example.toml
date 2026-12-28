@@ -342,6 +342,8 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # steers = ["octocat", "dependabot[bot]"]
 #                             # default: the login workshop runs as, alone. Whose comments steer a build. Set it and replies and
 #                             # ratings go by it too. On Jira add account IDs. docs/reference/safety.md, Whose comments steer a build
+# other_comments = "ignore"   # default: "suggest". A model with no tools sums up work item comments of people off `steers`, for your yes.
+#                             # Each read costs a little. "ignore" reads none. docs/reference/safety.md, Whose comments steer a build
 # analysis_mcp = ["https://api.slite.com/mcp"]   # default: none. Connectors the investigate step of an analysis work item gets
 # analysis_deny = { "https://api.slite.com/mcp" = ["mcp__slite__create-note"] }   # each connector's write tools, by full name, which investigate never gets. [] marks one that only reads
 # analysis_deny_commands = ["Bash(gh pr merge:*)"]   # CLI writes investigate never runs. A rule matches the start of a command only

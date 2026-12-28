@@ -994,7 +994,7 @@ class Standing:
                 row.asked = runs.get((run.repo, run.key)) if run else None
                 if not row.asked and not live(run):
                     row.asked = urls.get(row.url)  # of the PR, never of another run: features/question_first.md
-        for one in (one for one in found if one.kind in ("lead", "queue")):
+        for one in (one for one in found if one.kind in ("lead", "queue", "suggestion")):
             entry = self.hold.snoozed.get(one.ident)
             aside = bool(entry) and asleep(entry, one.ident, self.now)
             if entry and not aside:

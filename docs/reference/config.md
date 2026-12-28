@@ -80,6 +80,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `watch_days` | For how long it watches each PR, in days | `7` |
 | `bots` | Bots whose PR comments get a reply | `[]` |
 | `steers` | The logins [whose comments steer](safety.md#whose-comments-steer-a-build) a build, replies and ratings. On Jira add account IDs | `[]`: a build reads the login workshop runs as |
+| `other_comments` | `suggest` [sums up each work item comment](safety.md#whose-comments-steer-a-build) from someone off `steers`, for your yes. `ignore` reads none | `suggest` |
 | `analysis_mcp` | Connectors for the `investigate` step of an [analysis](pipelines.md#analysis-work-items) | `[]` |
 | `analysis_deny.<connector>` | The write tools of that connector, which the step never gets | none |
 | `analysis_deny_commands` | Commands the step never runs | `[]` |

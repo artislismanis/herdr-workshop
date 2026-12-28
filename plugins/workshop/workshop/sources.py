@@ -27,7 +27,7 @@ from .pipeline import RISKS, SECTIONS, SIZES, STAGES, state_root
 from .quarantine import label_for, refusal
 from .review import fenced
 from .shell import ToolError, run, run_json
-from .steers import GONE, Said, comment_parts, comment_prefix, gh_name
+from .steers import GONE, Said, comment_parts, comment_prefix, gh_name, steers as steered
 from .tools import WRITERS, Tools
 from .store import stamp
 
@@ -68,6 +68,7 @@ class Comment:
     mine: bool  # written, and any edit made, by the person running workshop
     who: str
     text: str
+    stranger: bool = False  # from someone who doesn't steer, so it reaches no agent
 
 
 @dataclass
@@ -256,7 +257,7 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
       comments(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          createdAt lastEditedAt body
+          id url createdAt lastEditedAt body
           author { login __typename }
           editor { login __typename }
         }
@@ -269,8 +270,12 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 
 def _gh_hands(comment: dict[str, Any]) -> tuple[str, ...]:
     """Who wrote a comment and who edited it last, in one case. A deleted editor leaves only the time of the edit."""
-    edited = (comment["editor"],) if comment["editor"] or comment["lastEditedAt"] else ()
+    edited = (comment["editor"],) if comment["editor"] or comment.get("lastEditedAt") else ()
     return tuple(gh_name(user).casefold() for user in (comment["author"], *edited))
+
+
+def _gh_said(comment: dict[str, Any]) -> Said:
+    return Said(gh_name(comment["author"]) or GONE, comment["createdAt"], comment["body"], _gh_hands(comment), comment.get("id") or comment["createdAt"], comment.get("url", ""))
 
 
 def _gh_edits(issue: dict[str, Any]) -> list[tuple[str, dict[str, str] | None]]:
@@ -408,12 +413,20 @@ class GitHubSource:
             comments = [f"{c['author']['login']}: {c['body']}" for c in i["comments"] if c["authorAssociation"] in WRITERS]
         elif i["comments"]:
             me = self._me()
-            said = [Said(gh_name(c["author"]) or GONE, c["createdAt"], c["body"], _gh_hands(c)) for c in self._all_comments(key)]
+            said = [_gh_said(c) for c in self._all_comments(key)]
             comments = comment_parts(said, self._steering(me), me.casefold(), (comment_prefix(),))
         else:
             comments = []
         body = "\n\n".join([i["body"], *comments])
         return WorkItem(key, i["title"], body, i["url"], bug=any(n["name"].lower() == "bug" for n in i.get("labels", [])), description=i["body"])
+
+    def myself(self, key: str) -> str:
+        return self._me()
+
+    def others(self, key: str) -> list[Said]:
+        """The comments of people who don't steer."""
+        me = self._me()
+        return [one for one in map(_gh_said, self._all_comments(key)) if not steered(one, self._steering(me), me.casefold(), (comment_prefix(),))]
 
     def _all_comments(self, key: str) -> list[dict[str, Any]]:
         fields = ["-F", "owner={owner}", "-F", "name={repo}", "-F", f"number={key}"]
@@ -467,7 +480,8 @@ class GitHubSource:
             who = (c["author"] or {}).get("login", "")
             mine = who == me and (c["editor"] or {"login": me})["login"] == me
             if (at := stamp(c["createdAt"])) > since:
-                found.append(Comment(at, mine, who, c["body"]))
+                stranger = not steered(_gh_said(c), self._steering(me), me.casefold(), (comment_prefix(),))
+                found.append(Comment(at, mine, who, c["body"], stranger))
         return found
 
     def _history(self, key: str) -> tuple[dict[str, Any], str]:
@@ -725,12 +739,29 @@ class JiraSource:
             parts = [f"{(c.get('author') or {}).get('displayName', GONE)}: {c['body']}" for c in comments]
         else:
             left = len(_section_files(files)) - len(self._steered(files))
-            said = [Said((c.get("author") or {}).get("displayName", GONE), c.get("created", ""), c["body"], tuple((c.get(role) or {}).get("accountId", "") for role in ("author", "updateAuthor"))) for c in comments]
-            prefix = comment_prefix()  # Jira holds what workshop posts as `wiki` wrote it
-            parts = comment_parts(said, self._steering(), self.me, (prefix, inline(prefix)), left) if said or left else []
+            said = [self._said(key, c) for c in comments]
+            parts = comment_parts(said, self._steering(), self.me, self._marks(), left) if said or left else []
         body = "\n\n".join([f.get("description") or "", *self._sections(attached), *parts])
         bug = (f.get("issuetype") or {}).get("name", "").lower() == "bug"
         return WorkItem(key, f["summary"], body, f"{self.base}/browse/{key}", bug=bug, design_file=attached.get("design.md", ""), requirements_file=attached.get("requirements.md", ""), description=f.get("description") or "")
+
+    def _said(self, key: str, comment: dict[str, Any]) -> Said:
+        hands = tuple((comment.get(role) or {}).get("accountId", "") for role in ("author", "updateAuthor"))
+        ident = comment.get("id") or comment.get("created", "")
+        return Said((comment.get("author") or {}).get("displayName", GONE), comment.get("created", ""), comment["body"], hands, ident, f"{self.base}/browse/{key}?focusedCommentId={ident}")
+
+    @staticmethod
+    def _marks() -> tuple[str, ...]:
+        prefix = comment_prefix()  # Jira holds what workshop posts as `wiki` wrote it
+        return prefix, inline(prefix)
+
+    def myself(self, key: str) -> str:
+        return self._call("GET", "myself").get("displayName", "")
+
+    def others(self, key: str) -> list[Said]:
+        """The comments of people who don't steer."""
+        comments = self._call("GET", f"issue/{key}?fields=comment")["fields"]["comment"]["comments"]
+        return [one for one in (self._said(key, c) for c in comments) if not steered(one, self._steering(), self.me, self._marks())]
 
     @staticmethod
     def _sections(attached: dict[str, str]) -> list[str]:
@@ -889,7 +920,8 @@ class JiraSource:
         for c in self._call("GET", f"issue/{key}?fields=comment")["fields"]["comment"]["comments"]:
             mine = all((c.get(role) or {}).get("accountId") == me for role in ("author", "updateAuthor"))
             if (at := stamp(c["created"])) > since:
-                found.append(Comment(at, mine, (c.get("author") or {}).get("displayName", GONE), c["body"]))
+                stranger = not steered(self._said(key, c), self._steering(), self.me, self._marks())
+                found.append(Comment(at, mine, (c.get("author") or {}).get("displayName", GONE), c["body"], stranger))
         return found
 
     def _history(self, key: str) -> list[dict[str, Any]]:
@@ -1895,6 +1927,14 @@ class MultiSource:
     def comments(self, key: str, since: float) -> list[Comment]:
         source, bare = self.owner(key)
         return source.comments(bare, since)
+
+    def myself(self, key: str) -> str:
+        ask, bare = self._optional(key, "myself")
+        return ask(bare) if ask else ""
+
+    def others(self, key: str) -> list[Said]:
+        ask, bare = self._optional(key, "others")
+        return ask(bare) if ask else []
 
     def closed(self, key: str) -> bool:
         source, bare = self.owner(key)

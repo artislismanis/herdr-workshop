@@ -49,7 +49,7 @@ Where another run on the same PR waits for you, the row is under Needs you inste
 
 An open [question from the Principal](../../plugins/workshop/workshop/features/asks.md#a-question-from-the-principal) is a row on Now alone. It says `ask` and `Principal`, then the question. `a` opens its card, and `enter` on the row shows it in full. It gets no notice after half an hour, as that is for runs. Its reminder comes after a working hour, then each working morning. `z` puts it aside. It belongs to no repo, so it stays in view when a chip narrows the list. If someone has dropped the question, your answer changes nothing and the board says so.
 
-The question [whether to queue a work item](../../plugins/workshop/workshop/features/gate_pick.md#a-work-item-that-is-being-planned) is such a row too. It has the work item in place of `Principal`.
+The question [whether to queue a work item](../../plugins/workshop/workshop/features/gate_pick.md#a-work-item-that-is-being-planned) is such a row too. It has the work item in place of `Principal`. A [suggestion from a comment](../../plugins/workshop/workshop/features/other_comments.md) is such a row too, and `a` gives you `Add it` and `Leave it`.
 
 ### Settled and snoozed runs
 
