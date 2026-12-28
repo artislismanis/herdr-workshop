@@ -695,7 +695,8 @@ class Page(unittest.TestCase):
     def test_a_write_reads_the_log_once_however_long_the_queue(self):
         self.board(*({"key": str(n), "size": "L", "risk": "high"} for n in range(1, 6)))
         self.save("9", at="build", cell="S-high")
-        with mock.patch("workshop.store.read_jsonl", side_effect=AssertionError("the whole log, again")):
+        again = mock.Mock(side_effect=AssertionError("the whole log, again"))
+        with mock.patch.multiple("workshop.store", read_jsonl=again, Log=again):
             found = self.tick()
         self.assertIn("r/5: T", found)
         self.assertTrue(self.store.history())  # and the store reads as before after it

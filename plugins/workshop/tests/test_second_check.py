@@ -873,6 +873,18 @@ class SendsBack(Checks):
         run = self.run_()
         self.assertEqual((run.current["id"], run.github_until, run.held), ("build", 0.0, ""))
 
+    def test_a_send_back_stops_a_command_by_its_start_time(self):
+        self.delivery(pr="", stands="working")
+        self.tick()
+        run = self.run_()
+        run.step, run.phase = run.index_of("qa"), "prompted"
+        run.set_command(4242, "began")
+        self.engine.save(run)
+        self.report(NOT_SAFE)
+        self.tick()
+        run = self.run_()
+        self.assertEqual((run.current["id"], self.tools.stopped_started, run.command_started), ("build", ["began"], ""))
+
     def test_past_the_rounds_the_run_stops_for_you(self):
         run = self.delivery(stands="finished")
         self.tools.statuses[run.agent] = "idle"

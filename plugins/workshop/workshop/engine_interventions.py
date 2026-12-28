@@ -941,8 +941,9 @@ class Interventions:
                 run.reads.pop(one, None)
         if afresh:
             if run.command_pid:
-                self.tools.stop_command(run.command_pid)
-            run.command_pid, run.queued_at, run.queued_prompt, run.blocked_at = 0, 0.0, "", 0.0
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+            run.set_command()
+            run.queued_at, run.queued_prompt, run.blocked_at = 0.0, "", 0.0
             run.replan, run.your_turn, run.files_due = True, False, False
             run.hold_back("")
             run.end_hold()
