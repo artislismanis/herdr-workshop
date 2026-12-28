@@ -16,6 +16,7 @@ from typing import Any
 
 from .. import acting, short, stops, workstreams
 from .. import without_me as rules
+from ..blocking import BLOCKED
 from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
 from ..gate_background import tidy
@@ -91,7 +92,7 @@ def waits_on(cfg: dict[str, Any], name: str, key: str) -> str:
         if isinstance(owner(source, key)[0], (CommandSource, MarkdownSource)):
             return "not known, as its source holds no blockers"
         why = source.guard(key)
-        found = re.fullmatch(r"blocked by (.+)\.", why)
+        found = BLOCKED.fullmatch(why)
     except Exception as failed:  # one fact that can't be read hides no other: gate_pick.md
         return unread(failed)
     return found[1] if found else f"not known: {flat(why).rstrip('.')}" if why else "nothing"
