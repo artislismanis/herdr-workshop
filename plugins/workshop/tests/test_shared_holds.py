@@ -12,7 +12,7 @@ from unittest import mock
 
 import test_land
 from cli_patch import cli_patch
-from fakes import old_order
+from fakes import old_order, to_draft
 from test_land import GREEN, RUNNING, URL
 from workshop import profiles
 from workshop.boardview import Standing
@@ -148,6 +148,51 @@ class Both(Holds):
                 with self.assertRaisesRegex(ToolError, SECURITY) if held else contextlib.nullcontext():
                     self.principal()
                 self.assertEqual(self.merged, [] if held else [(URL, "a1")])
+
+    def restart(self):
+        self.tools.closes = lambda url: {"DE-1": self.labels}
+        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", old_order(to_draft()), self.source, restart=True)
+        self.assertEqual(self.run_.pr, "")
+
+    def saved_under_an_earlier_name(self):
+        self.engine.store.path("repo", "DE-1").unlink()
+        self.change(repo="older")
+        self.passed_security()
+
+    def test_security_passed_by_hand_holds_after_a_restart_or_a_rename_of_the_repo(self):
+        for name, put in (("restart", lambda: (self.passed_security(), self.restart())), ("rename", self.saved_under_an_earlier_name)):
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.tools.branches = {URL: self.run_.branch}
+                put()
+                self.assertIn(SECURITY, refused_to(self.engine, self.cfg(), URL, person=False))
+                self.assertIn(SECURITY, hold(self.engine, self.cfg(), URL, "a1")[1])
+                with self.assertRaisesRegex(ToolError, SECURITY):
+                    self.principal()
+                self.assertEqual(self.merged, [])
+                self.person()
+                self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_a_restarted_run_holds_no_pr_from_another_branch_or_a_fork(self):
+        for branch in ("mine", ""):  # nothing for a fork
+            with self.subTest(branch):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.passed_security()
+                self.tools.branches = {URL: branch}
+                self.restart()
+                self.principal()
+                self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_the_branch_is_read_only_for_a_run_with_no_pr_that_was_passed_by_hand(self):
+        self.ready()
+        self.restart()
+        self.tools.head_branch = mock.Mock(side_effect=AssertionError("asked GitHub"))
+        self.principal()
+        self.assertEqual(self.merged, [(URL, "a1")])
 
     def test_the_board_lists_a_pr_held_over_security_under_needs_you(self):
         self.passed_security()

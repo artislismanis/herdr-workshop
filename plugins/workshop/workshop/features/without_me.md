@@ -123,7 +123,7 @@ These four holds stop the tick and the Principal alike:
 - An open gate names the work item or the PR.
 - An open question from the Principal names the work item or the PR.
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
-- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass lifts this.
+- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this.
 
 [Landing from the tick](land.md#shared-holds) says how each one behaves.
 

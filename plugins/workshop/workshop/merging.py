@@ -600,11 +600,16 @@ def cancelled_hold(engine: Engine, url: str) -> str:
 
 
 def security_hold(engine: Engine, name: str, url: str) -> str:
-    """Why a `security` step passed by hand holds the PR until you merge it, or a blank."""
+    """Why a `security` step passed by hand holds the PR until you merge it, or a blank. A restart clears the PR of a run. Such a run still counts by its branch."""
     from .features import second_check
 
-    runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
-    return f"its security step was passed by hand. {second_check.YOURS}" if passed_by_hand(engine.store.history(), runs, "security") else ""
+    history, runs = engine.store.history(), engine.store.all()
+    held = passed_by_hand(history, [r for r in runs if pr_key(r.pr) == pr_key(url)], "security")
+    unlinked = [r for r in runs if r.repo == name and r.branch and not r.pr]
+    if not held and passed_by_hand(history, unlinked, "security"):
+        branch = engine.tools.head_branch(url)
+        held = passed_by_hand(history, [r for r in unlinked if r.branch == branch], "security")
+    return f"its security step was passed by hand. {second_check.YOURS}" if held else ""
 
 
 def shared_hold(engine: Engine, cfg: dict[str, Any], url: str, listed: str = "", tick: bool = False) -> str:
