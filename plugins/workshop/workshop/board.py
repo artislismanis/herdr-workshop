@@ -1677,9 +1677,11 @@ class Board:
         head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
         context = [*part.below(), *part.advice()] if part else asking.context
+        uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
-                ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
+                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut else BRIEF_ROWS])]
+        end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
         said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
@@ -1709,7 +1711,8 @@ class Board:
         ranked += [(1, line) for line in wrapped(f"up and down choose, enter confirms{tab}, esc keeps a draft" if asking.options else "enter sends, esc keeps a draft", width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
-        return [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        return [*kept[:-1], *[plain(" The window is too short for the whole sum-up.", "yellow")] * bool(kept)] if uncut and end in cut else kept
 
     def full(self, width: int) -> bool:
         """A detail or report across the whole window, which scrolls like the panel rather than stepping through its links."""
