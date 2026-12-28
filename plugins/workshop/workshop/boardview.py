@@ -75,6 +75,7 @@ NOTE_WIDTH = 18  # a long title leaves a skip or a talk this much of its Backlog
 WHY_WIDTH = 40  # what a merge waits for or a hold says, cut here so the title keeps its room
 WHO_WIDTH = 100  # narrower than this, the who column goes, as the title says more. By width, so every tab drops it together
 STALE_AMBER = 3600  # working seconds waiting on you
+TITLE_ROOM = 13  # 12 characters of a saved title and its `…`. With less room, the title takes a second line
 
 
 HOLDS_PLACE = "\0"  # in no text that `clean` has read
@@ -93,6 +94,7 @@ class Line:
     pr: dict[str, Any] | None = None
     path: str = ""
     asked: str = ""  # a question from the Principal, which has no run and no PR
+    found: str = ""  # what the filter reads, on a row of two lines
 
     @property
     def text(self) -> str:
@@ -130,7 +132,7 @@ def only(lines: list[Line], text: str, questions: bool = False) -> list[Line]:
     kept: list[Line] = []
     heading: Line | None = None
     for line in lines:
-        if refs(line) and (text.lower() in line.text.lower() or questions and line.asked):
+        if refs(line) and (text.lower() in (line.found or line.text).lower() or questions and line.asked):
             kept += [*([plain()] if kept and heading else []), *([heading] if heading else []), line]
             heading = None
         elif line.text.startswith("─ "):
@@ -548,7 +550,7 @@ def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Wo
         if items and heading_name in folded:
             lines += [plain(f"  {heading_name} {len(items)}", "dim"), plain()]
         elif items:
-            lines += [rule(f"{heading_name} {len(items)}", width), *(item_row(item, sizes, width, now, work) for item in items), plain()]
+            lines += [rule(f"{heading_name} {len(items)}", width), *(line for item in items for line in item_row(item, sizes, width, now, work)), plain()]
     return lines
 
 
@@ -1163,33 +1165,37 @@ class Item:
     number: int = 0  # of its decision
     why: str = ""  # said before the title where the who column has gone
     asked: str = ""
+    marks: str = ""  # said before the title: what holds the merge, the folded helpers and a wait for data
+    titled: bool = False  # `title` is the saved one of the work item or PR
 
 
 def pull_item(pr: dict[str, Any], run: Run | None) -> Item:
     waiting = pull_group(pr, run) == "Needs you"
     stamp = pr.get("since") or pr["updated"] if waiting else pr["updated"]
-    return Item(pull_rank(pr, run), OWNER[pr["mine"]], pull_status(pr, run), pr_name(pr), pr["title"], author(pr), stamp, Span("●", CI_DOTS.get(pr["checks"], "dim")), pr=pr, waiting=waiting, tone="yellow" if pr["beaten"] else "")
+    return Item(pull_rank(pr, run), OWNER[pr["mine"]], pull_status(pr, run), pr_name(pr), pr["title"], author(pr), stamp, Span("●", CI_DOTS.get(pr["checks"], "dim")), pr=pr, waiting=waiting, tone="yellow" if pr["beaten"] else "", titled=bool(pr["title"]))
 
 
 def run_item(run: Run, title: str, stamp: str, checks: str = "", kind: str = "", word: str = "") -> Item:
     """`word` is what a settled run says, as what it waited on has gone."""
     colour = "dim" if run.over or word else "yellow" if run.with_you or run.your_turn else COLOURS[run.stands]
     dot = Span("●", CI_DOTS.get(checks, "dim")) if run.pr else Span(" ")
+    titled = bool(title)
     if run.left_alone:
         title += f", left {len(run.left_alone)} alone"
-    return Item((rank(word or doing(run), run), stamp), OWNER[True], (word or doing(run), colour), name(run), title, "you" if run.with_you or doing(run) == "waiting" and run.pr else "" if run.stands == "finished" else step_id(run), stamp, dot, kind or home(run), run=run, waiting=heading(run) == "Needs you" and not run.over and not word, tone="yellow" if run.left_alone else "")
+    return Item((rank(word or doing(run), run), stamp), OWNER[True], (word or doing(run), colour), name(run), title, "you" if run.with_you or doing(run) == "waiting" and run.pr else "" if run.stands == "finished" else step_id(run), stamp, dot, kind or home(run), run=run, waiting=heading(run) == "Needs you" and not run.over and not word, tone="yellow" if run.left_alone else "", titled=titled)
 
 
 def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) -> Item:
-    """What waits on you has its number and says what is asked, but a draft keeps its title, as its ask is the same for each. What waits by itself says for what."""
+    """What waits on you has its number. With no saved title it says what is asked, but a draft never does, as its ask is the same for each. What waits by itself says for what."""
     item, asked = plain_item(row, title, ci), row.asked
     if asked:
         item.number = asked.number
-        item.title = item.title if asked.kind == "draft" else before_title(row) + (asked.shorts[0].long_ask or asked.shorts[0].ask)
+        if asked.kind != "draft" and not item.titled:
+            item.title = asked.shorts[0].long_ask or asked.shorts[0].ask
     if row.group in (MERGES_ITSELF, HELD):
         item.status, item.who, item.why, item.waiting = ("", ""), row.why, row.why, False
     elif row.group == FOR_DATA:  # in the title, as the who column is too narrow for it
-        item.title, item.who, item.waiting = f"({row.why}) {item.title}", "", False
+        item.marks, item.who, item.waiting = f"({row.why}) {item.marks}", "", False
     elif row.word == "merge" and item.status[0] != row.word:  # your go was dropped on a PR that waits with people
         item.status, item.waiting = (row.word, "yellow"), True
     return item
@@ -1216,11 +1222,13 @@ def plain_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) 
     if row.pr:
         item = pull_item(row.pr, row.run)
         item.name = row_name(work_item) if work_item else item.name
-        item.title, item.kind = prefix + item.title, row.tab
+        if folded(row) and row.owner and (own := title(row.owner)):
+            item.title, item.titled = own, True
+        item.marks, item.kind = prefix, row.tab
         return item
     run = row.run
-    item = run_item(run, prefix + title(row.owner if folded(row) and row.owner else run), row.since, ci(run.pr), row.tab, row.word if row.group == DONE and not run.over else "")
-    item.name = row_name(work_item or run)
+    item = run_item(run, title(row.owner if folded(row) and row.owner else run), row.since, ci(run.pr), row.tab, row.word if row.group == DONE and not run.over else "")
+    item.name, item.marks = row_name(work_item or run), prefix
     return item
 
 
@@ -1231,15 +1239,27 @@ def stale(at: str, now: float, work: Work = WORK) -> str:
     return "red" if waited >= day else "yellow" if waited >= STALE_AMBER else "dim"
 
 
-def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> Line:
-    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, so the age and CI dot stay."""
+def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> list[Line]:
+    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, so the age and CI dot stay. A saved title with too little room takes a second line."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
     room = width - sizes[0] - who - (25 if who else 24) - len(number)
-    title = f"({item.why}) {item.title}" if item.why and not who else item.title
+    marks = clean(f"({item.why}) {item.marks}" if item.why and not who else item.marks)
+    floor = min(TITLE_ROOM, columns(clean(item.title)))
+    below = item.titled and room < columns(marks) + floor
+    title = "" if below else marks + item.title
     told = [Span(cell(item.who, who) + " ", item.owner)] if who else []
     age = Span(f"{since(item.stamp, now):>4} ", stale(item.stamp, now, work) if item.waiting else "dim")
-    return Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(cell(item.name, sizes[0]) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
+    row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(cell(item.name, sizes[0]) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
+    if not below:
+        return [row]
+    indent = len(number) + 3
+    wide = max(width - indent - 1, 1)
+    if columns(marks) > wide - floor:
+        marks = cell(marks, max(wide - floor - 1, 1)).rstrip() + " "
+    second = Line([Span(" " * indent), Span(cell(marks + item.title, wide), item.tone)], item.run, item.pr, asked=item.asked)
+    row.found = second.found = f"{row.text} {second.text}"
+    return [row, second]
 
 
 def now_view(runs: list[Run], prs: list[dict[str, Any]], linked: Callable[[dict[str, Any]], Run | None], title: Callable[[Run], str], queued: list[tuple[str, str]], events: list[dict[str, Any]], now: float, width: int, ci: Callable[[str], str] = lambda url: "", work: Work = WORK, standing: "Standing | None" = None, expanded: bool = False) -> list[Line]:
