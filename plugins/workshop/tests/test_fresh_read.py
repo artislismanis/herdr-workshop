@@ -39,6 +39,10 @@ class Reading(Case):
     def setUp(self):
         super().setUp()
         self.guesses = itertools.count(1)
+        self.chat = True  # whether a Principal chat runs
+        live = mock.patch("workshop.owners.principal_live", side_effect=lambda store: self.chat)
+        live.start()
+        self.addCleanup(live.stop)
 
     def begin(self, security=False, restart=False, commands=None, built=True):
         pipeline = to_draft()
@@ -328,7 +332,7 @@ class TheReader(Reading):
 
     def test_a_round_that_left_no_report_is_named(self):
         run = self.build(self.sent(2))
-        fresh_read.count_send_back(self.engine, run, ["ai-review"])
+        fresh_read.note_send_back(self.engine, run, ["ai-review"])
         self.assertTrue(fresh_read.holds(self.engine, run))
         self.assertIn("- report 3 of `ai-review`, which left none\n", self.reader_prompt())
 

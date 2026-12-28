@@ -8,16 +8,16 @@ from typing import Any
 
 from .. import hidden, operator, stops
 from ..engine import STOPS, Engine
-from ..engine_base import CHECK_MODEL, CHECK_TOOLS, HELD_CHECK, _effort_and_ttl, delivers, planned
+from ..engine_base import CHECK_MODEL, CHECK_TOOLS, HELD_CHECK, _effort_and_ttl, delivers, planned, spoken
 from ..engine_steps import _tags
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..pipeline import blocks, contract_text
-from ..reason_codes import read_waits
+from ..reason_codes import read_waits, with_principal
 from ..review import read_agent_file, stat_of
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit, claude_reply, launch_profile, reviewer_settings
-from .asks import plain
+from .asks import Found, plain
 from .design_note import FINDING_TESTS_REPORT, _reports
 
 AT = 3  # the send-back that starts the read
@@ -52,10 +52,17 @@ def saving(engine: Engine, run: Run) -> None:
             found(engine, run, [])
 
 
-def count_send_back(engine: Engine, run: Run, by: list[str]) -> None:
-    """Counts one send-back over the whole life of the run. `by` is each step that sent it."""
+def note_send_back(engine: Engine, run: Run, by: list[str], once_at: str = "") -> None:
+    """Notes that the steps in `by` sent the run back. `_count` adds it as the next step starts. At a round cap the work went nowhere yet, so `once_at` names the one step whose start makes it a send-back."""
     found(engine, run, by)
+    run.fresh_read["owed"] = once_at
+
+
+def _count(run: Run) -> None:
+    """Adds the send-back that is owed, over the whole life of the run. The only place that counts, so a retry of one already counted adds nothing."""
     read = run.fresh_read
+    if (once_at := read.pop("owed", None)) is None or once_at not in ("", run.current["id"]):
+        return
     read["count"] = count = read.get("count", 0) + 1
     if "state" not in read and count >= AT and delivers(run) and planned(run):
         read["state"] = "due"
@@ -66,6 +73,7 @@ def holds(engine: Engine, run: Run) -> bool:
 
     Called by `advance` and not as a hook, as a hook that fails would let the step start.
     """
+    _count(run)
     state = run.fresh_read.get("state")
     if state == "due":
         if not engine._held(run):
@@ -150,6 +158,18 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:
                 _finish(engine, run, f"its answer couldn't be taken in: {failed}")
             if run.fresh_read["state"] != "reading":
                 engine.save(run)
+        elif read_waits(found) and not found.over and (owner := _owner(engine, found)) != found.fresh_read.get("owner"):  # the chat of the Principal opened or closed
+            run = engine.store.load(found.repo, found.key)
+            run.fresh_read["owner"] = owner
+            engine.save(run)
+
+
+def _owner(engine: Engine, run: Run) -> str:
+    """Who settles this stop now. It is saved on the run, as each list that asks has the run alone: `with_principal`."""
+    from .. import owners  # here, as it imports the features
+
+    saved = owners.Saved(engine, {}, owners.principal_live(engine.store), [run])
+    return owners.owner_of(saved, Found(f"run|{run.repo}/{run.key}|", "stop", run.reason, run=run))[0]
 
 
 def _collect(engine: Engine, run: Run) -> None:
@@ -179,7 +199,7 @@ def _collect(engine: Engine, run: Run) -> None:
 
 
 def _finish(engine: Engine, run: Run, why: str, reply: dict[str, Any] | None = None) -> None:
-    """Keeps what the reader said and stops the run for the Principal. `why` says what went wrong."""
+    """Keeps what the reader said and stops the run, with a notice where no Principal is there to pick. `why` says what went wrong."""
     text = str(reply["result"] or "").strip() if reply else ""
     said = {found.lower() for found in ADVICE.findall(text)}
     advice = said.pop() if len(said) == 1 else ""
@@ -196,6 +216,9 @@ def _finish(engine: Engine, run: Run, why: str, reply: dict[str, Any] | None = N
     said_so = f"The fresh read of this run advises to {advice}." if advice else f"The fresh read of this run failed, so there is no advice: {why}."
     engine._stop_run(run, said_so + kept, "fresh-read")
     run.wake_at, run.blocked_at = 0.0, 0.0
+    run.fresh_read["owner"] = _owner(engine, run)
+    if not with_principal(run):
+        engine._notify(run, "needs you", f"Workshop stopped: {spoken(run.said_outside) or run.reason}")
 
 
 def _discard(engine: Engine, run: Run, why: str) -> None:

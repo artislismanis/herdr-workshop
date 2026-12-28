@@ -6,11 +6,14 @@ Each round of a build fixes its own faults. To find the cause they share, worksh
 
 Workshop keeps a count of send-backs on each run. Each step or check that sends work back adds one. Two reviewers in one send-back count as one.
 
+Workshop counts a send-back as the step it went to starts. A later retry of that step adds nothing.
+
 At a count of three, the step the work went to waits. A new agent starts to read. A delivery with a plan gets one read in its life.
 
 - Findings you or the Principal send to `build` from a round limit count too, by `send-to` or `rethink`.
 - Where a review stopped with `NEEDS_YOU`, a `send-to` with its findings to `build` counts as well.
 - Your no and your own note don't count. Nor does a stop at a round limit.
+- The [second check](second_check.md#not-safe) can stop at its limit, before its fix is built. The first retry then builds the fix and counts as one.
 - The count never goes down. `--restart` starts a new run at zero.
 - A reply, CI fix or conflict fix gets no read. Nor does a review or a sweep.
 
@@ -30,7 +33,13 @@ Workshop leaves out each line that quotes a hidden test. A long quote can make i
 
 ## The stop
 
-The run stops with the code `fresh-read`. It is no failure, and it waits on the Principal. Workshop sends you nothing about it.
+The run stops with the code `fresh-read`. It is no failure, and it waits on the Principal.
+
+While a Principal chat runs, workshop sends you nothing about the stop. It is on none of your lists and doesn't count towards `max_waiting`.
+
+With no chat, [the stop is yours](asks.md#who-settles-each-one). You get a notice, and the run is under Needs you.
+
+Each tick checks again whether a chat runs. If the chat closes after the stop, the run joins your lists and you get the usual reminder.
 
 The work item stays where it is. `workshop wait` wakes the Principal with the advice and the path.
 

@@ -40,7 +40,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 
 With a chat, the Principal gets these, unless a case below makes one yours:
 
-- A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds` or `conflict`
+- A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds`, `conflict` or `fresh-read`
 - A `rule` stop for lockfiles that workshop put back, or a `changed` stop after files changed under a proof run
 - A PR to merge where [`without_me`](without_me.md) allows that PR and each open one below it
 

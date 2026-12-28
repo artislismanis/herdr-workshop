@@ -496,7 +496,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if not no:
                 from .features import fresh_read  # here, as `workshop update` loads no feature file
 
-                fresh_read.count_send_back(self, run, [step["id"], *(also or [])])
+                fresh_read.note_send_back(self, run, [step["id"], *(also or [])])
             self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict, note=owed.pop() if owed else None)
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])
@@ -877,7 +877,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.stopped_at = self.clock()
         run.said_outside = self._outward(run)
         self.store.event(run, "stop", reason=spoken(run.said_outside) or reason, reason_code=code, round_cap=is_cap(reason, code), yours=yours)  # a rule can hold the command it denied
-        if code == FRESH_READ:  # the Principal picks, and the person hears nothing: features/fresh_read.md
+        if code == FRESH_READ:  # who hears of it goes by who settles it: features/fresh_read.md
             return
         self._tell(run, f"Workshop stopped: {spoken(run.said_outside) or reason}")
         self._block(run)

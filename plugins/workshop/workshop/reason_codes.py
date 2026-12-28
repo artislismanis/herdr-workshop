@@ -153,6 +153,11 @@ def read_waits(run: Any) -> bool:
     return run.stands == "stop" and own_code(run) == FRESH_READ
 
 
+def with_principal(run: Any) -> bool:
+    """Whether a stop for a fresh read is the Principal's to settle, so each list of what waits on the person leaves it out. `owner_of` said so at the stop or the last tick."""
+    return read_waits(run) and run.fresh_read.get("owner") == "principal"
+
+
 def refused(run: Any) -> bool:
     """Whether a wait is on a denied command."""
     code = own_code(run)

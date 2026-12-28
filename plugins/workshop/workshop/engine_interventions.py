@@ -905,8 +905,8 @@ class Interventions:
                 self._keep_earlier(self.store.files(run) / "context.md")  # or a comment since deleted stays
             work_item_copy.save(self.store, run, read)
             self._write_work_item(run)
-            if to == "build" and (at_round_cap(run) or found and stops.kind(run) == stops.STEP_QUESTION):  # findings sent on from the limit or a `NEEDS_YOU`, counted before their reports are set aside
-                fresh_read.count_send_back(self, run, [by, *(one["id"] for one in self._held_reviews(run, by) if self._report(run, one).exists())])
+            if to == "build" and (at_round_cap(run) or found and stops.kind(run) == stops.STEP_QUESTION):  # findings sent on from the limit or a `NEEDS_YOU`, noted before their reports are set aside
+                fresh_read.note_send_back(self, run, [by, *(one["id"] for one in self._held_reviews(run, by) if self._report(run, one).exists())])
             fresh_read.chose(self, run, fresh_read.REDESIGN if to == "tasks" else f"send to {to}")
             if fixing:
                 self._keep_guidance(run, note)

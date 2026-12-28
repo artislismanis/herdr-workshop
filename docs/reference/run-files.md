@@ -338,7 +338,7 @@ The retry rules, [the Operator](operator.md) and the cards read the code first:
 - The Operator leaves you `rounds` and `gate` stops, and `denied` questions. The one exception is in [The review cap](operator.md#the-review-cap).
 - It also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
 - The card of a review at a real round cap offers the rethink.
-- A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by, and workshop [sends no notice](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
+- A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. Workshop sends no notice of it while a Principal chat runs. With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
 - For a held run, the card goes by `code_before_hold`.
 
 The code also helps set the [kind of a stop](commands.md#answering-a-stop), and so the commands it takes. A run that waits with the code `budget` or `broken` counts as a failure. A stopped agent step with the code `question` takes `answer` too, unless its agent is at a prompt in its pane.
