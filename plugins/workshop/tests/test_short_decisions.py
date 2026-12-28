@@ -156,6 +156,12 @@ class SameText(Kinds):
                     self.assertEqual(re.findall(r"\w+", f"{label} {gain}"), re.findall(r"\w+", text))
                     self.assertEqual(reason, part.reason if number == part.picked else "")
 
+    def test_a_gate_says_the_risk_given_at_prepare(self):
+        self.release()
+        self.store.note("r", "prep-1", "rated", risk="high", by="label", suggested="")
+        [one] = asks.listing(self.engine(), CFG)
+        self.assertIn("Risk: high.", one.shorts[0].below())
+
     def test_each_kind_holds_the_limit_and_the_json_keeps_its_keys(self):
         types = {"ask": str, "why_now": list, "background": list, "options": list, "recommendation": dict, "holds_up": str}
         for _, one in self.each():

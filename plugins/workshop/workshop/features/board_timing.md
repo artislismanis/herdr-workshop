@@ -12,6 +12,8 @@ The board times itself, so you can find out when it slows down. About once an ho
 
 Times leave out the wait for your next key. A tab switch counts for the tab you switch to.
 
+A slow time in `reads` is no wait for a key. The board [reads beside your keys](../../../../docs/reference/board.md#reading-the-files). It draws more often while it reads, and `draws` counts those too.
+
 ## How to read it
 
 Take `keys` as an example, as `reads` and `draws` work the same way.

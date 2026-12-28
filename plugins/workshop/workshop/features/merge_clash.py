@@ -219,12 +219,12 @@ def finished(runs: list[Run], url: str) -> bool:
     return any(run.pr == url and delivered(runs, run.repo, url) and not run.merged_by for run in runs)
 
 
-def current(engine: Engine) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The clashes and the untested pairs that still stand, by the files alone."""
+def current(engine: Engine, runs: list[Run] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The clashes and the untested pairs that still stand, by the files alone. `runs` is for a caller that has read them."""
     state = load(engine)
     if not (state["pairs"] or state["untested"]):  # the board asks often, so no read of the runs for nothing
         return [], []
-    runs, ended = engine.store.all(), asks.ended_prs(engine.store)
+    runs, ended = engine.store.all() if runs is None else runs, asks.ended_prs(engine.store)
 
     def stands(entry: dict[str, Any]) -> bool:
         return all(state["green"].get(url) == head and url not in ended and finished(runs, url) for url, head in entry["heads"].items())
@@ -244,9 +244,9 @@ def said_untested(pair: dict[str, Any]) -> str:
     return f"{a} and {b} are untested: {pair['why']}"
 
 
-def mark(engine: Engine, found: list[asks.Found]) -> None:
+def mark(engine: Engine, found: list[asks.Found], runs: list[Run]) -> None:
     """Says each clash on each decision about one of its PRs: merge_clash.md, "A clash holds no merge"."""
-    if not (clashes := current(engine)[0]):
+    if not (clashes := current(engine, runs)[0]):
         return
     for one in found:
         one.clash = [said(clash) for clash in clashes if set(one.names) & set(clash["prs"])]
