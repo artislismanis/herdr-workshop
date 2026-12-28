@@ -75,7 +75,7 @@ dropped = "Won't Do"
 
 Put your API token in `token`. Then run `chmod 600 ~/.config/workshop/config.toml`, and never commit the file. Use the exact names of your own statuses. List your columns in `route`, in board order.
 
-## Markdown intents with sweeps
+## Markdown work items with sweeps
 
 Use it when you keep work as Markdown files in a folder, with no tracker.
 

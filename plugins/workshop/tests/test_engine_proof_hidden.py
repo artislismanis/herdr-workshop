@@ -252,6 +252,7 @@ class Proved(Hidden):
 
 class PassedByHand(Hidden):
     writes_notes = True
+    no_fresh_read = True
 
     def stopped_red(self, bug="no", note="The test is stale."):
         """Stopped at proof's cap with line 1's test red, then passed."""

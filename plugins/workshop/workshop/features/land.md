@@ -1,4 +1,4 @@
-## Landing from the tick
+## Merges by the tick
 
 The tick merges the draft of a finished run, so it doesn't wait for you or the Principal. It needs `merge-finished` and `merge` in `[operator] act`, and the size and risk in [`without_me.merge`](without_me.md). Without both words, the tick merges nothing and asks GitHub nothing for this. `workshop doctor` says whether it is on. Your own waiting merges still finish.
 
@@ -147,7 +147,7 @@ The tick then leaves the stack alone until a draft layer gets a new head. A PR a
 
 A cancel on any layer ends the waiting merge of the whole stack. So does your go, where it names the head of that layer or no commit.
 
-The tick gives GitHub the head of the top PR alone. GitHub doesn't document what a push to a lower layer does in the last second. Such a push can land unread.
+The tick gives GitHub the head of the top PR alone. GitHub doesn't document what a push to a lower layer does in the last second. Such a push can merge unread.
 
 ### What waits and what is left to the Principal
 
@@ -187,7 +187,7 @@ These are left to the Principal, also without a notice:
 
 A PR that changes a [key file](key_files.md) is left to you, not the Principal. The same goes where workshop can't read its list of files in full. In a GitHub stack, a key file in one layer holds every layer. Neither the tick nor the Principal merges any of them. The tick holds such a PR once the checks and reviews pass. An open thread, asked changes or a missing approval on its draft gives you no notice of a failed merge.
 
-A stack workshop built with `stack = true` is no GitHub stack. The tick lands it from the bottom, one PR at a time.
+A stack workshop built with `stack = true` is no GitHub stack. The tick merges it from the bottom, one PR at a time.
 
 An open thread, asked changes or a missing approval on GitHub is a failed merge. It isn't one while [a reply push](#a-head-a-reply-run-pushed) waits for its review to start. A failed merge is told once, with its reason. Where the merge was the tick's own, it leaves that PR alone until its head changes. A new head gets a new try while the PR is a draft. The mark of the tick on a ready PR holds at that head, and at one the tick pushes. After any other push, the Principal gets the PR. You are told too where one of the rules for the Principal turns true later. That holds while a merge waits for checks. It also holds once the tick has marked the PR ready.
 
@@ -247,3 +247,7 @@ You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 
 `merge-listed` reads the head of every PR the tick waits on before it ends any of those merges. Where GitHub is offline then, it keeps the list for your next go. Once it takes your go, the run that listed the PRs gets an answer.
+
+GitHub can answer a merge with an error though the PR merged. Workshop then reads the PR once more. Where GitHub says it merged, workshop counts it as merged. Otherwise you get the first error. After a failed read, the PR can still have merged.
+
+`merge-listed` answers the run once each PR has merged or been refused. A moved head can get you asked again first. Workshop saves the answer until the run has it. Where sending it fails, you get an error or a `needs you` notice. While the run waits or is stopped, run `workshop merge-listed <[repo/]key>` again. That sends the saved answer and merges nothing. Workshop drops it when the run next stops or asks you something. Where workshop can't save, read or drop it, the run still stops, asks or gets its answer. Workshop then logs a `check_failed` event. An answer that it can neither save nor send is lost.

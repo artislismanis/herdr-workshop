@@ -25,6 +25,7 @@ from .review import section, stat_of
 from .said import in_files
 from .settle import Hold, asleep
 from .events import came_back
+from .reason_codes import with_principal
 from .store import Run, Store, read_state, stamp
 from .tools import SHARED_SETTINGS
 from .throttle import DEFAULTS, Hours, ahead, hours_of, working
@@ -526,6 +527,8 @@ def heading(run: Run) -> str:
         return FOR_DATA
     if run.on_data and run.stands == "wait" or run.for_principal:
         return HEADINGS["finished"]
+    if with_principal(run):  # so it waits on no person
+        return HEADINGS["working"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
 
@@ -662,7 +665,7 @@ def live(run: Run | None) -> bool:
 def pull_group(pr: dict[str, Any], run: Run | None) -> str:
     if not live(run):
         return MOVES[pr["move"]]
-    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn else "Needs you"
+    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn or with_principal(run) else "Needs you"
 
 
 def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:
@@ -675,6 +678,15 @@ def run_for(runs: list[Run], ref: tuple[str, str] | None) -> Run | None:
     """The run behind a row, whose question it has and which its keys act on. On a PR, what's working on it now comes before the delivery that made it."""
     found = [r for r in runs if ref in ((r.repo, r.key), ("#pr", r.pr))]
     return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
+
+
+def by_ref(runs: list[Run]) -> dict[tuple[str, str], list[Run]]:
+    """The runs behind each row, so each row isn't a scan of all the runs."""
+    behind: dict[tuple[str, str], list[Run]] = {}
+    for run in runs:
+        for ref in ((run.repo, run.key), ("#pr", run.pr)):
+            behind.setdefault(ref, []).append(run)
+    return behind
 
 
 def pr_rows(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool]) -> list[dict[str, Any]]:
@@ -1006,10 +1018,7 @@ class Standing:
         """Gives each row its decision from the numbered list, and each open question that no run or PR asks a row on Now."""
         runs = {(one.run.repo, one.run.key): one for one in found if one.run}
         urls = {url: one for one in found if not one.run for url in one.names}
-        behind: dict[tuple[str, str], list[Run]] = {}
-        for run in self.runs:  # by row, so each row isn't a scan of all the runs
-            for ref in ((run.repo, run.key), ("#pr", run.pr)):
-                behind.setdefault(ref, []).append(run)
+        behind = by_ref(self.runs)
         for row in self.rows:
             if row.group in ("Needs you", "Snoozed"):
                 run = None if row.red else run_for(behind.get(row.ref, []), row.ref)
@@ -1071,7 +1080,7 @@ def waiting(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[
 
 def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = ()) -> str:
     """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is."""
-    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you)}
+    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you) and not with_principal(r)}
     waiting |= {p["url"] for p in items if p["move"] == "you" and p["state"] != "draft"}
     return f"{len(waiting)} waiting on you" if 0 < limit <= len(waiting) else ""
 

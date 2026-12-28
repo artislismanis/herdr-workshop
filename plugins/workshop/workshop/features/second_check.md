@@ -54,7 +54,9 @@ A checker gets [the deny list of every agent](../../../../docs/reference/safety.
 
 In auto mode, Claude Code sends the deny rules of a session to a server. Too long a list stops the checker at its first command. Claude Code does not say what the limit is.
 
-A settings file of 198,320 bytes worked, and one of 339,064 did not. Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. Each open check adds to a real one.
+A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check makes the settings file of a checker longer.
+
+Tests hold the settings file of a sample checker under 200,000 bytes, inside a live check and outside. The rules repeat the path of the temp folder, so the tests measure as if it were `/tmp`. They leave out the rules that a temp folder deeper than `/tmp` adds.
 
 To refuse more, write one broad rule and not one for each command.
 
@@ -96,9 +98,25 @@ A broken `second-checks.json` stops every new check. One that holds `[]` or `nul
 
 A new commit gets a new check, unless a waiting merge made it by bringing in the base cleanly. The new check reads the lines added since the last check, and says whether each old fault holds. Lines from the base don't count. Where the old commit has left the history, it reads the whole change.
 
+### A report with the wrong layout
+
+Before it ends its turn, a checker runs `workshop check-layout <report>` on its own report. The command changes nothing. It tests these rules:
+
+- One line outside code starts with the word `verdict`, in any case. It reads `VERDICT: SAFE` or `VERDICT: NOT_SAFE`.
+- Each code block is closed. In code or not, the last `VERDICT:` line says `SAFE` or `NOT_SAFE`.
+- The report has one `## Findings` section. It holds findings alone, and no finding sits outside it.
+- Each finding has its own id and a heading such as `### F1 blocking: one line`.
+- Outside code, no line under `## Findings` starts with `blocking`.
+
+The command ends with 0 for a right layout and 2 for a report it can't read. For a wrong layout, it prints the rule and the line, then ends with 1. The checker mends its report and runs the command until it gets 0.
+
+Workshop tests the same rules once the turn has ended. A wrong layout then stops the check, and workshop never asks for a mend. The stop gives the rule and the line, but no text from the report.
+
+Lines count from 1. Where a part is missing, the line is the last one. A `SAFE` can pass the command and still lack [what it needs](#what-it-writes) to count.
+
 ### Who can write the report
 
-Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of an [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
+Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of a [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
 
 Most agents get two patterns that match all such folders. For a checker or reviewer, those would match its own folder too. Its rules name each other folder instead.
 
@@ -158,7 +176,7 @@ A planted report can also pass where setting it aside does not help:
 - Where only a label gives the risk, the refusal marks the run for a check. The tick then starts one once the last review passes. A dropped run gets none, so merge that PR yourself.
 - The list of decisions reads no label and no branch. It can call a PR ready that the Principal can't merge.
 - The card of `M` says what `second-checks.json` holds against that PR alone.
-- A `safe` counts as the AI review of that commit, as a second AI review does. Every other rule of [landing](land.md) holds.
+- A `safe` counts as the AI review of that commit, as a second AI review does. Every other rule of [merging](land.md) holds.
 - The PR gets no second AI review, and so no merge offer. `workshop focus` and the trial figures count the check as a second AI review.
 
 ### Not safe

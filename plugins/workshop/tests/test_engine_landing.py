@@ -414,6 +414,24 @@ class Deploy(unittest.TestCase):
             run = self.engine.land(self.delivered())
             self.assertEqual((run.how, run.deployed), ("merged", "prod"), said)
 
+    def test_an_edit_after_the_yes_opens_the_gate_with_no_step_left_and_says_where_to_look(self):
+        self.merged("main")
+        self.source.guard_reason = "eve changed it."
+        run = self.engine.land(self.delivered())
+        self.assertEqual((run.stands, run.how, run.current["id"]), ("wait", "", "release"))
+        self.assertEqual(run.reason, "It's in prod, and its work item changed after your yes. It lists no release steps.")
+        said = (self.engine.store.files(run) / "release.md").read_text()
+        self.assertIn("eve changed it.", said)
+        self.assertIn("check its history for release steps the edit took out.", said)
+        self.assertEqual(self.engine.approve(run).how, "merged")
+
+    def test_with_no_step_left_a_guard_that_cant_be_read_keeps_the_run_open_for_a_later_tick(self):
+        self.merged("main")
+        with mock.patch.object(self.source, "guard", side_effect=ToolError("no answer")):
+            run = self.engine.land(self.delivered())
+        self.assertFalse(run.over)
+        self.assertEqual(self.engine.land(run).how, "merged")
+
     def test_release_steps_in_the_design_count_too(self):
         self.merged("main")
         self.source.get = lambda key: WorkItem(key, "T", "## Design\n\n### Release steps\n\n- Run the backfill\n\n## Original work item\n")

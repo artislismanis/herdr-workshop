@@ -11,6 +11,7 @@ OTHER = ["DIFFERENT | another theory"] * 20  # no diagnostic, so the request is 
 
 class FindingTestReports(Case):
     writes_notes = True
+    no_fresh_read = True
     review, land, rework, ran = finding.FindingTests.review, finding.FindingTests.land, finding.FindingTests.rework, finding.FindingTests.ran
 
     def setUp(self):

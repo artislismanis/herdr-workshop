@@ -73,7 +73,7 @@ class Safety:
             reasons = streak(found)
             if not limit or not found or found[-1][0] != "failed" or len(reasons) < limit:
                 return
-            label = getattr(owner(self.source_for(run), run.key)[0], "label", "")  # a folder of intent files has none
+            label = getattr(owner(self.source_for(run), run.key)[0], "label", "")  # a folder of Markdown work items has none
             if label:
                 self.source_for(run).tag(run.key, label_for(label))
             self.store.event(run, "quarantined", runs=len(reasons), reasons=reasons)

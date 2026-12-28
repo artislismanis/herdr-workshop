@@ -1044,7 +1044,7 @@ class JiraSource:
 
 
 class MarkdownSource:
-    """Intent files in a folder. The first heading is the title."""
+    """Markdown work items in a folder. The first heading is the title."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -1690,7 +1690,7 @@ class PrepareSource:
             if inbox.held_beside(name := owner(self.work_item, self._key(key))[1]):
                 raise ToolError(f"{inbox.folder / 'held' / f'{name}.md'} and {inbox.folder / f'{name}.md'} are both there: close or rename one, and nothing was queued")
             inbox.release(name)  # queueing a held proposal is you triaging it, or nothing would build it
-        if label := getattr(owner(self.work_item, self._key(key))[0], "label", ""):  # a folder of intent files has no queue to join
+        if label := getattr(owner(self.work_item, self._key(key))[0], "label", ""):  # a folder of Markdown work items has no queue to join
             self.work_item.tag(self._key(key), label)
         if take := getattr(self.work_item, "take", None):
             take(self._key(key))

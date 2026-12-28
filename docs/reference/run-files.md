@@ -17,7 +17,7 @@ A half report gets no round number. The next reviewer takes the highest round fo
 
 An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
 
-`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
+`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. A [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
 These replace the copy with the live work item:
 
@@ -319,6 +319,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 | `broken` | A tool, an agent or the setup died, hung, ran out of time or can't start |
 | `changed` | The branch, the PR or the checkout isn't as workshop left it |
 | `report` | What an agent wrote is missing or can't be used |
+| `fresh-read` | A new agent read the run after three send-backs, and the Principal picks what follows |
 | `unknown` | Nothing gave a code |
 
 A stopped run always has a code. A run that goes on with no hold has none. The events `held` and `files_held` hold the code of the stop or hold they log. The `held` event has an empty code once a limit lifts. `workshop hold` logs no event.
@@ -337,6 +338,7 @@ The retry rules, [the Operator](operator.md) and the cards read the code first:
 - The Operator leaves you `rounds` and `gate` stops, and `denied` questions. The one exception is in [The review cap](operator.md#the-review-cap).
 - It also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
 - The card of a review at a real round cap offers the rethink.
+- A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. Workshop sends no notice of it while a Principal chat runs. With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
 - For a held run, the card goes by `code_before_hold`.
 
 The code also helps set the [kind of a stop](commands.md#answering-a-stop), and so the commands it takes. A run that waits with the code `budget` or `broken` counts as a failure. A stopped agent step with the code `question` takes `answer` too, unless its agent is at a prompt in its pane.

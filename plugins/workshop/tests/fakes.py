@@ -37,6 +37,15 @@ def tokens(build="", read="", lead="", text=""):
     return str(folder / "config.toml")
 
 
+def merged_reads(tools, cwd, wanted, found):
+    """`Tools.merged_reads` for a stand-in: each PR's `timeline`, one at a time."""
+    for url in wanted:
+        try:
+            found[url] = {"closed": False, "timeline": tools.timeline(url)}
+        except ToolError as failed:
+            found[url] = failed
+
+
 class FakeSource:
     def __init__(self):
         self.claimed, self.reports, self.finished, self.moves, self.said = [], [], [], [], []
@@ -418,6 +427,9 @@ class FakeTools:
         if isinstance(self.timeline_events, Exception):
             raise self.timeline_events
         return self.timeline_events
+
+    def merged_reads(self, cwd, wanted, found):
+        merged_reads(self, cwd, wanted, found)
 
     def lone_commit(self, work, url="", pr_head=""):
         return ""
@@ -1091,6 +1103,7 @@ def stacked_on_a_conflict(case, run):
 
 class Case(unittest.TestCase):
     writes_notes = False  # set where a test about something else is asked for a design note
+    no_fresh_read = False  # set where a test about something else sends work back three times: features/fresh_read.md
 
     def change_later(self, path, text):
         """Rewrites a file but keeps its modified time. Until the test ends, `Path.stat` and `Path.lstat` read a change time a second on."""
@@ -1119,6 +1132,10 @@ class Case(unittest.TestCase):
         self.now = 1000.0
         self.throttle = FakeThrottle()
         self.engine = self.fresh_engine()
+        if self.no_fresh_read:
+            later = mock.patch("workshop.features.fresh_read.AT", 99)
+            later.start()
+            self.addCleanup(later.stop)
 
     def fresh_engine(self):
         # A new engine on the same state folder: what a crash and restart leaves.

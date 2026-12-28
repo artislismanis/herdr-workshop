@@ -20,7 +20,7 @@ from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
@@ -87,6 +87,7 @@ FIND = ord("/")
 PRINCIPAL = ord("L")
 UPDATE_KEY = ord("u")
 SNOOZE = ord("z")
+WALK = ord("D")
 SHOW = ord("s")  # the list under Done lately, or under Snoozed on Now
 SIZE = "size"  # the command that reads a work item's size before it's asked
 CHOOSE_REPO = "choose-repo"  # stays on the board: its answer leads to the next question
@@ -101,7 +102,7 @@ ENTERS = (10, 13, curses.KEY_ENTER)
 BACKSPACES = (8, 127, curses.KEY_BACKSPACE)
 TALK_FIRST = ord("t")
 REPORT = ord("v")
-ANYWHERE = (TAB_KEY, SHOW, FIND, UPDATE_KEY, PHONE, PRINCIPAL, ESCAPE, ord("r"), ord("q"))  # keys that do the same whichever row is selected
+ANYWHERE = (TAB_KEY, SHOW, WALK, FIND, UPDATE_KEY, PHONE, PRINCIPAL, ESCAPE, ord("r"), ord("q"))  # keys that do the same whichever row is selected
 Action = str | tuple[str, str]
 STAMPED = ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE)  # a change to one of these is read
 ASKED = STAMPED.index("asks.json")
@@ -260,6 +261,7 @@ class Board:
         self.moved: tuple[str, str] | None = None  # a PR whose merge was refused, and its head now, to ask about again
         self.reasked: set[str] = set()  # asked about again since you last pressed M on it
         self.series = False  # several decisions, answered one card at a time
+        self.walking: Any = None  # the walk that `D` began
         self.opener: tuple[Ask, tuple[str, int]] | None = None  # a second card, and the pick that opened it, logged once it sends
         self.queue: list[Ask] = []
         self.given: list[tuple[str, str, str]] = []  # the ask, command and words of each answer so far
@@ -785,6 +787,10 @@ class Board:
                 self.scroll(PAGE if key == curses.KEY_NPAGE else -PAGE, width)
             else:
                 self.type_key(key)
+            if self.walking:
+                self.walking.after(key == ESCAPE)
+                if self.asking and self.asking is not card and self.asking.command != SNOOZE_NOW:
+                    self.hold_enter()
             if card.key not in self.refused and (not self.asking or self.asking.key != card.key):
                 self.printed.pop(card.key, None)
             return True
@@ -793,6 +799,9 @@ class Board:
             return True
         lines = self.lines(width)
         self.message, self.failed = "", False
+        if key == WALK:
+            self.walk()
+            return True
         if key == ANSWER and (row := self.principal_row(self.open or self.selected(lines))):
             self.begin_note(self.principal_ask(row))
             return True
@@ -1132,11 +1141,27 @@ class Board:
             raise ValueError(f"The run file of {key} is the wrong shape, so that answer wasn't sent: {shape}") from shape
         return self.stop_of(run, self.store.events(run)) if run and self.run_actions(run) else ()
 
+    def walk(self) -> None:
+        """Opens the first open question, and each answer opens the next: features/walk.md."""
+        from .features import walk  # here, as `workshop update` loads no feature file
+
+        self.reload()
+        if not (found := walk.questions(self, self.tab)):
+            self.say("There are no questions to walk through.")
+            return
+        self.walking = walk.Walk(self, found, self.tab)
+        if not self.walking.go():
+            self.walking = None
+
     def moved_on(self, asking: Ask) -> None:
         """Swaps a card whose run has left its stop for the card of the stop it's at now."""
         self.drafts.pop((asking.key, asking.command, asking.stop), None)
         self.asking, self.series, self.opener = None, False, None
-        self.say_moved(asking.key, (*asking.wrote, self.typed.strip()))
+        wrote = (*asking.wrote, self.typed.strip())
+        if self.walking:
+            self.walking.gone("that answer wasn't sent", wrote)
+            return
+        self.say_moved(asking.key, wrote)
         self.draw_current(asking.key)
 
     def draw_current(self, key: str) -> None:
@@ -1156,12 +1181,12 @@ class Board:
         """For a card that opened by itself or from `Drop it`, so an `enter` meant for the last one can't answer it. Each ignored `enter` starts it again, as a held key repeats."""
         self.takes_enter_at = self.clock() + ENTER_HELD_SECONDS
 
-    def say_moved(self, key: str, wrote: tuple[str, ...]) -> None:
+    def say_moved(self, key: str, wrote: tuple[str, ...], said: str = "") -> None:
         """Stays until a key, as a failure does, so your words can be copied."""
         if words := tuple(dict.fromkeys(filter(None, (*self.printed.get(key, ()), *wrote)))):
             self.printed[key] = words
         gone = f"Decision {key} is gone" if key.isdecimal() else f"{key} has moved on"
-        self.say(" ".join(filter(None, (f"{gone}, so that answer wasn't sent.", you_typed(words)))))
+        self.say(" ".join(filter(None, (said or f"{gone}, so that answer wasn't sent.", you_typed(words)))))
         self.failed = True
 
     def drop_refused(self, key: str) -> None:
@@ -1330,6 +1355,10 @@ class Board:
             return
         if key == ESCAPE:
             self.put_down(asking)
+        elif self.walking and key in (TAB_KEY, curses.KEY_BTAB):
+            pass  # the order of a walk holds
+        elif self.walking and key in (SHOW, SNOOZE) and asking.command != SNOOZE_NOW and self.choice < len(asking.options):
+            self.walking.leave(asking, key == SNOOZE)
         elif asking.counted and key in (TAB_KEY, curses.KEY_BTAB):
             self.next_stop(asking, 1 if key == TAB_KEY else -1)
         elif kind := next((kind for kind, (code, _) in LINK_KEYS.items() if key == code), ""):
@@ -1344,7 +1373,8 @@ class Board:
                 return
             if command == SNOOZE_NOW:
                 self.asking = None
-                self.snooze(self.snoozing, words)
+                if not self.walking or self.walking.waiting("nothing was put off"):
+                    self.snooze(self.snoozing, words)
                 return
             if asking.stop and self.stop_now(asking.key) != asking.stop:
                 self.moved_on(asking)
@@ -1459,16 +1489,25 @@ class Board:
             self.paused[asking.key] = (asking, self.queue, self.given, asking.stop)
         self.asking, self.series = None, False
 
+    def stops(self, tab: int) -> list[tuple[Row, Run | None, str]]:
+        """The rows of a tab that `a` opens a card for, in the order of Needs you, each with the key of its card."""
+        rows = self.standing().on(None if tab == NOW else TABS[tab])["Needs you"]
+        behind = by_ref(self.runs)
+        return [(row, run, named(run) if run else str(row.asked.number)) for row in rows if ANSWER in self.run_actions(run := run_for(behind.get(row.ref, []), row.ref)) or row.ref[0] == "#ask"]
+
     def next_stop(self, asking: Ask, by: int) -> None:
-        """The card of the next stopped run, in the order of Needs you. The selected row follows."""
-        rows = self.standing().on(None if self.tab == NOW else TABS[self.tab])["Needs you"]
-        stops = [(row, run, named(run) if run else str(row.asked.number)) for row in rows if ANSWER in self.run_actions(run := self.run_of(row.ref)) or row.ref[0] == "#ask"]
+        """The card of the next stopped run, in the order of Needs you."""
+        stops = self.stops(self.tab)
         here = next((n for n, (_, _, key) in enumerate(stops) if key == asking.key), None)
         if here is None or len(stops) < 2:
             return
         row, run, _ = stops[(here + by) % len(stops)]
-        ref = row.ref
         self.put_down(asking)
+        self.open_stop(row, run)
+
+    def open_stop(self, row: Row, run: Run | None) -> None:
+        """Opens the card of a row. The selected row follows."""
+        ref = row.ref
         self.picked, self.open, self.viewing, self.offset, self.side, self.earlier, self.filter = ref, ref if self.open else None, "", 0, 0, False, ""
         if run:
             self.begin_series(run)
@@ -1508,7 +1547,7 @@ class Board:
         """Takes the figures at the key press. Calling what it returns logs them."""
         found = self.opener[1] if self.opener and self.opener[0] is asking else None
         if run := next((r for r in self.runs if named(r) == asking.key), None) if found else self.counted(asking):
-            return self.record.answered(run, self.events_of(run), *(found or self.pick(asking, typing, command)))
+            return self.record.answered(run, self.events_of(run), *(found or self.pick(asking, typing, command)), self.walking is not None)
         return lambda: None
 
     def pick(self, asking: Ask, typing: bool, command: str) -> tuple[str, int]:
@@ -1716,6 +1755,9 @@ class Board:
         sleeping = (row := self.standing().row_of(self.open or self.selected(lines))) and row.group in ("Needs you", "Snoozed")
         offers += [("z wake" if row and row.group == "Snoozed" else "z snooze", SNOOZE)] * bool(sleeping)
         offers += [("s hide list" if self.shown else "s list", SHOW)] * (self.tab not in (BACKLOG, SHIPPED, USAGE) and not self.open)
+        from .features import walk  # here, as `workshop update` loads no feature file
+
+        offers += [("D walk", WALK)] * (len(walk.questions(self, self.tab)) > 1)
         offers += [("u update", UPDATE_KEY)] * self.behind()
         offers += [(f"esc clear /{self.filter}", ESCAPE)] if self.filter and not self.open else [("/ filter", FIND)] * (self.tab != USAGE and not self.open)
         common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L lead", PRINCIPAL), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
@@ -1733,7 +1775,10 @@ class Board:
         keep = asking.command == "keep"
         part = asking.short
         title = " ".join(filter(None, (f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", part.place if part else "")))
-        head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
+        question = part.ask if part else asking.question
+        if self.walking:
+            title, question = self.walking.heading(part.place if part else "", question)
+        head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
         context = [*part.below(), *part.advice()] if part else asking.context
         uncut = part.uncut if part else ""  # the last line of `context`, where there is one
@@ -1767,7 +1812,12 @@ class Board:
         first = max(0, min(here - NOTE_ROWS + 1, len(rows) - NOTE_ROWS))
         ranked += [(0 if CURSOR in row else 1, plain(f"   {row}")) for row in rows[first : first + NOTE_ROWS]]
         tab = ", tab next stop" * asking.counted
-        ranked += [(1, line) for line in wrapped(f"up and down choose, enter confirms{tab}, esc keeps a draft" if asking.options else "enter sends, esc keeps a draft", width - 1, "dim")]
+        keys = [f"up and down choose, enter confirms{tab}, esc keeps a draft" if asking.options else "enter sends, esc keeps a draft"]
+        if self.walking:
+            from .features import walk  # here, as `workshop update` loads no feature file
+
+            keys = walk.key_lines(asking, self.choice, asking.command == SNOOZE_NOW)
+        ranked += [(1, line) for text in keys for line in wrapped(text, width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
         kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]

@@ -34,7 +34,7 @@ NOW = datetime(2027, 1, 20, 12, tzinfo=UTC).timestamp()
 TODAY = int(NOW // DAY)
 
 QUERY = re.compile(r'sum by \((?P<by>[^)]*)\) \((?P<sums>.*?)\) or (?P<ends>label_replace\((?:label_replace\()*vector.*)')
-SUM = re.compile(r'sum_over_time\(\{service_name="workshop"\} \|= "spend_day" \| (?P<stages>.*?) \| unwrap usd \[(?P<range>[^]]*)\](?P<offset> offset -720h)?\)')
+SUM = re.compile(r'(?:sum by \((?P<inner>[^)]*)\) \()?sum_over_time\(\{service_name="workshop"\} \|= "spend_day" \| (?P<stages>.*?) \| unwrap usd \[(?P<range>[^]]*)\](?P<offset> offset -720h)?\)(?(inner)\))')
 BOTH = 'label_replace(SUM, "logged", "in the range", "", "") or label_replace(SUM, "logged", "after it", "", "")'  # a label apart, or `or` drops the second
 LABEL = re.compile(r'(\w+)(=~|=)"([^"]*)"')
 # the two templates a query can run, which `frame` works out as Loki would
@@ -157,7 +157,10 @@ def frame(expr, events, start, end, host):
         ends.append((*(value.replace("${__from:date:iso}", iso(start)).replace("${__to:date:iso}", iso(end)) for value in labels.values()), 0))
     series = {}
     for part in SUM.finditer(found["sums"]):
+        inner = part["inner"] and [name.strip() for name in part["inner"].split(",")]
         for labels, usd in logged(part, events, start, end, host):
+            if inner:  # an inner `sum by` drops each other label
+                labels = {name: labels.get(name) for name in inner}
             key = tuple(labels.get(name) for name in names)
             series[key] = series.get(key, 0) + usd
     return (*names, "__value__"), [*((*key, total) for key, total in series.items()), *ends]
@@ -224,7 +227,16 @@ class Shape(unittest.TestCase):
                         self.assertIn('host=~"$host"', target["expr"])
                     self.assertTrue(balanced(target.get("expr") or target["expression"]))
 
+    def test_loki_adds_the_events_up_before_it_counts_series(self):
+        for panel in panels().values():
+            for expr in (t["expr"] for t in panel.get("targets", []) if "spend_day" in t.get("expr", "")):
+                with self.subTest(panel=panel["title"]):
+                    outer = re.match(r"sum by \([^)]*\) ", expr)[0]
+                    self.assertEqual(expr.count(f"{outer}(sum_over_time("), expr.count("sum_over_time("))
+
     def test_descriptions_say_what_is_left_out_and_where_the_bars_end(self):
+        self.assertIn("end on the newest day logged", titled(SPEND)["description"])
+        self.assertIn("an older week", titled(SPEND)["description"])
         for title in (MONEY, AGAIN, MODELS):
             self.assertIn("yesterday", titled(title)["description"])
         self.assertIn("no work item is left out", titled(ITEMS)["description"])
@@ -248,13 +260,23 @@ class Colours(unittest.TestCase):
 
 class Week(unittest.TestCase):
     def test_the_last_7_whole_days_and_the_change_whatever_range_you_pick(self):
-        log = [*(spent(ago, 3) for ago in range(1, 8)), *(spent(ago, 2) for ago in range(8, 15)), spent(0, 100), spent(20, 100)]
+        log = [*(spent(ago, 3) for ago in range(1, 8)), *(spent(ago, 2) for ago in range(8, 15)), spent(20, 100)]
         for days in (1, 7, 90):
             total, change = week(log, days=days)
             self.assertEqual(total, 21)
             self.assertAlmostEqual(change, 0.5)
         panel = titled(SPEND)
         self.assertEqual((panel["timeFrom"], panel["hideTimeOverride"], panel["fieldConfig"]["defaults"]["noValue"]), ("30d", True, "No figure"))
+
+    def test_with_yesterday_missing_the_week_ends_on_the_newest_day_logged(self):
+        self.assertEqual(week([spent(ago) for ago in range(2, 22)]), [7, 0])
+
+    def test_the_week_counts_from_the_newest_day_and_a_day_with_no_events_as_nothing(self):
+        total, change = week([spent(ago) for ago in range(3, 20) if ago not in (5, 12, 13)])
+        self.assertEqual(total, 6)
+        self.assertAlmostEqual(change, 0.2)
+        self.assertEqual(week([spent(3, 3), spent(10, 2), spent(15, 4)]), [3, None])
+        self.assertEqual(week([spent(3, 3), spent(10, 2), spent(16, 4)]), [3, -0.5])
 
     def test_the_change_is_blank_until_a_day_as_old_as_the_week_before_is_logged(self):
         log = [spent(1, 3), spent(8, 2)]
@@ -265,6 +287,49 @@ class Week(unittest.TestCase):
     def test_no_events_and_a_range_that_ends_in_the_past_give_no_figure(self):
         self.assertEqual(week([]), [None, None])
         self.assertEqual(week([spent(ago) for ago in range(1, 20)], end=NOW - 3 * DAY), [None, None])
+
+
+OLD_SUM = f'sum_over_time({{service_name="workshop"}} |= "spend_day" | type="spend_day" | host=~"$host" | {SHOWN} | shown="yes" | unwrap usd '
+OLD_DAY = 'label_replace(label_replace(vector(0), "day", "${{__{0}:date:iso}}", "", ""), "{1}", "-", "", "")'
+OLD_PANELS = {  # the `by` labels and placeholder rows of each query, before Loki added the events up
+    MONEY: ("day, group", " or ".join(OLD_DAY.format(end, "group") for end in ("from", "to"))),
+    ITEMS: ("work_repo, other_work_item", 'label_replace(label_replace(vector(0), "work_repo", "-", "", ""), "other_work_item", "-", "", "")'),
+    AGAIN: ("day, rework", " or ".join(OLD_DAY.format(end, "rework") for end in ("from", "to"))),
+    MODELS: ("day, family", " or ".join(OLD_DAY.format(end, "family") for end in ("from", "to"))),
+    "Spend by host": ("host", 'label_replace(vector(0), "host", "-", "", "")'),
+}
+OLD_WEEK = "SELECT SUM(CASE WHEN ago * 1 BETWEEN 1 AND 7 THEN __value__ END) AS `Last 7 whole days`, CASE WHEN MAX(ago * 1) >= 14 THEN SUM(CASE WHEN ago * 1 BETWEEN 1 AND 7 THEN __value__ END) / NULLIF(SUM(CASE WHEN ago * 1 BETWEEN 8 AND 14 THEN __value__ ELSE 0 END), 0) - 1 END AS `Change from the week before` FROM A WHERE ago <> '-'"
+
+
+def old_query(title):
+    by, ends = OLD_PANELS[title]
+    return f'sum by ({by}) (label_replace({OLD_SUM}[$__range]), "logged", "in the range", "", "") or label_replace({OLD_SUM}[720h] offset -720h), "logged", "after it", "", "")) or {ends}'
+
+
+class OldAndNew(unittest.TestCase):
+    def test_the_five_panels_give_the_figures_of_the_old_queries(self):
+        dice = random.Random(1607)
+        for _ in range(200):
+            log = [spent(ago, dice.random() * 9, at=NOW - dice.randint(60, DAY), host=dice.choice("ab"), group=dice.choice((*spend_day.GROUPS, spend_day.OWN, None)), family=dice.choice((*FAMILIES, None)), rework=dice.random() < 0.3, work_repo=dice.choice(("r", "s")), work_item=dice.choice(("1", "2", "3", "none"))) for ago in (dice.randint(1, 40) for _ in range(dice.randint(0, 60)))]
+            days, back, host = dice.randint(1, 30), dice.choice((0, 5)), dice.choice((".*", "a"))
+            end = NOW - back * DAY
+            for title in OLD_PANELS:
+                expr, sql = queries(titled(title))
+                old, new = (run_sql(sql, A=frame(one, log, end - days * DAY, end, host)) for one in (old_query(title), expr))
+                self.assertEqual(new, old, title)
+
+    def test_with_yesterday_logged_and_nothing_for_today_the_week_is_the_old_one(self):
+        dice = random.Random(1607)
+        expr = queries(titled(SPEND))[0]
+        for _ in range(500):
+            log = [spent(ago, dice.random() * 9) for ago in (1, *(dice.randint(1, 29) for _ in range(dice.randint(0, 40))))]
+            old = run_sql(OLD_WEEK, A=frame(expr, log, NOW - 30 * DAY, NOW, ".*"))[0]
+            total, change = week(log)
+            was_total, was_change = old.values()
+            self.assertAlmostEqual(total, was_total)
+            self.assertEqual(change is None, was_change is None)
+            if change is not None:
+                self.assertAlmostEqual(change, was_change)
 
 
 class Bars(unittest.TestCase):
@@ -394,8 +459,9 @@ class Guide(unittest.TestCase):
                 self.assertIn(panel["title"], doc)
         for name in (*GROUPS, *FAMILIES):
             self.assertIn(f"`{name}`", doc)
-        for said in ("`host` variable", "workshop/features/spend_day.md)", "(track-claude-code-spend.png)", "30 days", "5%", "fill-spend", "30 days after the range ended", "fixed dates that end in the past", "an empty place"):
+        for said in ("`host` variable", "workshop/features/spend_day.md)", "(track-claude-code-spend.png)", "30 days", "5%", "fill-spend", "30 days after the range ended", "fixed dates that end in the past", "an empty place", "end on the newest day logged", "13 or more days older", "20,000 series", "A machine with no workshop"):
             self.assertIn(said, doc)
+        self.assertIn("counts the series a query gives back", COMPOSE.read_text(encoding="utf-8"))
         for name in ("principal", "lead", "operator", "own session", "one-shot", "untagged"):
             with self.subTest(name=name):
                 self.assertRegex(doc, rf"(?m)^- `{name}`: ")

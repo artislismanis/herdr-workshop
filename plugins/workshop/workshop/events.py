@@ -80,7 +80,7 @@ EVENTS = {
     "board_ask": Event(
         "2026-12-21",
         "What you did about a run's question on the board. It is logged under the run, and holds no text: not the question, an option or your words.",
-        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab`, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
+        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab` or passed it in a walk, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
         {
             "waited": Field("on `answered`, the seconds from the run's stop to the answer, null where no stop was logged", mark=NUMBER),
             "took": Field("on `answered`, the seconds from the card opening to the answer", mark=NUMBER),
@@ -89,6 +89,7 @@ EVENTS = {
             "reports": Field("on `answered`, the reports you opened from the run or its card since its stop, counted on the first card of a series", mark=NUMBER),
             "diffs": Field("on `answered`, the times you pressed `g` on the run or `o` on its PR link, or used the diff link on its card, since its stop", mark=NUMBER),
             "work_items": Field("on `answered`, the times you pressed `o` on its work item link since its stop", mark=NUMBER),
+            "walk": Field("on `answered`, true where the answer came from a walk, which `D` starts", "2026-12-28", mark=NUMBER),
         },
     ),
     "board_session": Event(
@@ -198,7 +199,7 @@ EVENTS = {
     "merge_order": Event("2026-12-03", "You set or cleared the order a run's PR waits for before workshop merges it.", {"order": Field("what must be true first, or empty once cleared")}),
     "merge_updated": Event("2026-12-14", "A PR was behind its base, so its branch was brought up to date and its merge waits for the checks.", {"pr": Field("the PR's URL", mark=ID), "approved": Field("the commit you approved", mark=ID), "base": Field("the base's commit merged in", mark=ID)}),
     "merged_early": Event("2026-12-22", "A PR merged while checks its base doesn't require were still going.", {"pr": Field("the PR's URL", mark=ID), "checks": Field("the names of those checks", mark=NAME)}),
-    "merge_held": Event("2026-12-14", "A go on a merge ended without a merge: it was given up, so you were told, or its run went back to work, or you cancelled it.", {"pr": Field("the PR's URL", mark=ID), "why": Field("why it wasn't merged")}),
+    "merge_held": Event("2026-12-14", "A go on a merge ended with no merge. The merge failed or you cancelled it. Or its run went back to work or ended, or workshop gave up.", {"pr": Field("the PR's URL", mark=ID), "why": Field("why it wasn't merged")}),
     "merge_refused": Event("2026-12-13", "A PR's head had moved past the commit you were shown, so it wasn't merged.", {"pr": Field("the PR's URL", mark=ID), "approved": Field("the commit you approved", mark=ID), "head": Field("its head when refused", mark=ID)}),
     "merged": Event(
         "2026-11-23",
@@ -346,7 +347,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `other-comments` for a sum-up, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `fresh-read` for [a fresh read](../../docs/reference/workflow.md), `other-comments` for a sum-up, or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),

@@ -134,7 +134,7 @@ def question(run: Run) -> str:
 def stopped(run: Run) -> str:
     """A step that stopped on its own. A gate, a talk with you or a stop only you can clear stays yours."""
     step = run.current
-    if run.stands != "stop" or step is None or step["kind"] == "gate" or step.get("interactive") or own_code(run) in ("rounds", "gate") or any(word in run.reason for word in PERSON):
+    if run.stands != "stop" or step is None or step["kind"] == "gate" or step.get("interactive") or own_code(run) in ("rounds", "gate", "fresh-read") or any(word in run.reason for word in PERSON):
         return ""
     return run.reason
 

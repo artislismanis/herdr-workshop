@@ -19,6 +19,8 @@ NOTE = "KIND: one\nRULE: keep no text at all\n"
 
 
 class Rounds(Case):
+    no_fresh_read = True
+
     def start(self, *kept):
         self.engine.stall_minutes = self.engine.quiet_minutes = 999
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(*kept), self.source, commands={"qa": "make test"})

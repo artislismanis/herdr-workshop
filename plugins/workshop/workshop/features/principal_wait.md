@@ -16,6 +16,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | `hold_ended` | `workshop hold off` ended the hold on a run at a gate. The line is the same as for `held` |
 | `data_in` | The data of each `Measure:` step is in |
 | `operator_left` | The Operator left a stop to the person, and the run is still stopped |
+| `stop`, with the code `fresh-read` | A [fresh read](fresh_read.md#the-stop) ended, and the Principal picks what follows |
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
 | `board_error` | The board [saved a new error](board_errors.md) |
@@ -35,6 +36,7 @@ The wait also quotes these:
 
 - The error of the last failed tick
 - What the Operator suggests
+- The advice of a fresh read, with the path of its report
 - The error that the board saved
 - Why a write failed
 - Why [the tick has not installed](install.md#installing-from-the-tick) a new `main` of workshop

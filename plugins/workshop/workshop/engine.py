@@ -13,7 +13,7 @@ from typing import Any
 
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, MEASURE_STEP, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, MEASURE_STEP, MERGE_ANSWER, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
 from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
@@ -32,13 +32,13 @@ from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, moves_branch, prompt_text, prompts_of, reviewed_at
 from .pr_folds import TEXT_TO_COME, fold, keep_sent, keeping_edits, lines_on_top, lost_first_text
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
-from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
+from .reason_codes import FRESH_READ, PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import PrepareSource, Source, for_readers, owner, short_summary
 from .stops import mark
-from .store import FOCUS, Run, Store
+from .store import FOCUS, Run, Store, write_whole
 from .throttle import Throttle
 from .tools import CommitRefused, Shadowed, Tools, slug, tracking_ref
 
@@ -219,7 +219,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
     def advance(self, run: Run) -> Run:
         """Move a run as far as it can go now. On hold and finished runs stay put."""
         self.github_meter()
-        from .features import note as guidance  # here, as `workshop update` loads no feature file
+        from .features import fresh_read, note as guidance  # here, as `workshop update` loads no feature file
 
         while run.stands == "working":
             if run.check_of and run.stopped_at:  # a check that stopped never carries on: features/second_check.md
@@ -288,8 +288,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
-                if run.phase == "" and (self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step)):
-                    pass  # the run is at a proof, a review, `pr-text` or a build again, or stopped on one
+                if run.phase == "" and (fresh_read.holds(self, run) or self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step)):
+                    pass  # the run waits on a fresh read, or is at a proof, a review, `pr-text` or a build again, or stopped on one
                 elif step["kind"] == "agent":
                     self._agent(run, step)
                 elif step["kind"] == "command":
@@ -361,6 +361,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.blocked_at = 0.0
         if not self.holdable(run):
             run.hold_reason = ""  # features/hold.md
+        if run.fresh_read:
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+            fresh_read.saving(self, run)
         self.store.save(run)
         try:
             where.write(self.store.files(run), run)  # a convenience copy: the state file above is the record
@@ -480,6 +484,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 return
         target = run.index_of(rule["goto"])
         if target <= run.step:  # going on regardless isn't another round
+            if verdict != "REJECTED":
+                from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+                fresh_read.found(self, run, [step["id"], *(also or [])])
             run.loops[step["id"]] = used = run.loops.get(step["id"], 0) + 1
             if used > rule["max"]:
                 self._say_tried(run, step)
@@ -496,6 +504,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             for name, module in features.having("sent_to").items():
                 self._feature_hook(run, name, "sent_to", partial(module.sent_to, self, run, step, run.pipeline["steps"][target], verdict))
             no = verdict == "REJECTED"  # a person's or the Principal's, and no check's
+            if not no:
+                from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+                fresh_read.note_send_back(self, run, [step["id"], *(also or [])])
             self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict, note=owed.pop() if owed else None)
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])
@@ -698,8 +710,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=str(failed))
             return
-        if run.merged_by and run.pipeline["steps"][-1]["id"].startswith("after-merge"):
-            run.stands = "finished"  # the next tick follows the PR on to prod, as before the checks
+        if run.merged_by and run.pipeline["steps"][-1]["id"].startswith(("after-merge", LIVE_CHECK_STEP["id"])):
+            run.stands = "finished"  # the next tick lands the PR again, as before the checks
             self.save(run)
             return
         if run.deployed:
@@ -863,8 +875,20 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self.store.event(run, "limit", reason="", reason_code="")
         run.head_owed, run.ci_owed = "", False
 
+    def keep_answer(self, run: Run, text: str) -> None:
+        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/land.md."""
+        try:
+            file = self.store.files(run) / MERGE_ANSWER
+            if text:
+                write_whole(file, text)
+            else:
+                file.unlink(missing_ok=True)
+        except STOPS as failed:
+            self.store.event(run, "check_failed", reason=f"{MERGE_ANSWER}: {failed}")
+
     def _stop_run(self, run: Run, reason: str, code: str, yours: bool = False) -> None:
         checked(code)  # before anything changes
+        self.keep_answer(run, "")
         # Reported once: a held run waits for a person, it never retries by itself.
         self._end_wait(run)
         owed = run.ci_owed
@@ -876,11 +900,14 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.stopped_at = self.clock()
         run.said_outside = self._outward(run)
         self.store.event(run, "stop", reason=spoken(run.said_outside) or reason, reason_code=code, round_cap=is_cap(reason, code), yours=yours)  # a rule can hold the command it denied
+        if code == FRESH_READ:  # who hears of it goes by who settles it: features/fresh_read.md
+            return
         self._tell(run, f"Workshop stopped: {spoken(run.said_outside) or reason}")
         self._block(run)
         self._maybe_quarantine(run)
 
     def _wait(self, run: Run, reason: str, code: str) -> None:
+        self.keep_answer(run, "")
         run.stopped_by(code)
         run.stands, run.reason, run.deadline_from, run.stopped_at = "wait", reason, 0.0, self.clock()
         run.said_outside = self._outward(run)
