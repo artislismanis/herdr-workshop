@@ -16,6 +16,7 @@ from ..doctor import Result
 from ..engine import Engine
 from ..engine_base import CHECK_ROOM
 from ..events import ID, NAME, Event, Field
+from ..gate_background import tidy
 from ..pipeline import contract_text
 from ..shell import ToolError
 from ..store import Run, Store, now, read_state
@@ -150,7 +151,7 @@ def _runs_of(text: str) -> set[tuple[str, ...]]:
 
 def _judged(reply: str, comment: str) -> tuple[str, str]:
     """What came of a reply, and the sum-up where it can be shown."""
-    said = " ".join(reply.split())
+    said = tidy(reply)
     if said.strip("`*. ") == "NOTHING":
         return "nothing", ""
     sentences = re.split(r"(?<=[.!?])\s+", re.sub(r"\b(e\.g|i\.e)\.", r"\1", said))
@@ -158,12 +159,12 @@ def _judged(reply: str, comment: str) -> tuple[str, str]:
         return "failed", ""
     if _runs_of(said) & _runs_of(comment):
         return "copied", ""
-    return "useful", hide(said)
+    return "useful", said
 
 
 def _name(who: str) -> str:
     """A name on one line, with no link or mark, as anyone can set their own."""
-    words = " ".join(word for word in who.split() if "/" not in word and not word.startswith("www."))
+    words = " ".join(word for word in tidy(who).split() if "/" not in word and not word.startswith("www."))
     kept = "".join(letter if letter.isalnum() or letter in ".,'’-" else " " for letter in words)
     return " ".join(kept.split())[:NAME_ROOM].strip() or "someone"
 

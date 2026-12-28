@@ -20,6 +20,8 @@ A comment that was read is not read again, even after an edit. Workshop reads te
 
 `workshop needs-you` and the board show each useful sum-up. A comment with nothing to offer gets none. You see the work item, the writer, a link and the whole sum-up.
 
+Workshop takes hidden characters out of a sum-up before it saves it. A short window drops the other lines of the card first. Where the sum-up still doesn't fit, the card says so.
+
 Anyone can set their own name. Workshop takes links and symbols out of it, then cuts it at 40 characters.
 
 No run and no merge waits for your answer. The sum-up leaves the list when the run ends. It comes back if you send the run back to `build`. `workshop stats` counts the sum-ups, the ones you took and the cost of the calls.
