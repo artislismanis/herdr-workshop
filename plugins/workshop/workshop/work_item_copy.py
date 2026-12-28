@@ -24,11 +24,11 @@ def live(source: Source, key: str) -> Read:
 
 
 def save(store: Store, run: Run, read: Read) -> None:
-    write_json(store.files(run) / FILE, {"work_item": asdict(read[0]), "decided": read[1]})
+    write_json(store.files(run) / FILE, {"work_item": asdict(read[0]), "decided": read[1], "steered": True})
 
 
 def kept(store: Store, run: Run, source: Callable[[], Source]) -> Read:
-    """The copy. With none, or a damaged one, the source is asked and its answer saved."""
+    """The copy. With none, a damaged one or one that may hold comments from people who don't steer, the source is asked and its answer saved."""
     try:
         return _parsed(loaded(store.files(run)))
     except (OSError, ValueError, KeyError, TypeError):
@@ -38,6 +38,8 @@ def kept(store: Store, run: Run, source: Callable[[], Source]) -> Read:
 
 
 def _parsed(found: Any) -> Read:
+    if not found["steered"]:  # a copy from before `steers` lacks it
+        raise KeyError("steered")
     work_item = WorkItem(**found["work_item"])
     if not all(isinstance(text, str) for text in (work_item.key, work_item.title, work_item.body, work_item.url, work_item.context)):
         raise TypeError("a field of the work item is no text")

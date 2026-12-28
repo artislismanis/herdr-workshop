@@ -946,6 +946,7 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     used += [pipeline | {"repo": name} for pipeline in loaded + cells]
     results.extend([found, *old_pipelines(name, path), left_out(name, path, named), shown, prompts(name, path, loaded), workflow(name, path), standards_in_use(name, path, base), worktree_files(name, path), repo_settings(name, path)])
     results.extend(source_checks(name, repo, jira, missing))
+    results.append(steers_check(name, repo, jira, missing))
     results.extend(rating_labels_made(name, repo, names or {}, missing))
     if command := repo.get("commands", {}).get("preflight"):
         results.append(preflight(name, path, command))
@@ -989,6 +990,25 @@ def rating_labels_made(name: str, repo: dict[str, Any], names: dict[str, str], m
     wanted = PrepareSource(None, names)  # type: ignore[arg-type]  # only names labels
     lacking = [label for size, risk in zip(SIZES, RISKS, strict=True) for label in wanted.rating(size, risk) if label not in found]
     return [Result(title, True, note=f"warning: no label {', '.join(lacking)}. No work starts on a work item without one of each" if lacking else "")]
+
+
+def steers_check(name: str, repo: dict[str, Any], jira: dict[str, str], missing: Collection[str] = ()) -> Result:
+    """Who steers the repo, and a warning where the list leaves out a login workshop runs as: docs/reference/safety.md."""
+    title = f"{name} steers"
+    if GITHUB_HOST in missing:
+        return _skip(title, GITHUB_HOST)
+    listed = [one.strip() for one in repo.get("steers", [])]
+    try:
+        mine = [run_json("gh", "api", "user", cwd=Path(repo["path"]).expanduser())["login"]]  # replies are always on GitHub
+        if any(table.get("provider", table.get("source")) == "jira" for table in repo.get("sources", [repo])):
+            mine.append(JiraSource(name, "", [], jira).me)
+    except (ToolError, OSError, KeyError, ValueError, TypeError) as failed:
+        return Result(title, True, note=f"warning: {', '.join(listed) or 'no list'}. Can't tell who workshop runs as: {failed}")
+    if not listed:
+        return Result(title, True, note=f"{' and '.join(mine)}, as workshop runs as")
+    known = {one.casefold() for one in listed}
+    left = [one for one in mine if one.casefold() not in known]
+    return Result(title, True, note=f"warning: {', '.join(listed)}. The list leaves out {' and '.join(left)}, which workshop runs as" if left else ", ".join(listed))
 
 
 def source_checks(name: str, repo: dict[str, Any], jira: dict[str, str], missing: Collection[str] = ()) -> list[Result]:

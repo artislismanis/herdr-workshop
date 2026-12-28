@@ -93,6 +93,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):
             raise Stop("Set git user.name and user.email first: the agents and workshop commit with them.")
+        # A start with --over-cap was a yes to the work item as it stood, which a restart still has.
+        source.yes = max((e["at"] for e in self.store.history() if e["type"] == "claimed" and e.get("override") and (e["repo"], e["key"]) == (repo, key)), default="")  # type: ignore[attr-defined]
         reason = "" if override else source.guard(key, below) if below else source.guard(key)  # type: ignore[call-arg]  # only work item sources stack
         if reason:
             raise Stop(f"{key}: {reason}")

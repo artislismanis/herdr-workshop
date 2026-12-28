@@ -15,6 +15,21 @@ def _when(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp)
 
 
+def opened(opener: str, edits: list[Change], yeses: list[str], label: str) -> str:
+    """The reason a work item that someone off the `steers` list opened waits for a yes, or nothing.
+
+    `edits` are the changes to its title or description by people off the list. A yes covers what came before it, to the second.
+    """
+    if not yeses:
+        return f"opened by {opener}, who doesn't steer this repo. Read it, then add the {label}-override label, or start it with --over-cap."
+    yes = max(_when(stamp).replace(microsecond=0) for stamp in yeses)
+    later = [c for c in edits if _when(c.at).replace(microsecond=0) > yes]
+    if not later:
+        return ""
+    last = max(later, key=lambda c: _when(c.at))
+    return f"opened by {opener}, and {last.who} changed its title or description at {last.at}, after your yes. Read it, then add the {label}-override label again, or start it with --over-cap."
+
+
 def check(changes: list[Change], me: str, overrides: list[str]) -> str:
     """The reason to skip the work item, or nothing. An override covers only what came before it."""
     people = [c for c in changes if c.human]
