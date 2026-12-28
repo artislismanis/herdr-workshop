@@ -136,7 +136,7 @@
     {
       "id": 2,
       "title": "What does the money go on?",
-      "description": "One bar a UTC day, stacked by group of steps, so its height is all the spend of that day. The last bar is yesterday, as today isn't logged yet.",
+      "description": "One bar a UTC day, stacked by group of steps, so its height is all the spend of that day. In a range that ends now, the last bar is yesterday, as today isn't logged yet.",
       "type": "barchart",
       "datasource": {
         "type": "loki",
@@ -155,7 +155,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (day, group) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range])) or label_replace(label_replace(vector(0), \"day\", \"-\", \"\", \"\"), \"group\", \"-\", \"\", \"\")",
+          "expr": "sum by (day, group) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"group\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"group\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -167,7 +167,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT `day`, SUM(CASE WHEN `group` = 'plan' THEN __value__ ELSE 0 END) AS `plan`, SUM(CASE WHEN `group` = 'build' THEN __value__ ELSE 0 END) AS `build`, SUM(CASE WHEN `group` = 'review' THEN __value__ ELSE 0 END) AS `review`, SUM(CASE WHEN `group` = 'principal' THEN __value__ ELSE 0 END) AS `Principal`, SUM(CASE WHEN `group` = 'own sessions' THEN __value__ ELSE 0 END) AS `own sessions`, SUM(CASE WHEN `group` IN ('plan', 'build', 'review', 'principal', 'own sessions') THEN 0 ELSE __value__ END) AS `other` FROM A WHERE `day` <> '-' GROUP BY `day` ORDER BY `day`"
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN `group` = 'plan' THEN __value__ ELSE 0 END) AS `plan`, SUM(CASE WHEN `group` = 'build' THEN __value__ ELSE 0 END) AS `build`, SUM(CASE WHEN `group` = 'review' THEN __value__ ELSE 0 END) AS `review`, SUM(CASE WHEN `group` = 'principal' THEN __value__ ELSE 0 END) AS `Principal`, SUM(CASE WHEN `group` = 'own sessions' THEN __value__ ELSE 0 END) AS `own sessions`, SUM(CASE WHEN `group` IN ('plan', 'build', 'review', 'principal', 'own sessions') THEN 0 ELSE COALESCE(__value__, 0) END) AS `other` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
         }
       ],
       "fieldConfig": {
@@ -308,7 +308,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (work_repo, other_work_item) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range])) or label_replace(label_replace(vector(0), \"work_repo\", \"-\", \"\", \"\"), \"other_work_item\", \"-\", \"\", \"\")",
+          "expr": "sum by (work_repo, other_work_item) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"work_repo\", \"-\", \"\", \"\"), \"other_work_item\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -345,7 +345,7 @@
     {
       "id": 4,
       "title": "How much goes on doing work again?",
-      "description": "The share of each day's spend that went on work sent back, up to yesterday, the last bar. The Principal and your own sessions never count as rework, so they lower it.",
+      "description": "The share of each day's spend that went on work sent back, up to yesterday at the latest. The Principal and your own sessions never count as rework, so they lower it.",
       "type": "barchart",
       "datasource": {
         "type": "loki",
@@ -364,7 +364,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (day, rework) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range])) or label_replace(label_replace(vector(0), \"day\", \"-\", \"\", \"\"), \"rework\", \"-\", \"\", \"\")",
+          "expr": "sum by (day, rework) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"rework\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"rework\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -376,7 +376,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT `day`, COALESCE(SUM(CASE WHEN rework = 'true' THEN __value__ ELSE 0 END) / NULLIF(SUM(__value__), 0), 0) AS `Done again` FROM A WHERE `day` <> '-' GROUP BY `day` ORDER BY `day`"
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN rework = 'true' THEN __value__ ELSE 0 END) / NULLIF(SUM(__value__), 0) AS `Done again` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
         }
       ],
       "fieldConfig": {
@@ -402,7 +402,7 @@
     {
       "id": 5,
       "title": "Which models do we pay for?",
-      "description": "One bar a UTC day, stacked by model family, so its height is all the spend of that day. The last bar is yesterday, and `Other` is a model with no price.",
+      "description": "One bar a UTC day, stacked by model family, so its height is all the spend of that day. In a range that ends now, the last bar is yesterday. `Other` is a model with no price.",
       "type": "barchart",
       "datasource": {
         "type": "loki",
@@ -421,7 +421,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (day, family) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range])) or label_replace(label_replace(vector(0), \"day\", \"-\", \"\", \"\"), \"family\", \"-\", \"\", \"\")",
+          "expr": "sum by (day, family) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"family\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"family\", \"-\", \"\", \"\")",
           "queryType": "instant",
           "legendFormat": "",
           "hide": true
@@ -433,7 +433,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "SELECT `day`, SUM(CASE WHEN family = 'Fable' THEN __value__ ELSE 0 END) AS `Fable`, SUM(CASE WHEN family = 'Opus' THEN __value__ ELSE 0 END) AS `Opus`, SUM(CASE WHEN family = 'Sonnet' THEN __value__ ELSE 0 END) AS `Sonnet`, SUM(CASE WHEN family = 'Haiku' THEN __value__ ELSE 0 END) AS `Haiku`, SUM(CASE WHEN family IN ('Fable', 'Opus', 'Sonnet', 'Haiku') THEN 0 ELSE __value__ END) AS `Other` FROM A WHERE `day` <> '-' GROUP BY `day` ORDER BY `day`"
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN family = 'Fable' THEN __value__ ELSE 0 END) AS `Fable`, SUM(CASE WHEN family = 'Opus' THEN __value__ ELSE 0 END) AS `Opus`, SUM(CASE WHEN family = 'Sonnet' THEN __value__ ELSE 0 END) AS `Sonnet`, SUM(CASE WHEN family = 'Haiku' THEN __value__ ELSE 0 END) AS `Haiku`, SUM(CASE WHEN family IN ('Fable', 'Opus', 'Sonnet', 'Haiku') THEN 0 ELSE COALESCE(__value__, 0) END) AS `Other` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
         }
       ],
       "fieldConfig": {
@@ -707,7 +707,7 @@
                 "type": "loki",
                 "uid": "loki"
               },
-              "expr": "sum by (host) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range])) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
+              "expr": "sum by (host) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
               "queryType": "instant",
               "legendFormat": "",
               "hide": true

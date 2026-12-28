@@ -33,7 +33,9 @@ DAY = 86400
 NOW = datetime(2027, 1, 20, 12, tzinfo=UTC).timestamp()
 TODAY = int(NOW // DAY)
 
-QUERY = re.compile(r'sum by \((?P<by>[^)]*)\) \(sum_over_time\(\{service_name="workshop"\} \|= "spend_day" \| (?P<stages>.*) \| unwrap usd \[(?P<range>\$__range|30d)\]\)\) or (?P<dummy>label_replace\(.*)')
+QUERY = re.compile(r'sum by \((?P<by>[^)]*)\) \((?P<sums>.*?)\) or (?P<ends>label_replace\((?:label_replace\()*vector.*)')
+SUM = re.compile(r'sum_over_time\(\{service_name="workshop"\} \|= "spend_day" \| (?P<stages>.*?) \| unwrap usd \[(?P<range>[^]]*)\](?P<offset> offset -720h)?\)')
+BOTH = 'label_replace(SUM, "logged", "in the range", "", "") or label_replace(SUM, "logged", "after it", "", "")'  # a label apart, or `or` drops the second
 LABEL = re.compile(r'(\w+)(=~|=)"([^"]*)"')
 # the two templates a query can run, which `frame` works out as Loki would
 SHOWN = 'label_format shown=`{{ if and (ge .day (trunc 10 "${__from:date:iso}")) (le .day (trunc 10 "${__to:date:iso}")) }}yes{{ end }}`'
@@ -66,6 +68,7 @@ def run_sql(query, **frames):
         db.create_function("SUBSTRING_INDEX", 3, lambda text, sep, n: sep.join(text.split(sep)[:n] if n > 0 else text.split(sep)[n:]))
         db.create_function("FLOOR", 1, math.floor)
         db.create_function("CEIL", 1, math.ceil)
+        db.create_function("ADDDATE", 2, lambda day, days: date(day_number(day) + days))
         db.create_function("CONCAT", -1, lambda *parts: "".join(map(str, parts)))
         for name, (columns, rows) in frames.items():
             quoted = ", ".join(f"`{column}`" for column in columns)
@@ -97,6 +100,19 @@ def date(day):
     return datetime.fromtimestamp(day * DAY, UTC).strftime("%Y-%m-%d")
 
 
+def day_number(day):
+    return int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp() // DAY)
+
+
+def dates(first, last):
+    """Each date from `first` to `last` days back."""
+    return [date(TODAY - ago) for ago in range(first, last - 1, -1)]
+
+
+def iso(ts):
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 def spent(ago, usd=1.0, at=None, **more):
     """The labels of a `spend_day` event of the day `ago` days back, as workshop sends it to Loki. A field of `None` is left out."""
     ts = at if at is not None else min(NOW - 60, (TODAY - ago + 1) * DAY + 3700)
@@ -104,24 +120,19 @@ def spent(ago, usd=1.0, at=None, **more):
     return {"ts": ts} | {one["key"]: next(iter(one["value"].values())) for one in record(line, table(), 0)["attributes"]}
 
 
-def frame(expr, events, start, end, host):
-    """What Loki gives SQL for a query: one row for each value of its `by` labels, and the placeholder row."""
-    found = QUERY.fullmatch(expr)
-    assert found, expr
-    names = [name.strip() for name in found["by"].split(",")]
-    assert re.findall(r'"(\w+)", "-", "", ""', found["dummy"]) == names, expr
-    since = end - 30 * DAY if found["range"] == "30d" else start
-    series = {}
+def logged(found, events, start, end, host):
+    """The labels and dollars of each event that one sum in a query reads."""
+    begin, stop = {"$__range": (start, end), "30d": (end - 30 * DAY, end), "720h": (end - 30 * DAY, end)}[found["range"]]
+    ahead = 30 * DAY if found["offset"] else 0
     for event in events:
         labels = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in event.items()}
-        if not since < event["ts"] <= end:
+        if not begin + ahead < event["ts"] <= stop + ahead:
             continue
         for stage in found["stages"].split(" | "):
             if stage == SHOWN:
                 labels["shown"] = "yes" if date(start // DAY) <= labels["day"] <= date(end // DAY) else ""
             elif stage == AGO:
-                began = datetime.fromisoformat(labels["day"]).replace(tzinfo=UTC).timestamp()
-                labels["ago"] = str(int(NOW - began) // DAY) if NOW - end < 3600 else "-"
+                labels["ago"] = str(int(NOW // DAY) - day_number(labels["day"])) if NOW - end < 3600 else "-"
             else:
                 label = LABEL.fullmatch(stage)
                 assert label, f"a stage this test can't read: {stage}"
@@ -130,9 +141,26 @@ def frame(expr, events, start, end, host):
                 if not (re.fullmatch(wanted, labels.get(name, "")) if op == "=~" else labels.get(name, "") == wanted):
                     break
         else:
+            yield labels, event["usd"]
+
+
+def frame(expr, events, start, end, host):
+    """What Loki gives SQL for a query: one row for each value of its `by` labels, and the placeholder rows."""
+    found = QUERY.fullmatch(expr)
+    assert found, expr
+    names = [name.strip() for name in found["by"].split(",")]
+    assert SUM.sub("SUM", found["sums"]) in ("SUM", BOTH), expr
+    ends = []
+    for one in found["ends"].split(" or "):
+        labels = dict(re.findall(r'"(\w+)", "([^"]*)", "", ""', one))
+        assert list(labels) == names, expr
+        ends.append((*(value.replace("${__from:date:iso}", iso(start)).replace("${__to:date:iso}", iso(end)) for value in labels.values()), 0))
+    series = {}
+    for part in SUM.finditer(found["sums"]):
+        for labels, usd in logged(part, events, start, end, host):
             key = tuple(labels.get(name) for name in names)
-            series[key] = series.get(key, 0) + event["usd"]
-    return (*names, "__value__"), [*((*key, total) for key, total in series.items()), (*("-" for _ in names), 0)]
+            series[key] = series.get(key, 0) + usd
+    return (*names, "__value__"), [*((*key, total) for key, total in series.items()), *ends]
 
 
 def figures(title, events, days=7, end=NOW, host=".*"):
@@ -149,7 +177,7 @@ def week(events, **how):
 
 
 def by_day(title, events, **how):
-    """Each bar, as its parts."""
+    """Each date on the axis, with the parts of its bar."""
     return {row.pop("day"): row for row in figures(title, events, **how)}
 
 
@@ -250,16 +278,26 @@ class Bars(unittest.TestCase):
         groups, families = [*spend_day.GROUPS, spend_day.OWN, "new-group", None], [*FAMILIES, "NewFamily", None]
         for _ in range(200):
             log = [spent(ago, dice.random() * 9, at=dice.uniform((TODAY - ago + 1) * DAY, NOW) if ago > 1 else NOW - 60, group=dice.choice(groups), family=dice.choice(families), rework=dice.random() < 0.3, work_item=dice.choice(("1", "2", "none")), host=dice.choice("ab")) for ago in (dice.randint(1, 40) for _ in range(dice.randint(0, 60)))]
-            days, end = dice.randint(1, 30), NOW - dice.choice((0, 0, 5 * DAY))
-            total = {}
-            for event in log:
-                if end - days * DAY < event["ts"] <= end and event["day"] >= date((end - days * DAY) // DAY):
-                    total[event["day"]] = total.get(event["day"], 0) + event["usd"]
+            days, back = dice.randint(1, 30), dice.choice((0, 0, 5))
+            end, shown = NOW - back * DAY, dates(back + days, back)
+            total = {day: sum(event["usd"] for event in log if event["day"] == day) for day in shown}
             for title in (MONEY, MODELS):
                 found = {day: sum(parts.values()) for day, parts in by_day(title, log, days=days, end=end).items()}
-                self.assertEqual(list(found), sorted(total), title)
-                for day, usd in total.items():
-                    self.assertAlmostEqual(found[day], usd, msg=(title, day))
+                self.assertEqual(list(found), shown if any(total.values()) else [], title)
+                for day, usd in found.items():
+                    self.assertAlmostEqual(usd, total[day], msg=(title, day))
+
+    def test_a_range_that_ends_before_today_keeps_the_days_logged_after_it(self):
+        log = [spent(1, 1), spent(2, 2), spent(2, 4, at=NOW - 60, host="b"), spent(3, 8)]  # a day is logged after it ends, and host b was off
+        for title in (MONEY, MODELS):
+            for back, wanted in ((1, {2: 6, 1: 1}), (2, {3: 8, 2: 6})):
+                with self.subTest(title=title, back=back):
+                    found = by_day(title, log, days=1, end=NOW - back * DAY)
+                    self.assertEqual({day: sum(parts.values()) for day, parts in found.items()}, {date(TODAY - ago): usd for ago, usd in wanted.items()})
+        end = NOW - 2 * DAY
+        self.assertEqual(list(by_day(AGAIN, log, days=1, end=end)), dates(3, 2))
+        self.assertEqual([row["Spend"] for row in figures(ITEMS, log, days=1, end=end)], [14])
+        self.assertEqual({row["Host"]: row["Spend"] for row in figures("Spend by host", log, days=1, end=end)}, {"alpha": 10, "b": 4})
 
     def test_a_group_or_family_the_page_does_not_list_or_none_at_all_is_other(self):
         log = [spent(1, 1), spent(1, 2, group=None, family=None), spent(1, 4, group="new-group", family="NewFamily")]
@@ -269,18 +307,24 @@ class Bars(unittest.TestCase):
     def test_a_bar_takes_its_date_from_the_day_and_not_from_when_it_was_logged(self):
         log = [spent(ago, ago, at=NOW - 60) for ago in range(1, 9)]
         found = by_day(MONEY, log, days=8)
-        self.assertEqual({day: sum(parts.values()) for day, parts in found.items()}, {date(TODAY - ago): ago for ago in range(1, 9)})
+        self.assertEqual({day: sum(parts.values()) for day, parts in found.items()}, {date(TODAY - ago): ago for ago in range(9)})
         for title in (MONEY, AGAIN, MODELS):
             self.assertEqual(titled(title)["options"]["xField"], "day")
 
     def test_a_day_outside_the_range_has_no_bar_though_it_was_logged_inside_it(self):
         log = [spent(1, 1), spent(20, 100, at=NOW - 60)]
         for title in (MONEY, AGAIN, MODELS):
-            self.assertEqual(list(by_day(title, log)), [date(TODAY - 1)], title)
+            self.assertEqual(list(by_day(title, log)), dates(7, 0), title)
         self.assertEqual([row["Spend"] for row in figures(ITEMS, log)], [1])
 
-    def test_a_day_with_no_events_has_no_bar(self):
-        self.assertEqual(list(by_day(MONEY, [spent(1), spent(3)])), [date(TODAY - 3), date(TODAY - 1)])
+    def test_a_day_with_no_spend_keeps_an_empty_place_on_the_axis(self):
+        log = [spent(1), spent(3)]
+        for title, full, empty in ((MONEY, 1, 0), (MODELS, 1, 0), (AGAIN, 0, None)):
+            with self.subTest(title=title):
+                found = by_day(title, log, days=4)
+                self.assertEqual(list(found), dates(4, 0))
+                heights = [None if None in parts.values() else sum(parts.values()) for parts in found.values()]
+                self.assertEqual(heights, [empty, full, empty, full, empty])
 
     def test_the_host_picker_leaves_out_the_other_hosts(self):
         log = [spent(1, 1, host="a"), spent(1, 2, host="b")]
@@ -294,7 +338,7 @@ class Bars(unittest.TestCase):
 class DoneAgain(unittest.TestCase):
     def test_the_share_of_each_day_that_is_rework_is_the_one_series(self):
         log = [spent(2, 3), spent(2, 1, rework=True), spent(1, 5), spent(1, 5, group="principal")]
-        self.assertEqual(figures(AGAIN, log), [{"day": date(TODAY - 2), "Done again": 0.25}, {"day": date(TODAY - 1), "Done again": 0}])
+        self.assertEqual(figures(AGAIN, log, days=2), [{"day": date(TODAY - 2), "Done again": 0.25}, {"day": date(TODAY - 1), "Done again": 0}, {"day": date(TODAY), "Done again": None}])
 
 
 class StepGaps(unittest.TestCase):
@@ -350,7 +394,7 @@ class Guide(unittest.TestCase):
                 self.assertIn(panel["title"], doc)
         for name in (*GROUPS, *FAMILIES):
             self.assertIn(f"`{name}`", doc)
-        for said in ("`host` variable", "workshop/features/spend_day.md)", "(track-claude-code-spend.png)", "30 days", "5%", "fill-spend", "fixed end in the past"):
+        for said in ("`host` variable", "workshop/features/spend_day.md)", "(track-claude-code-spend.png)", "30 days", "5%", "fill-spend", "30 days after the range ended", "fixed dates that end in the past", "an empty place"):
             self.assertIn(said, doc)
         for name in ("principal", "lead", "operator", "own session", "one-shot", "untagged"):
             with self.subTest(name=name):
