@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import test_live_check
 from fakes import Case, to_draft
 from workshop import doctor, launch, merging, reconcile, work_item_copy
 from workshop.engine import Stop
@@ -578,6 +579,31 @@ class Runs(Case):
         self.hub.comments.append(said("seen", at="2099-01-02T00:00:00Z"))
         with self.assertRaisesRegex(Stop, "after your yes"):
             self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, restart=True)
+
+
+class AfterTheMerge(unittest.TestCase):
+    """A live check that starts from the description, over a real GitHub source and its real guard."""
+
+    URL = test_live_check.Release.URL
+    setUp = test_live_check.Release.setUp
+    land = test_live_check.Release.land
+    events = test_live_check.Release.events
+
+    def test_a_live_check_waits_for_a_yes_to_a_strangers_edit_and_your_own_edit_needs_none(self):
+        yes = event("LabeledEvent", "me", T4, "ai-override")
+        for name, who, timeline, checks in (("a stranger", "eve", [], 0), ("a stranger, then a yes", "eve", [yes], 1), ("you", "me", [], 1)):
+            with self.subTest(name):
+                self.setUp()
+                GitHub(body=f"Why.\n\n## Release steps\n\n{test_live_check.LINE}", edits=[(T3, who)], timeline=timeline).patched(self)
+                real = github_source()
+
+                def guard(key, below="", real=real):
+                    real.yes, real.since = self.source.yes, self.source.since
+                    return real.guard(key)
+
+                self.source.get, self.source.guard = real.get, guard
+                self.land("- Check it by hand")
+                self.assertEqual(len(self.events("live_check")), checks)
 
 
 PEOPLE = ("me", "ann", "bob", None)
