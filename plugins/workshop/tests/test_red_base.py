@@ -107,6 +107,10 @@ class Held(Case):
     def assert_went_back(self, run):
         self.assertEqual((run.current["id"], run.loops.get("ci"), run.waits_for_base, run.red_base), ("build", 1, False, {}), run.reason)
 
+    def assert_unread(self, run):
+        self.assert_went_back(run)
+        self.assertTrue([e for e in self.logged("check_failed") if "main" in e["reason"]])
+
     def logged(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
 
@@ -307,10 +311,6 @@ class GreenMain(Held):
 
 
 class GoesBack(Held):
-    def assert_unread(self, run):
-        self.assert_went_back(run)
-        self.assertTrue([e for e in self.logged("check_failed") if "main" in e["reason"]])
-
     def judged(self, pr, base=None):
         run = self.at_ci()
         self.base_red(TEST, lines=base)
@@ -376,6 +376,70 @@ class GoesBack(Held):
         self.base_red(TEST)
         self.pr_red(TEST)
         self.assert_went_back(self.later(run))
+
+
+class MainMoves(Held):
+    """The base can change during the wait and stay red."""
+
+    def test_one_test_that_passes_on_the_newest_main_ends_the_wait(self):
+        run = self.waiting(TEST, OTHER)
+        pushes = self.tools.pushes
+        self.base_red(OTHER, run=2, sha="m2")
+        run = self.later(run, 5 * 3600)
+        self.assert_went_back(run)
+        self.assertEqual((run.held, run.held_since, run.reason_code, self.tools.pushes, self.tools.reruns), ("", 0.0, "", pushes, []))
+        self.assertEqual(sorted(self.tools.logs_read), sorted(link(*at) for at in ((5, 53), (5, 59), (1, 12), (1, 19), (2, 22), (2, 29))))
+
+    def test_main_red_on_another_test_alone_ends_the_wait(self):
+        run = self.waiting(TEST)
+        self.base_red(OTHER, run=2, sha="m2")
+        self.assert_went_back(self.later(run))
+
+    def test_a_newer_main_with_the_same_failures_and_more_keeps_it(self):
+        run = self.waiting(TEST)
+        held = run.held_since
+        self.base_red(OTHER, TEST, run=2, sha="m2")
+        run = self.later(self.later(run))
+        self.assert_waits(run)
+        self.assertEqual((run.held_since, len(self.tools.logs_read), len(self.logged("base_wait"))), (held, 6, 1))
+        self.assertEqual(self.green_after(run).red_base, {})
+
+    def test_the_last_finished_commit_decides_while_the_newest_runs(self):
+        for name, back in ((TEST, False), (OTHER, True)):
+            with self.subTest(name=name):
+                self.setUp()
+                run = self.waiting(TEST)
+                self.base_red(name, run=2, sha="m2")
+                self.base(check("test", "IN_PROGRESS", link(3, 39)), sha="m3", under=("m2", "m1"))
+                run = self.later(run)
+                self.assert_went_back(run) if back else self.assert_waits(run)
+
+    def test_a_green_commit_under_one_that_runs_keeps_it(self):
+        run = self.waiting(TEST)
+        self.base_green()
+        self.base(check("test", "IN_PROGRESS", link(3, 39)), sha="m3", under=("m2", "m1"))
+        self.assert_waits(self.later(run))
+
+    def test_a_new_log_of_main_with_no_answer_in_it_ends_the_wait(self):
+        run = self.waiting(TEST)
+        self.base_red(run=2, sha="m2", lines=pytest_lines(TEST, count=2))
+        self.assert_unread(self.later(run))
+
+    def test_a_log_github_fails_to_give_is_asked_for_again(self):
+        run = self.waiting(TEST)
+        self.base_red(TEST, run=2, sha="m2")
+        said, self.tools.logs[link(2, 22)] = self.tools.logs[link(2, 22)], ToolError("HTTP 502")
+        run = self.later(self.later(run))
+        self.assert_waits(run)
+        self.tools.logs[link(2, 22)] = said
+        self.assert_waits(self.later(run))
+
+    def test_checks_you_reran_get_their_full_time(self):
+        run = self.waiting(TEST)
+        self.base_red(OTHER, run=2, sha="m2")
+        self.tools.ci = [check("test", "IN_PROGRESS", link(6, 69))]
+        run = self.later(run, 5 * 3600)
+        self.assertEqual((run.stands, run.current["id"], run.waits_for_base), ("working", "ci", False), run.reason)
 
 
 class Formats(Held):
@@ -499,7 +563,16 @@ class Rules(Held):
         self.pr_red(*pr)
         if slow := rng.random() < 0.3:
             self.tools.ci.append(check("slow", "IN_PROGRESS", link(8, 81)))
-        return rng, run, set(pr) <= set(base), slow
+        self.pr, self.fails = set(pr), {"m1": set(base)}
+        return rng, run, self.pr <= set(base), slow
+
+    def passes_there(self):
+        """Whether the last finished commit of main passes a failed test of the PR. A broken read gives no answer."""
+        for sha in self.tools.history:
+            if isinstance(self.on_base[sha], Exception):
+                return False
+            if sha in self.fails:
+                return not self.pr <= self.fails[sha]
 
     def turn(self, rng, at):
         """main, as it is at the next tick."""
@@ -510,7 +583,10 @@ class Rules(Held):
             self.base(sha=f"b{at}", under=under)
             self.on_base[f"b{at}"] = ToolError("HTTP 502")
         elif what == "moved":
-            self.base_red(*rng.sample(NAMES, rng.randint(1, 3)), run=20 + at, sha=f"r{at}")
+            names = rng.sample(NAMES, rng.randint(1, 3))
+            names = names if rng.random() < 0.3 else sorted({*names, *self.pr})
+            self.base_red(*names, run=20 + at, sha=f"r{at}")
+            self.fails[f"r{at}"] = set(names)
         if "slow" in [c["name"] for c in self.tools.ci] and rng.random() < 0.4:
             self.tools.ci[-1] = check("slow", "SUCCESS", link(8, 81))
 
@@ -531,8 +607,9 @@ class Rules(Held):
                     waited = run.waits_for_base
                     self.turn(rng, at)
                     run = self.later(run, rng.randint(1, 3000))
+                    if waited:
+                        self.assertEqual(run.current["id"], "build" if self.passes_there() else "ci")
                     if run.current["id"] != "ci":
-                        self.assertFalse(waited)  # only a run still judging goes back
                         break
                     self.assertEqual(self.count(run), before)
 

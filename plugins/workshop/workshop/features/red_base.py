@@ -27,6 +27,10 @@ BATS_ROW = re.compile(r"(not )?ok \d+ (.*)")
 BATS_FILE = re.compile(r"in test file (.+?), line \d+\)")
 
 
+class Unread(ToolError):
+    """GitHub gave the log, but it doesn't say what failed. Asking again would give the same log."""
+
+
 def failed_tests(lines: list[str]) -> list[str]:
     """The tests that pytest and bats say failed. Raises where the names don't add up to the count in the log."""
     named, counted, bats, rows, planned = [], 0, [], 0, 0
@@ -81,6 +85,33 @@ def _run_of(check: dict[str, str]) -> str:
     return found[1] if found else check["link"]
 
 
+def _decides(engine: Engine, run: Run, tip: str, newest: list[dict[str, str]], required: list[str]) -> list[dict[str, str]]:
+    """The checks of the last commit of the base whose checks have all ended."""
+    older = engine.tools.first_parents(Path(run.worktree), tip, LOOK_BACK)[1:]
+    for checks in chain([newest], (engine.tools.commit_checks(owner_repo(run.pr), sha) for sha in older)):
+        if _ended(checks, required):
+            return checks
+    raise ToolError(f"no recent commit of {run.base} has all its checks ended")
+
+
+def _steps(engine: Engine, run: Run, checks: list[dict[str, str]]) -> list[tuple[Any, ...]]:
+    """Each failed step of these checks, after the name of its job. The run keeps what a log said, so each is read once."""
+    read = run.red_base.setdefault("read", {})
+    for link in [c["link"] for c in checks if c["link"] not in read]:
+        log = engine.tools.failed_log(run.pr, link)
+        try:
+            read[link] = failed_steps(log)
+        except (ToolError, ValueError) as failed:
+            raise Unread(str(failed)) from failed
+    return [(c["name"], *one) for c in checks for one in read[c["link"]]]
+
+
+def _all_fail_there(ours: list[tuple[Any, ...]], base: list[tuple[Any, ...]]) -> bool:
+    tests = {test for _, _, failed, _ in base for test in failed}
+    words = {(job, step, mark) for job, step, failed, mark in base if not failed}
+    return all(set(failed) <= tests if failed else (job, step, mark) in words for job, step, failed, mark in ours)
+
+
 def holds(engine: Engine, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], required: set[str], deadline: float) -> bool:
     """Whether `ci` stays where it is, as its red can be the base's. False sends the run back."""
     if run.on_a_pr or run.below or "goto" not in step.get("then", {}).get("FAILED", {}):
@@ -101,60 +132,71 @@ def _judge(engine: Engine, run: Run, head: str, checks: list[dict[str, str]], re
     red = [c for c in checks if c["state"] in FAILED_CHECKS]
     if not red:
         return False
-    repo, work = owner_repo(run.pr), Path(run.worktree)
-    commits = engine.tools.first_parents(work, engine.tools.tip(work, run.base), LOOK_BACK)
-    newest = engine.tools.commit_checks(repo, commits[0])
+    tip = engine.tools.tip(Path(run.worktree), run.base)
+    newest = engine.tools.commit_checks(owner_repo(run.pr), tip)
     if green(newest, required):
         return False
-    theirs = next((found for found in chain([newest], (engine.tools.commit_checks(repo, sha) for sha in commits[1:])) if _ended(found, required)), None)
-    if theirs is None:
-        raise ToolError(f"no recent commit of {run.base} has all its checks ended")
-    base_red = [c for c in theirs if c["state"] in BASE_RED]
+    base_red = [c for c in _decides(engine, run, tip, newest, required) if c["state"] in BASE_RED]
     if not base_red:
         return False
-    read = run.red_base.setdefault("read", {})
-
-    def steps(check: dict[str, str]) -> list[list[Any]]:
-        if check["link"] not in read:
-            read[check["link"]] = failed_steps(engine.tools.failed_log(run.pr, check["link"]))
-        return read[check["link"]]
-
     going = {_run_of(c) for c in checks if unfinished([c])}  # GitHub gives a log once its run has ended
-    ours = [(c["name"], *one) for c in red if _run_of(c) not in going for one in steps(c)]
-    if ours:
-        base = [(c["name"], *one) for c in base_red for one in steps(c)]
-        tests = {test for _, _, failed, _ in base for test in failed}
-        words = {(job, step, mark) for job, step, failed, mark in base if not failed}
-        if not all(set(failed) <= tests if failed else (job, step, mark) in words for job, step, failed, mark in ours):
-            return False
+    ours = _steps(engine, run, [c for c in red if _run_of(c) not in going])
+    if ours and not _all_fail_there(ours, _steps(engine, run, base_red)):
+        return False
     if unfinished(checks):
         return engine.clock() <= deadline
     failed = sorted({test for _, _, found, _ in ours for test in found})
     first, *rest = failed or sorted({job for job, *_ in ours})
     said = f"Waits for {run.base} to be green. It fails there too: {first}{f', and {len(rest)} more' if rest else ''}."
-    run.red_base = {"head": head, "required": required, "said": said}
+    run.red_base |= {"head": head, "required": required, "said": said, "red": [{"name": c["name"], "link": c["link"]} for c in red]}
     run.held_since = engine.clock()
     run.hold_back(said, "base")
     engine.store.event(run, "base_wait", reason=said, tests=failed)
     return True
 
 
-def wait(engine: Engine, run: Run) -> None:
-    """One look at the base. Once it's green, its newest commit is merged in, for `ci` to push."""
-    work, waited = Path(run.worktree), run.red_base["head"]
+def _still_fails(engine: Engine, run: Run, tip: str, newest: list[dict[str, str]]) -> bool:
+    """Whether a base that isn't green still fails each test the run waits on."""
+    red, required = run.red_base["red"], run.red_base["required"]
+    theirs = _decides(engine, run, tip, newest, required)
+    base_red = [c for c in theirs if c["state"] in BASE_RED]
+    if green(theirs, required) or not base_red:  # an older commit is green, so the newest one decides once it ends
+        return True
+    still = _all_fail_there(_steps(engine, run, red), _steps(engine, run, base_red))
+    run.red_base["read"] = {c["link"]: run.red_base["read"][c["link"]] for c in red + base_red}
+    return still
+
+
+def wait(engine: Engine, run: Run) -> bool:
+    """One look at the base. False ends the wait with the base still red, for `ci` to judge the run afresh."""
+    work = Path(run.worktree)
     run.hold_back(run.red_base["said"], "base")  # a wait for GitHub's limit clears it
     try:
         tip = engine.tools.tip(work, run.base)
-        if not green(engine.tools.commit_checks(owner_repo(run.pr), tip), run.red_base["required"]):
-            return
-        health = engine.tools.health(run.pr, fresh=True)
+        newest = engine.tools.commit_checks(owner_repo(run.pr), tip)
+        health = engine.tools.health(run.pr, fresh=True) if green(newest, run.red_base["required"]) else None
+        still = health is not None or _still_fails(engine, run, tip, newest)
     except Limited:
         raise
+    except Unread:
+        still = False  # `holds` reads that log again, and its event says why
     except STOPS as failed:
         if (reason := f"reading {run.base} or the PR: {failed}") != run.red_base.get("failed"):
             run.red_base["failed"] = reason
             engine.store.event(run, "check_failed", reason=reason)
-        return
+        return True
+    if not still:
+        read = run.red_base["read"]
+        run.end_base_wait()
+        run.red_base = {"read": read}
+    elif health:
+        _go_on(engine, run, work, tip, health)
+    return still
+
+
+def _go_on(engine: Engine, run: Run, work: Path, tip: str, health: dict[str, Any]) -> None:
+    """The base is green. Its newest commit is merged in, for `ci` to push."""
+    waited = run.red_base["head"]
     if health["state"] != "OPEN":
         raise Stop(f"The PR is {health['state'].lower()}, so workshop won't push to it.", "changed")
     head = health["head"]

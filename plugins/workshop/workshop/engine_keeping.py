@@ -330,8 +330,9 @@ class Keeping:
         if run.waits_for_base:
             from .features import red_base  # here, as `workshop update` loads no feature file
 
-            red_base.wait(self, run)
-            return
+            if red_base.wait(self, run):
+                return
+            run.watch_until = self.clock() + step.get("minutes", CI_MINUTES) * 60
         if self.clock() - run.started_at < CI_SETTLE:
             return
         health, ours = self.tools.health(run.pr), self.tools.head(work)

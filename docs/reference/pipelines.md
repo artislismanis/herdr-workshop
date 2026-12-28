@@ -147,7 +147,7 @@ It waits for the required ones to pass and the rest to end. Then it reruns the f
 
 Where a required check fails, every red check goes back. In the report of `ci`, workshop marks the ones the base doesn't require. [When a CI fix stops for you](../how-to/review-a-pr.md#when-a-ci-fix-stops-for-you) says what the agent does with them. Workshop also lists each required check that GitHub skipped.
 
-Red work doesn't go back where the base fails the same way. The run [waits for the base to be green](../../plugins/workshop/workshop/features/red_base.md#waiting-for-the-base-to-be-green).
+There is one exception, for a run that builds a work item. Where every failed test also fails on the base, it [waits for the base to be green](../../plugins/workshop/workshop/features/red_base.md), required check or not.
 
 #### A clash at ci
 
