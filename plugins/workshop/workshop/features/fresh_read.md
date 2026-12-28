@@ -35,11 +35,11 @@ Workshop leaves out each line that quotes a hidden test. A long quote can make i
 
 The run stops with the code `fresh-read`. It is no failure, and it waits on the Principal.
 
-While a Principal chat runs, workshop sends you nothing about the stop. It is on none of your lists and doesn't count towards `max_waiting`.
+While a Principal chat runs, workshop sends you nothing about the stop. The run doesn't count towards `max_waiting`. The board and `workshop needs-you` list it under [With the Principal](../../../../docs/reference/board.md#what-waits-but-not-for-you).
 
 With no chat, [the stop is yours](asks.md#who-settles-each-one). You get a notice, and the run is under Needs you.
 
-Each tick checks again whether a chat runs. If the chat closes after the stop, the run joins your lists and you get the usual reminder.
+Each tick checks again whether a chat runs. If the chat closes after the stop, the run moves to Needs you. You then get the usual reminder.
 
 The work item stays where it is. `workshop wait` wakes the Principal with the advice and the path.
 

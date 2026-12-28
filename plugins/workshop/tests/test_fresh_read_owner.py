@@ -4,11 +4,12 @@ import isolation  # noqa: F401
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from test_asks import CARD
 from test_fresh_read import Reading
-from workshop import boardview, quarantine, remind
-from workshop.features import asks, focus
+from workshop import boardview, owners, quarantine, remind
+from workshop.features import asks, catch_up, focus
 
 LATER = 3 * 3600
 
@@ -17,7 +18,9 @@ class Owner(Reading):
     def listed(self):
         """Whether each place has the stop as yours."""
         run, now, store = self.load(), time.time() + LATER, self.engine.store
-        standing = boardview.Standing.of(store, self.engine.reviewable, now)
+        decisions = asks.listing(self.engine, {})
+        rate = partial(owners.owner_of, owners.Saved(self.engine, {}, self.chat))
+        standing = boardview.Standing.of(store, self.engine.reviewable, now).take(decisions, rate)
         reminded = []
         remind.notice(store, standing, now, lambda title, text: reminded.append(title))
         store.write(remind.NOTICED, {})  # so each call starts afresh
@@ -26,11 +29,12 @@ class Owner(Reading):
             look.now = now
             lines = [line for line in focus.stopped(look)]
         return {
-            "board": boardview.heading(run) == "Needs you",
-            "pull requests": boardview.pull_group({"move": "others"}, run) == "Needs you",
+            "board": bool(standing.asks()),
             "reminder": bool(reminded),
+            "morning reminder": bool(standing.waiting()),
             "focus": any("repo/DE-1 has been stopped" in str(line) for line in lines),
-            "needs-you": bool(asks.listing(self.engine, {})),
+            "needs-you": [one.owner for one in decisions if one.run] == ["person"],
+            "catch-up": bool(catch_up.stuck(self.engine, {}, store.history(), [run])),
             "max_waiting": boardview.full_pile([run], [], 1) == "1 waiting on you",
         }
 
