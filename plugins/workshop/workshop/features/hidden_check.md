@@ -6,11 +6,11 @@ description: How the builder learns why a hidden test fails. What happens when i
 
 # The check of a failed hidden test that ran before
 
-A hidden test can be wrong, and the builder can't read it. A done line is due for a check where its test fails after an earlier proof ran it. That earlier run can be a pass or a failure. `proof` checks the test first.
+A hidden test can be wrong, and the builder can't read it. Where a test fails that an earlier proof ran, `proof` checks it first. That earlier run can be a pass or a failure.
 
 Where a test fails on the first proof that runs it, the work goes to `build`. A line you [passed by hand](../../../../docs/reference/pipelines.md#pipelines) gets no check.
 
-A done line with new words or a new test starts afresh. You can have the tests written again, or change a done line. Workshop then clears its record of failures. It keeps the record of a pass where the words and the test stay the same.
+A done line with new words or a new test starts afresh. You can have the tests written again, or change a done line. Workshop then clears its record of failures. A pass stays on record where the words and test are unchanged.
 
 The check is one model call with no tools, for all the lines due. It reads each done line, its test files and the end of its log. It gets no code of the build.
 
