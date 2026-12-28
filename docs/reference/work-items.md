@@ -25,15 +25,17 @@ A source that can't be read doesn't stop the others starting work or showing on 
 
 Give a queued work item the label `priority`. It starts before the others in every repo, and its run waits for no files. The label does not queue a work item. On GitHub, make the label once with `gh label create priority`. A folder of Markdown files has no labels, so you can't put its work items first.
 
-A run that shares a file with it finishes the step it is on, then waits. That run goes on once the priority PR opens. Where the repo sets `overlap_waits_for = "merge"`, it waits for the merge. The wait also ends once the priority run has been stopped for you for an hour. The reason on a held run or work item names the label. Workshop fixes conflicts in the PR that merges second, as usual. The label does not free a slot. Several work items with it start in the order of the queue.
+A run that shares a file with it finishes the step it is on, then waits. That run goes on once the priority PR opens. Where the repo sets `overlap_waits_for = "merge"`, it waits for the merge. The wait also ends once the priority run has been stopped for you for an hour. The reason on a held run or work item names the label. Workshop fixes conflicts in the PR that merges second, as usual. The label does not free a slot. Several work items with it [start in the order of their links](#start-work-in-the-order-of-its-links).
 
 For the order of starts, a tick uses the labels the last tick saw. For waits on files, workshop reads the label again as it goes. Add it to a held work item to free its run. Remove it from a priority work item to free the runs waiting on it. `workshop override <run>` lets a held run go ahead by hand. A follow-up work item does not get the label.
 
 ### Start work in the order of its links
 
-A "blocked by" link makes one work item start after another. On GitHub, run `gh issue edit <blocked> --add-blocked-by <blocker>` with the two numbers. On Jira, link them as "is blocked by".
+A "blocked by" link makes one work item start after another.
 
-Once the run of the blocker merges, the blocked work item can start. That holds though the blocker may stay open. [The order of the queue](../../plugins/workshop/workshop/features/queue_order.md) lists what else holds a work item.
+On GitHub, run `gh issue edit <number> --add-blocked-by <number>`. The blocker is the second number. On Jira, link them as "is blocked by".
+
+Once the run of a blocker in the same repo merges, the blocked work item can start. That holds though the blocker may stay open. [The order of the queue](../../plugins/workshop/workshop/features/queue_order.md) lists what else holds a work item.
 
 Of the work items free to start, one that unblocks more goes first. Workshop counts the whole chain in a repo, each work item once. Work items labelled `priority` still lead, ordered by the same count. Ties keep the order of the queue.
 

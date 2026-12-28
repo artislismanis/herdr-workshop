@@ -1,10 +1,20 @@
 # The order of the queue
 
-A queued work item with a "blocked by" link waits for its blocker. It starts at the first tick after the run of the blocker merges. [Start work in the order of its links](../../../../docs/reference/work-items.md#start-work-in-the-order-of-its-links) says how to add a link.
+A queued work item with a "blocked by" link waits for its blocker.
+
+## How to add a link
+
+On GitHub, run `gh issue edit <number> --add-blocked-by <number>`. The first number is the work item that waits. The second is its blocker.
+
+On Jira, link the two as "is blocked by".
+
+After the run of the blocker merges, the next tick can start the work item. That holds for a blocker in the same repo, open or closed. The merge leaves the link on GitHub or Jira.
 
 ## Which starts first
 
-Work items free to start come before those that wait. Within each group, those labelled `priority` lead. Then the more unmerged work items one unblocks, the earlier it goes. Ties go repo by repo, each in the order of its queue.
+Work items free to start come before those that wait. Within each group, those labelled `priority` lead.
+
+Next, the one that unblocks more goes first, with the label or without. The count takes in every unmerged work item down its whole chain. Ties go repo by repo, each in the order of its queue.
 
 `workshop up-next` lists the queue in this order. Under each work item that waits, it gives the reason. It reads saved files alone, so it changes nothing. With `--json` it prints a `queue` list. Each entry has `work_item`, `title` and `waits`.
 
