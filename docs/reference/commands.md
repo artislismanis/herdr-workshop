@@ -33,7 +33,7 @@ A file in `features/` can hold any of these names:
 - `check_settings(table)`: checks the config table with the same name as the file. It returns what is wrong, or an empty string.
 - `check_config(cfg)`: the same for the whole config, such as a setting in the table of each repo.
 - `doctor(cfg)`: a list of results, printed after those of workshop.
-- `consult(engine, cfg)`: work on each tick, outside the lock.
+- `consult(engine, cfg)`: work on each tick, outside the lock. A timed tick keeps the result as [a saved look](operator.md#saved-looks). Return only what JSON can hold. A tuple reads back as a list.
 - `settle(engine, found)`: gets what `consult` returned, inside the lock. An empty return skips it.
 - `tick_ended(engine, cfg)`: work at the end of each tick, inside the lock, once it has started what it can.
 - `tick_done(engine, cfg)`: work once a timed tick has got to its end, outside the lock. It runs after the look at the backlog. A tick that fails skips it.
@@ -139,7 +139,7 @@ A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. 
 
 `workshop retry`: Where a `ci` step stopped because someone else pushed, it takes the PR's head as it is and watches its checks. If the fix hasn't been pushed, workshop first merges that head into it and pushes. It waits for your go where [the push changes check config or weakens a test](../how-to/review-a-pr.md#keeping-a-pr-green). Where a talk has your yes and the write to the work item failed, a retry with no note finishes that write from the saved report. With a note, the talk goes on, and nothing is written until your next yes. A retry accepts [changed hooks](safety.md#safety) only where it [counts as yours](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours).
 
-`workshop rethink`: At a review's round cap, the prompt of `build` gets the open findings and what each round tried. Short of the cap, workshop writes the brief again. The run can then be at work, stopped or at a gate. Your note goes to the planner. Edits with no commit stay in the worktree. Short of the cap, it refuses a run with a commit. It also refuses a finished run or one on a PR.
+`workshop rethink`: At a review's round cap, the prompt of `build` gets the open findings and what each round tried. Short of the cap, workshop writes the brief again. The run can then be at work, stopped or at a gate. At a gate, [no Claude session can run `rethink`](../../plugins/workshop/workshop/features/without_me.md#settling-a-gate-on-your-click). Your note goes to the planner. Edits with no commit stay in the worktree. Short of the cap, it refuses a run with a commit. It also refuses a finished run or one on a PR.
 
 `workshop override`: Works on a stopped agent or command step, or a `ci` step that stopped while watching checks. [Pipelines](pipelines.md#pipelines) says what it does at `proof`.
 

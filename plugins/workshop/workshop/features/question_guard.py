@@ -1,4 +1,4 @@
-"""The hooks on a question box in the Principal: which box may open while a run is live, and what the person clicked in one. See question_guard.md, and without_me.md for what a click allows."""
+"""The hooks on a question box: which box may open in the Principal while a run is live, and what the person clicked in one. See question_guard.md, and without_me.md for what a click allows."""
 
 import hashlib
 import json
@@ -10,10 +10,11 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .. import acting, short, stops
+from .. import acting, short, stops, workstreams
 from .. import without_me as rules
 from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
@@ -21,6 +22,7 @@ from ..gate_background import tidy
 from ..engine_base import at_gate, holding, sharing
 from ..launch import never_holds
 from ..pipeline import ID, RISKS, role_settings
+from ..session_token import held
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -245,12 +247,26 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
 
+def of_workshop(root: Path, event: dict[str, Any], found: list[tuple[str, str]]) -> bool:
+    """Whether this box is in a run agent, a talk or a Lead, which takes no click."""
+    cwd = (found[0][1] if found else "") or os.getcwd()
+    if Path(cwd).resolve().is_relative_to((root / workstreams.FOLDER).resolve()):
+        return True
+    states = acting.state_folders()
+    ids = {str(event.get("session_id", "")), *(session for session, _ in found)}
+    return any((state / "agent-settings" / "sessions" / f"{session}.guard").exists() for state in states for session in ids if re.fullmatch(ID, session)) or any(held(session, states, [cwd], lambda _: True, partial(acting.in_run, states)) for session, _ in found)
+
+
 def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[int, str]:
     """The exit code and the refusal, if any. Notes the id of a call that holds a work item or a gate and may open."""
+    found = acting.sessions()[:1]  # the session of the box, and not one that started it
+    principal = not found or acting.in_principal_tab(engine.store.root, found)
+    if not principal and of_workshop(engine.store.root, event, found):
+        return 0, ""
     call = fields(event.get("tool_input"))
     given = call.get("questions")
     questions = [fields(one) for one in given] if isinstance(given, list) else []
-    blocks = role_settings(cfg, "principal").get("block_questions", True)
+    blocks = principal and role_settings(cfg, "principal").get("block_questions", True)
     if not blocks and not questions:
         return 0, ""
     try:
@@ -259,7 +275,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as failed:
         print(f"workshop question-guard: the runs can't be read, so the dialog goes through: {failed}", file=sys.stderr)
         return 1, ""  # any exit but 2 lets the dialog through
-    about = [boxed(cfg, runs, question) for question in questions]
+    about = [one if principal or one[0] == "gate" else ("", "") for one in (boxed(cfg, runs, question) for question in questions)]
     if live and blocks and ("", "") in (about or [("", "")]):
         return 0, f"Refused: a dialog stops this chat until the person answers, and these runs are live: {', '.join(live)}. Put the decision on the list with `workshop ask <file>` and carry on."
     if not any(kind for kind, _ in about):
@@ -433,16 +449,16 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
 
 
 def to_the_box(ref: str) -> str:
-    """The way on from each refusal of a gate in the Principal."""
-    return f"Open a question box that names {ref} first in its text. Workshop then gives the lines and options it needs."
+    """The way on from each refusal of a gate in a Claude session."""
+    return f"Open a question box that names {ref} first in its text. Workshop then gives the lines and options it needs. If the box opens with no such lines, this session has no hook for it, so start a new session. The board or your own terminal needs no box."
 
 
 def needs_click(engine: Engine, run: Run) -> bool:
-    return not engine.person and at_gate(run) and acting.in_principal_tab(engine.store.root)
+    return engine.claude and at_gate(run)
 
 
 def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: str, act: Callable[[Run], Run]) -> Run:
-    """Settles a gate. From the Principal it takes a click on this very command and these words."""
+    """Settles a gate. From a Claude session it takes a click on this command and these words."""
     if not needs_click(engine, run):
         return act(run)
     ref = asks.name(run)
@@ -455,7 +471,7 @@ def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: s
         raise ToolError(f"{ref} has changed since the person clicked, so that click doesn't count. {box}")
     if (command, hide(words.strip())) != (click["command"], click["words"]):
         raise ToolError(f"The person picked `{click['said']}` for {ref}, and this command sends something else. Run `{line_of(click)}`. For any other answer they click again. {box}")
-    engine.principal = False  # the click holds what the person picked
+    engine.principal, engine.clicked = False, True  # the click holds what the person picked
     with using(engine, [click]):
         return act(run)
 
