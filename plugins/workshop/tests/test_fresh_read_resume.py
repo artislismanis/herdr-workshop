@@ -2,8 +2,10 @@
 
 import isolation  # noqa: F401
 import unittest
+from unittest import mock
 
 import test_fresh_read
+from workshop.engine import Engine
 
 
 class Resume(test_fresh_read.AtTheCommandLine):
@@ -14,7 +16,8 @@ class Resume(test_fresh_read.AtTheCommandLine):
         run = self.store.load("r", "1")
         run.fresh_read = {"state": "ran", "count": 3}
         self.store.save(run)
-        self.run_main("resume", "r/1")
+        with mock.patch.object(Engine, "advance", lambda engine, run: run):
+            self.run_main("resume", "r/1")
         self.assertEqual([e["by"] for e in self.store.history() if e["type"] == "fresh_read_chosen"], ["principal"])
 
 

@@ -8,6 +8,7 @@ from test_engine_proof_hidden import Hidden
 
 class PassBeforeProofStarts(Hidden):
     writes_notes = True
+    no_fresh_read = True
 
     def test_a_stop_before_proof_starts_passes_no_line_from_the_round_before(self):
         run = self.both(self.to_proof(), 1)
