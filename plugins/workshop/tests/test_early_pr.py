@@ -155,6 +155,7 @@ class Order(Early):
         self.tools.leaked = ([old], "")
         self.says("build")
         self.assertIn("The branch isn't on GitHub.", self.run_.reason)
+        self.assertIn("Then retry. Workshop holds every push of it until you do", self.run_.reason)
         self.run_ = self.engine.retry(self.run_)
         self.now += CI_SETTLE + 1
         self.says("ai-review", BLOCKS)
@@ -188,10 +189,10 @@ class Order(Early):
         self.run_.stands = "finished"
         self.engine.save(self.run_)
         self.tools.leaked, pushes = (["`npm-access-token`: `b.py:1`"], ""), self.tools.pushes
-        with self.assertRaisesRegex(Stop, "npm-access-token"):
-            self.engine._push(self.run_, self.root)
+        with self.assertRaisesRegex(Stop, "npm-access-token.*Then ask for the push again"):
+            self.engine.push_fixes(self.run_)
         self.assertEqual(self.tools.pushes, pushes)
-        self.engine._push(self.engine.store.load("repo", "DE-1"), self.root)
+        self.engine.push_fixes(self.engine.store.load("repo", "DE-1"))
         self.assertEqual(self.tools.pushes, pushes + 1)
 
     def test_no_code_pushes_a_branch_but_the_method_that_scans_it(self):
@@ -452,6 +453,113 @@ class LastCommit(Early):
         self.assertGreater(ended, 10)
 
 
+class HeldSecret(Early):
+    """Each place that pushes a branch: `test_no_code_pushes_a_branch_but_the_method_that_scans_it` finds any new one."""
+
+    HIT = "`npm-access-token`: `b.py:1`"
+    PLACES = ("open-pr", "ci", "moved layer", "asked for")
+
+    def sent(self):
+        return self.tools.pushes + len(getattr(self.tools, "forced", []))
+
+    def reload(self):
+        self.run_ = self.engine.store.load("repo", "DE-1")
+        return self.run_
+
+    def tick(self, below):
+        """The layer below has moved, so the tick moves this one."""
+        self.tools.tips = {**self.tools.tips, "workshop/DE-0": below}
+        self.engine.restack(self.reload())
+        self.reload()
+
+    def stopped_at(self, place):
+        """The run as a new secret stops the push at this place, with an earlier PR open. Gives how often it had pushed."""
+        self.setUp()
+        self.to_review()
+        self.engine.store.save(Run(repo="repo", key="DE-0", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch="workshop/DE-0"))
+        self.run_.below, self.run_.below_head = "DE-0", "below1"
+        self.engine.save(self.run_)
+        self.tools.tips = {**self.tools.tips, "workshop/DE-0": "below1"}
+        if place in ("open-pr", "moved layer"):
+            self.says("ai-review", BLOCKS)
+            before, self.tools.leaked = self.sent(), ([self.HIT], "")
+            if place == "moved layer":
+                self.tools.tips = {**self.tools.tips, "workshop/DE-0": "below2"}
+            self.says("build")
+        else:
+            self.says("ai-review", PASS)
+            self.says("pr-text", READY)
+            if place == "asked for":
+                self.tools.ci = GREEN
+                self.later()
+                self.assertEqual(self.run_.stands, "finished", self.run_.reason)
+            before, self.tools.leaked, self.tools.behind = self.sent(), ([self.HIT], ""), 1
+            self.tools.heads = ["head9"]  # a commit GitHub doesn't have
+            if place == "ci":
+                self.run_.phase = ""  # `ci` starts on that commit
+                self.run_ = self.engine.advance(self.run_)
+        if place == "asked for":
+            with self.assertRaisesRegex(Stop, self.HIT):
+                self.engine.push_fixes(self.run_)
+        else:
+            self.assertEqual((self.run_.stands, self.at()), ("stop", {"moved layer": "qa"}.get(place, place)), self.run_.reason)
+            self.assertIn(self.HIT, self.run_.reason)
+        self.assertEqual((self.sent(), self.reload().leaks_told, self.run_.leaks_accepted), (before, [self.HIT], []))
+        return before
+
+    def test_each_push_holds_a_told_secret_until_a_retry(self):
+        for place in self.PLACES:
+            with self.subTest(place=place):
+                before = self.stopped_at(place)
+                self.tick("below3")
+                self.tick("below3")
+                self.tools.leaked = ([], "`gitleaks` skipped: it took too long")
+                self.tick("below4")
+                self.assertEqual((self.sent(), self.run_.leaks_accepted), (before, []))
+                self.tools.leaked = ([self.HIT], "")
+                self.engine.push_fixes(self.run_) if place == "asked for" else self.engine.retry(self.run_)
+                self.assertGreater(self.sent(), before, self.reload().reason)
+                self.assertEqual((self.run_.leaks_told, self.run_.leaks_accepted), ([], [self.HIT]))
+                self.run_.phase = self.run_.unvetted = ""  # no agent works in the checkout
+                self.engine.save(self.run_)
+                before = self.sent()
+                self.tick("below5")
+                self.assertEqual(self.sent(), before + 1)
+
+    def test_a_resume_you_ask_for_accepts_it_as_a_retry_does(self):
+        before = self.stopped_at("open-pr")
+        self.run_ = self.engine.resume(self.run_, person=True)
+        self.assertEqual((self.sent(), self.run_.leaks_accepted), (before + 1, [self.HIT]), self.run_.reason)
+
+    def test_an_accepted_secret_that_was_taken_out_stops_the_push_if_it_comes_back(self):
+        self.stopped_at("open-pr")
+        self.run_ = self.engine.retry(self.run_)
+        for leaked, stands in (([], "working"), ([self.HIT], "stop")):
+            self.now += CI_SETTLE + 1
+            self.says("ai-review", BLOCKS)
+            self.tools.leaked = (leaked, "")
+            self.says("build")
+            self.assertEqual(self.run_.stands, stands, self.run_.reason)
+
+    def test_a_send_back_or_a_pass_accepts_no_secret(self):
+        before = self.stopped_at("open-pr")
+        self.run_ = self.engine.retry(self.run_, "Take the key out.", to="build")
+        self.says("build")
+        self.assertEqual((self.run_.stands, self.at(), self.sent()), ("stop", "open-pr", before))
+        self.assertIn(self.HIT, self.run_.reason)
+        before = self.stopped_at("moved layer")
+        self.run_ = self.engine.accept(self.run_)
+        self.assertEqual((self.run_.stands, self.sent()), ("stop", before))
+        self.assertIn(self.HIT, self.run_.reason)
+
+    def test_a_retry_of_another_stop_accepts_no_secret(self):
+        before = self.stopped_at("open-pr")
+        self.run_.reason = "open-pr failed: GitHub is down"
+        self.run_ = self.engine.retry(self.run_)
+        self.assertEqual((self.run_.stands, self.sent()), ("stop", before))
+        self.assertIn(self.HIT, self.run_.reason)
+
+
 class FinalText(Early):
     def reviewed(self):
         self.to_review(checks=GREEN)
@@ -626,7 +734,7 @@ class OldOrder(Early):
                     if saved:  # a file from before the new fields
                         path = self.engine.store.path("repo", "DE-1")
                         kept = json.loads(path.read_text(encoding="utf-8"))
-                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told"):
+                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told", "leaks_accepted"):
                             del kept[name]
                         path.write_text(json.dumps(kept), encoding="utf-8")
                         self.run_ = self.engine.store.load("repo", "DE-1")

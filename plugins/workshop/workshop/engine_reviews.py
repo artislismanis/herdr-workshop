@@ -347,6 +347,7 @@ class Reviews:
         self._look_alikes(run)
         work = Path(run.worktree)
         self._commit(run, work, f"{run.key}: Address review comments")
+        self._accept_leaks(run)
         self._push(run, work)
         self.store.event(run, "pushed")
         from .features import protected_edit  # here, as `workshop update` loads no feature file

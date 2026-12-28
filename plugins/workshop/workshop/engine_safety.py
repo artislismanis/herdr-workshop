@@ -132,25 +132,32 @@ class Safety:
             self.tools.force_push(work, run.branch, lease)
 
     def _hold_leaks(self, run: Run, work: Path, base: str, alone: bool) -> None:
-        """Each secret is told once, so a retry goes on. A move made `alone` waits until the secret is gone or the branch is on GitHub as it is."""
+        """Passes only the secrets a retry has accepted, and never accepts one itself. A move made `alone` waits until the secret is gone or the branch is on GitHub as it is."""
         found, unknown = self.tools.scan_commits(work, base)
         if unknown:
             self.store.event(run, "check_failed", reason=f"secrets before the push: {unknown}")
-        new = [one for one in found if one not in run.leaks_told]
-        there = self.tools.remote_tip(work, run.branch) if new else ""
-        if new and alone and there == self.tools.head(work):
-            new = []
-        if not (new and alone):
-            run.leaks_told = found
-        if not new:
+            found = list(dict.fromkeys([*found, *run.leaks_told, *run.leaks_accepted]))  # a scan that failed settles nothing
+        run.leaks_accepted = [one for one in run.leaks_accepted if one in found]
+        held = [one for one in found if one not in run.leaks_accepted]
+        if not alone:
+            run.leaks_told = held
+        there = self.tools.remote_tip(work, run.branch) if held else ""
+        if not held or alone and there == self.tools.head(work):
             return
         self.save(run)  # a push you ask for is no step, so nothing else keeps what was told
         on_github = "The branch is on GitHub from an earlier push. If the secret is in that, rewriting here doesn't take it back, so change the secret." if there else "The branch isn't on GitHub."
-        then = "Workshop then tries again by itself. To send it as it is, push the branch by hand." if alone else "Then retry. A retry without that pushes it."
+        go = "ask for the push again" if run.stands == "finished" else "retry"  # a finished run takes no retry
+        then = "Workshop then tries again by itself. To send it as it is, push the branch by hand." if alone else f"Then {go}. Workshop holds every push of it until you do, and that sends a secret still there."
         raise Stop(
-            f"The branch {COMMITTED_SECRET}: {', '.join(new)}. Workshop stopped before this push. {on_github} To take it out, rewrite the commits in {work}, "
+            f"The branch {COMMITTED_SECRET}: {', '.join(held)}. Workshop stopped before this push. {on_github} To take it out, rewrite the commits in {work}, "
             f"such as with git reset --soft {self.tools.fork_point(work, base)}, then commit again without the secret. {then}", "rule"
         )
+
+    def _accept_leaks(self, run: Run) -> None:
+        """Your go after a stop for a secret, and the one way a told secret gets past the next push. On a finished run the go is your second ask to push."""
+        named = [one for one in run.leaks_told if run.stands == "finished" or one in run.reason]
+        run.leaks_accepted += named
+        run.leaks_told = [one for one in run.leaks_told if one not in named]
 
     def _check_rules(self, run: Run, step: dict[str, Any], passing: bool = False, quiet: bool = False) -> bool:
         """Whether a rule of the repo now holds the run for your yes. A rule that refuses stops it, as does any new hit where you pass the step. `quiet` logs no hit."""

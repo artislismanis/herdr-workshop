@@ -334,6 +334,7 @@ class Interventions:
         self._rearm(run)
         if person:
             self._intervened(run, "retry", said=note or "retry", settles=settles)
+            self._accept_leaks(run)
             if run.fixing:  # you've looked, so its issue gets its pushes back
                 self._forget_pushes(run)
         if accept_hooks and run.hooks_pending:
@@ -609,6 +610,7 @@ class Interventions:
         self._lose_go(run, "was resumed")
         if person:
             self._intervened(run, "resume")
+            self._accept_leaks(run)
         # A live agent may already have finished its step, so check it before prompting again.
         try:
             status = self.tools.agent_status(run.step_agent or run.agent) if run.phase == "prompted" else "gone"

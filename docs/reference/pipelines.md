@@ -86,10 +86,13 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 Where the PR opens before the reviews, no reviewer has read the code at the push. Before each push of the run, workshop runs `gitleaks` over the files its commits change. A hit counts where it touches an added line, even one removed later. The move of a [stacked branch](safety.md#safety) is such a push.
 
 - A hit stops the run before workshop pushes. The stop gives the rule and the place, never the secret. It also says if GitHub has the branch.
-- Rewrite the commits without the secret, then retry. If GitHub has the secret from an earlier push, change it too. A retry with the secret still there pushes it. A later round stops only for a new hit.
-- A tick can also move the stacked branch of a finished or waiting run. A hit then gives you a notice, and each tick tries again. To send the branch as it is, push it by hand.
+- Rewrite the commits without the secret, then retry. If GitHub has the secret from an earlier push, change it too.
+- Your retry accepts a secret that is still there, and later pushes send it. `workshop resume` does the same. On a finished run, asking for the push again does it.
+- Workshop makes no push of a named hit before you accept it. That covers the moves a tick makes. A pass or a send back accepts nothing.
+- A tick can also move the stacked branch of a finished or waiting run. A hit you haven't accepted then gives you a notice, and each tick tries again. To send the branch as it is, push it by hand.
 - Git gives no lines for a binary file changed in a merge. That counts as a hit, as the file can hold a secret.
-- Where `gitleaks` is missing or fails, the log says so and the push goes ahead.
+
+Where `gitleaks` is missing or fails, the log says so. The push goes ahead, unless a stop named a hit that no retry has accepted.
 
 #### The Principal can't merge the PR until its run finishes
 
