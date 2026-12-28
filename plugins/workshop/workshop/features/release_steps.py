@@ -6,7 +6,7 @@ from typing import Any
 
 from .. import acting
 from ..engine import Engine
-from ..engine_base import COMMENT, DATA_GATES, FOLLOW_UP, STOPS, at_gate
+from ..engine_base import COMMENT, DATA_GATES, STOPS, at_gate
 from ..events import NUMBER, STEP, Event, Field
 from ..gate_background import grouped, plain, read, release_steps, step_body, step_text, stepped, steps_in, tidy
 from ..review import HEADING, section
@@ -94,7 +94,7 @@ def before_merge(lines: list[str]) -> str:
     return next((step_text([line]) for line in lines if start(line) == "before"), "")  # a heading with no step under it
 
 
-AIM_MISSED = f"{FOLLOW_UP}: an aim was missed."  # owners.py gives this stop to the person
+AIM_MISSED = "Follow-up after release: an aim was missed."  # owners.py gives this stop to the person
 
 
 def gate(lines: list[str]) -> list[str]:
