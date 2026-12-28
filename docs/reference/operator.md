@@ -102,11 +102,13 @@ Before workshop sends that prompt, it marks it as sent and saves the run. A proc
 
 A timed tick asks the Operator before it takes the lock. It saves what it finds in `looks.json` before it waits. It saves looks at questions, stops and standing decisions. It saves those for reconcile, follow-ups and each feature file too. A tick that gets no lock then loses nothing. The next tick to get one applies them.
 
+A tick that [ends in a pause](commands.md#when-a-pause-ends-the-tick) counts as one that got no lock. The looks it didn't apply stay in the file.
+
 - A saved look isn't asked for again. While a feature file has a saved look, its `consult` doesn't run.
 - A look at a question or stop is dropped where its run has moved on. A question asked again in the same words gets a new look.
 - Each look leaves the file before it's applied. If a tick is killed while applying one, that look is lost. It can't apply twice.
 - With the Operator off, its saved looks are dropped, rulings on plan clashes too. A file that can't be read, or has another format, is dropped too and logged.
-- The log of events gets `looks_saved` when a tick ends with no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
+- The log of events gets `looks_saved` when a tick gets no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
 
 ### Chores the Operator does alone
 
