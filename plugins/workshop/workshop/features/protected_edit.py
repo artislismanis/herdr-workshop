@@ -515,9 +515,14 @@ def _put(text: str, found: dict[str, Any]) -> str:
     return with_own_lines(text, "Protected files", stale, list(found["lines"].values())) if "lines" in found else text
 
 
+def added_to(engine: Engine, run: Run, body: str) -> str:
+    """The text with the lines workshop adds for protected files and old faults. It saves nothing."""
+    return _put(body, _lines(engine, run))
+
+
 def with_files(engine: Engine, run: Run, body: str) -> str:
     """A PR text about to be sent, with its protected files. Workshop adds them, so none costs a round of `pr-text`."""
-    text = _put(body, _lines(engine, run))
+    text = added_to(engine, run, body)
     _owe(engine, run.pr, {})
     return text
 

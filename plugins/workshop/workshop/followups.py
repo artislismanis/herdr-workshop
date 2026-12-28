@@ -21,7 +21,7 @@ from .tools import UsageLimit
 STATE = "follow-ups.json"  # when the feature first ran, the runs looked at, and each follow-up work item with its state
 SOURCES = ("ai-review", "security")
 REPORT, WORK_ITEMS = 12_000, 200  # characters of a review report, and open work items listed to the model
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HOME = re.compile(
     rf"{re.escape(str(Path.home()))}"
     r"|(?i:(?:(?<![\w~+\\/])|(?<=-[a-z]))[\\/]++(?:[^\s\"']{0,300}[\\/])?(?:(?:home|users)[\\/]+[\w.$-]|root[\\/])|%userprofile%|\$home[\\/])"

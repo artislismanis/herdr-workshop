@@ -222,7 +222,7 @@ EVENTS = {
     "unanswered": Event("2026-12-17", "herdr gave no answer about an agent or its pane, which is not a death, so the step stays where it was for the next tick.", {"step": STEP, "reason": REASON}),
     "overridden": Event("2026-10-31", "A step was taken as good enough by hand: the one the run stopped at, or one that `send-to` went past.", {"step": STEP, "note": NOTE}, {**BY, "passed_by": Field("`person` where a person passed it, or `principal` for anyone else. `by` is for the words of the note", "2026-12-27", mark=NAME)}),
     "posted": Event("2026-11-01", "A review was posted to its PR.", optional=ENDED),
-    "pr_body_updated": Event("2026-12-06", "A new PR description a reply run drafted went out on your go, before its replies."),
+    "pr_body_updated": Event("2026-12-06", "A new PR description a reply run drafted went out, on your go or by the tick.", optional={"sent_by": Field("`go` or `tick`", "2026-12-28", mark=NAME)}),
     "premise_checked": Event("2026-12-13", "A diagnostic run after two fixes failed on one premise was checked, before any third fix.", {"step": STEP, "supported": Field("whether the fix went ahead", mark=NUMBER), "reason": Field("why, from the judge or workshop's own check")}),
     "premise_compared": Event("2026-12-13", "The premises of a step's last two failed fixes were compared.", {"step": STEP, "same": Field("whether they match, so a diagnostic comes first", mark=NUMBER)}),
     "placed": Event("2026-12-19", "You approved an analysis report, which settled where it goes.", {"places": Field("the places, one text each, empty for the work item alone"), "changed": Field("true where your go named other places than the report proposed", mark=NUMBER)}),
@@ -237,6 +237,7 @@ EVENTS = {
             "undo": Field("the commands that revert what it pushed, newest first, empty if the branch's old head isn't known", "2026-11-30"),
         },
     ),
+    "review_waits": Event("2026-12-28", "A second AI review is due and a finished reply run still waits, so none starts. Logged once for each reason.", {"reason": REASON}),
     "quarantined": Event("2026-12-13", "A work item failed `quarantine_after` runs in a row, so it was labelled to keep it from being run again.", {"runs": Field("how many failed in a row", mark=NUMBER), "reasons": Field("a list of why each one stopped, oldest first")}),
     "profiled": Event(
         "2026-12-15",
