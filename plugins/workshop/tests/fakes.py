@@ -37,6 +37,15 @@ def tokens(build="", read="", lead="", text=""):
     return str(folder / "config.toml")
 
 
+def merged_reads(tools, cwd, wanted, found):
+    """`Tools.merged_reads` for a stand-in: each PR's `timeline`, one at a time."""
+    for url in wanted:
+        try:
+            found[url] = {"closed": False, "timeline": tools.timeline(url)}
+        except ToolError as failed:
+            found[url] = failed
+
+
 class FakeSource:
     def __init__(self):
         self.claimed, self.reports, self.finished, self.moves, self.said = [], [], [], [], []
@@ -418,6 +427,9 @@ class FakeTools:
         if isinstance(self.timeline_events, Exception):
             raise self.timeline_events
         return self.timeline_events
+
+    def merged_reads(self, cwd, wanted, found):
+        merged_reads(self, cwd, wanted, found)
 
     def lone_commit(self, work, url="", pr_head=""):
         return ""

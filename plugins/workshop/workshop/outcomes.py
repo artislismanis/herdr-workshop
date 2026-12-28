@@ -11,6 +11,8 @@ from .store import stamp
 DAY = 86400
 WINDOW = 14 * DAY  # how long after its merge a revert, a fix or a reopened work item counts against a PR
 EVERY = 6 * 3600  # seconds between looks
+AGAIN = 3600  # seconds before a look that couldn't be logged is made again
+SAVED = "outcome-look.json"  # a look an install kept from the log, until the new code logs it
 STATE = "outcomes.json"  # when it last looked, and the PRs whose work item it has seen closed
 FIX = re.compile(r"\b(fix|fixes|fixed|hotfix|bug|bugfix|regression|revert)\b", re.IGNORECASE)
 
