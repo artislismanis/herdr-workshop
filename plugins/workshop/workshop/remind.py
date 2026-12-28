@@ -37,8 +37,8 @@ def asked(run: Run) -> str:
 
 
 def notice_title(store: Store, run: Run, owner: Run | None) -> str:
-    """The run and the saved title of its work item, or of the one it is folded under."""
-    paths = ((store.folder(one) / "work-item.md", one.key) for one in (run, owner) if one)
+    """The run, with the saved title of the work item it is folded under, else its own."""
+    paths = ((store.folder(one) / "work-item.md", one.key) for one in (owner, run) if one)
     title = next(filter(None, (tidy(title_in(path, key)) for path, key in paths if path.exists())), "")
     return cell(f"{name(run)} {title or 'is waiting on you'}", NOTICE_WIDTH).rstrip()
 

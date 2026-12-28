@@ -94,7 +94,7 @@ class Line:
     pr: dict[str, Any] | None = None
     path: str = ""
     asked: str = ""  # a question from the Principal, which has no run and no PR
-    found: str = ""  # what the filter reads, on a row of two lines
+    found: str = ""  # what the filter reads, where the line shows less
 
     @property
     def text(self) -> str:
@@ -594,10 +594,10 @@ def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable
 
 
 def work_item_cell(work_item: str, width: int) -> str:
-    """A long repo name gives way before the work item's number. A key as long as a title is cut at its end."""
-    repo, _, key = work_item.partition("/")
+    """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end."""
+    repo, mark, key = work_item.partition("/" if "/" in work_item else "#")
     room = width - 1 - columns(key)
-    return cell(f"{cell(repo, room)}/{key}" if 1 < room < columns(repo) else work_item, width)
+    return cell(f"{cell(repo, room)}{mark}{key}" if 1 < room < columns(repo) else work_item, width)
 
 
 def work_item_row(number: int, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int], width: int) -> Line:
@@ -1211,7 +1211,7 @@ def before_title(row: Row) -> str:
 
 
 def plain_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) -> Item:
-    """A row as the one row shape. A work item with runs folded under it says which, by their names, and shows the work item's own title."""
+    """A row as the one row shape. A work item with runs folded under it says which, by their names. It shows its own title then, and also where it waits on you or is snoozed."""
     if row.ref[0] == "#ask":
         return Item((rank(row.word), row.since), OWNER[True], (row.word, "yellow"), row.asked.ref or "Principal", "", "you", row.since, Span(" "), row.tab, waiting=True, asked=row.key)
     if row.red:
@@ -1222,7 +1222,7 @@ def plain_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) 
     if row.pr:
         item = pull_item(row.pr, row.run)
         item.name = row_name(work_item) if work_item else item.name
-        if folded(row) and row.owner and (own := title(row.owner)):
+        if work_item and (folded(row) or row.group in ("Needs you", "Snoozed")) and (own := title(work_item)):
             item.title, item.titled = own, True
         item.marks, item.kind = prefix, row.tab
         return item
@@ -1240,17 +1240,20 @@ def stale(at: str, now: float, work: Work = WORK) -> str:
 
 
 def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> list[Line]:
-    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, so the age and CI dot stay. A saved title with too little room takes a second line."""
+    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, so the age and CI dot stay. A name too long for the list is cut in its repo. A saved title with too little room takes a second line."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
-    room = width - sizes[0] - who - (25 if who else 24) - len(number)
+    fixed = who + (25 if who else 24) + len(number)
+    named = min(sizes[0], max(width - fixed + 1, 1))
+    room = width - named - fixed
     marks = clean(f"({item.why}) {item.marks}" if item.why and not who else item.marks)
     floor = min(TITLE_ROOM, columns(clean(item.title)))
     below = item.titled and room < columns(marks) + floor
     title = "" if below else marks + item.title
     told = [Span(cell(item.who, who) + " ", item.owner)] if who else []
     age = Span(f"{since(item.stamp, now):>4} ", stale(item.stamp, now, work) if item.waiting else "dim")
-    row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(cell(item.name, sizes[0]) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
+    row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(work_item_cell(item.name, named) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
+    row.found = f"{item.name} {row.text}"
     if not below:
         return [row]
     indent = len(number) + 3
@@ -1258,7 +1261,7 @@ def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, wo
     if columns(marks) > wide - floor:
         marks = cell(marks, max(wide - floor - 1, 1)).rstrip() + " "
     second = Line([Span(" " * indent), Span(cell(marks + item.title, wide), item.tone)], item.run, item.pr, asked=item.asked)
-    row.found = second.found = f"{row.text} {second.text}"
+    row.found = second.found = f"{row.found} {second.text}"
     return [row, second]
 
 

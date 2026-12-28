@@ -147,7 +147,7 @@ class MergesItself(Numbered):
         self.store.write(DROPPED, {url(926): {"why": "Checks failed.", "run": "", "told": True}})
         title, text = self.sorted_into(REVIEW)
         self.assertEqual(title, "Needs you")
-        self.assertRegex(text, r"^ +\d+ . merge .*Change 926")
+        self.assertRegex(text, r"^ +\d+ . merge .*Work item 926")
 
     def ask(self):
         """The decision `needs-you` gives for the PR itself, or nothing."""
