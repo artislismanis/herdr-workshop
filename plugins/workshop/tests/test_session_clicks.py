@@ -19,6 +19,7 @@ from workshop import answers, operator, workstreams  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import note, plan_clash, question_guard  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
+from workshop.tools import Tools  # noqa: E402
 
 KINDS = ("principal", "helper", "own")
 
@@ -28,9 +29,9 @@ class Sessions(boxes.Box):
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(Engine, "advance", lambda _, run: run)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(Engine, "advance", lambda _, run: run), mock.patch.object(Tools, "notify")):
+            patch.start()
+            self.addCleanup(patch.stop)
         self.said = []
         self.source.report = lambda key, text: self.said.append(text)
         self.source.comments = lambda key, since: []
