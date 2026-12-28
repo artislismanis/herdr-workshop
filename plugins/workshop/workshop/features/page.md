@@ -20,7 +20,9 @@ The first line has the entry number, then the work item and its title. A PR with
 
 A question that names no work item starts with its ask. PR links are on their own line.
 
-`Holds up:` is there where more than this work item waits. A red base and a question with no work item have it too. A question can say more than its work items there. The page then keeps its words.
+`Holds up:` is there where more than this work item waits. A red base and a question with no work item have it too.
+
+The Principal writes a `Holds up:` line for each question. Where that line says more than its work items, the page prints it whole.
 
 The `3` below is the entry number.
 
