@@ -117,9 +117,12 @@ class Keeping:
         """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
         return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
+    def writers_on(self, run: Run) -> list[Run]:
+        """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
+        return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
+
     def writer_on(self, run: Run) -> bool:
-        """Whether a fix or a reply holds the checkout of this run's PR. Finished replies with something to send hold it until you do, as the send commits."""
-        return any(r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished") for r in self.store.all())
+        return bool(self.writers_on(run))
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
