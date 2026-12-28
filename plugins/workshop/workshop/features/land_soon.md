@@ -18,7 +18,7 @@ One pick clears all requests made before it. A tick at work makes the pick itsel
 
 Only one process at a time works on the merges of the tick. It holds `landing.lock` meanwhile. While another process has it, the tick makes no pick between two runs. The request and the waiting merges stay saved for later.
 
-Another process can also take the lock just before a pick. The request then stays saved, and the tick waits 20 seconds to try it again. A new request is tried at once. A waiting merge that comes due can try the old one sooner, and so can the end of the tick.
+Another process can also take the lock between that check and a pick. The request then stays saved. The tick waits 20 seconds to try it again. It tries a new request at once. A waiting merge that comes due can try the old one sooner. So can the end of the tick.
 
 The request is in `landing-look.json`. A file that is missing, empty or broken counts as no request.
 
