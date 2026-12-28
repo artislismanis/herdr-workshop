@@ -51,6 +51,10 @@ A `denied` question is about a refused command. A yes doesn't lift the refusal. 
 - `workshop rethink <key> "<note>"` builds another way, at the round cap of a review.
 - `workshop override <key>` accepts the step as it is.
 
+### `fresh-read`, `fresh read`
+
+`The fresh read of this run advises to` or `failed, so there is no advice`. Steps sent the work back three times, and a [new agent read it](../../plugins/workshop/workshop/features/fresh_read.md). Read its report, where it wrote one. Then run `workshop retry <key>` or `workshop send-to <key> tasks "<note>"`, or drop the run.
+
 ### `CI`, `watch`
 
 `CI hasn't finished after`, `No checks ran`, `GitHub still has the old head`, `CI needs`, `ci failed:` or `watch: three pushes haven't settled CI`. Workshop can't call the PR green. Fix CI on GitHub, then run `workshop retry <key>`.

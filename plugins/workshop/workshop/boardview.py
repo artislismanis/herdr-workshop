@@ -25,6 +25,7 @@ from .review import section, stat_of
 from .said import in_files
 from .settle import Hold, asleep
 from .events import came_back
+from .reason_codes import with_principal
 from .store import Run, Store, read_state, stamp
 from .tools import SHARED_SETTINGS
 from .throttle import DEFAULTS, Hours, ahead, hours_of, working
@@ -526,6 +527,8 @@ def heading(run: Run) -> str:
         return FOR_DATA
     if run.on_data and run.stands == "wait" or run.for_principal:
         return HEADINGS["finished"]
+    if with_principal(run):  # so it waits on no person
+        return HEADINGS["working"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
 
@@ -662,7 +665,7 @@ def live(run: Run | None) -> bool:
 def pull_group(pr: dict[str, Any], run: Run | None) -> str:
     if not live(run):
         return MOVES[pr["move"]]
-    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn else "Needs you"
+    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn or with_principal(run) else "Needs you"
 
 
 def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:
@@ -1077,7 +1080,7 @@ def waiting(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[
 
 def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = ()) -> str:
     """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is."""
-    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you)}
+    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you) and not with_principal(r)}
     waiting |= {p["url"] for p in items if p["move"] == "you" and p["state"] != "draft"}
     return f"{len(waiting)} waiting on you" if 0 < limit <= len(waiting) else ""
 

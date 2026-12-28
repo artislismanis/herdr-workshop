@@ -234,6 +234,11 @@ def named_in(holds_up: str) -> set[str]:
     return {ref.rstrip(".:") for ref in NAMED.findall(holds_up)}
 
 
+def refs_of(holds_up: str) -> list[str]:
+    """Each run or PR a `Holds up:` line names, and none from inside a link."""
+    return sorted(named_in(LINK.sub("", holds_up)))
+
+
 def question(store: Store, number: str) -> str:
     """Which open question of no run has this number, from the Principal or on the queue, or nothing. Read with no lock, as in `held_up`."""
     rows = read_state(store, STATE).get("rows")
@@ -245,7 +250,7 @@ def about(store: Store, number: str) -> list[str]:
     rows = read_state(store, STATE).get("rows")
     ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
     if "card" in row:
-        return sorted(named_in(LINK.sub("", row["card"]["holds_up"])))
+        return refs_of(row["card"]["holds_up"])
     return [] if ident.startswith("follow|") else ident.split("|")[1:2]
 
 
@@ -265,7 +270,7 @@ def open_question(store: Store) -> bool:
 
 def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
-    named = sorted(named_in(LINK.sub("", card["holds_up"])))
+    named = refs_of(card["holds_up"])
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
 
 
@@ -545,7 +550,8 @@ def text_of(one: Found) -> str:
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:
     channel = "card" if via == "board" else "chat" if "CLAUDECODE" in engine.environ else "terminal"
-    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}))
+    picked = next((n for n, text, *_ in one.options if text == choice), None) if one.kind == "lead" else None
+    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}), **({"runs": refs_of(one.holds_up)} if one.kind == "lead" else {}), **({"option": picked} if picked is not None else {}))
 
 
 @contextmanager
@@ -834,7 +840,7 @@ def decide_principal(engine: Engine, one: Found, choice: str) -> int:
     if choice == "talk":
         print(f"Decision {one.number} stays open while you talk it through.")
         return 0
-    found = option(one, spelled(one, choice))
+    found = option(one, "yes" if plain(choice) == "yes" else spelled(one, choice))
     said = found[1] if found else choice
     with locked_state(engine) as state:
         if not state["rows"].pop(one.ident, None):
@@ -876,6 +882,7 @@ def add(engine: Engine, file: str) -> str:
     with locked_state(engine) as state:
         number = give_number(state)
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
+        engine.store.note("workshop", "asks", "asked", decision=number, runs=refs_of(held["holds_up"]))
     return f"Added decision {number}."
 
 
@@ -907,10 +914,15 @@ COMMANDS = {
     "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A stopped run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume it. It also starts no fix of a conflict with the PR below. A finished run isn't held. Such a fix can start there and push. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
 }
 EVENTS = {
+    "asked": Event(
+        "2026-12-28",
+        "The Principal or a Lead put a question on `workshop needs-you`.",
+        {"decision": Field("its number on the list", mark=NUMBER), "runs": Field("each run or PR its `Holds up:` line names")},
+    ),
     "decided": Event(
         "2026-12-22",
         "You answered a decision on `workshop needs-you`. Or a follow-up was filed or skipped.",
         {"decision": Field("its number on the list, or that of a follow-up work item", mark=NUMBER), "ask": Field("what was asked"), "choice": Field("the option's words, your own words, or the command you ran"), "via": Field("`card` from the board, `chat` from a Claude session, else `terminal`", mark=NAME)},
-        {"place": Field("where it stood on the list as it was answered, from 1. A follow-up work item has none", "2026-12-24", mark=NUMBER)},
+        {"place": Field("where it stood on the list as it was answered, from 1. A follow-up work item has none", "2026-12-24", mark=NUMBER), "runs": Field("each run or PR the `Holds up:` line names, on a question from the Principal or a Lead", "2026-12-28"), "option": Field("the number of the option picked on such a question. Your own words have none", "2026-12-28", mark=NUMBER)},
     )
 }

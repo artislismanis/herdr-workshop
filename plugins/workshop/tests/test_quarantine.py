@@ -52,6 +52,13 @@ class Streak(unittest.TestCase):
     def test_a_run_held_twice_counts_once_with_its_last_reason(self):
         self.assertEqual(streak(outcomes(events("claimed", "stop:a", "resumed", "stop:b"), "r", "7")), ["b"])
 
+    def test_a_run_stopped_for_a_fresh_read_counts_neither_way_until_it_fails_again(self):
+        read = events("claimed", "stop:a", "resumed", "stop:read")
+        read[-1]["reason_code"] = "fresh-read"
+        self.assertEqual(latest(read, "r", "7"), "skip")
+        self.assertEqual(len(streak(outcomes(events(*FAILED) + read + events(*FAILED), "r", "7"))), 2)
+        self.assertEqual(streak(outcomes(read + events("resumed", "stop:b"), "r", "7")), ["b"])
+
     def test_a_run_still_going_or_waiting_on_you_counts_neither_way(self):
         self.assertEqual(self.count(*FAILED, "claimed", "wait", *FAILED, "claimed"), 2)
 

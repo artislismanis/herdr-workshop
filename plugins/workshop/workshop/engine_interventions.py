@@ -15,7 +15,7 @@ from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
 from .publishers import PAGE, for_principal, forget_principal_links, name_of
-from .reason_codes import code_of, leaked, moved, stopped_as
+from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
@@ -314,6 +314,8 @@ class Interventions:
 
     def retry(self, run: Run, note: str = "", person: bool = True, accept_hooks: bool = False, replied: bool = False, where: str = "by retry", to: str = "", posted: str | None = None, attempt: bool = True, who: str = "A person") -> Run:
         """Run the stopped step again, with guidance if there is any. Only a retry you made yourself accepts hooks, so the Operator's and a work item comment's don't. With `to`, the run goes back to that earlier step instead. `posted` goes on the work item in place of the note. `who` wrote the note, as for `answer`."""
+        from .features import fresh_read  # here, as `workshop update` loads no feature file
+
         self._check(run, "retry")
         if run.check_of:
             return self._check_again(run, "retry" if person else "")
@@ -329,6 +331,7 @@ class Interventions:
         if person and self._watching_stopped(run) and moved(run):  # running it again would only stop here again
             return self._watch_on(run, note)
         self._lose_go(run, "was retried")
+        going_on = read_waits(run)  # asked before _rearm, as the next is
         question = self._is_question(run)  # asked before _rearm, which makes a budget stop look like one
         at = run.current
         menu = at is not None and at["kind"] == "agent" and run.phase == "prompted" and self._at_limit_menu(run, run.step_agent or run.agent)
@@ -347,6 +350,12 @@ class Interventions:
         if not noted:
             self._post(run, f"Retrying {run.current['id'] if run.current else 'the run'}. {self._said(theirs) if posted is None else posted}".strip())
         self.store.event(run, "retried", note=theirs, by=self._by() if person else "")
+        fresh_read.chose(self, run, "go on")
+        if going_on:  # the step it was sent to starts as the send-back left it, with its rounds used
+            if note and person:
+                self._new_guidance(run)
+            self._keep_guidance(run, note)
+            return self.resume(run)
         if waiting:  # a look at once keeps its tries, so a run on daily looks stays on them
             self._keep_guidance(run, note)
             run.wake_at = 0.0
@@ -436,8 +445,11 @@ class Interventions:
         step = run.current
         assert step is not None  # _check made sure of it
         taken = [step, *(past or [])]
+        from .features import fresh_read  # here, as `workshop update` loads no feature file
+
         self._log_answer(run, "overridden")
         self._intervened(run, "override", said=note or "override")
+        fresh_read.chose(self, run, "override")
         if _on_files(run):  # the pass ends the wait on shared files, not the step after it
             others = holding(self.store, run.repo, self.overlap_waits_for(run), self.tools)
             ours, skip = counted(self.store, self.tools, run)[0], {run.key, *run.waived}
@@ -539,6 +551,10 @@ class Interventions:
         if run.preparing and run.stands == "finished" and run.left_as == "queued" and not run.cleared:
             return self._clear_queued(run)
         self._check(run, "drop")
+        if person and self.principal:
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+            fresh_read.may_drop(self, run)
         return self._drop(run, reason, person)
 
     def _clear_queued(self, run: Run) -> Run:
@@ -560,7 +576,10 @@ class Interventions:
         self._rearm(run)
         self._end_attempt(run)
         if person:
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
             self._intervened(run, "drop")
+            fresh_read.chose(self, run, "drop")
         try:
             if run.current and _sorts_findings(run.current):  # what a round that stopped partway raised
                 self._record_findings(run, run.current)
@@ -607,13 +626,16 @@ class Interventions:
             self._clear_dropped(run)
         return run
 
-    def resume(self, run: Run, person: bool = False) -> Run:
-        """Try the stopped step again. Finished steps never run twice."""
+    def resume(self, run: Run, person: bool = False, who: str = "") -> Run:
+        """Try the stopped step again. Finished steps never run twice. `who` sent it, where that isn't the person."""
         if run.stands != "stop":
             raise KeyError(f"{run.key} isn't held")
         self._lose_go(run, "was resumed")
         if person:
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
             self._intervened(run, "resume")
+            fresh_read.chose(self, run, "go on", who)
             self._accept_leaks(run)
         # A live agent may already have finished its step, so check it before prompting again.
         try:
@@ -857,6 +879,8 @@ class Interventions:
 
     def _send_back(self, run: Run, note: str, to: str, stopped: bool = False, accept_hooks: bool = False, prompt: str = "", what: str = "retry", go: bool = True, who: str = "", settles: str | None = None) -> Run:
         """A rejection to a step you chose, at a gate or in your-review, or a retry of a stopped run to an earlier step. What the steps after it wrote is set aside, so nothing takes it as current. `who` sent it, where that isn't whoever sent the command. `settles` is as for `_intervened`."""
+        from .features import fresh_read  # here, as `workshop update` loads no feature file
+
         who = who or self._by()
         settles = self._settles(run) if settles is None else settles
         gate = None if stopped or self.delivered(run) else self._at_gate(run)
@@ -881,6 +905,9 @@ class Interventions:
                 self._keep_earlier(self.store.files(run) / "context.md")  # or a comment since deleted stays
             work_item_copy.save(self.store, run, read)
             self._write_work_item(run)
+            if to == "build" and (at_round_cap(run) or found and stops.kind(run) == stops.STEP_QUESTION):  # findings sent on from the limit or a `NEEDS_YOU`, noted before their reports are set aside
+                fresh_read.note_send_back(self, run, [by, *(one["id"] for one in self._held_reviews(run, by) if self._report(run, one).exists())])
+            fresh_read.chose(self, run, fresh_read.REDESIGN if to == "tasks" else f"send to {to}")
             if fixing:
                 self._keep_guidance(run, note)
             self._let_go(run)
@@ -1155,6 +1182,11 @@ class Interventions:
     def choices(self, run: Run) -> tuple[list[tuple[str, str, str]], str, str]:
         """What you can say at this stop: options as label, command and words, then what a typed answer means, and its command."""
         step = run.current or {}
+        if read_waits(run):
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+            ways = [("Go on", "retry", ""), ("Change the design", "send-to tasks", "Change the design. Read the fresh read's report first.")]
+            return ways[::-1] if run.fresh_read.get("advice") == fresh_read.REDESIGN else ways, "Say what to change first", "retry"  # the card recommends the first
         if run.stands == "wait" and run.found_late:
             return [], "Your answer", "answer"
         if run.stands == "wait" and run.over_budget:
