@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import features
+from .shell import ToolError
 
 
 @dataclass(frozen=True)
@@ -399,9 +400,19 @@ def table() -> dict[str, Event]:
     return EVENTS | features.gather("EVENTS", EVENTS, "events.py")
 
 
+def _with(kind: str) -> dict[str, Event]:
+    """The table that has a feature's event. An install under an open board leaves files that won't import into it, so what it loaded then counts: features/board_errors.md."""
+    try:
+        return table()
+    except ToolError:
+        if kind not in (found := features.loaded("EVENTS")):
+            raise
+        return found
+
+
 def check(kind: str, given: Collection[str]) -> None:
     """Whether a field is there, not what it holds: an empty reason or an unknown price is a value too."""
-    known = EVENTS if kind in EVENTS else table()  # not a scan for each old event, so a broken feature file stops none
+    known = EVENTS if kind in EVENTS else _with(kind)  # not a scan for each old event, so a broken feature file stops none
     if kind not in known:
         raise Refused(f"{kind!r} isn't an event: add it to a file in workshop/features/")
     if missing := [name for name in known[kind].required if name not in given]:
