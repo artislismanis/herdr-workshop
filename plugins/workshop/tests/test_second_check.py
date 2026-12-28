@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import itertools
 import json
 import re
 import subprocess
@@ -32,6 +33,7 @@ NEXT = "https://github.com/o/r/pull/10"  # opened once URL is closed
 YOURS = "Press M on the board, or run workshop merge in your own terminal"
 GREEN =[{"name": "ci", "state": "SUCCESS", "link": ""}]
 SAFE = "## Findings\n\n## Not tested\n\nThe browser.\n\nVERDICT: SAFE\n"
+WRONG = "## Findings\n\nwords\n"  # its layout is wrong as well, and each of these stops still says why the report itself is refused
 NO_VERDICT = "## Findings\n\nVERDICT: SAFE\n"  # nothing untested, so the check stops
 NOT_SAFE = "## Findings\n\n### F1 blocking: the total is wrong\n\nIn `total.py:12`, a zero total divides.\n\nReached by: an empty basket.\nCosts: the order.\nCaused by: total.py:12\n\n## Not tested\n\nNothing.\n\nVERDICT: NOT_SAFE\n"
 
@@ -241,9 +243,9 @@ class Verdicts(Checks):
         for text in ("## Findings\n\nVERDICT: SAFE\n", "## Findings\n\n## Not tested\n\nNothing.\n\nVERDICT: PASS\n", NOT_SAFE.replace("VERDICT: NOT_SAFE", "VERDICT: SAFE")):
             with self.subTest(text):
                 self.setUp()
-                self.assertNotEqual(self.checked(text).stands, "finished")
+                self.assertEqual(self.checked(text).stands, "stop")
                 self.assertFalse((self.engine.store.files(self.run_()) / "second-check.md").exists())
-                self.assertRegex(self.held()[1], "hasn't ended|stopped with no verdict")  # an unknown verdict is asked for again
+                self.assertRegex(self.held()[1], "stopped with no verdict")
 
     def test_a_report_that_leaves_room_for_doubt_gives_no_verdict(self):
         body = "## Findings\n\n{}## Not tested\n\nNothing.\n\n{}\n"
@@ -257,12 +259,12 @@ class Verdicts(Checks):
         ):
             with self.subTest(name):
                 self.setUp()
-                self.assertNotEqual(self.checked(body.format(findings, said)).stands, "finished")
+                self.assertEqual(self.checked(body.format(findings, said)).stands, "stop")
                 self.assertNotIn("verdict", self.verdicts()["o/r#9"])
 
     def test_a_report_that_changed_after_the_checker_ended_its_turn_gives_no_verdict(self):
-        for name, changed in (("untouched", False), ("changed", True)):
-            with self.subTest(name):
+        for changed in ("", SAFE, WRONG):
+            with self.subTest(changed):
                 self.setUp()
                 self.delivery()
                 self.tick()
@@ -271,7 +273,7 @@ class Verdicts(Checks):
                 report.write_text(NOT_SAFE, encoding="utf-8")
                 self.tools.turn_over = report.stat().st_ctime
                 if changed:
-                    self.change_later(report, SAFE)
+                    self.change_later(report, changed)
                 self.tools.statuses[check.step_agent] = "idle"
                 check = self.engine.advance(check)
                 if not changed:
@@ -296,8 +298,8 @@ class Verdicts(Checks):
             folder.rename(folder.with_name("moved"))
             decoy.rename(folder)
 
-        for swap, said in ((report_link, "is a link"), (folder_link, "is a link"), (folder_swap, "isn't the one the run started with")):
-            with self.subTest(swap.__name__):
+        for (swap, said), text in itertools.product(((report_link, "is a link"), (folder_link, "is a link"), (folder_swap, "isn't the one the run started with")), (SAFE, WRONG)):
+            with self.subTest(swap.__name__, text=text):
                 self.setUp()
                 self.delivery()
                 self.tick()
@@ -305,7 +307,7 @@ class Verdicts(Checks):
                 folder = self.engine.store.files(check)
                 decoy = folder.with_name("decoy")
                 (decoy / "checkout").mkdir(parents=True)  # or the engine sees the checkout gone and starts again
-                (decoy / "check.md").write_text(SAFE, encoding="utf-8")
+                (decoy / "check.md").write_text(text, encoding="utf-8")
                 (folder / "check.md").write_text(NOT_SAFE, encoding="utf-8")
                 swap(folder, decoy)
                 self.tools.statuses[check.step_agent] = "idle"
@@ -323,10 +325,12 @@ class Verdicts(Checks):
         self.assertIn(tools.RunFolder(self.engine.store.files(self.run_()), False, "repo--check-DE-1"), builders)
 
     def test_where_the_end_of_the_turn_cant_be_read_there_is_no_verdict(self):
-        self.tools.turn_over = 0.0
-        check = self.checked()
-        self.assertIn("can't be read", check.reason)
-        self.assertNotIn("verdict", self.verdicts()["o/r#9"])
+        for text in (SAFE, WRONG):
+            self.setUp()
+            self.tools.turn_over = 0.0
+            check = self.checked(text)
+            self.assertIn("can't be read", check.reason)
+            self.assertNotIn("verdict", self.verdicts()["o/r#9"])
 
     def test_a_safe_with_a_finding_that_needs_you_gives_no_verdict(self):
         check = self.checked("## Findings\n\n### F1 needs you: which total is right?\n\nIn `total.py:12`.\n\n## Not tested\n\nNothing.\n\nVERDICT: SAFE\n")

@@ -9,7 +9,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -236,6 +236,10 @@ class Reviews:
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
         ]), "question")
 
+    def _gives_check(self, run: Run, step: dict[str, Any]) -> bool:
+        """Whether this step writes the report of a second check, which is the last step of its run."""
+        return bool(run.check_of) and step["id"] == run.pipeline["steps"][-1]["id"]
+
     def _finish_check(self, run: Run) -> None:
         """Writes what the second check said into the folder of the run it read, and records it, as only that lands the PR. The tick sends a not safe back."""
         from .features import blocking_lines, second_check  # here, as `workshop update` loads no feature file
@@ -244,14 +248,15 @@ class Reviews:
         report = self._report(run, step)
         text, late = self.reviewer_report(run)
         said, untested = check_verdict(text), "\n".join(section(text, "not tested")).strip()
+        layout = layout_fault(text)
         weighed = said == "NOT_SAFE" and blocking_lines.asked(self, run, step)  # a SAFE with a blocking finding stays unclear
         lacks = blocking_lines.lacking(text) if weighed else {}
         text = as_notes(text, lacks) if lacks else text  # never in the report itself, as one that changed gives no verdict
         found, blocks_of = findings(text) or [], finding_blocks(text)
         blocking = {f["id"]: blocks_of[f["id"]] for f in found if f["kind"] in BLOCKS}
         safe = said == "SAFE" or bool(weighed and found and all(f["kind"] == "note" for f in found))
-        why = "" if said else "it needs one verdict line outside code, and a `## Findings` section that holds findings alone."
-        if safe and (not untested or blocking):
+        why = layout.said if layout else ""
+        if safe and not layout and (not untested or blocking):
             why = "a SAFE needs nothing blocking, no `needs you` and a `## Not tested` section."
         why = late or why  # a refused report has no words, so what they lack says nothing
         if run.read_head != run.start:  # moved before the agent was first prompted
