@@ -703,7 +703,13 @@ def read_limits(engine: Engine) -> None:
 
 def your_pile(engine: Engine, cfg: dict[str, Any]) -> str:
     limit = cfg.get("max_waiting", 0)
-    return full_pile(engine.store.all(), engine.store.read(SNAPSHOT).get("prs", {}).get("items", []), limit, Standing.settled_in(engine.store, time.time(), cfg.get("done_hours", DONE_HOURS))) if limit else ""
+    if not limit:
+        return ""
+    from . import owners  # here, as that file loads this one
+
+    runs = engine.store.all()
+    theirs = owners.their_gates(owners.Saved(engine, cfg, owners.principal_live(engine.store), runs), runs) if any(run.for_principal for run in runs) else set()
+    return full_pile(runs, engine.store.read(SNAPSHOT).get("prs", {}).get("items", []), limit, Standing.settled_in(engine.store, time.time(), cfg.get("done_hours", DONE_HOURS)), theirs)
 
 def load_held(cfg: dict[str, Any]) -> str:
     """Why nothing new starts, if the machine's load over the last minute is above `max_load`."""

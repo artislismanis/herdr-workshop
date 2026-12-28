@@ -94,6 +94,9 @@ def before_merge(lines: list[str]) -> str:
     return next((step_text([line]) for line in lines if start(line) == "before"), "")  # a heading with no step under it
 
 
+AIM_MISSED = f"{FOLLOW_UP}: an aim was missed."  # owners.py gives this stop to the person
+
+
 def gate(lines: list[str]) -> list[str]:
     """The lines a gate after the merge lists. With no `before` or `measure` step they are as they came."""
     found = sort(lines)
@@ -207,7 +210,7 @@ def figure(engine: Engine, argv: list[str]) -> str:
     engine.store.event(run, "figures", figures=said, met=all(one["met"] for one in said))
     engine._post(run, "The Principal recorded these figures:\n\n" + "\n".join(f"- {one['step']}\n  Figure: {one['figure']}. {'Met' if one['met'] else 'Missed'}." for one in said))
     if missed := [f"{one['step']} Figure: {one['figure']}." for one in said if not one["met"]]:
-        engine._stop_run(run, f"{FOLLOW_UP}: an aim was missed. {' '.join(missed)}", "failed")
+        engine._stop_run(run, f"{AIM_MISSED} {' '.join(missed)}", "failed")
         run.measure_ready = False  # so a retry looks again
         engine.save(run)
     else:

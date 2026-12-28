@@ -20,7 +20,7 @@ from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
@@ -53,6 +53,7 @@ TOP = 1  # a gap under herdr's tab bar
 WHEEL = 3
 MESSAGE_SECONDS = 5
 RETRY_SECONDS = 5  # between tries of a read that fails
+UNWRITTEN_SECONDS = 30  # between looks for what moves rows and writes no file
 ENTER_HELD_SECONDS = 1
 CLICKS = curses.BUTTON1_PRESSED | curses.BUTTON1_RELEASED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED | curses.REPORT_MOUSE_POSITION
 DRAGS_ON, DRAGS_OFF = "\033[?1002h", "\033[?1002l"
@@ -216,6 +217,9 @@ class Board:
         self.meter = Meter()
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
+        self.saved: Any = None  # the `owners.Saved` of the last read
+        self.unwritten_then: tuple[bool, bool] | None = None
+        self.checked = float("-inf")  # when those were last looked for
         self.snapshot: dict[str, Any] = {}  # these stand empty where the first read fails
         self.skipped, self.approvals, self.merging, self.bases = {}, {}, {}, {}
         self.unreadable, self.retry_at = "", 0.0  # the line on a read that fails, and when to try again
@@ -295,6 +299,7 @@ class Board:
         if found is None:
             self.aside = None  # it began before this read, so it's never shown
             try:
+                self.look_for_unwritten()
                 if (stamp := self.stamp()) == self.seen and not self.unreadable:
                     return False
                 found = self.read(stamp, self.was())
@@ -319,6 +324,7 @@ class Board:
             if self.unreadable and self.clock() < self.retry_at:
                 return
             try:
+                self.look_for_unwritten()
                 stamp = self.stamp()
             except OSError as failed:
                 self.cant_read(failed)
@@ -341,6 +347,25 @@ class Board:
         if self.reload():
             self.took("reads", started)
 
+    def unwritten(self, live: bool, landing: Landing) -> tuple[bool, bool]:
+        return live, self.clock() - landing.verdicts.get("at", 0) > TICKS_STOPPED
+
+    def look_for_unwritten(self) -> None:
+        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file."""
+        if self.clock() - self.checked < UNWRITTEN_SECONDS:
+            return
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        self.checked = self.clock()
+        if self.unwritten_then != self.unwritten(owners.principal_live(self.store), self.landing):
+            self.seen = None
+
+    def rate(self, saved: Any) -> Callable[[Row], tuple[str, str]]:
+        """Who settles a row that has no decision."""
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        return partial(owners.owner_of, saved) if saved else lambda row: (PERSON, "")
+
     def was(self) -> Shown:
         return Shown(self.seen, self.events, self.restarts, self.runs, self.last, self.put_off)
 
@@ -354,7 +379,8 @@ class Board:
             fields: dict[str, Any] = {}
             standing = None
             if was.put_off or self.moves_the_list(was, stamp, events, restarts):
-                from .features import asks  # here, as `workshop update` loads no feature file
+                from . import owners  # here, as `workshop update` loads no feature file
+                from .features import asks
 
                 runs = self.store.all(self.parsed) if not was.seen or stamp[0] != was.seen[0] else was.runs  # saving a run renames a file in its folder, so a log that only grew leaves the runs as they were
                 fields = {
@@ -371,7 +397,10 @@ class Board:
                 standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
                 folders = self.stamp(("runs",))
                 wrote: list[int] = []
-                fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote))
+                saved = fields["saved"] = owners.Saved(self.engine, self.cfg, owners.principal_live(self.store), runs, events, standing.now)
+                saved.landing = fields["landing"]
+                fields["unwritten_then"] = self.unwritten(saved.live, saved.landing)
+                fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote, saved))
                 # What the list writes itself, a new number or a run's folder, is no change to read again
                 if wrote:
                     stamp = (*stamp[:ASKED], wrote[0], *stamp[ASKED + 1 :])
@@ -386,7 +415,7 @@ class Board:
             return
         self.news += self.logged_more(self.was(), found.events, found.restarts)
         assert found.standing
-        standing = found.standing.take(found.fields["decisions"])
+        standing = found.standing.take(found.fields["decisions"], self.rate(found.fields["saved"]))
         dealt_with = self.picked and self.picked not in {one.ref for one in standing.waiting()} and self.picked in self.your_pile()
         self.seen, self.events, self.by_run, self.restarts = found.seen, found.events, found.by_run, found.restarts
         vars(self).update(found.fields)
@@ -438,7 +467,7 @@ class Board:
         """What waits on you, settled and put aside, as of now. A settle it finds is kept, so it stays settled when the PR leaves the snapshot."""
         if self.stood and self.framed is not None:
             return self.stood
-        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions)
+        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions, self.rate(self.saved))
         self.keep(found)
         return found
 
@@ -561,7 +590,7 @@ class Board:
         if one and one.kind in ("lead", "suggestion"):
             return [("a answer", ANSWER)]
         run, row = self.run_of(ref), self.standing().row_of(ref)
-        if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", "Snoozed")):
+        if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", WITH_PRINCIPAL, "Snoozed")):
             return []
         code, key = LINK_KEYS["diff"]
         return [*[("a answer", ANSWER), ("t talk", TALK_FIRST)] * bool(one is None or one.cards), *[("v report", REPORT)] * bool(self.step_file(run)), *[(f"{key} diff", code)] * bool(run.worktree and run.pane)]
@@ -582,9 +611,9 @@ class Board:
         return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr), self.waits_by_itself(ref, width))
 
     def waits_by_itself(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
-        """The whole reason a row is on hold or merges by itself, as the row can cut it."""
+        """The whole reason a row is where it is, as the row can cut it."""
         row = self.standing().row_of(ref)
-        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.group in (MERGES_ITSELF, HELD) else []
+        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.why and row.group in (WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents") else []
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)
@@ -1670,6 +1699,11 @@ class Board:
                 break
         return Line(parts)
 
+    def their_gates(self) -> set[tuple[str, str]]:
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        return owners.their_gates(self.saved, self.runs) if self.saved else set()
+
     def status(self) -> Line:
         """One quiet line at the bottom, under the keys, the same on every tab: what's left of the limits and machine, when the lists were last fetched, and why new work waits."""
         sources = {**{f"{name}'s backlog": found for name, found in self.snapshot.get("repos", {}).items()}, **({"PRs": self.snapshot["prs"]} if "prs" in self.snapshot else {})}
@@ -1677,7 +1711,7 @@ class Board:
         ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")])]
         age = ", ".join(ages) or "not updated yet"
         failed = [name for name, found in sources.items() if found.get("error")]
-        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data and not r.waits_for_base])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
+        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data and not r.waits_for_base])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled), self.their_gates()) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)

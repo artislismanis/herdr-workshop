@@ -263,8 +263,9 @@ def keep(engine: Engine, run: Run, text: str) -> str:
 
 
 def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> None:
-    """The runs the board lists under Needs you, Merging by itself, On hold and Snoozed, as you asked for the full list: stopped ones, and ones waiting for you to finish them, such as a review for prefix+shift+u. A settled run is left out. Then each go on a merge that ended without you asking."""
-    from .features import asks, merge_clash  # here, as `workshop update` loads no feature file
+    """The runs the board lists under Needs you, With the Principal, Merging by itself, On hold and Snoozed, as you asked for the full list: stopped ones, and ones waiting for you to finish them, such as a review for prefix+shift+u. A settled run is left out. Then each go on a merge that ended without you asking."""
+    from . import owners  # here, as `workshop update` loads no feature file
+    from .features import asks, merge_clash
 
     standing = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS))
     runs = [run for row in standing.rows if row.group in LISTED for run in row.people if heading(run) == "Needs you"]
@@ -276,10 +277,13 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
     found = asks.listing(engine, cfg)
-    listed = {(one.repo, one.key) for one in found if one.run}
+    owned = {(one.repo, one.key): one.owner for one in found if one.run}
+    lines: dict[str, list[str]] = {owner: [] for owner in (owners.PERSON, owners.PRINCIPAL, owners.NOBODY)}
     for run in runs:
-        why = "" if (run.repo, run.key) in listed else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
-        print(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
+        why = "" if (run.repo, run.key) in owned else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
+        lines[owned.get((run.repo, run.key), owners.PERSON)].append(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
+    for line in lines[owners.PERSON]:
+        print(line)
     for url, notice in dropped.items():
         print(f"{'dropped':9} {url} {notice['why']}")
     for url, entry in red.items():
@@ -288,8 +292,11 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(f"{'clash':9} {merge_clash.said(clash)}")
     for pair in untested:
         print(f"{'untested':9} {merge_clash.said_untested(pair)}")
-    if found:
-        print("\n".join(["Decisions:", *map(asks.text_of, found)]))
+    for owner, title in ((owners.PERSON, "Decisions:"), (owners.PRINCIPAL, "With the Principal:"), (owners.NOBODY, "Waiting, with nothing to do yet:")):
+        texts = [asks.text_of(one) + (f"\n     {one.owner_why}" if owner == owners.NOBODY else "") for one in found if one.owner == owner]
+        above = [] if owner == owners.PERSON else lines[owner]
+        if texts or above:
+            print("\n".join([title, *above, *texts]))
 
 
 def show_list(cfg: dict[str, Any], as_json: bool) -> None:

@@ -132,7 +132,7 @@ To steer runs:
 The person wants two things first. One is what happened since they last spoke. The other is what only they can settle.
 
 1. Run `workshop catch-up`. Run it again when they come back after a break. Tell them what it says, and keep it short. Cover merges, retries, answers and what is still stuck. For each stuck run, say why and since when.
-2. Run `workshop needs-you --json`. Name the first three of `decisions`, one line each, with your recommendation for each. Keep the order of the list. It puts first what holds up the most work items, listed under `holds`.
+2. Run `workshop needs-you --json`. Name the first three of `decisions` whose `owner` is `person`, one line each, with your recommendation for each. Keep the order of the list. It puts first what holds up the most work items, listed under `holds`.
 3. In the same message, ask the first of the three, as under "Decisions". Ask the next once you have acted on it.
 
 ## Start a fresh chat

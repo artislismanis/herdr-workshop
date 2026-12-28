@@ -7,11 +7,12 @@ from typing import Any
 
 from . import transcripts
 from .backlog import SNAPSHOT
-from .boardview import Landing, Row, heading
+from .boardview import NO_BELOW, NO_CELL, NO_CHAT, NO_QUESTIONS, NO_RULE, NO_RUN, NOBODY, PERSON, PRINCIPAL, Landing, Row, heading, moved_at, name, number_of
 from .engine import Engine
-from .engine_base import MERGES, UNMERGED, at_gate, pr_key
+from .engine_base import KEY_HELD, MERGES, UNMERGED, at_gate, pr_key
 from .engine_steps import BLOCKED_AT_TRUST
 from .features import asks, second_check
+from .features.release_steps import AIM_MISSED
 from .launch import acts_of
 from .merging import names_it, naming, of_pr, saved_landing
 from .reason_codes import CONFLICT_CALLS, ON_HOLD, REVIEW_CALL, UNKNOWN, WAITING, own_code
@@ -19,9 +20,6 @@ from .shell import ToolError
 from .store import Run, Store, by_run, read_state
 from .without_me import allowed, opened_by, passed_by_hand
 
-PERSON, PRINCIPAL = "person", "principal"
-NO_CHAT = "No Principal chat runs."
-NO_RULE = "No rule gives it an owner, so it is yours."
 CODE_OWNERS = {  # one for each of CODES, which a test holds it to
     "gate": (PERSON, "Only your click settles a gate."),
     "rule": (PERSON, "A rule stopped it, so you check it."),
@@ -40,6 +38,7 @@ YOURS = (
     ("|".join(map(re.escape, CONFLICT_CALLS)), "A conflict needs your call."),
     (rf"Merging the PR's head, \S+, {re.escape(UNMERGED)}", "Commits by someone else are yours to check."),
     (r"The diff you said yes to may be only partly applied", "A protected edit may be only partly applied."),
+    (re.escape(AIM_MISSED), "An aim was missed, so what follows is your call."),
 )
 THEIRS = {  # by code, the start of a stop that is the Principal's
     "rule": (r"\S+ changed lockfiles: (?:(?! left processes running).)+\. Workshop put them back\.\Z", "Workshop put the lockfiles back, so the Principal can go on."),
@@ -69,8 +68,9 @@ def principal_live(store: Store) -> bool:
 class Saved:
     """What workshop reads once for each list, so its items agree."""
 
-    def __init__(self, engine: Engine, cfg: dict[str, Any], live: bool, runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, engine: Engine, cfg: dict[str, Any], live: bool, runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None, now: float | None = None) -> None:
         self.engine, self.cfg, self.live, self.given = engine, cfg, live, events
+        self.now = engine.clock() if now is None else now
         self.runs = engine.store.all() if runs is None else runs
 
     @cached_property
@@ -86,42 +86,91 @@ class Saved:
         return saved_landing(self.engine.store, self.cfg, logged=self.logged)
 
     @cached_property
-    def heads(self) -> dict[str, str]:
-        return {pr["url"]: pr.get("head", "") for pr in read_state(self.engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+    def prs(self) -> dict[str, dict[str, Any]]:
+        return {pr["url"]: pr for pr in read_state(self.engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
 
     @cached_property
     def decisions(self) -> list[asks.Found] | None:
         """Each open gate and each question from the Principal, or None where they can't be read."""
         try:
-            return asks.holding(self.engine, strict=True)
+            return asks.holding(self.engine, strict=True, runs=self.runs)
         except ToolError:
             return None
 
+    def waits(self, url: str) -> str:
+        """What the merge of a PR waits for that nobody can end by acting now, or nothing."""
+        pr, landing = self.prs.get(url, {}), self.landing
+        if pr.get("state") in ("merged", "closed"):
+            return ""
+        on = [run for run in self.runs if run.pr == url and not run.over]
+        if why := next((run.hold_reason for run in on if run.hold_reason and (not run.on_a_pr or heading(run) == "Needs you")), ""):
+            return f"It is on hold: {why}"
+        work = next((run for run in on if run.stands == "finished" and not run.on_a_pr), None)
+        since = moved_at(self.logged.get((work.repo, work.key), [])).get((work.repo, work.key), "") if work else ""
+        if why := landing.waits_for(url, work, since, self.now):
+            return f"The merge waits: {why}."
+        if top := next((landing.given[name(run)] for run in on if name(run) in landing.given), ""):
+            return f"It waits for the merge of #{number_of(top)}."
+        if fix := next((run for run in on if run.resolving), None):
+            return f"{fix.key} is fixing its conflict."
+        if url in landing.dropped or url in landing.cancelled:
+            return ""
+        if order := next((run.merge_after for run in on if run.merge_after), ""):
+            return f"It merges only after: {order}"
+        return "Its checks are still running." if pr.get("checks") == "PENDING" else ""
 
-def owner_of(saved: Saved, item: asks.Found | Row) -> tuple[str, str]:
-    """Who settles a row of the board or a card of `needs-you`, and why in one sentence."""
+
+def owner_of(saved: Saved, item: asks.Found | Row | Run) -> tuple[str, str]:
+    """Who settles a run, a row of the board or a card of `needs-you`, and why in one sentence."""
+    if isinstance(item, Row) and item.asked and not item.red:
+        item = item.asked
+    run, url = _about(saved, item)
+    if why := f"It is on hold: {run.hold_reason}" if run and run.hold_reason else saved.waits(url) if url else "":
+        return NOBODY, why
     if not saved.live:
         return PERSON, NO_CHAT
     if isinstance(item, Row):
         if item.red:
             return KINDS["red"]
-        if not item.asked:
-            if item.run and heading(item.run) == "Needs you":
-                return _of_run(saved, item.run)
-            if item.pr and item.pr["move"] == "you" and item.word in asks.TO_DO:
-                return KINDS[asks.TO_DO[item.word][0]]
-            return _of_merge(saved, item.url)
-        item = item.asked
-    if item.run:
-        return _of_run(saved, item.run)
+        if run:
+            return _of_run(saved, run)
+        if item.pr and item.pr["move"] == "you" and item.word in asks.TO_DO:
+            return KINDS[asks.TO_DO[item.word][0]]
+        return _of_merge(saved, item.url)
+    if run:
+        return _of_run(saved, run)
     return _of_merge(saved, item.url) if item.kind == "merge" else KINDS[item.kind]
+
+
+def their_gates(saved: Saved, runs: list[Run]) -> set[tuple[str, str]]:
+    """The gates the Principal settles, which the count for `max_waiting` leaves out."""
+    return {(run.repo, run.key) for run in runs if run.for_principal and owner_of(saved, run)[0] == PRINCIPAL}
+
+
+def _about(saved: Saved, item: asks.Found | Row | Run) -> tuple[Run | None, str]:
+    """The run that an item is about, and the PR whose merge it is about, or blank."""
+    if isinstance(item, Run):
+        return item, ""
+    if isinstance(item, Row):
+        if item.red:
+            return None, ""
+        if not (item.run and heading(item.run) == "Needs you"):
+            return None, item.url if item.word in ("merge", "draft") else ""
+        run = item.run
+    elif item.run:
+        run = item.run
+    else:
+        return None, item.url if item.kind == "merge" else item.ref if item.kind == "ready" else ""
+    return run, run.pr if saved.engine.reviewable(run) else ""
 
 
 def _of_run(saved: Saved, run: Run) -> tuple[str, str]:
     if run.your_turn:
         return PERSON, "It waits for you to talk."
     if run.stands not in ("stop", "wait"):
-        return PERSON, "A draft waits for your review."
+        return _of_merge(saved, run.pr) if saved.engine.reviewable(run) else (PERSON, "A review or a reply waits for you to send it.")
+    if run.for_principal:
+        return PRINCIPAL, "The Principal can settle this gate, with a proof for each step."
     if at_gate(run):
         return PERSON, "Only your click settles a gate."
     if run.analysing and run.stands == "wait" and run.current is None:
@@ -143,10 +192,10 @@ def _of_run(saved: Saved, run: Run) -> tuple[str, str]:
 def _of_merge(saved: Saved, url: str) -> tuple[str, str]:
     """For the Principal only where saved files let it merge this PR and each open one below it."""
     if not url or not (run := next(iter(opened_by(saved.runs, url)), None)):
-        return PERSON, "Saved files can't rate this PR, as no run opened it."
+        return PERSON, NO_RUN
     layers = [run, *saved.engine.store.stacked_on(run)]
     if layers[-1].below:
-        return PERSON, "Saved files can't rate a PR below it."
+        return PERSON, NO_BELOW
     for layer in layers:
         if layer is not run and (layer.merged_by or layer.pr in saved.landing.merged):
             continue
@@ -163,7 +212,7 @@ def _bar(saved: Saved, run: Run, url: str) -> str:
     if name not in cfg.get("repos", {}) or not (listed := allowed(cfg, name, "merge")):
         return f"`repos.{name}.without_me` allows no merge."
     if not (cell := landing.cell(run)):
-        return "Saved files can't rate this PR, as it lacks a size or a risk."
+        return NO_CELL
     if cell not in listed:
         return f"`repos.{name}.without_me.merge` leaves out `{cell}`."
     if run.stands != "finished" or run.over and run.current:
@@ -175,13 +224,13 @@ def _bar(saved: Saved, run: Run, url: str) -> str:
     if url in landing.dropped:
         return "Your go on it was dropped."
     verdict = landing.verdicts.get("prs", {}).get(url, {})  # one the tick only leaves is the Principal's: features/land.md
-    if verdict.get("kind") == "refuse" or verdict.get("why", "").endswith(second_check.YOURS):
+    if verdict.get("kind") == "refuse" or verdict.get("why", "").endswith(second_check.YOURS) or KEY_HELD in verdict.get("why", ""):
         return "Its merge failed, or only you can clear its hold."
-    if second_check.bars(saved.engine, cfg, name, url, saved.heads.get(url, ""), saved.runs, saved.events):
+    if second_check.bars(saved.engine, cfg, name, url, saved.prs.get(url, {}).get("head", ""), saved.runs, saved.events):
         return "Its second check holds the merge."
     if any(pr_key(one.pr) == pr_key(url) or one.repo == name and one.branch == run.branch != "" for one in passed_by_hand(saved.events, saved.runs, "security")):
         return "Its security step was passed by hand."
     if saved.decisions is None:
-        return "Saved questions can't be read, so it is yours."
+        return NO_QUESTIONS
     named = naming(name, [run.key], url)
     return "An open decision names it." if any(names_it(one, named) for one in saved.decisions) else ""

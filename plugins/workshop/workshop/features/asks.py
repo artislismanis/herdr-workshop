@@ -162,7 +162,7 @@ def listed(folder: Path, runs: list[Run]) -> list[str]:
 
 
 @contextmanager
-def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dict[str, Any]]:
+def locked_state(engine: Engine, wrote: list[int] | None = None, save: bool = True) -> Iterator[dict[str, Any]]:
     """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
     with (Path(engine.store.root) / LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -177,7 +177,7 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
             state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
         state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
         yield state
-        if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
+        if save and json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
             at = engine.store.write(STATE, state)
             if wrote is not None:
                 wrote.append(at)
@@ -199,14 +199,15 @@ class Seen(NamedTuple):
     log: list[dict[str, Any]]
     logged: dict[tuple[str, str], list[dict[str, Any]]]
     wrote: list[int]
+    saved: Any = None  # the `owners.Saved` of that read
 
 
-def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
-    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
+def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save: bool = True) -> list[Found]:
+    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away. Without `save`, nothing is written."""
     from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
-    with locked_state(engine, seen.wrote if seen else None) as state:
+    with locked_state(engine, seen.wrote if seen else None, save) as state:
         runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked, *other_comments.rows(engine, runs)]
@@ -224,7 +225,7 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> li
             row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
             one.number = row["number"]
             one.choice, one.your_key = row.get("choice", ""), row.get("your_key", "")
-    saved = owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    saved = seen.saved if seen and seen.saved else owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
     for one in found:
         one.owner, one.owner_why = owners.owner_of(saved, one)
     return found
@@ -269,7 +270,7 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
 
 
-def holding(engine: Engine, strict: bool) -> list[Found]:
+def holding(engine: Engine, strict: bool, runs: list[Run] | None = None) -> list[Found]:
     """Each open gate and question from the Principal, for the holds of a merge in merging.py. It takes no lock and writes nothing, unlike `listing`. With `strict`, a STATE that can't be read raises, as it can't tell there is no question. Without, it counts as empty."""
     store = engine.store
     path = store.state_path(STATE)
@@ -282,8 +283,8 @@ def holding(engine: Engine, strict: bool) -> list[Found]:
     except (OSError, ValueError, AttributeError) as failed:
         raise ToolError(f"{STATE} can't be read, so nothing merges: {failed}") from failed
     asked = [principal_row(ident, {"since": "", **row}) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and "card" in row]
-    runs = store.all()
-    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you"]
+    runs = store.all() if runs is None else runs
+    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you" and not run.for_principal]
     if not gates:
         return asked
     log = by_run(store.history())
@@ -389,7 +390,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     if not seen:
         events = engine.store.history()
         seen = Seen(Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), events, by_run(events), [])
-    standing, runs, log, logged, _ = seen
+    standing, runs, log, logged, *_ = seen
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)

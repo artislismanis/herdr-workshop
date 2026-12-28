@@ -95,6 +95,8 @@ class Owned(unittest.TestCase):
         standing = Standing.of(self.store, self.engine.reviewable, time.time(), landing=saved_landing(self.store, self.cfg)).take(self.cards())
         rows = [row for row in standing.rows if row.group in LISTED]
         self.assertTrue(rows)
+        groups = {row.group for row in rows}
+        self.assertEqual(("Needs you" in groups, "With the Principal" in groups), (one.owner == "person", one.owner == "principal"), groups)
         for row in rows:
             for seen in (row, row if row.ref[0] == "#ask" else dataclasses.replace(row, asked=None)):
                 self.assertEqual(owners.owner_of(saved, seen), (one.owner, one.owner_why), seen)
@@ -156,7 +158,7 @@ class Owned(unittest.TestCase):
             ("broken", "ci failed: gh pr timed out. Look in the agent's pane for what it shows.", "principal"),
         )]
         cases += [({"reason": CAPPED, "reason_code": "rounds", "risk": risk}, owner) for risk, owner in (("", "person"), ("high", "person"), ("medium", "principal"), ("low", "principal"))]
-        cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "principal")]
+        cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "none")]
         cases += [({"stands": "wait", "step": 3, "reason": "Publish `artifact` from the Principal?", "reason_code": code, "pipeline": PIPELINE | {"name": "analysis"}}, "person") for code in [*reason_codes.CODES, "", "made-up"]]
         for fields, owner in cases:
             with self.subTest(**fields):
@@ -164,6 +166,8 @@ class Owned(unittest.TestCase):
                 self.session()
                 self.save(**fields)
                 self.assertEqual(self.owner()[0], owner)
+                (self.sessions / "1.json").unlink()
+                self.assertEqual(self.owner()[0], "none" if owner == "none" else "person")
 
     def test_a_follow_up_is_yours_to_pick(self):
         self.store.write("follow-ups.json", {"drafts": [{"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "Tidy"}]})
