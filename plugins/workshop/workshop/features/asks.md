@@ -38,7 +38,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 
 `--json` gives each decision an `owner` of `person`, `principal` or `none`, with `owner_why`. The board, the page, the reminders and `workshop status` read the same owner.
 
-`none` means nobody can act yet. The item is on hold, or its merge waits for a turn, checks or a conflict fix. You own the rest unless a session runs in the `principal` folder of the state folder. One session record that can't be read means no chat.
+`none` means nobody can act yet. The item is on hold, or its merge waits for a turn, checks or a conflict fix. A merge you cancelled waits while a fix, reply or review runs on its PR. So does one whose go was dropped. Neither waits while the PR is a draft for your review. You own the rest unless a session runs in the `principal` folder of the state folder. One session record that can't be read means no chat.
 
 With a chat, the Principal gets these, unless a case below makes one yours:
 

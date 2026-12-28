@@ -6,7 +6,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 from hashlib import sha256
@@ -161,23 +161,28 @@ def listed(folder: Path, runs: list[Run]) -> list[str]:
         return []
 
 
+def mend(state: dict[str, Any]) -> dict[str, Any]:
+    """STATE as read, with what isn't sound taken out."""
+    rows = state.get("rows")
+    state["rows"] = {ident: row for ident, row in rows.items() if sound_row(row)} if isinstance(rows, dict) else {}
+    for row in state["rows"].values():
+        row["since"] = row["since"] if dated(row.get("since")) else now()
+    if "merged" in state:
+        merged = state["merged"]
+        state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
+    state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
+    return state
+
+
 @contextmanager
-def locked_state(engine: Engine, wrote: list[int] | None = None, save: bool = True) -> Iterator[dict[str, Any]]:
+def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dict[str, Any]]:
     """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
     with (Path(engine.store.root) / LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
-        rows = state.get("rows")
-        state["rows"] = {ident: row for ident, row in rows.items() if sound_row(row)} if isinstance(rows, dict) else {}
-        for row in state["rows"].values():
-            row["since"] = row["since"] if dated(row.get("since")) else now()
-        if "merged" in state:
-            merged = state["merged"]
-            state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
-        state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
-        yield state
-        if save and json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
+        yield mend(state)
+        if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
             at = engine.store.write(STATE, state)
             if wrote is not None:
                 wrote.append(at)
@@ -203,11 +208,11 @@ class Seen(NamedTuple):
 
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save: bool = True) -> list[Found]:
-    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away. Without `save`, nothing is written."""
+    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away. Without `save`, it writes nothing and takes no lock."""
     from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
-    with locked_state(engine, seen.wrote if seen else None, save) as state:
+    with locked_state(engine, seen.wrote if seen else None) if save else nullcontext(mend(read_state(engine.store, STATE))) as state:
         runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked, *other_comments.rows(engine, runs)]

@@ -45,7 +45,7 @@ The row of the fix has `[conflict]` before its title. The number, the card and t
 
 The board, the page, `workshop status` and `workshop needs-you` then count alike. Only the board leaves out a snoozed row.
 
-Your dropped go on the PR gets a row beside a stopped fix. Its keys act on the PR and never on the fix. A decision nobody can act on yet gets no extra row.
+Your dropped go on the PR gets a row beside a stopped fix. Its keys act on the PR and never on the fix. A decision nobody can act on yet gets no extra row. One is a dropped go on a ready PR while a fix runs.
 
 #### What waits, but not for you
 

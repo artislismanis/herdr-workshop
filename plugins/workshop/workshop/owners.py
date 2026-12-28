@@ -114,7 +114,8 @@ class Saved:
         if fix := next((run for run in on if run.resolving), None):
             return f"{fix.key} is fixing its conflict."
         if url in landing.dropped or url in landing.cancelled:
-            return ""
+            helper = next((run for run in on if run.on_a_pr and run.stands == "working" and not run.your_turn), None)
+            return f"{helper.key} is at work on it." if helper and not any(map(self.engine.reviewable, on)) else ""
         if order := next((run.merge_after for run in on if run.merge_after), ""):
             return f"It merges only after: {order}"
         return "Its checks are still running." if pr.get("checks") == "PENDING" else ""
@@ -145,6 +146,11 @@ def owner_of(saved: Saved, item: asks.Found | Row | Run) -> tuple[str, str]:
 def their_gates(saved: Saved, runs: list[Run]) -> set[tuple[str, str]]:
     """The gates the Principal settles, which the count for `max_waiting` leaves out."""
     return {(run.repo, run.key) for run in runs if run.for_principal and owner_of(saved, run)[0] == PRINCIPAL}
+
+
+def gates_now(engine: Engine, cfg: dict[str, Any], runs: list[Run]) -> set[tuple[str, str]]:
+    """`their_gates` for a caller with nothing saved. It looks for a chat only where a gate can be the Principal's."""
+    return their_gates(Saved(engine, cfg, principal_live(engine.store), runs), runs) if any(run.for_principal for run in runs) else set()
 
 
 def _about(saved: Saved, item: asks.Found | Row | Run) -> tuple[Run | None, str]:

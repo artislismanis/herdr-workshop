@@ -906,7 +906,7 @@ class Status(unittest.TestCase):
         self.assertEqual(shown["held"], "5h pace")
         self.assertEqual(shown["skipped"], {"r/9": "blocked by #3."})
         self.assertEqual({k: shown["runs"][0][k] for k in ("key", "state", "held_as", "step", "reason", "pr", "begun")}, {"key": "7", "state": "held", "held_as": "stop", "step": "build", "reason": "tests fail", "pr": "https://pr/1", "begun": 5.0})
-        self.assertEqual(set(shown), {"runs", "held", "skipped", "kept", "unpushed", "suite", "suite_waits", "copies"})
+        self.assertEqual(set(shown), {"runs", "held", "skipped", "kept", "unpushed", "suite", "suite_waits", "copies", "needs_you", "with_principal"})
         self.assertEqual(set(shown["runs"][0]), RUN_KEYS)
 
     def test_a_held_run_is_listed_as_held_with_the_run_it_waits_on_and_for_how_long(self):
@@ -917,9 +917,9 @@ class Status(unittest.TestCase):
         engine.throttle.hold_new.return_value = ""
         engine.kept_why.return_value = ""
         engine.qa_waits.return_value = False
-        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()}), cli_patch_multiple(your_pile=mock.Mock(return_value=""), running=mock.Mock(return_value=[])), mock.patch.object(cli.operator, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as out:
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()}), cli_patch_multiple(your_pile=mock.Mock(return_value=""), running=mock.Mock(return_value=[])), mock.patch.object(cli.operator, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), mock.patch("workshop.features.asks.listing", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as out:
             show_status(engine, {})
-        self.assertEqual(out.getvalue(), "held      r/7 qa Waits for 8. Held for 2h.\n")
+        self.assertEqual(out.getvalue(), "held      r/7 qa Waits for 8. Held for 2h.\nneeds you: 0, see workshop needs-you\nwith the Principal: 0, see workshop needs-you\n")
 
 
 def a_run(key, **fields):

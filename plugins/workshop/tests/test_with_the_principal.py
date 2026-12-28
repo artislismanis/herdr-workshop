@@ -162,6 +162,26 @@ class Settles(world.World):
                     keys = [key for _, _, key in board.stops(0)]
                     self.assertEqual(len(keys), len(set(keys)), "`a` and `D` open each card once")
 
+    def test_a_dropped_go_waits_for_nobody_while_a_fix_is_at_work(self):
+        for stopped in (False, True):
+            for chat in (True, False):
+                with self.subTest(stopped=stopped, chat=chat):
+                    self.beside("", "none", chat, dropped=True)
+                    if stopped:
+                        self.change("9", stands="stop", step=1, **{name: MINE["a login"][name] for name in ("reason", "reason_code")})
+                    self.assertEqual(self.counts(), dict.fromkeys(("board", "status", "needs-you", "page"), (int(stopped), 0)))
+                    [why] = [one["owner_why"] for one in self.decisions() if one["owner"] == "none"]
+                    self.assertEqual(why, "ci-9 is at work on it.")
+
+    def test_status_changes_no_file_and_takes_no_lock(self):
+        self.beside("person", "principal", True)
+        files = lambda: {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        before = files()
+        found = self.status_json()
+        self.assertEqual((found["needs_you"], found["with_principal"]), (1, 1))
+        self.assertEqual(files(), before)
+        self.assertNotIn(self.root / asks.LOCK, before)
+
     def test_the_title_card_and_keys_of_a_row_are_those_of_the_run_that_asks(self):
         self.beside("person", "principal", True)
         board = self.board()

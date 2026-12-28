@@ -47,7 +47,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
         owner = suite.run_in(runs, line["folder"])
         line["run"] = f"{owner.repo}/{owner.key}" if owner else ""
     waits = [{"run": f"{run.repo}/{run.key}", "since": run.started_at, "behind": line.get("run") or line.get("folder", ""), "command": line.get("command", "")} for run in runs if engine.qa_waits(run)]
-    theirs = owners.their_gates(owners.Saved(engine, cfg, owners.principal_live(engine.store), runs), runs)
+    theirs = owners.gates_now(engine, cfg, runs)
     counts, check = _counts(engine, cfg)
     if as_json:
         print(json.dumps({"runs": [run_fields(run) for run in runs], "held": held, "skipped": skipped, "kept": kept, "unpushed": unpushed, "suite": line, "suite_waits": waits, "copies": copies, "needs_you": counts.get(owners.PERSON), "with_principal": counts.get(owners.PRINCIPAL)}, indent=2))

@@ -1064,8 +1064,9 @@ class Standing:
         if not asking:
             row.asked = decisions[listed[0].repo, listed[0].key] if listed else None if live(keyed) and not row.red else merge  # of the PR, never of another run: features/question_first.md
             return [row]
-        if len(asking) == 1 and not merge and keyed is asking[0]:
-            row.asked = decisions[asking[0].repo, asking[0].key]
+        merge = None if merge and merge.owner == NOBODY else merge
+        if len(asking) == 1 and not merge and (keyed is asking[0] or keyed not in listed):  # hidden where the keys act on another run: features/question_first.md, Two runs on one PR
+            row.asked = decisions[asking[0].repo, asking[0].key] if keyed is asking[0] else None
             return [row]
         work_item = row.owner if row.owner and not row.owner.on_a_pr else None
         rest, pr = [run for run in row.people if run not in asking], self.prs.get(row.url)
