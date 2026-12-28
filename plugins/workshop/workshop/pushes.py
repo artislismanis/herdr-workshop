@@ -1,14 +1,16 @@
-"""The hook that refuses a push to a base branch from the worktree of a run, however the push was typed. docs/reference/safety.md has what it can't stop."""
+"""The git hook of a run's worktree. It refuses a push to a base branch, and a commit that looks like it holds a secret, however either was typed. docs/reference/safety.md has what it can't stop."""
 
 import hashlib
 import os
 import re
 import shlex
 import subprocess
+import sys
 import time
 from collections.abc import Iterable
 from pathlib import Path
 
+from .commit_check import FOUND
 from .livecheck import OUTER_STATE
 from .pipeline import state_root
 from .shell import ToolError, write_private
@@ -17,6 +19,9 @@ from .shell import ToolError, write_private
 HOOKS = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-auto-gc", "post-rewrite", "sendemail-validate")
 BUSY_HOOKS = ("reference-transaction", "post-index-change")  # git calls these often, so they are passed on only where the repo has one
 LOCK_WAIT = 5  # seconds to wait for another git command to let go of a config
+CHECK_SECONDS = 10  # past this, a commit goes through unchecked
+# The module by its full path, as a commit can come from a shell without workshop on its PATH.
+CHECK = (sys.executable, "-E", "-B", "-P", "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.commit_check import main; sys.exit(main())", str(Path(__file__).resolve().parents[1]))
 
 SCRIPT = """#!/bin/sh
 # Written by workshop, over again at each agent start: docs/reference/safety.md
@@ -34,6 +39,15 @@ if [ "$name" = pre-push ]; then
                 exit 1 ;;
         esac
     done || exit 1
+fi
+if [ "$name" = pre-commit ]; then
+    # Its errors are dropped, as one can quote a line of the diff. $PPID is git, whose arguments say if it amends.
+    { timeout -k 1 CHECK_SECONDS CHECK_COMMAND "$PPID"; found=$?; } 2>/dev/null
+    case $found in
+        0) ;;
+        CHECK_FOUND) exit 1 ;;
+        *) echo "workshop: the check for secrets did not run on this commit. The step still checks it as it ends." >&2 ;;
+    esac
 fi
 theirs=$(git config --type=path --get-all core.hooksPath | grep -vxF -- "$ours" | tail -n 1)
 [ -n "$theirs" ] || theirs=$(git rev-parse --git-common-dir)/hooks
@@ -56,10 +70,11 @@ def guard_pushes(work: Path, bases: Iterable[str]) -> None:
     folder = Path(os.environ.get(OUTER_STATE) or state_root()) / "agent-settings" / "hooks" / f"{gitdir.name}-{hashlib.sha256(str(gitdir).encode()).hexdigest()[:8]}"
     run = folder / "run"  # under agent-settings, which no agent's file tools may edit
     refused = "|".join(shlex.quote(f"refs/heads/{base}") for base in dict.fromkeys(filter(None, bases))) or "''"
+    filled = {"REFUSED": refused, "CHECK_SECONDS": str(CHECK_SECONDS), "CHECK_COMMAND": shlex.join(CHECK), "CHECK_FOUND": str(FOUND)}
     try:
         run.mkdir(parents=True, exist_ok=True)
         script = folder / "hook"
-        write_private(made := folder / "hook.new", SCRIPT.replace("REFUSED", refused))
+        write_private(made := folder / "hook.new", re.sub("|".join(filled), lambda found: filled[found[0]], SCRIPT))  # in one pass, as a path or a branch can hold another's name
         made.chmod(0o700)
         made.replace(script)  # in one step, as git skips a hook that isn't there to a push made meanwhile
         theirs = [path for path in _git(work, "config", "--type=path", "--get-all", "core.hooksPath", missing_ok=True).splitlines() if path != str(run)]

@@ -165,6 +165,19 @@ It also refuses some sessions with no record. Those start in a run worktree unde
 
 Workshop puts a `pre-push` hook in the worktree of each run, before each agent starts or resumes. So does the checkout of each extra reviewer in the [reviewer panel](../../plugins/workshop/workshop/features/panel.md). The hook refuses a push or a delete of a base branch. That means the base of the run and of each repo in the config. It refuses you too, so push a base branch from the main checkout.
 
+The same worktree gets a `pre-commit` hook. It refuses a commit with an added line that [looks like a secret](#safety). It gives each one as `path:line`, never the value.
+
+The hook reads what the commit would take, not the file on disk. It refuses you too. To skip it, run `git commit --no-verify`.
+
+Where the hook can't run its check, the commit goes through. Git then prints `the check for secrets did not run on this commit`. The hook can't see a secret in these:
+
+- A clean merge, a rebase, a cherry-pick, a revert or `git am`. The hook doesn't check those.
+- A file that is secret by its name alone, such as `.env`.
+- A binary file.
+- A change that a hook of the repo stages after the check.
+
+[The check as the step ends](#safety) reads all of these but binary files.
+
 The hooks of the repo run after the hook of workshop. Workshop adds an `includeIf` entry to the config of the repo. The entry sets `core.hooksPath` for that worktree alone. It stays after the worktree goes. Git reads it again for a new worktree of the same name. A tool that installs hooks, such as `pre-commit install`, can refuse to run there.
 
 An agent runs as you, so it can still get past these checks on purpose:
