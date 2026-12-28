@@ -327,6 +327,11 @@ class Keeping:
             self._start_draft_ci(run, work)
             run.started_at = self.clock()
             return
+        if run.waits_for_base:
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            red_base.wait(self, run)
+            return
         if self.clock() - run.started_at < CI_SETTLE:
             return
         health, ours = self.tools.health(run.pr), self.tools.head(work)
@@ -371,6 +376,11 @@ class Keeping:
                 state = "passed"
         if state == "failed" and self._rerun_flaky(run, step, head, checks, deadline):
             return
+        if state == "failed":
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            if red_base.holds(self, run, step, head, checks, needed, deadline):
+                return
         # A CI fix has checks to wait for. A conflict's may be in a repo with none.
         if state == "none" and (run.resolving or not run.fixing) and self.clock() - run.started_at > CI_NONE:
             if partly:
@@ -393,7 +403,7 @@ class Keeping:
             reran, refused = run.reran.get(head, []), run.refused.get(head, {})
             note = lambda name: "" if name in reran else f" (not rerun: {refused[name]})" if name in refused else " (not rerun)"
             left = [f"{'Failed' if c['state'] in FAILED_CHECKS else 'Still rerunning after a failure'}, though {run.base} doesn't require it{note(c['name'])}: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
-        run.left_red = {head: left} if left else {}
+        run.left_red, run.red_base = {head: left} if left else {}, {}
         if verdict == "FAILED" and needed:
             left = [f"Failed, though {run.base} doesn't require it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS and c["name"] not in needed]
             left += [f"Skipped, though {run.base} requires it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] == "SKIPPED" and c["name"] in needed]

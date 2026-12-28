@@ -236,7 +236,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(30, "monthly"), 1)
 
     def test_a_sweep_waits_for_a_free_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False, waits_for_base=False)]
         self.assertEqual(self.due(max_active=1), 0)
 
     def test_limits_hold_a_sweep_back(self):
@@ -344,7 +344,7 @@ class Preparing(unittest.TestCase):
         self.assertTrue(self.begin("r/7").kwargs["restart"])
 
     def test_preparing_never_takes_a_delivery_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=True), mock.Mock(stands="working", preparing=False, wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=True), mock.Mock(stands="working", preparing=False, wake_at=0.0, queued_at=0.0, your_turn=False, waits_for_base=False)]
         self.assertEqual(len(running(self.engine)), 1)
 
     def test_a_work_item_being_prepared_isnt_started(self):

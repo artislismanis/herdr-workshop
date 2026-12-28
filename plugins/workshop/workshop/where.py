@@ -110,6 +110,8 @@ def state(run: Run) -> str:
         return "waiting for a free slot"
     if run.waits_for_data:
         return "waiting for data"
+    if run.waits_for_base:
+        return "waiting for the base to be green"
     if run.wake_at:
         return "waiting to run again later"
     return "working" if run.phase else "not started"  # the phases between are a step under way: prompted, a check running, a push watched
@@ -132,6 +134,8 @@ def text(run: Run, folder: Path) -> str:
         lines.append(f"Now: `{step['id']}`, {state(run)}.")
         if reason and run.stands in ("stop", "wait"):
             lines.append(f"Why: {reason}")
+        if run.waits_for_base:
+            lines.append(run.held)
         if run.waits_for_data:
             facts = run.data_facts()
             when = "The merge to prod comes before the next look." if run.waits_for_prod else f"The next look is due from {utc(run.wake_at)}."
