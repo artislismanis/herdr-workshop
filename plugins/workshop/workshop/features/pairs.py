@@ -12,8 +12,8 @@ from ..checkouts import default_branch
 from ..engine import Engine
 from ..pipeline import REPO_PAIRS, own_pairs
 from ..shell import ToolError, run as shell
-from ..tools import tracking_ref
-from . import Command
+from ..tools import _names, tracking_ref
+from . import Command, page
 
 USAGE = "pairs [--base <ref>]"
 SHAPE = "it needs a `name`, and two `sides` that each have a `file` and a `pattern`"
@@ -47,14 +47,14 @@ def _read(root: Path, file: str) -> tuple[Path, str]:
         raise ToolError(f"`{file}` can't be read: {bad}") from bad
 
 
-def _read_at(root: Path, commit: str, file: str) -> str:
-    """The same file at a commit, or an empty string where the commit has none."""
+def _read_at(root: Path, commit: str, file: str) -> str | None:
+    """The same file at a commit, or None where the commit has none."""
     wanted = f"{commit}:{PurePosixPath(file)}".encode()
     done = subprocess.run(["git", "cat-file", "--batch", "--follow-symlinks", "-z"], cwd=root, input=wanted + b"\0", capture_output=True)
     if done.returncode:
         raise ToolError(f"`{file}` can't be read at {commit[:12]}: {done.stderr.decode(errors='replace').strip()}")
     if done.stdout == wanted + b" missing\n":
-        return ""
+        return None
     if not (head := re.match(rb"[0-9a-f]+ blob \d+\n", done.stdout)):
         raise ToolError(f"`{file}` isn't a plain file at {commit[:12]}, or is behind a link git can't follow. For a link, put the real path in the map. Otherwise leave the pair out until the base has the file")
     return _text(done.stdout[head.end() : -1])
@@ -64,8 +64,8 @@ def _text(data: bytes) -> str:
     return data.decode(errors="backslashreplace").replace("\r\n", "\n")
 
 
-def _side(root: Path, fork: str, side: dict[str, str]) -> tuple[set[str], set[str]]:
-    """The values of one side at the fork and as they are. Raises where the side can't be checked."""
+def _side(root: Path, fork: str, side: dict[str, str], alone: bool) -> tuple[set[str], set[str]]:
+    """The values of one side at the fork and as they are. Raises where the side can't be checked. It's `alone` where the branch deletes the other file."""
     file = side["file"]
     place, text = _read(root, file)
     if str(place) not in shell("git", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(place), cwd=root).split("\0"):
@@ -78,28 +78,63 @@ def _side(root: Path, fork: str, side: dict[str, str]) -> tuple[set[str], set[st
     def values(text: str) -> set[str]:
         return {value for match in pattern.finditer(text) if (value := match[1 if pattern.groups else 0])}
 
-    if not (now := values(text)):
+    if not (now := values(text)) and not alone:
         raise ToolError(f"the pattern for `{file}` finds no value in it")
-    return values(_read_at(root, fork, file)), now
+    if (was := _read_at(root, fork, file)) is None and alone:
+        raise ToolError(f"`{file}` is missing at {fork[:12]}, so the pair was broken before this branch deleted its other file")
+    return values(was or ""), now
 
 
-def _faults(root: Path, fork: str, pair: Any) -> list[str]:
+def _taken(engine: Engine, root: Path, fork: str, gone: list[str]) -> dict[str, str]:
+    """Which of these paths the branch deleted or renamed since the fork. Each has its new path, or an empty string where it's deleted."""
+    if not set(gone) & set(_names(root, "diff-index", "--name-only", "--diff-filter=D", fork)):
+        return {}  # no snapshot, as that writes objects to the repo
+    tree = engine.tools.proof_snapshot(root)
+    said = iter(_names(root, "diff-tree", "-r", "--name-status", "--find-renames", "-l0", "--diff-filter=DR", fork, tree))
+    taken = {}
+    for status in said:
+        old = next(said)
+        taken[old] = next(said) if status.startswith("R") else ""
+    return {path: taken[path] for path in gone if path in taken}
+
+
+def _faults(engine: Engine, root: Path, fork: str, pair: Any) -> tuple[list[str], list[str]]:
+    """Why the pair fails, and which of its files the branch deletes. With no fault, one deleted file passes it."""
     sides = pair.get("sides") if isinstance(pair, dict) else None
     if not isinstance(sides, list) or len(sides) != 2 or not all(isinstance(side, dict) for side in sides) or not all(isinstance(word, str) and word.strip() for word in (pair.get("name"), *(side.get(key) for side in sides for key in ("file", "pattern")))):
-        return [SHAPE]
+        return [SHAPE], []
+    paths = [str(PurePosixPath(side["file"])) for side in sides]
+    gone = [path for path in paths if not os.path.isfile(root / path)]
+    taken = _taken(engine, root, fork, gone) if gone else {}
+    if renamed := [f"`{old}` was renamed to `{new}`. Put the new path in the map" for old, new in taken.items() if new]:
+        return renamed, []
     found, faults = [], []
-    for side in sides:
+    for side, path in zip(sides, paths):
+        if path in taken:
+            continue
         try:
-            found.append((side["file"], *_side(root, fork, side)))
+            found.append((side["file"], *_side(root, fork, side, bool(taken))))
         except ToolError as why:
             faults.append(str(why))
-    if faults:
-        return faults
+    if faults or taken:
+        return faults, list(taken)
     (_, was, now), (_, other_was, other_now) = found
     if not was or not other_was or now == other_now or (was == now) == (other_was == other_now):
-        return []
+        return [], []
     (moved, old, new), (left, _, stale) = found if was != now else reversed(found)
-    return [f"`{moved}` went from {_said(old)} to {_said(new)}, but `{left}` still has {_said(stale)}. Change both, or neither"]
+    return [f"`{moved}` went from {_said(old)} to {_said(new)}, but `{left}` still has {_said(stale)}. Change both, or neither"], []
+
+
+def _retire(engine: Engine, cfg: dict[str, Any], source: str, name: str) -> str:
+    """Who takes the stale pair out of its map. No branch can change your map, so that step goes on your page."""
+    if source == REPO_PAIRS:
+        return f"Take the pair out of `{source}` in this branch."
+    step = f"Take the pair {name!r} out of `{source}`, once the branch that deletes its file has merged."
+    try:
+        page.add(engine, cfg, "needs-you", step)
+    except (ToolError, OSError) as failed:
+        return f"Your step: {step} Your page lacks it, as it can't be saved: {failed}"
+    return f"Your page lists this step under `Needs you`: {step}"
 
 
 def _said(values: set[str]) -> str:
@@ -155,10 +190,13 @@ def pairs_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: 
         return 0
     fork, broken = _fork(engine, root, argv[2] if argv[1:] else ""), []
     for source, number, pair in pairs:
-        name, faults = _name(pair), _faults(root, fork, pair)
+        name, (faults, deleted) = _name(pair), _faults(engine, root, fork, pair)
         broken += [source] if faults else []
+        said = f"`{source}`: Pair {number}{f' {name!r}' if name is not None else ''}"
         for fault in faults:
-            print(f"`{source}`: Pair {number}{f' {name!r}' if name is not None else ''}: {fault}.")
+            print(f"{said}: {fault}.")
+        if deleted and not faults:
+            print(f"{said}: passes, as this branch deletes {' and '.join(f'`{path}`' for path in deleted)}. {_retire(engine, cfg, source, name)}")
     maps = " or ".join(f"`{source}`" for source in dict.fromkeys(broken))
     print(f"{len(pairs)} checked against {fork[:12]}, {len(broken)} failed." + (f" Where a pair is out of date, fix or delete it in {maps}." if broken else ""))
     return 1 if broken else 0
