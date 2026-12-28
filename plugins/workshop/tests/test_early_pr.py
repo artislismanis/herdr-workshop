@@ -668,12 +668,26 @@ class FinalText(Early):
         self.assertNotIn("still running", self.tools.body)
 
     def test_a_refused_text_goes_back_to_pr_text_once(self):
-        self.reviewed()
-        for stands, at in (("working", "pr-text"), ("stop", "ci")):
-            (self.kept() / "pr.md").write_text(TEXT.replace("## How to revert", "## Undo"), encoding="utf-8")
-            self.run_ = self.finish_agent(self.run_, self.run_.step_agent, "pr-text", READY)
-            self.assertEqual((self.run_.stands, self.at(), hasattr(self.tools, "edited")), (stands, at, False), self.run_.reason)
-        self.assertIn("no `## How to revert` section", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
+        for right, wrong, said in (
+            ("DE-1 Move", "Move", "The title must start with DE-1"),
+            ("**Context:** One page holds them all.\n", "", "no `**Context:**` line in a summary on top"),
+            ("**What:** Moves the facts.", "**What:**", "The `**What:**` line on top is empty"),
+            ("## Testing", "## Checks", "no `## Testing` heading from the template"),
+            ("## How to revert", "## Undo", "no `## How to revert` section"),
+            ("| It works | pass | `a.py:1` |", "| It works | pass | read it |", "missing this row of the acceptance criteria table: | It works | pass | `a.py:1` |"),
+        ):
+            with self.subTest(said):
+                self.setUp()
+                self.reviewed()
+                template = Path(self.run_.worktree) / ".github/pull_request_template.md"
+                template.parent.mkdir(parents=True, exist_ok=True)
+                template.write_text("## Testing\n", encoding="utf-8")
+                self.assertEqual(TEXT.count(right), 1)
+                for stands, at in (("working", "pr-text"), ("stop", "ci")):
+                    (self.kept() / "pr.md").write_text(TEXT.replace(right, wrong), encoding="utf-8")
+                    self.run_ = self.finish_agent(self.run_, self.run_.step_agent, "pr-text", READY)
+                    self.assertEqual((self.run_.stands, self.at(), hasattr(self.tools, "edited")), (stands, at, False), self.run_.reason)
+                    self.assertIn(said, (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
     def test_what_a_person_wrote_stays_through_each_new_text(self):
         self.reviewed()
