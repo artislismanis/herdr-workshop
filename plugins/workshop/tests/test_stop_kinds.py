@@ -5,13 +5,17 @@ import unittest
 from pathlib import Path
 
 from test_events import sources
+from workshop.engine_base import Stop
 from workshop.features.protected_edit import STUCK
+from workshop.guard import Change, check, edited, opened
 from workshop.learn import _kind
 
 PLUGIN = Path(__file__).resolve().parent.parent
 CLI_ONLY = {"launch.py", "__main__.py"}  # their refusals reach the command line and never stop a run
-PLACE = {"Stop": 0, "_stop_run": 1, "_stopped": 2}  # where the reason sits among the arguments
+OWN_CLASSES = [kind.__name__ for kind in Stop.__subclasses__()]
+PLACE = {**dict.fromkeys(OWN_CLASSES, 0), "Stop": 0, "_stop_run": 1, "_stopped": 2}  # where the reason sits among the arguments
 PASSED_ON = {"str(stop)", "reason"}  # a reason raised elsewhere, which is checked there
+GUARDED = [opened("eve", [], [], "ai"), edited([Change("2026-01-02T00:00:00Z", "Eve Low (eve)")], ["2026-01-01T00:00:00Z"], "ai"), check([Change("2026-01-02T00:00:00Z", "eve")], "me", [])]
 DYNAMIC = {
     "self._prompt_failed(": ["build failed: x", "build failed: x. The agent sits at the auto-mode settings dialog. Press esc in its pane, then retry.", "build failed: x. The agent sits at the offer to teach auto mode. Press esc in its pane, then retry.", "build failed: x. The pane shows: y"],
     "str(found)": ["The clone at /c has a tag named `origin/main`, which git reads in place of the branch on origin. Workshop leaves it for you."],
@@ -27,6 +31,7 @@ DYNAMIC = {
     'f"{stop}\\n\\n': ["The proof's base run can't be trusted.\n\nThe worktree still holds the base's files."],
     'f"{reason}\\n\\n': ["The proof's hidden-1 run changed files.\n\nEach of these done lines failed", "proof failed: x\n\nEach of these done lines failed"],
     "f\"{step['id']} {what}": ["build process died without an exit code. See r.", "build ran past its time limit. See r."],
+    'f"{run.key}: {reason}"': [f"DE-1: {reason}" for reason in GUARDED],
     "STUCK.format(": [STUCK.format(why="x")],
 }
 
@@ -91,6 +96,11 @@ class StopKinds(unittest.TestCase):
         found = reasons()
         self.assertGreater(len(found), 80)
         self.assertEqual([(where, text[:60]) for where, text in found if _kind(text) == "other"], [])
+
+    def test_a_stop_raised_through_a_class_of_its_own_is_read_too(self):
+        self.assertIn("NeedsYes", OWN_CLASSES)
+        found = [text for where, text in reasons() if where.startswith("work_item_copy.py")]
+        self.assertEqual([_kind(text) for text in found], ["safety"] * len(GUARDED))
 
     def test_the_reasons_of_each_group_get_their_kind(self):
         groups = {

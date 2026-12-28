@@ -285,7 +285,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 |---|---|
 | `gate` | A planned step waits for your yes, or you said no at one |
 | `question` | An agent or workshop asks you something |
-| `rule` | A rule or guard on the diff, the files or the commands stopped it |
+| `rule` | A rule or guard on the diff, the files, the commands or the work item stopped it |
 | `denied` | An agent was refused a command, and asks |
 | `failed` | A test, a check or a command failed, or a step had nothing to deliver |
 | `rounds` | It was sent back as often as it may be |

@@ -14,6 +14,10 @@ FILE = "work-item.json"  # agents are kept from writing it
 Read = tuple[WorkItem, list[tuple[str, str]]]
 
 
+class NeedsYes(Stop, ValueError):
+    """The work item waits for a yes to a later edit. It is one of `STOPS` too, so whatever catches a failed read catches this."""
+
+
 def loaded(folder: Path) -> Any:
     """What the copy in this run folder holds."""
     return json.loads((folder / FILE).read_text(encoding="utf-8"))
@@ -29,7 +33,7 @@ def covered(store: Store, run: Run, source: Source) -> Source:
     if not (run.on_a_pr or run.preparing or run.sweeping or run.independent):  # those start with no yes to their text
         source.yes, source.since = over_cap(store, run.repo, run.key), utc(run.begun)  # type: ignore[attr-defined]
         if reason := source.guard(run.key, run.below) if run.below else source.guard(run.key):  # type: ignore[call-arg]  # as in `Engine.start`
-            raise Stop(f"{run.key}: {reason}")
+            raise NeedsYes(f"{run.key}: {reason}", "rule")
     return source
 
 

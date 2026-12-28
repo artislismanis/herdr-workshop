@@ -7,7 +7,7 @@ from typing import Any
 
 from . import operator, leaks, work_item_copy, workstreams
 from .engine import STOPS, Engine
-from .engine_base import RETRY_AFTER, Stop
+from .engine_base import RETRY_AFTER
 from .review import section
 from .shell import ToolError
 from .sources import HEADING, ORIGINAL_LINE, make_source, summary_of, wiki
@@ -302,7 +302,7 @@ def rewrite_above(engine: Engine, found: dict[str, Any]) -> None:
         if (run := run_of(engine, repo, key)) and not run.over:
             try:
                 engine._write_work_item(run)
-            except (Stop, *STOPS) as failed:  # the look stands, and the others are still written
+            except STOPS as failed:  # the look stands, and the others are still written
                 engine.store.note(run.repo, run.key, "check_failed", reason=f"reconcile: `work-item.md` after an interface change: {failed}")
                 continue
             run.work_item_changed = True

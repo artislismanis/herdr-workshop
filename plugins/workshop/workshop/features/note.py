@@ -6,7 +6,7 @@ from typing import Any
 
 from .. import hidden, stops
 from ..engine import Engine
-from ..engine_base import REVIEW_CALL, STOPS, Stop
+from ..engine_base import REVIEW_CALL, STOPS
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..pipeline import is_security, moves_branch
 from ..reason_codes import ON_HOLD
@@ -249,7 +249,7 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     if moves:
         try:
             engine._send_back(run, "", hidden.STEP, stopped=True, go=False, who=CHAT if by else PERSON)
-        except (Stop, *STOPS) as failed:
+        except STOPS as failed:
             _stop(engine, run, f"{before}Done line {changed[0]} is saved, but the run couldn't go back to {hidden.STEP}: {failed}. `workshop send-to {name} {hidden.STEP}` tries again. Start it no other way, or the build goes on with the old hidden tests.", by)
             raise ToolError(run.reason) from failed
         before = "" if before.startswith(REVIEW_CALL) else before  # note.md, "A note starts no stopped run"

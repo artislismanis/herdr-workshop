@@ -457,6 +457,54 @@ class FinishedRuns(Case):
         self.assertEqual((run.stands, self.engine.store.load(run.repo, run.key).blocked_at), ("working", 0.0))
 
 
+class HeldForYes(Case):
+    """A comment on a run whose work item someone else edited since it began: docs/reference/safety.md."""
+
+    def stopped(self, key="DE-1"):
+        run = self.engine.start("repo", key, self.root, "main", to_draft(), self.source)
+        (self.engine.store.files(run) / "tasks.md").write_text("VERDICT: READY\n", encoding="utf-8")
+        self.tools.statuses[run.agent] = "idle"
+        run = self.engine.advance(run)
+        self.assertEqual(run.current["id"], "build")
+        self.engine._stop_run(run, "It broke.", "failed")
+        run.blocked_at = 1.0
+        self.engine.save(run)
+        return run
+
+    def hold_the_first(self):
+        self.source.guard = lambda key, below="": "eve changed it." if key == "DE-1" else ""
+        self.source.comments = lambda key, since: [c for c in [Comment(2.0, True, "me", "/ai send-to tasks Again")] if c.at > since]
+
+    def test_a_send_to_on_a_held_work_item_is_answered_once_and_the_next_run_still_moves(self):
+        for key in ("DE-1", "DE-2"):
+            self.stopped(key)
+        self.hold_the_first()
+        for _ in range(2):
+            check_work_items(self.engine)
+        held, moved = (self.engine.store.load("repo", key) for key in ("DE-1", "DE-2"))
+        self.assertEqual((held.stands, held.current["id"], held.reason, held.blocked_at), ("stop", "build", "It broke.", 2.0))
+        self.assertEqual([text for text in self.source.reports if "eve" in text], ["[ai] DE-1: eve changed it. Nothing was done, so comment again after that."])
+        self.assertEqual((moved.stands, moved.current["id"]), ("working", "tasks"))
+
+    def test_a_send_to_that_is_held_leaves_a_queued_answer_queued(self):
+        run = self.stopped()
+        run.stands, run.queued_at, run.queued_prompt = "working", 1.0, "answer.md"
+        self.engine.save(run)
+        self.hold_the_first()
+        check_work_items(self.engine)
+        run = self.engine.store.load("repo", "DE-1")
+        self.assertEqual((run.stands, run.queued_at, run.queued_prompt, run.blocked_at), ("working", 1.0, "answer.md", 2.0))
+
+    def test_a_restart_by_a_rule_that_is_held_stops_on_the_yes_it_waits_for(self):
+        run = self.stopped()
+        self.hold_the_first()
+        for name in ("work-item.json", "work-item.md"):  # so the brief needs a new read, which the guard decides on
+            (self.kept() / name).unlink()
+        run.stands, run.phase, run.restarted = "working", "", ["build", "agent gone", "Agent x has gone, so build stopped."]
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.reason, run.reason_code), ("stop", "DE-1: eve changed it.", "rule"))
+
+
 class PlanningAgain(Case):
     """`start --restart`, and `rethink` on a run with a plan and no commit."""
 

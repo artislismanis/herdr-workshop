@@ -104,7 +104,7 @@ class Keeping:
         """The work item said the branch starts from the one below, which has merged. Only where it starts changes, so it needs no apply."""
         try:
             self._write_work_item(run)
-        except (Stop, *STOPS) as failed:  # the move stands
+        except STOPS as failed:  # the move stands
             self.store.event(run, "check_failed", reason=f"the brief after the move: {failed}")
             return
         run.work_item_changed = True
