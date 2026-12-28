@@ -285,14 +285,10 @@ USES_LINE = re.compile(r"""(\s*(?:- )?uses:[ \t]+["']?[\w./-]+)@[^\s"'#]+["']?(?
 
 
 def _only_bumps(compared: dict[str, Any]) -> bool:
-    """Whether Dependabot wrote each commit of a compare, and each changed line moves an action to another version: features/key_files.md."""
-    commits, files = compared.get("commits") or [], compared.get("files") or []
-    if not files or len(commits) != compared.get("total_commits"):
+    """Whether a compare lists each commit, and each changed line moves an action to another version: features/key_files.md."""
+    files = compared.get("files") or []
+    if not files or len(compared.get("commits") or []) != compared.get("total_commits"):
         return False
-    for commit in commits:
-        wrote, signed = (commit.get("author") or {}).get("login"), (commit.get("committer") or {}).get("login")
-        if (wrote, signed) != ("dependabot[bot]", "web-flow") or not commit["commit"]["verification"]["verified"]:  # features/key_files.md, "Dependabot"
-            return False
     for file in files:
         if file["status"] != "modified" or not file.get("patch"):
             return False
@@ -307,6 +303,11 @@ def _only_bumps(compared: dict[str, Any]) -> bool:
             if None in actions["-"] or actions["-"] != actions["+"]:
                 return False
     return True
+
+
+def _by_dependabot(commit: dict[str, Any]) -> bool:
+    wrote, signed = (commit.get("author") or {}).get("login"), (commit.get("committer") or {}).get("login")
+    return (wrote, signed) == ("dependabot[bot]", "web-flow") and commit["commit"]["verification"]["verified"]  # features/key_files.md, "Dependabot"
 
 
 def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
@@ -1779,13 +1780,15 @@ class Tools:
         """What the key file rule reads of the PR at head: features/key_files.md.
 
         paths is None where GitHub may have cut the list. sectioned has the files whose check sections differ. Raises where a copy of one can't be read.
+        bumps says the PR is from Dependabot and only moves actions to other versions. others then has the sha and parents of each commit Dependabot didn't write.
         """
         pr = run_json("gh", "pr", "view", url, "--json", "baseRefName,author")
         compared = self._compare(url, pr["baseRefName"], head)
         if (paths := _paths(compared)) is None:
             return {"paths": None, "sectioned": [], "bumps": False}
         bumps = (pr.get("author") or {}).get("login") == "app/dependabot" and _only_bumps(compared)
-        return {"paths": paths, "sectioned": [] if bumps else self._sections_changed(url, compared, head), "bumps": bumps}
+        others = [[commit["sha"], [parent["sha"] for parent in commit["parents"]]] for commit in compared["commits"] if not _by_dependabot(commit)] if bumps else []
+        return {"paths": paths, "sectioned": self._sections_changed(url, compared, head), "bumps": bumps, "others": others, "base": pr["baseRefName"]}
 
     def _sections_changed(self, url: str, compared: dict[str, Any], head: str) -> list[str]:
         def copy(path: str, ref: str) -> str | None:

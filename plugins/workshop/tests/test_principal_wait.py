@@ -253,6 +253,7 @@ class Ready(Wait):
         self.fake, self.rated, self.review, self.asked = None, ["S", "low"], "APPROVED", 0
         self.engine.person = False
         tools = self.engine.tools
+        tools.open_stack = lambda url: []
         tools.open_below, tools.blockers, tools.review_asked = lambda url: [], lambda url: [], lambda url, base: True
         tools.pr_state = lambda url, fresh=False: {"reviewDecision": self.review, "isDraft": False, "baseRefName": "main"}
         tools.required_checks = lambda url, branch: ["test"]

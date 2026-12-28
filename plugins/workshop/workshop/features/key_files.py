@@ -1,11 +1,12 @@
 """The files a person reads before they merge, built in and from `repos.<name>.key_files`: key_files.md."""
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from ..doctor import Result
 from ..engine import Engine
-from ..engine_base import KEY_HELD, pr_key
+from ..engine_base import KEY_HELD, UPDATES, pr_key
 from ..events import ID, Event, Field
 from ..scanners import safe_name
 from ..shadow import only_globs, path_glob
@@ -48,6 +49,16 @@ def matched(cfg: Mapping[str, Any], name: str, changes: Mapping[str, Any]) -> li
     return list(dict.fromkeys(path for path in changes["paths"] if sets_rules(path) or sets_checks(path) or path in changes["sectioned"] or any(one.fullmatch(path) for one in globs)))
 
 
+def changed(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str) -> list[str] | None:
+    """matched() for the PR at head. A version bump keeps its exemption over workshop's own updates, and over no other commit that isn't from Dependabot."""
+    changes = engine.tools.key_changes(url, head)
+    if changes["bumps"] and changes["others"]:
+        made = {updated for updated, _ in engine.store.read(UPDATES).get(url, [])}
+        work = Path(cfg["repos"][name]["path"]).expanduser()
+        changes = changes | {"bumps": all(len(parents) == 2 and parents[0] in made and engine.tools.took_base(work, url, *parents, sha, changes["base"]) for sha, parents in changes["others"])}
+    return matched(cfg, name, changes)
+
+
 def reason(files: list[str] | None) -> str:
     """Why a PR with these key files is held."""
     if files is None:
@@ -59,7 +70,7 @@ def reason(files: list[str] | None) -> str:
 
 def held(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, log: bool = False) -> str:
     """Why the key files of the PR at head hold a merge with no go, or nothing. With log, the first hold of the PR goes in the log."""
-    files = matched(cfg, name, engine.tools.key_changes(url, head))
+    files = changed(engine, cfg, name, url, head)
     if files == []:
         return ""
     if log:

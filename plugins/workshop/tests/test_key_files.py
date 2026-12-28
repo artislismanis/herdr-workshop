@@ -15,7 +15,7 @@ import test_land
 import test_land_stack
 from test_land import GREEN, RUNNING, TOP, URL
 from workshop import features
-from workshop.engine_base import CI_SETTLE, DROPPED, LANDING, MERGING, VERDICTS
+from workshop.engine_base import CI_SETTLE, DROPPED, LANDING, MERGING, UPDATES, VERDICTS
 from workshop.features import asks, key_files
 from workshop.merging import finish_merges, merge
 from workshop.shell import ToolError
@@ -23,7 +23,7 @@ from workshop.tick import start_reviews
 from workshop.tools import HeadMoved, Tools, sections_differ, sets_checks, sets_rules
 
 CI = ".github/workflows/ci.yml"
-BOT = {"author": {"login": "dependabot[bot]"}, "committer": {"login": "web-flow"}, "commit": {"verification": {"verified": True}}}
+BOT = {"sha": "a1", "parents": [{"sha": "m0"}], "author": {"login": "dependabot[bot]"}, "committer": {"login": "web-flow"}, "commit": {"verification": {"verified": True}}}
 
 
 def changed(path, status="modified", **more):
@@ -322,6 +322,42 @@ class Keys(GitHub, test_land.Lands):
                 change()
                 self.assertIn(f"`{CI}`", self.refused())
 
+    def brought_up(self, *parents):
+        """A merge commit of the person on top of the bump, with these parents, at the head of the PR."""
+        self.tools.ci_head, self.tools.heads, self.tools.parented = "a2", ["a1", "a2"], {"a2": list(parents)}
+        self.commits.append(BOT | {"sha": "a2", "author": {"login": "me"}, "parents": [{"sha": parent} for parent in parents]})
+
+    def test_a_version_bump_behind_its_base_merges_once_workshop_has_updated_it(self):
+        self.dependabot()
+        gap = {"behind": 1, "base": "b1", "branch": "main", "mergeable": "MERGEABLE", "files": [CI], "theirs": None}
+        self.tools.against_base, self.tools.strict = lambda url, head: dict(gap), lambda url, branch: True
+        self.assertIn("Brought #9 up to date with main", self.principal())
+        self.assertEqual((self.touched, self.merged), ([("update", URL)], []))
+        self.brought_up("a1", "b1")
+        gap["behind"] = 0
+        self.tools.took_base = mock.Mock(return_value=True)
+        self.assertEqual(self.finish(), [(URL, "a2")])
+        self.tools.took_base.assert_called_with(self.root, URL, "a1", "b1", "a2", "base-9")
+        self.assertEqual(self.engine.store.read(DROPPED), {})
+        self.assertEqual(self.read_at[-1], "a2", "the diff is read at the commit that merges")
+
+    def test_an_update_that_workshop_did_not_make_or_that_brings_more_is_held(self):
+        for what, parents, change in (
+            ("no update on record", ("a1", "b1"), lambda: self.engine.store.write(UPDATES, {})),
+            ("an update of another head", ("x1", "b1"), lambda: None),
+            ("a plain commit", ("a1",), lambda: None),
+            ("files unlike a clean merge of the base", ("a1", "b1"), lambda: setattr(self.tools, "forged", ("a2",))),
+            ("another commit by the person", ("a1", "b1"), lambda: self.commits.append(BOT | {"sha": "a3", "author": {"login": "me"}})),
+            ("another file at the final head", ("a1", "b1"), lambda: self.holds(bump(), changed("a.py"))),
+        ):
+            with self.subTest(what):
+                self.setUp()
+                self.dependabot()
+                self.engine.store.write(UPDATES, {URL: [["a1", "b1"]]})
+                self.brought_up(*parents)
+                change()
+                self.assertIn(f"`{CI}`", self.refused())
+
     def snapshot(self):
         self.engine.store.write("board.json", {"prs": {"items": [{"repo": "repo", "number": 9, "title": "A change", "url": URL, "head": "a1", "mine": True, "move": "you", "state": "draft", "checks": "SUCCESS", "updated": "2026-11-01T10:00:00Z"}]}})
 
@@ -474,9 +510,21 @@ class Stacked(GitHub, test_land_stack.Stack):
                 why = self.engine.store.read(VERDICTS)["prs"][URL]["why"]
                 self.assertIn("`CLAUDE.md`", why)
                 self.engine.person = False
-                with self.assertRaisesRegex(ToolError, "holds its stack: it changes key files"):
-                    merge(self.engine, self.cfg(), TOP)
+                for merged in (URL, TOP):
+                    with self.assertRaisesRegex(ToolError, f"{layer} holds its stack: it changes key files"):
+                        merge(self.engine, self.cfg(), merged)
                 self.assertEqual(self.merges, [])
+
+    def test_the_layers_of_a_stack_with_no_key_file_merge_for_the_principal(self):
+        self.engine.person, self.prs[URL]["isDraft"] = False, False
+        merge(self.engine, self.cfg(), URL)
+        self.assertEqual(self.merges, [(URL, "a1")])
+
+    def test_your_merge_of_a_layer_below_a_key_file_goes_in(self):
+        self.changes[TOP] = [changed("CLAUDE.md")]
+        self.engine.person, self.prs[URL]["isDraft"] = True, False
+        merge(self.engine, self.cfg(), URL)
+        self.assertEqual(self.merges, [(URL, "a1")])
 
     def test_a_held_stack_waits_for_each_layer_before_it_names_the_key_file(self):
         for keyed, other in ((URL, TOP), (TOP, URL)):

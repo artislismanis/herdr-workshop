@@ -183,7 +183,7 @@ These are left to the Principal, also without a notice:
 - A PR that was put back to draft, even where workshop did it after your review.
 - A PR no finished run delivered.
 
-A PR that changes a [key file](key_files.md) is left to you, not the Principal. The same goes where workshop can't read its list of files in full. In a GitHub stack, a key file in any layer stops the tick on them all. The tick holds such a PR once the checks and reviews pass. An open thread, asked changes or a missing approval on its draft gives you no notice of a failed merge.
+A PR that changes a [key file](key_files.md) is left to you, not the Principal. The same goes where workshop can't read its list of files in full. In a GitHub stack, a key file in one layer holds every layer. Neither the tick nor the Principal merges any of them. The tick holds such a PR once the checks and reviews pass. An open thread, asked changes or a missing approval on its draft gives you no notice of a failed merge.
 
 A stack workshop built with `stack = true` is no GitHub stack. The tick lands it from the bottom, one PR at a time.
 

@@ -810,7 +810,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", why
     from .features import key_files, second_check  # here, as features load this module
 
-    files = cache(lambda: key_files.matched(cfg, name, engine.tools.key_changes(url, head)) if keys else [])
+    files = cache(lambda: key_files.changed(engine, cfg, name, url, head) if keys else [])
     also = []  # why the Principal would get it, were there no key file
     if "dependabot" in engine.tools.author(url):
         also.append(DEPENDABOT)

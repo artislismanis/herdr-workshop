@@ -14,7 +14,7 @@ key_files = ["install.sh", "bin/**"]
 
 A pattern starts at the root of the repo. `*` stays in one folder and `**` crosses folders. Capitals don't matter. A pattern can't start with `/` or `./`, or end with `/`. It can't have `..`, `?`, `[` or `{`. Workshop stops on such a pattern and names it with its repo. `workshop doctor` prints what counts in each repo.
 
-Workshop checks both names of a renamed file, and each deleted file. In a stack on GitHub, one key file stops the tick on every layer. The Principal can still merge the layers below it. A PR also waits where workshop can't read all its files.
+Workshop checks both names of a renamed file, and each deleted file. In a stack on GitHub, a key file in one layer holds every layer. The layers below it wait for you too. A PR also waits where workshop can't read all its files.
 
 ### What you see
 
@@ -38,12 +38,20 @@ With `fix` and `merge` in `[operator] act`, your `M` [starts a conflict fix](wit
 A version bump of a GitHub action is no key file change. All of these must hold:
 
 - Dependabot opened the PR.
-- Each commit has `dependabot[bot]` as its author, with a signature from GitHub that checks out.
+- Each commit has `dependabot[bot]` as its author, with a signature from GitHub that checks out. The one exception is [an update by workshop](#an-update-by-workshop).
 - Each changed line is a `uses:` line, and the action before the `@` stays the same. The comment after the version can change. A line with a hidden line break fails this, as YAML reads two lines there.
 - No file is new, renamed or gone.
 - GitHub gives the diff of each file and lists each commit.
 
 The tick still [leaves a Dependabot PR](land.md#what-waits-and-what-is-left-to-the-principal) to the Principal. This lifts no other rule for a merge.
+
+#### An update by workshop
+
+Workshop can bring a version bump up to date with its base before a merge. GitHub then adds a merge commit in your name. The PR still counts as a version bump where all of these hold:
+
+- The first parent of the merge commit is a head that workshop has on record as updated.
+- The second parent is a commit on the base branch.
+- The merge commit has the same files as a clean merge of its two parents.
 
 ### The log
 

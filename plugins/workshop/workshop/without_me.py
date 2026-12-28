@@ -92,7 +92,7 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads:
         return "`[operator] act` leaves out merge", []
     cells = []
     reading = [run for run in engine.store.all() if run.repo == name and run.branch and run.opens_early and (run.stands != "finished" or run.over and run.current)]
-    for layer in (layers := landing(engine, url)):
+    for layer in landing(engine, url):
         branch = engine.tools.head_branch(layer) if reading else ""  # not `run.pr`, which a restart clears. A failed read raises, so nothing merges
         if going := next((run.key for run in reading if run.branch == branch), ""):
             return f"{going} opened {layer} before its reviews and hasn't finished", []
@@ -104,7 +104,8 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads:
         cells.append(cell)
     from .features import key_files  # here, as features load this module
 
-    for layer in layers if keys else []:  # after every cell, so one that leaves the PR to a person costs no read
+    layers = engine.tools.open_stack(url) or [url] if keys else []  # to the top, as a key file in any layer holds them all: features/key_files.md
+    for layer in layers:  # after every cell, so one that leaves the PR to a person costs no read
         if why := key_files.held(engine, cfg, name, layer, (heads or {}).get(layer) or engine.tools.checks(layer)[0], log):
             return f"{layer} holds its stack: {why}" if len(layers) > 1 else why, cells
     return "", cells
