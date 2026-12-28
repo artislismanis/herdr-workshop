@@ -28,8 +28,7 @@ def outcome_look(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
     try:
         locked(lambda: check_outcomes(engine, cfg, looked))
     except BaseException:
-        if launch.code_commit() != launch.STARTED:  # an install landed, so the new code logs it
-            save_look(engine, looked)
+        if launch.code_commit() != launch.STARTED:            save_look(engine, looked)
         else:
             look_again(engine, looked)
         raise
