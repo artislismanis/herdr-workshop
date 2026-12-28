@@ -36,7 +36,7 @@ class Stops(Keys):
         self.stopped_at()
         self.board.press(ord("a"))
         self.assertEqual(self.board.asking.question, "The verify step failed.")
-        self.assertIn("Why now: It waits for you at verify.", self.board.asking.context)
+        self.assertEqual(self.board.asking.context, ())
         self.assertEqual(self.labels(), ["Run it again (recommended)", "Send it back to an earlier step", "Drop it", "Talk it through with Claude first"])
         self.assertTrue(self.board.asking.recommended)
 
@@ -94,7 +94,7 @@ class Stops(Keys):
     def test_a_gate_with_no_card_shows_the_card_with_accept_first(self):
         found = self.at_gate()
         self.board.press(ord("a"))
-        self.assertTrue(any(line.startswith("Why now:") for line in self.board.asking.context))
+        self.assertFalse(any("It waits for you at" in line for line in self.board.asking.context))
         self.assertEqual(self.labels()[:2], ["Start building (recommended)", "Drop it"])
         self.assertEqual(found.key, "1")
 
@@ -106,7 +106,7 @@ class Stops(Keys):
         self.board.reload()
         self.board.press(ord("a"))
         self.assertEqual(self.board.asking.question, "Push the fix?")
-        self.assertTrue(any(line.startswith("Why now:") for line in self.board.asking.context))
+        self.assertFalse(any("It waits for you at" in line for line in self.board.asking.context))
         self.assertEqual(self.labels()[:2], ["Push it (recommended)", "Drop it"])
 
     def test_a_pr_that_moved_keeps_its_options(self):
@@ -162,7 +162,7 @@ class GuardStops(unittest.TestCase):
         for found, reason, accepts in self.each():
             [card] = self.board.cards(found)
             self.assertEqual(card.question, reason)
-            self.assertEqual(card.context, ("Why now: It waits for you at verify.",))
+            self.assertEqual(card.context, ())
             self.assertFalse(card.recommended)
             self.assertEqual([label for label, _, _ in card.options if "(recommended)" in label], [])
             self.assertEqual(card.options[0][0], f"Run it again: {accepts}")

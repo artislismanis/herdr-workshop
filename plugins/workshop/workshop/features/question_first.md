@@ -49,6 +49,14 @@ Workshop hides each token before it cuts a line. It leaves out a fact it can't r
 
 An option has the `(recommended)` mark only with a reason. A sweep proposal gets one where its `Bottom line` starts with the name of an option. A reason must follow, after punctuation or `as`, `because` or `since`. Take the option `Close it`. `Close it, as nobody uses it` gives it the mark. Workshop leaves out a bare `Close it`. It gives `Close it only if Ana agrees` in full, with no mark. With no mark, `yes` still takes the first option of a stop, except on [a stop a guard made](#a-stop-a-guard-made).
 
+A card says why its run stopped, where workshop saved that:
+
+- A reason can name a report of the run. You then get the first two lines of its `## Needs you` part. With no such part, the card says so.
+- The second and third lines of the reason follow. With no report and a reason of one line, the card adds nothing.
+- Advice from the Operator starts `The Operator:`. It shows on a stop and on a question from an agent. You never get advice saved for an earlier one.
+
+Where words run short, the advice and the first reason share the room. Each can be cut. The second line of a report gives way first. Lines cut for room are in the whole text.
+
 What a pick sends comes from the full card. So does the check that [holds a merge](question_guard.md#the-background-of-a-gate).
 
 A row under `On hold` or `Merging by itself` asks nothing. Its detail has no question.
@@ -89,7 +97,7 @@ A guard stops a run for one of three things. They are changed hooks, a committed
 To go on is to accept what the guard found. That has to be your own call.
 
 - No row has the `(recommended)` mark. The option to go on says what you accept.
-- The question is the reason of the stop. The card leaves out what any agent wrote.
+- The question is the reason of the stop. The card leaves out what any agent wrote. It has no advice and no report text. It can still say the Operator retried the step.
 - `workshop needs-you` gives no recommended option. `workshop decide <number> yes` is refused.
 - One stop accepts nothing: `Someone else pushed to` the branch. A retry there stops the run again until the worktree has their work. Merge their commits into it. Where the stop gives a command, run that instead.
 

@@ -8,7 +8,7 @@ from typing import NamedTuple
 from .card import RECOMMENDED
 from .engine_planning import WRITES
 from .gate_background import shown, tidy
-from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, SEND_BACK, TALK, Ask, advised, heads_in, numbered, unweighed
+from .stopcards import AGREES, ANSWERS, APPLY_EDIT, DROP_IT, OPERATOR, SEND_BACK, TALK, Ask, advised, heads_in, numbered, unweighed
 
 LIMIT = 60  # words from the question to the options, with no count of the release steps
 ABOUT = 3  # the number, the name and the reference, which the board and the list have there too
@@ -98,8 +98,8 @@ def _same(line: str) -> str:
     return LABELLED.sub("", line, count=1).casefold().strip(" .?!…")
 
 
-def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT) -> Short:
-    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words."""
+def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", background: Iterable[str] = (), steps: Iterable[str] = (), options: Iterable[tuple[int, str]] = (), picked: int | None = None, reason: str = "", after: Iterable[str] = (), beside: int = 0, each: int = LIMIT, advice: str = "") -> Short:
+    """The short text within `LIMIT` words, less the `beside` words of other lines there. A question past `ASKED` words gives way to the facts. Then the background goes, from its last line, and the reasons are cut. Where the background doesn't fit, no line of it has more than `each` words. `advice` shares the room of the first reason."""
     ask = ask or "This decision has no question."
     total = LIMIT - ABOUT - len(place.split()) - beside
     steps = [*steps]
@@ -114,15 +114,20 @@ def fitted(ask: str, place: str = "", why: Iterable[str] = (), holds: str = "", 
         return found
 
     whys = new(why)
+    advised_by = new([advice])
     reason = "" if _same(reason) in told else reason
     told.add(_same(reason))
     rest = new(background)
     room = total - _words(notes)
-    asks = clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *rest]))))
+    asks = clip(ask, min(room, max(ASKED, room - _words([holds, *whys, *advised_by, *rest]))))
     room -= _words([asks])
     waiting = clip(holds, min(HOLDS, room))
-    reasons = _within(whys, room - _words([waiting]), 1)
-    left = room - _words([waiting, *reasons])
+    spare = room - _words([waiting])
+    told_by = [clip(line, max(spare - _words(whys[:1]), spare // 2)) for line in advised_by]
+    reasons = _within(whys, spare - _words(told_by), 1)
+    reasons[1:1] = told_by
+    whys[1:1] = advised_by
+    left = spare - _words(reasons)
     kept = _within(rest if _words(rest) <= left else [clip(line, each) for line in rest], left, FEWEST)
     cut = [asks, waiting, *reasons, *kept] != [ask, holds, *whys, *rest]
     whole = (ask, *whys, *filter(None, [holds]), *rest) if cut else ()
@@ -166,6 +171,8 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
             reason = [stated if pick else bottom] if stated else []
         said_first = [] if pick else [f"Recommendation: {clip(line, UNPICKED)}" for line in reason[:1]]
         whys = [*parts["Why"], *parts["Why now"]]
+        advice = next((line for line in reversed(parts["Why now"]) if line.startswith(OPERATOR)), "")
+        whys = [line for line in whys if line != advice]
         overview = [] if proposals or not first else [f"Overview: {line}" for line in parts["Overview"]]
         change = [line for line in card.background if not line.startswith(STEP.strip())] if first else []
         rows = [(number, line) for number, line, (_, command, _) in zip(numbers, cleaned([*said]), card.options) if command not in BOARD_ONLY]
@@ -173,6 +180,7 @@ def of_cards(cards: list[Ask], proposals: bool, noted: Iterable[str] = (), holds
             fitted,
             place=place[1] if place else "",
             why=[*whys[:1], *(cleaned(noted) if first else [])],
+            advice=advice,
             holds=holds if first else "",
             background=[*whys[1:], *parts["Background"], *overview, *parts[""], *change],
             steps=[*[f"Risk: {risk}."] * bool(risk), *into, *(line for line in card.background if line.startswith(STEP.strip()))] if first else [],

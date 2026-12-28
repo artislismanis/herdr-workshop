@@ -1307,9 +1307,14 @@ def body(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip() and not line.startswith(("#", "VERDICT:"))]
 
 
+def asked_of_you(report: str) -> list[str]:
+    """The lines of the `## Needs you` part in a report, where it asks for something."""
+    return [item for item in section(report, "needs you") if item.strip(" -*.").lower() not in ("nothing", "none")]
+
+
 def needs_you(run: Run, report: str, width: int, suggest: str = "") -> list[Line]:
     """What a person has to settle, in the report's words where it has any, and what the Operator would answer."""
-    items = [item for item in section(report, "needs you") if item.strip(" -*.").lower() not in ("nothing", "none")] or [run.reason]
+    items = asked_of_you(report) or [run.reason]
     lines = [Line([Span("▌ Needs you", "red" if run.stands == "stop" else "yellow")])]
     if run.current and run.current["kind"] == "gate":  # the decision needs all of it, here, not a trip to the workspace
         items = [run.reason, "", *(line for line in report.splitlines() if not line.startswith("VERDICT:"))]

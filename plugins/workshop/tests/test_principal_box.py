@@ -356,7 +356,7 @@ class Gates(Box):
             self.assertEqual((sent, "Open a question box" in err), ([], True), (way, err))
         self.save("9", stands="working")
         box = self.told("Settle r/1?", "Go")
-        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: It waits for you at approve\. r/2 waits on this\.\nRisk: high\.$")
+        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: r/2 waits on this\.\nRisk: high\.$")
         for way in (("approve", "1"), ("approve", "1", "Accept it"), ("decide", number, "yes")):
             self.assertIn("`workshop approve r/1`", self.click(box, "Accept it"))
             for other in (("send-to", "1", "no"), ("send-to", "1", "plan", "no")):
