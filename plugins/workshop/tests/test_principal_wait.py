@@ -181,6 +181,14 @@ class Once(Wait):
         self.assertEqual(self.wait(), "r/1 is held")
         self.assertEqual(self.now - NOW, 30 * 60)
 
+    def test_a_gate_the_principal_can_settle_is_told_once_and_not_again_by_a_later_wait(self):
+        self.later(1, lambda: (self.run_(stands="wait", principal_gate="low"), self.event("wait", 0, reason="Steps are left", step="release")))
+        said = self.wait()
+        self.assertIn("r/1 waits at a gate you can settle", said)
+        self.assertNotIn("waits for the person", said)
+        self.ends(minutes=60)
+        self.assertEqual(self.wait(), "The end")
+
     def test_an_event_that_differs_in_a_count_is_the_same_thing(self):
         self.later(1, lambda: self.event("base_red", 0, pr=PR, checks=["3 of 9 tests"]))
         self.wait()

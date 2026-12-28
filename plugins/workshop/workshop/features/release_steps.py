@@ -132,13 +132,14 @@ def _judge(engine: Engine, run: Run) -> tuple[list[str], str, str]:
             return steps, "", "workshop can't read its list of steps"
         if any(start(line) == "you" for line in lines):
             return steps, "", "a step of it starts `By you:`"
-        risk = engine.risk_for(run)
+        high, rated = engine.high_risk(run)
     except STOPS as failed:
         engine.store.event(run, "check_failed", reason=f"who settles the gate: {failed}")
         return [], "", "workshop can't read its risk or its list of steps"
-    if risk in RISKS:
-        return steps, risk, ""
-    return steps, "", f"its risk is {risk}" if risk else "it has no risk label"
+    if high:
+        return steps, "", f"its risk is high: {high}"
+    label = rated[-1]
+    return (steps, label, "") if label in RISKS else (steps, "", "it has no risk label")
 
 
 def opens(engine: Engine, run: Run) -> str:

@@ -11,10 +11,13 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import board_acceptance_world as world  # noqa: E402
 import test_engine_landing as landing_tests  # noqa: E402
+from fakes import FakeSource  # noqa: E402
 from workshop import acting, tools  # noqa: E402
 from workshop.boardview import full_pile, heading  # noqa: E402
 from workshop.features import principal_wait, release_steps, status  # noqa: E402
+from workshop.launch import risk_for  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 
 STEPS = "- Rotate the key.\n- Refresh the data."
@@ -111,6 +114,19 @@ class Gates(unittest.TestCase):
                     self.prove("a", "b")
                 self.assertIn("question box", str(refused.exception))
                 self.assertEqual(self.saved().current["id"], "release")
+
+    def test_a_run_that_began_or_was_prepared_as_high_risk_stays_with_the_person_whatever_its_label(self):
+        delivered = self.delivered
+        for why, cell in (("prepared", ""), ("began", "S-high")):
+            with self.subTest(why):
+                self.setUp()
+                if not cell:
+                    self.engine.store.note("r", "prep-7", "rated", risk="high", by="you", suggested="")
+                with mock.patch.object(self, "delivered", lambda: delivered(cell=cell)):
+                    run = self.at_release()
+                self.assertEqual((run.for_principal, heading(run)), (False, "Needs you"))
+                with self.assertRaisesRegex(ToolError, "its risk is high"):
+                    self.prove("a", "b")
 
     def test_by_you_in_the_list_of_the_pr_counts_where_the_report_words_it_another_way(self):
         run = self.at_checks(body="## After merge\n\n- By you: read the bill.")
@@ -232,6 +248,41 @@ class Gates(unittest.TestCase):
     def test_a_run_agent_is_refused_the_command(self):
         for name in ("prove", "figure"):
             self.assertTrue(tools.refuses_words([name, "r/7", "x"]), name)
+
+
+class Labels(world.World):
+    """From the label on the work item, through the reader the command line gives the engine, to each list."""
+
+    def opened(self, labels, steps=STEPS):
+        source = FakeSource()
+        source.labels = lambda key: labels
+        self.engine.source_for = lambda run: source
+        self.engine.risk_for = risk_for(self.cfg)
+        run = self.add("7", stands="finished", pr=world.url(7), opened=True)
+        self.pr(7, move="done", mine=True, state="merged")
+        body = f"## Release steps\n\n{steps}"
+        (self.store.files(run) / "build.md").write_text(body, encoding="utf-8")
+        self.tools.pr = {"state": "MERGED", "isDraft": False, "reviewDecision": "APPROVED", "headRefOid": "one", "baseRefName": "main", "body": body, "mergeCommit": {"oid": "abc"}}
+        with mock.patch("workshop.launch.make_source", return_value=source):
+            self.assertEqual(self.engine.land(run).current["id"], "release")
+
+    def test_the_label_decides_whose_list_the_gate_is_on(self):
+        marks = ("- By you: sign it.", "1. by you: sign it.", "- [ ] **By you:** sign it.", "* __BY YOU:__ sign it.")
+        cases = [(["risk-low"], STEPS, False), (["size-s", "Risk-Medium"], STEPS, False), (["risk-high"], STEPS, True), (["risk-low", "risk-high"], STEPS, True), ([], STEPS, True), *((["risk-low"], step, True) for step in marks)]
+        for labels, steps, yours in cases:
+            with self.subTest(labels=labels, steps=steps):
+                self.setUp()
+                self.opened(labels, steps)
+                board, row = self.look(), [("r", "7")]
+                self.assertEqual(self.needs_you_json(), row if yours else [])
+                self.assertEqual(self.waiting_on(board, world.OPERATE), row if yours else [])
+                self.assertEqual(self.under(self.listing(board, world.OPERATE), "With people"), [] if yours else row)
+                self.assertEqual("waits for the Principal" in self.cli("status")[1], not yours)
+                [(_, said)] = principal_wait.logged(self.engine, self.store.history(), "")
+                self.assertEqual("waits for the person" in said, yours)
+                self.now += 30 * world.HOUR
+                self.cli("sample")
+                self.assertEqual("1 waiting on you" in self.tools.notes, yours)
 
 
 if __name__ == "__main__":

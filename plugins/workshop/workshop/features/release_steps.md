@@ -19,7 +19,7 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 
 - Workshop writes each proof on the work item. It also writes it in the event log and [the decision log](audit.md).
 - The board lists the gate under With people, and you get no notice.
-- You keep the gate at high risk or with no risk label. You keep it for a `By you:` step or an unreadable list.
+- You keep the gate at high risk or with no risk label. You keep it for a `By you:` step or an unreadable list. A lower label changes nothing for a run prepared or started at high risk.
 - Workshop reads the risk again as the command runs. Where the risk has risen, the gate goes back to you.
 - The first answer holds, whether you or the Principal gave it.
 
