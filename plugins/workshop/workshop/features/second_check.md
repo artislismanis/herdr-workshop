@@ -32,7 +32,7 @@ A bare `approve`, `retry` or `override` does not count. At any other failed step
 
 ### Where workshop finds your answers
 
-Workshop reads them from `answers.jsonl` in its state folder. An entry counts where `by` is `person` and `asked` is true. `asked` says the stop asked you something. Text of the Principal, the Operator, workshop or an agent never counts.
+Workshop reads them from `answers.jsonl` in its state folder. An entry counts where `by` is `person` and `asked` is true. `asked` says the stop asked you something. Its [`source`](audit.md#who-gave-the-answer) must be `click`, `board`, `terminal` or `comment`, or be missing. Text of the Principal, the Operator, workshop or an agent never counts.
 
 Where a step stops for your call, the question is what its report asks. That is the text under `## Decision`, or else under `## Needs you`. With neither, it is the reason of the stop.
 

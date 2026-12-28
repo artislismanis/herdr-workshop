@@ -672,8 +672,9 @@ class Gates(Box):
                     self.assertEqual((path.read_bytes(), self.store.find("r/1"), self.store.history()), before)
         self.click(box, "split it")
         self.assertEqual(self.settle("send-to", "1", "split it")[0], [("reject", "split it")])
-        self.sessions = [("other", "/x")]
-        self.assertNotIn("question box", self.settle("reject", "1", "split it")[1])
+        self.sessions = []
+        with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
+            self.assertNotIn("question box", self.settle("reject", "1", "split it")[1])
 
     def test_each_answer_in_the_box_saves_a_line_that_settles_its_gate(self):
         """`decide` settles it on the same click."""
@@ -706,12 +707,10 @@ class Gates(Box):
         self.assertIn("Nothing was saved for r/1: Say what to change", self.click(self.told("r/1", "Go"), "verify"))
         self.assertEqual(self.files(), [])
 
-    def test_the_board_and_other_sessions_settle_as_before(self):
+    def test_the_board_settles_with_no_click(self):
         self.gate()
         with mock.patch.dict(os.environ, {"WORKSHOP_VIA": "board"}):
             self.assertEqual(self.settle("approve", "1")[0], [("approve", "")])
-        self.sessions = [("other", "/x")]
-        self.assertEqual(self.settle("approve", "1")[0], [("approve", "")])
 
     def test_a_fix_that_waits_to_push_is_a_gate(self):
         with mock.patch.dict(test_asks.PIPELINE, {"steps": [{"id": "ci", "kind": "ci"}]}):

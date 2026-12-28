@@ -85,7 +85,7 @@ class Interventions:
                 run.blocked_at = max(c.at for c in comments)  # or each tick answers it again
                 self.save(run)
                 return run
-            self._intervened(run, "answer", said="\n\n".join(guidance), act="comment")
+            self._intervened(run, "answer", said="\n\n".join(guidance), act="comment", source="comment")
             if context := [f"{c.who}: {c.text}" for c in comments if not c.mine]:
                 # Other people's words inform the agent. They never steer it.
                 self._note(run, "context.md", OTHERS + "\n\n".join(context))
@@ -124,10 +124,10 @@ class Interventions:
             if not note:
                 raise stops.Refused(f"Nothing was done. Write `{self.command} answer <text>`.")
             return None
-        if word == "retry":
-            return self.retry(run, note, replied=True)  # the comment is the reply
         self.comment = True
         try:
+            if word == "retry":
+                return self.retry(run, note, replied=True)  # the comment is the reply
             if word == "send-to":
                 return self.send_to(run, step, words)
             return {"override": self.accept, "drop": self.drop}[word](run, note)
@@ -144,11 +144,11 @@ class Interventions:
         self.store.decided("", repo, key, "approved", step="merge", by=self.answered_by(), pr=url)
 
     def answered_by(self) -> str:
-        return "comment" if self.comment else "session" if not self.person else "board" if self.via == "board" else "terminal"
+        return "comment" if self.comment else "click" if self.clicked else "session" if not self.person or self.claude else "board" if self.via == "board" else "terminal"
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
-        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data)  # a step waiting to try again, or on shared files, which a person can call off
+        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data or run.waits_for_base)  # a step waiting to try again, on shared files or on the base, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
         looks = word == "retry" and run.waits_for_data  # it looks at once
         if run.stands not in ("stop", "wait") and not (timed or looks or queued) and not (word == "drop" and run.your_turn):
@@ -205,15 +205,16 @@ class Interventions:
             return run.queued_question
         return gate_pick.question_of(self, run) if gate_pick.asks_person(run) else ""
 
-    def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "", picks: list[tuple[str, str]] | None = None, settles: str | None = None) -> None:
-        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the proposals of the Operator and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that."""
+    def _intervened(self, run: Run, what: str, step: str | None = None, said: str | None = None, act: str = "", who: str = "", picks: list[tuple[str, str]] | None = None, settles: str | None = None, source: str = "") -> None:
+        """One event for each thing a person does to a run, for stats. Logged before the run moves on, as it would otherwise close the next stop. What they `said` at a stop is kept for the proposals of the Operator and the second check. `picks` gives the ask and the words of each card instead. A caller that has changed the stop gives what `_settles` said before that. `source` is how it came in, where that isn't how the command did."""
+        source = source or self.answered_by()
         if said is not None:
             from .features import gate_pick  # here, as `workshop update` loads no feature file
 
             settles = self._settles(run) if settles is None else settles
             for question, words in picks or [(gate_pick.ask_of(self, run, said), said)]:
-                answers.record(self.store, run, act or what, words, who or self._by(), question or settles, bool(settles))
-        self.store.event(run, "intervened", what=what, step=step if step is not None else run.current["id"] if run.current else "")
+                answers.record(self.store, run, act or what, words, who or self._by(), question or settles, bool(settles), source)
+        self.store.event(run, "intervened", what=what, step=step if step is not None else run.current["id"] if run.current else "", source=source)
 
     def _fresh_rounds(self, run: Run) -> None:
         # A person stepped in, so the rounds that ran out no longer apply. Attempt numbers (id#) keep agent names unique, and the rounds before a draw (id@) keep notes out of the PR text.
@@ -1013,7 +1014,7 @@ class Interventions:
         asked = self._for_builder(run, run.reason)
         by = self._by() if who == "A person" else ""  # any other `who` is workshop's own words
         if by and run.plan_clash.get("asked") and run.plan_clash.get("by") != PERSON:  # one answer of the person holds, whichever came last
-            run.plan_clash["by"] = by
+            run.plan_clash["by"] = "" if by == PERSON and self.answered_by() == "session" else by
         if by == PRINCIPAL:
             who, text = "The Principal, an agent,", self._said(text)
         if not edit_done and (left := self._leave_edit(run)):

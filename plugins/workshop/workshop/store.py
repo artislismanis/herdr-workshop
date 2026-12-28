@@ -252,6 +252,7 @@ class Run:
     reran: dict[str, list[str]] = field(default_factory=dict)  # by head, the checks workshop's rules have rerun on it
     refused: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each check whose rerun was refused, and why
     left_red: dict[str, list[str]] = field(default_factory=dict)  # by the head `ci` passed on with failed checks, a line for each
+    red_base: dict[str, Any] = field(default_factory=dict)  # the logs `ci` has read and, with a `head`, its wait for the base: features/red_base.md
     left_alone: list[str] = field(default_factory=list)  # proposals you approved that weren't done, and why. A later failure overwrites reason
     agreed: list[str] = field(default_factory=list)  # the standing decisions you've said yes to, added or removed, which are all a sweep may write
     bug: bool = False  # the tracker or the task list says so, and it stays so, so the builder can't call its bug a task
@@ -513,6 +514,17 @@ class Run:
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
 
+    @property
+    def waits_for_base(self) -> bool:
+        """Its failed tests fail on the base too, so `ci` waits for that to be green."""
+        return self.stands == "working" and "head" in self.red_base
+
+    def end_base_wait(self) -> None:
+        if "head" in self.red_base:
+            self.hold_back("")
+            self.held_since = 0.0
+        self.red_base = {}
+
     def set_command(self, pid: int = 0, started: str = "") -> None:
         """Saves the command now running, or none. Both are set as one, so no start time outlives its number."""
         self.command_pid, self.command_started = pid, started
@@ -609,7 +621,7 @@ RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr"
 
 def run_fields(run: Run) -> dict[str, Any]:
     """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. A field that goes or gets a new name is in docs/reference/commands.md, JSON output."""
-    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold else 0.0} | run.data_facts()
+    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold or run.waits_for_base else 0.0} | run.data_facts()
 
 
 class UnknownFormat(ToolError):

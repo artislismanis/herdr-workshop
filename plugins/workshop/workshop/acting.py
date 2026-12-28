@@ -4,6 +4,7 @@ import json
 import os
 import re
 from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
 
 from .pipeline import ID, OUTER_STATE, config, state_root
@@ -15,7 +16,6 @@ def refusal(argv: list[str]) -> str:
         return ""
     from . import tools  # these here, as agent-bin/gh imports this module at each call
     from .session_token import held
-    from .store import Store
 
     forms = [argv, [word for word in argv if word != "--json"]]  # some commands drop it before they act, and others take it as a word
 
@@ -29,15 +29,10 @@ def refusal(argv: list[str]) -> str:
     tools.AGENT_ALLOW[:] = allow if isinstance(allow, list) else []
     if not acts():
         return ""
-    states = list(dict.fromkeys([*([Path(os.environ[OUTER_STATE])] if os.environ.get(OUTER_STATE) else []), state_root()]))
-
-    def in_run(cwd: str) -> bool:
-        trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.over]  # a blank one would resolve to the current folder
-        return any(Path(cwd).resolve().is_relative_to(Path(tree).resolve()) for tree in trees)
-
+    states = state_folders()
     for session, cwd in found:
         try:
-            why = held(session, states, [cwd or os.getcwd()], acts, in_run)  # where the session sits, as a `cd` of one command moves no session
+            why = held(session, states, [cwd or os.getcwd()], acts, partial(in_run, states))  # where the session sits, as a `cd` of one command moves no session
         except (OSError, ValueError, AttributeError, TypeError, RuntimeError) as failed:
             why = f"Refused: the check can't tell whose session this is ({failed})."
         if why:
@@ -45,10 +40,23 @@ def refusal(argv: list[str]) -> str:
     return ""
 
 
-def in_principal_tab(root: Path) -> bool:
-    """Whether the Principal ran this command. Its session sits in the folder of the tab, or has the proof that only the first hook of that tab leaves. A session that names no folder counts as in the one the command runs in."""
+def state_folders() -> list[Path]:
+    """Where the records of sessions are read, those of the workshop outside a live check first."""
+    return list(dict.fromkeys([*([Path(os.environ[OUTER_STATE])] if os.environ.get(OUTER_STATE) else []), state_root()]))
+
+
+def in_run(states: list[Path], cwd: str) -> bool:
+    """Whether the folder is inside the worktree of a run that isn't over."""
+    from .store import Store  # here, as agent-bin/gh imports this module at each call
+
+    trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.over]  # a blank one would resolve to the current folder
+    return any(Path(cwd).resolve().is_relative_to(Path(tree).resolve()) for tree in trees)
+
+
+def in_principal_tab(root: Path, found: list[tuple[str, str]] | None = None) -> bool:
+    """Whether the Principal ran this command. Its session sits in the folder of the tab, or has the proof that only the first hook of that tab leaves. A session that names no folder counts as in the one the command runs in. `found` asks about these sessions alone."""
     home = (root / "principal").resolve()
-    return any(Path(cwd or os.getcwd()).resolve() == home or session and (root / "agent-settings" / "sessions" / f"{session}.gh-check").exists() for session, cwd in sessions())
+    return any(Path(cwd or os.getcwd()).resolve() == home or session and (root / "agent-settings" / "sessions" / f"{session}.gh-check").exists() for session, cwd in (sessions() if found is None else found))
 
 
 def sent_by_principal(root: Path) -> bool:

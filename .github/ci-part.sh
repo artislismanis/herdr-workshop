@@ -11,25 +11,19 @@ case "$suite" in
   *) echo "ci-part: no suite $suite" >&2; exit 1 ;;
 esac
 
-# A file weighs its size in KB. One far slower or faster than its size has its own weight here.
-weights="
-plugins/workshop/tests/test_evals.py 600
-plugins/workshop/tests/test_suite_line_wake.py 80
-plugins/workshop/tests/test_tool_minimums.py 150
-tests/herdr.bats 24
-tests/hunk-github.bats 4
-tests/tool-versions.bats 13
-tests/win-bridge.bats 19
-"
-
 # The heaviest file goes first, each to the lightest part.
 split() {
   local name
   for name in "${names[@]}"; do find "$dir" -type f -name "$name" -printf '%s %p\n'; done |
-    awk -v weights="$weights" '
-      BEGIN { n = split(weights, w); for (i = 1; i < n; i += 2) own[w[i]] = w[i + 1] }
-      { print ($2 in own ? own[$2] : $1 / 1000), $2 }' |
-    LC_ALL=C sort -u | LC_ALL=C sort -k1,1gr -k2,2 |
+    LC_ALL=C sort -u -k2 |
+    awk '
+      FILENAME != "-" { took[$1] = $2; next }
+      { size[++n] = $1; path[n] = $2; if ($2 in took) { secs += took[$2]; bytes += $1 } }
+      END {
+        rate = secs ? secs / bytes : 0.001
+        for (i = 1; i <= n; i++) printf "%.3f %s\n", (path[i] in took ? took[path[i]] : size[i] * rate), path[i]
+      }' .github/ci-times.txt - |
+    LC_ALL=C sort -k1,1gr -k2,2 |
     awk -v part="$1" -v parts="$parts" '
       {
         to = 0

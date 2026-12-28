@@ -58,6 +58,10 @@ class Unanswered(ToolError):
     """A lookup that got no answer, which is not the same as the answer no. The run is left as it was, to ask again next tick."""
 
 
+class Unread(ToolError):
+    """There is no log to read, or the log GitHub gave doesn't say what failed. Asking again would give the same answer."""
+
+
 class Unchanged(ToolError):
     """GitHub said 304: the answer is still the one whose `ETag` the call sent. It takes no point, so none is counted."""
 
