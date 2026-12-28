@@ -1494,6 +1494,10 @@ class PrepareSource:
         kinds = (("size", SIZES, self._size_label), ("risk", RISKS, self._risk_label))
         return {kind: [choice for choice in choices if label(choice).lower() in found] for kind, choices, label in kinds}
 
+    def top_risk(self, key: str) -> str:
+        """The highest risk a work item is labelled with, or none. `key` is its own, which can start with `prep-` too."""
+        return next(reversed(self.held(self.work_item.labels(key))["risk"]), "")
+
     def missing(self, labels: Sequence[str]) -> list[str]:
         """The kinds with no label. None where a kind has two, as adding a label can't fix that."""
         held = self.held(labels)

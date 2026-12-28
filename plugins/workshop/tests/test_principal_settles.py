@@ -253,11 +253,12 @@ class Gates(unittest.TestCase):
 class Labels(world.World):
     """From the label on the work item, through the reader the command line gives the engine, to each list."""
 
-    def opened(self, labels, steps=STEPS):
+    def opened(self, labels, steps=STEPS, by_config=True):
         source = FakeSource()
-        source.labels = lambda key: labels
+        source.labels = labels if callable(labels) else lambda key: labels
         self.engine.source_for = lambda run: source
-        self.engine.risk_for = risk_for(self.cfg)
+        if by_config:
+            self.engine.risk_for = risk_for(self.cfg)
         run = self.add("7", stands="finished", pr=world.url(7), opened=True)
         self.pr(7, move="done", mine=True, state="merged")
         body = f"## Release steps\n\n{steps}"
@@ -283,6 +284,17 @@ class Labels(world.World):
                 self.now += 30 * world.HOUR
                 self.cli("sample")
                 self.assertEqual("1 waiting on you" in self.tools.notes, yours)
+
+    def test_an_engine_given_no_reader_of_risk_reads_the_label_of_the_work_item(self):
+        def unread(key):
+            raise ToolError("no answer")
+
+        for labels, steps, yours in ((["risk-low"], STEPS, False), (["Risk-Medium"], STEPS, False), (["risk-low", "risk-high"], STEPS, True), (["size-s"], STEPS, True), (unread, STEPS, True), (["risk-low"], "- By you: sign it.", True)):
+            with self.subTest(labels=labels, steps=steps):
+                self.setUp()
+                self.opened(labels, steps, by_config=False)
+                self.assertEqual(self.needs_you_json(), [("r", "7")] if yours else [])
+                self.assertEqual("waits for the Principal" in self.cli("status")[1], not yours)
 
 
 if __name__ == "__main__":

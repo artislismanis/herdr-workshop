@@ -36,7 +36,7 @@ from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
-from .sources import Source, for_readers, owner, short_summary
+from .sources import PrepareSource, Source, for_readers, owner, short_summary
 from .stops import mark
 from .store import FOCUS, Run, Store
 from .throttle import Throttle
@@ -48,7 +48,7 @@ REPORT_LINE = 200  # of a line taken from a report into the run file
 
 # Each part of the engine is a module of its own, engine_<part>.py. This one holds a run's core moves: start, advance, finish and stop.
 class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
-    def __init__(self, tools: Tools, store: Store, source_for: Callable[[Run], Source], throttle: Throttle, clock: Callable[[], float] = time.time, prefix: str = PREFIX, budget_for: Callable[[Run], float] = lambda run: 0, budget_stops: Callable[[Run], bool] = lambda run: True, qa_minutes_for: Callable[[Run], int] = lambda run: 0, flaky_for: Callable[[Run], list[str]] = lambda run: [], quiet_minutes: int = QUIET_MINUTES, prompt_minutes: int = PROMPT_MINUTES, stall_minutes: int = STALL_MINUTES, quarantine_after: Callable[[Run], int] = lambda run: 0, keeps_adrs: Callable[[Run], bool] = lambda run: False, publishers: dict[str, dict[str, Any]] | None = None, auto_approve_for: Callable[[Run], list[str]] = lambda run: [], overlap_waits_for: Callable[[Run], str] = lambda run: "pr", never_holds_for: Callable[[Run], list[str]] = lambda run: [], risk_for: Callable[[Run], str] = lambda run: "", note_rounds: int = 2, needs_labels_for: Callable[[Run], bool] = lambda run: False, off_list_for: Callable[[Run, list[str]], str] = lambda run, keys: "workshop has no list of what it may queue") -> None:
+    def __init__(self, tools: Tools, store: Store, source_for: Callable[[Run], Source], throttle: Throttle, clock: Callable[[], float] = time.time, prefix: str = PREFIX, budget_for: Callable[[Run], float] = lambda run: 0, budget_stops: Callable[[Run], bool] = lambda run: True, qa_minutes_for: Callable[[Run], int] = lambda run: 0, flaky_for: Callable[[Run], list[str]] = lambda run: [], quiet_minutes: int = QUIET_MINUTES, prompt_minutes: int = PROMPT_MINUTES, stall_minutes: int = STALL_MINUTES, quarantine_after: Callable[[Run], int] = lambda run: 0, keeps_adrs: Callable[[Run], bool] = lambda run: False, publishers: dict[str, dict[str, Any]] | None = None, auto_approve_for: Callable[[Run], list[str]] = lambda run: [], overlap_waits_for: Callable[[Run], str] = lambda run: "pr", never_holds_for: Callable[[Run], list[str]] = lambda run: [], risk_for: Callable[[Run], str] | None = None, note_rounds: int = 2, needs_labels_for: Callable[[Run], bool] = lambda run: False, off_list_for: Callable[[Run, list[str]], str] = lambda run, keys: "workshop has no list of what it may queue") -> None:
         self.tools, self.store, self.throttle, self.clock = tools, store, throttle, clock
         self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
@@ -59,7 +59,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log
         self.off_list_for = off_list_for  # why `without_me.queue` leaves out one of these work items, or nothing
-        self.risk_for = risk_for  # the highest risk the run's work item is labelled with now, or none
+        self.risk_for = risk_for or self._labelled_risk  # the highest risk the run's work item is labelled with now, or none
         self.needs_labels_for = needs_labels_for  # whether a work item filed beside the run's own must have a size and a risk label
         self.auto_approve_for = auto_approve_for  # the sources your own config.toml switches on for the run's repo
         self.publishers = publishers or {}  # where an approved analysis report can go besides its work item, by name
@@ -89,6 +89,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
         self.clicked = False  # the command settles a gate on the click of the person
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
+
+    def _labelled_risk(self, run: Run) -> str:
+        """The risk by the plain label names, so an engine built with no `risk_for` still sees the label."""
+        return "" if run.on_a_pr or run.sweeping else PrepareSource(self.source_for(run), {}).top_risk(run.work_item)  # type: ignore[arg-type]
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None, body_begun: str | None = None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
