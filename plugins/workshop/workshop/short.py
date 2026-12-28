@@ -41,6 +41,7 @@ class Short(NamedTuple):
     whole: tuple[str, ...] = ()  # each line in full, where the short text cut or left out one
     room: int = LIMIT  # the words left for the text itself
     long_ask: str = ""  # the whole question, where an option has the line of it that doesn't fit
+    uncut: str = ""  # the line of `background` that your yes adds, so the card on the board gives it in full: features/other_comments.md
 
     def below(self) -> list[str]:
         """The lines between the question and the options. The labels go where they would take the text past the limit."""

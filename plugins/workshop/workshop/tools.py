@@ -1638,8 +1638,8 @@ class Tools:
     def model_refused(self, work: Path, since: float) -> str:
         return transcripts.model_refused(work, since)
 
-    def spent(self, work: Path, since: float, until: float) -> dict[str, Any]:
-        return cost.spent(work, since, until)
+    def spent(self, work: Path, since: float, until: float, billed: Collection[str] = ()) -> dict[str, Any]:
+        return cost.spent(work, since, until, billed=billed)
 
     def approvers(self, url: str) -> list[str]:
         """Whose approval stands on the PR."""

@@ -470,7 +470,7 @@ class Reviews:
 
         if (text := read_agent_file(body := self.store.files(run) / PR_BODY)) is not None:
             self.tools.edit_pr_body(work, run.pr, protected_edit.with_files(self, run, text))
-            self.store.event(run, "pr_body_updated")
+            self.store.event(run, "pr_body_updated", sent_by="go")
             self._keep_earlier(body)  # sent once, so a retry or a later round doesn't send it again
         else:
             protected_edit.list_files(self, run)
@@ -668,7 +668,7 @@ class Reviews:
     def _cost_your_review(self, run: Run) -> None:
         if not run.handed_at:
             return
-        spent = self.tools.spent(Path(run.worktree), run.handed_at, self.clock())
+        spent = self._unbilled(run, run.handed_at, self.clock())
         run.handed_at = 0.0
         if spent["turns"]:
             self.store.event(run, "spent", step="your-review", **spent)
