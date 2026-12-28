@@ -256,7 +256,7 @@ class Answered(test_merge_wait.Waits):
     def two(self, *urls, refused=False, fails=False):
         """A run whose go on these PRs waits on checks, and which you have since answered in words, so it's back at work. With refused, GitHub turned the merge of URL down as you gave the go. With fails, the answer to that failed."""
         world = {"draft": dict.fromkeys(urls, True), "state": dict.fromkeys(urls, "OPEN"), "head": dict.fromkeys(urls, "a1"), "ci": dict.fromkeys(urls, "SUCCESS")}
-        self.approved, self.landed = [], []
+        self.approved, self.went_in = [], []
         self.tools.pr_state = lambda url, fresh=False: {"state": world["state"][url], "isDraft": world["draft"][url], "baseRefName": "main", "reviewDecision": ""}
         self.tools.checks = lambda url: (world["head"][url], [check("ci", world["ci"][url])])
         self.tools.mark_ready = lambda work, url: world["draft"].update({url: False})
@@ -264,7 +264,7 @@ class Answered(test_merge_wait.Waits):
         self.tools.approve = lambda url, body: self.approved.append(url)
 
         def land(url, admin, sha):
-            self.landed.append((url, sha))
+            self.went_in.append((url, sha))
             world["state"][url] = "MERGED"
 
         self.tools.merge = mock.Mock(side_effect=ToolError(ERROR)) if refused else land
@@ -328,7 +328,7 @@ class Answered(test_merge_wait.Waits):
                 self.assertEqual(self.offers(run), asked)
                 with contextlib.suppress(ToolError, KeyError):  # with no offer it's the command, which no list or a gate refuses
                     self.press(run)
-                self.assertEqual(([url for url, _ in self.landed], self.approved.count(URL)), ([], 1 + (how == "refused")))  # the merge that was refused approved it too
+                self.assertEqual(([url for url, _ in self.went_in], self.approved.count(URL)), ([], 1 + (how == "refused")))  # the merge that was refused approved it too
 
     def test_a_yes_to_something_else_gives_no_go_to_a_pr_that_waits(self):
         for change, state, first in itertools.product(("pushed to", "new target", "cancelled"), ("gate", "question", "blocked"), (False, True)):
@@ -354,7 +354,7 @@ class Answered(test_merge_wait.Waits):
                     self.assertEqual((merge_heads(self.engine.store.files(run))[URL], self.engine.store.read(MERGING)), ("a1", was))
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.tick(CI_SETTLE)
-                self.assertEqual((self.landed, self.approved, self.saved()), ([], [URL], None))
+                self.assertEqual((self.went_in, self.approved, self.saved()), ([], [URL], None))
 
     def test_a_yes_on_a_card_that_names_one_pr_leaves_the_go_of_another_that_waits(self):
         for change, state in itertools.product(("nothing", "pushed to", "new target", "cancelled", "no go"), ("gate", "question")):
@@ -379,13 +379,13 @@ class Answered(test_merge_wait.Waits):
                 was, approved = self.engine.store.read(MERGING), merge_heads(self.engine.store.files(run)).get(URL)
                 self.assertEqual((listed_heads(self.engine, run), self.offers(run)), (("#10 at a1",), True))
                 self.press(run, named=["#10 at a1"])
-                self.assertEqual((self.landed, self.engine.store.read(MERGING)), ([(WAITS, "a1")], was))
+                self.assertEqual((self.went_in, self.engine.store.read(MERGING)), ([(WAITS, "a1")], was))
                 self.assertEqual((approved, merge_heads(self.engine.store.files(run))[URL]), ("a1", "a1"))
                 with contextlib.redirect_stdout(io.StringIO()):
                     if change == "cancelled":  # before the yes it answers the run, so no card is left
                         cancel(self.engine, self.cfg, URL)
                     self.tick(CI_SETTLE)
-                self.assertEqual(self.landed, [(WAITS, "a1")] + [(URL, "a1")] * (change == "nothing"))
+                self.assertEqual(self.went_in, [(WAITS, "a1")] + [(URL, "a1")] * (change == "nothing"))
                 self.assertEqual(self.approved.count(URL), 1 + (change == "nothing"))
 
     def test_a_yes_that_leaves_a_pr_out_ends_no_merge_of_the_tick_for_its_stack(self):
@@ -433,7 +433,7 @@ class Answered(test_merge_wait.Waits):
                 said = self.press(run, named=named if card else None)
                 self.assertEqual(self.engine.store.read(MERGING) == was, card)
                 self.assertEqual((self.saved()["target"]["onto"], f"{URL} keeps the go it had." in said), ("main", True) if card else ("release", False))
-                self.assertEqual((self.landed, self.approved.count(WAITS), listed_heads(self.engine, run)), ([], int(gone == "waits"), ()))
+                self.assertEqual((self.went_in, self.approved.count(WAITS), listed_heads(self.engine, run)), ([], int(gone == "waits"), ()))
 
     def test_a_yes_that_names_no_pr_of_the_list_is_refused_and_changes_nothing(self):
         run, _ = self.two(URL)
@@ -446,14 +446,14 @@ class Answered(test_merge_wait.Waits):
             self.assertEqual((self.engine.store.read(MERGING), merge_heads(folder), self.engine.store.history()), was)
 
     def test_a_yes_never_merges_a_listed_pr_the_card_left_out(self):
-        self.tools.merge = lambda url, admin, sha: self.landed.append(url)
-        self.landed = []
+        self.tools.merge = lambda url, admin, sha: self.went_in.append(url)
+        self.went_in = []
         run = self.listing(URL, WAITS)
         path = self.engine.store.files(run) / MERGE_HEADS
         path.write_text(json.dumps({URL: "a1", WAITS: "a1", "held": {URL: "it failed"}}), encoding="utf-8")  # as the agent can write it
         self.assertEqual(listed_heads(self.engine, run), ("#10 at a1",))
         self.press(run, named=["#10 at a1"])
-        self.assertEqual(self.landed, [WAITS])
+        self.assertEqual(self.went_in, [WAITS])
 
     def test_asking_by_name_never_hides_what_the_run_waits_on(self):
         for state in ("gate", "question", "blocked"):
@@ -486,6 +486,60 @@ class Answered(test_merge_wait.Waits):
         self.press(run)
         self.assertEqual((self.merged, self.answers), (["a1"], [TOLD]))
 
+    def test_a_run_owed_its_answer_gets_that_alone_with_the_saved_reasons(self):
+        random_ = random.Random(1527)
+        for case in range(30):
+            with self.subTest(case=case):
+                self.setUp()
+                urls, fate, _, calls = self.several(random_, ("lands", "502", "refused"))
+                run = self.listing(*urls)
+                del self.engine.answer
+                run = self.asks(run, UNRELATED.partition("\n\n")[0])
+                with mock.patch.object(self.engine, "answer", side_effect=OSError("no answer")), self.assertRaises(OSError):
+                    self.press(run)
+                was = list(calls), self.held()
+                said = self.press(self.engine.store.find(run.key), person=random_.choice((True, False)))
+                run = self.engine.store.find(run.key)
+                self.assertEqual(((calls, self.held()), run.stands, self.left(run)), (was, "working", []))
+                self.assertEqual(said.partition("\n")[0], f"Approved and merged: {', '.join(url for url in urls if fate[url] != 'refused') or 'none'}.")
+                self.assertEqual([url for url in urls if f"{url}: {ERROR}" in said], [url for url in urls if fate[url] == "refused"])
+                self.assertIn(said, (self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"))
+
+    def test_a_run_owed_its_answer_hears_of_a_merge_since_and_takes_no_yes_with_wrong_names(self):
+        run = self.listing()
+        del self.engine.answer
+        run = self.asks(run, UNRELATED.partition("\n\n")[0])
+        with mock.patch.object(self.tools, "merge", side_effect=ToolError(ERROR)), mock.patch.object(self.engine, "answer", side_effect=OSError), self.assertRaises(OSError):
+            self.press(run)
+        self.tools.pr["state"] = "MERGED"
+        run = self.engine.store.find(run.key)
+        for named in ([], ["#9 at a1"]):
+            with self.subTest(named), self.assertRaisesRegex(ToolError, "Open it again"):
+                self.press(run, named=named)
+        self.assertEqual((self.engine.store.find(run.key).stands, self.press(run), self.merged), ("wait", TOLD, []))
+
+    def test_a_yes_to_the_newest_question_wins_over_an_earlier_go(self):
+        """PR 9 waits on a go from an earlier question. You give PR 10 its go on the newest card, or both by hand, and one of them gets a push."""
+        for pushed, named, later in itertools.product((URL, WAITS), (["#10 at a1"], None), (False, True)):
+            with self.subTest(pushed=pushed, named=named, later=later), mock.patch("workshop.basewatch.catch_up", return_value=None), contextlib.redirect_stdout(io.StringIO()):
+                self.setUp()
+                run, world = self.two(URL)
+                for part, value in (("draft", True), ("state", "OPEN"), ("head", "a1"), ("ci", "SUCCESS")):
+                    world[part][WAITS] = value
+                (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n{WAITS}\n", encoding="utf-8")
+                run = self.stops_next(run, "question")
+                self.assertEqual(merge_heads(self.engine.store.files(run))["go"], "earlier")
+                self.press(run, named=named)
+                if later:  # it asks once more, and a second yes to the old card gives nothing
+                    self.engine.answer(self.engine.store.find(run.key), "Carry on.")
+                    run = self.stops_next(self.engine.store.find(run.key), "question")
+                    self.press(run, named=["#10 at a1"])
+                world["head"][pushed] = "b2"
+                self.tick(CI_SETTLE)
+                run, asks = self.engine.store.find(run.key), f"Approve and merge #{pushed.rsplit('/', 1)[-1]} at b2?"
+                self.assertEqual((run.stands, asks in run.reason), ("working", False) if later else ("wait", True))
+                self.assertNotIn((pushed, "b2"), self.went_in)
+
     def test_the_question_about_a_pr_whose_go_has_ended_says_why(self):
         for how, says, head in (("cancelled", "#9 wasn't merged (you cancelled the merge), now at a1.", "a1"), ("pushed to", "#9 changed since you approved it, now at b2.", "b2")):
             with self.subTest(how), mock.patch("workshop.basewatch.catch_up", return_value=None):  # or the second merge waits on the first
@@ -496,11 +550,11 @@ class Answered(test_merge_wait.Waits):
                 self.press(run)
                 self.tick(CI_SETTLE)
                 run = self.engine.store.find(run.key)
-                self.assertEqual((self.landed, run.stands), ([(WAITS, "a1")], "wait"))
+                self.assertEqual((self.went_in, run.stands), ([(WAITS, "a1")], "wait"))
                 self.assertIn(says, run.reason)
                 self.press(run)
                 self.tick(CI_SETTLE)
-                self.assertEqual(self.landed[1:], [(URL, head)])
+                self.assertEqual(self.went_in[1:], [(URL, head)])
 
     def test_a_go_that_ends_as_workshop_is_cut_short_takes_its_commit_with_it(self):
         for ci, target, fault in (("FAILURE", "workshop.merging.leave_notice", KeyboardInterrupt), ("SUCCESS", "workshop.merging.merge_listed", OSError)):

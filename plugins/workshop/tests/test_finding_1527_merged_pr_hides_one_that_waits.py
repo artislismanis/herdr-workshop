@@ -18,12 +18,12 @@ UNRELATED = "Ask: Use tabs in the file?\nWhy now: It has both.\nOption 1: Tabs. 
 
 class MergedPrHidesOneThatWaits(test_merge_wait.Waits):
     def renewed(self, asks):
-        draft, state, base, landed = {URL: True, FIRST: False}, {URL: "OPEN", FIRST: "OPEN"}, {URL: "main", FIRST: "main"}, []
+        draft, state, base, went_in = {URL: True, FIRST: False}, {URL: "OPEN", FIRST: "OPEN"}, {URL: "main", FIRST: "main"}, []
         self.tools.pr_state = lambda url, fresh=False: {"state": state[url], "isDraft": draft[url], "baseRefName": base[url], "reviewDecision": ""}
         self.tools.checks = lambda url: ("a1", [check("ci", "SUCCESS")])
         self.tools.mark_ready = lambda work, url: draft.update({url: False})
         self.tools.approve = lambda url, body: None
-        self.tools.merge = lambda url, admin, sha: (landed.append(url), state.update({url: "MERGED"}))
+        self.tools.merge = lambda url, admin, sha: (went_in.append(url), state.update({url: "MERGED"}))
         with contextlib.redirect_stdout(io.StringIO()), mock.patch("workshop.basewatch.catch_up", return_value=None):
             run = self.engine.start("repo", "DE-0", self.root, "main", to_draft(), self.source)
             folder = self.engine.store.files(run)
@@ -31,7 +31,7 @@ class MergedPrHidesOneThatWaits(test_merge_wait.Waits):
             (folder / MERGE_HEADS).write_text(f'{{"{FIRST}": "a1", "{URL}": "a1"}}', encoding="utf-8")
             answer, self.engine.answer = self.engine.answer, mock.Mock()
             merge_listed(self.engine, self.cfg, run)
-            self.assertEqual((landed, self.saved() is not None), ([FIRST], True))
+            self.assertEqual((went_in, self.saved() is not None), ([FIRST], True))
             if asks:
                 (folder / "ask.md").write_text(UNRELATED, encoding="utf-8")
                 self.tools.statuses[run.step_agent or run.agent] = "idle"
