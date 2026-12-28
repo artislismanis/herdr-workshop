@@ -520,6 +520,19 @@ class Draft(Drafted):
         self.file().write_text(NEW)
         self.left_alone()
 
+    def test_a_list_of_replies_emptied_after_the_run_ended_still_waits_for_your_go(self):
+        needs_you = '[{"comment": 12, "reply": "", "needs_you": true}]'
+        for replies in (ASKED, needs_you, "[", "{}", "null", ""):
+            with self.subTest(replies):
+                self.fresh()
+                self.drafts(replies=replies)
+                (self.file().parent / "replies.json").write_text("[]")
+                self.left_alone()
+                self.assertIn("it ended with a reply for you", self.waits()[0])
+                self.assertEqual(self.tick(), [])
+                self.engine.send_replies(self.now_())
+                self.assertEqual(self.posted, [(BEGUN, NEW)])
+
     def test_a_run_saved_with_no_record_of_its_draft_or_first_text_waits(self):
         for gone in ("drafted", "body_begun"):
             with self.subTest(gone):

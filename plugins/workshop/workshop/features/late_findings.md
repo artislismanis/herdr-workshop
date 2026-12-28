@@ -43,7 +43,7 @@ Otherwise the run waits for you. The tick still needs [a review of the new head]
 A reply run can draft a new PR description in `pr-body.md`. The tick posts it with no go, then starts the review of the new head. All of these must be true:
 
 - The run pushed a head, and [its review](land.md#a-head-a-reply-run-pushed) is due. This takes low risk and a PR the tick could then merge.
-- `replies.json` is there and empty.
+- `replies.json` is there and empty. It was already empty when the run ended. Emptying it later doesn't let the description out.
 - Each finding has a fix, and the comment is on the PR. No fix or edit waits in the checkout.
 - `pr-body.md` reads as it did when the run ended. It has text and is a plain file of 1 MB at most.
 - Nobody changed the description after the run began. Lines that workshop adds for protected files or old faults don't count. Nor do line endings or blank space at the end.
