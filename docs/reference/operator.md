@@ -90,7 +90,7 @@ In a checkout workshop made, it puts clean files back. Any other change stops th
 
 Only you clear a stop for files a read-only step changed. Look at the files, then retry on the board or run `workshop retry <repo>/<key>` in your own terminal. You can use `workshop decide` in both places too.
 
-At that stop, workshop refuses these commands from the Principal and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer.
+At that stop, workshop refuses these commands from the Principal or a workstream Lead and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer. For a Lead, its own settings refuse `note`, which clears no such stop.
 
 A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
@@ -99,7 +99,7 @@ Before workshop sends that prompt, it marks it as sent and saves the run. A proc
 
 ### A stop for spend
 
-Only you clear a [stop for spend](cost-and-trust.md#cost). Workshop refuses the Principal the commands it refuses for changed files. It refuses `drop` and `merge-listed` too.
+Only you clear a [stop for spend](cost-and-trust.md#cost). Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too.
 
 ### Saved looks
 

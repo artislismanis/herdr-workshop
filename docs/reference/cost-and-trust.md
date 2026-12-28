@@ -23,7 +23,7 @@ All of this comes from `~/.local/state/workshop/events.jsonl`, one JSON object a
 
 - You get a notice at 80% of the budget and another at 100%. Each gives the spend by step, and the run carries on. If one step passes both, you get only one.
 - At twice the budget the run is `held`, once. The stop gives the spend, the budget, the spend by step and the steps left. `a` on the board offers to carry on or to run the step again, and `d` drops it. Your go holds for the rest of the run.
-- Only you clear that stop. The tick and the Operator leave it alone. [Workshop refuses the Principal](operator.md#a-stop-for-spend) there.
+- Only you clear that stop. The tick and the Operator leave it alone. [Workshop refuses the Principal and each workstream Lead](operator.md#a-stop-for-spend) there.
 - `budget_stop = false` takes that stop away and leaves the notices. A repo's table beats the top level. A change to `max_usd` moves the notices and the stop, from the next finished step. It never clears a stop or undoes your go.
 - Workshop checks the spend as each agent step finishes, so one long step can overshoot before workshop sees it. Workshop also checks it before a build takes a rung of its [effort ladder](../../plugins/workshop/workshop/features/ladder.md#the-budget). A talk with you is never stopped, only noticed, and nor is a run after its last step.
 - Some spend isn't seen: a step that times out or whose agent goes records none, unless a rule starts it again, and a model with no price counts as 0, which the breakdown marks `plus unpriced`.

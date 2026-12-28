@@ -150,8 +150,8 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 - A stopped agent step with the code `question` is one of two kinds. Where the step was still under way, it is a prompt in the pane. Else the step ended with a question. Any other run with `stop` in `held_as` is a failure.
 - A run stopped for spend is a failure too. So is a wait that no agent can read an answer to.
 - A question counts as one a review asks only where that review can send work to the build. A gate names no step for a change where the pipeline sets none.
-- Only you clear a stop for files a read-only step changed. There, workshop refuses [each command of the Principal that could clear it](operator.md#changes-left-by-a-read-only-step), `rethink` included.
-- Only you clear a [stop for spend](cost-and-trust.md#cost). There workshop refuses each command of the Principal that could clear it. `drop` and `merge-listed` are two of them.
+- Only you clear a stop for files a read-only step changed. There, workshop refuses [each command of the Principal or a workstream Lead that could clear it](operator.md#changes-left-by-a-read-only-step), `rethink` included.
+- Only you clear a [stop for spend](cost-and-trust.md#cost). There workshop refuses each command of the Principal or a workstream Lead that could clear it. `drop` and `merge-listed` are two of them.
 - Every other command keeps its own rules, such as `talk`, `hold` and `rethink`.
 
 `approve`, `send-to`, `answer`, `retry`, `override` and `merge-listed` check the stop again under the lock. So does `decide`. If the run has moved, they send nothing and say so. [An answer lands on one stop](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) says what counts as moved and what the board checks.

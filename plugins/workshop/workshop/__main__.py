@@ -568,7 +568,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
     engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
-    by_principal = command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person and acting.sent_by_principal(root)
+    sender = acting.agent_sender(root) if command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person else ""
+    by_principal = sender == acting.THE_PRINCIPAL
     engine.principal = by_principal and not decided and command in WORDED_COMMANDS | {"drop"}
     engine.deciding = decided
 
@@ -586,8 +587,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
 
     def yours(run: Run, spend_only: bool = False) -> Run:
         """The run, where its stop isn't the person's alone to clear."""
-        if by_principal:
-            stops.only_the_persons(run, spend_only)
+        if sender:
+            stops.only_the_persons(run, spend_only, sender)
         return run
 
     def begun(key: str) -> None:

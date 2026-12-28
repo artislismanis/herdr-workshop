@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import test_principal_words
+from cli_patch import cli_patch
 from test_engine_safety import Priced
 from test_note import NEW, PLAIN
 from workshop.features import ladder
@@ -258,6 +259,21 @@ class Principal(test_principal_words.Sent):
             for by in ("principal", "unread"):
                 with self.subTest(name, by=by):
                     self.refused(*argv, by=by)
+
+    def test_a_lead_is_refused_each_command_that_clears_it(self):
+        self.stopped()
+        for name, argv in self.COMMANDS.items():
+            if argv[0] != "note":  # a note leaves the stop in place, and the settings of a Lead refuse the command
+                with self.subTest(name):
+                    self.refused(*argv, by="a Lead")
+
+    def test_a_lead_still_restarts_a_run_at_another_stop(self):
+        self.tools.spent = lambda *window: {"usd": 0.0, "turns": 1, "model": "m", "tokens_in": 1, "tokens_out": 1}
+        self.build(self.to_build(PLAIN))
+        self.stop_it()
+        with cli_patch("begin", side_effect=lambda *_, **__: self.load()) as begin:
+            self.send(*self.COMMANDS["start --restart"], by="a Lead")
+        begin.assert_called_once()
 
     def test_decide_is_refused_whatever_it_would_send(self):
         self.stopped()
