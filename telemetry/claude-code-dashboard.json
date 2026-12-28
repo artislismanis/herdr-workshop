@@ -83,7 +83,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH logged AS (SELECT ago * 1 AS ago, __value__ AS usd FROM A WHERE ago <> '-'), dated AS (SELECT usd, ago - (SELECT MIN(ago) FROM logged) AS back FROM logged) SELECT SUM(CASE WHEN back < 7 THEN usd END) AS `Last 7 whole days`, CASE WHEN MAX(back) >= 13 THEN SUM(CASE WHEN back < 7 THEN usd END) / NULLIF(SUM(CASE WHEN back BETWEEN 7 AND 13 THEN usd ELSE 0 END), 0) - 1 END AS `Change from the week before` FROM dated"
+          "expression": "WITH logged AS (SELECT ago * 1 AS ago, __value__ AS usd FROM A WHERE ago <> '-'), dated AS (SELECT usd, ago - (SELECT MIN(ago) FROM logged) AS back FROM logged) SELECT SUM(CASE WHEN back < 7 THEN usd END) AS `7 days to the newest day logged`, CASE WHEN MAX(back) >= 13 THEN SUM(CASE WHEN back < 7 THEN usd END) / NULLIF(SUM(CASE WHEN back BETWEEN 7 AND 13 THEN usd ELSE 0 END), 0) - 1 END AS `Change from the week before` FROM dated"
         }
       ],
       "fieldConfig": {
