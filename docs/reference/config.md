@@ -375,8 +375,9 @@ Sets up the [Operator](operator.md), which looks at runs that stop for you.
 |---|---|---|
 | `enabled` | `false` turns the Operator off | `true` |
 | `model` | The model of the Operator | `"claude-opus-5-5"` |
-| `daily_usd` | What its looks may cost in a day, bar those at stops | `5` |
+| `daily_usd` | What its looks may cost in a day. Stops and follow-up work items have their own caps | `5` |
 | `stops_usd` | What its looks at stops may cost in a day | `5` |
+| `follow_ups_usd` | What [follow-up work items](operator.md#follow-up-work-items) may cost in a day. They come from `security` findings and `pre-existing` findings of `ai-review`. `0` makes none | `2` |
 | `act` | [Chores done alone](operator.md#chores-the-operator-does-alone): `fix`, `merge`, `resume`, `work_items`, `merge-finished` and `install` | `[]` |
 
 ## `[principal]`

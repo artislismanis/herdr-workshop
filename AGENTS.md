@@ -12,7 +12,15 @@ This file holds the conventions of the repo. For how work moves, see "Whose rule
 
 Run from the repo root. CI (`.github/workflows/ci.yml`) runs all of these, and none needs a model or credentials.
 
-CI runs them side by side. `.github/ci-part.sh` splits the test files between its jobs. A new test file joins a part by itself.
+CI runs them side by side. `.github/ci-part.sh` splits the test files between its jobs by the seconds in `.github/ci-times.txt`. A new test file joins a part by itself.
+
+To make `.github/ci-times.txt` again, run this. It reads five green runs:
+
+```bash
+logs=$(mktemp -d)
+for id in $(gh run list --workflow ci --branch main --status success --limit 5 --json databaseId --jq '.[].databaseId'); do gh run view "$id" --log > "$logs/$id.log"; done
+.github/ci-times.py "$logs"/*.log
+```
 
 Run a full suite as `plugins/workshop/bin/workshop suite -- <command>`, so one runs at a time on the machine. A full `./lint.sh` does that itself. Where workshop's prompt says to leave the full suite to CI, run named test files instead.
 

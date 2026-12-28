@@ -1,6 +1,7 @@
 """Each kind of stop takes the commands that fit it: docs/reference/commands.md, Answering a stop."""
 
 import isolation  # noqa: F401
+import copy
 import itertools
 import os
 import random
@@ -24,6 +25,7 @@ from workshop.stopcards import cards
 from workshop.tick import tick
 from test_retry_hooks_person import BOARD, TERMINAL
 
+PIECES = 5  # shares no factor with 8, so each piece gets all 8 states of a step
 REPO = Path(__file__).resolve().parents[3]
 PIPELINES = sorted(path.stem for path in (REPO / "plugins/workshop/pipelines").glob("*.toml"))
 STANDS = {
@@ -322,26 +324,29 @@ class Table(test_send_to.Sends):
             found = found - ({"send-to"} if stops.kind(run) != stops.OPEN_GATE else set()) | {f"send-to {step}" for step in self.engine.nameable(run)}
         return sorted(found)
 
-    def test_each_command_a_stop_names_works_there(self):
+    def each_named_command_works(self, piece):
         sent = {"approve": [], "send-to": ["Do it again"], "answer": ["Yes"], "retry": ["Go on"], "override": ["Fine"], "published": ["artifact", "https://claude.ai/artifact/1"]}
-        walked = 0
+        states = []
         for pipeline in PIPELINES:
             ids = [one["id"] for one in load(pipeline)["steps"]]
             for step, status, merged, code in itertools.product([*ids, ""], ("stop", "wait"), ("", "them"), ("", "question")):
-                state = (pipeline, step, status, {"merged_by": merged, "reason_code": code})
-                run = self.walked(*state[:3], **state[3])
-                self.assertTrue(stops.takes(self.engine, run), state)
-                for command in self.named(run):
-                    with self.subTest(state=state, command=command):
-                        self.walked(*state[:3], **state[3])
-                        name, _, to = command.partition(" ")
-                        code_, _, err = self.run_main(name, "repo/DE-1", *filter(None, [to]), *sent[name], **TERMINAL)
-                        self.assertEqual(code_, 0, err)
-                        walked += 1
-        self.assertGreater(walked, 1000)
+                states.append((pipeline, step, status, {"merged_by": merged, "reason_code": code}))
+        walked = 0
+        for state in states[piece::PIECES]:
+            run = self.walked(*state[:3], **state[3])
+            self.assertTrue(stops.takes(self.engine, run), state)
+            for command in self.named(run):
+                with self.subTest(state=state, command=command):
+                    self.walked(*state[:3], **state[3])
+                    name, _, to = command.partition(" ")
+                    code_, _, err = self.run_main(name, "repo/DE-1", *filter(None, [to]), *sent[name], **TERMINAL)
+                    self.assertEqual(code_, 0, err)
+                    walked += 1
+        self.assertGreater(walked, 1000 // PIECES)
 
-    def test_a_command_that_worked_at_a_stop_before_it_took_an_answer_still_works(self):
-        dice, seen = random.Random(1257), {}
+    def drawn(self):
+        """The commands to try at each turn. One seeded stream gives every piece the same ones."""
+        dice, bases = random.Random(1257), {}
         for turn in range(500):
             pipeline = dice.choice(PIPELINES)
             step, status = dice.choice([*(one["id"] for one in load(pipeline)["steps"]), ""]), dice.choice(("stop", "stop", "wait"))
@@ -351,17 +356,27 @@ class Table(test_send_to.Sends):
                 "pr": dice.choice(("", "https://github.com/o/r/pull/9")),
             }
             state = (pipeline, step, status, fields)
-            worked = took(self.engine, self.walked(*state[:3], **fields))
+            if state[:3] not in bases:
+                bases[state[:3]] = self.walked(*state[:3])
+            run = copy.copy(bases[state[:3]])
+            for field, value in fields.items():
+                setattr(run, field, value)
+            worked = took(self.engine, run)
             for name in ("retry", "override", "send-to"):
-                if not (commands := [one for one in worked if one.partition(" ")[0] == name]):
-                    continue
-                command, run = dice.choice(commands), self.walked(*state[:3], **fields)
-                with self.subTest(turn=turn, state=state, command=command):
-                    code, _, err = self.run_main(*spell(command, "repo/DE-1", "Go on"), **TERMINAL)
-                    self.assertEqual(code, 0, err)
-                    self.assertNotEqual(self.engine.store.find("repo/DE-1"), run)
-                at = name, stops.kind(run)
-                seen[at] = seen.get(at, 0) + 1
+                if commands := [one for one in worked if one.partition(" ")[0] == name]:
+                    yield turn, state, dice.choice(commands), (name, stops.kind(run))
+
+    def each_old_command_works(self, piece):
+        seen = {}
+        for turn, state, command, at in self.drawn():
+            seen[at] = seen.get(at, 0) + 1
+            if turn % PIECES != piece:
+                continue
+            run = self.walked(*state[:3], **state[3])
+            with self.subTest(turn=turn, state=state, command=command):
+                code, _, err = self.run_main(*spell(command, "repo/DE-1", "Go on"), **TERMINAL)
+                self.assertEqual(code, 0, err)
+                self.assertNotEqual(self.engine.store.find("repo/DE-1"), run)
         for name in ("retry", "override", "send-to"):
             for kind in (stops.STEP_QUESTION, stops.FAILURE):
                 self.assertGreater(seen.get((name, kind), 0), 5, (name, kind))
@@ -430,6 +445,10 @@ class Table(test_send_to.Sends):
 
 for name in [name for name in dir(test_send_to.Sends) if name.startswith("test_")]:
     setattr(Table, name, None)  # its tests run in test_send_to.py
+
+for piece in range(PIECES):
+    setattr(Table, f"test_each_command_a_stop_names_works_there_{piece}", lambda self, piece=piece: self.each_named_command_works(piece))
+    setattr(Table, f"test_a_command_that_worked_at_a_stop_before_it_took_an_answer_still_works_{piece}", lambda self, piece=piece: self.each_old_command_works(piece))
 
 
 if __name__ == "__main__":

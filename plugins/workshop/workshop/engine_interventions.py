@@ -148,7 +148,7 @@ class Interventions:
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
-        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data)  # a step waiting to try again, or on shared files, which a person can call off
+        timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data or run.waits_for_base)  # a step waiting to try again, on shared files or on the base, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
         looks = word == "retry" and run.waits_for_data  # it looks at once
         if run.stands not in ("stop", "wait") and not (timed or looks or queued) and not (word == "drop" and run.your_turn):

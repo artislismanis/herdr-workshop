@@ -469,7 +469,7 @@ def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
     week = [e for e in events if e["type"] in ("operator_answered", "operator_retried", "operator_left") and recent(e, 7)]
-    today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") == "operator" and recent(e, 1))
+    today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") in ("operator", "follow-ups") and recent(e, 1))
     if not week and not today:
         return []
     answered, retried = (sum(e["type"] == kind for e in week) for kind in ("operator_answered", "operator_retried"))
@@ -496,7 +496,7 @@ def doing(run: Run) -> str:
         return "preprod"
     if run.stands == "working" and run.stalled:
         return "stalled"
-    return "working" if run.stands == "working" and not run.wake_at and not run.queued_at else "waiting"
+    return "working" if run.stands == "working" and not run.wake_at and not run.queued_at and not run.waits_for_base else "waiting"
 
 
 def rank(word: str, run: Run | None = None) -> int:
