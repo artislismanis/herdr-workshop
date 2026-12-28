@@ -16,7 +16,7 @@ Each word is a size and a risk, from `S-low` to `L-high`. No word stands for eve
 
 ### Queueing by the Principal
 
-`workshop queue <repo>/<key>` adds the delivery label. In Jira it then moves the work item too. It refuses the Principal a work item that `queue` leaves out, unless [you clicked for it](#queueing-on-your-click-in-the-principal-chat). It also refuses one that lacks a size or a risk. Two more commands start work, and the same list holds the Principal there:
+`workshop queue <repo>/<key>` adds the delivery label. In Jira it then moves the work item too. It refuses the Principal a work item that `queue` leaves out, unless [you clicked for it](#queueing-on-your-click-in-the-principal-chat) or [typed the go](typed_go.md). It also refuses one that lacks a size or a risk. Two more commands start work, and the same list holds the Principal there:
 
 - `workshop start` on a work item that isn't queued. The Principal can always start one that is in the queue or ran already.
 - `workshop prepare` on a work item that needs no talk, as it goes straight to the queue.
@@ -33,7 +33,7 @@ Once `max_active` runs are going, `workshop start` from the Principal queues the
 
 ### Queueing on your click in the Principal chat
 
-Ask the Principal to queue any work item. It opens a question box with the title, the size and the risk. The box also says what the work item waits on and what it clashes with. Your click on `Queue <repo>/<key>` lets the Principal queue that work item, whatever the list holds. Your typed words alone never do.
+Ask the Principal to queue any work item. It opens a question box with the title, the size and the risk. The box also says what the work item waits on and what it clashes with. Your click on `Queue <repo>/<key>` lets the Principal queue that work item, whatever the list holds. `queue <repo>#<number>`, [typed in that chat](typed_go.md), does the same with no box.
 
 - The Principal can use a click once, within 24 hours. The click ends early if the title, size or risk changes.
 - It queues only the work items the box names. A split work item needs its own question or a place on the list.
@@ -43,9 +43,9 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 ### Settling a gate on your click
 
-In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. In the Principal chat, [a go you type](typed_go.md) does it too. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
 
-Typed words save a click in three forms alone:
+Words typed in the box save a click in three forms alone:
 
 - They name an option. `Waiting on data` counts too, at a gate that takes it.
 - At an analysis, they start `places:`.
@@ -64,7 +64,7 @@ A session saves a click only where it has [the hook](question_guard.md#in-your-o
 
 One hook runs before the box opens. It checks the text against what workshop reads and notes the id of the call. It refuses a call that already holds `answers`. A second hook runs after your click and saves it only for a noted id.
 
-The noted id and the saved click are files in `agent-settings/goes/` in the state folder. The Principal is refused writes there, but [your other sessions aren't](#limits-of-the-guard). A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
+The noted id and the saved click are files in `agent-settings/goes/` in the state folder. A go you type is saved there too, and [the transcript proves it](typed_go.md#what-proves-you-typed-it). The Principal is refused writes there, but [your other sessions aren't](#limits-of-the-guard). A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
 
 ### Queueing from a talk or the board
 
@@ -157,11 +157,11 @@ Workshop merges a stack it built itself from the bottom, one PR at a time. The t
 
 ### How workshop knows a command is yours
 
-A merge or a start is yours where you press a key on the board. It is yours too where you type the command in a terminal. Workshop looks for `CLAUDECODE`, which Claude Code sets in each shell it runs. A command with that mark counts as from the Principal. At a gate it needs [your click](#settling-a-gate-on-your-click), `! workshop approve` too. So does a command with a Claude session above it. The same goes for one the timer runs. It also goes for one from a script with no terminal, such as a cron job.
+A merge or a start is yours where you press a key on the board. It is yours too where you type the command in a terminal. Workshop looks for `CLAUDECODE`, which Claude Code sets in each shell it runs. A command with that mark counts as from the Principal. At a gate it needs [your click](#settling-a-gate-on-your-click) or your typed go, `! workshop approve` too. So does a command with a Claude session above it. The same goes for one the timer runs. It also goes for one from a script with no terminal, such as a cron job.
 
 The same rule says whose `workshop retry` accepts [changed hooks](../../../../docs/reference/safety.md#safety). A retry that counts as from the Principal accepts none, even after your yes. That takes in `! workshop retry` in a Claude session.
 
-Your own merge needs no table, unless workshop fixes a conflict in it first. A separate setting, `merge = "admin"` under `[repos.my-app]`, lets your own merges skip a missing review. It isn't part of the `without_me` table. The Principal can't merge past the table, even on your word. Press `M` on the board, or run the command in your own terminal. To queue a work item the list leaves out, [your click in the chat](#queueing-on-your-click-in-the-principal-chat) is enough.
+Your own merge needs no table, unless workshop fixes a conflict in it first. A separate setting, `merge = "admin"` under `[repos.my-app]`, lets your own merges skip a missing review. It isn't part of the `without_me` table. The Principal can't merge past the table, even on your word. Press `M` on the board, or run the command in your own terminal. To queue a work item the list leaves out, [your click](#queueing-on-your-click-in-the-principal-chat) or [your typed go](typed_go.md) in the chat is enough.
 
 ### Limits of the guard
 
@@ -174,6 +174,9 @@ The settings of the Principal refuse the merge commands of `gh`. They refuse the
 - An agent you start outside workshop has none of these rules.
 - A script of the Principal can fake a click, as it runs as you. It can write the saved click or hide that it runs in the Principal.
 - Your other sessions have none of those rules, so one can write a saved click.
+- An agent that types into the pane of the Principal looks like you, so its words can be a typed go.
+- A second session you start in the folder of the Principal has the same transcripts folder. A script can edit the transcript there.
+- A typed go from a phone, through `remote_control`, is untested. Where the mark of a person is missing there, the go doesn't count.
 - A script with no `CLAUDECODE` and no session above it needs no click. [The log](audit.md#who-gave-the-answer) has its answer as `session`.
 - A Lead can press keys in the pane of the Principal. So can an agent you start outside workshop. The Principal itself is refused `herdr` commands that type into its own pane.
 

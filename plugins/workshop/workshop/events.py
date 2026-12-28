@@ -174,7 +174,7 @@ EVENTS = {
         "2026-11-29",
         "You did something to a run, logged before the event for what came of it.",
         {"what": Field("`answer`, `retry`, `override`, `drop`, `resume`, `approve`, `reject`, `talk`, `over-cap`, `restart` or `your-review`", mark=NAME), "step": Field("the step the run was at, empty if none", mark=ID)},
-        {"source": Field("how it came in: `click`, `board`, `terminal`, `comment` or `session`", "2026-12-28", mark=NAME, sent_as="answer_source")},
+        {"source": Field("how it came in: `click`, `typed`, `board`, `terminal`, `comment` or `session`", "2026-12-28", mark=NAME, sent_as="answer_source")},
     ),
     "kept_notice": Event("2026-12-22", "You got the notice that a worktree stays.", {"reason": REASON}),
     "kept_worktree": Event("2026-11-01", "A finished run's worktree couldn't be removed, or holds work, so it stays.", {"reason": REASON}),

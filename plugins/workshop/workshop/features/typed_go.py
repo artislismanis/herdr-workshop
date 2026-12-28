@@ -1,0 +1,292 @@
+"""A go the person types in the Principal chat, such as `queue #12`. A hook matches fixed words before the model reads them, and the transcript proves who typed them: typed_go.md."""
+
+import hashlib
+import json
+import re
+import sys
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from .. import acting, stops
+from .. import without_me as rules
+from ..backlog import github_repo
+from ..engine import STOPS, Engine
+from ..engine_base import at_gate
+from ..events import ID, NAME, Event, Field
+from ..shell import ToolError
+from ..sources import CommandSource, MarkdownSource, owner
+from ..store import Run, read_state
+from ..transcripts import fields, typed_after, waited
+from . import Command, asks, gate_pick, question_guard
+from .hide_tokens import hide
+
+TYPED = "typed"
+PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
+EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
+ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*))"
+GO = re.compile(rf"(?:{EASY}\s+)*(?P<act>queue|approve)\s+{ITEM}(?:\s+{EASY})*[.!]*", re.I)
+BACK = re.compile(rf"(?:{EASY},?\s+)*send\s+back\s+{ITEM}\s*:(?P<words>.*)", re.I)
+OPTION = re.compile(rf"(?:{EASY},?\s+)*{ITEM}\s+(?P<words>[^?]+)", re.I)
+NO = re.compile(rf"(?:no|not\s+now|(?:don['\u2019]?t|do\s+not)(?:\s+(?:queue|approve|merge|send\s+back))?)\s+{ITEM}\b", re.I)
+ONLY_EASY = re.compile(rf"{EASY}(?:\s+{EASY})*[.!]*", re.I)
+CLAUSE = re.compile(r"[,;]|\band\b", re.I)
+
+
+class Go(NamedTuple):
+    act: str  # `queue`, `approve`, `send back`, `option` or `no`
+    repo: str  # as typed, or empty
+    key: str
+    said: str
+    words: str = ""
+
+    @property
+    def item(self) -> str:
+        return f"{self.repo}#{self.key}"
+
+    def fits(self, repo: str, key: str) -> bool:
+        return self.key == key and self.repo.casefold() in ("", repo.casefold())
+
+
+class Remark(ToolError):
+    """The words name an item but no decision that waits, so they are talk and the hook says nothing."""
+
+
+# The words
+
+
+def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
+    return Go(act, found["repo"] or found["named"] or "", found["number"] or found["key"], said.strip(), words.strip())
+
+
+def read(text: str) -> tuple[list[Go], list[Go]]:
+    """The goes of a message, and what it takes back. One that holds any other words has no goes. A change after `send back` runs to the end of the message."""
+    goes, backs, talk = [], [], False
+    lines = text.strip().split("\n")
+    for at, line in enumerate(lines):
+        if found := BACK.fullmatch(line := line.lstrip()):
+            rest = lines[at + 1 :]
+            goes.append(go_from("send back", found, "\n".join([line, *rest]), "\n".join([found["words"], *rest])))
+            break
+        if found := OPTION.fullmatch(line := line.rstrip()):
+            no = asks.plain(found["words"]) in ("no", "not now")
+            (backs if no else goes).append(go_from("no" if no else "option", found, line, found["words"]))
+            continue
+        for clause in filter(None, map(str.strip, CLAUSE.split(line))):
+            if found := NO.match(clause):
+                backs.append(go_from("no", found, clause))
+            elif found := GO.fullmatch(clause):
+                goes.append(go_from(found["act"].lower(), found, clause))
+            else:
+                talk = talk or not ONLY_EASY.fullmatch(clause)
+    return [] if talk else list(dict.fromkeys(goes)), backs
+
+
+# The item
+
+
+def is_open(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> bool:
+    """Whether the repo has a live run, an open work item or an open PR with this number."""
+    if any(run.repo == name and key in (run.key, run.work_item) and not run.over and run.stands != "finished" for run in engine.store.all()):
+        return True
+    source = owner(rules.prepare_source(cfg, name).work_item, key)[0]
+    if isinstance(source, (CommandSource, MarkdownSource)) and any(item.key == key for item in source.backlog()):
+        return True
+    return engine.tools.numbered(slug_of(cfg, name), key).get("open", False)
+
+
+def slug_of(cfg: dict[str, Any], name: str) -> str:
+    if not (slug := github_repo(Path(cfg["repos"][name]["path"]).expanduser())):
+        raise ToolError(f"{name} has no GitHub remote that can be read")
+    return slug
+
+
+def place(engine: Engine, cfg: dict[str, Any], one: Go) -> str:
+    """The repo of the item. A bare number must fit one repo alone, and every repo must be readable."""
+    if one.repo:
+        if found := next((name for name in cfg["repos"] if name.casefold() == one.repo.casefold()), ""):
+            return found
+        raise ToolError(f"no repo is called {one.repo}. The repos are {', '.join(cfg['repos'])}")
+
+    def look(name: str) -> bool | None:
+        try:
+            return is_open(engine, cfg, name, one.key)
+        except STOPS:
+            return None
+
+    with ThreadPoolExecutor(8) as pool:
+        found = dict(zip(cfg["repos"], pool.map(look, cfg["repos"])))
+    ways = "Name the repo, such as `{}#" + one.key + "`"
+    if unread := [name for name, fits in found.items() if fits is None]:
+        raise ToolError(f"{', '.join(unread)} can't be read, and {one.item} can fit there. {ways.format(unread[0])}")
+    if len(fits := [name for name, fit in found.items() if fit]) != 1:
+        raise ToolError(f"{one.item} fits {' and '.join(fits)}. {ways.format(fits[0])}" if fits else f"{one.item} is no open work item, open PR or live run in any repo")
+    return fits[0]
+
+
+# What a go holds
+
+
+def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    ref = f"{place(engine, cfg, one)}/{one.key}"
+    return question_guard.work_item_facts(engine, cfg, ref) | {"kind": "work_item", "ref": ref, "stop": "", "card": "", "command": "queue", "words": ""}
+
+
+def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    """The words are matched before any call to GitHub, as talk of an item can look like an option."""
+    runs = [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
+    if not runs:
+        raise (Remark if one.act == "option" else ToolError)(f"no run of {one.item} waits at a gate")
+    if one.act == "option":
+        for run in runs:
+            settles(engine, run, one)
+    name = place(engine, cfg, one)
+    if len(runs := [run for run in runs if run.repo == name]) != 1:
+        raise ToolError(f"{one.item} has more than one gate: {', '.join(map(asks.name, runs))}. Name one of them" if runs else f"no run of {name}/{one.key} waits at a gate")
+    [run] = runs
+    return question_guard.gate_facts(engine, cfg, run, question_guard.gate_row(engine, run)) | settles(engine, run, one) | {"kind": "gate", "ref": asks.name(run)}
+
+
+def settles(engine: Engine, run: Run, one: Go) -> dict[str, str]:
+    """The command and its words. Raises where the gate takes none for what was typed."""
+    cards = question_guard.gate_cards(question_guard.gate_row(engine, run))
+    if one.act == "approve":
+        stops.check(engine, run, "approve")
+        return {"command": "approve", "words": ""}
+    if one.act == "send back":
+        if any(goes and goes[0].act != "option" or backs for goes, backs in map(read, one.words.split("\n")[1:])):
+            raise ToolError("a later line reads as a go of its own, so the person sends that in another message")
+        sent = question_guard.click_of(engine, run, cards[:1], [f"Send back: {one.words}"])
+    elif one.words.isdecimal():
+        raise ToolError("a number names no option here, so type the words of the option")
+    elif len(cards) > 1:
+        if not gate_pick.settled(engine, run, one.words):
+            raise ToolError("it asks several questions, so use the question box")
+        sent = {"command": "approve", "words": hide(one.words)}
+    else:
+        sent = question_guard.click_of(engine, run, cards, [one.words])
+    if sent["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
+        raise ToolError("no typed go does that")
+    return sent
+
+
+SAVES: dict[str, Callable[..., dict[str, Any]]] = {"queue": to_queue, "approve": to_gate, "send back": to_gate, "option": to_gate}
+
+
+# The hook
+
+
+def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[str]:
+    """Saves each go of a message, takes back what it says no to, and says what it did."""
+    text = str(event.get("prompt") or "").strip()
+    goes, backs = read(text)
+    if PASTED in text:
+        return ["Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."] if goes else []
+    said = [taken_back(engine, one) for one in backs]
+    if goes and backs:
+        return [*said, "No go was saved, as the message takes one back too. Ask the person to type the go in a message of its own."]
+    found: dict[str, dict[str, Any]] = {}
+    for one in goes:
+        try:
+            click = SAVES[one.act](engine, cfg, one) | {"said": hide(one.said)}
+        except Remark:
+            continue
+        except STOPS as why:
+            said.append(f"Nothing was saved for `{hide(one.said)}`: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
+            continue
+        file = question_guard.file_of(click["kind"], click["ref"])
+        found[file] = {} if file in found else click
+        if not found[file]:
+            said.append(f"Nothing was saved for {click['ref']}, as the message holds two goes for it.")
+    try:
+        said += [keep(engine, event, text, file, click) for file, click in found.items() if click]
+    except OSError as failed:
+        said.append(f"Nothing was saved, as the go can't be written: {failed}. Open the question box instead.")
+    return said
+
+
+def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dict[str, Any]) -> str:
+    """Saves one go with the place in the transcript where its proof must follow. A hook that runs twice on a message saves one, and none once that one is used."""
+    path = Path(str(event.get("transcript_path") or ""))
+    start = path.stat().st_size if path.is_file() else 0
+    go = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id") or start), text, file]).encode()).hexdigest()[:24]
+    folder, name = question_guard.goes_folder(engine), Path(file).name
+    if read_state(engine.store, f"{question_guard.GOES}/used-{name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
+        return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
+    if not (folder / name).exists() or read_state(engine.store, file).get("go") != go:
+        engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start})
+    return f"The person's typed go on {click['ref']} is saved. Run `{question_guard.line_of(click)}` now."
+
+
+def used_goes(engine: Engine) -> list[dict[str, Any]]:
+    return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
+
+
+def taken_back(engine: Engine, one: Go) -> str:
+    """No call to GitHub, so a bare number takes back the go in every repo it fits."""
+    def fits(names: object) -> bool:
+        return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
+
+    clicks = {path: read_state(engine.store, f"{question_guard.GOES}/{path.name}") for path in question_guard.goes_folder(engine).glob("*.json") if not path.name.startswith("asked-")}
+    ours = {path: click for path, click in clicks.items() if asks.sound(click, question_guard.CLICK) and fits(question_guard.names_of(click))}
+    if back := [click for click in ours.values() if question_guard.take_back(engine, click["kind"], click["ref"])]:
+        return f"Taken back: the go for {' and '.join(f'`{hide(question_guard.line_of(click))}`' for click in back)}."
+    if ours:  # a command has it now, or died with it
+        return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
+    if used := [e for e in used_goes(engine) if fits(e.get("items"))][-1:]:
+        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. Tell the person."
+    return f"There is no unused go for {one.item}."
+
+
+def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
+    """The message goes through whatever comes of this."""
+    if not acting.in_principal_tab(engine.store.root, acting.sessions()[:1]):
+        return
+    try:
+        said = heard(engine, cfg, fields(json.loads(sys.stdin.read() or "{}")))
+    except (*STOPS, TypeError, AttributeError) as failed:
+        said = [f"No typed go was saved, as the message can't be read: {failed}."]
+    if said:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(said)}}))
+
+
+# The proof
+
+
+def unproven(engine: Engine, click: dict[str, Any]) -> str:
+    """Why a typed go doesn't count, or nothing. The line of the message must come after the hook ran, so no earlier message proves it."""
+    if click.get("source", "click") == "click":  # an older version saved clicks alone, with no source
+        return ""
+    path, start, text = click.get("transcript"), click.get("start"), click.get("text")
+    if click["source"] != TYPED or not (isinstance(path, str) and type(start) is int and isinstance(text, str) and text):
+        return "it can't be read"
+    if not acting.in_principal_tab(engine.store.root):
+        return "it counts in that chat alone"
+    try:
+        said = [hide(one) for one in typed_after(Path(path), start)]
+        waiting = [hide(one) for one in waited(Path(path))] if said and text not in said else []
+    except OSError as failed:
+        return f"its transcript can't be read: {failed}"
+    return "" if any(one == text or joined(one, text, waiting) for one in said) else "its transcript doesn't show that a person typed it"
+
+
+def joined(said: str, text: str, waiting: list[str]) -> bool:
+    """Whether Claude Code made one message of this one and others that waited. The rest must be goes too, or messages that waited. One that waited whole is a longer message with these words in it."""
+    left = f"\n{said}\n"
+    if PASTED in said or said in waiting or f"\n{text}\n" not in left:
+        return False
+    for one in [text, *waiting]:
+        left = left.replace(f"\n{one}\n", "\n", 1)
+    return not left.strip() or bool(read(said)[0])
+
+
+COMMANDS = {"typed-go": Command("typed-go", 0, command, reads=True)}
+EVENTS = {"go_ended": Event("2026-12-28", "A go of yours for a queue, a gate or a merge was used, or you took it back. It is logged under the work item.", {
+    "how": Field("`used` or `taken back`", mark=NAME),
+    "act": Field("the command it was for: `queue`, `approve`, `send-to` or `merge`", mark=NAME),
+    "words": Field("the option you picked in the box, or the words you typed"),
+    "source": Field("`click` or `typed`", mark=NAME),
+    "items": Field("each `<repo>/<key>` you can call its item"),
+    "go": Field("the id of a typed go, empty for a click", mark=ID),
+})}

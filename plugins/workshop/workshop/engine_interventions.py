@@ -144,7 +144,7 @@ class Interventions:
         self.store.decided("", repo, key, "approved", step="merge", by=self.answered_by(), pr=url)
 
     def answered_by(self) -> str:
-        return "comment" if self.comment else "click" if self.clicked else "session" if not self.person or self.claude else "board" if self.via == "board" else "terminal"
+        return "comment" if self.comment else self.clicked if self.clicked else "session" if not self.person or self.claude else "board" if self.via == "board" else "terminal"
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
