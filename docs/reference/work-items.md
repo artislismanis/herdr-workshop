@@ -35,7 +35,7 @@ A "blocked by" link makes one work item start after another.
 
 On GitHub, run `gh issue edit <number> --add-blocked-by <number>`. The blocker is the second number. On Jira, link them as "is blocked by".
 
-Once the run of a blocker in the same repo merges, the blocked work item can start. That holds though the blocker may stay open. [The order of the queue](../../plugins/workshop/workshop/features/queue_order.md) lists what else holds a work item.
+Once the run of the blocker merges, the blocked work item can start. The blocker can still be open, in any repo in your config. [The order of the queue](../../plugins/workshop/workshop/features/queue_order.md) lists what else holds a work item.
 
 Of the work items free to start, one that unblocks more goes first. Workshop counts the whole chain in a repo, each work item once. Work items labelled `priority` still lead, ordered by the same count. Ties keep the order of the queue.
 

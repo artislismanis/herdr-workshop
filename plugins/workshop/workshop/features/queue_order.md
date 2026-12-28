@@ -8,7 +8,7 @@ On GitHub, run `gh issue edit <number> --add-blocked-by <number>`. The first num
 
 On Jira, link the two as "is blocked by".
 
-After the run of the blocker merges, the next tick can start the work item. That holds for a blocker in the same repo, open or closed. The merge leaves the link on GitHub or Jira.
+After the run of the blocker merges, the next tick can start the work item. The blocker can still be open. It can be in any repo in your config. The merge leaves the link on GitHub or Jira.
 
 ## Which starts first
 
@@ -22,11 +22,13 @@ Next, the one that unblocks more goes first, with the label or without. The coun
 
 A blocker holds while it is open and its run has not merged. Release steps and waits for data come after the merge, so neither holds. On Jira, a status in [`[jira] unblocked`](../../../../docs/reference/config.md) holds nothing either.
 
-A blocker with no merged run here holds until GitHub or Jira closes it:
+A blocker with no merged run holds until GitHub or Jira closes it:
 
 - A blocker with no run.
 - A blocker you dropped.
-- A blocker in another repo, even where its run has merged.
+- A blocker in a repo that your config lacks.
+
+Workshop finds a GitHub blocker by its repo and number. It reads the repo of each checkout from `origin`. A Jira blocker can have a run in more than one repo. It holds until each of those runs has merged or Jira closes it.
 
 A blocker you started again holds until its new run merges or it closes. With `stack = true`, a work item with one blocker left can [start on its PR](../../../../docs/how-to/split-and-stack.md#how-to-stack).
 

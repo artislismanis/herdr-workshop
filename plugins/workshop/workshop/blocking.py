@@ -1,12 +1,13 @@
 """The "blocked by" links of the queue: the order they give and what each work item waits for. features/queue_order.md"""
 
 import contextlib
+import functools
 import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from .pipeline import state_root
+from .pipeline import config, config_path, state_root
 from .store import SNAPSHOT, Run, Store, read_state
 
 BLOCKED = re.compile(r"blocked by (.+)\.")  # how a source's guard words the hold
@@ -17,9 +18,29 @@ def has_merged(run: Run) -> bool:
     return run.how != "dropped" and bool(run.merged_by or run.how == "merged")
 
 
+def blocker_run(repos: dict[str, Any], run_of: Callable[[str, str], Run | None], repo: str, key: str) -> Run | None:
+    """The run of what blocks a work item of `repo`, which can be in another repo of the config. Of several, one that hasn't merged, as it still holds."""
+    from .backlog import github_repo  # here, as both load sources.py, which reads this file
+    from .sources import _prefix
+
+    slug, _, bare = key.rpartition(":")[2].rpartition("#")
+    found = [run_of(repo, key)]
+    for name, table in repos.items():
+        for entry in table.get("sources", [table]):
+            if entry.get("provider", entry.get("source")) != ("github" if slug else "jira"):
+                continue
+            run = run_of(name, f"{_prefix(entry)}:{bare}" if "sources" in table else bare)
+            if run and (not slug or github_repo(Path(table["path"]).expanduser()).lower() == slug.lower()):
+                found.append(run)
+    return min(filter(None, found), key=has_merged, default=None)
+
+
 def merged(repo: str, key: str) -> bool:
+    """Whether a blocker has merged. The repos are read from the config here, so no caller of `make_source` can miss them."""
     store = Store(state_root(), make=False)
-    return store.exists(repo, key) and has_merged(store.load(repo, key))
+    repos = config().get("repos", {}) if config_path().is_file() else {}
+    run = blocker_run(repos, lambda name, one: store.load(name, one) if store.exists(name, one) else None, repo, key)
+    return run is not None and has_merged(run)
 
 
 def number(key: str) -> str:
@@ -35,15 +56,16 @@ def blocked_by(keys: Iterable[str]) -> str:
 class Queue:
     """The links of the last look at the backlog, read beside the run files, so it costs no call. A work item is `<repo>/<key>`."""
 
-    def __init__(self, snapshot: dict[str, Any], run_of: Callable[[str, str], Run | None] = lambda repo, key: None, stacks: Callable[[str, str, str], bool] = lambda repo, key, reason: False, repos: Iterable[str] = ()) -> None:
+    def __init__(self, snapshot: dict[str, Any], run_of: Callable[[str, str], Run | None] = lambda repo, key: None, stacks: Callable[[str, str, str], bool] = lambda repo, key, reason: False, repos: Iterable[str] = (), blocker: Callable[[str, str], Run | None] | None = None) -> None:
         self.saved: dict[str, Any] = snapshot.get("repos", {})
         self.run_of, self.stacks = run_of, stacks
+        self.blocker = functools.cache(blocker or run_of)  # it can ask git, and a draw of the board asks for one many times
         self.repos = list(repos) or list(self.saved)
         self.waiters: dict[str, dict[str, list[str]]] = {}
         self.reached: dict[tuple[str, str], set[str]] = {}
 
     def _merged(self, repo: str, key: str) -> bool:
-        run = self.run_of(repo, key)
+        run = self.blocker(repo, key)
         return run is not None and has_merged(run)
 
     def _links(self, repo: str) -> dict[str, list[dict[str, str]]]:
@@ -90,13 +112,13 @@ class Queue:
 
         listed = [*self.saved.get(repo, {}).get("items", []), *(link for links in self._links(repo).values() for link in links)]
         found = next((one["title"] for one in listed if one["key"] == key and one.get("title")), "")
-        if not found and (run := self.run_of(repo, key)):
+        if not found and (run := self.blocker(repo, key)):
             with contextlib.suppress(FileNotFoundError):  # not written yet, so the number says it alone
-                found = title_in(Path(run.folder) / "work-item.md", key)
+                found = title_in(Path(run.folder) / "work-item.md", run.key)
         return " ".join(clean(found).split())
 
     def _step(self, repo: str, key: str) -> str:
-        if not (run := self.run_of(repo, key)):
+        if not (run := self.blocker(repo, key)):
             return "has not started"
         return f"at {run.current['id']}" if run.current and not run.over else run.label
 
@@ -142,4 +164,7 @@ def queue_of(engine: Any, cfg: dict[str, Any], snapshot: dict[str, Any] | None =
     def stacks(repo: str, key: str, reason: str) -> bool:
         return bool(stack_on(engine, repos.get(repo, {}), repo, reason, key))
 
-    return Queue(read_state(engine.store, SNAPSHOT) if snapshot is None else snapshot, lambda repo, key: known.get((repo, key)), stacks, repos.keys())
+    def run_of(repo: str, key: str) -> Run | None:
+        return known.get((repo, key))
+
+    return Queue(read_state(engine.store, SNAPSHOT) if snapshot is None else snapshot, run_of, stacks, repos.keys(), lambda repo, key: blocker_run(repos, run_of, repo, key))

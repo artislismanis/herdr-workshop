@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -267,6 +268,93 @@ class OtherSources(World):
             self.assertEqual(self.status(), {"r/DE-2": "waits for DE-1 (has not started)"})
             self.run_of("DE-1", merged_by="me")
             self.assertEqual((self.tick(), self.status()), (["DE-2"], {}))
+
+
+class OtherRepos(World):
+    """The blocker is in `other`, a second repo of the config, with its own checkout of `o/other`."""
+
+    def setUp(self):
+        super().setUp()
+        self.github.add(2, "o/other#1")
+        self.other(source="github")
+
+    def other(self, **table):
+        path = self.root / "other"
+        if not path.exists():
+            subprocess.run(["git", "init", "-q", str(path)], check=True)
+            subprocess.run(["git", "-C", str(path), "remote", "add", "origin", "git@github.com:O/Other.git"], check=True)
+        self.cfg["repos"]["other"] = {"path": str(path), "label": "theirs"} | table  # a label no issue has, as the stand-in serves every repo the same ones
+        self.save_config()
+
+    def save_config(self):
+        """The guard reads the config from its file, as `comment_prefix` does."""
+        lines = []
+        for name, table in self.cfg["repos"].items():
+            lines += [f"[repos.{name}]", *(f"{key} = {json.dumps(value)}" for key, value in table.items() if key != "sources")]
+            for entry in table.get("sources", []):
+                lines += [f"[[repos.{name}.sources]]", *(f"{key} = {json.dumps(value)}" for key, value in entry.items())]
+        file = self.root / "config.toml"
+        file.write_text("\n".join(lines), encoding="utf-8")
+        patch = mock.patch.dict(os.environ, {"WORKSHOP_CONFIG": str(file)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def waits(self):
+        return self.status().get("r/2")
+
+    def test_it_starts_once_the_run_in_the_other_repo_merges(self):
+        self.look()
+        self.assertEqual((self.tick(), self.waits()), ([], "waits for o/other#1 Title 1 (has not started)"))
+        self.run_of(1, repo="other")
+        self.assertEqual((self.tick(), self.skipped, self.waits()), ([], {"r/2": "blocked by o/other#1."}, "waits for o/other#1 Title 1 (at build)"))
+        self.run_of(1, repo="other", merged_by="me")
+        self.assertEqual((self.waits(), self.tick()), (None, ["2"]))
+
+    def test_the_same_number_in_a_third_repo_or_from_another_kind_of_source_holds(self):
+        self.look()
+        self.cfg["repos"]["third"] = {"path": str(self.root), "source": "github", "label": "theirs"}
+        self.other(sources=[{"provider": "github"}, {"provider": "command", "prefix": "list", "command": ["/x"]}])
+        self.run_of(1, repo="third", merged_by="me")
+        self.run_of("list:1", repo="other", merged_by="me")
+        self.assertEqual((self.tick(), self.waits()), ([], "waits for o/other#1 Title 1 (has not started)"))
+        self.run_of("gh:1", repo="other", merged_by="me")
+        self.assertEqual((self.waits(), self.tick()), (None, ["2"]))
+
+    def test_the_blocked_one_can_be_in_a_repo_with_several_sources(self):
+        self.table.pop("source")
+        self.table["sources"] = [{"provider": "github"}, {"provider": "markdown", "intents": str(self.root)}]
+        self.save_config()
+        self.look()
+        self.run_of(1, repo="other")
+        self.assertEqual((self.tick(), self.status()), ([], {"r/gh:2": "waits for o/other#1 Title 1 (at build)"}))
+        self.run_of(1, repo="other", merged_by="me")
+        self.assertEqual((self.status(), self.tick()), ({}, ["gh:2"]))
+
+    def test_a_jira_blocker_is_looked_up_in_each_repo_on_jira(self):
+        link = {"type": {"inward": "is blocked by"}, "inwardIssue": {"key": "DE-1", "fields": {"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}}}}
+
+        def call(source, method, path, body=None):
+            if path == "myself":
+                return {"accountId": "me", "displayName": "Me"}
+            if path.startswith("search/jql"):
+                return {"issues": [{"key": "DE-2", "fields": {"summary": "Second", "labels": ["ai", "r", "size-s", "risk-low"], "priority": None}}] if source.repo_name == "r" else []}
+            if "changelog" in path:
+                return {"values": [], "isLast": True}
+            return {"fields": {"creator": {"accountId": "me"}, "created": AT, "comment": {"comments": []}, "issuelinks": [link], "labels": ["ai", "r", "size-s", "risk-low"], "attachment": []}}
+
+        self.table.update(source="jira")
+        self.cfg["jira"] = {"base_url": "https://x.test", "email": "me@x.test", "token": "t"}
+        for key, table in (("DE-1", {"source": "jira"}), ("jira:DE-1", {"sources": [{"provider": "jira"}, {"provider": "github"}]})):
+            with self.subTest(key=key), mock.patch.object(JiraSource, "_call", call):
+                self.other(**table)
+                self.look()
+                self.run_of(key, repo="other")
+                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
+                self.run_of(key, repo="other", merged_by="me")
+                self.assertEqual((self.status(), self.tick()), ({}, ["DE-2"]))
+                self.run_of("DE-1", repo="r")  # its part in this repo has not merged
+                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
+                self.store.path("r", "DE-1").unlink()
 
 
 class Links(World):
