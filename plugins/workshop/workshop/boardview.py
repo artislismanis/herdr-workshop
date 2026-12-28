@@ -1024,7 +1024,7 @@ class Standing:
 
     def waiting(self) -> list["Waiting"]:
         red = [Waiting(row.ref, red_name(row.key, row.red), row.word, row.since, row.tab, row.red["repo"]) for row in self.asks() if row.red]
-        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word, row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
+        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word + ": read it on the board" * (row.asked.kind == "suggestion"), row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
         return red + [Waiting(row.ref, pr_name(row.pr) if row.pr else name(row.run), row.word, row.since, row.tab, row.pr["repo"] if row.pr else row.run.repo) for row in self.asks() if row.pr or row.run]
 
     def sidebar(self, run: Run) -> str:

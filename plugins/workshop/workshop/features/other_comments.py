@@ -29,7 +29,7 @@ CHOICES = ("suggest", "ignore")  # the first is the default
 STATE, LOCK = "other-comments.json", "other-comments.lock"
 STEP = "other-comments"  # on the `spent` event of each call
 HOURLY, TRIES, TIMEOUT = 10, 3, 120
-SENTENCES, WORDS, COPIED = 3, 35, 10
+SENTENCES, WORDS, LETTERS, COPIED = 3, 35, 300, 10
 NAME_ROOM, BODY_ROOM = 40, 4000
 SHAPE = {"repo": str, "key": str, "who": str, "url": str, "me": str, "sum": str, "state": str, "tries": int, "found": str}
 WAITS = ("open", "taking")  # `taking` is a yes that was cut short, so it stays on the list
@@ -149,9 +149,15 @@ def _runs_of(text: str) -> set[tuple[str, ...]]:
     return {tuple(words[at : at + COPIED]) for at in range(len(words) - COPIED + 1)}
 
 
+def _one_text(reply: str) -> str:
+    """The sum-up as workshop saves it. Each place shows this text whole and a yes adds the same, so no place may change it."""
+    said = tidy(reply)
+    return said if len(said) <= LETTERS else f"{said[: LETTERS - 1].rstrip()}…"
+
+
 def _judged(reply: str, comment: str) -> tuple[str, str]:
     """What came of a reply, and the sum-up where it can be shown."""
-    said = tidy(reply)
+    said = _one_text(reply)
     if said.strip("`*. ") == "NOTHING":
         return "nothing", ""
     sentences = re.split(r"(?<=[.!?])\s+", re.sub(r"\b(e\.g|i\.e)\.", r"\1", said))

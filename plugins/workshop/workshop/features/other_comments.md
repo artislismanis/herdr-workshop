@@ -12,6 +12,8 @@ Workshop puts each comment in a block with a new random mark. The comment can't 
 
 A sum-up has three sentences and 35 words at most. A longer reply is a failed read. So is one that copies ten words in a row from the comment.
 
+Workshop cleans a sum-up once, before it saves it. It takes out tokens and hidden characters. Then it cuts a text over 300 characters and ends it with `…`.
+
 Workshop tries a comment three times in all, then leaves it alone. It goes on to the other comments after each try. An error in a try can repeat the comment, so workshop logs its type alone.
 
 A comment that was read is not read again, even after an edit. Workshop reads ten comments an hour at most, over all repos. The rest wait, and so do all of them while usage limits hold new work.
@@ -20,7 +22,7 @@ A comment that was read is not read again, even after an edit. Workshop reads te
 
 `workshop needs-you` and the board show each useful sum-up. A comment with nothing to offer gets none. You see the work item, the writer, a link and the whole sum-up.
 
-Workshop takes hidden characters out of a sum-up before it saves it. A short window drops the other lines of the card first. Where the sum-up still doesn't fit, the card says so.
+The question box gives the whole sum-up too. A yes adds that same text. A card too small for it takes no yes. It says where to read the sum-up instead.
 
 Anyone can set their own name. Workshop takes links and symbols out of it, then cuts it at 40 characters.
 

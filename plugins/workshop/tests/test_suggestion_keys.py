@@ -66,15 +66,38 @@ class SuggestionKeys(World):
                 self.assertIn(SUM, self.text(lines))
                 self.assertIn("› 1. Add it", self.text(lines))
 
-    def test_a_card_that_cant_hold_the_whole_sum_up_says_so(self):
-        cut = "too short for the whole sum-up"
-        self.assertNotIn(cut, self.text(self.opened().note(WIDTH, 8)))
-        self.assertIn(cut, self.text(self.opened().note(WIDTH, 2)))
-        self.assertEqual(self.opened().note(WIDTH, 0), [])
-        self.suggest("x" * 6000)
-        lines = self.opened().note(WIDTH, 15)
-        self.assertEqual(len(lines), 15)
-        self.assertIn(cut, lines[-1].text)
+    def test_a_card_with_no_room_for_the_whole_sum_up_takes_no_yes_and_says_where_to_read_it(self):
+        before = self.brief()
+        for width, height in ((WIDTH, 2), (WIDTH, 0), (50, 5), (22, 40)):
+            for keys in ("1", "yes"):
+                with self.subTest(width=width, height=height, keys=keys):
+                    board = self.opened(width)
+                    lines = board.note(width, height)
+                    self.assertLessEqual(len(lines), height)
+                    if height:
+                        self.assertIn("this card takes no yes", self.text(lines))
+                        self.assertIn("read it with `workshop needs-you`", self.text(lines))
+                    for key in keys:
+                        board.press(ord(key), width)
+                    board.press(10, width)
+                    self.finish(board)
+                    self.assertIsNotNone(board.asking)
+                    self.assertEqual((self.brief(), len(self.rows_of(board))), (before, 1))
+        board = self.opened()
+        board.note(WIDTH, 2)
+        board.note(WIDTH, 30)  # the window grew
+        board.press(10, WIDTH)
+        self.finish(board)
+        self.assertIn(SUM, self.brief())
+
+    def test_a_card_with_no_room_still_takes_a_no(self):
+        board = self.opened()
+        board.note(WIDTH, 2)
+        board.press(ord("2"), WIDTH)
+        board.press(10, WIDTH)
+        self.finish(board)
+        self.assertEqual(self.rows_of(board), [])
+        self.assertNotIn(SUM, self.brief())
 
 
 if __name__ == "__main__":

@@ -97,8 +97,8 @@ class Found:
         """The short text of each question, built once, as the board draws it many times. The merge hold searches the full text: merging.py."""
         holds, noted = short.waits(self.holds_up), [*self.dropped, *self.clash]
         if self.kind == "suggestion":  # no part of it is cut: features/other_comments.md
-            lines = tuple(short.cleaned(self.why_now))
-            return [short.Short(self.ask, background=lines, options=tuple((n, text) for n, text, _, _ in self.options), uncut=lines[-1])]
+            *about, said = self.why_now
+            return [short.Short(self.ask, background=(*short.cleaned(about), said), options=tuple((n, text) for n, text, _, _ in self.options), uncut=said)]
         if self.cards:
             return short.of_cards(self.cards, bool(self.run and self.run.current and self.run.current.get("proposals")), noted, holds, self.risk)
         why = [line for line in self.why_now if line not in self.dropped]
