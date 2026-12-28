@@ -592,6 +592,24 @@ class HeldSecret(Early):
                     self.tick("below3")
                     self.assertEqual((self.sent(), self.run_.leaks_noticed), (before + 1, False))
 
+    def test_what_holds_a_move_gives_one_notice_even_where_a_stopped_run_logged_it_first(self):
+        holds = {self.HIT: {"leaked": ([self.HIT], "")}, "secret scan failed": {"leaked": self.FAILED}, "The worktree is on mine": {"on_branch": "mine"}, "Someone else pushed": {"ancestor": False}}
+        for reason, held in holds.items():
+            for then in ("finished", "wait"):
+                with self.subTest(reason=reason, then=then):
+                    self.stacked()
+                    self.run_.phase = self.run_.unvetted = ""
+                    self.tools.heads, self.tools.tips = ["head9"], {**self.tools.tips, self.run_.branch: "theirs"}
+                    for name, value in held.items():
+                        setattr(self.tools, name, value)
+                    for stands, below, notices in (("stop", "below2", 0), (then, "below2", 1), ("stop", "below2", 0), (then, "below3", 0)):
+                        self.run_.stands, before = stands, len(self.tools.notes)
+                        self.engine.save(self.run_)
+                        self.tick(below)
+                        self.tick(below)
+                        self.assertEqual(len(self.tools.notes) - before, notices, self.logged("check_failed"))
+                    self.assertEqual([e["notice"] for e in self.logged("check_failed") if reason in e["reason"]], [False, True])
+
     def test_a_missing_gitleaks_lets_an_accepted_secret_through(self):
         before = self.stopped_at("open-pr")
         self.tick("below3")

@@ -95,11 +95,11 @@ class Keeping:
         return run
 
     def _tell_once(self, run: Run, reason: str, notify: bool = True) -> None:
-        """What stops a move, told without a stop, once until the branch next moves. Only the log has it without `notify`."""
+        """What stops a move, told without a stop, once until the branch next moves. Only the log has it without `notify`, and that line is no proof of a notice."""
         since = self.store.events(run)
         since = since[max((n for n, e in enumerate(since) if e["type"] == "restacked"), default=0):]
-        if not any(e["type"] == "check_failed" and e["reason"] == reason for e in since):
-            self.store.event(run, "check_failed", reason=reason)
+        if not any(e["type"] == "check_failed" and e["reason"] == reason and (e.get("notice") or not notify) for e in since):
+            self.store.event(run, "check_failed", reason=reason, notice=notify)
             if notify:
                 self._notify(run, "needs you", reason)
 
