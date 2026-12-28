@@ -63,7 +63,7 @@ A stopped run always has a way out: `a` or `d` on the board, or from the termina
 | `workshop send-to <key> <step> [note]` | `/ai send-to <step> [note]` | Moves the run to an earlier or later step |
 | `workshop drop` | `/ai drop [reason]`, or close the work item | Ends the run. It moves to Done lately as `dropped`, and [removes its checkout if it holds no work](../reference/workflow.md#answering) |
 
-At a budget stop (see Cost) the step has finished, so `override` takes its result and the run carries on as the step's verdict says: a review that asked for changes still goes back. `retry`, or a plain comment, runs the step again with your note. Either buys the run another `max_usd`.
+At a budget stop (see Cost) the step has finished, so `override` takes its result and the run carries on as the step's verdict says: a review that asked for changes still goes back. `retry`, or a plain comment, runs the step again with your note. After any of these the run won't stop for spend again.
 
 One budget stop comes before a build starts: a step up its [effort ladder](../../plugins/workshop/workshop/features/ladder.md#the-budget) did not fit. There `override` and `retry` both start the build on that rung.
 

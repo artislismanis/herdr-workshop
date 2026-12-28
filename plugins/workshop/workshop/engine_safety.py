@@ -20,45 +20,52 @@ class Safety:
     """The part of the engine that guards a run."""
 
     def budget(self, run: Run, events: list[dict[str, Any]] | None = None) -> tuple[float, float] | None:
-        """What the run has spent and where it stops, if it has a budget. The board passes the events it holds, as reading the log again on each redraw is slow."""
+        """What the run has spent and its budget, if it has one. The board passes the events it holds, as reading the log again on each redraw is slow."""
         limit = self.budget_for(run)
-        return (total(self.store.events(run) if events is None else events), run.budget_from + limit) if limit else None
+        return (total(self.store.events(run) if events is None else events), limit) if limit else None
 
     def _over_budget(self, run: Run, step: dict[str, Any], verdict: str) -> bool:
         """Looked at as a step finishes, before its verdict is acted on, so every answer still has a step to apply to. Says whether the run stopped."""
-        if not (limit := self.budget_for(run)):
+        if step.pop("carried_on", False) or not (limit := self.budget_for(run)):
             return False
         events = self.store.events(run)
         spent = total(events)
-        share = (spent - run.budget_from) / limit
+        share = spent / limit
+        rule = step.get("then", {}).get(verdict, {})
+        # As in _follow, `last` moves the end of the route.
+        end = run.index_of(rule["last"]) + 1 if "last" in rule else run.until or len(run.pipeline["steps"])
         # In a talk you're there and have just agreed, and after the last step there's nothing left to stop.
-        rule = step.get("then", {}).get(verdict)
-        if rule and ("goto" in rule or "last" not in rule):
-            goes_on = True
-        else:  # as in _follow, a rule with only `last` moves the end of the route
-            end = run.index_of(rule["last"]) + 1 if rule else run.until or len(run.pipeline["steps"])
-            goes_on = run.step + 1 < end
-        stoppable = not step.get("interactive") and goes_on
-        stops = self.budget_stops(run)
-        if share >= 1 and stoppable and stops:
-            run.phase, run.over_budget = "finished", True
-            self._wait(run, f"It has spent ${spent:.2f} of its ${run.budget_from + limit:.2f} budget: {breakdown(events)}.", "budget")
-            self._block(run)
+        goes_on = "goto" in rule or bool(rule) and "last" not in rule or run.step + 1 < end
+        if share >= 2 and not run.spend_stopped and not step.get("interactive") and goes_on and self.budget_stops(run):
+            run.phase = "finished"
+            run.budget_told = run.budget_spent_told = True  # nor does a notice follow your go
+            first = run.index_of(rule["goto"]) if "goto" in rule else run.step + 1
+            self._stop_for_spend(run, events, f"at least twice its first budget of ${limit:.2f}", run.pipeline["steps"][first:end])
             return True
-        if share >= 1 and not stops and not run.budget_spent_told:
+        if share >= 1 and not run.budget_spent_told:
             run.budget_told = run.budget_spent_told = True  # a jump past both marks gets the one notice
-            self.store.event(run, "budget", spent=spent, limit=run.budget_from + limit)
-            self._notify(run, "past its budget", breakdown(events))
+            self._tell_spend(run, "past its budget", events, limit)
         if share >= BUDGET_NOTICE and not run.budget_told:
             run.budget_told = True
-            self.store.event(run, "budget", spent=spent, limit=run.budget_from + limit)
-            self._notify(run, "past 80% of its budget", breakdown(events))
+            self._tell_spend(run, "past 80% of its budget", events, limit)
         return False
 
+    def _tell_spend(self, run: Run, what: str, events: list[dict[str, Any]], limit: float) -> None:
+        run.phase = run.phase or "finished"  # so a kill from here on reads the report again, and runs no agent twice
+        self.save(run)  # ahead of the notice, so that second look sends no second one
+        self.store.event(run, "budget", spent=total(events), limit=limit)
+        self._notify(run, what, breakdown(events))
+
+    def _stop_for_spend(self, run: Run, events: list[dict[str, Any]], why: str, left: list[dict[str, Any]]) -> None:
+        """The one stop a run gets for its spend, which only you clear: docs/reference/cost-and-trust.md, Cost."""
+        run.over_budget = run.spend_stopped = True
+        names = ", ".join(step["id"] for step in left) or "none"
+        self._wait(run, f"It has spent ${total(events):.2f}, {why}. Spend by step: {breakdown(events)}. Steps left: {names}.", "budget")
+        self._block(run)
+
     def _rearm(self, run: Run) -> None:
-        """Any go on a budget stop buys another budget's worth, or it would stop again after every step."""
-        if run.over_budget:
-            run.budget_from, run.over_budget, run.budget_told, run.budget_spent_told = total(self.store.events(run)), False, False, False
+        """Any go clears a stop for spend. `spend_stopped` stays, so no second one comes."""
+        run.over_budget = False
 
     def _maybe_quarantine(self, run: Run) -> None:
         """Looked at as a work item's run stops, is dropped or finishes. A failure is only logged, as it mustn't stop what the run is doing."""

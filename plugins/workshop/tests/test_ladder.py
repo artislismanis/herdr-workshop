@@ -188,18 +188,23 @@ class Ladder(Case):
         for carry_on in (lambda run: self.engine.accept(run), lambda run: self.engine.retry(run), lambda run: self.engine.retry(run, "Go on")):
             with self.subTest():
                 self.setUp()
-                self.limit = 11
+                self.limit = 7
                 run = self.built(self.begin())
                 prompted = len(self.tools.prompts)
                 run = self.checked(run)
                 self.assertEqual((run.stands, run.current["id"], run.over_budget, self.ups(run)), ("wait", "build", True, []))
-                self.assertEqual(run.reason, "It has spent $10.00 of its $11.00 budget, and build on rung 2, sonnet at high, about $5.00 more, does not fit: build $5.00, check $5.00.")
+                self.assertEqual(run.reason, "It has spent $10.00, and build on rung 2, sonnet at high, about $5.00 more, does not fit under twice its first budget of $7.00. Spend by step: build $5.00, check $5.00. Steps left: build, check.")
                 self.assertEqual((len(self.tools.prompts), self.source.moves[-1]), (prompted, "blocked"))
                 run = carry_on(run)
                 self.assertEqual((run.stands, self.on(run), [up[1] for up in self.ups(run)]), ("working", ("sonnet", "high"), [2]))
 
+    def test_a_rung_that_fits_twice_the_budget_is_taken(self):
+        self.limit = 8
+        run = self.again(self.begin())
+        self.assertEqual((run.stands, self.on(run), run.spend_stopped), ("working", ("sonnet", "high"), False))
+
     def test_a_larger_model_is_costed_at_its_price(self):
-        for limit, status in ((19, "wait"), (21, "working")):
+        for limit, status in ((9, "wait"), (10, "working")):
             with self.subTest(limit=limit):
                 self.setUp()
                 self.limit = limit

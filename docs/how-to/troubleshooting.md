@@ -69,7 +69,7 @@ For `GitHub didn't request a Copilot review`, turn that review on for the repo o
 
 ### `budget`
 
-`It has spent $<n> of its $<n> budget`. The run waits, so it can't spend more without you. Run `workshop override <key>` to carry on, or `workshop retry <key>` to run the step again. Each buys another budget.
+`It has spent $<n>, at least twice its first budget of $<n>`. The run waits, so it can't spend more without you. Run `workshop override <key>` to carry on, or `workshop retry <key>` to run the step again. The run won't stop for spend again.
 
 ### `throttle hold`, `usage`
 

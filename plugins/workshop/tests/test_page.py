@@ -219,6 +219,11 @@ class Page(unittest.TestCase):
         self.save("2", at="build", stands="stop", reason="Hooks changed.", hooks_pending=["abc"])
         self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
 
+    def test_a_stop_for_spend_needs_a_desk(self):
+        self.save("2", at="build", stands="wait", reason="It has spent $41.00.", reason_code="budget", over_budget=True, spend_stopped=True)
+        self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
+        self.assertEqual([one["owner"] for one in json.loads(self.run_main("needs-you", "--json"))["decisions"]], ["person"])
+
     def test_a_push_that_waits_takes_the_box_or_a_desk(self):
         self.save("2", at="ci", stands="wait", reason="A fix of CI waits to push.")
         self.assertIn('  - Do: Send "Open the box for 1" in the chat, then click your answer.\n', self.entries()[0])

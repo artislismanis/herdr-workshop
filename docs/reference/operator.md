@@ -93,10 +93,13 @@ Only you clear a stop for files a read-only step changed. Look at the files, the
 At that stop, workshop refuses these commands from the Principal and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer.
 
 A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
-
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 
 Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
+
+### A stop for spend
+
+Only you clear a [stop for spend](cost-and-trust.md#cost). Workshop refuses the Principal the commands it refuses for changed files. It refuses `drop` and `merge-listed` too.
 
 ### Saved looks
 

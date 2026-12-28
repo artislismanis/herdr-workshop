@@ -537,6 +537,8 @@ class Interventions:
 
     def _carry_on(self, run: Run, step: dict[str, Any], note: str) -> Run:
         """A pass at a budget stop. The step had finished, so its verdict still routes the run: skipping to the next step would lose that."""
+        if run.phase and not run.spend_stopped:  # an older version's stop, whose go mustn't stop again at this same step end
+            step["carried_on"] = True
         self._rearm(run)
         self._post(run, f"Carrying on {'after' if run.phase else 'with'} {step['id']}. {self._posted(note)}".strip())  # no phase: it has yet to start
         self.store.event(run, "budget", step=step["id"], passed=True, note=self._spoken(note), by=self._by())
@@ -917,7 +919,8 @@ class Interventions:
             self._post(run, f"Sent back to {to}. {self._posted(note)}".strip())
             self.store.event(run, "retried", note=self._spoken(note), by=who)
             self._lose_go(run, f"was sent back to {to}")
-            self._rearm(run)
+            if go:  # a note is no go, so a stop for spend stays the person's
+                self._rearm(run)
             self._fresh_rounds(run)
             self._new_guidance(run)
             run.work_item_changed = not afresh
@@ -1190,7 +1193,7 @@ class Interventions:
         if run.stands == "wait" and run.found_late:
             return [], "Your answer", "answer"
         if run.stands == "wait" and run.over_budget:
-            more = f", with another ${limit:.2f}" if (limit := self.budget_for(run)) else ""
+            more = ", with no more stops for spend" if run.spend_stopped else ""  # a stop an older version made can stop again
             return [(f"Carry on{more}", "override", ""), ("Run the step again", "retry", "")], "Say what to change first", "retry"
         if run.stands == "wait" and step.get("kind") == "gate":
             if step.get("proposals"):

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..cost import RATES, breakdown, by_step, total
+from ..cost import RATES, by_step, total
 from ..events import ID, NAME, NUMBER, Event, Field, came_back
 from ..pipeline import EFFORT, EFFORTS
 from ..profiles import MODELS, model_rank
@@ -70,20 +70,19 @@ def stops(engine: Any, run: Run, step: dict[str, Any]) -> bool:
     entry["dearest"] = max(entry.get("dearest", 0.0), of_step - entry.get("counted", 0.0))
     entry["counted"] = of_step
     model, effort, rung = _next(run, step)
-    bought = entry.pop("bought", False)  # you've answered the stop for this rung
     if rung:
         number, word = rung
         key = "effort" if word in EFFORTS else "model"
         onto = {"model": model, "effort": effort} | {key: word}
-        if (limit := engine.budget_for(run)) and not bought:
+        if (limit := engine.budget_for(run)) and not run.spend_stopped:
             cost = entry["dearest"] * (_price(word) / _price(model) if key == "model" else 1)
-            spent, cap = total(events), run.budget_from + limit
+            stopping = engine.budget_stops(run)
+            spent, cap = total(events), limit * (2 if stopping else 1)
             if not (spent + cost <= cap if cost else spent < cap):
-                if engine.budget_stops(run):
-                    entry["bought"] = run.over_budget = True
+                if stopping:
                     more = f", about ${cost:.2f} more," if cost else ""
-                    engine._wait(run, f"It has spent ${spent:.2f} of its ${cap:.2f} budget, and {step['id']} on rung {number}, {onto['model']} at {onto['effort']}{more} does not fit: {breakdown(events)}.", "budget")
-                    engine._block(run)
+                    why = f"and {step['id']} on rung {number}, {onto['model']} at {onto['effort']}{more} does not fit under twice its first budget of ${limit:.2f}"
+                    engine._stop_for_spend(run, events, why, run.pipeline["steps"][run.step : run.until or None])
                     return True
                 rung = None
     if rung:

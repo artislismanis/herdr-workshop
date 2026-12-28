@@ -237,10 +237,12 @@ def check(engine: Any, run: Run, command: str, mark: str = "", said: str = "") -
         reach(engine, run, retry=command == "retry")
 
 
-def only_the_persons(run: Run) -> None:
-    """Refuses the Principal at a stop that only the person clears: docs/reference/operator.md, Changes left by a read-only step."""
-    if run.stands == "stop" and read_only_changed(run):
-        name = f"{run.repo}/{run.key}"
+def only_the_persons(run: Run, spend_only: bool = False) -> None:
+    """Refuses the Principal at a stop that only the person clears: docs/reference/operator.md. `spend_only` is for a command that a stop for changed files still takes."""
+    name = f"{run.repo}/{run.key}"
+    if run.over_budget:
+        raise Refused(f"{name} stopped for what it has spent. That stop is for the person, and this came from the Principal. Nothing was done. Ask them to answer on the board or in their own terminal.")
+    if not spend_only and run.stands == "stop" and read_only_changed(run):
         raise Refused(f"{name} stopped because a read-only step changed files. That stop is for the person, and this came from the Principal. Nothing was done. Ask them to look at the changed files. Then they run `workshop retry {name}` in their own terminal, or retry on the board.")
 
 
