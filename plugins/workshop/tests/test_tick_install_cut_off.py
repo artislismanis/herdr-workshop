@@ -53,10 +53,10 @@ class CutOff(Ticking):
                 new = self.merge(point)
                 self.assertTrue(self.cut(point))
                 state = self.store.read(install.STATE)
-                self.assertIn("didn't finish", state["reason"])
-                self.assertIn("workshop update", state["reason"])
                 self.tick()
                 self.assertEqual((self.head(self.clone), self.installed(), self.store.read(install.STATE), self.told()), (new, new, {}, []))
+                self.assertIn("didn't finish", state["reason"])
+                self.assertIn("workshop update", state["reason"])
 
     def test_a_second_cut_is_told_once_and_starts_no_more_installs(self):
         for point in POINTS:
