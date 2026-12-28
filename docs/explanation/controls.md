@@ -71,7 +71,7 @@ status: draft
 | [Overlapping runs](../reference/commands.md#json-output) | Clashing edits | `engine_steps.py` | Waits for the PR | `overlap_waits_for`, `never_holds` | `files_held` |
 | [Rounds](../reference/pipelines.md#pipelines) | Endless send-backs | `engine.py` | 1 to 3 | cell `rounds` | `held` |
 | [Effort ladder](../../plugins/workshop/workshop/features/ladder.md#set-a-ladder) | A dearer model on retry | `features/ladder.py` | On in the cells | cell `ladder` | `stepped_up` |
-| [Operator budget](../reference/operator.md#the-operator) | Spend on looks | `operator.py` | `$5` a day each | `daily_usd`, `stops_usd` | `spent` |
+| [Operator budget](../reference/operator.md#the-operator) | Spend on looks | `operator.py` | `$5` a day each, `$2` for follow-up work items | `daily_usd`, `stops_usd`, `follow_ups_usd` | `spent` |
 | [Reconcile looks](../reference/operator.md#reconcile-on-merge) | Spend on stacks and splits | `reconcile.py` | On, `$5` a day | `[reconcile]` `enabled`, `daily_usd` | `spent`, `reconciled` |
 | [Live checks](../how-to/deploy.md#deploy) | Spend on a scratch repo | `livecheck.py`, `engine_landing.py` | Off. Once on, `$10` a live check at most | `scratch`, `[live_check] max_usd` | `live_check` |
 | [Quarantine](../how-to/send-work-back.md#a-work-item-that-keeps-failing) | A work item that keeps failing | `quarantine.py` | After 3 runs | `quarantine_after` | `quarantined`, `released` |

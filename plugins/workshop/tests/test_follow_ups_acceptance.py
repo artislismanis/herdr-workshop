@@ -210,7 +210,7 @@ class FollowUps(unittest.TestCase):
         return {"id": id, "kind": kind, "summary": summary, "files": ["workshop/thing.py"], "step": step, "round": 1, "model": "m", "outcome": outcome or ("open" if kind == "pre-existing" else "accepted"), "reason": "passed", "settled": 1, "tree": "t", "logged": True}
 
     def two_findings(self):
-        return {"F1": self.finding("F1", "note", "The retry loop never backs off."), "security:F1": self.finding("F1", "pre-existing", "The log prints the request headers.", step="security")}
+        return {"F1": self.finding("F1", "pre-existing", "The retry loop never backs off."), "security:F1": self.finding("F1", "pre-existing", "The log prints the request headers.", step="security")}
 
     def cli(self, *words):
         self.write_config()
@@ -468,7 +468,7 @@ class Spend(FollowUps):
         self.assertEqual(self.all_drafts(), [])
 
     def test_no_drafting_call_once_the_days_spend_reaches_the_cap(self):
-        self.operator = {"daily_usd": 0.05}  # what one call costs with the fake tools
+        self.operator = {"follow_ups_usd": 0.05}  # what one call costs with the fake tools
         self.first_tick()
         self.merged("DE-1")
         self.assertEqual(len(self.tick({"drafts": TWO})), 1)
