@@ -142,4 +142,4 @@ def queue_of(engine: Any, cfg: dict[str, Any], snapshot: dict[str, Any] | None =
     def stacks(repo: str, key: str, reason: str) -> bool:
         return bool(stack_on(engine, repos.get(repo, {}), repo, reason, key))
 
-    return Queue(read_state(engine.store, SNAPSHOT) if snapshot is None else snapshot, lambda repo, key: known.get((repo, key)), stacks, repos)
+    return Queue(read_state(engine.store, SNAPSHOT) if snapshot is None else snapshot, lambda repo, key: known.get((repo, key)), stacks, repos.keys())
