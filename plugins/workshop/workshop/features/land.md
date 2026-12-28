@@ -250,10 +250,10 @@ A go at any other commit is refused as moved. It is refused even where the tick 
 
 GitHub can answer a merge with an error though the PR merged. Workshop reads the PR once, and a merged one counts as done. Where that read fails too, you get the first error.
 
-`merge-listed` deletes the list once the run has the answer. It keeps a list that the run wrote since.
+`merge-listed` deletes the list once the run has the answer. It keeps a list that the run writes in the meantime.
 
-A run that isn't waiting for you can't take the answer. Workshop then deletes the list too. Your yes to a later question can't merge from it.
+Where the answer fails, the list stays until the run next stops or asks. Until then, `workshop merge-listed <[repo/]key>` is a new go for unmerged PRs. After that the list is gone, so no later yes merges from it.
 
-Where the answer fails another way, the list stays until the run asks again. Until then, `workshop merge-listed <[repo/]key>` is a new go for unmerged PRs.
+A list also stays while a PR on it waits. Your go can end for another PR there, as when you cancel. A later yes doesn't merge that PR, and workshop asks about it again.
 
 A listed PR with a new head waits while others merge. Workshop then asks you once more, unless a second AI review made the offer. If the run is over by then, workshop tells you unless it merged.

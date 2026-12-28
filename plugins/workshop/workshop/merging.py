@@ -1463,11 +1463,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     for path in (folder / MERGES, folder / MERGE_HEADS):
         with suppress(FileNotFoundError):
             os.utime(path, ns=(0, 0))
-    try:
-        engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
-    except KeyError:  # it isn't waiting, so its next question must not offer this list: features/land.md
-        forget_settled(folder)
-        raise
+    engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
     forget_settled(folder)
     return text
 

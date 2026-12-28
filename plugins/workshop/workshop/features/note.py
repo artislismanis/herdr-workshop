@@ -6,7 +6,7 @@ from typing import Any
 
 from .. import hidden, stops
 from ..engine import Engine
-from ..engine_base import REVIEW_CALL, STOPS
+from ..engine_base import REVIEW_CALL, STOPS, forget_settled
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..pipeline import is_security, moves_branch
 from ..reason_codes import ON_HOLD
@@ -245,6 +245,7 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     engine.store.event(run, "note_left", step=at, stop=stop, line=int(changed[0]) if changed else 0, by=by)
     was = run.stands, run.reason, run.hold_reason, run.reason_code
     if going and stop or rewrite:  # note.md, "A note cut short can leave the run stopped"
+        forget_settled(engine.store.files(run))
         then = "Leave it again before you retry, or the build goes on with the old hidden tests." if rewrite else "A retry starts the step again."
         run.stands, run.reason, run.hold_reason, run.reason_code = "stop", f"{before}The note at {at} was cut short. {then}", HOLDS.get(by, HOLD), ON_HOLD
     engine.save(run)

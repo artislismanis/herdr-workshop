@@ -111,12 +111,20 @@ def hold_listed(folder: Path, url: str, why: str) -> None:
     (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
 
 
+def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """What merge_listed() recorded of each listed PR whose go has ended, under its two keys. The agent can write this file, so any other shape is left out."""
+    return {key: found for key in ("held", "moved") if isinstance(found := heads.get(key), dict)}
+
+
 def forget_settled(folder: Path) -> None:
-    """Deletes a list that merge_listed() has settled, which has no time. One the run wrote since has a time of its own: features/land.md."""
+    """Ends each go that is over, before the next stop or question of the run: features/land.md. A list that merge_listed() has settled has no time, and is deleted. In any other, a PR whose go has ended loses its commit."""
     for path in (folder / MERGES, folder / MERGE_HEADS):
         with suppress(FileNotFoundError):  # a tick that saw the merge first has closed the offer
             if not path.stat().st_mtime_ns:
                 path.unlink()
+    heads = merge_heads(folder)
+    if ended := {url for found in ended_goes(heads).values() for url in found if url in heads}:
+        (folder / MERGE_HEADS).write_text(json.dumps({key: value for key, value in heads.items() if key not in ended}, indent=2), encoding="utf-8")
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md

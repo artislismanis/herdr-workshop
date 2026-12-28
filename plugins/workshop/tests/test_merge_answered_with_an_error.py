@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import contextlib
+import io
 import itertools
 import random
 import unittest
@@ -10,10 +11,16 @@ from unittest import mock
 import test_merge_wait
 from test_merge_wait import URL, check, ours
 from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_HEADS, MERGED_PRS, MERGES, MERGING, drop_merge
+from workshop.features import note
 from workshop.merging import cancel, merge, merge_listed
 from workshop.shell import Offline, ToolError
+from workshop.stopcards import cards
 
 ERROR, TOLD, LISTS = "gh pr merge failed: HTTP 502", f"Approved and merged: {URL}.", [MERGES, MERGE_HEADS]
+UNRELATED = (
+    "Ask: Use tabs in the file?\nWhy now: It has both.\nOption 1: Tabs. Short.\nOption 2: Spaces. Long.\nRecommendation: 1, as most lines do.\n\n"
+    "Ask: Keep the old name?\nWhy now: Two pages use it.\nOption 1: Keep it. Safe.\nOption 2: Change it. Clear.\nRecommendation: 1, as links hold.\n"
+)
 
 
 class Answered(test_merge_wait.Waits):
@@ -124,7 +131,7 @@ class Answered(test_merge_wait.Waits):
     def test_a_moved_head_is_logged_once_and_only_when_it_ends(self):
         run, self.tools.ci_head = self.listing(), "b2"
         self.press(run)
-        self.assertEqual(self.held(), [])
+        self.assertEqual((self.held(), self.left(run)), ([], LISTS))
         self.tools.ci_head, self.broken = "c3", 1
         with self.assertRaises(OSError):
             self.press(run)
@@ -151,21 +158,103 @@ class Answered(test_merge_wait.Waits):
                 self.tick()
                 self.assertEqual((self.saved(), self.answers, len(self.held()), len(self.engine.store.read(DROPPED)), len(self.tools.notes), self.tools.drafted), (None, [], told, told, told, drafted))
 
-    def test_a_list_of_a_run_back_at_work_is_gone_once_its_merge_ends(self):
-        for end in ("cancel", "merge", "give up"):
-            with self.subTest(end):
+    def asks(self, run, text):
+        (self.engine.store.files(run) / "ask.md").write_text(text, encoding="utf-8")
+        self.tools.statuses[run.step_agent or run.agent] = "idle"
+        self.engine.advance(run)
+        return self.engine.store.find(run.key)
+
+    def stops_next(self, run, how):
+        """Brings a run at work to its next question, to a blocked report on other decisions or to a step that failed."""
+        if how == "question":
+            run = self.asks(run, UNRELATED)
+        elif how == "blocked":
+            (self.engine.store.files(run) / "tasks.md").write_text(f"## Needs you\n\n{UNRELATED}\nVERDICT: BLOCKED\n", encoding="utf-8")
+            self.tools.statuses[run.step_agent or run.agent] = "idle"
+            run = self.engine.advance(run)
+        else:
+            run = self.stop_gone(run)
+        self.assertEqual(run.stands, "wait" if how == "question" else "stop", run.reason)
+        return run
+
+    def offers(self, run):
+        return "merge-listed" in [command for card in cards(self.engine, run) for _, command, *_ in card.options]
+
+    def answered_then(self, fault):
+        """A run whose listed merge you cancelled as it waited. The answer reached the run, then the fault came. A KeyError is the one the run gives as it is at work."""
+        self.tools.pr["isDraft"] = True
+        run = self.listing()
+        del self.engine.answer
+        run = self.asks(run, UNRELATED.partition("\n\n")[0])
+        self.press(run)
+        real = self.engine.answer
+        if fault is KeyError:
+            real(self.engine.store.find(run.key), "Carry on.")
+
+        def answer(*args, **kwargs):
+            real(*args, **kwargs)
+            if fault:
+                raise fault
+
+        with mock.patch.object(self.engine, "answer", answer), contextlib.suppress(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            cancel(self.engine, self.cfg, URL)
+        run = self.engine.store.find(run.key)
+        self.assertEqual((run.stands, self.left(run)), ("working", LISTS if fault else []))
+        return run
+
+    def test_no_stop_or_question_offers_a_list_whose_go_has_ended(self):
+        for fault, how in itertools.product((None, KeyError, OSError, KeyboardInterrupt), ("question", "blocked", "failed")):
+            with self.subTest(fault=fault, how=how):
                 self.setUp()
-                self.tools.pr["isDraft"] = True
-                run = self.listing()
-                del self.engine.answer  # the real one, which refuses a run at work
+                run = self.stops_next(self.answered_then(fault), how)
+                self.assertEqual((self.left(run), self.offers(run), self.merged), ([], False, []))
+
+    def test_a_note_cut_short_leaves_no_list_whose_go_has_ended(self):
+        run = self.answered_then(OSError)
+        with mock.patch.object(self.engine, "_note", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            note.note(self.engine, ["note", run.key, "Use tabs.", "--stop"])
+        run = self.engine.store.find(run.key)
+        self.assertEqual((run.stands, self.left(run), self.offers(run)), ("stop", [], False))
+
+    def test_a_list_the_run_writes_after_a_failed_delete_is_offered(self):
+        for how in ("question", "blocked"):
+            with self.subTest(how):
+                self.setUp()
+                run = self.answered_then(OSError)
+                (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n", encoding="utf-8")
+                self.assertTrue(self.offers(self.stops_next(run, how)))
+
+    def test_a_cancelled_pr_beside_one_that_waits_is_asked_about_by_name(self):
+        waits, cancelled = URL, "https://github.com/o/r/pull/10"
+        for stops in (("question",), ("blocked",), ("question", "question"), ("question", "blocked")):
+            with self.subTest(stops):
+                self.setUp()
+                draft = {waits: True, cancelled: True}
+                self.tools.pr_state = lambda url, fresh=False: {"state": "OPEN", "isDraft": draft[url], "baseRefName": "main", "reviewDecision": ""}
+                self.tools.checks = lambda url: ("a1", [check("ci", "SUCCESS")])
+                self.tools.mark_ready = lambda work, url: draft.update({url: False})
+                self.tools.merge = mock.Mock()
+                run = self.listing(waits, cancelled)
+                del self.engine.answer
                 self.press(run)
-                self.assertEqual((run.stands, self.left(run)), ("working", LISTS))
-                if end == "cancel":
-                    cancel(self.engine, self.cfg, URL)
-                elif end == "give up":
-                    self.tools.ci = [check("ci", "FAILURE")]
-                self.tick(CI_SETTLE)
-                self.assertEqual((self.saved(), self.left(run)), (None, []))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cancel(self.engine, self.cfg, cancelled)
+                draft[cancelled] = False
+                for how in stops:
+                    run = self.stops_next(run, how)
+                    self.assertTrue(self.offers(run))
+                    self.press(run)
+                    self.engine.answer(self.engine.store.find(run.key), "Carry on.")
+                    run = self.engine.store.find(run.key)
+                self.tools.merge.assert_not_called()
+
+    def test_a_list_of_the_wrong_shape_still_lets_the_run_stop(self):
+        for heads in ('{"held": 5, "moved": [1]}', "[]", "{", '{"held": {"a": 1}, "a": {}}'):
+            with self.subTest(heads):
+                self.setUp()
+                run = self.listing()
+                (self.engine.store.files(run) / MERGE_HEADS).write_text(heads, encoding="utf-8")
+                self.stops_next(run, "blocked")
 
     def test_a_later_question_offers_no_settled_list_and_keeps_one_that_waits(self):
         run, self.broken = self.listing(), 1
