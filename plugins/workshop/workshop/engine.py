@@ -547,7 +547,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._rewrite_text(run, work, title, body)
         elif run.pr:
             protected_edit.list_files(self, run)
-            if first and not (self.store.files(run) / SENT).exists():  # a kill came as the PR opened
+            # Without the look for the first text, an old description passes as a person's edit: docs/reference/pipelines.md, Your edits to a PR description.
+            if first and not (self.store.files(run) / SENT).exists() and first.splitlines()[-1] in (self.tools.pr_state(run.pr, fresh=True).get("body") or ""):
                 keep_sent(self, run, fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, first))))
         else:
             sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body or opening))
