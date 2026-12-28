@@ -50,6 +50,7 @@ UNTRACED = {
     ("engine_steps.py", "run.commands[step['id']]", (*REPO, "commands")),
     ("features/__init__.py", "cfg[name]", ()),  # each feature's check_settings gets the table named for its file
     ("features/__init__.py", "name in cfg", ()),
+    ("features/board_errors.py", "table.items()", ()),  # it looks through each key for a token, and reads none by name
     ("features/focus.py", "self.limits[limit]", ("focus",)),
     ("features/focus.py", "table.items()", ("focus",)),
     ("features/without_me.py", "table.items()", (*REPO, "without_me")),
@@ -83,6 +84,8 @@ UNFOLLOWED = {
     ("profiles.py", "(name, mine.get(name, shipped()[name]), name in mine)", CELL),  # the code refuses a cell with a key outside `CELL_KEYS`
     ("profiles.py", "{name: mine.get(name, cell) for name, cell in shipped().item", CELL),
     ("publishers.py", "found[name] = raw", ("publishers",)),  # the code refuses a key outside `KEYS`
+    ("features/board_errors.py", "(yield table)", ()),  # a value named for a token, to hide in what the board saves
+    ("features/board_errors.py", "Path(table)", ()),  # the path of a token file, for the same
     ("features/hide_tokens.py", "repo / name", REPO),  # a path, with the name of a table in the comprehension above it
     # The rest share a field name with a class that holds a table.
     ("boardview.py", "{url: one for one in found if not one.run for url in one.nam", ("backlog",)),
