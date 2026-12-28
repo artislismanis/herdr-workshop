@@ -223,8 +223,9 @@ PR_LINK = re.compile(r"(?i:https://(?:[^\s/]*[.@])?github\.com(?::[0-9]*)?)/([^\
 
 def one_spelling(url: str, runs: list[Run]) -> str:
     """The link of a GitHub PR as workshop saves and compares it. Owner and repo take their case from the first run on the PR. Other text stays as it is."""
+    url = url.rstrip("/")
     if not (found := PR_LINK.fullmatch(url)):
-        return url.rstrip("/")
+        return url
     saved = next((link for run in runs if pr_key(run.pr) == pr_key(url) and (link := PR_LINK.fullmatch(run.pr))), found)
     return f"https://github.com/{saved[1]}/pull/{found[2]}"
 
