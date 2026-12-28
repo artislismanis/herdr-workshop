@@ -22,7 +22,19 @@ The hook can't read some calls, such as one with an open quote. It stops one of 
 
 The hook looks for the run or PR in the call. `workshop decide <number>` and `workshop ask drop <number>` have only a number. The hook looks that up in [the list of open decisions](asks.md). For a question from the Principal, it gives the state of each run on the `Holds up:` line. Runs that wait on those are left out.
 
-Some calls lead to no run. `workshop update` is one. So is a decision on a follow-up, on a PR with no run or on a number that has left the list. The hook then says the state is unknown.
+`workshop reconcile` takes the number of a proposed note, after `apply` or `skip`. The hook gives the state of the run on the work item of that note.
+
+`workshop finish` goes by the folder it runs in, after any `cd` in the call. The hook does the same. It gives the state of each run in that worktree, save those that ended. An ended review counts, as `finish` can post it.
+
+## Calls with an unknown state
+
+The hook says the state is unknown where it finds no run:
+
+- A command that touches no run, such as `workshop update`.
+- A decision on a follow-up or on a PR with no run.
+- A work item with no run, in the call or in a proposed note.
+- A number that isn't in the list of open decisions or of proposed notes.
+- `workshop finish` in a folder that isn't the worktree of a run. The hook can't tell the folder in a loop, or with an option such as `env -C`.
 
 ## When it asks again
 

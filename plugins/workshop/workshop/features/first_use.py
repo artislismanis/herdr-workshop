@@ -4,6 +4,7 @@ import re
 import shlex
 import shutil
 from collections.abc import Iterator, Mapping
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,11 @@ def _words(form: str) -> list[str]:
     return found
 
 
+def _code(words: list[str]) -> str:
+    """The commands that a shell gets with `-c`."""
+    return next((code for option, code in pairwise(words) if re.fullmatch(r"-[a-z]*c", option)), "")
+
+
 def _calls(command: str) -> Iterator[list[str]]:
     """The words after `workshop`, for each call of it in a Bash command."""
     try:
@@ -59,8 +65,7 @@ def _calls(command: str) -> Iterator[list[str]]:
         if names[0] == "eval":
             yield from _calls(" ".join(words[1:]))
         elif names[0] in SHELLS:
-            code = next((at + 1 for at, word in enumerate(words) if re.fullmatch(r"-[a-z]*c", word)), 0)
-            yield from _calls(words[code]) if 0 < code < len(words) else _loosely(command)  # with no `-c` it can read its commands from stdin
+            yield from _calls(code) if (code := _code(words)) else _loosely(command)  # with no `-c` it can read its commands from stdin
         elif names[0] in OURS:
             yield words[1:]
         elif names[0] == "xargs" or RUNNERS.fullmatch(names[0]):  # each place counts, as a folder can have the name too
@@ -75,13 +80,37 @@ def _acts(words: list[str]) -> bool:
     return words[0] == "follow-up" or any(map(tools.refuses_words, (words, [word for word in words if word != "--json"])))
 
 
-def _named(store: Store, words: list[str], usage: str) -> list[str]:
-    """Each run or PR the words name, going by where the usage of the command has it. The number of a decision stands for what that decision is about."""
-    from .asks import about  # here, as only a stopped call needs it
+def _folders(command: str, cwd: object) -> Iterator[str]:
+    """Each folder the call runs `finish` in. One that an option such as `env -C` picks is left out."""
+    for words, folder in short_paths.commands(command, cwd):
+        names = [word.rpartition("/")[2] for word in words]
+        if names[0] in SHELLS:
+            yield from _folders(_code(words), folder)
+        elif any(name in OURS and then == "finish" for name, then in pairwise(names)) and not any(re.match(r"-[CD]|--(chdir|directory)", word) for word in words):
+            yield folder
+
+
+def _runs_in(store: Store, folder: str) -> list[str]:
+    """The runs in the worktree this folder is in. One that has ended is left out, but not a review, as `finish` still takes that."""
+    try:
+        here = Path(folder).resolve()
+        tree = next((str(path) for path in (here, *here.parents) if (path / ".git").exists()), "")
+        return [f"{run.repo}/{run.key}" for run in store.all() if tree and run.worktree == tree and (run.reviewing or not run.over)]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, ToolError):  # a run file that can't be read stops `finish` too
+        return []
+
+
+def _named(store: Store, words: list[str], usage: str, event: Mapping[str, Any]) -> list[str]:
+    """Each run or PR the words lead to, going by where the usage of the command has it. A number stands for what its decision or proposed note is about, and `finish` goes by its folder."""
+    from .. import reconcile  # here, as only a stopped call needs it
+    from . import asks
 
     plain = [word for word in words[1:] if not word.startswith("--")]
-    first = plain[1:2] if words[0] == "workstream" or plain[:1] in (["off"], ["drop"]) else plain[:1]
-    if words[0] in ("decide", "ask"):
+    first = plain[1:2] if words[0] in ("workstream", "reconcile") or plain[:1] in (["off"], ["drop"]) else plain[:1]
+    if words[0] == "finish":
+        return [ref for folder in _folders(event["tool_input"]["command"], event.get("cwd")) for ref in _runs_in(store, folder)]
+    if words[0] in ("decide", "ask", "reconcile"):
+        about = reconcile.about if words[0] == "reconcile" else asks.about
         return [ref for number in first for ref in about(store, number)]
     if not re.search("key|url", usage):
         return []
@@ -140,6 +169,6 @@ def message(event: Mapping[str, Any]) -> str:
     except (OSError, ToolError):  # with a broken feature file, the command says so itself
         return ""
     store = Store(state_root(), make=False)
-    refs = dict.fromkeys(ref for words in calls if words[0] in new for ref in _named(store, words, texts[words[0]].partition("\n")[0]))
-    states = [_state(store, ref) for ref in refs] or ["The state of the run is unknown, as this call leads to none."]
+    refs = dict.fromkeys(ref for words in calls if words[0] in new for ref in _named(store, words, texts[words[0]].partition("\n")[0], event))
+    states = [_state(store, ref) for ref in refs] or ["The state of the run is unknown, as workshop finds none for this call."]
     return "\n\n".join([OPENING, *texts.values(), "\n".join(states)])

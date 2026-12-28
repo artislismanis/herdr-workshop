@@ -38,8 +38,8 @@ class FirstUse(unittest.TestCase):
         with mock.patch("sys.stdin", io.StringIO(json.dumps(event))), contextlib.redirect_stderr(io.StringIO()) as err:
             return main(list(argv)), err.getvalue()
 
-    def guard(self, command, session="s1", **fields):
-        return self.hook("acting-guard", "lead", session_id=session, tool_name="Bash", tool_input={"command": command}, cwd="/start", **fields)
+    def guard(self, command, session="s1", cwd="/start", **fields):
+        return self.hook("acting-guard", "lead", session_id=session, tool_name="Bash", tool_input={"command": command}, cwd=cwd, **fields)
 
     def assert_once(self, command, *names, **fields):
         """The call is stopped with the text of each of these commands, and the same call then passes."""
@@ -111,6 +111,72 @@ class FirstUse(unittest.TestCase):
                     said = self.assert_once(f"workshop decide {number} yes", "decide", session=f"u{at}-{number.strip('$')}")
                     self.assertIn("is unknown", said)
                     self.assertNotIn("r/5", said)
+
+    def worktree(self, name):
+        """A checkout as git makes one for a branch, where `.git` is a file."""
+        tree = (self.home / name).resolve()
+        (tree / "deep").mkdir(parents=True)
+        (tree / ".git").write_text("gitdir: /r/.git/worktrees/x\n", encoding="utf-8")
+        return str(tree)
+
+    def last(self, command, **fields):
+        return self.guard(command, **fields)[1].strip().split("\n\n")[-1].splitlines()
+
+    def test_finish_has_the_state_of_the_run_whose_worktree_it_is_in(self):
+        one, two = self.worktree("one"), self.worktree("two")
+        self.save("6", "finished", worktree=one, pr="https://github.com/o/r/pull/6")
+        self.save("7", "wait", worktree=two, reason="Which?")
+        self.save("8", "finished", worktree=one, outcome="dropped")
+        before = snapshot(self.root)
+        first, second = "r/6 is at `build` and has finished its steps.", 'r/7 is at `build` and waits for the person. Why: "Which?".'
+        for at, (command, cwd, wanted) in enumerate((
+            ("workshop finish", one, [first]),
+            ("workshop finish", f"{one}/deep", [first]),
+            (f"cd {one} && workshop finish", two, [first]),
+            (f"cd {one} && echo r | ~/.local/bin/workshop finish 2>&1", "/start", [first]),
+            (f"tree={two}\ncd \"$tree\"\nworkshop finish <<< c", "/start", [second]),
+            (f"(cd {one}/deep && workshop finish); workshop finish", two, [first, second]),
+            (f"bash -c 'cd {one} && workshop finish'", two, [first]),
+            (f"echo $(cd {one} && workshop finish)", two, [first]),
+            ("uv run workshop finish", two, [second]),
+        )):
+            with self.subTest(command, cwd=cwd), mock.patch.object(subprocess, "Popen") as outside:
+                self.assertEqual(self.last(command, cwd=cwd, session=f"f{at}"), wanted)
+                outside.assert_not_called()
+        self.assertEqual({path: held for path, held in snapshot(self.root).items() if "first-use" not in path}, before)
+
+    def test_finish_in_a_folder_of_no_run_says_the_state_is_unknown(self):
+        one, bare = self.worktree("one"), self.worktree("bare")
+        self.save("6", "finished", worktree=one)
+        for at, (command, cwd) in enumerate((
+            ("workshop finish", bare), ("workshop finish", str(self.home)), ("workshop finish", "/gone"), (f"cd {bare} && workshop finish", one),
+            ("cd $there && workshop finish", one), (f"env -C {bare} workshop finish", one), (f"for tree in {bare}; do cd $tree; workshop finish; done", one),
+        )):
+            with self.subTest(command, cwd=cwd):
+                said = self.assert_once(command, "finish", cwd=cwd, session=f"g{at}")
+                self.assertIn("is unknown", said)
+                self.assertNotIn("r/6", said)
+
+    def test_the_number_of_a_proposed_note_leads_to_the_run_it_changes(self):
+        self.save("6", "working")
+        self.save("prep-7", "wait", reason="Which?")
+        (self.root / "workstreams").mkdir()
+        cards = [{"id": at, "sibling": ref, "state": state} for at, (ref, state) in enumerate((("r/5", "applied"), ("r/6", "pending"), ("r/7", "pending"), ("r/9", "pending")), 1)]
+        Store(self.root).write("workstreams/reconcile.json", {"cards": cards})
+        before = snapshot(self.root)
+        for at, (command, wanted) in enumerate((
+            ("workshop reconcile apply 2", "r/6 is at `build` and works."),
+            ("workshop reconcile skip 2", "r/6 is at `build` and works."),
+            ("workshop reconcile apply 3", 'r/prep-7 is at `build` and waits for the person. Why: "Which?".'),
+            *((f"workshop reconcile apply {number}".strip(), "The state of the run is unknown, as workshop finds none for this call.") for number in ("1", "4", "5", "$n", "")),
+        )):
+            with self.subTest(command):
+                self.assertEqual(self.last(command, session=f"r{at}"), [wanted])
+        self.assertEqual({path: held for path, held in snapshot(self.root).items() if "first-use" not in path}, before)
+        for at, state in enumerate(("{", "[]", '{"cards": 2}', '{"cards": [2]}', '{"cards": [{"id": 2, "state": "pending"}]}')):
+            (self.root / "workstreams" / "reconcile.json").write_text(state, encoding="utf-8")
+            with self.subTest(state):
+                self.assertIn("is unknown", self.assert_once("workshop reconcile apply 2", "reconcile", session=f"b{at}"))
 
     def test_a_run_that_cannot_be_read_still_gets_the_text(self):
         (self.root / "runs" / "r--8.json").write_text("{", encoding="utf-8")
