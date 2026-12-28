@@ -9,6 +9,7 @@ The list holds these:
 - Your own PR that is ready to merge, and a merge go that was dropped
 - Your own PR that the tick marked ready, then left to the Principal
 - Your own PR whose merge you cancelled
+- Your own PR held for a [key file](key_files.md), even a draft
 - A question from the Principal
 - [A suggestion from a comment](other_comments.md), for you to take or leave
 - [Whether to queue a work item](gate_pick.md#a-work-item-that-is-being-planned), once a pick settles its design
@@ -42,7 +43,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 | A stopped run or a gate | `yes` for the recommendation, the number of an option, `talk` or your own words |
 | A stop with several questions | `talk`, your own words, or `yes` if each question has a recommendation. The entry gives each one |
 | A run that waits for a talk | `talk` or `yes` |
-| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `why_now` gives the reason |
+| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are five such cases: a cancelled merge, a dropped go, a PR its second check holds, a PR with a key file and a ready PR the tick left to the Principal. `why_now` gives the reason |
 | A question from the Principal | `yes`, a number, `talk` or your own words |
 | Whether to queue a work item | `yes` or `1` queues the work item. `no` or `2` leaves it at `designed` |
 | A suggestion from a comment | `yes` or `1` adds it, and a Claude session needs [your click](other_comments.md#only-your-yes-adds-a-sum-up). `no` or `2` leaves it out |
@@ -61,7 +62,7 @@ An answer can wait while workshop is busy. A run can ask something new in that t
 Some choices wait for your own key. Once you have tried `decide`, the entry names that key in `your_key`:
 
 - A draft of a PR or of replies waits for `prefix+shift+u`.
-- A merge that [`without_me`](without_me.md) keeps from the Principal waits for `M` on the board.
+- A merge that [`without_me`](without_me.md) or a [key file](key_files.md) keeps from the Principal waits for `M` on the board.
 - A PR leaves the list as soon as your merge of it passes.
 - PRs that a run listed wait for `a` on the board, under the same rule.
 

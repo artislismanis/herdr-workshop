@@ -125,6 +125,7 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 - Nobody is still waiting for changes they requested. `admin` never skips that.
 - Someone approved the PR, if the branch rules need a review. `admin` skips this for what it lists. Where workshop can't read the branch rules, the merge waits for you.
 - Each check the base needs has passed. Where workshop can't read which ones those are, the merge waits for you too.
+- The PR changes no [key file](key_files.md), and nor does any layer of its GitHub stack. A PR with one waits for you, not the Principal.
 
 The tick holds its own merges to [a few rules more](land.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
 
@@ -189,4 +190,4 @@ It also refuses some harmless commands, [as it ignores word order](#the-check-on
 
 ### A conflict fix cancels your `M` unless the table allows the merge
 
-This applies where `[operator] act` has `merge`. You press `M`, then workshop fixes a conflict in the PR. You haven't seen that code, so your `M` doesn't cover it. Workshop merges it only where `merge` in the table lists its size and risk. Otherwise it tells you, and you press `M` again on the new commit. That second press needs no table. With `fix` in `act` too, `M` on a conflict starts the fix where the table allows the merge.
+This applies where `[operator] act` has `merge`. You press `M`, then workshop fixes a conflict in the PR. You haven't seen that code, so your `M` doesn't cover it. Workshop merges it only where `merge` in the table lists its size and risk. The PR must also change no [key file](key_files.md). Otherwise it tells you, and you press `M` again on the new commit. That second press needs no table. With `fix` in `act` too, `M` on a conflict starts the fix where the table allows the merge.

@@ -175,9 +175,7 @@ These are left to the Principal, also without a notice:
 
 - A [stack on GitHub](#a-stack-on-github) with a layer on this list.
 - A Dependabot PR.
-- A PR that changes CI, or anything under `.github/`.
 - A PR with release steps.
-- A PR whose list of files can't be read in full.
 - A PR that conflicts.
 - A PR whose `ai-review` you passed by hand, or went past with [`send-to`](../../../../docs/how-to/send-work-back.md#sending-a-stopped-run-on).
 - A PR someone else pushed to, with no review of that commit.
@@ -186,6 +184,8 @@ These are left to the Principal, also without a notice:
 - A PR you marked ready yourself.
 - A PR that was put back to draft, even where workshop did it after your review.
 - A PR no finished run delivered.
+
+A PR that changes a [key file](key_files.md) is left to you, not the Principal. The same goes where workshop can't read its list of files in full. In a GitHub stack, a key file in one layer holds every layer. Neither the tick nor the Principal merges any of them. The tick holds such a PR once the checks and reviews pass. An open thread, asked changes or a missing approval on its draft gives you no notice of a failed merge.
 
 A stack workshop built with `stack = true` is no GitHub stack. The tick lands it from the bottom, one PR at a time.
 
@@ -228,7 +228,7 @@ Your own go gets the same tries. If each one fails, workshop refuses the go and 
 Each tick saves what it made of each finished PR in `landing-verdicts.json`, in the state folder. The board sorts by that file and asks GitHub nothing.
 
 - **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events or comments of the PR counts the same.
-- **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR stays here while another in its repo merges first.
+- **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR held for a [key file](key_files.md) is here as well, even on a draft the tick never marked. A PR stays here while another in its repo merges first.
 
 Without your go, Merging by itself takes only what [`without_me.merge`](without_me.md) allows. That holds whatever verdict the last tick saved. The board goes by the cell each tick saves in `landing-verdicts.json`.
 

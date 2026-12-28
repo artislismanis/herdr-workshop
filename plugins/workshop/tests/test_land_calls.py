@@ -28,7 +28,7 @@ LANDING_LEFT, LANDING_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
     "_warmed _rules _compare _stack _reviewed merged_as runs_on pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
-    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch"
+    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch key_changes _sections_changed"
 ).split()
 
 

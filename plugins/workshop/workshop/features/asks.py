@@ -19,7 +19,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
-from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
@@ -387,6 +387,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)
+    prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+    on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
+    over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
+    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.landing.left(url))}
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
     shown: set[str] = set()  # PRs a run's row names, so they get no row of their own
@@ -402,6 +406,8 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         for run in row.people:
             if heading(run) != "Needs you":
                 continue
+            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in (dropped[run.pr]["why"] if run.pr in dropped else left.get(run.pr, "")):
+                continue  # the merge of its PR is what waits, so the row for that stands for it
             covered.add(run.pr)
             folder = engine.store.files(run)
             if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
@@ -414,11 +420,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             one.names = sorted(names)
             shown |= names
             found.append(one)
-    prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
     ready = {url for url, pr in prs.items() if pr["mine"] and pr["move"] != "done" and YOUR_MOVE.get(pr["state"]) == "merge"}
-    on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
-    over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
-    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.landing.left(url))}
     for url in sorted(ready | set(dropped) | set(left)):
         pr = prs.get(url, {})
         working = any(run.pr == url and run.stands == "working" for run in runs)
