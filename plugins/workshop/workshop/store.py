@@ -168,6 +168,7 @@ class Run:
     text_sent: str = ""  # the description workshop last put on an early PR, to tell a person's words from
     leaks_told: list[str] = field(default_factory=list)  # the secrets that the last stop before an early push named
     leaks_accepted: list[str] = field(default_factory=list)  # those a retry went ahead with after that stop, which each push passes
+    leaks_noticed: bool = False  # the last scan that worked found a secret in a tick's move, which no stop has named
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too

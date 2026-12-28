@@ -147,8 +147,11 @@ class Scan(StandIns):
         self.assertEqual(found, [])
         self.assertIn("`gitleaks` skipped, so nothing is known", unknown)
         self.assertNotIn(PLANTED, unknown)
+        self.assertNotIsInstance(unknown, scanners.Missing)
         (self.bin / "gitleaks").unlink()
-        self.assertEqual(scanners.leaks(added), ([], "`gitleaks` skipped: `gitleaks` is not on PATH"))
+        found, unknown = scanners.leaks(added)
+        self.assertEqual((found, unknown), ([], "`gitleaks` skipped: `gitleaks` is not on PATH"))
+        self.assertIsInstance(unknown, scanners.Missing)
 
     def test_the_look_before_the_push_reads_each_commit_of_the_branch_and_no_other_file(self):
         def git(*args):

@@ -29,6 +29,10 @@ class Scanner:
     each_file: bool = True  # else it scans the folder
 
 
+class Missing(str):
+    """Why nothing is known, where the scanner isn't installed. Any other reason is a scan that failed."""
+
+
 def _python(path: Path) -> bool:
     if path.suffix in (".py", ".pyi", ".pyw"):
         return True
@@ -89,7 +93,7 @@ def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
 def _one(scanner: Scanner, tree: Path, config: Path, copies: dict[str, str], env: dict[str, str]) -> str:
     beside = tree.parent  # where they run, so a file in the change, such as one for mise, can't steer what starts
     if not shutil.which(scanner.tool):
-        return f"- `{scanner.name}` skipped: `{scanner.tool}` is not on PATH"
+        return Missing(f"- `{scanner.name}` skipped: `{scanner.tool}` is not on PATH")
     try:
         files = [f"{tree.name}/{copy}" for copy in copies if scanner.takes(tree / copy)]
         if not files:
@@ -131,7 +135,7 @@ def _own_name(name: str) -> str:
 
 
 def leaks(added: list[tuple[str, dict[int, str]]], whole: Sequence[dict[int, str]] = ()) -> tuple[list[str], str]:
-    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look. `whole` has all lines of each file, as a secret can start on an old one."""
+    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look, `Missing` where it isn't installed. `whole` has all lines of each file, as a secret can start on an old one."""
     def touching(found: Any) -> list[tuple[str, int, str]]:
         lines = [added[int(Path(f["File"]).parent.name)][1] for f in found]
         return _gitleaks([f for f, new in zip(found, lines) if not f["StartLine"] or any(n in new for n in range(f["StartLine"], f.get("EndLine", f["StartLine"]) + 1))])  # line 0 is a rule on the name alone
@@ -151,6 +155,8 @@ def leaks(added: list[tuple[str, dict[int, str]]], whole: Sequence[dict[int, str
             said = _one(replace(SCANNERS[0], read=touching), tree, config, copies, env)
     except OSError:
         return [], "workshop couldn't copy the lines for `gitleaks`"
+    if isinstance(said, Missing):
+        return [], Missing(said.removeprefix("- "))
     found = [line.removeprefix("- `gitleaks` ") for line in said.splitlines() if line.startswith("- `gitleaks` `")]
     return found, said.removeprefix("- ") if " skipped" in said and not found else ""
 

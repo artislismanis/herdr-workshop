@@ -75,6 +75,8 @@ class Keeping:
             elif run.stands != "stop":  # told once, not at each tick
                 self._stop_run(run, str(found), found.reason_code)
                 self.save(run)
+            else:
+                self._tell_once(run, str(found), notify=False)
             return run
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=str(failed))
@@ -92,13 +94,14 @@ class Keeping:
             self._new_start(run)
         return run
 
-    def _tell_once(self, run: Run, reason: str) -> None:
-        """What stops a move, told without a stop, once until the branch next moves."""
+    def _tell_once(self, run: Run, reason: str, notify: bool = True) -> None:
+        """What stops a move, told without a stop, once until the branch next moves. Only the log has it without `notify`."""
         since = self.store.events(run)
         since = since[max((n for n, e in enumerate(since) if e["type"] == "restacked"), default=0):]
         if not any(e["type"] == "check_failed" and e["reason"] == reason for e in since):
             self.store.event(run, "check_failed", reason=reason)
-            self._notify(run, "needs you", reason)
+            if notify:
+                self._notify(run, "needs you", reason)
 
     def _new_start(self, run: Run) -> None:
         """The work item said the branch starts from the one below, which has merged. Only where it starts changes, so it needs no apply."""

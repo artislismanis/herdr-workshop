@@ -17,6 +17,7 @@ from workshop.features import note, plan_clash
 from workshop.engine_base import CI_MINUTES, CI_SETTLE, Stop, holding, with_theirs
 from workshop.engine_safety import Safety
 from workshop.pipeline import load
+from workshop.scanners import Missing
 from workshop.shell import ToolError
 from workshop.store import Run
 
@@ -176,7 +177,7 @@ class Order(Early):
                     for _ in range(3):
                         moved = self.engine.restack(self.engine.store.load("repo", "DE-1"))
                     self.assertEqual((getattr(self.tools, "forced", []), moved.leaks_told), ([], []))
-                    self.assertEqual(len([e for e in self.logged("check_failed") if "npm-access-token" in e["reason"]]), stands != "stop")
+                    self.assertEqual(len([e for e in self.logged("check_failed") if "npm-access-token" in e["reason"]]), 1)
                     if settled == "rewritten":
                         self.tools.leaked = ([], "")
                     else:
@@ -203,7 +204,7 @@ class Order(Early):
 
     def test_a_missing_gitleaks_is_logged_and_stops_nothing(self):
         self.begin()
-        self.tools.leaked = ([], "`gitleaks` skipped: `gitleaks` is not on PATH")
+        self.tools.leaked = ([], Missing("`gitleaks` skipped: `gitleaks` is not on PATH"))
         self.says("build")
         self.assertEqual((self.at(), self.tools.pushes), ("ai-review", 1))
         self.assertIn("secrets before the push: `gitleaks` skipped: `gitleaks` is not on PATH", [e["reason"] for e in self.logged("check_failed")])
@@ -472,14 +473,18 @@ class HeldSecret(Early):
         self.engine.restack(self.reload())
         self.reload()
 
-    def stopped_at(self, place):
-        """The run as a new secret stops the push at this place, with an earlier PR open. Gives how often it had pushed."""
+    def stacked(self):
+        """The run at its first review, with its PR open on top of another."""
         self.setUp()
         self.to_review()
         self.engine.store.save(Run(repo="repo", key="DE-0", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch="workshop/DE-0"))
         self.run_.below, self.run_.below_head = "DE-0", "below1"
         self.engine.save(self.run_)
         self.tools.tips = {**self.tools.tips, "workshop/DE-0": "below1"}
+
+    def stopped_at(self, place):
+        """The run as a new secret stops the push at this place, with an earlier PR open. Gives how often it had pushed."""
+        self.stacked()
         if place in ("open-pr", "moved layer"):
             self.says("ai-review", BLOCKS)
             before, self.tools.leaked = self.sent(), ([self.HIT], "")
@@ -525,6 +530,75 @@ class HeldSecret(Early):
                 before = self.sent()
                 self.tick("below5")
                 self.assertEqual(self.sent(), before + 1)
+
+    FAILED = ([], "`gitleaks` skipped: it took too long")
+    MISSING = ([], Missing("`gitleaks` skipped: `gitleaks` is not on PATH"))
+
+    def test_only_a_scan_that_failed_stops_a_push_with_no_secret_to_hold(self):
+        for place in ("tick", "step", "second ask"):
+            for scan, sends in ((([], ""), 1), (self.FAILED, 0), (self.MISSING, 1)):
+                with self.subTest(place=place, scan=scan):
+                    if place == "second ask":
+                        self.stopped_at("asked for")
+                    else:
+                        self.stacked()
+                    if place == "tick":
+                        self.run_.stands, self.run_.phase, self.run_.unvetted = "finished", "", ""
+                        self.engine.save(self.run_)
+                    elif place == "step":
+                        self.says("ai-review", BLOCKS)
+                    before, told, self.tools.leaked = self.sent(), self.run_.leaks_told, scan
+                    if place == "tick":
+                        self.tick("below2")
+                    elif place == "step":
+                        self.says("build")
+                    elif sends:
+                        self.engine.push_fixes(self.run_)
+                    else:
+                        with self.assertRaisesRegex(Stop, "secret scan failed.*too long.*sent nothing.*ask for the push again"):
+                            self.engine.push_fixes(self.run_)
+                    self.assertEqual(self.sent(), before + sends, self.run_.reason)
+                    if sends:
+                        continue
+                    self.assertEqual((self.reload().leaks_told, self.run_.leaks_accepted), (told, []))
+                    if place == "step":
+                        self.assertEqual((self.run_.stands, self.at(), self.run_.reason_code), ("stop", "open-pr", "broken"))
+                        self.assertRegex(self.run_.reason, "secret scan failed.*too long.*sent nothing.*then retry")
+                    self.tools.leaked = ([self.HIT] if told else [], "")
+                    {"tick": lambda: self.tick("below2"), "step": lambda: self.engine.retry(self.run_), "second ask": lambda: self.engine.push_fixes(self.run_)}[place]()
+                    self.assertEqual(self.sent(), before + 1)
+
+    def test_a_secret_that_only_a_tick_found_is_held_until_a_scan_works(self):
+        for stands in ("finished", "wait", "stop"):
+            for scan in (self.FAILED, self.MISSING):
+                with self.subTest(stands=stands, scan=scan):
+                    self.stacked()
+                    self.run_.stands, self.run_.phase, self.run_.unvetted, self.run_.reason = stands, "", "", "ai-review still says CHANGES_NEEDED after 2 rounds."
+                    self.engine.save(self.run_)
+                    before, notices, self.tools.leaked = self.sent(), len(self.tools.notes), ([self.HIT], "")
+                    self.tools.heads = ["head9"]  # a commit GitHub doesn't have
+                    self.tick("below2")
+                    self.tick("below2")
+                    self.assertEqual([self.HIT in e["reason"] for e in self.logged("check_failed")], [True])
+                    self.assertEqual(len(self.tools.notes) - notices, stands != "stop")
+                    self.tools.leaked = scan
+                    self.tick("below3")
+                    self.tick("below3")
+                    self.assertEqual((self.sent(), len([e for e in self.logged("check_failed") if "secret scan failed" in e["reason"]])), (before, 1))
+                    if stands == "finished":
+                        with self.assertRaisesRegex(Stop, "secret scan failed"):
+                            self.engine.push_fixes(self.reload())
+                    self.tools.leaked = ([], "")
+                    self.tick("below3")
+                    self.assertEqual((self.sent(), self.run_.leaks_noticed), (before + 1, False))
+
+    def test_a_missing_gitleaks_lets_an_accepted_secret_through(self):
+        before = self.stopped_at("open-pr")
+        self.tick("below3")
+        self.tools.leaked = self.MISSING
+        self.run_ = self.engine.retry(self.run_)
+        self.assertGreater(self.sent(), before, self.run_.reason)
+        self.assertEqual(self.run_.leaks_accepted, [self.HIT])
 
     def test_a_resume_you_ask_for_accepts_it_as_a_retry_does(self):
         before = self.stopped_at("open-pr")
@@ -734,7 +808,7 @@ class OldOrder(Early):
                     if saved:  # a file from before the new fields
                         path = self.engine.store.path("repo", "DE-1")
                         kept = json.loads(path.read_text(encoding="utf-8"))
-                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told", "leaks_accepted"):
+                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told", "leaks_accepted", "leaks_noticed"):
                             del kept[name]
                         path.write_text(json.dumps(kept), encoding="utf-8")
                         self.run_ = self.engine.store.load("repo", "DE-1")

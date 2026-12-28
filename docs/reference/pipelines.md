@@ -89,10 +89,12 @@ Where the PR opens before the reviews, no reviewer has read the code at the push
 - Rewrite the commits without the secret, then retry. If GitHub has the secret from an earlier push, change it too.
 - Your retry accepts a secret that is still there, and later pushes send it. `workshop resume` does the same. On a finished run, asking for the push again does it.
 - Workshop makes no push of a named hit before you accept it. That covers the moves a tick makes. A pass or a send back accepts nothing.
-- A tick can also move the stacked branch of a finished or waiting run. A hit you haven't accepted then gives you a notice, and each tick tries again. To send the branch as it is, push it by hand.
+- A tick can also move the stacked branch of a finished or waiting run. A hit you haven't accepted then gives you a notice, and each tick tries again. On a run stopped for something else, the hit goes in the log alone. To send the branch as it is, push it by hand.
 - Git gives no lines for a binary file changed in a merge. That counts as a hit, as the file can hold a secret.
 
-Where `gitleaks` is missing or fails, the log says so. The push goes ahead, unless a stop named a hit that no retry has accepted.
+A scan that fails or runs too long stops the push too. Workshop sends nothing, not even a hit you accepted. It scans again when you retry, when you ask for the push again or when a tick next tries the move.
+
+Where `gitleaks` isn't on your `PATH`, the log says so and the push goes ahead. The push stays held where an earlier scan found a hit you haven't accepted. If a tick found that hit and no stop named it, workshop holds the push until a scan works.
 
 #### The Principal can't merge the PR until its run finishes
 
