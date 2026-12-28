@@ -597,7 +597,7 @@ def work_item_cell(work_item: str, width: int) -> str:
     """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end."""
     repo, mark, key = work_item.partition("/" if "/" in work_item else "#")
     room = width - 1 - columns(key)
-    return cell(f"{cell(repo, room)}{mark}{key}" if 1 < room < columns(repo) else work_item, width)
+    return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)
 
 
 def work_item_row(number: int, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int], width: int) -> Line:
