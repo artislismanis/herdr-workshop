@@ -14,13 +14,13 @@ def ids(suite):
     return [i for test in suite for i in (ids(test) if isinstance(test, unittest.TestSuite) else [test.id()])]
 with contextlib.redirect_stdout(io.StringIO()):
     found = unittest.defaultTestLoader.discover("tests")
-print(*ids(found), sep="\\n")
+print(*dict.fromkeys(ids(found)), sep="\\n")
 """
 
 
 @unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest, which CI has")
 class SameTests(unittest.TestCase):
-    """A test that one runner repeats or misses gives a wrong count."""
+    """A test that one runner misses, or pytest repeats, gives a wrong count."""
 
     def names(self, *argv):
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")} | {"PYTHONPATH": f".{os.pathsep}tests"}

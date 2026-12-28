@@ -84,6 +84,7 @@ def case(item):
     return made
 
 
+@unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest, which CI has")
 class Pytest(unittest.TestCase):
     """The hook under a real pytest, which also applies `-k` and `--deselect`."""
 
