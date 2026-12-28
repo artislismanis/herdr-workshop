@@ -14,7 +14,6 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import tick  # noqa: E402
-from workshop.features.red_base import failed_steps, failed_tests  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
@@ -478,6 +477,8 @@ class SubTests(unittest.TestCase):
     """The forms in which pytest names a failed `subTest`."""
 
     def read(self, *rows):
+        from workshop.features.red_base import failed_tests
+
         return failed_tests([*rows, f"====== {len(rows)} failed, 3 passed in 3.00s ======="])
 
     def test_each_form_gives_the_name_of_its_test(self):
@@ -495,10 +496,38 @@ class SubTests(unittest.TestCase):
                 self.read(row)
 
 
+class BatsFailures(unittest.TestCase):
+    """The forms in which bats 1.13.0 says where a test failed."""
+
+    def read(self, title, *notes):
+        from workshop.features.red_base import failed_tests
+
+        return failed_tests(["1..1", f"not ok 1 {title}", *notes, "#   `false' failed"])
+
+    def test_each_form_gives_the_file_and_the_title(self):
+        helper = "# (from function `boom' in file tests/helper.bash, line 1,"
+        for title, notes in (
+            ("in the test", ["# (in test file tests/a.bats, line 5)"]),
+            ("in setup", ["# (from function `setup' in test file tests/a.bats, line 2)"]),
+            ("setup_file failed", ["# (from function `setup_file' in test file tests/a.bats, line 1)"]),
+            ("in a helper", [helper, "#  in test file tests/a.bats, line 14)"]),
+            ("in a helper of teardown", [helper, "#  from function `teardown' in test file tests/a.bats, line 3)"]),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(self.read(title, *notes), [f"tests/a.bats: {title}"])
+
+    def test_a_failure_with_no_file_is_refused(self):
+        for notes in ([], ["# bats_load_safe: Could not find '/repo/tests/nothere'[.bash]"], ["# (from function `boom' in file tests/helper.bash, line 1,"]):
+            with self.subTest(notes=notes), self.assertRaises(ToolError):
+                self.read("bats-gather-tests", *notes)
+
+
 class WholeLogs(unittest.TestCase):
     """A job log with no step names, as `gh` can give it."""
 
     def read(self, *lines, step="UNKNOWN STEP"):
+        from workshop.features.red_base import failed_steps
+
         return [(tests, mark) for _, tests, mark in failed_steps(log("test", step, lines))]
 
     def test_only_the_steps_that_failed_are_in_it(self):
@@ -521,7 +550,8 @@ class HostileLogs(unittest.TestCase):
         "sub-test names": '["SUBFAILED[" + "] a::b[" * 100_000]',
         "sub-test file": '["SUBFAILED[] " + "::" * 100_000 + " x"]',
         "bats note": '["not ok 1 a", "# (" + "in test file a" * 100_000]',
-        "bats rows": '["not ok 1 a"] * 200_000',
+        "bats function": '["not ok 1 a", "# (from function " + "in test file a, line 1" * 100_000]',
+        "bats rows": '["not ok 1 a", "# (in test file a, line 1)"] * 100_000',
         "whole log": '["##[group]Run a", "##[error]b"] * 50_000',
     }
 

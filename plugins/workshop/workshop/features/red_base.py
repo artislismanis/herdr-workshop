@@ -25,7 +25,7 @@ PYTEST_FAILED = re.compile(rf"(?:FAILED|(?>SUBFAILED[\[(].*?[\])](?= {FILE}))) (
 PYTEST_TOTAL = re.compile(r"(?:=+ )?(\d+ [a-z]+(?: [a-z]+)?(?:, \d+ [a-z]+(?: [a-z]+)?)*) in [\d.]+s(?: \([^)]*\))?(?: =+)?")
 BATS_PLAN = re.compile(r"1\.\.(\d+)")
 BATS_ROW = re.compile(r"(not )?ok \d+ (.*)")
-BATS_FILE = re.compile(r"# [ (]in test file (.+?), line \d+\)")
+BATS_FILE = re.compile(r"# [ (](?:from function [^ ]+ )?in test file (.+?), line \d+\)")
 UNKNOWN = "UNKNOWN STEP"  # the step `gh` gives each line of a whole job log, where it can't tell the steps apart
 
 
@@ -48,8 +48,9 @@ def failed_tests(lines: list[str]) -> list[str]:
             rows += 1
             if row[1]:
                 notes = takewhile(lambda note: note.startswith("#"), (lines[below] for below in range(at + 1, len(lines))))
-                file = next((found[1] for note in notes if (found := BATS_FILE.match(note))), "")
-                bats.append(f"{file}: {row[2]}" if file else row[2])
+                if not (file := next((found[1] for note in notes if (found := BATS_FILE.match(note))), "")):
+                    raise ToolError(f"a failed bats test with no file to read: {line[:200]}")
+                bats.append(f"{file}: {row[2]}")
     if len(named) != counted or rows != planned:
         raise ToolError("the names of the failed tests don't add up to the count in the log")
     return named + bats
