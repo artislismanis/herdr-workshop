@@ -356,7 +356,7 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_prints_each_decision(self):
         self.stop("1")
         _, out, _ = self.run_main("needs-you")
-        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     Why it matters: It waits for you at verify\.\n     1\. Run it again: may clear .*\n     Age: \d+s$")
+        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     1\. Run it again: may clear .*\n     Age: \d+s$")
         self.assertEqual(out.count("The verify step failed."), 1)
 
     def test_each_kind_of_decision_has_its_age(self):

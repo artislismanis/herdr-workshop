@@ -19,7 +19,7 @@ class ReportLines(unittest.TestCase):
         labels = [label.split(": ")[0] for label, _, _ in self.board.asking.options]
         self.assertIn("Drop it", labels)
         self.assertTrue(self.board.asking.recommended)
-        self.assertTrue(any(line.startswith("Why now:") for line in self.board.asking.context), self.board.asking.context)
+        self.assertEqual((self.board.asking.question, self.board.asking.context), ("The verify step failed.", ()))
 
 
 if __name__ == "__main__":
