@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-28
+
+Rewrote [Track Claude Code spend](how-to/track-claude-code-spend.md) for a dashboard of five questions, with a picture of it.
+
 ## 2026-12-27
 
 Added [getting started](tutorials/getting-started.md), the first tutorial. It takes one small issue to a draft PR.

@@ -13,7 +13,7 @@ from typing import Any
 from . import cost
 from .causes import CAUSES, CAUSE_SOURCES, FINDING_CAUSES, UNKNOWN
 from .doctor import RANK
-from .engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, RESTACK_STEP
+from .engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, MEASURE_STEP, RESTACK_STEP
 from .findings import OUTCOMES
 from .pipeline import EFFORTS, PREPARES, RISKS, SHIPPED, SIZES, blocks
 from .reason_codes import KINDS
@@ -48,7 +48,7 @@ FIELDS = {
 PSEUDO = ("chat", "workshop")  # repos that are no repo of yours, so they get no number
 NOT_A_WORK_ITEM = re.compile(r"(?:ci|conflict|reply|pr)-\d+|sweep-.+-\d{8}")  # runs on a PR, a review and a sweep also log `finished`, under the keys launch.py gives them
 WHAT = {"answer", "retry", "rethink", "override", "drop", "resume", "approve", "reject", "talk", "over-cap", "restart", "your-review"}
-STEPS = {*blocks(), *PREPARES, "principal", "lead", "operator", "follow-ups", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], RESTACK_STEP["id"]}  # The last five and publish are defined in code, not in a pipeline
+STEPS = {*blocks(), *PREPARES, "principal", "lead", "operator", "follow-ups", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], MEASURE_STEP["id"], RESTACK_STEP["id"]}  # The last six and publish are defined in code, not in a pipeline
 SOURCES = {"work_item", *(path.stem.removeprefix("sweep-") for path in SHIPPED.glob("sweep-*.toml"))}
 CELLS = {f"{size}-{risk}" for size in SIZES for risk in RISKS} | {f"analysis-{size}" for size in SIZES} | {"none"}
 MODELS = set(cost.RATES)
@@ -284,7 +284,7 @@ def build(events: list[dict[str, Any]], since: str, today: str, workshop: str | 
         rows = [by_work_item[f"{repo}/{key}"] for repo, key in runs]
         return {"cost_usd": spread([_totals(some)["usd"] for some in rows if any(e["usd"] is not None for e in some)]), "rounds": spread([_count([e for e in some if not e["key"].startswith("prep-")]) for some in rows]), "minutes": spread([_totals(some)["minutes"] for some in rows])}
 
-    days = sorted(e["at"][:10] for e in inside)
+    days = sorted(e["at"][:10] for e in inside if e["type"] != "spend_day")  # logged on idle days too, and for days long past
     models: Counter[str] = Counter()
     for e in inside:
         if e["type"] == "spent" and e.get("model"):

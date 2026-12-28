@@ -372,7 +372,7 @@ class Lands(Case):
             ("a thread opens", thread),
             ("merge-after is set", lambda: self.change(merge_after="DE-0 ships")),
             ("a run starts", lambda: self.other("DE-7", stands="working", fixing=True)),
-            ("release steps appear", lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh it.\n")),
+            ("release steps appear", lambda: self.tools.pr.update(body="## Release steps\n\n- Before the merge: refresh it.\n")),
         )
         for when in ("the wait after leaving draft", "the last read before the merge"):
             for why, change in changes:
@@ -487,7 +487,7 @@ class Lands(Case):
                 setattr(self, attr, value)
                 self.assertEqual(self.tick(), [])
                 setattr(self, attr, before)
-        for why, pr in (("Dependabot", {"author": {"login": "app/dependabot"}}), ("release steps", {"body": "## Release steps\n\n- Refresh it.\n"}), ("marked ready by a person", {"isDraft": False})):
+        for why, pr in (("Dependabot", {"author": {"login": "app/dependabot"}}), ("release steps", {"body": "## Release steps\n\n- Before the merge: refresh it.\n"}), ("marked ready by a person", {"isDraft": False})):
             with self.subTest(why), mock.patch.dict(self.tools.pr, pr):
                 self.assertEqual(self.tick(), [])
         self.assertEqual(self.tools.notes, [])

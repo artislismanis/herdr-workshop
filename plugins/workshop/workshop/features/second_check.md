@@ -98,7 +98,7 @@ A new commit gets a new check, unless a waiting merge made it by bringing in the
 
 ### Who can write the report
 
-Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of an [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
+Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of a [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
 
 Most agents get two patterns that match all such folders. For a checker or reviewer, those would match its own folder too. Its rules name each other folder instead.
 
@@ -158,7 +158,7 @@ A planted report can also pass where setting it aside does not help:
 - Where only a label gives the risk, the refusal marks the run for a check. The tick then starts one once the last review passes. A dropped run gets none, so merge that PR yourself.
 - The list of decisions reads no label and no branch. It can call a PR ready that the Principal can't merge.
 - The card of `M` says what `second-checks.json` holds against that PR alone.
-- A `safe` counts as the AI review of that commit, as a second AI review does. Every other rule of [landing](land.md) holds.
+- A `safe` counts as the AI review of that commit, as a second AI review does. Every other rule of [merging](land.md) holds.
 - The PR gets no second AI review, and so no merge offer. `workshop focus` and the trial figures count the check as a second AI review.
 
 ### Not safe

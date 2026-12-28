@@ -21,7 +21,7 @@ from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
 from .engine_base import delivers, has_priority, holding, one_spelling, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
-from .pipeline import RISKS, PipelineError, config, config_path, load, role_settings, state_root, whole
+from .pipeline import PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
@@ -127,15 +127,7 @@ def budget_for(cfg: dict[str, Any]) -> Callable[[Run], float]:
 
 def risk_for(cfg: dict[str, Any]) -> Callable[[Run], str]:
     """The highest risk the run's work item is labelled with, or none. A PR's run and a sweep have no work item, and one whose repo has left the config has none."""
-
-    def find(run: Run) -> str:
-        if run.on_a_pr or run.sweeping or run.repo not in cfg.get("repos", {}):
-            return ""
-        source = prepare_source(cfg, run.repo)
-        held = {label.lower() for label in source.work_item.labels(run.work_item)}
-        return next((risk for risk in reversed(RISKS) if source._risk_label(risk).lower() in held), "")
-
-    return find
+    return lambda run: "" if run.on_a_pr or run.sweeping or run.repo not in cfg.get("repos", {}) else prepare_source(cfg, run.repo).top_risk(run.work_item)
 
 def needs_labels_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     return lambda run: needs_labels(cfg.get("repos", {}).get(run.repo, {}), run.work_item)
@@ -556,7 +548,7 @@ def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: 
     if several or not WORK_ITEM_KEY.fullmatch(key):
         work_items = make_source(name, cfg["repos"][name], cfg.get("jira", {}))
         found = listed_key(work_items, key) if isinstance(work_items, MultiSource) else ""
-        # An intent file's key is its name, and creating it again would write over it.
+        # The key of a Markdown work item is its name, and creating it again would write over it.
         if found:
             key = found
         elif not (isinstance(work_items, MarkdownSource) and work_items.has(key)):
@@ -574,7 +566,7 @@ def listed_key(work_items: MultiSource, typed: str) -> str:
     if colon and prefix in work_items.tables and bare and not bare[0].isspace():
         source = work_items.child(prefix)
         if isinstance(source, MarkdownSource) and not source.has(bare):
-            raise KeyError(f"no intent file named {bare} in {source.folder}")
+            raise KeyError(f"no Markdown work item named {bare} in {source.folder}")
         return typed
     if WORK_ITEM_KEY.fullmatch(typed):
         raise KeyError(f"say which source {typed} is in, as {' or '.join(f'{p}:{typed}' for p in work_items.tables)}")
@@ -700,7 +692,7 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
     return below if depth < STACK_DEPTH else None
 
 def running(engine: Engine) -> list[Run]:
-    return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.queued_at and not r.your_turn and not r.waits_for_base]  # a talk waits on you, so it takes no slot
+    return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.measure_ready and not r.queued_at and not r.your_turn and not r.waits_for_base]  # a talk waits on you, so it takes no slot
 
 def work_of(cfg: dict[str, Any]) -> Work:
     """Your hours, which any wait on you is counted in."""

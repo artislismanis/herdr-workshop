@@ -15,7 +15,7 @@ import time
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +26,7 @@ from .engine_base import PENDING, STOPS
 from . import autoapprove, features, gh_login, hidden, old_names, scanners, updates
 from .backlog import github_repo
 from .transcripts import NOTICE
-from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
+from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, MEASURE_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
 from .pipeline import RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
@@ -53,6 +53,7 @@ LAUNCH_PROMPT = "Run `sleep 10` with the Bash tool, with run_in_background set t
 NOT_PROBED = "stopping a task, background agents and a notice taken up mid-turn aren't checked"
 PROBE_TURN = 180  # seconds a probe's no-op turn may take
 REPOS_AT_ONCE = 4  # more, and GitHub may slow or refuse the calls
+WAKE_SECONDS = 0.1  # a Ctrl-C the kernel hands a worker is acted on only when the main thread wakes
 TOKEN_SECONDS = 60  # a call that takes longer is waiting for someone to sign in
 EXPIRY_DAYS = 14
 PROBE_BRANCH = "workshop-doctor-probe"  # only ever named in a dry run, which writes nothing
@@ -87,6 +88,11 @@ class _Said(list[Result]):
 
 class _Halted(Exception):
     """Ends a repo's checks after Ctrl-C."""
+
+
+def _go_on() -> None:
+    if HALT.is_set():
+        raise _Halted
 
 
 def parse_version(output: str, tool: str = "") -> tuple[int, ...] | None:
@@ -418,6 +424,7 @@ def worktree_files(name: str, path: Path) -> Result:
 
 def preflight(name: str, path: Path, command: str | list[str], limit: float = PREFLIGHT_SECONDS) -> Result:
     """The repo's login check, as a run would start it but in the main checkout."""
+    _go_on()
     title = f"{name} preflight"
     # Into a file, as a pipe would be held open by whatever the command leaves running.
     with tempfile.TemporaryFile() as log:
@@ -495,7 +502,7 @@ def models(loaded: list[dict[str, Any]], launch: bool, token: str = "") -> Itera
     named: dict[str, dict[str, None]] = {}
     advised: dict[tuple[str, str], dict[str, None]] = {}
     same: dict[str, None] = {}
-    for pipeline in [*loaded, {"name": "workshop", "steps": [RESTACK_STEP, AFTER_MERGE_STEP, LIVE_CHECK_STEP]}]:
+    for pipeline in [*loaded, {"name": "workshop", "steps": [RESTACK_STEP, AFTER_MERGE_STEP, LIVE_CHECK_STEP, MEASURE_STEP]}]:
         for step in pipeline["steps"]:
             if step["kind"] != "agent":
                 continue
@@ -641,6 +648,7 @@ def saved_files(root: Path) -> list[Result]:
 def _call(argv: list[str], cwd: Path | None = None, token: str = "", stdin: str = "") -> subprocess.CompletedProcess[str]:
     """gh or git, with the agent token where one is given and your login otherwise. Never one that stops to ask."""
     env = (clean_env(token_env(token)) | gh_login.git_asks("!gh auth git-credential") if token else os.environ) | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    _go_on()
     try:
         return subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, timeout=TOKEN_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as failed:
@@ -944,7 +952,17 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
     named += prepares
     found, loaded = pipelines(name, path, named, prepares)
     used += [pipeline | {"repo": name} for pipeline in loaded + cells]
-    results.extend([found, *old_pipelines(name, path), left_out(name, path, named), shown, prompts(name, path, loaded), workflow(name, path), standards_in_use(name, path, base), worktree_files(name, path), repo_settings(name, path)])
+    # One at a time, as each result that is said ends the checks after Ctrl-C.
+    results.append(found)
+    results.extend(old_pipelines(name, path))
+    _go_on()  # as that can say nothing
+    results.append(left_out(name, path, named))
+    results.append(shown)
+    results.append(prompts(name, path, loaded))
+    results.append(workflow(name, path))
+    results.append(standards_in_use(name, path, base))
+    results.append(worktree_files(name, path))
+    results.append(repo_settings(name, path))
     results.extend(source_checks(name, repo, jira, missing))
     results.append(steers_check(name, repo, jira, missing))
     results.extend(rating_labels_made(name, repo, names or {}, missing))
@@ -1022,6 +1040,7 @@ def source_checks(name: str, repo: dict[str, Any], jira: dict[str, str], missing
 
 
 def source_check(name: str, repo: dict[str, Any], jira: dict[str, str], missing: Collection[str] = (), title: str = "") -> Result:
+    _go_on()
     title = title or f"{name} source"
     host = {"github": GITHUB_HOST, "jira": jira_host(jira)}.get(repo.get("source", ""), "")
     if host in missing:
@@ -1133,7 +1152,7 @@ def quarantined(cfg: dict[str, Any], runs: Path) -> Result:
         unsure = ""
         try:
             source = make_source(name, cfg["repos"][name], cfg.get("jira", {}))
-            label = getattr(owner(source, key)[0], "label", "")  # a folder of intent files has none, so its quarantine stands as logged
+            label = getattr(owner(source, key)[0], "label", "")  # a folder of Markdown work items has none, so its quarantine stands as logged
             if label and label_for(label) not in source.labels(key):
                 continue
         except STOPS as failed:
@@ -1166,12 +1185,17 @@ def _repos(cfg: dict[str, Any], say: Callable[[Result], Result], tables: dict[st
     with ThreadPoolExecutor(REPOS_AT_ONCE) as pool:
         try:
             jobs = {name: pool.submit(check, name, repo) for name, repo in cfg["repos"].items()}
-            for job in as_completed(jobs.values()):
-                job.result()
+            # Not wait() or as_completed(): a Ctrl-C while they lock the jobs leaves one locked, and its worker never ends.
+            finished: list[Future[Any]] = []
+            for job in jobs.values():
+                job.add_done_callback(finished.append)
+            for n in range(len(jobs)):
+                while len(finished) <= n:
+                    time.sleep(WAKE_SECONDS)
+                finished[n].result()
         except BaseException:
             halt()  # a worker gets no Ctrl-C, so what it started is killed from here
-            pool.shutdown(cancel_futures=True)
-            HALT.clear()
+            pool.shutdown(cancel_futures=True)  # HALT stays set: a Ctrl-C during submit() leaves a worker this doesn't wait for
             raise
     return {name: job.result() for name, job in jobs.items()}
 
@@ -1180,13 +1204,13 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
     """Every check's result. Each is also given to say as it lands, one at a time."""
     # A command's output or an agent's screen can show the token, and a report mustn't.
     hide = [t for t in (token, read, lead) if t]
+    HALT.clear()  # an earlier call in this process can have left it set
     saying = threading.Lock()
 
     def show(result: Result) -> Result:
         result = replace(result, detail=_hidden(result.detail, hide), note=_hidden(result.note, hide))
         with saying:
-            if HALT.is_set():
-                raise _Halted
+            _go_on()
             say(result)
         return result
 

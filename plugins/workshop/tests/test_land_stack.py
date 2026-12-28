@@ -126,7 +126,7 @@ class Stack(test_land.Lands):
             ("a conflict", lambda: self.gaps.update({URL: {"mergeable": "CONFLICTING"}}), "conflicts"),
             ("behind its base", lambda: self.gaps.update({URL: {"behind": 2}}), "it is behind main"),
             ("a base merged a moment ago", self.late_base, "a merge into main isn't in it yet"),
-            ("release steps", lambda: self.prs[URL].update(body="## Release steps\n\n- Refresh it.\n"), "release steps"),
+            ("release steps", lambda: self.prs[URL].update(body="## Release steps\n\n- Before the merge: refresh it.\n"), "a step has to be done first"),
             ("no second check", lambda: self.medium(second_check=["medium"]), "no second check yet"),
             ("an unsafe second check", lambda: (self.medium(second_check=["medium"]), note.write(SECOND_VERDICTS, {pr_key(URL): {"url": URL, "head": "a1", "verdict": "not safe"}})), "says not safe"),
             ("no AI review at medium risk", lambda: (self.medium(), self.change(passed={})), "no AI review"),

@@ -13,7 +13,7 @@ status: draft
 | [Preparing sign-off](../reference/work-items.md#backlog) | What gets written on the work item | `engine_planning.py` | Your go | `prepare_pipeline`, `medium_pipeline`, cell `prepare` | `signed_off` |
 | [Approve gate](../reference/pipelines.md#pipelines) | A plan before the build | `engine.py` | `M-high` and `L-high` | `pipeline = "gated"`, profile cell | `approved`, `rejected` |
 | [Report sign-off](../reference/pipelines.md#analysis-work-items) | Where a report goes | `engine.py` | Your go | No setting | `approved`, `placed` |
-| [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes | No setting | `approved` |
+| [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes, or proof from the Principal | No setting | `approved`, `gate_proved` |
 | [Rework from comments](../../plugins/workshop/workshop/features/own_rework.md#rework-that-starts-with-no-yes) | Bigger changes to a PR | `features/own_rework.py` | Your yes, bar low risk drafts | No setting | `own_rework` |
 | [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go, bar most fixes on a draft | `fix` in `[operator] act`, for conflict fixes outside a stack | `pushed`, `operator_acted` |
 | [Queue label](../reference/work-items.md#backlog) | What runs on a timer | `sources.py` | `ai`, sized and rated on GitHub | `label`, `needs_labels`, [`skip_statuses`](../reference/work-items.md#work-items) | nothing |
@@ -27,7 +27,7 @@ status: draft
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
 | [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
-| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
+| [Merge without you](../../plugins/workshop/workshop/features/land.md#merges-by-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
 | [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `second_ai_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
@@ -93,7 +93,7 @@ Paths in the third column start at `plugins/workshop/workshop/`. `profiles.toml`
 
 ## Gates and approvals
 
-Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in a Claude session. A comment on a work item settles no gate.
+Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in a Claude session. The Principal needs no click to settle [a gate after the merge](../../plugins/workshop/workshop/features/release_steps.md#the-principal-settles-a-gate). That is at low or medium risk, with proof of each step. A comment on a work item settles no gate.
 
 With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. On a draft, it also pushes fixes for CI, conflicts and review comments. Some fixes [still wait for you](../how-to/review-a-pr.md#answering-comments-on-your-pr), such as one that changes check config.
 
@@ -126,7 +126,7 @@ Agents use your `gh` login unless you name tokens. A token limits what `gh` does
 
 A delivery takes its budget from `max_usd`, else from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each step ends. One long step can pass the budget.
 
-A cap on rounds stops endless send-backs. Reconcile looks check stacks and split designs, under their own daily cap.
+A cap on rounds stops endless send-backs. A delivery with a plan also gets a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) at its third one. Reconcile looks check stacks and split designs, under their own daily cap.
 
 The throttle holds new work and new steps near your Claude limits. It also holds them where you use up the week too fast. Running steps still finish.
 

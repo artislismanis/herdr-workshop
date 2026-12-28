@@ -43,7 +43,7 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 ### Settling a gate on your click
 
-In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
 
 Typed words save a click in three forms alone:
 
@@ -68,7 +68,7 @@ The noted id and the saved click are files in `agent-settings/goes/` in the stat
 
 ### Queueing from a talk or the board
 
-The `queue` list also limits the `QUEUE:` line of a talk, whoever moves the run on. The agent writes that line, and nothing proves you said yes. A work item the list leaves out stays `designed`, and a notice says why. Press `Q` on its Backlog row to queue it. A folder of Markdown work items has no `designed` stage, so `Q` does nothing there. Run `workshop queue <repo>/<key>` instead. The list doesn't limit `QUEUE: hold`, `QUEUE: out` or moving a queued work item.
+The `queue` list also limits the `QUEUE:` line of a talk, whoever moves the run on. The agent writes that line, and nothing proves you said yes. A work item the list leaves out stays `designed`, and a notice says why. Press `Q` on its Backlog row to queue it. A folder of Markdown work items has no `designed` column, so `Q` does nothing there. Run `workshop queue <repo>/<key>` instead. The list doesn't limit `QUEUE: hold`, `QUEUE: out` or moving a queued work item.
 
 A talk, `workshop queue` and `Q` also take the work items split off at sign-off. They skip split work items that are closed or already in delivery. `workshop queue` on a queued work item takes the split work items left out of the queue.
 
@@ -138,7 +138,7 @@ These four holds stop the tick and the Principal alike:
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
 
-[Landing from the tick](land.md#shared-holds) says how each one behaves.
+The page on [merges by the tick](land.md#shared-holds) says how each one behaves.
 
 ### A PR with no run
 

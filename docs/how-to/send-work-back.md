@@ -39,6 +39,8 @@ Where a check fails at the step the run leaves, the run stops there again. Works
 - The step you name needs a PR, and the run has none.
 - The run leaves or skips a talk or an outline you agreed. Use `workshop override` there, as your answer sets the next step.
 
+A run stopped after a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) waits for the Principal. `workshop retry` starts the step the work went to, and gives no fresh rounds. `workshop send-to <key> tasks "<note>"` plans it again.
+
 ## Answering a stopped review
 
 The card of a stopped review can hold a line such as `Fixes: 1, 3`. It gives the options that ask for a fix. Pick one of those and the run goes to the build, with the findings and your words. No review runs first. Any other option runs the review again with your words. With no such line, every option runs the review again. With two cards or more, pick a fix on any one. All your answers then go to the build.
@@ -71,4 +73,4 @@ Terminal actions happen at once. Comments made on the work item itself are read 
 
 After 3 runs of a work item in a row that stopped on a failure, or that workshop dropped, workshop labels it `<label>-quarantined` (`ai-quarantined` with the default label) and tells you once, with why each run stopped. A run starts when the work item is claimed, by `workshop start` or `--restart`, so one that's retried and stops again counts once. A run that finishes resets the count. One you drop doesn't count, and neither does a planned stop, or one your no at a gate caused. If the run that reached the limit is later dropped by you or finishes, the label comes off again.
 
-`workshop start`, `--restart` included, refuses a quarantined work item. Remove the label to let it run again: the count starts over. `workshop start <repo> <key> --over-cap` runs it with the label on. Markdown intents have no labels, so nothing is refused there: you're told, and the file stays claimed. Set `quarantine_after` in the repo's table for another number, or 0 to turn it off. `workshop doctor` lists the quarantined work items.
+`workshop start`, `--restart` included, refuses a quarantined work item. Remove the label to let it run again: the count starts over. `workshop start <repo> <key> --over-cap` runs it with the label on. Markdown work items have no labels, so nothing is refused there: you're told, and the file stays claimed. Set `quarantine_after` in the repo's table for another number, or 0 to turn it off. `workshop doctor` lists the quarantined work items.

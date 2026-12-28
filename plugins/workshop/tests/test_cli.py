@@ -1126,7 +1126,7 @@ class Counting(unittest.TestCase):
         engine = mock.Mock()
         engine.explain.return_value = ""
         self.run_main(engine, ["resume", "7"])
-        engine.resume.assert_called_once_with(engine.store.find.return_value, person=True)
+        engine.resume.assert_called_once_with(engine.store.find.return_value, person=True, who="")
 
     def test_a_retry_says_whether_the_board_sent_it(self):
         for env, where in (({"WORKSHOP_VIA": "board"}, "on the board"), ({}, "by retry")):

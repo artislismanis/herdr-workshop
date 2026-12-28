@@ -325,7 +325,7 @@ class ReplyLanding(Replied):
             ("it was put back to draft", lambda: setattr(self.tools, "timeline_events", TO_DRAFT), {}),
             ("it has an open thread", lambda: setattr(self.tools, "open_threads", lambda url: 1), {}),
             ("changes are requested", lambda: self.tools.pr.update(reviewDecision="CHANGES_REQUESTED"), {}),
-            ("it has release steps", lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh the data"), {}),
+            ("a step has to be done first: Before the merge: refresh the data", lambda: self.tools.pr.update(body="## Release steps\n\n- Before the merge: refresh the data"), {}),
             ("the tick tried this head", lambda: note_landing(self.engine, URL, "b2"), {}),
             ("a reply is unsent", unsent, {}),
             ("no slot is free", lambda: setattr(self, "full", True), {}),

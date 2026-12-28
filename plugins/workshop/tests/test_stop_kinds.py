@@ -33,6 +33,7 @@ DYNAMIC = {
     "f\"{step['id']} {what}": ["build process died without an exit code. See r.", "build ran past its time limit. See r."],
     'f"{run.key}: {reason}"': [f"DE-1: {reason}" for reason in GUARDED],
     "STUCK.format(": [STUCK.format(why="x")],
+    "said_so + kept": ["The fresh read of this run advises to go on. Its report is r.", "The fresh read of this run failed, so there is no advice: x."],
 }
 
 

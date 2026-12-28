@@ -563,6 +563,8 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
 AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed."}}}
 DAILY = 24 * 3600  # the wait after the merge from the `max`th `LATER` on, as these checks never run out of tries: docs/how-to/deploy.md, Deploy
 FOLLOW_UP = "Follow-up after release"  # heads the stop of a check after the merge that failed
+# Looks whether the data of each `Measure:` step is in: features/release_steps.md.
+MEASURE_STEP = {"id": "measure", "stage": "Deploy", "kind": "agent", "prompt": "measure.md", "fresh": True, "model": "sonnet", "verdict": ["READY", "LATER"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "READY": {"ready": True}}}
 RESTACK_STEP = {"id": "restack", "stage": "Build", "kind": "agent", "prompt": "restack.md", "fresh": True, "model": "sonnet", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "The branch couldn't move onto the PR below it."}}}
 STOPPED_HOLDS = 60 * 60  # seconds stopped for the person, after which a run holds no other on shared files
 RESTACKS = 3  # conflicts an agent resolves for one run before it waits on you
@@ -913,6 +915,11 @@ def ci_state(checks: list[dict[str, str]]) -> str:
 
 def unfinished(checks: list[dict[str, str]]) -> bool:
     return any(c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS) for c in checks)
+
+
+def unproven_by(checks: list[dict[str, str]], required: set[str]) -> list[str]:
+    """The required checks that are missing, or have a run that didn't pass."""
+    return sorted(name for name in required if {c["state"] for c in checks if c["name"] == name} != {"SUCCESS"})
 
 
 def check_lines(checks: list[dict[str, str]]) -> str:

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from functools import cached_property, lru_cache
 from itertools import groupby
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import settle
 from .backlog import COLUMNS, SNAPSHOT
@@ -25,10 +25,14 @@ from .review import section, stat_of
 from .said import in_files
 from .settle import Hold, asleep
 from .events import came_back
+from .reason_codes import with_principal
 from .store import Run, Store, read_state, stamp
 from .tools import SHARED_SETTINGS
 from .throttle import DEFAULTS, Hours, ahead, hours_of, working
 from .usage import DAY, KEEP_DAYS, by_load, outlook, top, totals, week_cost
+
+if TYPE_CHECKING:
+    from .blocking import Queue
 
 Usage = dict[str, tuple[float, float]]
 Work = Hours  # your hours, from the throttle's settings
@@ -508,6 +512,8 @@ def data_line(run: Run, now: float, on_row: bool = False) -> str:
     """What a run that waits for data waits for, how far it is and when it looks next, as one line. On a row of the board the end can be cut, so the longest part goes last."""
     if run.waits_for_prod:
         return "waits for prod"
+    if run.measure_ready:
+        return "waits for the figure"
     facts = run.data_facts()
     left = facts["next_look"] - now
     when = f"look in {to_go(left)}" if left > 0 else "the look is due"
@@ -519,8 +525,10 @@ def data_line(run: Run, now: float, on_row: bool = False) -> str:
 def heading(run: Run) -> str:
     if run.waits_for_data:
         return FOR_DATA
-    if run.on_data and run.stands == "wait":
+    if run.on_data and run.stands == "wait" or run.for_principal:
         return HEADINGS["finished"]
+    if with_principal(run):  # so it waits on no person
+        return HEADINGS["working"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
 
@@ -572,8 +580,11 @@ def sweep_row(item: dict[str, Any], now: float) -> Line:
     return Line([Span(f"  {cell(item['repo'], 22)} {cell(item['sweep'], 9)} {cell(cadence, 9)} {cell(last, 16)} {then}".rstrip(), "", ("#sweep", f"{item['repo']}/{item['sweep']}"))])
 
 
-def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable[[str, str], bool], width: int = 120, place: Callable[[str, str], int] = lambda repo, key: 0, keep: str = "", preparing: dict[str, Run] | None = None, asking: Callable[[Run], bool] = lambda run: heading(run) == "Needs you") -> list[Line]:
+def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable[[str, str], bool], width: int = 120, place: Callable[[str, str], int] = lambda repo, key: 0, keep: str = "", preparing: dict[str, Run] | None = None, asking: Callable[[Run], bool] = lambda run: heading(run) == "Needs you", queue: "Queue | None" = None) -> list[Line]:
     """One list, the queue first. A queued work item keeps its number in the whole queue under a filter."""
+    from .blocking import Queue  # here, as blocking.py reads this file's helpers
+
+    queue = queue or Queue(snapshot)
     repos = snapshot.get("repos", {})
     if not repos:
         return [plain("Nothing saved yet. Press r, or wait for the next tick.")]
@@ -584,14 +595,17 @@ def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable
         items = [i for i in r["items"] if not started(repo, i["key"])]
         for item in sorted(items, key=lambda i: place(repo, i["key"]) if i["column"] == "queued" else 0):
             found[item["column"]].append((f"{repo}/{item['key']}", item))
-    found["queued"].sort(key=lambda pair: not pair[1].get("priority"))  # a priority work item in any repo starts before the rest
+    at = {work_item: n for n, work_item in enumerate(queue.order([work_item for work_item, _ in found["queued"]]))}
+    found["queued"].sort(key=lambda pair: at[pair[0]])
     numbered = {column: [(n if column == "queued" else 0, work_item, item) for n, (work_item, item) in enumerate(pairs, 1) if keep.lower() in f"{work_item} {item['title']}".lower()] for column, pairs in found.items()}
     shown = [row for rows in numbered.values() for row in rows]
     sizes = max((len(str(n)) for n, _, _ in shown if n), default=0), min(max((columns(work_item) for _, work_item, _ in shown), default=0), KEY_WIDTH)
     for column, rows in numbered.items():
         lines.append(rule(f"{'Next, in order' if column == 'queued' else column.title()} {len(rows)}", width))
         for n, work_item, item in rows:
-            lines.append(work_item_row(n, work_item, item, skipped.get(work_item, ""), (preparing or {}).get(work_item), asking, sizes, width))
+            skip = skipped.get(work_item, "")
+            wait, skip = queue.told(work_item, skip) if column == "queued" else ("", skip)
+            lines.append(work_item_row(n, work_item, item, skip, (preparing or {}).get(work_item), asking, sizes, width, wait))
         lines.append(plain())
     return lines
 
@@ -608,16 +622,16 @@ def work_item_cell(work_item: str, width: int) -> str:
     return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)
 
 
-def work_item_row(number: int, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int], width: int) -> Line:
+def work_item_row(number: int, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int], width: int, wait: str = "") -> Line:
     """The title and its note give way, so the number, size and risk stay. A work item being prepared opens its run, where the talk is answered."""
     ref = (talk.repo, talk.key) if talk else ("#work-item", work_item)
     title = clean(item["title"])
-    note = clean("".join([f"  {doing(talk)}" if talk else "", f"  skipped: {skip}" if skip else ""]))
+    note = clean("".join([f"  {doing(talk)}" if talk else "", f"  {wait}" if wait else "", f"  skipped: {skip}" if skip else ""]))
     lead = f" {number or '':>{sizes[0]}}  " if sizes[0] else "  "
     rated = f"  {cell(item.get('size', ''), 1)}  {cell(item.get('risk', ''), 6)}"
     room = max(width - 2 - len(lead) - sizes[1] - 2 - len(rated), 1)
     title = cell(title, min(columns(title), room - min(columns(note), NOTE_WIDTH, room // 2)))
-    tone = "yellow" if skip or talk and asking(talk) else "dim"
+    tone = "yellow" if wait or skip or talk and asking(talk) else "dim"
     return Line([Span(lead, "dim", ref), Span(work_item_cell(work_item, sizes[1]) + "  ", "dim", ref), Span(title, "", ref), Span(cell(note, room - columns(title)), tone, ref), Span(rated, "", ref)])
 
 
@@ -651,7 +665,7 @@ def live(run: Run | None) -> bool:
 def pull_group(pr: dict[str, Any], run: Run | None) -> str:
     if not live(run):
         return MOVES[pr["move"]]
-    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn else "Needs you"
+    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn or with_principal(run) else "Needs you"
 
 
 def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:
@@ -664,6 +678,15 @@ def run_for(runs: list[Run], ref: tuple[str, str] | None) -> Run | None:
     """The run behind a row, whose question it has and which its keys act on. On a PR, what's working on it now comes before the delivery that made it."""
     found = [r for r in runs if ref in ((r.repo, r.key), ("#pr", r.pr))]
     return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
+
+
+def by_ref(runs: list[Run]) -> dict[tuple[str, str], list[Run]]:
+    """The runs behind each row, so each row isn't a scan of all the runs."""
+    behind: dict[tuple[str, str], list[Run]] = {}
+    for run in runs:
+        for ref in ((run.repo, run.key), ("#pr", run.pr)):
+            behind.setdefault(ref, []).append(run)
+    return behind
 
 
 def pr_rows(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool]) -> list[dict[str, Any]]:
@@ -995,10 +1018,7 @@ class Standing:
         """Gives each row its decision from the numbered list, and each open question that no run or PR asks a row on Now."""
         runs = {(one.run.repo, one.run.key): one for one in found if one.run}
         urls = {url: one for one in found if not one.run for url in one.names}
-        behind: dict[tuple[str, str], list[Run]] = {}
-        for run in self.runs:  # by row, so each row isn't a scan of all the runs
-            for ref in ((run.repo, run.key), ("#pr", run.pr)):
-                behind.setdefault(ref, []).append(run)
+        behind = by_ref(self.runs)
         for row in self.rows:
             if row.group in ("Needs you", "Snoozed"):
                 run = None if row.red else run_for(behind.get(row.ref, []), row.ref)
@@ -1060,7 +1080,7 @@ def waiting(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[
 
 def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = ()) -> str:
     """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is."""
-    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you)}
+    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you) and not with_principal(r)}
     waiting |= {p["url"] for p in items if p["move"] == "you" and p["state"] != "draft"}
     return f"{len(waiting)} waiting on you" if 0 < limit <= len(waiting) else ""
 

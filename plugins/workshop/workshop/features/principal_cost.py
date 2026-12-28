@@ -62,4 +62,4 @@ def stats_lines(events: list[dict[str, Any]]) -> list[str]:
     for week, n in found.items():
         each = "not logged" if n["usd"] is None else f"${n['per_work_item']:.2f}" if n["merged"] else "none merged"
         lines.append(f"  {week}: {each} ({'' if n['usd'] is None else '$%.2f over ' % n['usd']}{n['merged']} merged)")
-    return ["Lead cost per merged work item, by week merged:", *lines]
+    return ["Chat cost per merged work item, by week merged:", *lines]

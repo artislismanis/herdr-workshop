@@ -52,7 +52,7 @@ COMMON = {
     "at": Field("when it was logged, in UTC, as `2026-11-29T12:00:00Z`"),
     "type": Field("which event it is", mark=NAME),
     "repo": Field("the repo's name in your config, `chat` for a chat call, or `workshop` for what belongs to no repo", mark=NAME),
-    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
+    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
 }
 REASON = Field("why, as text")
 NOTE = Field("what you wrote with it, which may be empty")
@@ -80,7 +80,7 @@ EVENTS = {
     "board_ask": Event(
         "2026-12-21",
         "What you did about a run's question on the board. It is logged under the run, and holds no text: not the question, an option or your words.",
-        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab`, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
+        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab` or passed it in a walk, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
         {
             "waited": Field("on `answered`, the seconds from the run's stop to the answer, null where no stop was logged", mark=NUMBER),
             "took": Field("on `answered`, the seconds from the card opening to the answer", mark=NUMBER),
@@ -89,6 +89,7 @@ EVENTS = {
             "reports": Field("on `answered`, the reports you opened from the run or its card since its stop, counted on the first card of a series", mark=NUMBER),
             "diffs": Field("on `answered`, the times you pressed `g` on the run or `o` on its PR link, or used the diff link on its card, since its stop", mark=NUMBER),
             "work_items": Field("on `answered`, the times you pressed `o` on its work item link since its stop", mark=NUMBER),
+            "walk": Field("on `answered`, true where the answer came from a walk, which `D` starts", "2026-12-28", mark=NUMBER),
         },
     ),
     "board_session": Event(
@@ -346,7 +347,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `other-comments` for a sum-up, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `fresh-read` for [a fresh read](../../docs/reference/workflow.md), `other-comments` for a sum-up, or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),

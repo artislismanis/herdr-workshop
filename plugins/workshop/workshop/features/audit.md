@@ -21,6 +21,7 @@ One log covers all your repos. It starts with the first entry, and older events 
 - `board`: a key on your board.
 - `terminal`: a terminal of yours that no Claude session runs in.
 - `session`: a Claude session with no click, or a script with no terminal.
+- `principal`: the Principal, with [proof or a figure](release_steps.md).
 - `comment`: your comment on the work item. It can pass a stopped step but never answer a gate.
 - `workshop`: workshop itself, for `auto_approved`.
 

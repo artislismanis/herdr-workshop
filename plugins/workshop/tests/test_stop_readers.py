@@ -14,7 +14,7 @@ from test_stop_figures import WAITS, filled, held
 from workshop import operator, learn, rules, tick
 from workshop.engine_base import _at_cap, _sorts_findings
 from workshop.features import hold
-from workshop.reason_codes import BY_CODE, CODES, ON_HOLD, RETRIES, UNKNOWN
+from workshop.reason_codes import BY_CODE, CODES, FRESH_READ, ON_HOLD, RETRIES, UNKNOWN
 from workshop.shell import ToolError
 from workshop.store import Run
 
@@ -31,7 +31,7 @@ OLD_RULES = {
 }
 NEW_RULES = {"process died": r"qa process died without an exit code\. ", "no report": r"\S+ finished without writing \S+\.\Z"}
 OLD_PERSON = ("Rejected at", "trust prompt", "is waiting for an answer in its pane", "someone else has pushed", "it has commits that aren't merged", "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", "The AI review needs your call", "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", "the diff rules", "preflight failed", "preflight didn't finish", "preflight process died", "changed files, which would land in the PR", "which git reads in place of the branch on origin")
-NEW_PERSON = ("is read-only but changed files",)
+NEW_PERSON = ("is read-only but changed files", "an aim was missed")
 RAW = [("open-pr failed: gh pr failed: HTTP 502: Bad Gateway", "broken"), ("tasks finished without writing tasks.md, as its last turn ended on a passing API error: x", "report"), ("build was cut off by a passing API error with its report begun, so build.md can be half done: x", "report"), ("build was cut off by an API error with its report begun, so build.md can be half done: x", "report"), ("qa process died without an exit code. See qa.md.", "broken"), ("tasks finished without writing tasks.md.", "report")]
 
 
@@ -40,6 +40,8 @@ def old_cap(run):
 
 
 def old_choices(run):
+    if run.reason_code == FRESH_READ:
+        return "Go on"
     if run.current["kind"] == "ci" and "someone else has pushed" in run.reason:
         return "Go on from the PR's head"
     if run.reason.startswith("The AI review needs your call"):
@@ -71,7 +73,7 @@ class Reviewed(unittest.TestCase):
                     old = next((name for name, words in (OLD_RULES | NEW_RULES).items() if re.match(words, run.reason)), None)
                     self.assertEqual(rule and rule.name, None if code == UNKNOWN else old)
                     ruled.add(rule and rule.name)
-                    self.assertEqual(operator.stopped(run), "" if any(word in run.reason for word in OLD_PERSON + NEW_PERSON) else run.reason)
+                    self.assertEqual(operator.stopped(run), "" if code == FRESH_READ or any(word in run.reason for word in OLD_PERSON + NEW_PERSON) else run.reason)
                     self.assertEqual(operator.at_cap(run), step == "ai-review" and run.reason.startswith("ai-review still says CHANGES_NEEDED after "))
                     self.assertEqual((_at_cap(run), self.first(run)), (old_cap(run), old_choices(run)))
         self.assertEqual(ruled, {None, *OLD_RULES, *NEW_RULES})
@@ -100,9 +102,9 @@ class Reviewed(unittest.TestCase):
         said = "Said another way."
         for code in CODES:
             with self.subTest(code):
-                self.assertEqual(operator.stopped(self.at("build", said, code)), "" if code in ("rounds", "gate") else said)
+                self.assertEqual(operator.stopped(self.at("build", said, code)), "" if code in ("rounds", "gate", FRESH_READ) else said)
                 self.assertEqual(operator.question(self.at("build", said, code, "wait")), "" if code == "denied" else said)
-                self.assertEqual([self.first(self.at(step, said, code)) for step in ("build", "ai-review", "security")], [AGAIN[0], *[(RETHINK if code == "rounds" else AGAIN)[0]] * 2])
+                self.assertEqual([self.first(self.at(step, said, code)) for step in ("build", "ai-review", "security")], ["Go on"] * 3 if code == FRESH_READ else [AGAIN[0], *[(RETHINK if code == "rounds" else AGAIN)[0]] * 2])
                 self.assertEqual(operator.at_cap(self.at("ai-review", said, code)), code == "rounds")
         quoted = "qa failed. It still says CHANGES_NEEDED after 2 rounds."
         self.assertEqual((_at_cap(self.at("ai-review", quoted, "failed")), operator.stopped(self.at("build", quoted, "failed"))), (False, ""))
@@ -148,7 +150,7 @@ class OneRetry(Case):
     claude = test_operator.Operator.claude
 
     def test_new_wording_with_the_same_code_wins_no_second_retry(self):
-        for code in BY_CODE.keys() - {"rounds", "gate"}:
+        for code in BY_CODE.keys() - {"rounds", "gate", FRESH_READ}:
             with self.subTest(code):
                 self.setUp()
                 self.calls, self.tagged, self.reply = [], [], {"retry": True, "why": "It looks passing."}

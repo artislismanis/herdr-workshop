@@ -1,6 +1,6 @@
 # Workshop
 
-Turns a work item from GitHub, Jira or a Markdown intent into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
+Turns a work item from GitHub, Jira or a Markdown work item into a reviewed draft PR. It runs as a herdr plugin, with one agent per work item in its own worktree. Standard library Python, no daemon: each run is a state file, and `tick` or an agent event moves it on. For how to work with it day to day, see [the workflow](../../docs/reference/workflow.md).
 
 ## Set up
 
@@ -25,7 +25,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Write a qa command](../../docs/how-to/write-a-qa-command.md) | Writing a qa command |
 | [Troubleshooting](../../docs/how-to/troubleshooting.md) | Stops · `workshop doctor` checks |
 | [Change a pipeline](../../docs/how-to/change-a-pipeline.md) | Your own pipelines and step files · Changing a pipeline · Changing how a step works |
-| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
+| [Copy a config for your setup](../../docs/how-to/config-examples.md) | GitHub · Jira · Markdown work items with sweeps · A UI repo · Azure CI · Several sources · Stacks · A tight budget |
 | [Deploy](../../docs/how-to/deploy.md) | Deploy |
 | [Run an experiment](../../docs/how-to/run-an-experiment.md) | Write it down first · Test agent output offline · Test in the field · Stop when more stops helping · Record the result |
 | [Run on a schedule](../../docs/how-to/run-on-a-schedule.md) | Running it on a schedule · Maintain |
@@ -35,6 +35,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Safety](../../docs/reference/safety.md) | Safety · What an agent is kept from · A token that can't act as you · Limits |
 | [Work items](../../docs/reference/work-items.md) | Work items · Several sources · Backlog · A draft instead of the talk · PRs |
 | [Board](../../docs/reference/board.md) | Board |
+| [The walk through your questions](workshop/features/walk.md) | What it holds · Keys · Questions that change · Other cases |
 | [Errors of the board](workshop/features/board_errors.md) | Each error in the file · After an install · Who hears of it |
 | [The Operator](../../docs/reference/operator.md) | The Operator · What it keeps, and what it proposes · Reconcile on merge · Talk to the Principal |
 | [The lines that make a finding block](workshop/features/blocking_lines.md) | The three lines and the four faults that always block · What workshop turns into a note |
@@ -44,6 +45,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
+| [The order of the queue](workshop/features/queue_order.md) | How to add a link · Which starts first · What holds a work item · The text of a wait · Reading the links |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The now and next page](workshop/features/page.md) | The five parts · What goes under which part · When it is written · Add a line · What it can't see |
 | [The wait of the Principal and the Leads](workshop/features/principal_wait.md) | `workshop wait` · What wakes the Principal or a Lead · A fresh chat |
@@ -54,7 +56,9 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
 | [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
-| [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
+| [The start of a release step](workshop/features/release_steps.md) | The Principal settles a gate · Steps that wait for data |
+| [Chat cost](workshop/features/principal_cost.md) | Chat cost per merged work item |
+| [The spend of each day](workshop/features/spend_day.md) | `workshop fill-spend` and the `spend_day` events |
 | [Pairs of hand-copied values](workshop/features/pairs.md) | `workshop pairs` and its map, `.workshop/pairs.toml` or `pairs.toml` in your config folder |
 | [What happened since you last spoke](workshop/features/catch_up.md) | `workshop catch-up` and its JSON |
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |

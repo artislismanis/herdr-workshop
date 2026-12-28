@@ -6,11 +6,13 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
 from . import features, followups, landing_reads, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
+from .blocking import queue_of
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
@@ -25,8 +27,8 @@ from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
-from .shell import ToolError, dns_failure, ends_on_sigterm, hosts, limited_by
-from .sources import failures, for_key, left_queue, make_source, needs_labels
+from .shell import Limited, ToolError, dns_failure, ends_on_sigterm, hosts, limited_by
+from .sources import GitHubSource, MultiSource, failures, for_key, left_queue, make_source, needs_labels
 from .store import HERDR, SNAPSHOT, TICK_HEALTH, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
 from .without_me import reply_pushes
@@ -337,6 +339,17 @@ def outcomes_waiting(engine: Engine, cfg: dict[str, Any]) -> list[outcomes.Merge
         return []
     return [m for m in outcomes.due(engine.store.history(), now) if m.repo in cfg.get("repos", {})]
 
+@dataclass
+class Asked:
+    """What a look has still to read of one merged PR."""
+
+    look: Look
+    reverted: list[tuple[str, str]]
+    cwd: Path
+    source: Any  # the source of the work item, or why there's none
+    key: str  # the work item, as `source` knows it
+
+
 def look_outcomes(engine: Engine, cfg: dict[str, Any]) -> list[Look]:
     """The reads check_outcomes needs. They change nothing, and are slow, so they run with no lock: features/outcome_look.md."""
     waiting = outcomes_waiting(engine, cfg)
@@ -345,11 +358,11 @@ def look_outcomes(engine: Engine, cfg: dict[str, Any]) -> list[Look]:
     now, state = engine.clock(), engine.store.read(outcomes.STATE)
     engine.store.write(outcomes.STATE, state | {"looked": now})  # first, so a failure isn't tried again every tick
     logs: dict[str, list[tuple[str, float, str]] | Exception] = {}
-    found = []
+    asked = []
     for merged in waiting:
         look, repo = Look(merged, now), cfg["repos"][merged.repo]
-        where, number = owner_repo(merged.pr), merged.pr.rstrip("/").rsplit("/", 1)[-1]
-        commit, reverted = merged.event.get("commit", ""), []
+        where, number, commit = _named(merged)
+        reverted = []
         if merged.repo not in logs:
             try:
                 since = min(m.at for m in waiting if m.repo == merged.repo)
@@ -362,18 +375,78 @@ def look_outcomes(engine: Engine, cfg: dict[str, Any]) -> list[Look]:
         else:
             reverted = outcomes.reverts(commits, where, number, commit, merged.at)
             look.reverted = reverted[0][0] if reverted else ""
+        key = merged.key
         try:
             source = make_source(merged.repo, repo, cfg.get("jira", {}))
-            timeline = engine.tools.timeline(merged.pr) + (source.timeline(merged.key) if hasattr(source, "timeline") else [])
-            look.fixes = list(dict.fromkeys(outcomes.fixes(timeline, where, number, commit, merged.at, reverted)))
+            if isinstance(source, MultiSource):
+                source, key = source.owner(key)
+        except STOPS as failed:
+            source = failed
+        asked.append(Asked(look, reverted, Path(repo["path"]).expanduser(), source, key))
+    found, limit = read_merged(engine, asked)
+    unread = [one for one in asked if not judge_merged(one, found)]
+    if limit and unread:
+        unread[0].look.failed.append(f"GitHub's hourly limit stopped the look, with {len(unread)} merged PRs unread: {limit}")
+    return [one.look for one in asked]
+
+
+def _named(merged: outcomes.Merged) -> tuple[str, str, str]:
+    """The owner/repo and number of the PR, and its merge commit."""
+    return owner_repo(merged.pr), merged.pr.rstrip("/").rsplit("/", 1)[-1], merged.event.get("commit", "")
+
+
+def read_merged(engine: Engine, asked: list[Asked]) -> tuple[dict[tuple[Path, str], Any], Limited | None]:
+    """Reads the PRs, and the work items that are on GitHub, many to a call. Stops at the hourly limit, and says so."""
+    wanted: dict[Path, dict[str, None]] = {}  # in order, so the limit leaves whole PRs behind
+    for one in asked:
+        wanted.setdefault(one.cwd, {})[one.look.merged.pr] = None
+        if isinstance(one.source, GitHubSource):
+            wanted.setdefault(one.source.repo, {})[one.key] = None
+    found: dict[tuple[Path, str], Any] = {}
+    for cwd, targets in wanted.items():
+        answers: dict[str, Any] = {}
+        limit = None
+        try:
+            engine.tools.merged_reads(cwd, list(targets), answers)
+        except Limited as held:
+            limit = held
+        found |= {(cwd, target): answer for target, answer in answers.items()}
+        if limit:
+            return found, limit
+    return found, None
+
+
+def judge_merged(one: Asked, found: dict[tuple[Path, str], Any]) -> bool:
+    """Fills in the look from what was read. False where the limit left something of it unread."""
+    look, merged, source = one.look, one.look.merged, one.source
+    where, number, commit = _named(merged)
+    pr = found.get((one.cwd, merged.pr))
+    item = found.get((source.repo, one.key)) if isinstance(source, GitHubSource) else None
+    unread = pr is None or isinstance(source, GitHubSource) and item is None
+    if pr is not None and not (isinstance(source, GitHubSource) and item is None):
+        try:
+            if isinstance(pr, ToolError):
+                raise pr
+            if isinstance(source, Exception):
+                raise source
+            if isinstance(item, ToolError):
+                raise item
+            linked = item["timeline"] if item else source.timeline(one.key) if hasattr(source, "timeline") else []
+            look.fixes = list(dict.fromkeys(outcomes.fixes(pr["timeline"] + linked, where, number, commit, merged.at, one.reverted)))
         except STOPS as failed:
             look.failed.append(f"fixes after {merged.pr}: {failed}")
-        try:
-            look.closed = make_source(merged.repo, repo, cfg.get("jira", {})).closed(merged.key)
-        except STOPS as failed:
-            look.failed.append(f"work item of {merged.pr}: {failed}")
-        found.append(look)
-    return found
+    try:
+        if isinstance(source, Exception):
+            raise source
+        if isinstance(item, ToolError):
+            raise item
+        if not isinstance(source, GitHubSource):
+            look.closed = source.closed(one.key)
+        elif item:
+            look.closed = item["closed"]
+    except STOPS as failed:
+        look.failed.append(f"work item of {merged.pr}: {failed}")
+    return not unread
 
 def check_outcomes(engine: Engine, cfg: dict[str, Any], looked: list[Look] | None = None) -> None:
     """Logs what became of merged PRs, each thing once, as the log says what's already noted."""
@@ -385,9 +458,10 @@ def check_outcomes(engine: Engine, cfg: dict[str, Any], looked: list[Look] | Non
     auto = {(e["repo"], e["pr"]): e["source"] for e in history if e["type"] == "auto_approved"}
     state = engine.store.read(outcomes.STATE)
     closed: dict[str, float] = state.get("closed", {})  # each PR whose work item it saw closed, and when it last did
+    failed_at: float = state.get("failed_at", 0)  # the last look whose failures are logged, so a second go adds none
     for look in looked:
         repo, key, pr = look.merged.repo, look.merged.key, look.merged.pr
-        for reason in look.failed:
+        for reason in look.failed if look.at > failed_at else []:
             engine.store.note(repo, key, "check_failed", reason=reason)
         if look.reverted and ("reverted", repo, pr, "") not in noted:
             engine.store.note(repo, key, "reverted", pr=pr, commit=look.reverted)
@@ -403,13 +477,47 @@ def check_outcomes(engine: Engine, cfg: dict[str, Any], looked: list[Look] | Non
         elif look.closed is False and pr in closed and closed[pr] <= look.merged.at + outcomes.WINDOW and ("reopened", repo, pr, "") not in noted:
             engine.store.note(repo, key, "reopened", pr=pr)
     seen = {look.merged.pr for look in looked}
-    engine.store.write(outcomes.STATE, state | {"closed": {pr: at for pr, at in closed.items() if pr in seen}})
+    engine.store.write(outcomes.STATE, state | {"closed": {pr: at for pr, at in closed.items() if pr in seen}, "failed_at": max([failed_at, *(look.at for look in looked)])})
 
-def look_again(engine: Engine, before: float, looked: list[Look]) -> None:
-    """For a look that couldn't be logged, so a later tick starts it again rather than in 6 hours."""
+def look_again(engine: Engine, looked: list[Look]) -> None:
+    """For a look that couldn't be logged, so a tick starts it again in an hour rather than in 6."""
     state = engine.store.read(outcomes.STATE)
     if looked and state.get("looked") == looked[0].at:  # not where another has looked since
-        engine.store.write(outcomes.STATE, state | {"looked": before})
+        engine.store.write(outcomes.STATE, state | {"looked": looked[0].at - outcomes.EVERY + outcomes.AGAIN})
+
+
+SAVED_LOOK = {"repo": str, "key": str, "pr": str, "merged_at": (int, float), "at": (int, float), "failed": [str], "reverted": str, "fixes": [str], "closed": (bool, type(None))}
+
+
+def save_look(engine: Engine, looked: list[Look]) -> None:
+    """For a look an install kept from the log, for the new code to log."""
+    looks = [{"repo": one.merged.repo, "key": one.merged.key, "pr": one.merged.pr, "merged_at": one.merged.at, "at": one.at, "failed": one.failed, "reverted": one.reverted, "fixes": one.fixes, "closed": one.closed} for one in looked]
+    engine.store.write(outcomes.SAVED, {"version": 1, "looks": looks})
+
+
+def saved_look(engine: Engine) -> list[Look]:
+    """What `save_look` kept. None of it where the file is damaged, or of a kind this code doesn't know."""
+    try:
+        found = engine.store.read(outcomes.SAVED)
+    except (ValueError, RecursionError):
+        found = {}
+    if not (isinstance(found, dict) and found.get("version") == 1 and isinstance(found.get("looks"), list)):
+        return []
+    if not all(isinstance(one, dict) and all(_is(one.get(name, ...), kind) for name, kind in SAVED_LOOK.items()) for one in found["looks"]):
+        return []
+    return [Look(outcomes.Merged(one["repo"], one["key"], one["pr"], one["merged_at"], {}, []), one["at"], one["failed"], one["reverted"], one["fixes"], one["closed"]) for one in found["looks"]]
+
+
+def _is(value: Any, kind: Any) -> bool:
+    if isinstance(kind, list):
+        return isinstance(value, list) and all(_is(item, kind[0]) for item in value)
+    return isinstance(value, kind)
+
+
+def log_saved_look(engine: Engine, cfg: dict[str, Any]) -> None:
+    """Logs the kept look, then drops it. Run with the lock."""
+    check_outcomes(engine, cfg, saved_look(engine))
+    engine.store.state_path(outcomes.SAVED).unlink(missing_ok=True)
 
 def only_updates(engine: Engine, run: Run, at: str, head: str) -> bool:
     """Whether the PR has nothing on top of the commit at but clean merges of its base, whoever made them. A failed read counts as no, and the watch goes on."""
@@ -880,17 +988,12 @@ def why_unstarted(pipeline: str, failed: Exception) -> str:
     named = said.startswith((f"{pipeline}:", f"{pipeline}.", "profiles.", "profiles ")) or f"{pipeline}.toml" in said or said.endswith(f" {pipeline}")
     return f"{pipeline} pipeline: {said}" if faulty and not named else said
 
-def priority_split(saved: dict[str, Any], name: str, keys: list[str]) -> tuple[list[str], list[str]]:
-    """A repo's keys labelled `priority` in the saved backlog, and the rest."""
-    ahead = {item["key"] for item in saved.get(name, {}).get("items", []) if item.get("priority")}
-    return [key for key in keys if key in ahead], [key for key in keys if key not in ahead]
-
 def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tuple[list[tuple[str, Any, list[str]]], Exception | None]:
-    """The ready work items of each repo in the order of its queue, with those labelled `priority` in any repo ahead of the rest. The label is as the last poll saw it, so it costs no call. Also what stopped a repo being read, to raise once the others have started."""
-    saved = engine.store.read(SNAPSHOT).get("repos", {})
-    first, rest, broken = [], [], None
+    """The ready work items in the order they start, in batches by repo: blocking.py. Labels and links are as the last poll saw them, so the order costs no call. Also what stopped a repo being read, to raise once the others have started."""
+    found: list[str] = []
+    sources, broken = {}, None
     for name, repo in cfg["repos"].items():
-        source = make_source(name, repo, cfg.get("jira", {}))
+        source = sources[name] = make_source(name, repo, cfg.get("jira", {}))
         try:
             keys = engine.in_order(name, source.ready())
         except STOPS as failed:
@@ -898,10 +1001,9 @@ def in_turn(engine: Engine, cfg: dict[str, Any], skipped: dict[str, str]) -> tup
             continue
         # A repo with several sources notes each that failed, and starts from the rest.
         skipped |= {f"{name}/{prefix}": why for prefix, why in failures(source).items()}
-        ahead, behind = priority_split(saved, name, keys)
-        first.append((name, source, ahead))
-        rest.append((name, source, behind))
-    return first + rest, broken
+        found += [f"{name}/{key}" for key in keys]
+    batches = groupby(queue_of(engine, cfg).order(found), key=lambda work_item: work_item.partition("/")[0])
+    return [(name, sources[name], [work_item.partition("/")[2] for work_item in batch]) for name, batch in batches], broken
 
 def start_ready(engine: Engine, cfg: dict[str, Any]) -> None:
     """A work item or a repo that can't start says why in skipped.json, and the rest go on."""

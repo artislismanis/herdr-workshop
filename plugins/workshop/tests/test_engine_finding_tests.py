@@ -13,6 +13,7 @@ PATH = "tests/test_f1.py"
 
 class FindingTests(Case):
     writes_notes = True
+    no_fresh_read = True
 
     def setUp(self):
         super().setUp()

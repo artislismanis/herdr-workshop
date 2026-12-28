@@ -5,6 +5,7 @@ from typing import Any
 
 UNKNOWN = "unknown"
 ON_HOLD = "on-hold"
+FRESH_READ = "fresh-read"
 CODES = {
     "gate": "A planned step waits for your yes, or you said no at one",
     "question": "An agent or workshop asks you something",
@@ -23,6 +24,7 @@ CODES = {
     "broken": "A tool, an agent or the setup died, hung, ran out of time or can't start",
     "changed": "The branch, the PR or the checkout isn't as workshop left it",
     "report": "What an agent wrote is missing or can't be used",
+    FRESH_READ: "A new agent read the run after three send-backs, and the Principal picks what follows",
     UNKNOWN: "Nothing gave a code",
 }
 
@@ -61,7 +63,7 @@ READ_ONLY = "is read-only but changed files"  # a step that was to change nothin
 UNMERGED = "it has commits that aren't merged"  # also on a branch that kept them once its worktree went: features/leftovers.md
 SHADOWS = "which git reads in place of the branch on origin"
 # Stops only a person can clear, and loops that ran out of rounds: a retry would hand those a fresh set.
-PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", "preflight process died", CHANGED, READ_ONLY, SHADOWS)
+PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", "preflight process died", CHANGED, READ_ONLY, SHADOWS, "an aim was missed")
 # By the name of a rule in rules.py, the code of the stop it clears and the words that stop starts with.
 RETRIES = {
     "agent gone": ("broken", r"Agent \S+ has gone, so "),
@@ -102,6 +104,7 @@ KINDS = (
     ("blocked", r"No tests could be written|The app couldn't be run"),
     ("rejected", r"Rejected at "),
     ("your note", r"You stopped it at \S+ with a note|Done line \d+ is saved, but"),
+    ("fresh read", r"The fresh read of this run "),
     ("nothing to do", r"The agents changed nothing|\S+ has no new commits|This run works on a PR that exists|\S+ hasn't stopped"),
     ("other", r"The branch couldn't move onto the PR below it\."),
 )
@@ -115,6 +118,7 @@ BY_CODE: dict[str, tuple[str, tuple[str, ...]]] = {
     "rounds": ("round cap", ("watch", "step failed")),
     "conflict": ("conflict", ("stack", "commit refused", "other")),
     "question": ("question", ("setup", "blocked", "CI")),
+    FRESH_READ: ("fresh read", ()),
 }
 RAW_ERROR = r"\S+( \S+){0,2} +failed: "  # `<step> failed: <error>`, whose code is that of the error
 # For a stop with no code. Only the codes the figures ask about, each where no other code words a stop that way.
@@ -142,6 +146,16 @@ def own_code(run: Any) -> str:
 def stopped_as(run: Any, code: str) -> bool:
     """Whether the stop has this code, or none to go by. Its text settles the rest."""
     return own_code(run) in (code, "")
+
+
+def read_waits(run: Any) -> bool:
+    """Whether the run is stopped for the Principal to pick, after a fresh read."""
+    return run.stands == "stop" and own_code(run) == FRESH_READ
+
+
+def with_principal(run: Any) -> bool:
+    """Whether a stop for a fresh read is the Principal's to settle, so each list of what waits on the person leaves it out. `owner_of` said so at the stop or the last tick."""
+    return read_waits(run) and run.fresh_read.get("owner") == "principal"
 
 
 def refused(run: Any) -> bool:
