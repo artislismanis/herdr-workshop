@@ -510,7 +510,7 @@ class GitHubSource:
         for item in issue["timelineItems"]["nodes"]:
             if item["__typename"] == "RenamedTitleEvent":
                 changes += _gh_change(item["createdAt"], item["actor"])
-            elif item["label"]["name"] == f"{self.label}-override" and item["actor"]["login"] == me:
+            elif item["label"]["name"] == f"{self.label}-override" and (item["actor"] or {}).get("login") == me:
                 overrides.append(item["createdAt"])  # someone else's label counts for nothing
         steering = self._steering(me)
         outside = gh_name(issue["author"]).casefold() not in steering
@@ -722,7 +722,7 @@ class JiraSource:
         files, comments = f.get("attachment") or [], f["comment"]["comments"]
         attached = self._attached(files, every)
         if every:
-            parts = [f"{c['author']['displayName']}: {c['body']}" for c in comments]
+            parts = [f"{(c.get('author') or {}).get('displayName', GONE)}: {c['body']}" for c in comments]
         else:
             left = len(_section_files(files)) - len(self._steered(files))
             said = [Said((c.get("author") or {}).get("displayName", GONE), c.get("created", ""), c["body"], tuple((c.get(role) or {}).get("accountId", "") for role in ("author", "updateAuthor"))) for c in comments]

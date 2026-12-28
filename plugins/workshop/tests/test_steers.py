@@ -274,6 +274,11 @@ class Opener(unittest.TestCase):
         jira = Jira(creator="eve", history=[edit("me", T2, "labels", "ai-override")])
         self.assertEqual(jira.source(self).guard("DE-1"), "")
 
+    def test_a_label_from_a_deleted_account_on_github_is_no_yes_and_stops_no_check(self):
+        label = event("LabeledEvent", None, T2, "ai-override")
+        self.assertEqual(self.guard(GitHub(timeline=[label])), "")
+        self.assertIn("opened by eve", self.guard(GitHub(opener="eve", timeline=[label])))
+
     def test_a_later_change_by_someone_off_the_list_needs_a_new_yes(self):
         yes = event("LabeledEvent", "me", T2, "ai-override")
         for name, hub in (("description", GitHub(said("ok", at=T4), opener="eve", editor="eve", edited=T3, timeline=[yes])),
@@ -400,6 +405,13 @@ class Trust(unittest.TestCase):
         body = rated.vetted("prep-DE-1").body
         self.assertIn("Bob: <bob>", body)
         self.assertIn("theirs", body)
+
+    def test_with_no_list_a_jira_rating_reads_a_comment_from_a_deleted_account(self):
+        unsigned = remark("unsigned")
+        del unsigned["author"]
+        body = PrepareSource(Jira(remark("orphan", None), unsigned).source(self), {}).vetted("prep-DE-1").body
+        for text in ("orphan", "unsigned"):
+            self.assertIn(f"a deleted account: {text}", body)
 
 
 class Config(unittest.TestCase):
