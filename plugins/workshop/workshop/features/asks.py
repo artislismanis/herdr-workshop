@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, partial
 from hashlib import sha256
 from itertools import chain, count
 from pathlib import Path
@@ -33,6 +33,7 @@ from . import Command, second_check
 
 STATE, LOCK = "asks.json", "asks.lock"
 QUEUE_ROW = "queue|"  # what starts the ident of a question on the queue
+SUGGESTION_ROW = "suggestion|"  # and of a sum-up of a comment: features/other_comments.md
 TOP = 999
 YOUR_REVIEW_KEY, MERGE_KEY, ANSWER_KEY = "prefix+shift+u", "M", "a"
 RUN_ANSWERS = ("approve", "send-to", "answer", "retry", "rethink", "override", "drop", "merge-listed", "published", APPLY_EDIT)
@@ -95,6 +96,9 @@ class Found:
     def shorts(self) -> list[short.Short]:
         """The short text of each question, built once, as the board draws it many times. The merge hold searches the full text: merging.py."""
         holds, noted = short.waits(self.holds_up), [*self.dropped, *self.clash]
+        if self.kind == "suggestion":  # no part of it is cut: features/other_comments.md
+            *about, said = self.why_now
+            return [short.Short(self.ask, background=(*short.cleaned(about), said), options=tuple((n, text) for n, text, _, _ in self.options), uncut=said)]
         if self.cards:
             return short.of_cards(self.cards, bool(self.run and self.run.current and self.run.current.get("proposals")), noted, holds, self.risk)
         why = [line for line in self.why_now if line not in self.dropped]
@@ -197,19 +201,21 @@ class Seen(NamedTuple):
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
     """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
-    from . import gate_pick, merge_clash  # here, as those files load this one
+    from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
     with locked_state(engine, seen.wrote if seen else None) as state:
         runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
-        found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked]
+        found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked, *other_comments.rows(engine, runs)]
         merge_clash.mark(engine, found, runs)
         rows = state["rows"]
         for one in found:
             one.since = one.since or rows.get(one.ident, {}).get("since") or now()
         count_held(engine, cfg, found, runs)
         found.sort(key=lambda one: (one.order[0], -len(one.holds), one.order[1], one.since))
-        state["rows"] = rows if seen else {one.ident: rows[one.ident] for one in found if one.ident in rows}
+        # A suggestion keeps its number while off the list, as it can come back: features/other_comments.md
+        kept = {ident: row for ident, row in rows.items() if ident.startswith(SUGGESTION_ROW)}
+        state["rows"] = rows if seen else kept | {one.ident: rows[one.ident] for one in found if one.ident in rows}
         for place, one in enumerate(found, 1):
             one.place = place
             row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
@@ -225,7 +231,7 @@ def named_in(holds_up: str) -> set[str]:
 def question(store: Store, number: str) -> str:
     """Which open question of no run has this number, from the Principal or on the queue, or nothing. Read with no lock, as in `held_up`."""
     rows = read_state(store, STATE).get("rows")
-    return next((ident for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and ("card" in row or ident.startswith(QUEUE_ROW)) and str(row["number"]) == number), "")
+    return next((ident for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and ("card" in row or ident.startswith((QUEUE_ROW, SUGGESTION_ROW))) and str(row["number"]) == number), "")
 
 
 def about(store: Store, number: str) -> list[str]:
@@ -696,6 +702,10 @@ def gone(number: int | str) -> ToolError:
 
 def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int:
     one = next((found for found in listing(engine, cfg) if str(found.number) == number), None)
+    if one is None:
+        from . import other_comments  # here, as that file loads this one
+
+        other_comments.refuse_ended(engine, question(engine.store, number))
     if one is None or engine.expected not in (None, one.ident):  # its number can go to another question
         raise gone(number)
     engine.deciding = True  # what this sends is what the person said
@@ -718,6 +728,10 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
         return decide_principal(engine, one, choice)
     if one.kind == "queue":
         return decide_queue(engine, cfg, one, choice)
+    if one.kind == "suggestion":
+        from . import other_comments  # here, as that file loads this one
+
+        return other_comments.decide(engine, one, choice)
     if one.to_do:
         raise ToolError(f"No answer clears decision {number}, so nothing was sent. {one.to_do}")
     if one.run and (one.kind == "talk" or one.kind == "draft" and choice == "talk"):
@@ -869,7 +883,11 @@ def drop(engine: Engine, number: str) -> str:
 
 
 def decide_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> int:
-    return decide(engine, cfg, argv[1], " ".join(argv[2:]))
+    answer = partial(decide, engine, cfg, argv[1], " ".join(argv[2:]))
+    if not question(engine.store, argv[1]).startswith(SUGGESTION_ROW):
+        return answer()
+    locked(answer)  # a yes writes the run, which no tick may do at once
+    return 0
 
 
 def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:

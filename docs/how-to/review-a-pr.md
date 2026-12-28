@@ -35,7 +35,9 @@ A reply run can end with nothing to send. It then needs no go from you, holds no
 
 A second AI review can start a reply run. Once the fixes of that run are pushed, workshop puts one comment on the PR with no go from you. It has each finding, with the commit that fixed it or the reason nothing changed. Your replies to people still wait for your go.
 
-Workshop records whether a run ended with a reply or new PR description. If so, the run waits for your go. Emptying `replies.json` or deleting `pr-body.md` later changes nothing.
+Workshop records whether a run ended with a reply or new PR description. If so, the run waits for your go, with one exception below. Emptying `replies.json` or deleting `pr-body.md` later changes nothing.
+
+On a low-risk PR the tick can post the new description with no go. It does so only where [each of its conditions](../../plugins/workshop/workshop/features/late_findings.md#when-the-tick-posts-the-drafted-description) holds.
 
 Workshop opens `replies.json` and `pr-body.md` only if each is a plain file of 1 MB at most. A link, a pipe or a bigger file holds the merge and the next reply. Delete it, then ask the agent to write it again.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import workstreams
-from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
+from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
 from .pipeline import load
 from .review import section
 from .rules import FLAKY, OPTIONAL
@@ -117,9 +117,12 @@ class Keeping:
         """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
         return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
+    def writers_on(self, run: Run) -> list[Run]:
+        """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
+        return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
+
     def writer_on(self, run: Run) -> bool:
-        """Whether a fix or a reply holds the checkout of this run's PR. Finished replies with something to send hold it until you do, as the send commits."""
-        return any(r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished") for r in self.store.all())
+        return bool(self.writers_on(run))
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
@@ -128,7 +131,7 @@ class Keeping:
                 continue
             step = review.current
             self._let_go(review, keep=False)
-            if step and review.phase == "prompted" and self._kept_edits(review, step):
+            if step and review.phase in PROMPTED and self._kept_edits(review, step):
                 review.phase = ""
                 self._stop_run(review, f"{step['id']} is read-only but changed files.", "rule")
                 self.save(review)

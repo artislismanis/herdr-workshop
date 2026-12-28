@@ -469,7 +469,7 @@ def operator_view(events: list[dict[str, Any]], now: float, width: int) -> list[
     """What the Operator did this week: the questions it answered from your decisions, the stops it retried, and those it left you."""
     recent = lambda e, days: now - stamp(e["at"]) < days * 86400  # noqa: E731
     week = [e for e in events if e["type"] in ("operator_answered", "operator_retried", "operator_left") and recent(e, 7)]
-    today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") == "operator" and recent(e, 1))
+    today = sum(e.get("usd", 0) for e in events if e["type"] == "spent" and e.get("step") in ("operator", "follow-ups") and recent(e, 1))
     if not week and not today:
         return []
     answered, retried = (sum(e["type"] == kind for e in week) for kind in ("operator_answered", "operator_retried"))
@@ -996,7 +996,7 @@ class Standing:
                 row.asked = runs.get((run.repo, run.key)) if run else None
                 if not row.asked and not live(run):
                     row.asked = urls.get(row.url)  # of the PR, never of another run: features/question_first.md
-        for one in (one for one in found if one.kind in ("lead", "queue")):
+        for one in (one for one in found if one.kind in ("lead", "queue", "suggestion")):
             entry = self.hold.snoozed.get(one.ident)
             aside = bool(entry) and asleep(entry, one.ident, self.now)
             if entry and not aside:
@@ -1026,7 +1026,7 @@ class Standing:
 
     def waiting(self) -> list["Waiting"]:
         red = [Waiting(row.ref, red_name(row.key, row.red), row.word, row.since, row.tab, row.red["repo"]) for row in self.asks() if row.red]
-        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word, row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
+        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word + ": read it on the board" * (row.asked.kind == "suggestion"), row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
         return red + [Waiting(row.ref, pr_name(row.pr) if row.pr else name(row.run), row.word, row.since, row.tab, row.pr["repo"] if row.pr else row.run.repo) for row in self.asks() if row.pr or row.run]
 
     def sidebar(self, run: Run) -> str:

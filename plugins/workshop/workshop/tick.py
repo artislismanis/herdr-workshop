@@ -558,29 +558,38 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     history = engine.store.history() if landing else []
     left = engine.store.read(LANDING_LEFT)
 
-    def due_head(run: Run, first: bool) -> str | None:
+    def due_head(run: Run, first: bool, aside: str) -> str | None:
         """The head a review of the PR would read, or None where none is due."""
         pr = engine.tools.pr_state(run.pr, fresh=True)  # the run may not have seen a merge yet, nor your go that took it out of draft
         if pr["state"] == "MERGED" or not pr["isDraft"]:
             return None
         head: str = pr.get("headRefOid", "")
-        return head if first or review_due(engine, cfg, run, head) else None
+        return head if first or review_due(engine, cfg, run, head, aside) else None
 
     for run in engine.store.all():
         first = run.wants_review and not run.reviewed_by  # the one its cell asks for. Any other is for a head a reply run pushed
-        again = run.repo in landing and run.pr and run.pr not in left and not (run.over or run.merged_by) and reply_pushes(history, run.repo, run.pr)[-1:] not in ([], [run.review_head])
-        if not ((first or again) and engine.reviewable(run)) or run.hold_reason or engine.writer_on(run) or second_check.covers(engine, cfg, run):
+        pushed: list[str] = []
+        again = run.repo in landing and run.pr and run.pr not in left and not (run.over or run.merged_by) and (pushed := reply_pushes(history, run.repo, run.pr)[-1:]) not in ([], [run.review_head])
+        if not ((first or again) and engine.reviewable(run)) or run.hold_reason:
+            continue
+        writers = engine.writers_on(run)
+        if any(not w.replying or w.stands != "finished" for w in writers) or second_check.covers(engine, cfg, run):
+            continue
+        reply = writers[0] if writers else None  # it has ended and still waits
+        if reply and again and late_findings.already_said(engine, reply, pushed[0]):
             continue
         if run.pr.rstrip("/") in engine.store.read(MERGING):
             continue
         if no_room(engine, cfg):
             break
         try:
-            look = partial(due_head, run, bool(first))
+            look = partial(due_head, run, bool(first), reply.key if reply else "")
             if (head := look() if first else landing_reads.settled(engine, run, look)) is None:
                 continue
         except STOPS as failed:  # the next tick asks again
             engine.store.event(run, "check_failed", reason=f"reading {run.pr} before its second AI review: {failed}")
+            continue
+        if reply and not late_findings.send_draft(engine, cfg, run, reply, head, bool(again)):
             continue
         print(f"{run.repo}: starting the second AI review of {run.pr}")
         try:
@@ -656,10 +665,14 @@ def hooked(engine: Engine, name: str, hook: str, act: Callable[[], Any]) -> Any:
 
 def log_change(engine: Engine, at: str, why: str, repo: str, key: str) -> None:
     """Logs the error of what `at` names under this repo and key, where it isn't the one from the last tick. No error clears it."""
+    on_change(engine, at, why, lambda: engine.store.note(repo, key, "check_failed", reason=why))
+
+def on_change(engine: Engine, at: str, why: str, log: Callable[[], None]) -> None:
+    """Calls log where `why` isn't what the last tick had for `at`. A blank one clears it and logs nothing."""
     seen = read_state(engine.store, HOOKS)
     if why != seen.get(at, ""):
         if why:
-            engine.store.note(repo, key, "check_failed", reason=why)
+            log()
         engine.store.write(HOOKS, seen | {at: why})
 
 def still_asked(engine: Engine, run: Run, kind: str, found: dict[str, Any]) -> bool:

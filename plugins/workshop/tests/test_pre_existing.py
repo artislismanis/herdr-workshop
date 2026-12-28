@@ -216,7 +216,7 @@ class Places(unittest.TestCase):
     def test_a_long_report_is_read_in_one_pass(self):
         for text in ("a" * 50000, "a." * 50000, "`a:" * 20000, "a.py:" + "3, " * 20000 + "x", "line 3 of " * 5000, "a.py:3 " + "9 " * 50000, "a.py:3 " + "_" * 50000, "a.py:3 " + "1." * 50000, "a.py:3, 2 and " * 5000):
             with self.subTest(text[:10]):
-                code = f"import sys; sys.path[:0] = {sys.path[:2]!r}; from workshop.features import pre_existing; pre_existing.places({{'location': ''}}, sys.stdin.read())"
+                code = f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r}); from workshop.features import pre_existing; pre_existing.places({{'location': ''}}, sys.stdin.read())"
                 subprocess.run([sys.executable, "-c", code], input=text, text=True, check=True, timeout=20)
 
 

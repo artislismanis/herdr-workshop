@@ -58,16 +58,16 @@ def input_tokens(message: dict[str, Any]) -> int:
     return sum(message.get("usage", {}).get(f, 0) for f in transcripts.INPUT)
 
 
-def setup(folder: Path, since: float, until: float) -> int | None:
+def setup(folder: Path, since: float, until: float, billed: Collection[str] = ()) -> int | None:
     """The first turn's input of a session that started in this window: what an agent reads before it does anything. Subagents' transcripts sit in folders below, so they don't count."""
-    firsts = (next(((at, input_tokens(m)) for at, m in transcripts.turns(path) if input_tokens(m)), None) for path in folder.glob("*.jsonl"))
-    new = [first for first in firsts if first and since <= first[0] <= until]
+    firsts = (next(((at, input_tokens(m), m.get("id")) for at, m in transcripts.turns(path) if input_tokens(m)), None) for path in folder.glob("*.jsonl"))
+    new = [first for first in firsts if first and since <= first[0] <= until and first[2] not in billed]
     return min(new)[1] if new else None
 
 
-def peak(folder: Path, since: float, until: float) -> int:
+def peak(folder: Path, since: float, until: float, billed: Collection[str] = ()) -> int:
     """The largest input to any one turn of the step's own sessions, so how full its context got. A subagent has a context of its own. 0 with no turns."""
-    return max((input_tokens(m) for m in messages(folder, since, until, "*.jsonl").values() if m.get("model") != SYNTHETIC), default=0)
+    return max((input_tokens(m) for m in messages(folder, since, until, "*.jsonl").values() if m.get("model") != SYNTHETIC and m.get("id") not in billed), default=0)
 
 
 def session_seconds(folder: Path, ids: Collection[str]) -> float:
@@ -87,15 +87,20 @@ def busiest(folder: Path, ids: Collection[str]) -> str:
     return found.most_common(1)[0][0] if found else ""
 
 
-def spent(work: Path, since: float, until: float, skip: Collection[str] | None = None) -> dict[str, Any]:
+def logged(events: Iterable[dict[str, Any]]) -> set[str]:
+    """The id of each message that a `spent` event has counted."""
+    return {i for e in events if e["type"] == "spent" for i in e.get("ids", ())}
+
+
+def spent(work: Path, since: float, until: float, skip: Collection[str] | None = None, billed: Collection[str] = ()) -> dict[str, Any]:
     folder = transcripts.transcripts(work)
-    every = messages(folder, since, until, skip=skip)
+    every = {i: m for i, m in messages(folder, since, until, skip=skip).items() if i not in billed}
     sent = [m for m in every.values() if m.get("model") != SYNTHETIC]  # no model ran, so it's no turn and has no price
     prices = [usd(m.get("model", ""), m.get("usage", {})) for m in sent]
     priced = round(sum(p or 0 for p in prices), 4)
     written = [writes(m.get("usage", {})) for m in sent]
-    first = setup(folder, since, until)
-    most_held = peak(folder, since, until)
+    first = setup(folder, since, until, billed)
+    most_held = peak(folder, since, until, billed)
     if skip is None:
         minutes = round((until - since) / 60, 1)
     else:  # two rounded running totals, so the passes add up to the same sum whenever they run
@@ -103,7 +108,7 @@ def spent(work: Path, since: float, until: float, skip: Collection[str] | None =
         minutes = round(after - before, 1)
     capped = priced + sum(max(usd(model, m.get("usage", {})) or 0 for model in RATES) for m, price in zip(sent, prices, strict=True) if price is None)
     return {
-        **({} if skip is None else {"ids": sorted(every)}),  # what this pass read, so the caller marks exactly those
+        "ids": sorted(every),  # what this pass read, so the caller marks exactly those
         "turns": len(sent),
         "model": most[0][0] if (most := Counter(m.get("model", "") for m in sent).most_common(1)) else "",
         "tokens_in": sum(map(input_tokens, sent)),

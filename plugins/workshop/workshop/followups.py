@@ -21,7 +21,7 @@ from .tools import UsageLimit
 STATE = "follow-ups.json"  # when the feature first ran, the runs looked at, and each follow-up work item with its state
 SOURCES = ("ai-review", "security")
 REPORT, WORK_ITEMS = 12_000, 200  # characters of a review report, and open work items listed to the model
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HOME = re.compile(
     rf"{re.escape(str(Path.home()))}"
     r"|(?i:(?:(?<![\w~+\\/])|(?<=-[a-z]))[\\/]++(?:[^\s\"']{0,300}[\\/])?(?:(?:home|users)[\\/]+[\w.$-]|root[\\/])|%userprofile%|\$home[\\/])"
@@ -59,11 +59,11 @@ def follow_ups_of(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` accepted, or a `pre-existing` one still open."""
+    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open."""
     held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
     held |= {d["finding"] for d in old_faults(engine, run)}
     found = ledger.load(engine.store.files(run) / ledger.FILE)
-    return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and (e["kind"], e["outcome"]) in (("note", "accepted"), ("pre-existing", "open"))}
+    return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
 
 
 def open_work_items(cfg: dict[str, Any], repo: str) -> dict[str, str]:
@@ -90,7 +90,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
     try:
         prompt = PROMPT.format(found=listed, reports=reports or "None.", work_items=shown or "None.")
         reply = engine.tools.claude(prompt, settings.get("model", operator.MODEL), [], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "follow-ups"})
-        engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})  # under the Operator's own cap
+        engine.store.event(run, "spent", step="follow-ups", **{k: v for k, v in reply.items() if k != "result"})
     except UsageLimit as limited:
         engine.store.event(run, "check_failed", reason=f"follow-ups: {limited}")
         return {"after": limited.resets + RETRY_AFTER}
@@ -119,7 +119,7 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
         if not (new := due(engine, run, state)):
             found.append({"id": ref, "none": True})
             continue
-        if operator.spent_today(engine) >= settings.get("daily_usd", operator.DAILY_USD):
+        if operator.spent_today(engine, "follow-ups") >= settings.get("follow_ups_usd", operator.FOLLOW_UPS_USD):
             break
         found.append(ask(engine, cfg, run, new))
         if "after" in found[-1]:
