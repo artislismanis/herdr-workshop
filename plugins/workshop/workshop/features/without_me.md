@@ -91,6 +91,8 @@ Each other call goes to your own `gh` as it is. `workshop` steps past this check
 
 The check on the text refuses those four uses too, where it can read them. It reads the text alone, so it can refuse a harmless command. One such command lists work items by that label and says `edit`.
 
+Each shell command waits for this check, so `bin/workshop` starts `workshop acting-guard lead` without `__main__.py`. The bare form for run agents starts likewise, and a failed start stops the command.
+
 ### The check on the words ignores word order
 
 `gh` lets a flag before `create` take a word from after it. So the check reads no order. It looks anywhere for `issue` or `pr` plus `create`, `new` or `edit`.

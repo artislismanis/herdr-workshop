@@ -8,11 +8,12 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from . import proven
 from .backlog import github_repo
 from .engine_base import FAILED_CHECKS, PASSED_CHECKS, STOPS, ci_state
 from .shell import ToolError, Unanswered, _run_bounded, run
 from .store import Store
-from .tools import Tools, tracking_ref, tracking_refspec
+from .tools import BASE_RED, Tools, tracking_ref, tracking_refspec
 
 STATE = "workshop-update.json"
 INSTALLED_STATE = "workshop-installed.json"
@@ -21,6 +22,7 @@ CHECKOUT = Path(__file__).resolve().parents[3]
 LINK = Path.home() / ".local/bin/workshop"
 PLUGIN_UPDATE = "herdr plugin update workshop"
 INSTALLED = "Installed"
+HOW = {proven.PROVEN: "Proven on its PR, so it didn't wait for the checks on main.", proven.WAITED: "It waited for its checks on main."}
 FETCH_SECONDS, INSTALL_SECONDS, DOCTOR_SECONDS = 60, 900, 300
 UNDO_TRIES = 4
 ORIGIN_MAIN = tracking_ref("main")  # by its full name, as a tag can be named `origin/main`
@@ -147,8 +149,8 @@ def guard_agents(store: Store, tools: Tools) -> None:
                 raise ToolError(f"Not updating: {found.repo}/{found.key} has an agent at work ({agent}).")
 
 
-def guard_checks(tools: Tools, checkout: Path, sha: str) -> None:
-    """Refuses unless the commit's checks have run and all passed."""
+def guard_checks(tools: Tools, checkout: Path, sha: str) -> str:
+    """Refuses unless the commit's checks have run and all passed, or it is proven with none red. Says which, as `proven.PROVEN` or `proven.WAITED`."""
     if not (repo := github_repo(checkout)):
         raise ToolError(f"Not updating: can't tell the GitHub repo of {checkout} from its origin.")
     try:
@@ -156,7 +158,9 @@ def guard_checks(tools: Tools, checkout: Path, sha: str) -> None:
     except ToolError as unread:  # even a 502 says nothing about the commit
         raise Waiting(str(unread)) from unread
     if (state := ci_state(checks)) == "passed":
-        return
+        return proven.WAITED
+    if not any(c["state"] in BASE_RED for c in checks) and proven.of_tip(tools, repo, "main", sha) == proven.PROVEN:
+        return proven.PROVEN
     if state == "none":
         raise Waiting(f"Not updating: main at {sha[:7]} has no checks yet.")
     named = [c["name"] for c in checks if c["state"] in FAILED_CHECKS] if state == "failed" else [c["name"] for c in checks if c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS)]
@@ -249,7 +253,7 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
     old = installed if installed and cut_off and ancestor(checkout, installed, head) else head
     if not by_tick:
         guard_agents(store, tools)
-    guard_checks(tools, checkout, new)
+    how = guard_checks(tools, checkout, new)
     if by_tick:
         by_tick()
     store.write(INSTALLED_STATE, {"commit": installed or head, "trying": new})
@@ -271,4 +275,4 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
     store.write(INSTALLED_STATE, {"commit": new})
     store.write(STATE, {"looked": clock(), "head": new, "clone": new, "missing": []})
     titles = git(checkout, "log", "--format=%s", f"{old}..{new}").splitlines()
-    return f"{INSTALLED} {new[:7]}: {'; '.join(titles) or 'installed again'}."
+    return f"{INSTALLED} {new[:7]}: {'; '.join(titles) or 'installed again'}. {HOW[how]}"

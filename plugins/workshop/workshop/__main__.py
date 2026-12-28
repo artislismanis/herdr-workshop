@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, acting_guard, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -106,7 +106,7 @@ from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
 from .tools import Tools, temp_folder
 from .usage import sample
-from .without_me import by_person, label_guard, off_list, start_check
+from .without_me import by_person, off_list, start_check
 
 
 # Commands here that print JSON on --json. Only these, and a feature command with `json=True`, take the flag out of argv: retry, pass and drop join the rest into a note, which the flag mustn't lose a word from.
@@ -420,21 +420,11 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             print(f"At a gate, a click for this command doesn't count. {to_the_box(key if '/' in key else f'<repo>/{key}')}", file=sys.stderr)
         return 2
     if argv == ["acting-guard", "lead"]:
-        try:
-            refusal = label_guard(sys.stdin.read(), config())
-        except Exception as failed:  # only exit 2 stops a command
-            refusal = f"Refused: the guard can't read this call or the config ({failed})."
-        print(refusal, end="\n" if refusal else "", file=sys.stderr)
-        return 2 if refusal else 0
+        return acting_guard.lead()
     if command == "acting-guard" and argv[1:]:
         return spacing.main(argv[1])
     if command == "acting-guard":
-        try:
-            allow = config().get("agents", {}).get("allow", [])
-        except (OSError, ValueError, AttributeError):
-            allow = []  # a broken config must not lift the guard
-        tools.AGENT_ALLOW[:] = allow if isinstance(allow, list) else []
-        return session_token.guard_main(state_root())
+        return acting_guard.bare()
     if command == "label-check":
         try:
             if not next(old_names.unmoved(state_root(), FORMAT), ""):  # it writes in the state folder: docs/reference/run-files.md

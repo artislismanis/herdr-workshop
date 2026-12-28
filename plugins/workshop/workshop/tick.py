@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, landing_reads, looks, operator, outcomes, reconcile, workstream_lead
+from . import features, followups, landing_reads, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
@@ -128,6 +128,8 @@ def advance_all(engine: Engine, between: Callable[[], None] = lambda: None) -> N
     note_herdr(engine)
 
 def _advance_one(engine: Engine, found: Run) -> None:
+    if not engine.store.exists(found.repo, found.key):  # gone in a pause: docs/reference/commands.md, "When the tick lets go"
+        return
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
@@ -173,6 +175,8 @@ def warm_work_items(engine: Engine) -> None:
 def check_work_items(engine: Engine, between: Callable[[], None] = lambda: None) -> None:
     for found in engine.store.all():
         between()
+        if not engine.store.exists(found.repo, found.key):
+            continue
         run = engine.store.load(found.repo, found.key)  # landing a delivery ends its fix runs, which an older copy would undo
         if run.found_late:
             continue
@@ -794,11 +798,16 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
                 tick(engine, cfg, looks.taken(engine, own), batch)
                 workstream_lead.collect(engine)
 
-            if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-                print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
+            try:
+                through = locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1))
+            except pausing.Ended:
+                through = False
+            for one in turns:
+                print(f"Held the lock for {one.held:.1f}s, after a wait of {one.waited:.1f}s for it. Longest hold: {one.longest:.1f}s. Pauses: {one.pauses}")
+            if through:
                 got_through.append(True)
             else:
-                engine.store.note("workshop", "looks", "looks_saved", looks=len(own))
+                engine.store.note("workshop", "looks", "looks_saved", looks=sum(look["id"] in own for look in looks.saved(engine)))
             poll(cfg, engine.store)
             sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
             score(engine, cfg, root)  # this late, as its model calls delay only the install
@@ -811,32 +820,56 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
 
 def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...]] | None = None, batch: Batch | None = None) -> None:
     """Move every run on, then start ready work items while there's room. Polling costs no tokens, except the Operator's look at a new question or stop. Given what the Operator found outside the lock, the chat check ran there too."""
+    pause = pausing.safe_points(engine, cfg)
     engine.github_meter().probes = True  # one read a tick: features/github_limit.md
     engine.acts = acts_of(cfg)
     set_room(engine, cfg)
+
+    def between() -> None:
+        pause()
+        between_runs(engine, cfg)
+
     engine.retry_writes()
-    between = partial(between_runs, engine, cfg)
+    pause()
     advance_all(engine, between)
+    pause()
     resume_answers(engine)
+    pause()
     for run in engine.store.all():
         operator.resume(engine, run)
+    pause()
     ask_operator(engine, cfg, consulted)
+    pause()
     check_work_items(engine, between)
+    pause()
     before = Counter(engine.tools.reads)
     check_approvals(engine)
     approvals = Counter(engine.tools.reads) - before
-    finish_merges(engine, cfg)
+    pause()
+    finish_merges(engine, cfg, pause)
+    pause()
     forget_updates(engine)
+    pause()
     restack_all(engine)
+    pause()
     watch_prs(engine, cfg, batch, approvals)
+    pause()
     start_reviews(engine, cfg)
+    pause()
     if consulted is None:
         check_chat(engine, cfg)
+        pause()
+    ended = False
     try:
         start_ready(engine, cfg)
+        pause()
         start_sweeps(engine, cfg)
+        pause()
+    except pausing.Ended:
+        ended = True
+        raise
     finally:
-        for name, module in features.having("tick_ended").items():
+        for name, module in ({} if ended else features.having("tick_ended")).items():
             hooked(engine, name, "tick_ended", partial(module.tick_ended, engine, cfg))
     note_herdr(engine, whole=True)  # last, as watch_prs and the rest ask herdr too
 
