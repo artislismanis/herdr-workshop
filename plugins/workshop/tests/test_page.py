@@ -26,6 +26,7 @@ from workshop import followups  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import AFTER_MERGE_STEP, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
 from workshop.features import asks, page, question_guard  # noqa: E402
+from workshop.reason_codes import COMMITTED_SECRET  # noqa: E402
 from workshop.store import SNAPSHOT  # noqa: E402
 from workshop.tools import agent_settings  # noqa: E402
 
@@ -211,8 +212,41 @@ class Page(unittest.TestCase):
         self.assertEqual(self.ageless_entries(), ['- **1.** Which table?\n  - Do: Send "1 yes" in the chat.\n  - Holds up: Every new start waits.\n  - Recommendation: 2. A new one. it is apart.'])
 
     def test_a_stop_with_nothing_recommended_asks_for_its_options(self):
-        self.save("2", at="build", stands="stop", reason="Hooks changed.", hooks_pending=True)
+        self.save("2", at="build", stands="stop", reason=f"build {COMMITTED_SECRET}: a.txt")
         self.assertIn('  - Do: Send "What are the options for 1?" in the chat.', self.entries()[0])
+
+    def test_changed_hooks_need_a_desk(self):
+        self.save("2", at="build", stands="stop", reason="Hooks changed.", hooks_pending=["abc"])
+        self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
+
+    def test_a_push_that_waits_takes_the_box_or_a_desk(self):
+        self.save("2", at="ci", stands="wait", reason="A fix of CI waits to push.")
+        self.assertIn('  - Do: Send "Open the box for 1" in the chat, then click your answer.\n', self.entries()[0])
+        with mock.patch.object(question_guard, "gate_cards", return_value=[]):
+            self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board", self.entries()[0])
+
+    def test_a_question_holds_up_what_its_line_adds_to_its_work_item(self):
+        cases = {
+            "r/1": "",
+            "Only r/1 waits on this.": "",
+            "r/1 and r/2 wait.": "r/2",
+            "r/1 and every merge wait.": "r/1 and every merge wait. Also r/3.",
+        }
+        for holds, wanted in cases.items():
+            with self.subTest(holds):
+                self.reset()
+                self.board({"key": "1", "title": "First"})
+                if "Also" in wanted:
+                    self.save("1", at="build")
+                    self.save("3", at="build", below="1")
+                self.card(holds)
+                [found] = self.entries()
+                self.assertEqual([line for line in found.splitlines() if "Holds up" in line], [f"  - Holds up: {wanted}"] if wanted else [])
+
+    def test_a_queue_question_with_no_title_of_its_own_takes_the_one_on_the_page(self):
+        one = asks.Found("queue|r/7", "queue", "Queue r/7?", ref="r/7", holds_up="Only this work item waits.", since="2026-11-01T10:00:00Z")
+        lines = page.needs_you(self.engine(), self.cfg(), [one], [], {}, lambda ref: f"{ref}: Seventh", time.time())
+        self.assertEqual(lines[:2], ["- **0.** r/7: Seventh", "  - Ask: Queue it?"])
 
     def test_a_choice_that_waits_for_your_key_needs_a_desk(self):
         self.save("2", at="build", stands="stop", reason="The build failed.")

@@ -20,14 +20,14 @@ The first line has the entry number, then the work item and its title. A PR with
 
 A question that names no work item starts with its ask. PR links are on their own line.
 
-`Holds up:` is there where more than this work item waits. A red base and a question with no work item have it too.
+`Holds up:` is there where more than this work item waits. A red base and a question with no work item have it too. A question can say more than its work items there. The page then keeps its words.
 
 The `3` below is the entry number.
 
 | What waits | Step |
 |---|---|
 | A stop, or a question from the Principal | Send `3 yes` in the chat. With no pick, ask for the options |
-| Whether to queue, or most gates | Ask in the chat for the question box, then click |
+| Whether to queue, most gates and a fix that waits to push | Ask in the chat for the question box, then click |
 | A merge | Send `Merge 3` in the chat |
 | A fix or a reply on your PR, or taking it out of draft | Send in the chat the words under `Do:` |
 
@@ -37,6 +37,7 @@ An entry says `Needs a desk` for these:
 
 - A choice that waits for your own key, or a [protected edit](protected_edit.md).
 - A talk, a red base, a review or a draft of a run.
+- A stop for changed hooks or for files changed by a read-only step.
 - A stop with a broken card, or one that takes no answer.
 - A merge with no head commit, or one your config bars for the Principal.
 - A gate with more than four questions, or a question with no options.
