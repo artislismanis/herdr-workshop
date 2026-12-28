@@ -54,9 +54,9 @@ A checker gets [the deny list of every agent](../../../../docs/reference/safety.
 
 In auto mode, Claude Code sends the deny rules of a session to a server. Too long a list stops the checker at its first command. Claude Code does not say what the limit is.
 
-A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check adds to the file of a real checker.
+A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check makes the settings file of a checker longer.
 
-Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. The tests leave out the rules that a temp folder deeper than `/tmp` adds.
+Tests hold the settings file of a sample checker under 200,000 bytes, inside a live check and outside. The rules repeat the path of the temp folder, so the tests measure as if it were `/tmp`. They leave out the rules that a temp folder deeper than `/tmp` adds.
 
 To refuse more, write one broad rule and not one for each command.
 
@@ -100,20 +100,19 @@ A new commit gets a new check, unless a waiting merge made it by bringing in the
 
 ### A report with the wrong layout
 
-A stop over layout names the broken rule and the line, from 1. A missing part gives the last line, and a blank report line 1. A `safe` with a blocking finding gives the line of that finding.
+Before it ends its turn, a checker runs `workshop check-layout <report>` on its own report. The command changes nothing. It tests these rules:
 
-A fault of layout goes back to the checker once, before the check stops. A missing verdict line counts as one. The message asks for the same report put right, with no new checking.
+- One line outside code starts with the word `verdict`, in any case. It reads `VERDICT: SAFE` or `VERDICT: NOT_SAFE`.
+- Each code block is closed. In code or not, the last `VERDICT:` line says `SAFE` or `NOT_SAFE`.
+- The report has one `## Findings` section. It holds findings alone, and no finding sits outside it.
+- Each finding has its own id and a heading such as `### F1 blocking: one line`.
+- Outside code, no line under `## Findings` starts with `blocking`.
 
-It names the copy that workshop set aside. Workshop logs `layout_mend`. Some reports never go back:
+The command ends with 0 for a right layout and 2 for a report it can't read. For a wrong layout, it prints the rule and the line, then ends with 1. The checker mends its report and runs the command until it gets 0.
 
-- One that reads as `SAFE` and says `blocking` or `needs you` on any line. Even "nothing blocking" counts.
-- A `SAFE` one with no `Not tested` heading.
-- One that [changed after the turn](#workshop-refuses-a-changed-or-swapped-report).
-- One whose checkout has moved.
+Workshop tests the same rules once the turn has ended. A wrong layout then stops the check, and workshop never asks for a mend. The stop gives the rule and the line, but no text from the report.
 
-A mend can't turn a doubt into a `safe`. Say the first report has a `NOT_SAFE`, blocking or `needs you` line. A `safe` after the mend then stops the check.
-
-Workshop saves that with the check, so editing the copy changes nothing. A mended report with a layout fault stops the check. So does a message that workshop can't send.
+Lines count from 1. Where a part is missing, the line is the last one. A `SAFE` can pass the command and still lack [what it needs](#what-it-writes) to count.
 
 ### Who can write the report
 
@@ -141,7 +140,7 @@ A link could hand workshop an older file, so it refuses a report or run folder t
 
 A stopped check records no verdict. All of this goes for a second AI review too. A change after its verdict was taken starts no reply run.
 
-Workshop can give a reviewer or checker a new turn in the same step. It sets the report aside first, so an older one never counts. A [mended report](#a-report-with-the-wrong-layout) has to pass the same time check, against the turn of the mend.
+Workshop can give a reviewer or checker a new turn in the same step. It sets the report aside first, so an older one never counts.
 
 A merge does not skip this guard for a second AI review. [The path of a work item](../../../../docs/reference/workflow.md) says when you get a card.
 
@@ -188,6 +187,6 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 
 ### A stopped check
 
-A check never carries on once it stops. A fault of layout gets [one mend](#a-report-with-the-wrong-layout) before the check stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
+A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
 
 You can [stop a running check with a note](note.md#--stop-ends-a-check-or-a-review), then drop it.

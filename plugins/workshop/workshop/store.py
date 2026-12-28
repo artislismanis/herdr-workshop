@@ -198,7 +198,6 @@ class Run:
     independent: bool = False  # a second AI review of a delivery's draft PR, which reads the work item and the diff alone
     risk: str = ""  # a delivery's risk as it started, where the repo sets `second_check`, or that of the delivery an analysis took over from
     check_of: str = ""  # a second check: the key of the run whose commit it reads
-    mend: dict[str, Any] = field(default_factory=dict)  # that check's one mend: the rule and line its report went back on, and whether it spoke against a safe
     judged_at: int = 0  # the change time, in ns, of a second AI review's report as its verdict was taken
     folder_ino: int = 0  # the inode of the run folder, as an agent was last given a step
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show

@@ -32,17 +32,11 @@ VERDICT = re.compile(r"^VERDICT: ([A-Z_]+)\s*$", re.MULTILINE)
 # A line that reads as a verdict, or as a blocking fault, however it's marked up.
 VERDICT_SHAPED = re.compile(r"^[\s>#*_`+-]*VERDICT\b", re.IGNORECASE)
 BLOCKING_SHAPED = re.compile(r"^[^A-Za-z0-9]*(?:\d+[.)][^A-Za-z0-9]*)?blocking\b", re.IGNORECASE)
-# Lines that speak for or against a `safe`, looser than what parses, as a doubt costs no more than a mend.
-READS_BLOCKING = re.compile(r"(?<![A-Za-z0-9])(?:blocking|needs[\W_]*you)(?![A-Za-z0-9])", re.IGNORECASE)
-READS_SAFE = re.compile(r"VERDICT[\W_]*SAFE(?![A-Za-z0-9])|^[\W_]*SAFE[\W_]*$", re.IGNORECASE)
-READS_NOT_SAFE = re.compile(r"(?:VERDICT[\W_]*|^[\W_]*)(?:NOT[\W_]*|UN)SAFE(?![A-Za-z0-9])", re.IGNORECASE)
-READS_NOT_TESTED = re.compile(r"^[\W_]*Not tested[\W_]*$", re.IGNORECASE)
-HTML_MARK = re.compile(r"</?[A-Za-z][^<>]*>|&#?[A-Za-z0-9]+;")
 # Each rule of layout the report of a second check can break, by the name the log has, and how a stop words it.
 LAYOUT = {
     "open_code": "a code block opens here and is never closed",
     "no_verdict": "the report ends with no `VERDICT:` line outside code",
-    "two_verdicts": "a second verdict line",
+    "two_verdicts": "a second line outside code starts with `VERDICT`, in any case",
     "verdict_word": "the verdict line isn't exactly `VERDICT: SAFE` or `VERDICT: NOT_SAFE`",
     "quoted_verdict": "the last `VERDICT:` line is in a code block, with a word that isn't allowed",
     "no_findings": "the report ends with no `## Findings` section",
@@ -286,8 +280,8 @@ def findings(text: str) -> list[dict[str, str]] | None:
     return None if isinstance(parsed, Fault) else [finding for _, finding in parsed[0]]
 
 
-def _checked(text: str) -> str | Fault:
-    """The `SAFE` or `NOT_SAFE` of a second check's report, or the first fault that leaves room for doubt."""
+def _checked(text: str) -> tuple[str, int] | Fault:
+    """The `SAFE` or `NOT_SAFE` of a second check's report with its line, or the first fault that leaves room for doubt."""
     lines = text.splitlines()
     if headings(lines) is None:
         return _open_block(lines)
@@ -306,40 +300,22 @@ def _checked(text: str) -> str | Fault:
         return Fault("unfiled_blocking", unfiled[0] + 1)
     if loose := [number for number in range(start + 1, min(own, default=end)) if lines[number].strip() and not lines[number].startswith("VERDICT:")]:
         return Fault("loose_text", loose[0] + 1)
-    return given[1]
+    return given[1], said[0] + 1
 
 
 def check_verdict(text: str) -> str:
     """The `SAFE` or `NOT_SAFE` of a second check's report, or nothing where it leaves room for doubt."""
     said = _checked(text)
-    return "" if isinstance(said, Fault) else said
+    return "" if isinstance(said, Fault) else said[0]
 
 
 def layout_fault(text: str) -> Fault | None:
     """The first rule of layout that a second check's report breaks. Its last `VERDICT:` line counts too, as the end of a step reads that one."""
     if isinstance(said := _checked(text), Fault):
         return said
-    *_, last = VERDICT.finditer(text)
-    return None if last[1] in ("SAFE", "NOT_SAFE") else Fault("quoted_verdict", len(text[: last.start()].splitlines()) + 1)
-
-
-def _reads(text: str, pattern: re.Pattern[str]) -> bool:
-    return any(pattern.search(line) or pattern.search(HTML_MARK.sub(" ", line)) for line in text.splitlines())
-
-
-def never_mended(text: str) -> bool:
-    """Whether more than layout is wrong: a report that reads as `SAFE`, and as blocking or with no `Not tested` heading, however it's marked up, in code or out."""
-    return _reads(text, READS_SAFE) and (_reads(text, READS_BLOCKING) or not _reads(text, READS_NOT_TESTED))
-
-
-def against_safe(text: str) -> bool:
-    """Whether any line reads as `NOT_SAFE`, or says `blocking` or `needs you`."""
-    return _reads(text, READS_NOT_SAFE) or _reads(text, READS_BLOCKING)
-
-
-def finding_lines(text: str) -> dict[str, int]:
-    """The line each finding starts on, from 1, by id."""
-    return {finding["id"]: start + 1 for finding, start, _ in _spans(text)}
+    if not (found := [*VERDICT.finditer(text)]):  # only `splitlines` breaks a line at a form feed and the like
+        return Fault("verdict_word", said[1])
+    return None if found[-1][1] in ("SAFE", "NOT_SAFE") else Fault("quoted_verdict", len(text[: found[-1].start()].splitlines()) + 1)
 
 
 def addressed(text: str) -> dict[str, tuple[str, str]]:

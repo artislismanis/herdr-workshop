@@ -485,7 +485,7 @@ class Steps:
         if status == "unknown" and not self._reported(run, step) and not self._asks(run) and not self._diagnosed(run, step):
             return  # only the report, or a question, proves a turn ended
         if status == "gone":
-            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.{self._layout_left(run, step)}", "broken")
+            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.", "broken")
         if not self._waits_for_limit(run, step, agent):
             self._agent_finished(run, step)
 
@@ -1270,12 +1270,14 @@ class Steps:
         if not report.exists():
             said, passing = self.tools.api_error(Path(run.worktree), run.started_at)
             why = f", as its last turn ended on {'a passing' if passing else 'an'} API error: {said}" if said else "."
-            raise Stop(f"{step['id']} finished without writing {report.name}{why}{self._layout_left(run, step)}", "report", denied=denied)
-        if self._gives_check(run, step) and layout_fault(report.read_text(encoding="utf-8", errors="replace")):
+            raise Stop(f"{step['id']} finished without writing {report.name}{why}", "report", denied=denied)
+        checks = self._gives_check(run, step)
+        if checks and layout_fault(report.read_text(encoding="utf-8", errors="replace")):
             self._finish_check(run)  # it raises, naming the rule and the line
+            return
         verdict = ""
         if allowed := step.get("verdict"):
-            found = verdicts(report.read_text(encoding="utf-8"))
+            found = verdicts(report.read_text(encoding="utf-8", errors="replace" if checks else "strict"))
             verdict = found[-1] if found else ""
             if verdict not in allowed:
                 raise Stop(f"{step['id']} gave no valid verdict.", "report")
@@ -1452,10 +1454,7 @@ class Steps:
                 return
             self._new_turn(run, run.step_agent or run.agent, f"The findings in `{self._report(run, step)}` call for `VERDICT: {wanted}`, and its verdict says otherwise. Only a heading such as `### F1 blocking: one line`, or `### F1 (path:line) blocking: one line`, under `## Findings` counts as a finding, so if one is written any other way, fix its heading and keep your verdict. It's {self._verdict_rule(step)}. Put the report right, whether it's a finding's heading, its kind or the verdict that's wrong, with the sections that verdict needs, and keep the rest as it is.")
             return
-        checks = self._gives_check(run, step)
-        if checks and self._sent_to_mend(run, step):
-            return
-        if not checks and self._verdict_missing(run, step) and not run.loops.get(f"{step['id']}^"):
+        if not self._gives_check(run, step) and self._verdict_missing(run, step) and not run.loops.get(f"{step['id']}^"):
             run.loops[f"{step['id']}^"] = 1
             run.started_at = self.clock()
             self._new_turn(run, run.step_agent or run.agent, f"`{self._report(run, step)}` has no valid verdict line. Add only its last line, `VERDICT:` and one of {', '.join(f'`{v}`' for v in step['verdict'])}, and change nothing else.")

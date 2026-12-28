@@ -198,6 +198,12 @@ class Folders(unittest.TestCase):
                     self.assertTrue(refused(settings, f"workshop suite -- {command}"), command)
             self.assertLess(sum("env *gh " in rule for rule in settings["permissions"]["deny"]), 3)
 
+    def test_a_checker_may_test_the_layout_of_its_own_report(self):
+        words = ["check-layout", str(self.check / "check.md")]
+        self.assertFalse(tools.refuses_words(words))
+        for settings in self.checker():
+            self.assertFalse(refused(settings, " ".join(["workshop", *words])))
+
     def test_a_checker_is_refused_every_push_behind_a_wrapper(self):
         for settings in self.checker():
             for push in ("git push", "git push origin HEAD", "git -C /w push", "/usr/bin/git push origin x"):
