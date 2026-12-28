@@ -18,6 +18,7 @@ from typing import Any, NamedTuple, Protocol
 
 from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
+from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
 from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
@@ -567,7 +568,7 @@ class Board:
 
     def story(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
         if (item := self.work_item(ref)) and ref:
-            return work_item_view(ref[1], item, self.skipped, width)
+            return work_item_view(ref[1], item, self.blockers().reasons(self.skipped), width)
         if ref and ref[0] == "#shipped":
             from .features import shipped  # here, as `workshop update` loads no feature file
 
@@ -678,9 +679,13 @@ class Board:
             return self.detail(self.open, width)
         return self.listing(width)
 
+    def blockers(self) -> Queue:
+        return queue_of(self.engine, self.cfg, self.snapshot, self.runs)
+
     def queued(self) -> list[tuple[str, str]]:
         found = [(repo, i) for repo, r in self.snapshot.get("repos", {}).items() for i in r["items"] if i["column"] == "queued" and not self.store.exists(repo, i["key"])]
-        return [(f"{repo}/{i['key']}", i["title"]) for repo, i in sorted(found, key=lambda pair: self.engine.queue_place(pair[0], pair[1]["key"]))]
+        titles = {f"{repo}/{i['key']}": i["title"] for repo, i in sorted(found, key=lambda pair: self.engine.queue_place(pair[0], pair[1]["key"]))}
+        return [(work_item, titles[work_item]) for work_item in self.blockers().order(list(titles))]
 
     def listing(self, width: int) -> list[Line]:
         if self.tab == USAGE:
@@ -688,7 +693,7 @@ class Board:
             kept = self.from_log("usage", lambda: log_figures(self.events, now, width), width)
             return usage_view(samples(self.store.root), self.events, self.meter.read(), now, width, self.engine.throttle.pace(), kept)
         if self.tab == BACKLOG:
-            return backlog(self.snapshot, self.skipped, self.store.exists, width, self.engine.queue_place, self.filter, {f"{r.repo}/{r.key.removeprefix('prep-')}": r for r in self.runs if r.preparing and not r.outcome}, self.standing().asking)
+            return backlog(self.snapshot, self.skipped, self.store.exists, width, self.engine.queue_place, self.filter, {f"{r.repo}/{r.key.removeprefix('prep-')}": r for r in self.runs if r.preparing and not r.outcome}, self.standing().asking, self.blockers())
         if self.tab == SHIPPED:
             from .features import shipped  # here, as `workshop update` loads no feature file
 

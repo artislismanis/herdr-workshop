@@ -15,7 +15,7 @@ The first word of a line says what it is about:
 | `unpushed` | A reply or conflict run with commits not pushed. It gives the count, or says it can't count them |
 | `suite` | What runs in the line for [full test suites](../../../../docs/reference/commands.md#this-machine) |
 | `waits` | A `qa` step that waits in that line |
-| `skipped` | A work item that didn't start, and why |
+| `skipped` | A work item that didn't start, and why. A queued one that [waits on a blocker](queue_order.md#the-text-of-a-wait) is listed too |
 
 Three more lines count what waits for you. They are for proposed standing decisions, notes for siblings and follow-up work items. Each gives the command that lists them.
 

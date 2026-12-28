@@ -68,9 +68,9 @@ The report is in `~/.local/state/workshop/runs/my-app--prep-<key>/`. Its name de
 stack = true
 ```
 
-A blocked work item waits for its blocker to merge. With `stack = true`, it starts on the open PR of the blocker.
+A blocked work item waits for its blocker to merge. A merged blocker holds nothing back, though it may stay open. With `stack = true`, it starts on the open PR of the blocker.
 
-The work item must have one blocker and no more. A workshop run must have built that blocker. A stack holds five layers at most.
+The work item must have one blocker left to merge. A workshop run must have built that blocker. A stack holds five layers at most.
 
 ## What happens when the PR below moves
 
