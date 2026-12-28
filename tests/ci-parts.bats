@@ -50,7 +50,7 @@ parts() {
     echo "$path $seconds" >>"$REPO/.github/ci-times.txt"
   done <"$REPO_ROOT/tests/ci-parts-saved.txt"
 
-  for suite in bats:2 workshop:3; do
+  for suite in bats:2 workshop:6; do
     count="${suite#*:}" suite="${suite%:*}"
     for ((i = 0; i < count; i++)); do
       "$REPO/.github/ci-part.sh" "$suite" "$i" "$count" |
@@ -126,6 +126,38 @@ END
   done
 }
 
+@test "ci.yml splits workshop into six parts and bats into two" {
+  matrix() { sed -n "/^  $1:\$/,/^    env:/s/^        part: \\[\\(.*\\)\\]\$/\\1/p" "$CI"; }
+  [ "$(matrix workshop)" = "1, 2, 3, 4, 5, 6" ]
+  [ "$(matrix bats)" = "1, 2" ]
+}
+
+@test "property: six workshop parts hold each tracked test file in one part and no other" {
+  local seed i n dir name part tests="$REPO/plugins/workshop/tests"
+  local dirs=('' deep/ deep/er/)
+  for seed in {1..25}; do
+    RANDOM=$seed
+    rm -r "$tests"
+    mkdir -p "$tests/deep/er"
+    : >"$REPO/.github/ci-times.txt"
+    : >"$BATS_TEST_TMPDIR/want"
+    n=$((RANDOM % 20 + 6))
+    for ((i = 0; i < n; i++)); do
+      dir="${dirs[RANDOM % 3]}" name="test_$i.py"
+      if ((RANDOM % 2)); then name="f${i}_test.py"; fi
+      head -c $((RANDOM % 3000 + 1)) /dev/zero >"$tests/$dir$name"
+      echo "plugins/workshop/tests/$dir$name" >>"$BATS_TEST_TMPDIR/want"
+      if ((RANDOM % 4)); then echo "plugins/workshop/tests/$dir$name $((RANDOM % 300 + 1))" >>"$REPO/.github/ci-times.txt"; fi
+    done
+    echo x >"$tests/fakes.py"
+    git -C "$REPO" add -A
+
+    for part in {0..5}; do "$REPO/.github/ci-part.sh" workshop "$part" 6; done >"$BATS_TEST_TMPDIR/held"
+    diff <(sort "$BATS_TEST_TMPDIR/want") <(sort "$BATS_TEST_TMPDIR/held")
+    "$REPO/.github/ci-part.sh" workshop check 6
+  done
+}
+
 @test "the parts hold each test file once, in folders below too, and no helper" {
   for part in 0 1; do "$REPO/.github/ci-part.sh" workshop "$part" 2; done >"$BATS_TEST_TMPDIR/held"
   run sort "$BATS_TEST_TMPDIR/held"
@@ -161,5 +193,23 @@ END
   for bad in "success failure success" "success success skipped" "cancelled success success" "success success" ""; do
     RESULTS="$bad" run bash -e -c "$guard"
     [ "$status" -ne 0 ]
+  done
+}
+
+@test "property: the test job passes only if every needed job passed" {
+  local guard one two three results=(success failure cancelled skipped)
+  guard="$(sed -n '/^  test:$/,$p' "$CI" | sed -n '/^        run: |$/,$s/^          //p')"
+  [ -n "$guard" ]
+  for one in "${results[@]}"; do
+    for two in "${results[@]}"; do
+      for three in "${results[@]}"; do
+        RESULTS="$one $two $three" run bash -e -c "$guard"
+        if [ "$one $two $three" = "success success success" ]; then
+          [ "$status" -eq 0 ]
+        else
+          [ "$status" -ne 0 ]
+        fi
+      done
+    done
   done
 }

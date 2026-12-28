@@ -18,7 +18,7 @@ from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
 from .checkouts import bad_setting
 from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
-from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
+from .engine_base import delivers, has_priority, holding, one_spelling, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
 from .pipeline import RISKS, PipelineError, config, config_path, load, role_settings, state_root, whole
@@ -458,6 +458,7 @@ def fix_ladder(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tupl
 
 
 def begin_review(engine: Engine, cfg: dict[str, Any], url: str, mode: str = "") -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -466,7 +467,7 @@ def begin_review(engine: Engine, cfg: dict[str, Any], url: str, mode: str = "") 
     source = PullRequestSource(path, settings["claim"] if claimed else "none", chat_of(cfg))
     key = f"pr-{number}"
     again = engine.store.exists(name, key) and engine.review_ready(engine.store.load(name, key))
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("review_pipeline", "review"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), claimed=claimed)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("review_pipeline", "review"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), claimed=claimed)
 
 def begin_independent(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str = "") -> Run:
     """A fresh review of a delivery's draft PR at head. Its work item comes from the delivery's own source, and the run is the delivery's to name."""
@@ -499,6 +500,7 @@ def begin_check(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -
     return run
 
 def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -509,9 +511,10 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     source = ReplySource(path, repo.get("bots", []), found, repo.get("steers", []))
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     pr = source.details(key)  # its body too, as it was before the agent read it
-    return engine.start(name, key, path, pr["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found, body_begun=pr.get("body"))
+    return engine.start(name, key, path, pr["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found, body_begun=pr.get("body"))
 
 def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -519,7 +522,7 @@ def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     key = f"ci-{number}"
     again = engine.store.exists(name, key) and engine.store.load(name, key).stands == "finished"
     ladder, budget = fix_ladder(engine, cfg, name, url)
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("ci_pipeline", "fix-ci"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), fixing=True, ladder=ladder, budget=budget)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("ci_pipeline", "fix-ci"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), fixing=True, ladder=ladder, budget=budget)
 
 def builds_pr(engine: Engine, run: Run, url: str) -> bool:
     """Whether the run builds this PR. A restarted run has no link until `open-pr`, so GitHub is asked by its branch."""
@@ -530,6 +533,7 @@ def builds_pr(engine: Engine, run: Run, url: str) -> bool:
 
 def begin_fix_conflict(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     """A fix of the PR's clash, refused while the run that opened the PR is at work: docs/how-to/review-a-pr.md, "Keeping a PR green"."""
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     if own := next((run for run in engine.store.all() if run.stands == "working" and delivers(run) and builds_pr(engine, run, url)), None):
         raise ToolError(f"{own.repo}/{own.key} opened {url} and is at work, so it fixes the clash itself. Try again once that run has finished or stopped.")
@@ -538,7 +542,7 @@ def begin_fix_conflict(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     source = CiSource(path)
     key = f"conflict-{number}"
     again = engine.store.exists(name, key) and engine.store.load(name, key).stands == "finished"
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("conflict_pipeline", "fix-conflict"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), fixing=True, resolving=True)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("conflict_pipeline", "fix-conflict"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), fixing=True, resolving=True)
 
 def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: bool = True) -> tuple[str, str]:
     """The repo and key. A work item's key, or words, which you've just typed, so they become the work item being prepared."""

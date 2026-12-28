@@ -382,7 +382,12 @@ def main(argv: list[str]) -> int:
     after: list[Callable[[int], None]] = []
     code = 1
     try:
-        code = dispatch(argv, after)
+        if argv[:1] == ["board"]:
+            from .features import board_errors  # here, as `workshop update` loads no feature file
+
+            code = board_errors.watched(partial(dispatch, argv, after))
+        else:
+            code = dispatch(argv, after)
         return code
     finally:
         for record in after:
@@ -801,9 +806,13 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return 0
     except (Stop, PipelineError, ToolError, KeyError) as stop:
         print(f"workshop: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)  # a KeyError quotes its message
-        if command == "board" and isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
-            print("Press any key to close this.", file=sys.stderr)
-            pick()
+        if command == "board":
+            from .features import board_errors  # here, as `workshop update` loads no feature file
+
+            board_errors.CAUGHT.append(stop)
+            if isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
+                print("Press any key to close this.", file=sys.stderr)
+                pick()
         return 1
 
 
