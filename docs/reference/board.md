@@ -25,7 +25,9 @@ The board reads its files again when one of them changes. Your keys and clicks w
 
 - It parses the run files and log lines that changed.
 - A snooze waits for the read to end. So does the next question after an answer.
-- A run file that it can't read closes the board with the reason.
+- A read that fails leaves the board open with what it last showed. One line under the keys gives the error.
+- It tries the read again every 5 seconds until one works.
+- The board [saves its errors](../../plugins/workshop/workshop/features/board_errors.md) in a file.
 
 ### Sidebar, notices and keys
 
