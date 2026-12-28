@@ -646,7 +646,7 @@ class Interrupted(Proving):
                     self.assertIn(words, run.reason)
 
     def test_a_stop_during_the_base_run_puts_the_files_back_and_a_pass_moves_on_with_them(self):
-        def fails(pid):
+        def fails(pid, started=""):
             raise OSError("not allowed")
 
         run = self.to_proof()
@@ -656,6 +656,29 @@ class Interrupted(Proving):
         del self.tools.stop_command
         run = self.engine.accept(run)
         self.assertEqual((run.current["id"], run.proof_laid, self.tools.laid[-1], self.tools.stopped), ("ai-review", False, "head-tree", [4242]))
+        self.assertEqual(self.tools.stopped_started, ["began-1"])  # by the restore
+
+    def test_a_test_past_its_limit_is_looked_for_and_stopped_by_its_start_time(self):
+        run = self.past_the_limit(self.to_proof())
+        self.assertEqual((self.tools.asked[0], self.tools.stopped_started), ((4242, "began-1"), ["began-1"]))
+
+    def test_a_stop_just_after_the_test_began_ends_it_by_its_start_time(self):
+        logged = self.engine.store.event
+
+        def fails(run, kind, **fields):
+            if run.phase == "proof-base":
+                raise OSError("disk full")
+            logged(run, kind, **fields)
+
+        self.engine.store.event = fails
+        run = self.to_proof()
+        self.assertEqual((run.stands, run.command_pid, run.command_started, self.tools.stopped_started), ("stop", 0, "", ["began-1"]))
+
+    def test_a_checkout_that_goes_mid_test_stops_it_by_its_start_time(self):
+        run = self.to_proof()
+        shutil.rmtree(run.worktree)
+        self.engine.advance(run)
+        self.assertEqual(self.tools.stopped_started[:1], ["began-1"])
 
     def test_an_error_mid_proof_puts_the_files_back_before_stopping(self):
         def fails(*args, **kwargs):

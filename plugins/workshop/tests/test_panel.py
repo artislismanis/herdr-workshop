@@ -233,9 +233,11 @@ class Failing(Panel):
     def test_a_reviewer_past_its_time_limit_is_stopped(self):
         run = self.first_done()
         self.answer(0, report())
+        self.tick()
+        self.assertEqual(self.tools.asked[-1], (5002, "began-5002"))
         self.now += run.panel["limit"]
         self.tick()
-        self.assertEqual(self.tools.stopped, [5002])
+        self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([5002], ["began-5002"]))
         self.assertEqual(self.failures(), ["panel: reviewer-3 passed its time limit"])
         self.assertEqual(sorted(self.events("panel")[0]["models"]), ["reviewer-1", "reviewer-2"])
 
@@ -256,7 +258,7 @@ class Failing(Panel):
         (self.tools.reviewers[0]["folder"] / "exit").write_text("124\n", encoding="utf-8")
         self.tick()
         self.assertEqual(self.failures(), ["panel: reviewer-2 passed its time limit"])
-        self.assertEqual(self.tools.stopped, [5001])  # what its claude started
+        self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([5001], ["began-5001"]))  # what its claude started
 
     def test_a_reviewer_that_was_killed_is_a_failure(self):
         self.first_done()
@@ -287,7 +289,7 @@ class Ending(Panel):
         run = self.stuck("no verdict")
         checkouts = [r["work"] for r in self.tools.reviewers]
         self.engine.drop(run)
-        self.assertEqual(self.tools.stopped, [5001, 5002])
+        self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([5001, 5002], ["began-5001", "began-5002"]))
         self.assertFalse(any(path.exists() for path in checkouts))
         self.answer(0, report(("blocking", "late")))
         self.tick()
@@ -335,7 +337,7 @@ class Real(unittest.TestCase):
         (folder / "checkout").mkdir()
         closed = self.root / "reports"
         with mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ['PATH']}"}):
-            pid = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "high", "main", [], Launch(["--strict-mcp-config"], {"env": {}}), 60, [closed])
+            pid, _ = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "high", "main", [], Launch(["--strict-mcp-config"], {"env": {}}), 60, [closed])
             os.waitpid(pid, 0)
         self.assertEqual((folder / "exit").read_text(encoding="utf-8").strip(), "0")
         self.assertEqual((folder / "answer.json").read_text(encoding="utf-8"), "read this")
@@ -359,7 +361,7 @@ class Real(unittest.TestCase):
         (folder / "prompt.md").write_text("read this", encoding="utf-8")
         tools.add_checkout(self.repo, folder / "checkout", tools.head(self.repo))
         with mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ['PATH']}"}):
-            os.waitpid(tools.start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, []), 0)
+            os.waitpid(tools.start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, [])[0], 0)
         return folder / "checkout"
 
     def test_an_extra_reviewer_has_the_read_only_token_alone(self):
@@ -387,7 +389,7 @@ class Real(unittest.TestCase):
         read = os.open(alive, os.O_RDONLY | os.O_NONBLOCK)
         self.addCleanup(os.close, read)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ['PATH']}"}):
-            pid = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, [])
+            pid, _ = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, [])
         self.assertTrue(select.select([read], [], [], 30)[0])
         started = [int(one) for one in os.read(read, 100).split()]
         Tools().stop_command(pid, 1)

@@ -442,8 +442,9 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
         engine._lose_go(run, "was sent back by its second check")
         engine._move(run, "working")
     if run.command_pid:
-        engine.tools.stop_command(run.command_pid)
-        run.command_pid, run.preflighting = 0, False
+        engine.tools.stop_command(run.command_pid, started=run.command_started)
+        run.set_command()
+        run.preflighting = False
     engine._restore_proof(run)
     engine._let_go(run, keep=False)
     if engine._stops_unseen(run, put_back=True):  # the send-back waits until you set it going
