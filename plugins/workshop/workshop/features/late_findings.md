@@ -50,7 +50,11 @@ A reply run can draft a new PR description in `pr-body.md`. The tick posts it wi
 
 Otherwise the new description waits for your go. A [second check](second_check.md) can add notes to the PR description after the run began. Those count as a change. Where a post fails, each tick tries again.
 
-A review can be due while the run still waits. The event log then gets a `review_waits` line with the reason. A run can hold a reply and a finding with no fix. The line then has both. The log gets each reason once. The `sent_by` field of `pr_body_updated` is `tick` or `go`.
+A review can be due while the run still waits. The event log then gets a `review_waits` line with the reason. It gets another line once the reason changes.
+
+Until the comment is on the PR, that is the one reason in the line. After that, the line has each thing that waits. That is a reply, a finding with no fix or a fix not pushed.
+
+The `sent_by` field of `pr_body_updated` is `tick` or `go`.
 
 ## Which fixes count
 
