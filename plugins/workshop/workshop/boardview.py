@@ -70,13 +70,13 @@ FILE_NOTES = {"replies.json": "draft replies", LATE_FINDINGS: "what became of ea
 LIMITED = "GitHub's hourly limit is used up, so this is from the last update. It clears within the hour."
 DONE_HOURS = 24  # how long finished work stays on Delivery and Review, unless the config's done_hours says otherwise
 OPERATE_HOURS = 72  # after the merge things move slower
-KEY_WIDTH = 24  # of a work item on the Backlog, as a Markdown work item's key can be as long as its title
+KEY_WIDTH = 24  # of a work item on the Backlog, and the most a row keeps a name wide for its key, as a Markdown work item's key can be as long as its title
 NOTE_WIDTH = 18  # a long title leaves a skip or a talk this much of its Backlog row
 WHO_MOST = 40  # columns of the who column, so the title keeps its room
 WHO_WIDTH = 100  # narrower than this, the who column goes, as the title says more. By width, so every tab drops it together
 STALE_AMBER = 3600  # working seconds waiting on you
 TITLE_ROOM = 13  # 12 characters of a saved title and its `…`, which a long name gives way to
-NAME_ROOM = 14  # as far as a name gives way, so the number of its work item and PR stays
+NAME_ROOM = 14  # as far as a name gives way, unless a key on the list needs more
 
 
 HOLDS_PLACE = "\0"  # in no text that `clean` has read
@@ -546,12 +546,14 @@ def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Wo
     """Each group under its heading and count, in one row shape, with columns sized across them all so they line up. A folded one is its count alone."""
     shown = [item for name_, items in groups.items() if name_ not in folded for item in items]
     sizes = max((columns(item.name) for item in shown), default=0), min(max((columns(item.who) for item in shown), default=0), WHO_MOST), max((len(str(item.number)) for item in shown if item.number), default=0)
+    ends = (columns(name_parts(item.name)[2]) + 3 for item in shown)  # each behind a repo cut to `a…/`
+    kept = max((end for end in ends if end <= KEY_WIDTH), default=0)
     lines: list[Line] = []
     for heading_name, items in groups.items():
         if items and heading_name in folded:
             lines += [plain(f"  {heading_name} {len(items)}", "dim"), plain()]
         elif items:
-            lines += [rule(f"{heading_name} {len(items)}", width), *(item_row(item, sizes, width, now, work) for item in items), plain()]
+            lines += [rule(f"{heading_name} {len(items)}", width), *(item_row(item, sizes, width, now, work, kept) for item in items), plain()]
     return lines
 
 
@@ -594,9 +596,14 @@ def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable
     return lines
 
 
+def name_parts(work_item: str) -> tuple[str, str, str]:
+    """The repo of a row's name, the mark after it and what says which work it is."""
+    return work_item.partition("/" if "/" in work_item else "#")
+
+
 def work_item_cell(work_item: str, width: int) -> str:
     """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end."""
-    repo, mark, key = work_item.partition("/" if "/" in work_item else "#")
+    repo, mark, key = name_parts(work_item)
     room = width - 1 - columns(key)
     return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)
 
@@ -1241,12 +1248,12 @@ def stale(at: str, now: float, work: Work = WORK) -> str:
     return "red" if waited >= day else "yellow" if waited >= STALE_AMBER else "dim"
 
 
-def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> Line:
+def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK, kept: int = 0) -> Line:
     """The one row shape, on every tab, always one line. On a narrow panel the who column goes first, then the title gives way, then the age. The CI dot always stays. A name too long for the list is cut in its repo, and gives way to a saved title. A reason takes only the room the title leaves."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
     fixed = who + (25 if who else 24) + len(number)
-    named = min(sizes[0], max(width - fixed - TITLE_ROOM, NAME_ROOM), max(width - fixed + 1, 1))
+    named = min(sizes[0], max(width - fixed - TITLE_ROOM, NAME_ROOM, kept), max(width - fixed + 1, 1))
     wide = max(width - named - fixed, 1)
     marks = clean(item.marks)
     if item.titled:  # long marks leave a saved title half the room, or what it needs of it

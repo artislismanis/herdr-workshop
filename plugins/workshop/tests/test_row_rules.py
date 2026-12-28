@@ -73,6 +73,10 @@ class Rows(unittest.TestCase):
         kept = [(True, True, True), (False, True, True), (False, False, True), (False, False, False)]
         self.assertEqual([one for n, one in enumerate(seen) if not n or one != seen[n - 1]], kept)
 
+    def test_a_key_as_long_as_a_title_leaves_each_title_its_room(self):
+        long, short = (Item((0, ""), "", ("stopped", "yellow"), name, "Fix the tax on a refund", "", "2026-11-01T10:00:00Z", Span("●"), "Delivery", pr={"url": name}, titled=True) for name in ("app/" + "a-key-" * 10, "app/12"))
+        self.assertEqual(sum("Fix the tax" in line.text for line in rows_under({"Needs you": [long, short]}, 57, AT, WORK)), 2)
+
     def test_old_and_new_rows_agree(self):
         pick = random.Random(1494)
         for case in range(3000):
