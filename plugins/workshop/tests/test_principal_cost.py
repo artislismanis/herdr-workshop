@@ -43,7 +43,7 @@ class Figures(unittest.TestCase):
 
     def test_the_text_has_the_same(self):
         lines = stats(self.LOG).splitlines()
-        start = lines.index("Lead cost per merged work item, by week merged:")
+        start = lines.index("Chat cost per merged work item, by week merged:")
         self.assertEqual(lines[start + 1 : start + 3], ["  2026-11-09: $4.00 ($8.00 over 2 merged)", "  2026-11-16: $9.00 ($9.00 over 1 merged)"])
 
     def test_a_week_with_no_spend_logged_is_null_and_one_with_no_merge_has_no_figure(self):
