@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import board_acceptance_world as world  # noqa: E402
-from workshop import transcripts  # noqa: E402
+from workshop import owners, transcripts  # noqa: E402
 from workshop.engine_base import DROPPED, MERGING, VERDICTS  # noqa: E402
 from workshop.features import asks, release_steps  # noqa: E402
 
@@ -239,6 +239,19 @@ class Settles(world.World):
         self.chat()
         [line] = self.section(self.listing(self.board(), world.DELIVERY), PRINCIPALS)
         self.assertIn("The Principal can deal with", line.text)
+
+    def test_the_open_detail_of_a_row_with_no_known_owner_has_the_whole_reason(self):
+        self.add("1", stands="stop", reason=f"Something odd. {'x' * 80}")
+        self.pr(8, mine=True, state="draft")
+        self.pr(9, move="others", mine=True, state="needs review")
+        self.store.write(DROPPED, {world.url(9): {"why": "a check failed"}})
+        self.chat()
+        board = self.board()
+        for ref, why in ((("r", "1"), owners.NO_RULE), (("#pr", world.url(8)), owners.NO_RULE), (("#pr", world.url(9)), owners.NO_RUN)):
+            for width in (40, 90, 100, 120, 160):
+                with self.subTest(ref=ref, width=width):
+                    shown = " ".join(" ".join(line.text for line in board.detail(ref, width)).split())
+                    self.assertEqual(shown.count(f"Needs you: {why}"), 1)
 
     def test_the_list_for_the_night_has_the_items_of_the_principal_apart(self):
         self.add("1", **MINE["a login"])

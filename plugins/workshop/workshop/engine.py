@@ -903,7 +903,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         release_steps.opens(self, run)
         from . import owners  # here, as that file loads this one
 
-        theirs = owners.owner_of(owners.Saved(self, {}, owners.principal_live(self.store), [run]), run)[0] == owners.PRINCIPAL  # none of yours, so no notice goes to your desktop
+        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
         if theirs and run.for_principal:
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return

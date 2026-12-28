@@ -145,6 +145,7 @@ class Gates(unittest.TestCase):
                 status.show_status(self.engine, {"repos": {}})
         self.assertIn("waits for the Principal", out.getvalue())
 
+    @mock.patch.object(owners, "principal_live", lambda store: True)
     def test_wait_tells_the_principal_once_and_no_lead(self):
         self.at_release()
         events = self.engine.store.history()

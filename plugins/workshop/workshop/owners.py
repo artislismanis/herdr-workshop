@@ -143,6 +143,11 @@ def owner_of(saved: Saved, item: asks.Found | Row | Run) -> tuple[str, str]:
     return _of_merge(saved, item.url) if item.kind == "merge" else KINDS[item.kind]
 
 
+def principals_now(engine: Engine, run: Run) -> bool:
+    """Whether the Principal settles this run, for a caller with nothing saved."""
+    return owner_of(Saved(engine, {}, principal_live(engine.store), [run]), run)[0] == PRINCIPAL
+
+
 def their_gates(saved: Saved, runs: list[Run]) -> set[tuple[str, str]]:
     """The gates the Principal settles, which the count for `max_waiting` leaves out."""
     return {(run.repo, run.key) for run in runs if run.for_principal and owner_of(saved, run)[0] == PRINCIPAL}

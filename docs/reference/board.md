@@ -58,7 +58,7 @@ Rows under With the Principal, Merging by itself and On hold give a reason after
 
 A PR isn't yours while it waits for its turn to merge, its checks or a conflict fix. It is under Merging by itself, On hold or With agents. Where no tick has ended for 15 minutes, a merge the tick was to make goes to you or the Principal.
 
-A row that no rule gives an owner is under Needs you, and says why. An open board sees a Principal chat start or end within a minute.
+A row that no rule gives an owner is under Needs you. It says why, where there is room after the title. The detail has the whole reason at any width. An open board sees a Principal chat start or end within a minute.
 
 #### Questions from the Principal
 

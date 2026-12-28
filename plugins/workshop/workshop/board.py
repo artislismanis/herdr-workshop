@@ -578,7 +578,7 @@ class Board:
                 rest = wrapped(f"The rest can't be read: {failed}", width, "yellow")
         about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
         self.unfolded = ref if self.unfolded == ref else None
-        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
+        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding), self.why_placed(ref, width, "Needs you"))
 
     def told(self, ref: tuple[str, str] | None, width: int) -> tuple[str, str] | None:
         """The row, where its story shows: you opened it, or it has no decision to fold it under."""
@@ -615,9 +615,13 @@ class Board:
         return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr), self.waits_by_itself(ref, width))
 
     def waits_by_itself(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
-        """The whole reason a row is where it is, as the row can cut it."""
         row = self.standing().row_of(ref)
-        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.why and row.group in (WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents") else []
+        return self.why_placed(ref, width, WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents", *["Needs you"] * bool(row and not row.asked))  # with a decision, `detail` has it above the fold
+
+    def why_placed(self, ref: tuple[str, str] | None, width: int, *groups: str) -> list[Line]:
+        """The whole reason a row is in one of these groups, as the row can cut it."""
+        row = self.standing().row_of(ref)
+        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.why and row.group in groups else []
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)

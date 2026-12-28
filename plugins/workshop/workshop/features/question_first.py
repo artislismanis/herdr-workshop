@@ -30,7 +30,7 @@ def on_the_card(one: Found) -> str:
     return f"The card on `a` also has: {'; '.join(rows)}." if rows else ""
 
 
-def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], width: int, unfolded: bool = False, typing: bool = False) -> list[Line]:
+def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], width: int, unfolded: bool = False, typing: bool = False, placed: list[Line] | None = None) -> list[Line]:
     """The short text, then the rest under a line that opens and folds it. While you are typing that line takes no click, as its key would add a letter."""
     lines: list[Line] = []
     number = f"{one.number}  "
@@ -44,6 +44,7 @@ def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], 
         lines += [plain()] * bool(part.advice()) + [row for line in part.advice() for row in wrapped(line, width)]
     more = [*filter(None, (on_the_card(one), about))]
     lines += [plain()] * bool(more) + [row for line in more for row in wrapped(line, width, "dim")]
+    lines += placed or []
     if keys:
         lines += [plain(), *key_line(keys)]
     full = [row for part in one.shorts for line in part.whole for row in wrapped(line, width)]

@@ -8,6 +8,7 @@ It has these parts, in this order:
 
 - [The short text](#the-short-text) of the decision.
 - A line with the rows that only the card on `a` has, such as `Drop it`. Then the work item.
+- Why workshop can't tell whose the row is, so it is yours.
 - The keys.
 - A line marked `Steps, log and cost`. The rest of the detail is folded under it.
 

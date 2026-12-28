@@ -89,7 +89,7 @@ Set the top item, the work item that matters most, with `workshop focus --top <r
 At each look, work in this order.
 
 1. Check the top run is building. A hold, a cap or a stop can block it. Act on a block in the same look. Drop, pause or reorder the blocker.
-2. Clear stops and holds. A gate, or a conflict fix waiting to push, still waits for the person's go. Don't lift a `workshop hold` while its decision is open. Leave a run alone while an open question names it.
+2. Clear stops and holds. Settle each decision that `workshop needs-you --json` marks with the `owner` `principal`. Where it is a wait, the person gets no notice. `workshop wait` gives the command for it. Any other gate, or a conflict fix waiting to push, still waits for the person's go. Don't lift a `workshop hold` while its decision is open. Leave a run alone while an open question names it.
 3. Act on a run with no progress for 15 minutes. Read its pane and unblock it. A report alone does not count.
 4. Fill each spare slot with `workshop start <repo> <key>`, under the cap and load rules below.
 5. Never idle while runs build. Start the next planning step, such as `workshop prepare <key>`.
