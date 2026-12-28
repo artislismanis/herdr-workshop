@@ -493,7 +493,7 @@ class Draft(Drafted):
                     self.left_alone()
 
     def test_it_waits_where_the_tick_could_not_merge_after_a_review(self):
-        steps = BEGUN + "\n\n## Release steps\n\n- Refresh the data"
+        steps = BEGUN + "\n\n## Release steps\n\n- Before the merge: refresh the data"
         for why, begun, spoil in (
             ("the cell is not listed", BEGUN, lambda: setattr(self, "labels", ["size-l", "risk-low"])),
             ("out of draft", BEGUN, lambda: self.tools.pr.update(isDraft=False)),
