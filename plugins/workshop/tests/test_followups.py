@@ -143,10 +143,12 @@ class Followups(Case):
         self.store.note("repo", "DE-0", "spent", step=step, usd=usd, turns=1, model="m", tokens_in=1, tokens_out=1, minutes=0.1)
 
     def test_a_spent_draft_budget_leaves_a_question_its_look(self):
+        cfg = CFG | {"operator": {"daily_usd": 0.05, "follow_ups_usd": 0.05}}
+        self.merged()
+        self.tick(TWO, cfg=cfg)
         self.question()
-        self.spend("follow-ups", 2.0)
-        self.tick({"answer": ""})
-        self.assertEqual([a["tags"]["step"] for a in self.tools.asked], ["operator"])
+        self.tick({"answer": ""}, cfg=cfg)
+        self.assertEqual([a["tags"]["step"] for a in self.tools.asked], ["follow-ups", "operator"])
 
     def test_a_spent_question_budget_leaves_a_follow_up_its_draft(self):
         self.spend("operator", 5.0)
