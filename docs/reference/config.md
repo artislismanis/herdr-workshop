@@ -105,6 +105,7 @@ Commands workshop runs [as you](pipelines.md#pipelines), with no agent. Each one
 | `<step>` | The command for a step of kind `command`, by its id | off |
 | `qa` | The [checks of the repo](../how-to/write-a-qa-command.md), as text or a list | off, and workshop skips `qa` |
 | `touched.<pattern>` | The command for [tests that match](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches), with `{files}` in it | off |
+| `whole_repo` | One command for [the tests that read the whole repo](../how-to/write-a-qa-command.md#tests-that-read-the-whole-repo). The builder and `qa` run it. Needs `qa` | off |
 | `test` | Runs one test, with its id in `$TEST` | off |
 | `preflight` | Runs before `qa`. If it fails, the run stops | off |
 | `logs` | Prints the logs for the `logs` sweep | off |

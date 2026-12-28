@@ -217,10 +217,12 @@ def bad_commands(cfg: dict[str, Any]) -> str:
                 return f"repos.{name}.commands.touched must be a table of test file patterns, each from the repo's root, with a command that holds {{files}}"
             if "qa" not in commands:
                 return f"repos.{name}.commands.touched needs a qa command beside it, for the quick checks"
+        if "whole_repo" in commands and "qa" not in commands:
+            return f"repos.{name}.commands.whole_repo needs a qa command beside it, which runs before it"
         for step, command in commands.items():
             if step == "touched":
                 continue
-            single = step in ("ci", "ci_by_hand", "ci_status", "test")  # test is given one test's id
+            single = step in ("ci", "ci_by_hand", "ci_status", "test", "whole_repo")  # test is given one test's id
             steps = command if isinstance(command, list) and not single else [command]
             if not steps or not all(isinstance(one, str) and one.strip() for one in steps):
                 return f"repos.{name}.commands.{step} must be a command" + ("" if single else " or a list of commands") + ", none of them empty"
