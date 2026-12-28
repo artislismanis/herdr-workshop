@@ -1217,8 +1217,8 @@ class Board:
         while self.follow and not self.asking:
             key = next(iter(self.follow))
             if not self.follow[key]:
-                if self.aside:
-                    return  # it may have begun before the command ended, so it's shown first
+                if self.aside or self.unreadable and self.clock() < self.retry_at:
+                    return  # a read beside the keys may have begun before the command ended, so it's shown first
                 self.reload()  # the next question comes only from a read begun after the command ended
                 if self.unreadable:
                     return
