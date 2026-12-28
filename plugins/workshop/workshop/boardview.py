@@ -511,6 +511,8 @@ def data_line(run: Run, now: float, on_row: bool = False) -> str:
     """What a run that waits for data waits for, how far it is and when it looks next, as one line. On a row of the board the end can be cut, so the longest part goes last."""
     if run.waits_for_prod:
         return "waits for prod"
+    if run.measure_ready:
+        return "waits for the figure"
     facts = run.data_facts()
     left = facts["next_look"] - now
     when = f"look in {to_go(left)}" if left > 0 else "the look is due"
@@ -522,7 +524,7 @@ def data_line(run: Run, now: float, on_row: bool = False) -> str:
 def heading(run: Run) -> str:
     if run.waits_for_data:
         return FOR_DATA
-    if run.on_data and run.stands == "wait":
+    if run.on_data and run.stands == "wait" or run.for_principal:
         return HEADINGS["finished"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
@@ -1075,7 +1077,7 @@ def waiting(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[
 
 def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = ()) -> str:
     """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is."""
-    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you)}
+    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you)}
     waiting |= {p["url"] for p in items if p["move"] == "you" and p["state"] != "draft"}
     return f"{len(waiting)} waiting on you" if 0 < limit <= len(waiting) else ""
 

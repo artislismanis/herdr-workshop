@@ -34,7 +34,7 @@ MOVES = ("step", "claimed", "finished", "dropped", "ended", "swept", "merged", "
 GROUPS = {
     "plan": ("tasks", "approve", "interview-work-item", "write-work-item", "outline", "light", "explore", "join", "queue", "size", "risk"),
     "build": ("acceptance-tests", "build", "qa", "open-pr", "pr-text", "ci", "fix-ci", "fix-conflict", "restack", "investigate", "write-up"),
-    "review": ("evidence", "proof", "ai-review", "security", "second-ai-review", "second-check", "panel", "copilot", "reply", "other-comments", "your-review", "report-review", "release", "after-merge", "live-check"),
+    "review": ("evidence", "proof", "ai-review", "security", "second-ai-review", "second-check", "panel", "copilot", "reply", "other-comments", "your-review", "report-review", "release", "after-merge", "live-check", "measure"),
     "principal": ("principal", "lead"),
     "other": ("sweep", "decide", "logs", "operator", "reconcile", "follow-ups", "score", "cause", "publish", "chat-find", "chat-react", "chat-outcome", "chat-reply"),
 }

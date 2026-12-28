@@ -65,7 +65,7 @@ A wait or a round that runs over midnight counts on the day it began. A wait wit
 - A second look at the findings of a review adds to the spend of its step. It is no round.
 - `other` holds the spend of `chat-find`, `score`, `panel` and anything with no step name.
 - A round with no price counts as $0, so the real spend is higher.
-- [Claude Code usage](track-claude-code-spend.md) adds up what Claude Code reports. Its totals differ from these.
+- [Claude Code usage](track-claude-code-spend.md) takes the spend of each past day from your transcripts, your own sessions included. Its totals differ from these.
 
 ## Do reviews find real faults?
 
@@ -89,7 +89,5 @@ Each chart over time has two sorts of mark. **The marks on the charts** is a sho
 Over a long range, a query can also need more series than `max_query_series` allows. Loki then refuses it.
 
 **Hours of all runs by day** hits that limit first. The `loki` config in `telemetry/compose.yaml` sets it to 20,000.
-
-Keep the `topk` in **Spend by size and risk** above `max_query_series`. A lower `topk` drops work items from that table, with no error. Set it in `telemetry/claude-code-dashboard.json`, then import that file again.
 
 After you change a limit in `compose.yaml`, [replace it and recreate the containers](track-claude-code-spend.md#change-the-set-up).

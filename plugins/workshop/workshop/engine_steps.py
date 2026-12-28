@@ -1144,6 +1144,8 @@ class Steps:
             fills["{own-tests}"] = own_tests(run.commands)
         if step["id"] == app_evidence.STEP:  # last, so a mark in a done line stays as written
             fills["{criteria}"] = "\n".join(f"{number}. {line}" for number, line in enumerate(wanted, 1))
+        if step["id"] == "measure":  # as late, as these are words of the PR
+            fills["{measures}"] = "\n".join(f"- {one}" for one in step["measures"])
         if "{scope}" in asked:  # as late, as it quotes what the last check wrote
             fills["{scope}"] = self._scope(run)
         if prompt == RETHINK:  # last, as what a reviewer wrote may hold a mark

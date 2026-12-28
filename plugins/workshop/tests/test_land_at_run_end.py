@@ -83,7 +83,7 @@ class Ends(test_land_soon.Process):
     def test_each_rule_that_stops_the_tick_stops_this_and_the_pr_merges_once_the_cause_goes(self):
         for why, stop, lift in (
             ("a high risk", lambda: setattr(self, "labels", ["size-s", "risk-high"]), lambda: setattr(self, "labels", ["size-s", "risk-low"])),
-            ("release steps", lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh it.\n"), lambda: self.tools.pr.update(body="")),
+            ("release steps", lambda: self.tools.pr.update(body="## Release steps\n\n- Before the merge: refresh it.\n"), lambda: self.tools.pr.update(body="")),
             ("an order", lambda: self.change(merge_after="DE-7"), lambda: self.change(merge_after="")),
         ):
             for stopped in (True, False):
