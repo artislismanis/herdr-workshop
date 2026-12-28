@@ -1,5 +1,6 @@
 import isolation  # noqa: F401
 import ast
+import contextlib
 import io
 import json
 import os
@@ -25,7 +26,7 @@ from workshop.pipeline import prompt_text  # noqa: E402
 from workshop.tick import advance_all, check_work_items  # noqa: E402
 from workshop.sources import IndependentSource, ReplySource, WorkItem  # noqa: E402
 from workshop.tick import start_reviews  # noqa: E402
-from workshop.shell import Limited  # noqa: E402
+from workshop.shell import Limited, Unanswered  # noqa: E402
 from workshop.tools import ToolError, Tools  # noqa: E402
 from fakes import Case, FakeSource  # noqa: E402
 from test_cli import merging_engine  # noqa: E402
@@ -520,6 +521,29 @@ class Review(Case):
         self.writer()
         (review,) = self.reviews()
         self.assertEqual((review.stands, review.reason), ("stop", "second-ai-review is read-only but changed files."))
+
+    def test_a_change_by_a_review_whose_prompt_was_cut_short_stops_it_when_a_writer_starts(self):
+        class Killed(BaseException):
+            """Ends a tick where it stands, as a process kill does: nothing in the engine catches it."""
+
+        for cut, phase in ((Killed, "prompted"), (Unanswered, "prompted"), (Killed, "unsent")):
+            for left in ("commit", "edit"):
+                with self.subTest(cut=cut.__name__, phase=phase, left=left):
+                    self.setUp()
+                    self.draft()
+                    with mock.patch.object(self.tools, "prompt", side_effect=cut("no answer")), contextlib.suppress(Killed):
+                        self.tick()
+                    (review,) = self.reviews()
+                    self.assertEqual((review.stands, review.phase), ("working", "prompted"))
+                    review.phase = phase
+                    self.engine.save(review)
+                    if left == "commit":
+                        self.tools.heads[0] = "c0mm1t"
+                    else:
+                        self.tools.changed = [" M a.py"]
+                    self.writer()
+                    (review,) = self.reviews()
+                    self.assertEqual((review.stands, review.reason), ("stop", "second-ai-review is read-only but changed files."))
 
     def test_a_review_that_changes_a_file_still_stops(self):
         self.draft()

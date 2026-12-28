@@ -618,7 +618,7 @@ class Planning:
                 self._stop_look_alikes(run)
             except Stop:
                 if run.phase == "prompted":
-                    run.phase = ""  # or a resume would take the report written while the name was there
+                    run.phase = "unsent"  # "prompted" lets a resume take a report written beside the look-alike. "" skips a look: docs/reference/operator.md, "Changes left by a read-only step"
                 raise
         # Each part records what it made, so a resume skips what already exists.
         if run.worktree and not Path(run.worktree).is_dir() and (run.on_a_pr or not self._shares_checkout(run)):
