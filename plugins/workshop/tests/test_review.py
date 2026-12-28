@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.review import HEADING, addressed, decisions, drop_findings, finding_blocks, findings, load_notes, place, review_report, risk_view, section, with_needs_you  # noqa: E402
+from workshop.review import HEADING, addressed, check_verdict, decisions, drop_findings, finding_blocks, findings, load_notes, place, review_report, risk_view, section, with_needs_you  # noqa: E402
 
 FILES = [{"path": "a.py", "hunks": [{"newRange": [3, 5]}, {"newRange": [10, 10]}]}]
 
@@ -231,6 +231,47 @@ VERDICT: PASS
     def test_tried_counts_only_under_a_finding(self):
         text = "## Findings\nTried: nobody's\n### F1 blocking: x\n- **Tried:** a lock\n## Needs you\nTried: not its\n"
         self.assertEqual([f["tried"] for f in findings(text)], ["a lock"])
+
+    def test_which_reports_give_findings(self):
+        for name, text, ids in (
+            ("an empty section", "## Findings\n", []),
+            ("a heading and a bullet", "## Findings\n### F1 note: a\n- F2 (a.py:1) blocking: b\n", ["F1", "F2"]),
+            ("loose text", "## Findings\nwords\n### F1 note: a\n", ["F1"]),
+            ("an unfiled blocking line", "## Findings\n- blocking: a\n", []),
+            ("a block left open", "## Findings\n```\n", None),
+            ("no section", "words\n", None),
+            ("two sections", "## Findings\n## Findings\n", None),
+            ("another form", "## Findings\n**F1 blocking:** a\n", None),
+            ("outside the section", "## Findings\n## Other\n### F1 note: a\n", None),
+            ("another heading", "## Findings\n### Words\n", None),
+            ("an id used twice", "## Findings\n### F1 note: a\n### F1 note: b\n", None),
+        ):
+            with self.subTest(name):
+                found = findings(text)
+                self.assertEqual(None if found is None else [f["id"] for f in found], ids)
+
+
+class CheckVerdict(unittest.TestCase):
+    def test_which_reports_a_second_check_is_taken_at_its_word(self):
+        report = "## Findings\n\n{}\n\n{}\n"
+        for name, text, word in (
+            ("safe", report.format("", "VERDICT: SAFE"), "SAFE"),
+            ("not safe with a finding", report.format("### F1 blocking: a", "VERDICT: NOT_SAFE"), "NOT_SAFE"),
+            ("a safe with a blocking finding", report.format("### F1 blocking: a", "VERDICT: SAFE"), "SAFE"),
+            ("a quoted bad verdict", report.format("## Not tested", "VERDICT: SAFE\n```\nVERDICT: NO\n```"), "SAFE"),
+            ("blank", "", ""),
+            ("no verdict line", report.format("", ""), ""),
+            ("two verdict lines", report.format("", "VERDICT: SAFE\nVERDICT: SAFE"), ""),
+            ("another word", report.format("", "VERDICT: PASS"), ""),
+            ("a marked up verdict", report.format("", "**VERDICT: SAFE**"), ""),
+            ("a block left open", report.format("```", "VERDICT: SAFE"), ""),
+            ("no section", "VERDICT: SAFE\n", ""),
+            ("loose text", report.format("words", "VERDICT: SAFE"), ""),
+            ("an unfiled blocking line", report.format("### F1 note: a\n- blocking: b", "VERDICT: SAFE"), ""),
+            ("a finding in another form", report.format("**F1 note:** a", "VERDICT: SAFE"), ""),
+        ):
+            with self.subTest(name):
+                self.assertEqual(check_verdict(text), word)
 
 
 class NeedsYou(unittest.TestCase):

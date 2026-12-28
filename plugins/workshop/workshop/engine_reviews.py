@@ -9,7 +9,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
+from .review import Fault, against_safe, as_notes, check_verdict, finding_blocks, finding_lines, findings, layout_fault, load_notes, load_replies, never_mended, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -17,6 +17,8 @@ from .tools import LOCAL_SETTINGS, sets_checks
 
 
 BLOCKS = ("blocking", "needs you")  # the kinds of finding that no clean verdict holds
+# No path here: `_new_turn` adds where it set the report aside.
+MEND = "Workshop can't take your report, as its layout is wrong at {said} Line numbers are those of the copy workshop sets aside. Send the same report with the layout put right, and change no finding, kind or verdict. Don't run or read anything of the check again, bar that copy."
 
 
 def blocking_ids(report: str) -> list[str]:
@@ -236,6 +238,37 @@ class Reviews:
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
         ]), "question")
 
+    def _sent_to_mend(self, run: Run, step: dict[str, Any]) -> bool:
+        """Whether a second check's report went back to it, as its layout alone is wrong. Once for each check: features/second_check.md."""
+        report = self._report(run, step)
+        # `^` is the message on a missing verdict line, which a check saved by an older workshop can have had.
+        if run.mend or run.loops.get(f"{step['id']}^") or run.read_head != run.start or not report.exists():
+            return False
+        text = report.read_text(encoding="utf-8", errors="replace")
+        fault = layout_fault(text)
+        if not fault or never_mended(text) or self._late_change(run, report):
+            return False
+        run.mend = {"rule": fault.rule, "line": fault.line, "doubt": against_safe(text)}
+        run.started_at = self.clock()
+        self.save(run)  # ahead of the send, so a tick killed here never sends a second
+        try:
+            self._new_turn(run, run.step_agent or run.agent, MEND.format(said=fault.said))
+        except STOPS as failed:
+            raise Stop(f"{report} gave no valid verdict: {fault.said} Workshop couldn't ask for a mend: {failed}", "report") from failed
+        self.store.event(run, "layout_mend", rule=fault.rule, line=fault.line, delivery=run.check_of)
+        return True
+
+    def _layout_left(self, run: Run, step: dict[str, Any]) -> str:
+        """The rule and the line, for the stop of a second check that leaves no mended report to judge."""
+        if not run.check_of:
+            return ""
+        report = self._report(run, step)
+        if opens(report):
+            fault = layout_fault(report.read_text(encoding="utf-8", errors="replace"))
+        else:
+            fault = Fault(run.mend["rule"], run.mend["line"]) if run.mend else None
+        return f" The layout of its report was wrong at {fault.said}" if fault else ""
+
     def _finish_check(self, run: Run) -> None:
         """Writes what the second check said into the folder of the run it read, and records it, as only that lands the PR. The tick sends a not safe back."""
         from .features import blocking_lines, second_check  # here, as `workshop update` loads no feature file
@@ -244,15 +277,20 @@ class Reviews:
         report = self._report(run, step)
         text, late = self.reviewer_report(run)
         said, untested = check_verdict(text), "\n".join(section(text, "not tested")).strip()
+        layout, lines = layout_fault(text), finding_lines(text)
         weighed = said == "NOT_SAFE" and blocking_lines.asked(self, run, step)  # a SAFE with a blocking finding stays unclear
         lacks = blocking_lines.lacking(text) if weighed else {}
         text = as_notes(text, lacks) if lacks else text  # never in the report itself, as one that changed gives no verdict
         found, blocks_of = findings(text) or [], finding_blocks(text)
         blocking = {f["id"]: blocks_of[f["id"]] for f in found if f["kind"] in BLOCKS}
         safe = said == "SAFE" or bool(weighed and found and all(f["kind"] == "note" for f in found))
-        why = "" if said else "it needs one verdict line outside code, and a `## Findings` section that holds findings alone."
-        if safe and (not untested or blocking):
+        why = layout.said if layout else ""
+        if safe and not layout and (not untested or blocking):
             why = "a SAFE needs nothing blocking, no `needs you` and a `## Not tested` section."
+            if blocking:
+                why += f" Line {min(lines[id] for id in blocking)} has such a finding."
+        if safe and not why and run.mend.get("doubt"):
+            why = "the mend changed more than the layout, as the report it first sent spoke against a `safe`."
         why = late or why  # a refused report has no words, so what they lack says nothing
         if run.read_head != run.start:  # moved before the agent was first prompted
             why = "its checkout had moved to another commit."

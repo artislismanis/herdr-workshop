@@ -86,6 +86,11 @@ class Checks(Case):
         self.tick()
         return self.report(text)
 
+    def checked_twice(self, text):
+        """`checked`, and the same report again where it went back for its layout."""
+        check = self.checked(text)
+        return self.report(text) if check.stands == "working" else check
+
     def written(self):
         return (self.engine.store.files(self.run_()) / "second-check.md").read_text(encoding="utf-8")
 
@@ -241,9 +246,9 @@ class Verdicts(Checks):
         for text in ("## Findings\n\nVERDICT: SAFE\n", "## Findings\n\n## Not tested\n\nNothing.\n\nVERDICT: PASS\n", NOT_SAFE.replace("VERDICT: NOT_SAFE", "VERDICT: SAFE")):
             with self.subTest(text):
                 self.setUp()
-                self.assertNotEqual(self.checked(text).stands, "finished")
+                self.assertEqual(self.checked_twice(text).stands, "stop")
                 self.assertFalse((self.engine.store.files(self.run_()) / "second-check.md").exists())
-                self.assertRegex(self.held()[1], "hasn't ended|stopped with no verdict")  # an unknown verdict is asked for again
+                self.assertRegex(self.held()[1], "stopped with no verdict")
 
     def test_a_report_that_leaves_room_for_doubt_gives_no_verdict(self):
         body = "## Findings\n\n{}## Not tested\n\nNothing.\n\n{}\n"
@@ -257,7 +262,7 @@ class Verdicts(Checks):
         ):
             with self.subTest(name):
                 self.setUp()
-                self.assertNotEqual(self.checked(body.format(findings, said)).stands, "finished")
+                self.assertEqual(self.checked_twice(body.format(findings, said)).stands, "stop")
                 self.assertNotIn("verdict", self.verdicts()["o/r#9"])
 
     def test_a_report_that_changed_after_the_checker_ended_its_turn_gives_no_verdict(self):

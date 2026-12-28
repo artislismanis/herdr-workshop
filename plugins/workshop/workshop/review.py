@@ -7,7 +7,7 @@ import re
 import stat
 from collections.abc import Callable, Collection
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .findings import FINDING_CAUSES, UNKNOWN
 
@@ -32,6 +32,27 @@ VERDICT = re.compile(r"^VERDICT: ([A-Z_]+)\s*$", re.MULTILINE)
 # A line that reads as a verdict, or as a blocking fault, however it's marked up.
 VERDICT_SHAPED = re.compile(r"^[\s>#*_`+-]*VERDICT\b", re.IGNORECASE)
 BLOCKING_SHAPED = re.compile(r"^[^A-Za-z0-9]*(?:\d+[.)][^A-Za-z0-9]*)?blocking\b", re.IGNORECASE)
+# Lines that speak for or against a `safe`, looser than what parses, as a doubt costs no more than a mend.
+READS_BLOCKING = re.compile(rf"^[^A-Za-z0-9]*(?:\d+[.)][^A-Za-z0-9]*)?(?:F\d+[^A-Za-z0-9]*(?:{WHERE}[^A-Za-z0-9]*)?(?:blocking|needs[\W_]*you)(?![A-Za-z0-9])|blocking(?![A-Za-z0-9])|needs[\W_]*you[\W_]*:)", re.IGNORECASE)
+READS_SAFE = re.compile(r"VERDICT[\W_]*SAFE(?![A-Za-z0-9])|^[\W_]*SAFE[\W_]*$", re.IGNORECASE)
+READS_NOT_SAFE = re.compile(r"(?:VERDICT[\W_]*|^[\W_]*)(?:NOT[\W_]*|UN)SAFE(?![A-Za-z0-9])", re.IGNORECASE)
+READS_NOT_TESTED = re.compile(r"^[\W_]*Not tested[\W_]*$", re.IGNORECASE)
+HTML_MARK = re.compile(r"</?[A-Za-z][^<>]*>|&#?[A-Za-z0-9]+;")
+# Each rule of layout the report of a second check can break, by the name the log has, and how a stop words it.
+LAYOUT = {
+    "open_code": "a code block opens here and is never closed",
+    "no_verdict": "the report ends with no `VERDICT:` line outside code",
+    "two_verdicts": "a second verdict line",
+    "verdict_word": "the verdict line isn't exactly `VERDICT: SAFE` or `VERDICT: NOT_SAFE`",
+    "quoted_verdict": "the last `VERDICT:` line is in a code block, with a word that isn't allowed",
+    "no_findings": "the report ends with no `## Findings` section",
+    "two_findings": "a second `## Findings` section",
+    "finding_form": "a finding is written in another form, or outside `## Findings`",
+    "other_heading": "a `###` heading in `## Findings` is no finding",
+    "used_id": "a finding has an id that's already used",
+    "loose_text": "there's text in `## Findings` ahead of the first finding",
+    "unfiled_blocking": "a line reads as blocking and isn't filed as a finding",
+}
 FOLD = re.compile(r"^<details><summary>(.*)</summary>\s*$")  # the line that opens a fold of workshop's, with its title
 TAG = re.compile(r"<(/?)details\b", re.IGNORECASE)
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
@@ -198,13 +219,39 @@ def starts(lines: list[str]) -> list[int]:
     return found
 
 
-def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | None:
-    """Each finding under `## Findings` with the line it starts on, and the line the section ends before. None where they can't be told."""
+class Fault(NamedTuple):
+    """A rule of `LAYOUT` that a report breaks, and the line it breaks it on, from 1."""
+
+    rule: str
+    line: int
+
+    @property
+    def said(self) -> str:
+        return f"line {self.line}: {LAYOUT[self.rule]}."
+
+
+def _last_line(text: str) -> int:
+    """The line of a fault where something is missing."""
+    return len(text.splitlines()) if text.strip() else 1
+
+
+def _open_block(lines: list[str]) -> Fault:
+    code = fenced(lines)
+    start = max(code)
+    while code.get(start - 1):
+        start -= 1
+    return Fault("open_code", start + 1)
+
+
+def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | Fault:
+    """Each finding under `## Findings` with the line it starts on, and the line the section ends before. The fault where they can't be told."""
     lines = text.splitlines()
     marks = headings(lines)
-    starts = [number for number, level, words in marks or [] if level == 2 and words.lower() == "findings"]
-    if marks is None or len(starts) != 1:
-        return None
+    if marks is None:
+        return _open_block(lines)
+    starts = [number for number, level, words in marks if level == 2 and words.lower() == "findings"]
+    if len(starts) != 1:
+        return Fault("two_findings", starts[1] + 1) if starts else Fault("no_findings", _last_line(text))
     # A `#` line doesn't end the section: it's likelier a comment left out of a code block, with findings after it.
     end = next((number for number, level, _ in marks if number > starts[0] and level == 2), len(lines))
     own = {number: FINDING.match(words) for number, level, words in marks if starts[0] < number < end and level == 3}
@@ -212,13 +259,15 @@ def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | None:
     own |= {number: match for number in range(starts[0] + 1, end) if number not in code and (match := BULLET.match(lines[number]))}
     # A finding written some other way, or after the section, would be dropped without a word.
     stray = {number for number in range(starts[0] + 1, end) if number not in code} | {number for number, _, _ in marks if not starts[0] < number < end}
-    if any(SHAPED.match(lines[number]) for number in stray - set(own)):
-        return None
+    if shaped := [number for number in stray - set(own) if SHAPED.match(lines[number])]:
+        return Fault("finding_form", min(shaped) + 1)
     found: list[tuple[int, dict[str, str]]] = []
     for number in range(starts[0] + 1, end):
         if number in own:
-            if not (match := own[number]) or any(f["id"] == match[1].upper() for _, f in found):
-                return None
+            if not (match := own[number]):
+                return Fault("other_heading", number + 1)
+            if any(f["id"] == match[1].upper() for _, f in found):
+                return Fault("used_id", number + 1)
             found.append((number, {"id": match[1].upper(), "kind": match[3].lower(), "summary": match[4], "tried": "", "location": match[2] or ""}))
         elif found and (tried := TRIED.match(lines[number])):
             found[-1][1]["tried"] = tried[1].strip()
@@ -234,22 +283,63 @@ def _parsed(text: str) -> tuple[list[tuple[int, dict[str, str]]], int] | None:
 def findings(text: str) -> list[dict[str, str]] | None:
     """What's under `## Findings`: each one's id, kind, summary, location and what was last tried. The reviewer writes this by hand, so no section or anything odd means none are known, which isn't the same as none."""
     parsed = _parsed(text)
-    return None if parsed is None else [finding for _, finding in parsed[0]]
+    return None if isinstance(parsed, Fault) else [finding for _, finding in parsed[0]]
+
+
+def _checked(text: str) -> str | Fault:
+    """The `SAFE` or `NOT_SAFE` of a second check's report, or the first fault that leaves room for doubt."""
+    lines = text.splitlines()
+    if headings(lines) is None:
+        return _open_block(lines)
+    code = fenced(lines)
+    said = [number for number, line in enumerate(lines) if number not in code and VERDICT_SHAPED.match(line)]
+    if len(said) != 1:
+        return Fault("two_verdicts", said[1] + 1) if said else Fault("no_verdict", _last_line(text))
+    if not (given := VERDICT.fullmatch(lines[said[0]])) or given[1] not in ("SAFE", "NOT_SAFE"):
+        return Fault("verdict_word", said[0] + 1)
+    if isinstance(parsed := _parsed(text), Fault):
+        return parsed
+    found, end = parsed
+    start = next(number for number, level, words in marked(lines) if level == 2 and words.lower() == "findings")
+    own = {number for number, _ in found}
+    if unfiled := [number for number in range(start + 1, end) if number not in code and number not in own and BLOCKING_SHAPED.match(lines[number])]:
+        return Fault("unfiled_blocking", unfiled[0] + 1)
+    if loose := [number for number in range(start + 1, min(own, default=end)) if lines[number].strip() and not lines[number].startswith("VERDICT:")]:
+        return Fault("loose_text", loose[0] + 1)
+    return given[1]
 
 
 def check_verdict(text: str) -> str:
     """The `SAFE` or `NOT_SAFE` of a second check's report, or nothing where it leaves room for doubt."""
-    lines = text.splitlines()
-    code = fenced(lines)
-    said = [line for number, line in enumerate(lines) if number not in code and VERDICT_SHAPED.match(line)]
-    if len(said) != 1 or (parsed := _parsed(text)) is None or not (given := VERDICT.fullmatch(said[0])) or given[1] not in ("SAFE", "NOT_SAFE"):
-        return ""
-    found, end = parsed
-    start = next(number for number, level, words in headings(lines) or [] if level == 2 and words.lower() == "findings")
-    own = {number for number, _ in found}
-    loose = any(line.strip() and not line.startswith("VERDICT:") for line in lines[start + 1 : min(own, default=end)])
-    unfiled = any(BLOCKING_SHAPED.match(lines[number]) for number in range(start + 1, end) if number not in code and number not in own)
-    return "" if loose or unfiled else given[1]
+    said = _checked(text)
+    return "" if isinstance(said, Fault) else said
+
+
+def layout_fault(text: str) -> Fault | None:
+    """The first rule of layout that a second check's report breaks. Its last `VERDICT:` line counts too, as the end of a step reads that one."""
+    if isinstance(said := _checked(text), Fault):
+        return said
+    *_, last = VERDICT.finditer(text)
+    return None if last[1] in ("SAFE", "NOT_SAFE") else Fault("quoted_verdict", len(text[: last.start()].splitlines()) + 1)
+
+
+def _reads(text: str, pattern: re.Pattern[str]) -> bool:
+    return any(pattern.search(HTML_MARK.sub(" ", line)) for line in text.splitlines())
+
+
+def never_mended(text: str) -> bool:
+    """Whether more than layout is wrong: a report that reads as `SAFE`, and as blocking or with no `Not tested` heading, however it's marked up, in code or out."""
+    return _reads(text, READS_SAFE) and (_reads(text, READS_BLOCKING) or not _reads(text, READS_NOT_TESTED))
+
+
+def against_safe(text: str) -> bool:
+    """Whether any line reads as `NOT_SAFE`, or as a blocking or `needs you` finding."""
+    return _reads(text, READS_NOT_SAFE) or _reads(text, READS_BLOCKING)
+
+
+def finding_lines(text: str) -> dict[str, int]:
+    """The line each finding starts on, from 1, by id."""
+    return {finding["id"]: start + 1 for finding, start, _ in _spans(text)}
 
 
 def addressed(text: str) -> dict[str, tuple[str, str]]:
@@ -259,7 +349,8 @@ def addressed(text: str) -> dict[str, tuple[str, str]]:
 
 def _spans(text: str) -> list[tuple[dict[str, str], int, int]]:
     """Each finding with the lines it takes up: its first, and the one after its last."""
-    found, end = _parsed(text) or ([], 0)
+    parsed = _parsed(text)
+    found, end = ([], 0) if isinstance(parsed, Fault) else parsed
     lines = text.splitlines()
     # With no section after it, the last one stops at the verdict. One quoted in a code block isn't it.
     code = fenced(lines)

@@ -96,6 +96,23 @@ A broken `second-checks.json` stops every new check. One that holds `[]` or `nul
 
 A new commit gets a new check, unless a waiting merge made it by bringing in the base cleanly. The new check reads the lines added since the last check, and says whether each old fault holds. Lines from the base don't count. Where the old commit has left the history, it reads the whole change.
 
+### A report with the wrong layout
+
+A stop over layout names the broken rule and the line, from 1. A missing part gives the last line, and a blank report line 1. A `safe` with a blocking finding gives the line of that finding.
+
+A fault of layout goes back to the checker once, before the check stops. A missing verdict line counts as one. The message asks for the same report put right, with no new checking.
+
+It names the copy that workshop set aside. Workshop logs `layout_mend`. Some reports never go back:
+
+- One that reads as `SAFE` and also as blocking or `needs you`.
+- A `SAFE` one with no `Not tested` heading.
+- One that [changed after the turn](#workshop-refuses-a-changed-or-swapped-report).
+- One whose checkout has moved.
+
+A mend can't turn a doubt into a `safe`. Say the first report has a `NOT_SAFE`, blocking or `needs you` line. A `safe` after the mend then stops the check.
+
+Workshop saves that with the check, so editing the copy changes nothing. A mended report with a layout fault stops the check. So does a message that workshop can't send.
+
 ### Who can write the report
 
 Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of a [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
@@ -122,7 +139,7 @@ A link could hand workshop an older file, so it refuses a report or run folder t
 
 A stopped check records no verdict. All of this goes for a second AI review too. A change after its verdict was taken starts no reply run.
 
-Workshop can give a reviewer or checker a new turn in the same step. It sets the report aside first, so an older one never counts.
+Workshop can give a reviewer or checker a new turn in the same step. It sets the report aside first, so an older one never counts. A [mended report](#a-report-with-the-wrong-layout) has to pass the same time check, against the turn of the mend.
 
 A merge does not skip this guard for a second AI review. [The path of a work item](../../../../docs/reference/workflow.md) says when you get a card.
 
@@ -169,6 +186,6 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 
 ### A stopped check
 
-A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
+A check never carries on once it stops. A fault of layout gets [one mend](#a-report-with-the-wrong-layout) before the check stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
 
 You can [stop a running check with a note](note.md#--stop-ends-a-check-or-a-review), then drop it.
