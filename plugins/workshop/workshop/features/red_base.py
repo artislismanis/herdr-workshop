@@ -2,14 +2,14 @@
 
 import hashlib
 import re
-from itertools import chain, takewhile
+from itertools import chain, pairwise, takewhile
 from pathlib import Path
 from typing import Any
 
 from ..engine import STOPS, Engine, Stop
 from ..engine_base import FAILED_CHECKS, MOVED, PASSED_CHECKS, ci_state, unfinished
 from ..events import REASON, Event, Field
-from ..shell import Limited, Offline, ToolError
+from ..shell import Limited, Offline, ToolError, Unread
 from ..store import Run
 from ..tools import BASE_RED, RUN_ID, Conflict, owner_repo
 
@@ -20,22 +20,20 @@ EVENTS = {
 
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?")
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
-PYTEST_FAILED = re.compile(r"FAILED ([^\s\[]+::[^\s\[]+(?:\[.*?\])?)(?: - .*)?")
+FILE = r"(?:(?!::)[^\s\[])+::"  # stops at the first `::`, so a hostile line can't make it slow
+PYTEST_FAILED = re.compile(rf"(?:FAILED|(?>SUBFAILED[\[(].*?[\])](?= {FILE}))) ({FILE}[^\s\[]+(?:\[.*?\])?)(?: - .*)?")
 PYTEST_TOTAL = re.compile(r"(?:=+ )?(\d+ [a-z]+(?: [a-z]+)?(?:, \d+ [a-z]+(?: [a-z]+)?)*) in [\d.]+s(?: \([^)]*\))?(?: =+)?")
 BATS_PLAN = re.compile(r"1\.\.(\d+)")
 BATS_ROW = re.compile(r"(not )?ok \d+ (.*)")
-BATS_FILE = re.compile(r"in test file (.+?), line \d+\)")
-
-
-class Unread(ToolError):
-    """GitHub gave the log, but it doesn't say what failed. Asking again would give the same log."""
+BATS_FILE = re.compile(r"# [ (]in test file (.+?), line \d+\)")
+UNKNOWN = "UNKNOWN STEP"  # the step `gh` gives each line of a whole job log, where it can't tell the steps apart
 
 
 def failed_tests(lines: list[str]) -> list[str]:
     """The tests that pytest and bats say failed. Raises where the names don't add up to the count in the log."""
     named, counted, bats, rows, planned = [], 0, [], 0, 0
     for at, line in enumerate(lines):
-        if line.startswith("FAILED "):
+        if line.startswith(("FAILED ", "SUBFAILED")):
             if not (found := PYTEST_FAILED.fullmatch(line)):
                 raise ToolError(f"a failed test with no name to read: {line[:200]}")
             named.append(found[1])
@@ -49,12 +47,22 @@ def failed_tests(lines: list[str]) -> list[str]:
         elif row := BATS_ROW.fullmatch(line):
             rows += 1
             if row[1]:
-                notes = takewhile(lambda note: note.startswith("#"), lines[at + 1 :])
-                file = next((found[1] for note in notes if (found := BATS_FILE.search(note))), "")
+                notes = takewhile(lambda note: note.startswith("#"), (lines[below] for below in range(at + 1, len(lines))))
+                file = next((found[1] for note in notes if (found := BATS_FILE.match(note))), "")
                 bats.append(f"{file}: {row[2]}" if file else row[2])
     if len(named) != counted or rows != planned:
         raise ToolError("the names of the failed tests don't add up to the count in the log")
     return named + bats
+
+
+def _failed_parts(lines: list[str]) -> list[list[str]]:
+    """The failed steps in the whole log of a job, each from its `Run` line to its last error, as `gh` cuts them."""
+    starts = [at for at, line in enumerate(lines) if line.startswith("##[group]Run ")]
+    parts = []
+    for start, end in pairwise([*starts, len(lines)]):
+        if errors := [at for at in range(start, end) if lines[at].startswith("##[error]")]:
+            parts.append(lines[start : errors[-1] + 1])
+    return parts
 
 
 def failed_steps(log: str) -> list[list[Any]]:
@@ -63,9 +71,10 @@ def failed_steps(log: str) -> list[list[Any]]:
     for line in log.splitlines():
         _, step, said = line.split("\t", 2)
         steps.setdefault(step, []).append(COLOUR.sub("", TIME.sub("", said.removeprefix("\ufeff"))))
-    if not steps:
-        raise ToolError("the log of a failed job is empty")
-    return [[step, failed_tests(lines), hashlib.sha256("\n".join(lines).encode()).hexdigest()] for step, lines in steps.items()]
+    parts = [(step, part) for step, lines in steps.items() for part in (_failed_parts(lines) if step == UNKNOWN else [lines])]
+    if not parts:
+        raise ToolError("the log of a failed job has no failed step in it")
+    return [[step, failed_tests(part), hashlib.sha256("\n".join(part).encode()).hexdigest()] for step, part in parts]
 
 
 def green(checks: list[dict[str, str]], required: list[str]) -> bool:
@@ -108,8 +117,12 @@ def _steps(engine: Engine, run: Run, checks: list[dict[str, str]]) -> list[tuple
 
 def _all_fail_there(ours: list[tuple[Any, ...]], base: list[tuple[Any, ...]]) -> bool:
     tests = {test for _, _, failed, _ in base for test in failed}
-    words = {(job, step, mark) for job, step, failed, mark in base if not failed}
-    return all(set(failed) <= tests if failed else (job, step, mark) in words for job, step, failed, mark in ours)
+    words = {(job, name, mark) for job, step, failed, mark in base if not failed for name in (step, "")}
+
+    def there(job: str, step: str, mark: str) -> bool:
+        return any((job, name, mark) in words for name in ([""] if step == UNKNOWN else [step, UNKNOWN]))
+
+    return all(set(failed) <= tests if failed else there(job, step, mark) for job, step, failed, mark in ours)
 
 
 def holds(engine: Engine, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], required: set[str], deadline: float) -> bool:

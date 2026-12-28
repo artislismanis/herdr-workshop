@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import tick  # noqa: E402
+from workshop.features.red_base import failed_steps, failed_tests  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
@@ -471,6 +472,64 @@ class Formats(Held):
                 self.base(self.job(1, 11, "checks", LINT, "Lint"), self.job(1, 19, "test", SUMMED, "every part passed"))
                 self.tools.ci = [self.job(5, 51, "checks", lines, step), self.job(5, 59, "test", SUMMED, "every part passed")]
                 self.assert_went_back(self.later(run))
+
+
+class SubTests(unittest.TestCase):
+    """The forms in which pytest names a failed `subTest`."""
+
+    def read(self, *rows):
+        return failed_tests([*rows, f"====== {len(rows)} failed, 3 passed in 3.00s ======="])
+
+    def test_each_form_gives_the_name_of_its_test(self):
+        for said in ("(<subtest>)", "[1]", "[[]]", "[a row] (i='1', at=[2])", "(text='a - b')", "(name=\"'x'\", who=\"{'via': 'board'}\")", "(at='tests/a.py::T')"):
+            for end in ("", " - StopIteration", " - AssertionError: [1] b::c - d"):
+                with self.subTest(said=said, end=end):
+                    self.assertEqual(self.read(f"SUBFAILED{said} {TEST}{end}"), [TEST])
+
+    def test_a_case_of_a_test_keeps_its_brackets(self):
+        self.assertEqual(self.read("SUBFAILED[one] tests/a.py::test_b[x - y] - assert 0", "FAILED tests/a.py::test_b[x - y] - assert 0"), ["tests/a.py::test_b[x - y]"] * 2)
+
+    def test_a_form_with_no_name_in_it_is_refused(self):
+        for row in ("SUBFAILED[one] - assert 0", "SUBFAILED", "SUBFAILED[one] tests/a.py"):
+            with self.subTest(row=row), self.assertRaises(ToolError):
+                self.read(row)
+
+
+class WholeLogs(unittest.TestCase):
+    """A job log with no step names, as `gh` can give it."""
+
+    def read(self, *lines, step="UNKNOWN STEP"):
+        return [(tests, mark) for _, tests, mark in failed_steps(log("test", step, lines))]
+
+    def test_only_the_steps_that_failed_are_in_it(self):
+        before = ["Worker ID: {a1}", "##[group]Run actions/checkout@v5", "Checked out", "##[group]Run pytest", "====== 9 passed in 1.00s ======="]
+        self.assertEqual(self.read(*before, *SUMMED, "Post job cleanup."), self.read(*SUMMED, step="every part passed"))
+        self.assertEqual(self.read(*before, *pytest_lines(TEST), *SUMMED), self.read(*pytest_lines(TEST), step="a") + self.read(*SUMMED, step="b"))
+
+    def test_a_log_with_no_failed_step_in_it_is_refused(self):
+        for lines in (["Worker ID: {a1}", "##[error]No runner"], ["##[group]Run pytest", "The job was cut short"]):
+            with self.subTest(lines=lines), self.assertRaises(ToolError):
+                self.read(*lines)
+
+
+class HostileLogs(unittest.TestCase):
+    """The code under test writes the log, and the tick holds the lock while it reads. A pattern that slows with the square of a line takes minutes here."""
+
+    LINES = {
+        "file": '["FAILED " + "::" * 100_000 + " x"]',
+        "sub-test": '["SUBFAILED[" + "] a" * 100_000]',
+        "sub-test names": '["SUBFAILED[" + "] a::b[" * 100_000]',
+        "sub-test file": '["SUBFAILED[] " + "::" * 100_000 + " x"]',
+        "bats note": '["not ok 1 a", "# (" + "in test file a" * 100_000]',
+        "bats rows": '["not ok 1 a"] * 200_000',
+        "whole log": '["##[group]Run a", "##[error]b"] * 50_000',
+    }
+
+    def test_each_is_read_in_time(self):
+        for why, lines in self.LINES.items():
+            with self.subTest(why=why):
+                code = f"from workshop.features.red_base import failed_steps\ntry:\n    failed_steps(''.join(f'a\\tUNKNOWN STEP\\t{{line}}\\n' for line in ['##[group]Run a', *{lines}, '##[error]b']))\nexcept RuntimeError:\n    pass"
+                subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True, timeout=30)
 
 
 class WhichCommit(Held):

@@ -32,7 +32,7 @@ from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, p
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, Unread, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -2000,7 +2000,7 @@ class Tools:
         """The log of the failed steps of the Actions job behind this link, each line as the job, the step and the words."""
         repo = pr.rsplit("/pull/", 1)[0]
         if not (found := re.match(rf"{re.escape(repo)}/actions/runs/\d+/job/(\d+)", link)):
-            raise ToolError(f"only the log of a GitHub Actions job in the PR's repo can be read, not {link or 'a check with no link'}")
+            raise Unread(f"only the log of a GitHub Actions job in the PR's repo can be read, not {link or 'a check with no link'}")
         return run("gh", "run", "view", "--job", found[1], "--log-failed", "--repo", repo.split("://")[-1])
 
     def first_parents(self, work: Path, commit: str, count: int) -> list[str]:
