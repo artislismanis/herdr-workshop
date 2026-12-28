@@ -14,7 +14,7 @@ from .engine_steps import BLOCKED_AT_TRUST
 from .features import asks, second_check
 from .launch import acts_of
 from .merging import names_it, naming, of_pr, saved_landing
-from .reason_codes import ON_HOLD, REVIEW_CALL, UNKNOWN, WAITING, own_code
+from .reason_codes import CONFLICT_CALLS, ON_HOLD, REVIEW_CALL, UNKNOWN, WAITING, own_code
 from .shell import ToolError
 from .store import Run, Store, by_run, read_state
 from .without_me import allowed, opened_by, passed_by_hand
@@ -31,13 +31,13 @@ CODE_OWNERS = {  # one for each of CODES, which a test holds it to
     **dict.fromkeys((UNKNOWN, ON_HOLD), (PERSON, NO_RULE)),
     **{code: (PRINCIPAL, f"The Principal can deal with a `{code}` stop.") for code in ("failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict")},
 }
-# Yours whatever the code, by the start of a stop alone, as the rest can quote an agent or a tool.
+# Yours whatever the code, by the start of a stop or the words workshop puts after an error, as the rest can quote an agent or a tool.
 YOURS = (
-    (rf"Agent \S+ {re.escape(WAITING)}", "Only you answer a prompt in a pane."),
+    (rf"Agent \S+ {re.escape(WAITING)}|(?s:\S+ failed: .*(\. Press esc in its pane, then retry\.|\bagent_blocked\b.*\. Look in the agent's pane))", "Only you answer a prompt in a pane."),
     (rf"\S+ {re.escape(BLOCKED_AT_TRUST)}", "Only you accept the trust prompt."),
     (r"login:", "Only you can log in again."),
     (re.escape(REVIEW_CALL), "The AI review needs your call."),
-    (r"A conflict needs your call", "A conflict needs your call."),
+    ("|".join(map(re.escape, CONFLICT_CALLS)), "A conflict needs your call."),
     (rf"Merging the PR's head, \S+, {re.escape(UNMERGED)}", "Commits by someone else are yours to check."),
     (r"The diff you said yes to may be only partly applied", "A protected edit may be only partly applied."),
 )

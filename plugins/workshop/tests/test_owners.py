@@ -152,6 +152,8 @@ class Owned(unittest.TestCase):
             ("changed", PROOF, "principal"),
             ("changed", "The worktree is on x, not y.", "person"),
             ("changed", f"build failed: {PROOF}", "person"),
+            ("broken", "build failed: herdr agent failed:\nagent_blocked. Look in the agent's pane for what it shows.", "person"),
+            ("broken", "ci failed: gh pr timed out. Look in the agent's pane for what it shows.", "principal"),
         )]
         cases += [({"reason": CAPPED, "reason_code": "rounds", "risk": risk}, owner) for risk, owner in (("", "person"), ("high", "person"), ("medium", "principal"), ("low", "principal"))]
         cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "principal")]

@@ -43,7 +43,7 @@ With a chat, the Principal gets these, unless a case below makes one yours:
 - A `rule` stop for lockfiles that workshop put back, or a `changed` stop after files changed under a proof run
 - A PR to merge where [`without_me`](without_me.md) allows that PR and each open one below it
 
-Every other decision is yours, such as a gate or a protected edit. So is a page to publish, or a push that waits for your yes. So is an offer to approve and merge, or an `ai-review` out of rounds above `medium` or unrated risk. So is a stop for a pane prompt, a login, your call, unmerged commits or a half-applied edit.
+Every other decision is yours, such as a gate or a protected edit. So is a page to publish, or a push that waits for your yes. So is an offer to approve and merge, or an `ai-review` out of rounds above `medium` or unrated risk. So is a stop for a pane prompt, a login, your call, unmerged commits, a half-applied edit or a branch an agent couldn't move onto the PR below it.
 
 A merge is yours where it failed, you cancelled it or your go was dropped. So is one with no rating, an unfinished run, a hold or a second check against it. The same goes for a `security` step passed by hand or a decision that names it.
 
