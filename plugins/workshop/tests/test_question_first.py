@@ -15,6 +15,7 @@ from test_card import GOOD
 from workshop import stopcards
 from workshop.boardview import columns, wrapped
 from workshop.engine_base import DROPPED, MERGES, MERGING
+from workshop.short import BOARD_ONLY
 from workshop.stopcards import ACCEPTS_HOOKS, numbered
 
 WIDE = 169
@@ -78,8 +79,12 @@ class Side(World):
         self.report(run, "## Needs you\n\n- Look at the log\n")
         board = self.board()
         rows = self.shown(board, ("r", "1"))
-        self.assertEqual(rows[:2], [f"{self.number(board, '1')}  The verify step failed.", "r/1  Work item 1"])
-        order = ["Why now: Two tests broke.", "› 1. Run it again (recommended): may clear", "  2. Send it back to an earlier step: can fix", "  3. Drop it: frees", "  4. Talk it through", "Recommendation: the first row", " a answer ", BELOW, "r/1  Work item 1", "▌ Needs you", "  - Look at the log", "─ Workflow", "─ Log"]
+        self.assertEqual(rows[0], f"{self.number(board, '1')}  The verify step failed.")
+        self.assertRegex(rows[1], r"^r/1 \[[0-9a-f]{8}\]$")
+        self.assertRegex(rows[-1], rf"^{BELOW}─* f opens$")
+        board.press(ord("f"), WIDE)
+        rows = self.shown(board)
+        order = ["Why it matters: Two tests broke.", "  1. Run it again: may clear", "The card on `a` also has: Send it back to an earlier step; Drop it.", "r/1  Work item 1", " a answer ", BELOW, "r/1  Work item 1", "▌ Needs you", "  - Look at the log", "─ Workflow", "─ Log"]
         at = 1
         for text in order:
             at = next(n for n, row in enumerate(rows) if n > at and row.startswith(text))
@@ -97,9 +102,10 @@ class Side(World):
             with self.subTest(n):
                 found = re.findall(r"^[› ] (\d+)\. (.+)$", self.question(board, ("r", "1")), re.MULTILINE)
                 cards = board.answers(board.runs[0])
-                wanted = [(str(at), label) for one in cards for at, (label, _, _) in zip(numbered(one), one.options)]
+                wanted = [(str(at), label) for one in cards for at, (label, command, _) in zip(numbered(one), one.options) if command not in BOARD_ONLY]
                 self.assertEqual([at for at, _ in found], [at for at, _ in wanted])
-                self.assertTrue(all(label.startswith(text) for (_, text), (_, label) in zip(found, wanted)))
+                self.assertEqual("Drop it" in self.question(board), any(command == "drop-it" for one in cards for _, command, _ in one.options))
+                self.assertEqual([text.split(":")[0].removesuffix(" (recommended)") for _, text in found], [label.split(":")[0].removesuffix(" (recommended)") for _, label in wanted])
 
     def test_an_agents_option_stands_in_full_with_the_picked_one_first(self):
         self.add("1", stands="wait", reason=SWAPPED.replace("Add a new table.", "Add a new table. " + "and more " * 4))
@@ -112,16 +118,25 @@ class Side(World):
     def test_several_questions_come_in_order_each_with_its_options(self):
         self.add("1", stands="wait", reason=TWO)
         text = self.question(self.board(), ("r", "1"))
-        first, second = text.index("1 of 2: Store widgets"), text.index("2 of 2: Ship it now?")
+        first, second = text.index("Store widgets"), text.index("Ship it now?")
+        self.assertEqual([text.count(place) for place in ("1 of 2", "2 of 2")], [1, 1])
         self.assertTrue(first < text.index("Use the existing table.") < second < text.rindex("Use the existing table."))
+
+    def test_a_row_has_the_first_question_alone_and_no_place(self):
+        self.add("1", stands="wait", reason=TWO)
+        board = self.board()
+        [row] = [line.text for line in board.lines(400) if "Store widgets" in line.text]
+        self.assertIn("Store widgets in the existing table?", row)
+        self.assertNotRegex(row, r"1 of 2|Ship it now")
 
     def test_a_pr_whose_run_asks_and_its_run_open_on_the_same_question(self):
         self.add("1", stands="wait", reason=SWAPPED, reviewing=True, pr=url(7))
         self.pr(7)
         board = self.board()
         text = self.question(board, ("#pr", url(7)))
-        self.assertRegex(text, r"^\d+  Store widgets in the existing table\?\nr/1  Work item 1\n")
+        self.assertRegex(text, r"^\d+  Store widgets in the existing table\?\nr/1 \[")
         self.assertIn(" t talk", text)
+        board.press(ord("f"), WIDE)
         self.assertIn("#7  Change 7", "\n".join(self.shown(board)))
         self.assertEqual(self.question(board, ("#pr", url(7))).splitlines()[0], board.detail(("r", "1"), 90)[0].text)
 
@@ -221,7 +236,7 @@ class Side(World):
         run = self.add("1", stands="stop", step=1, reason="It broke.")
         self.report(run, "## Decision\n\n" + GOOD.replace("Recommendation: 1,", "Recommendation: 7,"))
         board = self.board()
-        self.assertIn("The card didn't parse, so read the full report below.", self.question(board, ("r", "1")))
+        self.assertIn("The card didn't parse, so read the full report.", self.question(board, ("r", "1")))
         self.assertIn(BELOW, "\n".join(self.shown(board)))
 
     def test_the_question_your_answer_goes_to_comes_under_the_options(self):
@@ -232,12 +247,12 @@ class Side(World):
         self.assertIn("Which table holds widgets?", text)
         self.assertLess(text.index("2. Add a new table."), text.index("Your answer goes to: Store widgets in the existing table?"))
 
-    def test_a_question_from_the_principal_keeps_its_holds_up_line(self):
+    def test_a_question_from_the_principal_says_what_waits_on_it(self):
         self.ask_principal()
         board = self.board()
         ref = next(row.ref for row in board.standing().rows if row.ref[0] == "#ask")
         text = "\n".join(self.shown(board, ref))
-        for part in ("Which table holds widgets?", "Why now: Two tables", "› 2. Add a new table. (recommended)\n  1. Use the existing", "Recommendation: it keeps them apart.\nHolds up: r/1 waits.", " a answer"):
+        for part in ("Which table holds widgets?", "Why it matters: Two tables could hold them. r/1 waits.", "  1. Use the existing table.\n› 2. Add a new table. (recommended)", "Recommendation: 2, it keeps them apart.", " a answer"):
             self.assertIn(part, text)
         self.assertNotIn("t talk", text)
         self.assertNotIn(BELOW, text)
@@ -253,7 +268,7 @@ class Side(World):
         for number, asks, why in ((5, "main is red since #5. Fix it?", "CI on main failed"), (6, "Take #6, Change 6, out of draft?", "")):
             with self.subTest(number):
                 text = self.question(board, ("#pr", url(number)))
-                self.assertRegex(text, rf"^\d+  {re.escape(asks)}\n{url(number)}\n\nWhy now: {why}")
+                self.assertRegex(text, rf"^\d+  {re.escape(asks)}\n{url(number)} \[[0-9a-f]{{8}}\]\n\n{why}")
                 self.assertNotRegex(text, r"(?m)^[› ] \d+\. |answer")
 
     def test_a_row_that_waits_by_itself_has_no_question(self):
@@ -321,6 +336,38 @@ class Side(World):
             board.press(27, WIDE)
         self.assertIn("t talk", self.question(board))
 
+    def test_the_story_opens_and_folds_by_key_and_by_click_and_folds_on_another_row(self):
+        for key in "12":
+            self.report(self.add(key, stands="stop", step=1, reason="It broke."), f"The findings of {key}.")
+        board, fold = self.board(), f"key:{ord('f')}"
+        story = lambda ref=None: "The findings of" in "\n".join(self.shown(board, ref))
+        self.assertFalse(story(("r", "1")))
+        for by in (lambda: board.press(ord("f"), WIDE), lambda: self.click(board, fold)):
+            by()
+            self.assertTrue(story())
+            by()
+            self.assertFalse(story())
+        for move in (lambda: board.press(curses.KEY_DOWN, WIDE), lambda: self.click(board, ("r", "2"))):
+            self.assertFalse(story(("r", "1")))
+            board.press(ord("f"), WIDE)
+            self.assertTrue(story())
+            move()
+            self.assertFalse(story())
+            self.assertFalse(story(("r", "1")))
+        board.press(ord("a"), WIDE)
+        board.draw(Screen(WIDE + 1), collections.defaultdict(int))
+        self.assertNotIn(fold, [action for *_, action in board.regions])
+        board.press(ord("f"), WIDE)
+        self.assertEqual((board.typed, board.unfolded), ("f", None))
+
+    def test_the_story_has_the_whole_text_where_the_question_was_cut(self):
+        why = "The reviewer found that " + "word " * 90 + "end."
+        self.add("1", stands="stop", step=1, reason=f"It broke.\n{why}")
+        board = self.board()
+        self.assertNotIn("end.", " ".join(self.shown(board, ("r", "1"))))
+        board.press(ord("f"), WIDE)
+        self.assertIn(why, " ".join(" ".join(self.shown(board)).split()))
+
     def test_the_keys_do_nothing_on_a_run_at_work(self):
         self.add("1", stands="working", worktree=str(self.tmp))
         board = self.board()
@@ -335,8 +382,7 @@ class Side(World):
         board = self.board()
         text = self.question(board, ("r", "1"))
         self.assertIn(f"  1. Run it again: {ACCEPTS_HOOKS}", text)
-        self.assertIn("Recommendation: none, as a guard made this stop.", text)
-        self.assertNotRegex(text, r"›|\(recommended\)|table")
+        self.assertNotRegex(text, r"›|\(recommended\)|Recommendation|table")
         [one] = json.loads(self.cli("needs-you", "--json")[1])["decisions"]
         self.assertIsNone(one["recommendation"]["option"])
         with mock.patch.object(self.engine, "retry") as sent:
@@ -347,8 +393,11 @@ class Side(World):
         run = self.add("1", stands="stop", step=1, reason="It broke.")
         (self.store.files(run) / f"{run.current['id']}.md").mkdir()
         board = self.board()
-        text = "\n".join(self.shown(board, ("r", "1")))
-        self.assertRegex(text, r"^\d+  It broke\.\nr/1  Work item 1\n\nWhy now: Its card can't be read: ")
+        text = self.question(board, ("r", "1"))
+        self.assertRegex(text, r"^\d+  It broke\.\nr/1 \[[0-9a-f]{8}\]\n\nWhy it matters: Workshop can't read its card\. `a` on the board says why\.\n")
+        self.assertNotIn("Errno", text)
+        board.press(ord("f"), WIDE)
+        text = "\n".join(self.shown(board))
         self.assertIn("The rest can't be read: ", text)
         self.assertNotIn("a answer", text)
         for key in (ord("a"), ord("t")):
@@ -361,7 +410,7 @@ class Side(World):
             with self.subTest(name):
                 self.add("1", stands="wait", reason="tasks asks: " + GOOD.replace("No migration", odd))
                 board = self.board()
-                board.picked = ("r", "1")
+                board.picked = board.unfolded = ("r", "1")
                 size = WIDE - board.list_width(WIDE) - 3
                 lines = board.panel(WIDE)
                 self.assertLessEqual(max(columns(line.text) for line in lines), size)

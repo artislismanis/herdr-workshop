@@ -8,13 +8,24 @@ A run is live while its state is `working`. A `held` or `finished` run doesn't c
 
 ### One box opens while a run is live
 
-A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. Each question in it must be about one of those. The hook checks that the box says what workshop reads. Where it doesn't, the refusal gives the right text.
+A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. Each question in it must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
+
+The first line has the `<repo>/<key>` and a reference in brackets. The reference changes with the stop and with any word of its card. A box with an old one is refused. A box for the queue can add one `Changes:` line within the 60 words. The first line of the refusal says how many words are left for it.
+
+The hook checks the rest of each question too:
+
+- The `header` is `Go`, and you can pick one option alone.
+- The options come in the order workshop gives. `Not now` can come last.
+- An option has a label and a description, and no `preview`.
+- Only the option workshop recommends can end in `(Recommended)`.
+
+The list can hold [a question on whether to queue a work item](gate_pick.md#the-facts-in-the-question-on-the-queue). A box for that work item has the same text. If the title, size or risk has changed since, workshop reads the facts again for the box. The click is tied to those three alone.
 
 The Principal waits while that box is open. Its rules say to open one only straight after your message, but nothing enforces that.
 
 After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[principal] allow` doesn't lift that.
 
-At a gate, the box must hold [the background](#the-background-of-a-gate) too.
+At a gate, the box must hold [the background](#the-background-of-a-gate) and [the risk](#the-risk-at-a-gate) too.
 
 The guard is on by default. To turn it off, set this in `config.toml`:
 
@@ -27,16 +38,26 @@ The checks on a box for a work item or a gate stay on.
 
 The Principal alone has this hook. The agents of a run keep their dialogs. So do talks, Leads and your own sessions.
 
+### The risk at a gate
+
+The box gives the risk of the work item, and the click is tied to it. Workshop takes the highest from the labels, prepare and [the cell](../../../../docs/reference/pipelines.md#pipelines) of the run. Each work item of a PR needs a risk from a label or prepare.
+
+The board and the list read no labels. They have the highest risk from prepare or the start of the run. The box can differ from them in two cases:
+
+- The labels give another risk than the run began with.
+- A label alone gives the risk, as on a PR that no run opened. The board and the list then have no line on it.
+
+Where workshop can't work out the risk this way, the box has the same line as the list. That can be no line at all.
+
 ### The background of a gate
 
-Workshop writes these lines from the files in the folder of the run. The box, the board and `workshop needs-you --json` all get them. A card on the board cuts each line after a few rows. Where a box lacks one of these lines, the refusal gives every line.
+Workshop writes these lines from the files in the folder of the run. They go into [the short text](question_first.md#the-short-text) of the box, the board and `workshop needs-you`. A long `What it does` line is cut or left out there. The card from `a` cuts each line after a few rows.
 
-- `What it does` is the first paragraph of the PR text in `pr.md`. With no such file, it comes from `work-item.md`. A sweep proposal gives its `What:` line or its question.
+- `What it does` is the first paragraph of the PR text in `pr.md`. With no text there, it comes from `work-item.md`. With neither, the line is left out. A sweep proposal has no such line.
 - `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. Workshop gives a heading a line of its own only where a step sits under it. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
-- `Release steps` says why `build.md` gives no step, or why `release.md` can't be read. Steps can still be left to do.
-- `Picking option` says what a pick of that option does. A merge, a drop and a send back from the board get no line.
+- `Release steps` says why `build.md` gives no step, or gives the path of a file that can't be read. Steps can still be left to do.
 
-A line from a file is cut after 300 characters. It then says where to read the whole text. Text from `pr.md` or `build.md` gets the link to the PR, if there is one. Any other text gets the path of the file. Workshop hides each token. A private key with no end line hides the lines after it too, and a line then says so. Where a file can't be read, its line says `not known` and why.
+Each release step is there in full. Workshop hides each token. A private key with no end line hides the lines after it too, and a line then says so.
 
 Workshop doesn't merge a PR by itself while an open decision names it. A name in the background doesn't count.
 

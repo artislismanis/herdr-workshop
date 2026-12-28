@@ -57,6 +57,7 @@ REVIEW_MARKS = {"APPROVED": ("✓", "green"), "CHANGES_REQUESTED": ("✗", "red"
 MAX_LINES = 2000
 APPLY = "apply"  # as good as a yes to a diff to a protected file, in the terminal that shows it
 EDIT_WARNING = "New rights can take effect at once in this run, before the PR is reviewed."
+FOLD = ord("f")  # opens the story under a decision
 EDIT_HALF = "Workshop stopped partway through this edit, so it may be half in place. Say yes again to finish it."
 # Printable to Python, yet nothing a person can see.
 BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
@@ -1184,7 +1185,7 @@ def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) ->
     item, asked = plain_item(row, title, ci), row.asked
     if asked:
         item.number = asked.number
-        item.title = item.title if asked.kind == "draft" else before_title(row) + first_line(asked.ask)
+        item.title = item.title if asked.kind == "draft" else before_title(row) + (asked.shorts[0].long_ask or asked.shorts[0].ask)
     if row.group in (MERGES_ITSELF, HELD):
         item.status, item.who, item.why, item.waiting = ("", ""), row.why, row.why, False
     elif row.group == FOR_DATA:  # in the title, as the who column is too narrow for it

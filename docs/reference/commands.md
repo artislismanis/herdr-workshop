@@ -13,6 +13,18 @@ Commands that act on a run take the lock in the order they asked, `workshop adva
 
 `workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. For a command that acts, it also says what the command does to a run, which step comes next and how to undo it. That text is the only copy, so the notes below leave it out. In a Principal chat, a hook [shows it at the first use](../../plugins/workshop/workshop/features/first_use.md). `--help` must be the first word after the command. The notes add what the help does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
 
+### One advance waits at a time
+
+Herdr starts a `workshop advance` each time an agent changes status. A command that a step runs, such as its tests, starts one as it ends. Each `advance` looks at every run, so only one needs to wait.
+
+While one waits for the lock, a second one exits at once with code 0. The one that waits keeps its place and has no time limit. It lives on when workshop stops the command of a step that started it.
+
+A new `advance` can wait as soon as this one has the lock. This one has read no run yet, so no change is lost. The new one joins the end of the line.
+
+If the code of workshop changed during the wait, it starts again on the new code. It then waits at the end of the line. If it can't start again, it says so on stderr and exits with code 1. The next tick picks the runs up.
+
+The log of the tick has one entry on the lock, such as `Held the lock for 12.0s, after a wait of 3.0s for it`. The time held is only the time with the lock. It leaves out each pause where a merge lets go of the lock.
+
 ### Feature files
 
 A file in `features/` can hold any of these names:
@@ -225,7 +237,7 @@ A run has ended where `outcome` has a word. `left_as` can have one before that, 
 | Command | Top-level keys | Each entry |
 |---|---|---|
 | `needs-you --tonight` | `decisions`, `ahead` | `decisions`: as in `needs-you`, plus `prs` (the full link of each PR to act on, such as one to merge, or empty). `ahead`: `ref`, `steps` (the names of the steps only you can settle), `may` (those of them that only some runs reach) and `pr` |
-| `needs-you` | `decisions`, `runs`, `dropped_merges`, `red_bases`, `clashes`, `untested` | `decisions`: `number`, `kind` (`stop`, `gate`, `talk`, `draft`, `merge`, `lead`, `red`, `review`, `fix`, `respond` or `ready`), `ref`, `ask`, `why_now`, `background` ([what a gate adds](../../plugins/workshop/workshop/features/question_guard.md#the-background-of-a-gate), else empty), `options` (each a `number` and `text`), `recommendation` (`option` and `why`), `holds_up`, `holds` (the work items [it holds up](../../plugins/workshop/workshop/features/asks.md)), `since`, `choice` and `your_key`. `runs`: the run fields, `next` (what to do) and `choices`. `dropped_merges`: `pr` and `why`. `red_bases`: `pr` and `why`, for the last red merge on each base. `clashes`: `prs`, `files` and `merge_first`. `untested`: `prs` and `why`. Both are on the page of [the trial merge](../../plugins/workshop/workshop/features/merge_clash.md) |
+| `needs-you` | `decisions`, `runs`, `dropped_merges`, `red_bases`, `clashes`, `untested` | `decisions`: `number`, `kind` (`stop`, `gate`, `talk`, `draft`, `merge`, `lead`, `red`, `review`, `fix`, `respond` or `ready`), `ref`, `reference` (changes with the stop and its card), `ask`, `place` (such as `2 of 3`), `why_now`, `background` (with [what a gate adds](../../plugins/workshop/workshop/features/question_guard.md#the-background-of-a-gate)), `options` (each a `number` and `text`), `recommendation` (`option` and `why`, with no option where there is no reason), `holds_up` (blank where nothing else waits), `also` (what comes after the pick), `questions` (each question of a stop that has several, else empty), `holds` (the work items [it holds up](../../plugins/workshop/workshop/features/asks.md)), `since`, `choice` and `your_key`. `runs`: the run fields, `next` (what to do) and `choices`. `dropped_merges`: `pr` and `why`. `red_bases`: `pr` and `why`, for the last red merge on each base. `clashes`: `prs`, `files` and `merge_first`. `untested`: `prs` and `why`. Both are on the page of [the trial merge](../../plugins/workshop/workshop/features/merge_clash.md) |
 | `explain` | the run fields | Also `files` (`folder`, `work_item` for the path of `work-item.md` and `reports` for the path of the report of each step), `why`, `next`, `report`, `choices`, `left_alone`, `passed_lines` (each a `line` and your `note`), `left_out` (each a `run`, `path` and `why`), `design_note` (`by`, `round` and `text`, or empty: see [design note](../../plugins/workshop/workshop/features/design_note.md)), `own_rework` (why a [rework started with no yes](../../plugins/workshop/workshop/features/own_rework.md), or empty), `second_check_waits` (why the [second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) waits while the run fixes a conflict, or empty), `pane`, `agent`, `step_pane`, `step_agent`, `events` and `cost` |
 | `list` | `repos` | Per repo: `ready` (keys) and `error` (empty unless a source failed). With [several sources](work-items.md#several-sources), `ready` still lists what the others have |
 

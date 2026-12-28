@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+Added [getting started](tutorials/getting-started.md), the first tutorial. It takes one small issue to a draft PR.
+
 Added [move the saved files](how-to/move-saved-files.md), the steps of the one move to format 3. [Run files](reference/run-files.md) says how the files are after it.
 
 Added [workshop alone](reference/install.md#workshop-alone). It says how to install, update and remove the plugin with no workbench. A table lists what you go without.

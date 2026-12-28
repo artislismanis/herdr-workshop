@@ -715,7 +715,7 @@ class Command(World):
             "unlabelled": lambda w: (labels(w, ""), mock.patch.object(focus, "prepare_source", fail))[1],
             "quiet": lambda w: (quiet(w, 20), mock.patch.object(focus.transcripts, "entries", fail))[1],
             "free_slot": lambda w: (w.poll(("9", "new"), ("8", "queued")), (w.store.root / "skipped.json").write_text("{", encoding="utf-8"), None)[-1],
-            "queue": lambda w: w.store.write(SNAPSHOT, {"repos": {"r": {"error": "no answer", "items": []}}, "prs": {"error": "", "items": []}}),
+            "queue": lambda w: w.store.write(SNAPSHOT, {"repos": {"r": {"error": "no answer", "items": []}}, "prs": {"error": "", "items": []}}) and None,
         }
         for check, broken in cases.items():
             with self.subTest(check):
