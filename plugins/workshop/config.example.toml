@@ -333,6 +333,9 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what
 #                             # workshop merges with no go from you, and which of those skip the review by someone else. Default: nothing.
 #                             # merge needs merge in [operator] act too
+# key_files = ["install.sh", "bin/**"]
+#                             # default: []. A PR that changes one waits for your merge, as one that changes rules
+#                             # or checks always does. workshop/features/key_files.md
 # second_check = ["medium", "high"]
 #                             # default: off. Takes medium and high. A fresh agent checks each PR a build run opens
 #                             # at these risks, and the tick lands it only on safe. workshop/features/second_check.md
