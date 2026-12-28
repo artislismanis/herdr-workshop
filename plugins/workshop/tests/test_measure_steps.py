@@ -13,10 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_engine_landing as landing_tests  # noqa: E402
 import test_live_check as live_tests  # noqa: E402
-from workshop import acting, gate_background, operator  # noqa: E402
+from workshop import acting, doctor, gate_background, operator, share, where  # noqa: E402
 from workshop.boardview import FOR_DATA, data_line, heading  # noqa: E402
 from workshop.engine_base import DAILY, FOLLOW_UP, MEASURE_STEP  # noqa: E402
-from workshop.features import principal_wait, release_steps  # noqa: E402
+from workshop.features import catch_up, principal_wait, release_steps  # noqa: E402
 from workshop.launch import running  # noqa: E402
 from workshop.prompts import __file__ as PROMPTS  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -74,6 +74,17 @@ class Measuring(unittest.TestCase):
         forms = {found for path in Path(PROMPTS).parent.glob("*.md") for found in re.findall(r"`(Measure: [^`]*)`", path.read_text(encoding="utf-8"))}
         self.assertEqual(len(forms), 1, forms)
         self.assertEqual(self.land(f"- {forms.pop()}").current["id"], "measure")
+
+    def test_the_look_is_given_the_steps_and_its_run_and_lists_name_the_figure(self):
+        run = self.look(self.land())
+        folder = self.engine.store.files(run)
+        self.assertIn(MEASURE.removeprefix("- "), (folder / "prompt-measure-1.md").read_text(encoding="utf-8"))
+        self.assertIn("waits for the figure from the Principal", where.text(run, folder))
+        line = catch_up.waits({"ref": "r/7", "progress": "", "waiting_for": "the figure", "next_look": "noon"})
+        self.assertNotIn("next look", line)
+        self.assertIn("measure", share.STEPS)
+        with mock.patch.object(doctor, "probe", lambda model, steps, token="": steps):
+            self.assertIn("workshop.measure", str(list(doctor.models([], True))))
 
     def test_a_measure_step_with_no_aim_goes_to_the_gate(self):
         run = self.land("- Measure: errors in the log. Ready: Friday.")
