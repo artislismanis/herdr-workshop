@@ -6,7 +6,7 @@ from statistics import median
 from tomllib import TOMLDecodeError
 from typing import Any
 
-from .. import basewatch, features, schedule
+from .. import basewatch, features, proven, schedule
 from ..engine import STOPS, Engine
 from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
@@ -15,7 +15,7 @@ from ..merging import LANDING_LOCK, delivered, delivers, finish_saved, landing_o
 from ..shell import ToolError
 from ..store import Run, read_state, stamp
 from ..tick import hooked, log_change
-from ..tools import owner_repo
+from ..tools import BASE_RED, owner_repo
 from ..without_me import allowed
 from . import Command, merge_clash
 from .land import LOOK, NEXT
@@ -38,7 +38,7 @@ def asked(engine: Engine) -> bool:
 
 
 def passed(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any]) -> tuple[Any, ...] | None:
-    """What the checks of a waiting merge read, where each has passed, on the PR and on its base. None until then."""
+    """What the checks of a waiting merge read, where each has passed on the PR, and on its base or that is proven. None until then."""
     stack = entry.get("stack", {})
     if engine.clock() - entry["since"] < CI_SETTLE or entry.get("fixing") and not entry["fixed"]:
         return None
@@ -54,7 +54,14 @@ def passed(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any])
     base, slug = basewatch.base_of(engine, url, entry["branch"], usual), owner_repo(url)
     sha = engine.tools.commit_sha(slug, base)
     tip = engine.tools.commit_checks(slug, sha)
-    return (found, sha, tip) if ci_state(tip) == "passed" else None
+    if ci_state(tip) != "passed":
+        differing = engine.soon.setdefault("differing", set())  # commits that no later read can prove
+        if sha in differing or any(c["state"] in BASE_RED for c in tip):
+            return None
+        if (said := proven.of_tip(engine.tools, slug, base, sha)) != proven.PROVEN:
+            differing.update([sha] if said == proven.DIFFERS else [])
+            return None
+    return found, sha, tip
 
 
 def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
