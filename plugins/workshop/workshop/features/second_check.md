@@ -54,7 +54,9 @@ A checker gets [the deny list of every agent](../../../../docs/reference/safety.
 
 In auto mode, Claude Code sends the deny rules of a session to a server. Too long a list stops the checker at its first command. Claude Code does not say what the limit is.
 
-A settings file of 198,320 bytes worked, and one of 339,064 did not. Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. A deeper folder also adds rules, which they leave out. Each open check adds to a real one.
+A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check adds to the file of a real checker.
+
+Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. The tests leave out the rules that a temp folder deeper than `/tmp` adds.
 
 To refuse more, write one broad rule and not one for each command.
 
