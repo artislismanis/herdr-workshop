@@ -330,7 +330,14 @@ class OtherRepos(World):
         self.run_of(1, repo="other", merged_by="me")
         self.assertEqual((self.status(), self.tick()), ({}, ["gh:2"]))
 
-    def test_a_jira_blocker_is_looked_up_in_each_repo_on_jira(self):
+    def test_every_mix_of_runs_of_a_jira_blocker_in_two_repos(self):
+        runs = {"no run": None, "at work": {}, "merged": {"merged_by": "me"}, "dropped": {"stands": "finished", "left_as": "dropped"}}
+        waits = {  # a row for its run in `r`, a column for its run in `other` in the order of `runs`, "" where it is free
+            "no run": ("has not started", "at build", "", "dropped"),
+            "at work": ("at build", "at build", "at build", "at build"),
+            "merged": ("", "at build", "", ""),
+            "dropped": ("dropped", "at build", "", "dropped"),
+        }
         link = {"type": {"inward": "is blocked by"}, "inwardIssue": {"key": "DE-1", "fields": {"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}}}}
 
         def call(source, method, path, body=None):
@@ -345,23 +352,18 @@ class OtherRepos(World):
         self.table.update(source="jira")
         self.cfg["jira"] = {"base_url": "https://x.test", "email": "me@x.test", "token": "t"}
         for key, table in (("DE-1", {"source": "jira"}), ("jira:DE-1", {"sources": [{"provider": "jira"}, {"provider": "github"}]})):
-            with self.subTest(key=key), mock.patch.object(JiraSource, "_call", call):
-                self.other(**table)
+            self.other(**table)
+            with mock.patch.object(JiraSource, "_call", call):
                 self.look()
-                self.run_of(key, repo="other")
-                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
-                self.run_of(key, repo="other", merged_by="me")
-                self.assertEqual((self.status(), self.tick()), ({}, ["DE-2"]))
-                self.run_of("DE-1", repo="r")  # its part in this repo has not merged
-                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
-                dropped = {"stands": "finished", "left_as": "dropped"}
-                self.run_of("DE-1", repo="r", **dropped)  # this repo needed no change
-                self.assertEqual((self.status(), self.tick()), ({}, ["DE-2"]))
-                self.run_of(key, repo="other")
-                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
-                self.run_of(key, repo="other", **dropped)
-                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (dropped)"}))
-                self.store.path("r", "DE-1").unlink()
+                for here, row in waits.items():
+                    for there, wait in zip(runs, row, strict=True):
+                        with self.subTest(key=key, here=here, there=there):
+                            for repo, one, state in (("r", "DE-1", here), ("other", key, there)):
+                                self.store.path(repo, one).unlink(missing_ok=True)
+                                if runs[state] is not None:
+                                    self.run_of(one, repo=repo, **runs[state])
+                            told = {"r/DE-2": f"waits for DE-1 ({wait})"} if wait else {}
+                            self.assertEqual((self.tick(), self.status()), ([] if wait else ["DE-2"], told))
 
 
 class Links(World):
