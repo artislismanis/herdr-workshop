@@ -10,7 +10,9 @@ This covers each build run on a GitHub or Jira work item. It goes on after the `
 
 Workshop puts each comment in a block with a new random mark. The comment can't know the mark, so it can't end the block.
 
-A sum-up has three sentences and 35 words at most. A longer reply is a failed read. So is one that copies ten words in a row from the comment. Workshop tries a comment three times in all, then leaves it alone.
+A sum-up has three sentences and 35 words at most. A longer reply is a failed read. So is one that copies ten words in a row from the comment.
+
+Workshop tries a comment three times in all, then leaves it alone. It goes on to the other comments after each try. An error in a try can repeat the comment, so workshop logs its type alone.
 
 A comment that was read is not read again, even after an edit. Workshop reads ten comments an hour at most, over all repos. The rest wait, and so do all of them while usage limits hold new work.
 

@@ -199,6 +199,53 @@ class Read(Case):
         self.tick()
         self.assertEqual(len(self.tools.calls), 13)
 
+    def fails_on_zebrawood(self, fault):
+        """Five ticks with a comment that breaks the read, and a good one after it. Gives what was printed and logged."""
+        self.build_run()
+        self.store.write(other_comments.STATE, {})
+        self.hub.comments = [self.stranger("Zebrawood breaks.", "C1"), self.stranger("Cover the empty case.", "C2")]
+        self.now += 3601
+        self.tools.calls, read = [], self.tools.claude
+
+        def claude(prompt, model, tools, **how):
+            found = read(prompt, model, tools, **how)
+            return fault(found) if "Zebrawood" in prompt else found
+
+        with mock.patch.object(self.tools, "claude", claude), redirect_stdout(io.StringIO()) as out:
+            self.tick()
+            self.assertEqual([one.ident for one in self.suggestions()], ["suggestion|r/7|C2"])
+            for _ in range(4):
+                self.tick()
+        self.assertEqual(sum("Zebrawood" in prompt for prompt, _ in self.tools.calls), 3)
+        self.assertEqual(self.store.read(other_comments.STATE)["comments"]["r/7|C1"]["state"], "gave up")
+        return out.getvalue() + self.logged()
+
+    def test_any_fault_in_a_read_counts_as_a_try_and_leaves_its_words_out(self):
+        def raises(error):
+            def fault(found):
+                raise error
+
+            return fault
+
+        faults = {
+            "ToolError": raises(ToolError("Zebrawood breaks.")),
+            "RuntimeError": raises(RuntimeError("Zebrawood breaks.")),
+            "ValueError": raises(ValueError("Zebrawood breaks.")),
+            "KeyError": lambda found: {"Zebrawood": 1}["Zebrawood breaks."],
+            "AttributeError": lambda found: found | {"result": None},
+        }
+        for name, fault in faults.items():
+            with self.subTest(error=name):
+                self.assertNotIn("Zebrawood", self.fails_on_zebrawood(fault))
+                errors = [event["error"] for event in self.store.history() if event["type"] == "other_comment" and event.get("error")]
+                self.assertEqual(errors[-3:], [name] * 3)
+
+    def test_a_failed_look_up_of_your_name_counts_as_a_try(self):
+        with mock.patch.object(self.source, "myself", side_effect=ToolError("gh failed")):
+            for _ in range(5):
+                self.tick()
+        self.assertEqual((len(self.tools.calls), self.outcomes()), (3, ["failed", "failed", "gave up"]))
+
     def test_a_kill_between_the_call_and_the_save_costs_one_call_and_adds_one_entry(self):
         with mock.patch.object(other_comments, "now", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.tick()

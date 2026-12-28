@@ -110,17 +110,17 @@ def _claim(engine: Engine, ident: str) -> bool | None:
 
 def _sum_up(engine: Engine, run: Run, source: Any, ident: str, one: Any) -> bool:
     """One call with no tools. True where a usage limit refused it, which counts as no try."""
+    me = error = ""
     try:
         answer = engine.tools.claude(_prompt(engine, run, one.text), sizing.MODEL, [], timeout=TIMEOUT, tags={"repo": run.repo, "work_item": run.key, "step": STEP})
+        engine.store.event(run, "spent", step=STEP, check=True, **{key: value for key, value in answer.items() if key != "result"})
+        outcome, said = _judged(answer["result"], one.text)
+        if outcome == "useful" and (mine := getattr(source, "myself", None)):
+            me = _name(mine(run.key))
     except UsageLimit:
         return True
-    except ToolError:  # its words are left out of the log, as they can echo the call
-        outcome, said = "failed", ""
-    else:
-        engine.store.event(run, "spent", step=STEP, check=True, **{key: value for key, value in answer.items() if key != "result"})
-        outcome, said = _judged(str(answer["result"]), one.text)
-    mine = getattr(source, "myself", None)
-    me = _name(mine(run.key)) if outcome == "useful" and mine else ""
+    except Exception as failed:  # any fault counts as a try, and only its type is logged, as its words can echo the comment: other_comments.md
+        outcome, said, error = "failed", "", type(failed).__name__
     with _locked(engine) as state:
         old = state["comments"].get(ident)
         old = old if asks.sound(old, SHAPE) else {}
@@ -131,7 +131,7 @@ def _sum_up(engine: Engine, run: Run, source: Any, ident: str, one: Any) -> bool
             outcome = "gave up"
         word = {"useful": "open", "nothing": "nothing", "gave up": "gave up"}.get(outcome, "unread")
         state["comments"][ident] = {"repo": run.repo, "key": run.key, "who": _name(one.who), "url": one.url, "me": me, "sum": said, "state": word, "tries": tries, "found": now()}
-    engine.store.event(run, "other_comment", comment=ident, outcome=outcome)
+    engine.store.event(run, "other_comment", comment=ident, outcome=outcome, error=error)
     return False
 
 
@@ -272,5 +272,6 @@ EVENTS = {
         "2026-12-28",
         "Workshop read a comment of someone who doesn't steer a build, or you took its sum-up. No word of the comment is logged.",
         {"comment": Field("the work item and the tracker's id of the comment", mark=ID), "outcome": Field("`useful`, `nothing`, `failed`, `copied`, `gave up` or `taken`", mark=NAME)},
+        {"error": Field("the type of the error that stopped the read, never its words. Empty where none did", mark=NAME)},
     )
 }
