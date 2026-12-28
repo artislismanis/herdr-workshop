@@ -88,7 +88,7 @@ def source_for(cfg: dict[str, Any]) -> Callable[[Run], Source]:
             delivery = next((r for r in store.all() if r.repo == run.repo and (r.key == run.check_of or r.reviewed_by == run.key)), None)
             return (CheckSource if run.check_of else IndependentSource)(path, lambda: _work_item_of(store, cfg, delivery) if delivery else _gone(run))
         if run.replying:
-            return ReplySource(path, repo.get("bots", []), run.review_findings)
+            return ReplySource(path, repo.get("bots", []), run.review_findings, repo.get("steers", []))
         if run.fixing:
             return CiSource(path)
         return PullRequestSource(path, review_settings(cfg, repo)["claim"], chat_of(cfg)) if run.reviewing else make_source(run.repo, repo, cfg.get("jira", {}))
@@ -253,6 +253,9 @@ def bad_watch(cfg: dict[str, Any]) -> str:
         bots = repo.get("bots", [])
         if not isinstance(bots, list) or not all(isinstance(bot, str) for bot in bots):
             return f"repos.{name}.bots must be a list of logins"
+        steers = repo.get("steers", [])
+        if not isinstance(steers, list) or not all(isinstance(one, str) and one.strip() for one in steers):
+            return f"repos.{name}.steers must be a list of logins, with none blank"
     return ""
 
 def bad_roles(cfg: dict[str, Any]) -> str:
@@ -503,7 +506,7 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     old = engine.store.load(name, key) if engine.store.exists(name, key) else None
     if old and (old.owes_comment or not old.replied):  # nobody has answered what the last review found, bar what the PR says is fixed
         found = found or (old.findings_open if old.findings_told in ("up", "settled") else old.review_findings)
-    source = ReplySource(path, repo.get("bots", []), found)
+    source = ReplySource(path, repo.get("bots", []), found, repo.get("steers", []))
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found)
 

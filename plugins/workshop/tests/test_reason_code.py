@@ -19,7 +19,7 @@ import test_protected_edit
 from fakes import Case, stacked_on_a_conflict
 from test_events import sources
 from test_run_outcome import figures, log, writes
-from test_stop_kinds import CLI_ONLY
+from test_stop_kinds import CLI_ONLY, OWN_CLASSES
 from workshop import operator, rules, tick
 from workshop.engine import Engine
 from workshop.engine_base import Stop, route_code
@@ -39,7 +39,7 @@ STOPPED = ("stop", "wait")
 ACTS = {"operator": {"act": ["fix", "resume"]}, "repos": {}}
 BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 
-PLACE = {"Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
+PLACE = {**dict.fromkeys(OWN_CLASSES, 1), "Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
 CARRIED = {"code", "code_of(stop)", "gate_code(step)", "route_code(step, verdict)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
 REFUSALS = {("engine.py", "start"), ("engine_interventions.py", "talk"), ("engine_planning.py", "_clear_branch"), ("engine_planning.py", "_onto_new_base"), ("engine_reviews.py", "_catch_up")}  # these refuse a command, so no run stops
 SETS_CODE = {"_stop_run", "_wait", "stopped_by", "hold_back"}
@@ -89,6 +89,7 @@ class EachPlace(unittest.TestCase):
             'raise Stop("Stop.", "made-up")',
             'raise Stop("Stop.", "gate" if step else "made-up")',
             'raise Stop("Stop.", word)',
+            'raise NeedsYes("Stop.")',
             'engine._stop_run(run, "Stop.")',
             'self._wait(run, "Which?")',
             'self._stopped(run, step, "Stop.")',

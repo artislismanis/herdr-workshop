@@ -10,7 +10,7 @@ Give steps only where order matters, such as a migration before the code that re
 
 <!-- workshop -->
 
-Read `{run}/work-item.md`. It is the work item, and any comments in it override the description, newest first. The exception is a work item with `## Requirements` or `## Design` sections, which are signed off: comments before the last one saying `Signed off` are only background.
+Read `{run}/work-item.md`. It is the work item. Any comments in it override the description. Where two clash, follow the later one. Comments under a `Background only` heading are the exception: they override nothing. A work item with `## Requirements` or `## Design` sections is signed off. Find the last comment saying `Signed off`, even one under `Background only`. Comments dated before it are only background.
 
 Read each work item with the Read tool, by its full path, one file a call. Do the same for the work items of other plans, each listed as a `Work item`. Don't open `work-item.json` in any run folder. Your settings can refuse a command that names `work-item.json`. You then lose every file that command reads.
 
