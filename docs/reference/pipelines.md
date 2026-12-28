@@ -179,7 +179,7 @@ The base requires the checks that its rulesets or branch protection list. Where 
 
 It waits for the required ones to pass and the rest to end. Then it reruns the failed ones, once for each pushed commit.
 
-`ci` reruns only a GitHub Actions run in the repo of the PR and on its commit. The same goes for a check in [`flaky_checks`](../how-to/review-a-pr.md#fixing-ci-on-your-pr).
+`ci` reruns only a GitHub Actions run of this commit, in the repo of the PR. An optional check in [`flaky_checks`](../how-to/review-a-pr.md#fixing-ci-on-your-pr) follows that rule too.
 
 A rerun of an Actions run takes each of its failed jobs. Where a check stays red after its rerun, `ci` leaves that Actions run alone.
 
