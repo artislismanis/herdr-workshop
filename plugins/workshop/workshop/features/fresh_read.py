@@ -17,6 +17,7 @@ from ..review import read_agent_file, stat_of
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit, claude_reply, launch_profile, reviewer_settings
+from .asks import plain
 from .design_note import FINDING_TESTS_REPORT, _reports
 
 AT = 3  # the send-back that starts the read
@@ -26,6 +27,7 @@ REDESIGN = "change the design"
 ADVICE = re.compile(rf"^ADVICE:[ \t]*(go on|{REDESIGN}|drop)\.?[ \t]*$", re.MULTILINE | re.IGNORECASE)
 GIVEN = ("work-item.md", "tasks.md", "answers.md", "feedback.md")
 LEFT_OUT = "[Left out, as it quotes a hidden test.]"
+DROP_ASK, DROP_YES = "drop it?", ("yes", "drop", "drop it")
 
 
 def found(engine: Engine, run: Run, by: list[str]) -> None:
@@ -261,15 +263,15 @@ def chose(engine: Engine, run: Run, choice: str, who: str = "") -> None:
 
 
 def may_drop(engine: Engine, run: Run) -> None:
-    """Refuses a drop by the Principal at this stop, unless the person's last answer to a question on dropping the run was a yes."""
+    """Refuses a drop by the Principal at this stop, unless the last word on the run is a whole yes to `Drop it?`: fresh_read.md, "A drop by the Principal"."""
     if not read_waits(run):
         return
     name = f"{run.repo}/{run.key}"
     log = engine.store.history()
     ended = max((at for at, e in enumerate(log) if e["type"] == "fresh_read_ended" and (e.get("repo"), e.get("key")) == (run.repo, run.key)), default=0)
-    said = [e["choice"] for e in log[ended:] if e["type"] == "decided" and name in e.get("runs", ()) and re.search(r"\bdrop", e["ask"], re.IGNORECASE)]
-    if not said or not re.match(r"(yes|drop)\b", said[-1], re.IGNORECASE):
-        raise stops.Refused(f"{name} stopped for a fresh read, so a drop needs the word of the person. Nothing was done. Ask `Drop it?` with `workshop ask <file>`, with `{name}` on its `Holds up:` line. Start the option for it with `Yes` or `Drop`. Drop it once they pick that.")
+    last = next((e for e in reversed(log[ended:]) if e["type"] in ("asked", "decided") and name in e.get("runs", ())), None)
+    if not last or last["type"] == "asked" or last["runs"] != [name] or last["ask"].casefold() != DROP_ASK or plain(last["choice"]) not in DROP_YES:
+        raise stops.Refused(f"{name} stopped for a fresh read, so a drop needs the word of the person. Nothing was done. Ask exactly `Drop it?` with `workshop ask <file>`. Name only `{name}` on its `Holds up:` line, and make one option exactly `Drop it`. Drop it once they pick that.")
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:

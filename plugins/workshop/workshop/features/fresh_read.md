@@ -48,9 +48,15 @@ No rule of the tick and no Operator touches this stop.
 
 ## A drop by the Principal
 
-You can drop the run as ever. The Principal needs your yes first. It asks with `workshop ask` and names the run on `Holds up:`.
+You can drop the run as ever. The Principal needs your yes first, which it gets with `workshop ask`. Workshop takes the yes only where all of these hold:
 
-The question must say drop. Your last answer to it must start with `Yes` or `Drop`.
+- The question is exactly `Drop it?`, in any case.
+- Its `Holds up:` line names this run and no other.
+- Your whole answer is `Yes`, `Drop` or `Drop it`. Where you pick an option, its words are your answer.
+- You gave it after the read ended.
+- Nobody has asked or answered another question on this run since.
+
+A typed `yes` picks the option the Principal recommends. A question asked after your yes ends it, even if the Principal takes that question back.
 
 ## A failed read
 

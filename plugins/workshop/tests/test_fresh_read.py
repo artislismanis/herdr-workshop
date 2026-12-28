@@ -597,6 +597,75 @@ class AtTheCommandLine(unittest.TestCase):
         self.assertIn("needs the word of the person", said)
         self.assertEqual(self.store.load("r", "1").stands, "stop")
 
+    def ask(self, ask="Drop it?", first="Drop it", holds_up="r/1 waits."):
+        card = f"Ask: {ask}\nWhy now: The read says so.\nOption 1: {first}\nOption 2: No, keep it\nRecommendation: 1, the read advised it.\nHolds up: {holds_up}\n"
+        (self.tmp / "card.md").write_text(card, encoding="utf-8")
+        code, said = self.run_main("ask", str(self.tmp / "card.md"))
+        self.assertEqual(code, 0, said)
+        return re.search(r"\d+", said)[0]
+
+    def decide(self, number, choice):
+        code, said = self.run_main("decide", number, choice)
+        self.assertEqual(code, 0, said)
+
+    def dropped(self):
+        """Whether the Principal could drop the run."""
+        _, said = self.run_main("drop", "r/1", "Not worth it.")
+        over = self.store.load("r", "1").over
+        self.assertNotEqual(over, "needs the word of the person" in said, said)
+        return over
+
+    def test_a_whole_yes_to_the_set_question_lets_the_principal_drop(self):
+        cases = {
+            "yes": ({}, "yes"),
+            "the number of the option": ({}, "1"),
+            "the words of the option": ({}, "drop it"),
+            "drop, typed": ({"first": "Yes"}, "Drop."),
+            "the question in capitals": ({"ask": "DROP IT?"}, "1"),
+        }
+        for name, (card, choice) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.decide(self.ask(**card), choice)
+                self.assertTrue(self.dropped())
+
+    def test_any_other_question_or_answer_lets_the_principal_drop_nothing(self):
+        cases = {
+            "more in the question": ({"ask": "Drop it? The design is wrong."}, "1"),
+            "less in the question": ({"ask": "Drop"}, "1"),
+            "a second run on the line": ({"holds_up": "r/1 and r/2 wait."}, "1"),
+            "another run on the line": ({"holds_up": "r/2 waits."}, "1"),
+            "a no": ({}, "2"),
+            "a yes with more to it": ({}, "Yes, after one more round"),
+            "an option with more to it": ({"first": "Drop it after one more round"}, "yes"),
+            "a no that says drop": ({}, "Drop nothing"),
+        }
+        for name, (card, choice) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.decide(self.ask(**card), choice)
+                self.assertFalse(self.dropped())
+
+    def test_a_new_question_on_the_run_ends_an_older_yes(self):
+        later = {
+            "still open": lambda: self.ask("Go on?", "Go on"),
+            "answered": lambda: self.decide(self.ask("Go on?", "Yes"), "1"),
+            "taken back": lambda: self.run_main("ask", "drop", self.ask("Go on?", "Go on")),
+            "the same one again": self.ask,
+            "with another run": lambda: self.ask("Go on?", "Go on", "r/1 and r/2 wait."),
+        }
+        for name, then in later.items():
+            with self.subTest(name):
+                self.setUp()
+                self.decide(self.ask(), "yes")
+                then()
+                self.assertFalse(self.dropped())
+        with self.subTest("on another run alone"):
+            self.setUp()
+            self.decide(self.ask(), "yes")
+            self.ask("Go on?", "Go on", "r/2 waits.")
+            self.assertTrue(self.dropped())
+
     def test_the_answer_to_a_question_is_logged_with_the_runs_it_names(self):
         (self.tmp / "card.md").write_text(test_asks.CARD + "Holds up: r/1 waits.\n", encoding="utf-8")
         self.assertEqual(self.run_main("ask", str(self.tmp / "card.md"))[0], 0)

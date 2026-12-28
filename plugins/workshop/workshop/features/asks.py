@@ -859,6 +859,7 @@ def add(engine: Engine, file: str) -> str:
     with locked_state(engine) as state:
         number = give_number(state)
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
+        engine.store.note("workshop", "asks", "asked", decision=number, runs=refs_of(held["holds_up"]))
     return f"Added decision {number}."
 
 
@@ -886,6 +887,11 @@ COMMANDS = {
     "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A stopped run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume it. It also starts no fix of a conflict with the PR below. A finished run isn't held. Such a fix can start there and push. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
 }
 EVENTS = {
+    "asked": Event(
+        "2026-12-28",
+        "The Principal or a Lead put a question on `workshop needs-you`.",
+        {"decision": Field("its number on the list", mark=NUMBER), "runs": Field("each run or PR its `Holds up:` line names")},
+    ),
     "decided": Event(
         "2026-12-22",
         "You answered a decision on `workshop needs-you`. Or a follow-up was filed or skipped.",
