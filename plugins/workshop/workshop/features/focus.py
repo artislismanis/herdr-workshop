@@ -24,6 +24,7 @@ from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_landing
 from ..open_prs import FOCUS_AGE, shared
 from ..pipeline import whole
+from ..reason_codes import read_waits
 from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
@@ -338,7 +339,7 @@ def stopped(look: Look) -> Iterator[str | ToolError]:
     asked = held_up(look.engine.store)
     for run in look.runs:
         key = ref(run)
-        if run.stands != "stop" or run.over or run.on_data or run.hold_reason or key in asked or key in settled or snoozed(look, run, run.pr, aside):
+        if run.stands != "stop" or read_waits(run) or run.over or run.on_data or run.hold_reason or key in asked or key in settled or snoozed(look, run, run.pr, aside):
             continue
         since = max((stamp(e["at"]) for e in look.of(run, "stop")), default=run.begun)
         if minutes := look.past(since, "stopped"):

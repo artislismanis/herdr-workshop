@@ -5,6 +5,7 @@ from typing import Any
 
 UNKNOWN = "unknown"
 ON_HOLD = "on-hold"
+FRESH_READ = "fresh-read"
 CODES = {
     "gate": "A planned step waits for your yes, or you said no at one",
     "question": "An agent or workshop asks you something",
@@ -23,6 +24,7 @@ CODES = {
     "broken": "A tool, an agent or the setup died, hung, ran out of time or can't start",
     "changed": "The branch, the PR or the checkout isn't as workshop left it",
     "report": "What an agent wrote is missing or can't be used",
+    FRESH_READ: "A new agent read the run after three send-backs, and the Principal picks what follows",
     UNKNOWN: "Nothing gave a code",
 }
 
@@ -102,6 +104,7 @@ KINDS = (
     ("blocked", r"No tests could be written|The app couldn't be run"),
     ("rejected", r"Rejected at "),
     ("your note", r"You stopped it at \S+ with a note|Done line \d+ is saved, but"),
+    ("fresh read", r"The fresh read of this run "),
     ("nothing to do", r"The agents changed nothing|\S+ has no new commits|This run works on a PR that exists|\S+ hasn't stopped"),
     ("other", r"The branch couldn't move onto the PR below it\."),
 )
@@ -115,6 +118,7 @@ BY_CODE: dict[str, tuple[str, tuple[str, ...]]] = {
     "rounds": ("round cap", ("watch", "step failed")),
     "conflict": ("conflict", ("stack", "commit refused", "other")),
     "question": ("question", ("setup", "blocked", "CI")),
+    FRESH_READ: ("fresh read", ()),
 }
 RAW_ERROR = r"\S+( \S+){0,2} +failed: "  # `<step> failed: <error>`, whose code is that of the error
 # For a stop with no code. Only the codes the figures ask about, each where no other code words a stop that way.
@@ -142,6 +146,11 @@ def own_code(run: Any) -> str:
 def stopped_as(run: Any, code: str) -> bool:
     """Whether the stop has this code, or none to go by. Its text settles the rest."""
     return own_code(run) in (code, "")
+
+
+def read_waits(run: Any) -> bool:
+    """Whether the run is stopped for the Principal to pick, after a fresh read."""
+    return run.stands == "stop" and own_code(run) == FRESH_READ
 
 
 def refused(run: Any) -> bool:

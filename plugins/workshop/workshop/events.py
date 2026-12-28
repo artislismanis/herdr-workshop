@@ -344,7 +344,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `fresh-read` for [a fresh read](../../docs/reference/workflow.md), or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),

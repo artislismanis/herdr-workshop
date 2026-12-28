@@ -26,7 +26,7 @@ PAIR = re.compile(r"###\s+#?(\S+)\s+and\s+#?(\S+)")
 LINE = re.compile(r"[-*]\s+\**(?:Rule of #?(?P<rule>\S+?)|(?P<name>Risk|Recommendation|Settled)):\**\s*(?P<said>.*)")
 # What a run logs with nobody deciding a rule. Any other kind of event asks the person: plan_clash.md, "What you have decided". `decided` repeats an act that has its own event.
 SETTLE_NOTHING = frozenset(
-    "board_ask budget check_failed checked claimed committed decided denied design_note discarded downgraded files_held files_outside_plan finding held hidden_checked hidden_reasons hidden_touched later operator_left operator_retried move_failed "
+    "board_ask budget check_failed checked claimed committed decided denied design_note discarded downgraded files_held files_outside_plan finding fresh_read_chosen fresh_read_ended fresh_read_started held hidden_checked hidden_reasons hidden_touched later operator_left operator_retried move_failed "
     "new_model odd_cases offline overlap_found panel plan_checked plan_clash_found premise_checked premise_compared profiled proof rated refused report_failed resumed retried review_skipped rule_retried "
     "send_back_cause sent_to shadow size_flagged sized soft_limit spent stalled step stepped_up tested unanswered went_on worktree write_retried"
     .split()

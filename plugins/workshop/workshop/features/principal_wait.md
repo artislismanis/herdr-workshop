@@ -14,6 +14,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | --- | --- |
 | `held`, with a `held_as` of `wait` | A run waits for the person, and still does |
 | `operator_left` | The Operator left a stop to the person, and the run is still stopped |
+| `stop`, with the code `fresh-read` | A [fresh read](fresh_read.md#the-stop) ended, and the Principal picks what follows |
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
 | `decided` | The person answered on the board or in a terminal, not through a chat |
@@ -32,6 +33,7 @@ The wait also quotes these:
 
 - The error of the last failed tick
 - What the Operator suggests
+- The advice of a fresh read, with the path of its report
 - Why a write failed
 - Why [the tick has not installed](install.md#installing-from-the-tick) a new `main` of workshop
 - The question the person answered and the answer

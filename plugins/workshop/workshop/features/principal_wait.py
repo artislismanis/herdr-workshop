@@ -13,6 +13,7 @@ from .. import cost, features, transcripts, updates, workstream_lead, workstream
 from ..engine import Engine
 from ..launch import config, config_path
 from ..merging import left_to_person, principal_hold
+from ..reason_codes import FRESH_READ
 from ..shell import ToolError
 from ..store import Run
 from ..tools import HANDED_ON, handover
@@ -39,6 +40,8 @@ def told_of(engine: Engine, event: dict[str, Any]) -> str:
     ref, kind = f"{event['repo']}/{event['key']}", event.get("held_as", event["type"])
     if kind == "wait" and still(engine, event, "wait"):
         said = f"{ref} waits for the person: {quoted(event['reason'])}"
+    elif kind == "stop" and event.get("reason_code") == FRESH_READ and still(engine, event, "stop"):  # the Operator never looks at one
+        said = f"{ref} is stopped after a fresh read, for you to pick: {quoted(event['reason'])}"
     elif kind == "operator_left" and still(engine, event, "stop"):  # a question it left has woken the chat already
         said = f"{ref} is stopped, and the Operator left it: {quoted(event['suggest']) if event['suggest'] else 'it suggests nothing'}"
     elif kind == "base_red":

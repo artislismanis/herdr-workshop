@@ -25,6 +25,7 @@ from .review import section, stat_of
 from .said import in_files
 from .settle import Hold, asleep
 from .events import came_back
+from .reason_codes import read_waits
 from .store import Run, Store, read_state, stamp
 from .tools import SHARED_SETTINGS
 from .throttle import DEFAULTS, Hours, ahead, hours_of, working
@@ -520,6 +521,8 @@ def heading(run: Run) -> str:
         return FOR_DATA
     if run.on_data and run.stands == "wait":
         return HEADINGS["finished"]
+    if read_waits(run):  # the Principal picks, so it waits on no person
+        return HEADINGS["working"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
 
@@ -643,7 +646,7 @@ def live(run: Run | None) -> bool:
 def pull_group(pr: dict[str, Any], run: Run | None) -> str:
     if not live(run):
         return MOVES[pr["move"]]
-    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn else "Needs you"
+    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn or read_waits(run) else "Needs you"
 
 
 def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:

@@ -224,6 +224,7 @@ class Loops(Case):
     """The work item pipeline, where qa and the AI review both send work back to build."""
 
     writes_notes = True
+    no_fresh_read = True
 
     def start(self):
         self.tools.tree = None

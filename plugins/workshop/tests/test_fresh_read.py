@@ -1,0 +1,563 @@
+"""A new agent reads a delivery at its third send-back, and the Principal picks: features/fresh_read.md."""
+
+import isolation  # noqa: F401
+import contextlib
+import io
+import itertools
+import json
+import os
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from workshop import __main__ as cli  # noqa: E402
+from workshop import boardview, hidden, operator, profiles, quarantine, rules, stops  # noqa: E402
+from workshop.features import asks, fresh_read, plan_clash, principal_wait  # noqa: E402
+from workshop.launch import locked  # noqa: E402
+from workshop.shell import ToolError  # noqa: E402
+from workshop.store import Run, Store  # noqa: E402
+import test_asks  # noqa: E402
+import test_second_check  # noqa: E402
+from fakes import Case, to_draft  # noqa: E402
+
+FINDING = "## Findings\n\n### F1 blocking: it breaks\n\nIn `a.py:1`.\n\nVERDICT: CHANGES_NEEDED\n"
+ANSWER = "## Cause\n\nThe list is built in two places.\n\nADVICE: go on\n"
+NAMES = ("fresh_read_started", "fresh_read_ended", "fresh_read_chosen")
+
+
+class Reading(Case):
+    writes_notes = True
+
+    def setUp(self):
+        super().setUp()
+        self.guesses = itertools.count(1)
+
+    def begin(self, security=False, restart=False):
+        pipeline = to_draft()
+        if security:
+            cell = profiles.build("M-medium", profiles.shipped()["M-medium"])
+            pipeline["steps"].insert([s["id"] for s in pipeline["steps"]].index("ai-review") + 1, next(s for s in cell["steps"] if s["id"] == "security"))
+        for step in pipeline["steps"]:
+            for rule in step.get("then", {}).values():
+                rule["max"] = 99
+        self.tools.replies = ["DIFFERENT | another theory"] * 200
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, restart=restart)
+        return self.build(self.plan(run))
+
+    def plan(self, run):
+        (self.kept() / "tasks.md").unlink(missing_ok=True)
+        return self.finish_agent(run, run.step_agent or "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
+
+    def build(self, run):
+        (self.kept() / "premise.md").write_text(f"PREMISE: guess {next(self.guesses)}\n", encoding="utf-8")
+        return self.finish_agent(run, run.step_agent, "build")
+
+    def review(self, run, text=FINDING):
+        return self.finish_agent(run, run.step_agent, "ai-review", text)
+
+    def sent(self, times, run=None):
+        """`ai-review` sends the work back this many times. It ends at `build`, which has yet to finish."""
+        run = run or self.begin()
+        for number in range(times):
+            run = self.review(run)
+            if number < times - 1:
+                run = self.build(run)
+        return run
+
+    def answer(self, text=ANSWER, number=0, code=0, **found):
+        folder = self.tools.reviewers[number]["folder"]
+        reply = {"result": text, "usage": {"input_tokens": 100, "output_tokens": 10}, "total_cost_usd": 0.5, **found}
+        (folder / "answer.json").write_text(json.dumps(reply), encoding="utf-8")
+        (folder / "exit").write_text(f"{code}\n", encoding="utf-8")
+
+    def tick(self):
+        fresh_read.tick_ended(self.engine, {})
+        return self.load()
+
+    def load(self):
+        return self.engine.store.load("repo", "DE-1")
+
+    def stopped(self, text=ANSWER):
+        self.sent(3)
+        self.answer(text)
+        return self.tick()
+
+    def events(self, kind):
+        return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
+
+    def readers(self):
+        return getattr(self.tools, "reviewers", [])
+
+    def prompts(self):
+        return len(self.tools.prompts)
+
+    def reader_prompt(self):
+        return (self.readers()[0]["folder"] / "prompt.md").read_text(encoding="utf-8")
+
+    def said(self):
+        return self.tools.prompts[-1][1]
+
+
+class Counting(Reading):
+    def test_each_send_back_adds_one_and_the_third_holds_the_build(self):
+        run = self.sent(2)
+        self.assertEqual((run.fresh_read["count"], self.readers()), (2, []))
+        run = self.build(run)
+        before = self.prompts()
+        run = self.review(run)
+        self.assertEqual((run.fresh_read["count"], run.fresh_read["state"], run.current["id"], run.stands), (3, "reading", "build", "working"))
+        self.assertEqual((len(self.readers()), self.prompts()), (1, before))
+        self.engine.advance(run)
+        self.assertEqual((len(self.readers()), self.prompts()), (1, before))
+
+    def test_retries_by_each_leave_the_count(self):
+        run = self.sent(1)
+        run.stands = "stop"
+        run = self.engine.retry(run, person=False)  # a rule of the tick
+        run.stands = "stop"
+        run = self.engine.retry(run, "Try once more.", person=False, who="The Operator")
+        self.engine.principal = True
+        run.stands = "stop"
+        run = self.engine.retry(run)
+        self.engine.principal = False
+        self.assertEqual(run.fresh_read["count"], 1)
+        run = self.review(self.build(run))
+        run = self.review(self.build(run))
+        self.assertEqual(len(self.readers()), 1)
+
+    def test_a_no_of_yours_counts_as_none(self):
+        run = self.sent(1)
+        run.stands = "stop"
+        run = self.engine.send_to(run, "tasks", "Plan it again.")
+        self.assertEqual(run.fresh_read["count"], 1)
+
+    def test_a_no_at_a_gate_counts_as_none(self):
+        run = self.begin()
+        self.engine._follow(run, {"id": "approve", "kind": "gate"}, {"goto": "build", "max": 9}, "REJECTED", "Not like this.")
+        self.assertEqual((run.current["id"], run.fresh_read), ("build", {}))
+
+    def test_findings_sent_to_build_from_the_round_limit_count_as_one(self):
+        for act in (lambda run: self.engine.send_to(run, "build", "Fix them."), self.engine.rethink):
+            with self.subTest(act):
+                self.setUp()
+                run = self.begin()
+                next(s for s in run.pipeline["steps"] if s["id"] == "ai-review")["then"]["CHANGES_NEEDED"]["max"] = 0
+                self.engine.save(run)
+                run = self.review(run)
+                self.assertEqual((run.stands, run.reason_code, run.fresh_read.get("count", 0)), ("stop", "rounds", 0))
+                self.assertEqual(act(run).fresh_read["count"], 1)
+
+    def test_two_reviewers_in_one_send_back_count_as_one(self):
+        run = self.review(self.begin(security=True))
+        self.assertEqual((run.current["id"], run.fresh_read), ("security", {}))
+        run = self.finish_agent(run, run.step_agent, "security", FINDING)
+        self.assertEqual((run.current["id"], run.fresh_read["count"]), ("build", 1))
+
+    def test_the_count_stands_through_retry_send_to_rethink_override_and_rework(self):
+        run = self.begin()
+        rule = next(s for s in run.pipeline["steps"] if s["id"] == "ai-review")["then"]["CHANGES_NEEDED"]
+        rule["max"] = 0
+        self.engine.save(run)
+        run = self.review(run)
+        seen = [run.fresh_read.get("count", 0)]
+        acts = (
+            self.engine.retry,
+            self.review,  # at the limit again
+            self.engine.rethink,
+            self.build,
+            self.review,
+            self.engine.accept,  # passed by hand, on to your-review
+            lambda run: self.engine.send_to(run, "build", "Rework it."),
+        )
+        for act in acts:
+            run = act(run)
+            seen.append(run.fresh_read.get("count", 0))
+        self.assertEqual(seen, sorted(seen))
+        self.assertEqual(seen[-1], 1)
+
+    def test_no_second_read_after_a_rework_from_your_review(self):
+        run = self.engine.retry(self.stopped())
+        run = self.review(self.build(run), "VERDICT: PASS\n")
+        self.assertIsNone(run.current)
+        run = self.engine.send_to(run, "build", "Rework it.")
+        self.sent(4, self.build(run))
+        self.assertEqual(len(self.readers()), 1)
+
+    def test_a_run_saved_with_no_count_counts_from_the_next_send_back(self):
+        run = self.begin()
+        run.rounds, run.fresh_read = 4, {}
+        self.engine.save(run)
+        self.assertEqual(self.sent(1, self.load()).fresh_read["count"], 1)
+
+    def test_a_restart_counts_from_zero_and_gets_its_own_read(self):
+        run = self.stopped()
+        self.engine.drop(run, "Start over.")
+        run = self.begin(restart=True)
+        self.assertEqual(run.fresh_read, {})
+        self.sent(3, run)
+        self.assertEqual(len(self.readers()), 2)
+
+
+class SecondCheck(test_second_check.Checks):
+    def test_its_send_back_counts(self):
+        self.checked(test_second_check.NOT_SAFE, stands="finished")
+        self.tools.statuses[self.run_().agent] = "idle"
+        self.tick()
+        self.assertEqual(self.run_().fresh_read["count"], 1)
+
+
+class TheReader(Reading):
+    def test_it_reads_the_work_item_the_plan_the_diff_and_each_report(self):
+        run = self.build(self.sent(2))
+        (self.kept() / "stale-1.ai-review.md").write_text(FINDING, encoding="utf-8")
+        self.review(run)
+        (reader,) = self.readers()
+        prompt = self.reader_prompt()
+        given = {path.name for path in (reader["folder"] / "in").iterdir()}
+        self.assertLessEqual({"work-item.md", "tasks.md", "diff.patch", "ai-review.md", "ai-review-1.md", "ai-review-2.md", "stale-1.ai-review.md"}, given)
+        for name in given - {"answers.md", "feedback.md"}:
+            self.assertIn(str(reader["folder"] / "in" / name), prompt)
+        self.assertIn(self.engine.store.files(self.load()), reader["closed"])
+        self.assertEqual(reader["work"], reader["folder"] / "checkout")
+
+    def test_it_can_change_nothing(self):
+        with mock.patch("workshop.features.fresh_read.launch_profile", wraps=fresh_read.launch_profile) as profile:
+            self.sent(3)
+        step = profile.call_args.args[0]
+        self.assertEqual((step["read_only"], step["tools"]), (True, ["Read", "Grep", "Glob"]))
+
+    def test_a_report_that_is_gone_or_wont_open_is_left_out_and_named(self):
+        run = self.sent(2)
+        for path in self.kept().glob("ai-review*.md"):
+            path.unlink()
+        run = self.build(run)
+        (self.kept() / "ai-review-9.md").mkdir()
+        self.review(run)
+        prompt = self.reader_prompt()
+        self.assertIn("the report of `ai-review` from send-back 1", prompt)
+        self.assertIn("`ai-review-9.md`, which can't be opened", prompt)
+
+    def test_another_command_can_take_the_lock_while_it_works(self):
+        self.sent(3)
+        done = []
+        self.assertTrue(locked(self.engine.store.root, lambda: done.append((self.tick(), self.engine.advance(self.load())))))
+        self.assertEqual((len(done), self.load().fresh_read["state"]), (1, "reading"))
+
+
+class TheStop(Reading):
+    def test_it_stops_with_its_own_code_the_advice_and_the_report(self):
+        self.sent(3)
+        notes, moves, said = list(getattr(self.tools, "notes", [])), list(self.source.moves), list(self.source.sent)
+        self.answer()
+        run = self.tick()
+        report = self.engine.store.files(run) / "fresh-read.md"
+        self.assertEqual((run.stands, run.reason_code, run.current["id"]), ("stop", "fresh-read", "build"))
+        self.assertEqual(run.reason, f"The fresh read of this run advises to go on. Its report is {report}.")
+        self.assertEqual(report.read_text(encoding="utf-8"), ANSWER)
+        self.assertIn(str(report), self.engine.explain(run))
+        self.assertEqual((getattr(self.tools, "notes", []), self.source.moves, self.source.sent), (notes, moves, said))
+        self.assertNotEqual(boardview.heading(run), "Needs you")
+        self.assertEqual(operator.stopped(run), "")
+        self.assertIsNone(rules.match(run.reason, run.reason_code))  # no rule of the tick retries it
+        self.assertEqual(quarantine._outcome(self.engine.store.events(run))[0], "skip")
+        (spent,) = [e for e in self.events("spent") if e["step"] == "fresh-read"]
+        self.assertEqual(spent["usd"], 0.5)
+
+    def test_the_log_has_one_start_and_one_end(self):
+        self.sent(3)
+        self.now += 120
+        self.answer()
+        self.tick()
+        self.engine.advance(self.tick())
+        (started,), (ended,) = self.events(NAMES[0]), self.events(NAMES[1])
+        self.assertEqual((ended["minutes"], ended["advice"], ended["read"]), (2.0, "go on", started["read"]))
+        self.assertEqual(len([e for e in self.events("stop") if e.get("reason_code") == "fresh-read"]), 1)
+        self.assertLessEqual(set(NAMES), plan_clash.SETTLE_NOTHING)
+
+    def test_wait_wakes_the_principal_with_the_advice_quoted_and_the_path(self):
+        run = self.stopped()
+        (event,) = [e for e in self.events("stop") if e.get("reason_code") == "fresh-read"]
+        told = principal_wait.told_of(self.engine, event)
+        self.assertIn('for you to pick: "The fresh read of this run advises to go on.', told)
+        self.assertIn(str(self.engine.store.files(run) / "fresh-read.md"), told)
+
+    def test_the_stop_offers_both_ways_on(self):
+        options, _, _ = self.engine.choices(self.stopped())
+        self.assertEqual([command for _, command, _ in options], ["retry", "send-to tasks"])
+
+    def test_each_failed_read_stops_with_no_advice_and_no_second_read(self):
+        def limit():
+            self.now += self.readers()[-1]["limit"] + 1
+
+        cases = {
+            "error": lambda: self.answer("boom", code=1, is_error=True),
+            "usage limit": lambda: self.answer("Claude AI usage limit reached|999", code=1, is_error=True),
+            "time limit": limit,
+            "no advice line": lambda: self.answer("I think it is fine."),
+            "two answers": lambda: self.answer("ADVICE: go on\nADVICE: drop\n"),
+            "empty": lambda: self.answer(""),
+        }
+        for name, fail in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.sent(3)
+                fail()
+                run = self.tick()
+                self.assertEqual((run.stands, run.reason_code, run.fresh_read["advice"]), ("stop", "fresh-read", ""))
+                self.assertIn("there is no advice", run.reason)
+                run = self.sent(1, self.engine.retry(run))
+                self.assertEqual((len(self.readers()), run.stands), (1, "working"))
+
+    def test_an_answer_with_no_advice_is_still_kept(self):
+        run = self.stopped("I think it is fine.")
+        self.assertEqual((self.engine.store.files(run) / "fresh-read.md").read_text(encoding="utf-8"), "I think it is fine.\n")
+
+    def test_a_reader_that_cannot_start_stops_the_run(self):
+        with mock.patch.object(self.tools, "start_reviewer", side_effect=ToolError("no claude")):
+            run = self.sent(3)
+        self.assertEqual((run.stands, run.reason_code), ("stop", "fresh-read"))
+        self.assertIn("no claude", run.reason)
+        self.assertFalse(Path(run.fresh_read["folder"], "checkout").exists())
+
+    def test_a_tick_that_dies_at_the_launch_ends_by_the_time_limit(self):
+        run = self.sent(2)
+        run = self.build(run)
+        with mock.patch.object(self.tools, "start_reviewer", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.review(run)
+        run = self.tick()
+        self.assertEqual((run.stands, run.fresh_read["state"]), ("working", "reading"))
+        self.now += run.fresh_read["limit"] + 1
+        run = self.tick()
+        self.assertEqual((run.stands, run.reason_code), ("stop", "fresh-read"))
+        self.assertFalse(Path(run.fresh_read["folder"], "checkout").exists())
+        self.assertEqual(self.readers(), [])
+
+
+class Choosing(Reading):
+    def test_to_go_on_builds_with_the_findings_and_the_rounds_used(self):
+        run = self.stopped()
+        loops, rounds, sender, prompt = dict(run.loops), run.rounds, run.sender, run.next_prompt
+        before = self.prompts()
+        run = self.engine.retry(run)
+        self.assertEqual((run.stands, run.current["id"], run.fresh_read["state"]), ("working", "build", "chosen"))
+        self.assertEqual((run.rounds, sender), (rounds, "ai-review"))
+        self.assertEqual(run.loops["ai-review"], loops["ai-review"])  # its rounds stay used
+        self.assertGreater(self.prompts(), before)
+        self.assertEqual(prompt, "fix.md")
+        self.assertIn("ai-review.md", self.said())
+        (chosen,) = self.events("fresh_read_chosen")
+        self.assertEqual((chosen["choice"], chosen["by"]), ("go on", "person"))
+
+    def test_to_change_the_design_plans_again_from_the_report(self):
+        run = self.stopped(ANSWER.replace("go on", "change the design"))
+        self.engine.principal = True
+        self.tools.own_commits = lambda work, base: ["abc123"]  # `rethink` would refuse the run for these
+        run = self.engine.send_to(run, "tasks", "One list, one place.")
+        self.assertEqual((run.stands, run.current["id"]), ("working", "tasks"))
+        self.assertIn(str(self.engine.store.files(run) / "fresh-read.md"), self.said())
+        (chosen,) = self.events("fresh_read_chosen")
+        self.assertEqual((chosen["choice"], chosen["by"]), ("change the design", "principal"))
+        run = self.build(self.plan(run))
+        self.sent(3, run)
+        self.assertEqual(len(self.readers()), 1)
+
+    def test_the_principal_drops_only_after_the_person_answered_a_question_on_it(self):
+        run = self.stopped()
+        self.engine.principal, self.engine.environ = True, {}
+        with self.assertRaisesRegex(stops.Refused, "needs the word of the person"):
+            self.engine.drop(run, "Not worth it.")
+        self.assertEqual(self.load().stands, "stop")
+        card = {"ask": "Drop it?", "why_now": ["The read says so."], "options": [[1, "Yes"], [2, "No"]], "picked": 1, "why": "Advised.", "holds_up": "repo/DE-1."}
+        asks.record(self.engine, asks.principal_row("ask|1", {"card": card, "since": "", "number": 1}), "Yes", "chat")
+        self.engine.drop(self.load(), "They said yes.")
+        (chosen,) = self.events("fresh_read_chosen")
+        self.assertEqual((chosen["choice"], chosen["by"]), ("drop", "principal"))
+
+    def test_you_drop_it_as_ever(self):
+        self.engine.drop(self.stopped(), "Not worth it.")
+        self.assertEqual([e["by"] for e in self.events("fresh_read_chosen")], ["person"])
+
+    def test_a_move_while_it_reads_stops_it_and_its_answer_changes_nothing(self):
+        moves = {
+            "drop": lambda run: self.engine.drop(run, "Stop."),
+            "send-to": lambda run: self.engine._send_back(run, "Plan again.", "tasks", stopped=True),
+            "override": lambda run: self.engine.accept(run),
+        }
+        for name, move in moves.items():
+            with self.subTest(name):
+                self.setUp()
+                run = self.sent(3)
+                move(run)
+                self.assertEqual((self.tools.stopped.count(5001), run.fresh_read["state"]), (1, "off"))
+                before = self.load()
+                self.answer()
+                after = self.tick()
+                self.assertEqual((after.stands, after.step, after.reason), (before.stands, before.step, before.reason))
+                self.assertEqual([e["advice"] for e in self.events("fresh_read_ended")], [""])
+
+
+    def test_a_restart_while_it_reads_stops_it_and_the_new_run_hears_nothing(self):
+        self.sent(3)
+        run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, restart=True)
+        self.assertEqual((self.tools.stopped.count(5001), run.fresh_read), (1, {}))
+        self.answer()
+        self.assertEqual(self.tick().stands, run.stands)
+        self.assertEqual([e["advice"] for e in self.events("fresh_read_ended")], [""])
+
+
+class AtTheCommandLine(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        (self.tmp / "config.toml").write_text("[repos.r]\npath = '/'\n", encoding="utf-8")
+        for patch in (
+            mock.patch.dict(os.environ, {"WORKSHOP_CONFIG": str(self.tmp / "config.toml"), "XDG_STATE_HOME": tmp.name, "CLAUDECODE": "1"}),
+            mock.patch("workshop.acting.sent_by_principal", return_value=True),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("WORKSHOP_VIA", None)
+        self.store = Store(cli.state_root())
+        run = Run("r", "1", "/x", "main", test_asks.PIPELINE, stands="stop", step=2, reason="The fresh read of this run advises to drop.", reason_code="fresh-read")
+        self.store.save(run)
+        self.store.event(run, "fresh_read_ended", read="a1", step="verify", minutes=1.0, advice="drop", failed="")
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = cli.main(list(argv))
+        return code, out.getvalue()
+
+    def test_a_drop_from_the_chat_of_the_principal_is_refused(self):
+        _, said = self.run_main("drop", "r/1", "Not worth it.")
+        self.assertIn("needs the word of the person", said)
+        self.assertEqual(self.store.load("r", "1").stands, "stop")
+
+    def test_the_answer_to_a_question_is_logged_with_the_runs_it_names(self):
+        (self.tmp / "card.md").write_text(test_asks.CARD + "Holds up: r/1 waits.\n", encoding="utf-8")
+        self.assertEqual(self.run_main("ask", str(self.tmp / "card.md"))[0], 0)
+        (found,) = [one for one in json.loads(self.run_main("needs-you", "--json")[1])["decisions"] if one["kind"] == "lead"]
+        code, said = self.run_main("decide", str(found["number"]), "1")
+        self.assertEqual(code, 0, said)
+        self.assertEqual([e["runs"] for e in self.store.history() if e["type"] == "decided"], [["r/1"]])
+
+
+class HiddenTests(Reading):
+    SECRET = "assert totals_of(basket_of_three) == Decimal('17.40')"
+
+    def test_neither_the_planner_nor_the_builder_gets_the_text_of_a_hidden_test(self):
+        tree = self.kept() / hidden.FOLDER / hidden.TREE
+        tree.mkdir(parents=True)
+        (tree / "test_totals.py").write_text(f"def test_totals():\n    {self.SECRET}\n", encoding="utf-8")
+        run = self.sent(2)
+        (self.kept() / "proof.md").write_text(self.SECRET, encoding="utf-8")
+        self.review(self.build(run))
+        self.answer(f"## Cause\n\nThe proof says:\n{self.SECRET}\n\nADVICE: change the design\n")
+        with mock.patch("workshop.hidden.in_pipeline", return_value=True):  # the step that writes them isn't in this pipeline
+            run = self.tick()
+        report = (self.engine.store.files(run) / "fresh-read.md").read_text(encoding="utf-8")
+        self.assertIn("ADVICE: change the design", report)
+        self.assertNotIn(self.SECRET, report + run.reason)
+        run = self.engine.send_to(run, "tasks", "Plan again.")
+        self.build(self.plan(run))
+        self.assertNotIn(self.SECRET, "".join(text for _, text in self.tools.prompts))
+
+
+class Properties(Reading):
+    def test_the_count_never_goes_down(self):
+        """A rule that always holds, on random runs of acts from a fixed seed."""
+        for seed in range(12):
+            with self.subTest(seed=seed):
+                self.setUp()
+                rng, run = random.Random(seed), self.begin()
+                count, walked = 0, []
+                for _ in range(14):
+                    at = run.current["id"] if run.current else ""
+                    if run.stands == "working" and at == "build" and run.fresh_read.get("state") != "reading":
+                        acts = {"build": self.build, "retry": self.again, "send-to": self.plan_it}
+                    elif run.stands == "working" and at == "ai-review":
+                        acts = {"send-back": self.review, "rework": self.plan_it}
+                        if rng.random() < 0.6:
+                            acts = {"send-back": self.review}
+                    elif run.stands == "working" and at == "build":
+                        acts = {"answer": self.read, "override": lambda run: self.engine.accept(run)}
+                    elif run.stands == "working" and at == "tasks":
+                        acts = {"plan": self.plan}
+                    elif run.stands == "stop":
+                        acts = {"retry": self.engine.retry, "override": self.engine.accept, "send-to": self.plan_it}
+                    else:
+                        break
+                    name = rng.choice(sorted(acts))
+                    walked.append(name)
+                    run = acts[name](run)
+                    now = run.fresh_read.get("count", 0)
+                    self.assertGreaterEqual(now, count, walked)
+                    self.assertLessEqual(len(self.readers()), 1, walked)
+                    count = now
+
+    def again(self, run):
+        run.stands = "stop"
+        return self.engine.retry(run)
+
+    def plan_it(self, run):
+        run.stands = "stop"
+        return self.engine.send_to(run, "tasks", "Plan again.")
+
+    def read(self, run):
+        self.answer()
+        return self.tick()
+
+    def test_a_second_tick_or_one_after_a_kill_starts_no_second_read_or_end(self):
+        """The same result when run twice, with a tick killed at random places from a fixed seed."""
+        engine_class = type(self.engine)
+        kills = {
+            "launch": lambda: mock.patch.object(self.tools, "start_reviewer", side_effect=KeyboardInterrupt),
+            "stop": lambda: mock.patch.object(engine_class, "_stop_run", side_effect=KeyboardInterrupt),
+            "close": lambda: mock.patch("workshop.features.fresh_read.reviewer_settings", side_effect=KeyboardInterrupt),
+            "save": lambda: mock.patch.object(engine_class, "save", side_effect=KeyboardInterrupt),
+        }
+        for seed in range(16):
+            with self.subTest(seed=seed):
+                self.setUp()
+                rng = random.Random(seed)
+                run = self.build(self.sent(2))
+                first = rng.choice(["launch", None])
+                if first:
+                    with kills[first](), self.assertRaises(KeyboardInterrupt):
+                        self.review(run)
+                else:
+                    self.review(run)
+                    self.answer()
+                walked = [first]
+                for _ in range(6):
+                    act = rng.choice(["tick", "advance", "stop", "close", "save", "later"])
+                    walked.append(act)
+                    if act == "tick":
+                        self.tick()
+                    elif act == "advance":
+                        self.engine.advance(self.load())
+                    elif act == "later":
+                        self.now += 100_000
+                    else:
+                        try:
+                            with kills[act]():
+                                self.tick()
+                        except KeyboardInterrupt:
+                            pass
+                self.now += 100_000
+                self.tick()
+                run = self.tick()
+                self.assertEqual(len(self.readers()), 0 if first else 1, walked)
+                self.assertEqual((len(self.events("fresh_read_started")), len(self.events("fresh_read_ended"))), (1, 1), walked)
+                self.assertEqual((run.stands, run.reason_code, run.fresh_read["state"]), ("stop", "fresh-read", "ran"), walked)
+
+
+if __name__ == "__main__":
+    unittest.main()

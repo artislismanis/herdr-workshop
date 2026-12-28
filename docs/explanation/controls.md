@@ -125,7 +125,7 @@ Agents use your `gh` login unless you name tokens. A token limits what `gh` does
 
 A delivery takes its budget from `max_usd`, else from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each step ends. One long step can pass the budget.
 
-A cap on rounds stops endless send-backs. Reconcile looks check stacks and split designs, under their own daily cap.
+A cap on rounds stops endless send-backs. A delivery with a plan also gets a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) at its third one. Reconcile looks check stacks and split designs, under their own daily cap.
 
 The throttle holds new work and new steps near your Claude limits. It also holds them where you use up the week too fast. Running steps still finish.
 

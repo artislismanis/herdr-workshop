@@ -238,6 +238,7 @@ class Table(Case):
 
 class Weakened(Case):
     writes_notes = True
+    no_fresh_read = True
 
     def to_proof(self, *kept, bug="no"):
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft("proof", *kept), self.source, commands={"test": 'pytest "$TEST"'})

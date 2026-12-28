@@ -568,8 +568,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
     engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
-    by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and acting.sent_by_principal(root)
-    engine.principal = by_principal and not decided and command in WORDED_COMMANDS
+    by_principal = command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person and acting.sent_by_principal(root)
+    engine.principal = by_principal and not decided and command in WORDED_COMMANDS | {"drop"}
     engine.deciding = decided
 
     def again(*args: str, still: Callable[[], None] = still) -> int:

@@ -1080,6 +1080,7 @@ def stacked_on_a_conflict(case, run):
 
 class Case(unittest.TestCase):
     writes_notes = False  # set where a test about something else is asked for a design note
+    no_fresh_read = False  # set where a test about something else sends work back three times: features/fresh_read.md
 
     def change_later(self, path, text):
         """Rewrites a file but keeps its modified time. Until the test ends, `Path.stat` and `Path.lstat` read a change time a second on."""
@@ -1108,6 +1109,10 @@ class Case(unittest.TestCase):
         self.now = 1000.0
         self.throttle = FakeThrottle()
         self.engine = self.fresh_engine()
+        if self.no_fresh_read:
+            later = mock.patch("workshop.features.fresh_read.AT", 99)
+            later.start()
+            self.addCleanup(later.stop)
 
     def fresh_engine(self):
         # A new engine on the same state folder: what a crash and restart leaves.
