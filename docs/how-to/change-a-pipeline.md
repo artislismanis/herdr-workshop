@@ -143,6 +143,8 @@ A builder may depart from the surrounding code, a standard or the plan, and list
 
 The builder builds to that rule and no wider. A wider change that the work can do without is a follow-up, under `## Departures`. Where the work needs that change, the builder asks you first.
 
+The report of the builder feeds the pull request, which anyone can read in a public repo. The report gives the number of security faults left open and no details. The builder puts those in `left-open.md`, in the folder of the run.
+
 Under `## Tests`, the builder pairs each change in behaviour with a test. A review can send the work back for a fault. The builder then fixes it in each line the branch changed.
 
 If that type of fault comes back, the builder writes down a rule against it. That comes before any code.

@@ -16,6 +16,8 @@ Its report is `{report}`. Where it marks its findings by kind, fix only the `blo
 
 Look for the same fault in every line the branch changed, and fix it there too. That is part of what it found, and a different fault is not. Where a line the branch did not change has it, only say so in your report.
 
+Anyone may read your report on the pull request. A security fault you leave open is never described there, `## Departures` included, nor in a commit or the code. Add it to `{run}/left-open.md` instead, with each place that has it. In the report, say only how many such faults there are.
+
 A fault comes back when a numbered report in `{run}`, such as `ai-review-1.md` or `security-1.md`, has one of the same type. With no numbered report, this is the first round. For such a fault, before any code, add three things below the `PREMISE:` line of `{run}/premise.md`, none starting with `PREMISE:`:
 
 - the rule in one line

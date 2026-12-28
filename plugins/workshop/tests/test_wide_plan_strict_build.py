@@ -51,6 +51,10 @@ class WidePlanStrictBuild(unittest.TestCase):
     def test_a_design_note_takes_the_place_of_the_three_things(self):
         self.says("fix.md", "Where you're asked for a design note, follow that and skip these three")
 
+    def test_an_open_security_fault_stays_out_of_what_the_pull_request_carries(self):
+        for name in ("build.md", "fix.md"):
+            self.says(name, "A security fault you leave open is never described there, `## Departures` included, nor in a commit or the code", "Add it to `{run}/left-open.md` instead", "say only how many such faults there are")
+
     def test_the_shipped_fix_still_fixes_nothing_else(self):
         self.assertIn("Fix what it found, nothing else", next(self.texts("fix.md")))
 
