@@ -110,6 +110,7 @@ Go and do something else until your pull request is ready. If a step fails, [sta
 
 ## Go further
 
+- [Take your first issue to a draft pull request](docs/tutorials/getting-started.md)
 - [Follow a work item from idea to merge](docs/reference/workflow.md)
 - [See what an agent can't do](docs/reference/safety.md)
 - [Check what workshop does without you](docs/explanation/controls.md)

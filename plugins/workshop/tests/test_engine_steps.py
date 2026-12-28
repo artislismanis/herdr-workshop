@@ -25,7 +25,7 @@ from workshop.store import FOCUS, Run, Store, run_fields  # noqa: E402
 from workshop.throttle import Throttle  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from workshop.tools import HUNG, CommitRefused, Tools  # noqa: E402
-from fakes import Case, FakeSource, FakeThrottle, FakeTools, TEMPLATE, to_draft  # noqa: E402
+from fakes import Case, FakeSource, FakeThrottle, FakeTools, SUMMARY, TEMPLATE, to_draft  # noqa: E402
 
 
 class Commands(unittest.TestCase):
@@ -472,30 +472,31 @@ class PrText(Case):
         return self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
 
     def test_the_pr_takes_the_title_and_text_it_wrote(self):
-        run = self.written("DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
+        run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.stands, "finished")
+        self.assertEqual(self.tools.commits, ["DE-1: Title"])
         self.assertEqual(self.tools.edited_with[0], "DE-1 Move the facts")
-        self.assertEqual(self.tools.edited_with[1], "## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
+        self.assertEqual(self.tools.edited_with[1], f"{SUMMARY}\n<details><summary>Description: Why.</summary>\n\n## Description\n\nWhy.\n\n</details>\n\n<details><summary>Related Issue: DE-1</summary>\n\n## Related Issue\n\nDE-1\n\n</details>\n\n<details><summary>How to revert: Revert the squash commit.</summary>\n\n## How to revert\n\nRevert the squash commit.\n</details>")
 
     def test_a_heading_left_out_goes_back_once_with_what_is_missing(self):
-        run = self.written("DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## How to revert\n\nRevert the squash commit.")
+        run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual((run.stands, run.current["id"]), ("working", "pr-text"))
         self.assertIn("no `## Related Issue` heading", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
     def test_a_title_without_the_key_goes_back(self):
-        run = self.written("Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
+        run = self.written(f"Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.current["id"], "pr-text")
         self.assertIn("must start with DE-1", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
     def test_a_pr_that_exists_gets_the_new_text(self):
         self.tools.pr = "https://example.test/pr/1"
-        self.written("DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
+        self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(self.tools.edited, [("https://example.test/pr/1", "DE-1 Move the facts")])
 
     ROW = "| Keeps the lines | pass | `test_keeps` |"
     TABLE = f"| Criterion | Status | Evidence |\n|---|---|---|\n{ROW}"
     BUILT = f"## Acceptance criteria\n\n{TABLE}\n\n## How to revert\n\nRevert the squash commit.\n"
-    TEXT = "DE-1 Move the facts\n\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1"
+    TEXT = f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1"
 
     def test_the_table_and_how_to_revert_reach_the_pr_text(self):
         self.built = self.BUILT

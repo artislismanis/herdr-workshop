@@ -52,6 +52,12 @@ class Deciding(unittest.TestCase):
             with self.subTest(guard=guard):
                 self.assertEqual(decide(health(checks=RED), entry(), replace(ON, **{guard: True})), ("", ""))
 
+    def test_a_checkout_behind_clean_merges_of_the_base_gets_a_reply_and_no_fix(self):
+        behind = replace(ON, behind=True)
+        self.assertEqual(decide(health(), entry(), behind, {"pr": [1]}), ("reply", ""))
+        for found in (health(checks=RED), health("CONFLICTING", [])):
+            self.assertEqual(decide(found, entry(), behind, {"pr": [1]}), ("", ""))
+
     def test_the_same_head_is_tried_once_for_each_kind(self):
         tried = entry(tried={"ci": "a"})
         self.assertEqual(decide(health(checks=RED), tried, ON), ("", ""))

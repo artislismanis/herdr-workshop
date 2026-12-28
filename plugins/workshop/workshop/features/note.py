@@ -274,7 +274,7 @@ def note_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
     locked(lambda: print(note(engine, argv)))
 
 
-COMMANDS = {"note": Command(USAGE, 2, note_command)}
+COMMANDS = {"note": Command(USAGE, 2, note_command, does="What it does: Leaves guidance for the agent that builds. A build agent at work gets it at once. At any later step it stays unread. `--stop` also ends the step at work and stops the run. The work item then gets a comment and is marked blocked. Edits with no commit stay. `--done-line` changes the plan. It can send the run back to `acceptance-tests`, with a comment on the work item.\nNext: A run with an unread note goes back to `build` before it ships, even with its reviews passed. After `--stop`, the run stays stopped until it is set going again.\nUndo: A note can't be taken back. A second note can correct it.")}
 
 EVENTS = {
     "note_left": Event(

@@ -356,6 +356,14 @@ def fix_reason(fix: dict[str, Any]) -> str:
     return f"{fix['title']}\n\n{fix['body']}".strip()
 
 
+def _summary_of(url: str) -> str:
+    """The message of a squash: the summary on top of the PR as GitHub has it. Nothing where it has none, and GitHub then writes the message."""
+    from .pr_folds import squash_message  # here, as proof.py imports this module
+
+    pr = run_json("gh", "pr", "view", url, "--json", "body,commits")
+    return squash_message(pr.get("body") or "", [commit.get("messageBody") or "" for commit in pr.get("commits") or []])
+
+
 class CommitRefused(ToolError):
     """The repo's own commit checks said no. Their output says why."""
 
@@ -1705,9 +1713,10 @@ class Tools:
         """By the first method the repo allows, squash before a merge commit before a rebase. GitHub refuses it if the PR's head isn't sha."""
         allowed = run_json("gh", "repo", "view", url.split("/pull/")[0], "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
         method = next(flag for key, flag in (("squashMergeAllowed", "--squash"), ("mergeCommitAllowed", "--merge"), ("rebaseMergeAllowed", "--rebase")) if allowed[key])
+        said = _summary_of(url) if method == "--squash" else ""
         try:
             try:
-                run("gh", "pr", "merge", url, method, "--match-head-commit", sha, *(["--admin"] if admin else []))
+                run("gh", "pr", "merge", url, method, "--match-head-commit", sha, *(["--admin"] if admin else []), *(["--body", said] if said else []))
             except ToolError as refused:
                 if "part of a stack" not in str(refused):
                     raise
@@ -2698,7 +2707,8 @@ class Tools:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
             run_it = f'env $4 {path}"$5" -P -c "$6" "$7" "$8" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
-            wrapper = f'{run_it}; echo $? > "$2"; sh -c "$3" >/dev/null 2>&1'
+            # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
+            wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
             pid = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env).pid

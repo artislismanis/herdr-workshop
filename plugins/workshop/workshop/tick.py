@@ -16,16 +16,16 @@ from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
-from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of, waiting
-from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
-from .merging import finish_merges, forget_updates, review_due, saved_landing
+from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
+from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
+from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
 from .shell import ToolError, dns_failure, hosts, limited_by
-from .sources import ReplySource, failures, for_key, left_queue, make_source, needs_labels
+from .sources import failures, for_key, left_queue, make_source, needs_labels
 from .store import HERDR, SNAPSHOT, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
 from .without_me import reply_pushes
@@ -406,9 +406,25 @@ def look_again(engine: Engine, before: float, looked: list[Look]) -> None:
     if looked and state.get("looked") == looked[0].at:  # not where another has looked since
         engine.store.write(outcomes.STATE, state | {"looked": before})
 
+def only_updates(engine: Engine, run: Run, at: str, head: str) -> bool:
+    """Whether the PR has nothing on top of the commit at but clean merges of its base, whoever made them. A failed read counts as no, and the watch goes on."""
+    try:
+        while head != at:
+            parents = engine.tools.parents(run.pr, head)
+            if len(parents) != 2 or not engine.tools.took_base(Path(run.worktree), run.pr, *parents, head, run.base):
+                return False
+            head = parents[0]
+    except STOPS as failed:
+        engine.store.event(run, "check_failed", reason=f"comparing the checkout with {run.pr}: {failed}")
+        return False
+    return True
+
 def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str, Any]) -> Facts:
     head, work, active = health["head"], Path(run.worktree), running(engine)
     red = {c["name"] for c in health["checks"] if c["state"] in (*FAILED_CHECKS, "SKIPPED")}  # as at `ci`
+    changed = bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch))
+    lags = bool(run.worktree) and not changed and (at := engine.tools.head(work)) != head
+    behind = lags and only_updates(engine, run, at, head)
     return Facts(
         on=True,
         days=cfg["repos"][run.repo].get("watch_days", WATCH_DAYS),
@@ -418,7 +434,8 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         working=engine.tools.agent_status(run.agent) in ("working", "blocked"),
         rework=(engine.store.files(run) / "rework.md").exists(),
         # A checkout that isn't at the PR's head, say after someone else's push, would get a fix it can't push.
-        unfinished=bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch) or engine.tools.head(work) != head),
+        unfinished=changed or lags and not behind,
+        behind=behind,
         full=len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
         replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
@@ -445,8 +462,7 @@ def hear_comments(engine: Engine, cfg: dict[str, Any], run: Run, entry: dict[str
             entry = entry | {"seen": comment_ids(found)}
             engine.keep_watched(run.pr, entry)
             return entry, {}
-        trusted, _ = ReplySource(Path(run.repo_path), cfg["repos"][run.repo].get("bots", [])).said(run.key, found)
-        return entry, waiting(trusted, found["viewer"], entry)
+        return entry, unheard(cfg, run, found, entry)
     except STOPS as failed:
         engine.store.event(run, "check_failed", reason=f"comments: {failed}")
         return entry, {}
@@ -518,6 +534,8 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
             what, begin_it = ("reply", begin_reply) if action == "reply" else (f"{action} fix", begin_fix_conflict if action == "conflict" else begin_fix_ci)
             print(f"{run.repo}: starting the {what} on {run.pr}")
             try:
+                if facts.behind:
+                    engine.tools.follow_pr(Path(run.worktree), run.branch, run.base, health["head"])
                 begin_it(engine, cfg, run.pr)
             except (Stop, PipelineError, *STOPS) as failed:
                 if limited_by(failed):
@@ -712,16 +730,17 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
         consulted = consult_operator(engine, cfg)
         check_chat(engine, cfg, root)
-        started, waited = time.monotonic(), []
+        waited, turns = [], []
 
         def turn() -> None:
+            turns.append(HOLDING[-1])
             if waited:
                 engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
             tick(engine, cfg, consulted, batch)
             workstream_lead.collect(engine)
 
         if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-            print(f"Held the lock for {time.monotonic() - started:.1f}s")
+            print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
         poll(cfg, engine.store)
         sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
         score(engine, cfg, root)  # this late, as its model calls delay only the install

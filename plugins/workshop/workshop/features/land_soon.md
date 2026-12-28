@@ -1,6 +1,24 @@
 # A merge that starts within a minute
 
-`workshop land-soon` starts a waiting [merge of the tick](land.md#landing-from-the-tick) without waiting for the next tick. The tick starts it as a process of its own. You never need to type it.
+`workshop land-soon` makes a [merge of the tick](land.md#landing-from-the-tick) without waiting for the next tick. It picks a PR as its run ends, and it starts a merge that waits. Workshop starts it as a process of its own. You never need to type it.
+
+## As a run ends
+
+Workshop saves a request for one pick and starts `land-soon` at once, when:
+
+- A delivery run finishes with a PR.
+- A second check says `safe`, or a second AI review passes.
+- A run that fixes CI or a conflict on the PR goes green.
+
+The last two need a finished run that delivered the PR. Nothing starts where the tick can't merge in that repo. Both `merge-finished` and `merge` have to be in `[operator] act`. [`without_me.merge`](without_me.md) has to list a size and risk there.
+
+The PR has to pass [the rules for a merge by the tick](land.md#landing-from-the-tick). Where a rule holds the PR, it doesn't merge. The next tick looks at it again.
+
+One pick clears all requests made before it. A tick at work makes the pick itself, between two runs. The process then finds nothing left to pick.
+
+The request is in `landing-look.json`. A file that is missing, empty or broken counts as no request.
+
+Where the process can't start, the event log says why. The run still ends as it would, and the next tick picks the PR.
 
 ## The look
 
@@ -16,14 +34,14 @@ A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the ne
 
 ## When it stops
 
-- No merge waits
+- No merge waits, and no request for a pick is left
 - `merge-finished` or `merge` leaves `[operator] act`
 - The schedule is off
 - The config has a mistake that other commands refuse. The event log says which
 
 It reads the config and the schedule at each look. It reads both again once it has the lock. It does so once more after the look for clashes. The lock and the look for clashes can each take minutes.
 
-It makes no GitHub call during the hourly limit. Only one runs on a machine at a time. After an install it starts again on the new code. A run agent can't start it.
+It makes no GitHub call during the hourly limit. A later tick makes the pick. Only one runs on a machine at a time. After an install it starts again on the new code. A run agent can't start it.
 
 If the process dies, the next tick takes over. A saved merge is in `merging.json`. A PR that waits for the base alone is in `landing-next.json`.
 
@@ -34,3 +52,13 @@ If the process dies, the next tick takes over. A saved merge is in `merging.json
 - `merged_by_tick`: the PR merged
 
 The wait runs from `passed` in the first `merge_ready` for a commit to `merged_by_tick`. That time includes any wait for the lock. Where GitHub gives no time, `passed` is blank.
+
+## The time from the end of a run to its merge
+
+`workshop stats` prints the middle and the slowest time, and how many merges they rest on. `--json` has the same as [`run_end_to_merge`](stats.md#figures-from-other-features).
+
+The time starts when the delivery run last ended before the merge. That is its `finished` event, or `restack_ended` after a `restack` step. It ends at `merged_by_tick`. A PR that a rule held counts too. These merges don't count:
+
+- One with no such event before it
+- One where the clock moved back
+- One you make yourself

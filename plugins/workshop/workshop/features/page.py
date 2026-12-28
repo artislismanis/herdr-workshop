@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .. import where
+from .. import short, where
 from ..boardview import data_line, name, number_of, title_in
 from ..engine import Engine
 from ..engine_base import DATA_GATES, MERGED_PRS
@@ -135,14 +135,22 @@ def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str,
         names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
         about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
         found += entry(
-            f"**{one.number}.** {plain(one.ask)}",
+            f"**{one.number}.** {plain('; '.join(part.long_ask or part.ask for part in one.shorts))}",
             f"For: {', '.join(names)}" if names else "",
             *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
             f"Do: {by_hand(engine, one)}{way(one)}",
-            *(f"Why now: {why}" for why in one.why_now if one.kind == "queue"),
+            *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind == "queue"),
+            f"Holds up: {one.holds_up}",
+            *(advice(part) for part in one.shorts if part.reason),
             *asks.advice_of(one, at),
         )
     return found
+
+
+def advice(part: short.Short) -> str:
+    """The pick by its text, as the page lists no options."""
+    text = dict(part.options).get(part.picked, "").rstrip(".")
+    return f"Recommendation: {part.picked}. {text}. {part.reason}" if text else f"Recommendation: {part.reason}"
 
 
 def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:
@@ -231,7 +239,7 @@ def next_up(engine: Engine, label: Callable[[str], str], queue: list[str], canno
 def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], runs: list[Run], unread: str) -> str:
     at = engine.clock()
     work_items, label = asks.work_items_of(runs), titles(engine, runs)
-    queue, cannot, decisions = start_order(engine, cfg), {}, tonight.waiting(engine, cfg)
+    queue, cannot, decisions = start_order(engine, cfg), {}, asks.listing(engine, cfg)
 
     def cant(ref: str, why: object) -> None:
         cannot[ref] = str(why)
@@ -319,4 +327,4 @@ def tick_done(engine: Engine, cfg: dict[str, Any]) -> None:
     write(engine, cfg)
 
 
-COMMANDS = {"page": Command("page [add <part> <text> | drop <number>]", 0, command)}
+COMMANDS = {"page": Command("page [add <part> <text> | drop <number>]", 0, command, does="What it does: It touches no run. `add` puts a line on the now and next page of the person, and `drop` takes one off. With or without a word, it writes the page again and takes off lines whose work item has ended.\nNext: No run moves.\nUndo: `workshop page drop <number>` for a line you added. Add a dropped line again.")}

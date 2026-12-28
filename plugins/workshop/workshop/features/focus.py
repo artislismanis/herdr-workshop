@@ -588,4 +588,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     return None
 
 
-COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command)}
+COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command, does="What it does: `--top` names the work item that comes first for the Principal. It changes no run and no order in the queue. Without it, the command only reads.\nNext: The run stays at its step.\nUndo: Run it again with the work item that was on top.")}

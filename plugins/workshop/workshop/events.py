@@ -280,6 +280,7 @@ EVENTS = {
         "A new work item was given a risk as its preparing began, or `workshop rate` settled one. A line from `workshop rate` has the work item's key with no `prep-` in front.",
         {"risk": Field("`low`, `medium` or `high`", mark=NAME), "by": Field("`you` when you chose it, passed a flag or added the label during a rating, `label` from the work item's label, `ai` from `workshop rate`, `default` with none of these", mark=NAME), "suggested": Field("the risk suggested to you, empty if none", mark=NAME)},
     ),
+    "restack_ended": Event("2026-12-27", "A delivered run went back to waiting on its PR, once an agent had settled the clash of a move.", {"pr": Field("the PR's URL", mark=ID)}),
     "restacked": Event("2026-11-23", "A stacked branch was moved to follow the one below it.", {"onto": ONTO, **MOVE, "head": Field("the branch's own head after the move", "2026-12-17", mark=ID)}),
     "resumed": Event("2026-10-31", "A held run was set going again."),
     "retried": Event("2026-10-31", "A stopped step was set to run again.", {"note": NOTE}, BY),

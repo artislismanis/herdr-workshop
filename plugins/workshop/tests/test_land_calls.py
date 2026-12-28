@@ -15,7 +15,9 @@ import test_land
 from fakes import FakeTools
 from test_land import TOP, URL
 from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS
+from workshop.basewatch import LAG
 from workshop.features import asks
+from workshop.merging import finish_merges
 from workshop.shell import Offline, ToolError
 from workshop.sources import GitHubSource, PrepareSource, WorkItem
 from workshop.tick import start_reviews
@@ -67,7 +69,7 @@ class GitHub:
         pr = self.prs[number]
         every = {
             "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
-            "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "mergeStateStatus": "CLEAN",
+            "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "commits": [], "mergeStateStatus": "CLEAN",
         }
         return {name: every[name] for name in fields.split(",")}
 
@@ -243,6 +245,20 @@ class Calls(test_land.Lands):
         self.hub.base["ci"] = "SUCCESS"
         self.tick()
         self.assertEqual(self.hub.merged, [URL])
+
+    def test_one_merge_at_a_time_in_a_repo(self):
+        self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
+        self.pr(draft=False, checks={"ci": "PENDING"})
+        self.next_one()
+        self.tick()
+        self.assertEqual((self.hub.merged, self.hub.prs["10"]["draft"], self.said(TOP)[2]), ([], True, "another merge in this repo goes first"))
+        self.pr(checks={"ci": "SUCCESS"})
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL])
+        self.now += LAG  # the fake base never moves, so wait until the tick takes it as it is: features/land.md
+        finish_merges(self.engine, self.cfg())
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL, TOP])
 
     def for_good(self):
         return {

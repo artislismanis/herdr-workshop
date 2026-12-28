@@ -3,6 +3,7 @@ __doc__ = """Usage: workshop tick | advance | start <repo> <key>... [--over-cap]
 
 import fcntl
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -131,6 +132,14 @@ def forms(usage: str) -> list[str]:
 
 def full_usage(added: dict[str, features.Command]) -> str:
     return " | ".join([__doc__, *(one.usage for one in added.values())])
+
+
+def help_text(command: str) -> str:
+    """The usage of a command, then what it does to a run where it acts. Empty for a name that is no command."""
+    added = features.gather("COMMANDS", COMMANDS, "__main__.py") if command != "update" else {}
+    own = [form for form in forms(full_usage(added)) if form.split()[0] == command]
+    does = added[command].does if command in added else effects.DOES.get(command, "")
+    return "\n".join(filter(None, ["Usage: workshop " + " | ".join(own), does])) if own else ""
 
 
 def merge_asks(words: list[str]) -> list[tuple[str, str]]:
@@ -266,9 +275,11 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         decisions = [one.entry() for one in asks.listing(engine, cfg)]
         print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
+    found = asks.listing(engine, cfg)
+    listed = {(one.repo, one.key) for one in found if one.run}
     for run in runs:
-        why = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else run.reason
-        print(f"{run.label:9} {run.repo}/{run.key} {why}\n          {engine.next_action(run)}")
+        why = "" if (run.repo, run.key) in listed else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
+        print(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
     for url, notice in dropped.items():
         print(f"{'dropped':9} {url} {notice['why']}")
     for url, entry in red.items():
@@ -277,7 +288,7 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(f"{'clash':9} {merge_clash.said(clash)}")
     for pair in untested:
         print(f"{'untested':9} {merge_clash.said_untested(pair)}")
-    if found := asks.listing(engine, cfg):
+    if found:
         print("\n".join(["Decisions:", *map(asks.text_of, found)]))
 
 
@@ -342,7 +353,23 @@ def run_update(engine: Engine, root: Path) -> None:
         raise ToolError(MOVED if code_commit() != STARTED else "Not updating: a tick or another command holds the lock. Try again in a moment.")
 
 
-ADVANCE_WAIT = 180  # seconds, longer than a tick takes, the Operator's look included
+def advance_once(root: Path, work: Callable[[], None]) -> None:
+    """One `advance` waits at a time, with no limit, as it stands for each event behind it: docs/reference/commands.md."""
+    if not (mark := line.claim(root)):
+        return
+
+    def walk() -> None:
+        mark.close()  # before the first run is read, so an event from here on gets an `advance` of its own
+        work()
+
+    if not locked(root, walk, math.inf, "advance"):  # the code changed, and old code must not write what newer code reads
+        again = str(Path(__file__).resolve().parents[1] / "bin" / "workshop")
+        try:
+            os.execv(again, [again, "advance"])
+        except OSError as failed:
+            raise ToolError(f"Workshop was updated while this `advance` waited, and it can't start again: {failed}. The next tick picks the runs up.") from failed
+
+
 NAMES_A_RUN = {"start", "resume", "pr", "rerequest", "merge", "merge-listed", "merge-after", "reply", "fix-ci", "fix-conflict", "claim", "review", "ci", "approve", "send-to", "cause", "answer", "keep", "retry", "rethink", "override", "drop", "tidy", "sweep"}  # their first word is a work item or a PR, never text a person wrote
 
 
@@ -372,12 +399,12 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     expected = os.environ.pop(tools.STOP_ENV, None)
     if argv[1:2] in (["--help"], ["-h"]):  # ahead of everything a command does, the hooks and the config included
         try:
-            added = features.gather("COMMANDS", COMMANDS, "__main__.py") if command != "update" else {}
+            said = help_text(command)
         except ToolError as broken:
             print(f"workshop: {broken}", file=sys.stderr)
             return 1
-        if own := [form for form in forms(full_usage(added)) if form.split()[0] == command]:
-            print("Usage: workshop " + " | ".join(own))
+        if said:
+            print(said)
             return 0
     if command == "reject" or command == "retry" and any(re.fullmatch(r"--to(=\S*)?", word) for word in argv):
         key, *_ = [*(word for at, word in enumerate(argv[1:], 1) if not word.startswith("--to") and argv[at - 1] != "--to"), "<[repo/]key>"]
@@ -597,7 +624,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "tick":
                 timed_tick(engine, cfg, root)
             case "advance":
-                locked(root, lambda: advance_all(engine), ADVANCE_WAIT, "advance")  # an agent's event comes once, so a busy tick mustn't drop it
+                advance_once(root, lambda: advance_all(engine))
             case "start":
                 return each(root, "start", [word for word in argv[2:] if not word.startswith("--")], begun)
             case "needs-you" if "--tonight" in argv:

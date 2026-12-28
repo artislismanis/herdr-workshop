@@ -10,11 +10,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fakes import Case, old_order
+from fakes import SUMMARY, Case, old_order
 from workshop import launch, profiles
 from workshop.board import Board
 from workshop.features import note, plan_clash
-from workshop.engine_base import CI_MINUTES, CI_SETTLE, Stop, holding, with_theirs
+from workshop.engine_base import CI_MINUTES, CI_SETTLE, Stop, holding
 from workshop.engine_safety import Safety
 from workshop.pipeline import load
 from workshop.scanners import Missing
@@ -30,7 +30,7 @@ READY, PASS = "VERDICT: READY\n", "## Findings\n\nVERDICT: PASS\n"
 BLOCKS = "## Findings\n\n### F1 blocking: Lines are lost\n\nIn a.py:3.\n\nVERDICT: CHANGES_NEEDED\n"
 ROWS = "| Criterion | Status | Evidence |\n|---|---|---|\n| It works | pass | `a.py:1` |\n"
 BUILT = f"## Acceptance criteria\n\n{ROWS}\n## How to revert\n\nRevert the squash commit.\n"
-TEXT = f"DE-1 Move the facts\n\nWhy it moved.\n\n## Testing\n\n{ROWS}\n## How to revert\n\nRevert the squash commit.\n"
+TEXT = f"DE-1 Move the facts\n\n{SUMMARY.replace('Nobody could find them.', 'Why it moved.')}\n## Testing\n\n{ROWS}\n## How to revert\n\nRevert the squash commit.\n"
 
 
 class Early(Case):
@@ -688,22 +688,26 @@ class FinalText(Early):
         self.says("ai-review", PASS)
         with mock.patch(f"{__name__}.TEXT", TEXT.replace("Why it moved.", "Why it moved twice.")):
             self.says("pr-text", READY)
-        self.assertEqual(self.tools.body, f"{TEXT.partition(chr(10) * 2)[2].replace('it moved.', 'it moved twice.').rstrip()}\n\n## Added by hand\n\nAsk Kim before the merge.\n- [ ] Kim said yes\n")
+        for line in ("Why it moved twice.", "Ask Kim before the merge.", "- [ ] Kim said yes"):
+            self.assertEqual(self.tools.body.count(line), 1, self.tools.body)
+        self.assertNotIn("still running", self.tools.body)
 
-    def test_any_line_a_person_adds_is_in_the_next_text(self):
-        pick = random.Random(14680)
-        for _ in range(300):
-            sent = "\n".join(pick.choices(["one", "two", "", "## Why", "- three"], k=pick.randint(1, 8))) or "one"
-            lines, theirs = sent.splitlines(), [f"mine {n}" for n in range(pick.randint(0, 4))]
-            for line in theirs:
-                lines.insert(pick.randint(0, len(lines)), line)
-            found = "\n".join(lines)
-            with self.subTest(sent=sent, found=found):
-                once = with_theirs("New.\n", sent, found)
-                self.assertEqual(sorted(line for line in once.splitlines() if line.startswith("mine")), theirs)
-                self.assertEqual(with_theirs("New.\n", "New.\n", once), once)
-                if not theirs:
-                    self.assertEqual(once, "New.\n")
+    def test_the_first_text_is_not_kept_as_a_persons(self):
+        for lost in (False, True):
+            with self.subTest(lost=lost):
+                self.setUp()
+                self.reviewed()
+                if lost:  # a kill as the PR opened, so `open-pr` runs again with no copy of what it sent
+                    (self.kept() / "pr-sent.json").unlink()
+                    self.run_.step, self.run_.phase = self.run_.index_of("open-pr"), ""
+                    self.engine._draft_pr(self.run_)
+                    self.run_.step = self.run_.index_of("pr-text")
+                    self.run_.phase = "prompted"
+                self.tools.body += "\n\nAsk Kim before the merge."
+                self.says("pr-text", READY)
+                self.assertIn("Why it moved.", self.tools.body)
+                self.assertIn("Ask Kim before the merge.", self.tools.body)
+                self.assertNotIn("still running", self.tools.body)
 
     def test_a_restart_keeps_what_a_person_wrote_on_the_open_pr(self):
         self.to_review(checks=GREEN)
@@ -826,7 +830,7 @@ class OldOrder(Early):
                     if saved:  # a file from before the new fields
                         path = self.engine.store.path("repo", "DE-1")
                         kept = json.loads(path.read_text(encoding="utf-8"))
-                        for name in ("checks_at", "checks_started", "text_up", "text_sent", "leaks_told", "leaks_accepted", "leaks_noticed"):
+                        for name in ("checks_at", "checks_started", "text_up","leaks_told", "leaks_accepted", "leaks_noticed"):
                             del kept[name]
                         path.write_text(json.dumps(kept), encoding="utf-8")
                         self.run_ = self.engine.store.load("repo", "DE-1")

@@ -16,6 +16,7 @@ from ..boardview import APPLY, digest_of, edit_card, edit_digest, edit_hooks, vi
 from ..engine import Engine
 from ..engine_base import REFUSED_EDIT, STOPS, Stop, next_number
 from ..events import ID, Event, Field
+from ..pr_folds import fold_new, keep_edit
 from ..review import with_own_lines
 from ..store import Run, read_state, stamp, write_whole
 from . import Command, pre_existing
@@ -544,10 +545,15 @@ def _send(engine: Engine, pr: str) -> None:
         _owe(engine, pr, {})
         return
     run = engine.store.load(entry["repo"], entry["key"])
+
+    def listing(text: str) -> str:
+        return fold_new(text, _put(text, entry["found"]))
+
     try:
         before = engine.tools.pr_state(pr, fresh=True).get("body") or ""  # as it is now, as others edit it too
-        if (body := _put(before, entry["found"])) != before:
+        if (body := listing(before)) != before:
             engine.tools.edit_pr_body(Path(run.worktree or run.repo_path), pr, body)
+            keep_edit(engine, pr, listing)
     except STOPS as failed:
         if str(failed) != entry.get("failed"):  # said once, not on each tick
             engine.store.event(run, "check_failed", reason=f"adding the protected files to {pr}: {failed}")
@@ -600,7 +606,7 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     return 0
 
 
-COMMANDS = {"apply-edit": Command("apply-edit <[repo/]key> [<digest>]", 1, command, names_run=True)}
+COMMANDS = {"apply-edit": Command("apply-edit <[repo/]key> [<digest>]", 1, command, names_run=True, does="What it does: Applies the diff of an agent to a protected file in the worktree, once the person has read it and typed `yes`. Workshop refuses it to every agent, the Principal too.\nNext: The same step carries on, and its agent hears that the diff is in.\nUndo: None here. Ask for the opposite change with a note.")}
 EVENTS = {
     "protected_edit_applied": Event(
         "2026-12-23",

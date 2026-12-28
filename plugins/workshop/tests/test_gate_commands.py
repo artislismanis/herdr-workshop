@@ -236,7 +236,7 @@ class GateCommands(test_send_to.Sends):
             for options, on in zip(texts, built):
                 rows += [([text, text + (effect if i == on else " (sends the plan back)")], ("approve" if i == on else "send-to tasks", text)) for i, text in enumerate(options, 1)]
             boxes = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
-            shown = [([label], tuple(sends)) for (_, label, _), (_, _, *sends) in zip(question_guard.labelled(boxes[0]), boxes[0].options)]
+            shown = [([label], tuple(sends)) for (_, label), (_, _, *sends) in zip(question_guard.labelled(boxes[0]), boxes[0].options)]
             whole = {f"{cased}{end}{mark}" for names, _ in rows for name in names for cased in (name, name.upper()) for end in ("", ".") for mark in ("", " (Recommended)")}
             starts = {start for options in made for _, some in options for start in some} | {re.split("[.:,]", text)[0] for options in texts for text in options}
             for said in [*dice.sample(sorted(whole), 8), *dice.sample(sorted(starts), min(6, len(starts)))]:
@@ -266,7 +266,7 @@ class GateCommands(test_send_to.Sends):
             on = 1 if n < len(LOOK_ALIKES) else dice.randint(1, len(texts))
             self.plan([texts], [on], [dice.randint(1, len(texts))])
             [box] = question_guard.gate_cards(question_guard.gate_row(self.engine, run))
-            for (whole, label, _), (number, _, *sends) in zip(question_guard.labelled(box), box.options):
+            for (whole, label), (number, _, *sends) in zip(question_guard.labelled(box), box.options):
                 yes = ("approve", texts[on - 1])
                 same = number == len(texts) + 1 and yes[1] == "Start building"  # the gate's own yes, worded as the option the plan is built on
                 for click in [name + mark for name in {label: 1, whole: 1} for mark in ("", " (Recommended)", " (recommended)")]:  # the hook takes either name

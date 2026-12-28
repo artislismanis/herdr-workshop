@@ -91,7 +91,8 @@ class Listed(unittest.TestCase):
         self.assertEqual(sorted(found), ["gate", "lead", "merge", "stop", "talk"])
         self.assertEqual(found["merge"]["ref"], PR)
         self.assertEqual(found["lead"]["recommendation"], {"option": 2, "why": "it keeps them apart."})
-        self.assertEqual([o["text"].split(":")[0] for o in found["stop"]["options"]], ["Run it again (recommended)"])
+        self.assertEqual([o["text"].split(":")[0] for o in found["stop"]["options"]], ["Run it again"])
+        self.assertEqual(found["stop"]["recommendation"], {"option": None, "why": ""})
 
     def test_a_run_and_its_pr_are_one_entry(self):
         self.save("1", stands="finished", pr=PR, reason="")
@@ -161,7 +162,7 @@ class Listed(unittest.TestCase):
         self.save("4", stands="working", below="3")
         first, second = self.listed()
         self.assertEqual((first["ref"], first["holds_up"]), ("r/2", "r/3, r/4 wait on this."))
-        self.assertEqual(second["holds_up"], "Only this run waits.")
+        self.assertEqual(second["holds_up"], "")
 
     def test_yes_sends_the_recommendation_and_logs_it_once(self):
         self.stop("1")
@@ -355,18 +356,18 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_prints_each_decision(self):
         self.stop("1")
         _, out, _ = self.run_main("needs-you")
-        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     Holds up: Only this run waits\.\n     Recommendation: 1\. Run it again.*\n     Age: \d+s$")
+        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     Why it matters: It waits for you at verify\.\n     1\. Run it again: may clear .*\n     Age: \d+s$")
+        self.assertEqual(out.count("The verify step failed."), 1)
 
     def test_each_kind_of_decision_has_its_age(self):
         self.stop("1")
         self.stop("2", stands="wait", step=1, reason="plan needs your approval.")
         self.pr()
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
         (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
-        self.assertEqual(sorted(one["kind"] for one in self.listed()), ["draft", "gate", "lead", "merge", "stop"])
+        self.assertEqual(sorted(one["kind"] for one in self.listed()), ["gate", "lead", "merge", "stop"])
         _, out, _ = self.run_main("needs-you")
-        self.assertEqual(len(re.findall(r"(?m)^     Age: \d+[smhd]", out)), 5, out)
+        self.assertEqual(len(re.findall(r"(?m)^     Age: \d+[smhd]", out)), 4, out)
 
     def test_a_dropped_merge_stays_when_the_merge_fails(self):
         self.store.write("dropped-merges.json", {PR: {"why": "its run went back to work", "run": "", "told": True}})
@@ -407,15 +408,6 @@ class Listed(unittest.TestCase):
         self.assertEqual(listed.read_text(encoding="utf-8"), f"{PR}\n")
         self.assertEqual(self.only()["your_key"], "a")
 
-    def test_a_drafted_follow_up_is_skipped_by_its_number(self):
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
-        one = self.only()
-        self.assertEqual((one["kind"], one["ref"]), ("draft", "r/1"))
-        code, _, err = self.run_main("decide", str(one["number"]), "2")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(self.listed(), [])
-        self.assertEqual([e["choice"] for e in self.decided()], ["Skip it"])
-
     def test_talk_opens_the_talk_and_keeps_the_entry(self):
         self.stop("1")
         number = self.only()["number"]
@@ -454,11 +446,10 @@ class Listed(unittest.TestCase):
         self.pr()
         dropped = "https://github.com/o/r/pull/6"
         self.store.write("dropped-merges.json", {dropped: {"why": "its run went back to work", "run": "", "told": True}})
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
         (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         found = self.listed()
-        self.assertEqual(sorted(one["kind"] for one in found), ["draft", "draft", "draft", "gate", "lead", "merge", "merge", "stop", "talk"])
+        self.assertEqual(sorted(one["kind"] for one in found), ["draft", "draft", "gate", "lead", "merge", "merge", "stop", "talk"])
 
     def test_a_settled_run_has_no_entry_and_a_snoozed_one_comes_last(self):
         self.stop("1")
@@ -479,9 +470,9 @@ class Listed(unittest.TestCase):
             card = stopcards.cards(engine, run)[0]
             one = found[f"r/{run.key}"]
             self.assertEqual(one["ask"], card.question)
-            self.assertEqual([o["text"] for o in one["options"]], [label.removesuffix(" (recommended)") for label, command, _ in card.options if command not in ("send-back", "drop-it")])
+            self.assertEqual([o["text"] for o in one["options"]], [says for says, (_, command, _) in zip(card.says, card.options) if command not in ("send-back", "drop-it")])
             self.assertEqual(one["why_now"], [line.removeprefix("Why now: ") for line in card.context if not line.startswith("Recommendation: ") and line not in card.background])
-            self.assertEqual((one["background"], bool(one["background"])), ([*card.background], one["kind"] == "gate"))
+            self.assertEqual(one["background"], [*card.background])
         self.assertEqual(found["r/1"]["recommendation"], {"option": 2, "why": "it keeps them apart."})
         self.assertEqual([(o["number"], o["text"]) for o in found["r/1"]["options"]], [(2, "Add a new table."), (1, "Use the existing table.")])
 
@@ -528,7 +519,7 @@ class Listed(unittest.TestCase):
     def test_a_bad_entry_is_skipped_and_the_good_one_stays(self):
         draft = {"state": "waiting", "number": 1, "repo": "r", "key": "1", "title": "T", "problem": "P", "fix": "F"}
         (cli.state_root() / "follow-ups.json").write_text(json.dumps({"drafts": [{}, draft]}))
-        self.assertEqual([one["ref"] for one in self.listed()], ["r/1"])
+        self.assertEqual([one.number for one in asks.drafted(self.store)], [1])
 
     def test_odd_values_in_the_lists_own_file_still_print(self):
         self.stop("1")
@@ -584,7 +575,7 @@ class Listed(unittest.TestCase):
         run = Run("r", "1", "/x", "main", {"name": "x", "steps": steps}, stands="wait", step=1, reason="Create it?")
         self.store.save(run)
         one = self.only()
-        self.assertIn("can't be read", one["why_now"][0])
+        self.assertIn("can't read its card", one["why_now"][0])
         code, _, err = self.run_main("decide", str(one["number"]), "do it")
         self.assertEqual(code, 1)
         self.assertIn("workshop drop r/1", err)
@@ -677,12 +668,13 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_gives_each_recommendation_of_a_series(self):
         self.stop("1", stands="wait", step=0, reason=f"plan asks: {CARD}{CARD.replace('widgets', 'gadgets')}")
         out = self.run_main("needs-you")[1]
-        self.assertIn("widgets? 2. Add a new table. it keeps them apart.", out)
-        self.assertIn("gadgets? 2. Add a new table. it keeps them apart.", out)
+        first, second = (out.index(f"Which table holds {what}?") for what in ("widgets", "gadgets"))
+        self.assertIn("Recommendation: 2, it keeps them apart.", out[first:second])
+        self.assertIn("Recommendation: 2, it keeps them apart.", out[second:])
 
     def test_plain_needs_you_leaves_the_mark_off_a_recommendation(self):
         self.stop("1", stands="wait", step=0, reason=f"plan asks: {CARD}")
-        self.assertIn("Recommendation: 2. Add a new table.. it keeps them apart.", self.run_main("needs-you")[1])
+        self.assertIn("Recommendation: 2, it keeps them apart.", self.run_main("needs-you")[1])
 
     def test_a_list_that_cannot_be_read_does_not_stop_an_answer(self):
         self.stop("1")
@@ -708,12 +700,11 @@ class Listed(unittest.TestCase):
         workstreams.split(self.store, "r", [("1", ""), ("2", "1")], "design")
         self.assertEqual(self.holds(), {"r/prep-1": ["r/1", "r/2"]})
 
-    def test_a_merged_work_item_and_a_drafted_follow_up_hold_nothing(self):
+    def test_a_merged_work_item_holds_nothing(self):
         self.stop("1", stands="wait", step=1, reason="Release it?", pr=PR, merged_by="me")
         self.save("2", stands="working", below="1", pr="https://github.com/o/r/pull/8")
         self.pr(state="merged", move="done", url="https://github.com/o/r/pull/8")
-        self.store.write("follow-ups.json", {"drafts": [{"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "t", "problem": "p", "fix": "f"}]})
-        self.assertEqual([one["holds"] for one in self.listed()], [[], []])
+        self.assertEqual([one["holds"] for one in self.listed()], [[]])
 
     def test_a_named_work_item_that_was_closed_holds_nothing(self):
         self.save("1", stands="finished", left_as="dropped", reason=WORK_ITEM_CLOSED)

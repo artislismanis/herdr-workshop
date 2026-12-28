@@ -16,6 +16,7 @@ from ..store import Run
 from ..without_me import allowed, pr_cell
 
 NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the checks on its base alone, for features/land_soon.md
+LOOK = "landing-look.json"  # that a run ended green and no pick has been made since, for features/land_soon.md
 
 EVENTS = {
     "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
@@ -154,6 +155,7 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
     """
     with sole(engine, LANDING_LOCK) as mine:
         if mine:  # else the process that has it writes these
+            engine.store.write(LOOK, {})  # first, so a pick that dies is left to the next tick
             cells = start_merges(engine, cfg) if landing_on(cfg) else {}
             engine.store.write(LANDING_HELD, engine.holds)
             engine.store.write(VERDICTS, {"at": engine.clock(), "prs": engine.verdicts, "cells": cells})
@@ -182,7 +184,9 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
     for name in cfg["repos"]:
         if not allowed(cfg, name, "merge"):
             continue
-        waiting = {layer for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name for layer in entry.get("stack", [url])}
+        merges = {url: entry for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name}
+        waiting = {layer for url, entry in merges.items() for layer in entry.get("stack", [url])}
+        taken = any(not entry.get("aside") for entry in merges.values())
         runs = [r for r in saved if r.repo == name and r.pr and delivered(saved, name, r.pr) == r]
         rated = found.get("cells", {})
         for run in runs:  # held ones too, as a hold stops the merge rule before it reads labels
@@ -199,8 +203,10 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                     engine.holds.setdefault(run.pr, left[run.pr]["held"])
         runs.sort(key=lambda r: r.pr not in tried)  # one already set out on goes first
         merged, passed_over = False, []
-        while runs and not waiting:
+        while runs and not taken:
             run = runs.pop(0)
+            if run.pr in waiting:
+                continue
             if merged and before.get(run.pr, {}).get("kind") in ("leave", "refuse"):
                 passed_over.append(run)  # left to a person, so not in line
                 continue

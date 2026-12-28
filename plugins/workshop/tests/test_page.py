@@ -117,13 +117,13 @@ class Page(unittest.TestCase):
         self.doCleanups()
         self.setUp()
 
-    def test_each_decision_but_a_follow_up_is_on_the_page_once_in_order_with_its_number(self):
+    def test_each_decision_is_on_the_page_once_in_order_with_its_number(self):
         for seed in range(25):
             with self.subTest(seed=seed):
                 self.reset()
                 self.random_state(random.Random(seed))
                 decisions = json.loads(self.run_main("needs-you", "--json"))["decisions"]
-                wanted = [one["number"] for one in decisions if not one["ask"].startswith(asks.FOLLOW_ASK)]
+                wanted = [one["number"] for one in decisions]
                 self.run_main("page")
                 shown = [int(found) for found in re.findall(r"(?m)^- \*\*(\d+)\.\*\* ", self.part("Needs you"))]
                 self.assertEqual(shown, wanted)
@@ -186,6 +186,22 @@ class Page(unittest.TestCase):
         self.assertIn("  - Work item r/3: Talk three", by["Talk three"])
         self.assertRegex(by["Fix me"], rf"  - Do: .*`workshop (reply|fix-ci) {PR}`")
         self.assertIn(f"  - For: {PR}", by["Fix me"])
+
+    def test_an_entry_says_what_it_holds_up_and_what_to_pick_with_the_reason(self):
+        card = self.config.parent / "card.md"
+        card.write_text("Ask: Which table?\nWhy now: Two could hold it.\nOption 1: The old one.\nOption 2: A new one.\nRecommendation: 2, it is apart.\nHolds up: r/1 waits.\n", encoding="utf-8")
+        self.run_main("ask", str(card))
+        self.save("2", at="build", stands="stop", reason="The build failed.")
+        self.run_main("page")
+        by = {title: next(one for one in re.split(r"(?m)^(?=- )", self.part("Needs you")) if title in one) for title in ("Which table?", "The build failed.")}
+        self.assertIn("  - Holds up: r/1 waits.\n  - Recommendation: 2. A new one. it is apart.\n", by["Which table?"])
+        self.assertIn("  - Holds up: Only this run waits.\n", by["The build failed."])
+        self.assertNotIn("Recommendation: ", by["The build failed."])  # no reason, so no pick
+
+    def test_a_queue_question_has_its_facts_as_background(self):
+        one = asks.Found("queue|r/7", "queue", "Queue r/7: Title?", ref="r/7", why_now=["Size: M. Risk: low.", "Waits on: not known, as it can't be read: no network."], holds_up="Only this work item waits.", since="2026-11-01T10:00:00Z")
+        lines = page.needs_you(self.engine(), [one], {}, str, time.time())
+        self.assertEqual([line for line in lines if "Background" in line], ["  - Background: Size: M. Risk: low.", "  - Background: Workshop can't tell what it waits on."])
 
     def test_coming_to_you_has_the_high_risk_work_items_alone_in_the_order_they_start(self):
         self.board(

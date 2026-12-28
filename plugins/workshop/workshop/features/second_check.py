@@ -13,6 +13,7 @@ from ..engine_steps import SECURITY_NOTE, left_out
 from ..launch import begin_check, no_room
 from ..pipeline import RISKS, PipelineError
 from ..reason_codes import code_of
+from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
 from ..store import Run, read_state
 from ..without_me import landing, risk_now
@@ -51,19 +52,19 @@ def covers_cell(cfg: Mapping[str, Any], name: str, cell: str) -> bool:
     return cell.partition("-")[2] in listed(cfg, name)
 
 
-def covers(engine: Engine, cfg: Mapping[str, Any], run: Run) -> bool:
+def covers(engine: Engine, cfg: Mapping[str, Any], run: Run, events: list[dict[str, Any]] | None = None) -> bool:
     """Whether the run's PR gets a second check: by the highest risk it has been given, or because a merge found it needs one."""
     if not (wanted := listed(cfg, run.repo)):
         return False
     if run.check_due:
         return True
-    found = [risk for risk in ratings(engine, run) if risk in RISKS]
+    found = [risk for risk in ratings(engine, run, events) if risk in RISKS]
     return bool(found) and max(found, key=RISKS.index) in wanted
 
 
-def ratings(engine: Engine, run: Run) -> tuple[str, str, str]:
+def ratings(engine: Engine, run: Run, events: list[dict[str, Any]] | None = None) -> tuple[str, str, str]:
     """The risks workshop itself has given the run's work item."""
-    return run.cell.partition("-")[2], run.risk, engine.store.rated(run.repo, run.key)
+    return run.cell.partition("-")[2], run.risk, engine.store.rated(run.repo, run.key, events)
 
 
 def round_limit(run: Run) -> int:
@@ -112,24 +113,24 @@ def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str,
     return ""
 
 
-def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str) -> str:
-    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below."""
+def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> str:
+    """Why refusal() stops a merge of this PR at head, or nothing. It calls nothing, so it leaves out the layers below. `runs` is every run and `events` is the log, for a caller that has read them."""
     if not listed(cfg, name):
         return ""
-    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head)
+    return _broken(engine) or _bars(engine, cfg, name, url, lambda: head, runs=runs, events=events)
 
 
-def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "") -> str:
+def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Callable[[], str], carried: str = "", runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> str:
     said = second_verdicts(engine.store)
     barred = {key for key, record in said.items() if key.startswith(commit_key("")) and record.get("verdict") != "safe"}
     record = said.get(pr_key(url))
-    if record is not None and (why := _against(engine, name, record)):
+    if record is not None and (why := _against(engine, name, record, runs)):
         return why
     at = head() if barred or record is not None else ""
     if commit_key(at) in barred:
         return NOT_SAFE
     if record is None:  # a dropped run counts, so a drop lifts nothing
-        return NONE_YET if any(pr_key(run.pr) == pr_key(url) and _builds(run) and covers(engine, cfg, run) for run in engine.store.all()) else ""
+        return NONE_YET if any(pr_key(run.pr) == pr_key(url) and _builds(run) and covers(engine, cfg, run, events) for run in (engine.store.all() if runs is None else runs)) else ""
     return "its second check is of another commit" if record.get("head") not in (at, carried or at) else ""
 
 
@@ -161,12 +162,12 @@ def said_of(engine: Engine, name: str, url: str) -> str:
     return _against(engine, name, record) if record else ""
 
 
-def _against(engine: Engine, name: str, record: dict[str, str]) -> str:
+def _against(engine: Engine, name: str, record: dict[str, str], runs: list[Run] | None = None) -> str:
     """What a record holds against a merge. Nothing only where the last check ended safe and none has started since."""
     if record.get("verdict") == "not safe":
         return NOT_SAFE
     if commit := record.get("checking"):
-        check = next((r for r in engine.store.all() if r.repo == name and r.check_of and r.start == commit and not r.over), None)
+        check = next((r for r in (engine.store.all() if runs is None else runs) if r.repo == name and r.check_of and r.start == commit and not r.over), None)
         if not check:
             return "its second check gave no verdict"
         return "its second check hasn't ended" if check.stands == "working" else f"its second check, {check.key}, stopped with no verdict"
@@ -223,13 +224,15 @@ def list_notes(engine: Engine, run: Run) -> None:
     if not run.pr or notes == record.get("listed", ""):
         return
     had, wanted = _gap_lines(record.get("listed", "")), _gap_lines(notes)
+
+    def listing(text: str) -> str:  # one a person took out stays out, and the count of security notes goes once it grows
+        return fold_new(text, with_gaps(text, [line for line in wanted if line not in had], set(had) - set(wanted)))
+
     try:
-        before = body = engine.tools.pr_state(run.pr, fresh=True).get("body") or ""  # as it is now, as others edit it too
-        for stale in set(had) - set(wanted):  # the count of security notes, once it grows
-            body = re.sub(rf"^{re.escape(stale)}\r?\n?", "", body, flags=re.MULTILINE)
-        body = with_gaps(body, [line for line in wanted if line not in had])  # one a person took out stays out
-        if body != before:
+        before = engine.tools.pr_state(run.pr, fresh=True).get("body") or ""  # as it is now, as others edit it too
+        if (body := listing(before)) != before:
             engine.tools.edit_pr_body(Path(run.worktree or run.repo_path), run.pr, body)
+            keep_edit(engine, run.pr, listing)
         done = {"listed": notes, "list_failed": ""}
     except STOPS as failed:
         done = {"list_failed": str(failed)}

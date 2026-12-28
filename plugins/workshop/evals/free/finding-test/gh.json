@@ -84,7 +84,7 @@
         "--title",
         "DE-1: Add the widget list",
         "--body",
-        "Adds the widget list.\n\n## Testing\n\n| Criterion | Status | Evidence |\n|---|---|---|\n| The list shows widgets | pass | `tests/test_widgets.py` |\n\n## How to revert\n\nRevert the squash commit."
+        "sha256:cf61de4c5c35bf345948a22391bb80fd35d01cd7489f4eb0548af6e0107b5230"
       ],
       "stdout": "https://github.com/acme/widgets/pull/1\n",
       "code": 0

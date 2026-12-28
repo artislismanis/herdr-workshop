@@ -11,7 +11,8 @@ from .engine_base import RETRY_AFTER
 from .review import section
 from .shell import ToolError
 from .sources import HEADING, ORIGINAL_LINE, make_source, summary_of, wiki
-from .store import Run, now
+from .store import Run, Store, now
+from .store import read_state as saved_state
 from .tools import UsageLimit
 
 STATE = f"{workstreams.FOLDER}/reconcile.json"  # when the pass began, what it looked at (a merged ref, or a layer and the commit it moved to), the cards and when it may look again
@@ -116,10 +117,28 @@ def states(parts: list[tuple[dict[str, Any], Run | None]]) -> str:
     return "\n".join(lines)
 
 
+def key_of(store: Store, repo: str, key: str) -> str:
+    """The key of the run of a part: its bare key, else `prep-<key>`, where it has no build run yet."""
+    return next((n for n in (key, f"prep-{key}") if store.exists(repo, n)), "")
+
+
 def run_of(engine: Engine, repo: str, key: str) -> Run | None:
-    """The run of a part: under its bare key, else under `prep-<key>`, where it has no build run yet."""
-    name = next((n for n in (key, f"prep-{key}") if engine.store.exists(repo, n)), "")
+    name = key_of(engine.store, repo, key)
     return engine.store.load(repo, name) if name else None
+
+
+def waiting(state: dict[str, Any], number: str) -> dict[str, Any] | None:
+    return next((card for card in state.get("cards", []) if str(card["id"]) == number and card["state"] == "pending"), None)
+
+
+def about(store: Store, number: str) -> list[str]:
+    """The run on the work item that the card with this number is for. Read with no lock. A file of the wrong shape leads to none."""
+    try:
+        card = waiting(saved_state(store, STATE), number)
+        repo, _, key = card["sibling"].partition("/") if card else ("", "", "")
+        return [f"{repo}/{name}"] if card and (name := key_of(store, repo, key)) else []
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []
 
 
 DESIGN_SECTION = re.compile(rf"^{HEADING}Design[ \t]*$.*", re.MULTILINE | re.DOTALL)  # the heading to the end of the text above the original work item: sign-off writes Requirements above the design, so nothing of its own sits between
@@ -387,7 +406,7 @@ def cards(engine: Engine) -> str:
 def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
     """Your apply or skip. Only an apply writes outside the state folder: the note on the work item, and a new `work-item.md` for a sibling that hasn't merged."""
     state = read_state(engine)
-    card = next((card for card in state.get("cards", []) if str(card["id"]) == number and card["state"] == "pending"), None)
+    card = waiting(state, number)
     if card is None or word not in ("apply", "skip"):
         raise ToolError("Say `workshop reconcile apply <number>` or `skip <number>`, with the number of a card that's waiting.")
     repo, _, key = card["sibling"].partition("/")

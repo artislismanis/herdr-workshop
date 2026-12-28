@@ -18,7 +18,10 @@ class Finding(unittest.TestCase):
 
     def test_the_older_of_two_ties_comes_first(self):
         run = self.save("5", stands="finished", reason="", pr="https://github.com/o/r/pull/5")
-        self.store.event(run, "step", step="verify", state="done")
+        with mock.patch("workshop.store.now", return_value="2026-11-01T00:00:00Z"):
+            self.store.event(run, "step", step="verify", state="done")
         self.assertEqual(self.only()["ref"], "r/5")
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
+        later = self.save("1", stands="finished", reason="", pr="https://github.com/o/r/pull/1")
+        with mock.patch("workshop.store.now", return_value="2026-11-02T00:00:00Z"):
+            self.store.event(later, "step", step="verify", state="done")
         self.assertEqual([one["ref"] for one in self.listed()], ["r/5", "r/1"])

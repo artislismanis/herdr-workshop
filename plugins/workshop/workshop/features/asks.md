@@ -1,11 +1,11 @@
 ## The list of open decisions
 
-`workshop needs-you` lists each decision that waits for you, each with a number. `--json` gives them under `decisions`, so a session reads the whole card. At a gate, `background` holds [what the change does and what each pick causes](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand. Without `--json`, a question on the queue still lists [its facts](gate_pick.md#the-facts-in-the-question-on-the-queue).
+`workshop needs-you` lists each decision that waits for you, each with a number. Each entry is [the short text](question_first.md#the-short-text) of its decision, with its options. `--json` gives the same under `decisions`. A stop with several questions has each one under `questions`. At a gate, `background` holds [what the change does](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand.
 
 The list holds these:
 
 - A stopped run, a gate or a run that waits for a talk
-- A draft to review or post, and a follow-up work item
+- A draft to review or post
 - Your own PR that is ready to merge, and a merge go that was dropped
 - Your own PR that the tick marked ready, then left to the Principal
 - Your own PR whose merge you cancelled
@@ -13,7 +13,9 @@ The list holds these:
 - [Whether to queue a work item](gate_pick.md#a-work-item-that-is-being-planned), once a pick settles its design
 - A red base, someone else's PR to review, and a PR of yours to fix, respond to or take out of draft
 
-A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `Why now` says so.
+Follow-up work items the Operator drafted aren't on it. `workshop follow-ups` lists those that wait, and takes `file` or `skip` with their own numbers.
+
+A PR to fix, respond to or take out of draft gets no second entry to merge it. Where your merge go on it was dropped, `why_now` says so.
 
 A PR can [clash with another open one](merge_clash.md). `why_now` then says so on each entry for that PR. A run that lists the PR to merge says so too.
 
@@ -26,9 +28,9 @@ A decision holds up these:
 - Each later part of its split design that has no run yet
 - For a question from the Principal, the work items it names and those that wait on them
 
-A work item whose PR has merged or closed does not count. Nor does one whose run workshop dropped because someone closed the work item. A follow-up work item holds up nothing.
+A work item whose PR has merged or closed does not count. Nor does one whose run workshop dropped because someone closed the work item.
 
-A number stays while its decision waits. A new stop gets a new number, and so does a push to a PR that is ready to merge. Numbers run to 999, then start at 1 again.
+A number stays while its decision waits. A new stop gets a new number, and so does a push to a PR that is ready to merge. Numbers run to 999, then start at 1 again. With all of them taken, the next goes past 999.
 
 ## Answering by number
 
@@ -39,8 +41,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 | A stopped run or a gate | `yes` for the recommendation, the number of an option, `talk` or your own words |
 | A stop with several questions | `talk`, your own words, or `yes` if each question has a recommendation. The entry gives each one |
 | A run that waits for a talk | `talk` or `yes` |
-| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `Why now` gives the reason |
-| A follow-up work item | `1` files it and `2` skips it |
+| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `why_now` gives the reason |
 | A question from the Principal | `yes`, a number, `talk` or your own words |
 | Whether to queue a work item | `yes` or `1` queues the work item. `no` or `2` leaves it at `designed` |
 | A `red`, `review`, `fix`, `respond` or `ready` entry | None. `decide` sends nothing and names the key or command to use |
@@ -85,3 +86,5 @@ The Principal settles a gate only after [your click in a question box](without_m
 ## The record
 
 An answer by command or by a key on the board logs a `decided` event: see `workshop events`. Its `place` is the spot of the decision on the list, from 1. An answer in a work item comment or in the pane of an agent clears the entry and logs nothing.
+
+`workshop follow-ups file` and `skip` log a `decided` event too. Its `decision` is the number of the follow-up work item. It has no `place`.

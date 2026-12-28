@@ -1,6 +1,5 @@
 """Constants and helpers the engine and its parts share."""
 
-import difflib
 import json
 import math
 import re
@@ -14,6 +13,7 @@ from typing import Any, NamedTuple
 
 from . import app_evidence, learn, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
+from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
 from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked  # noqa: F401  # imported from here elsewhere
 from .review import section
@@ -129,7 +129,6 @@ PUSHES = 3  # pushes for one issue before it's yours, as three failures the same
 SWEEP_EVERY = {"weekly": 7 * 86400, "monthly": 30 * 86400}
 MANUAL = "manual"  # a sweep only you start, from Operate
 SKILL_LINE = re.compile(r"/[\w:.-]+( .*)?")  # a prompt that opens with this starts a skill
-AFTER_MERGE = re.compile(r"^#+\s*after (the )?merge\s*$|^\s*[-*] \[ \] after (the )?merge", re.IGNORECASE | re.MULTILINE)
 AFTER_BRANCH = "-after-merge"
 FIX_PR = "fix-pr.json"  # the draft the after-merge agent asks workshop to open for its fix: branch, title and body
 REPLAN = "\n\nThis run is planning again, and the work item may have changed. Read `{run}/work-item.md` as it is now and plan afresh. Don't reuse an earlier plan, such as a `tasks-*.md` or `stale-*` file in `{run}`."  # after a restart or a rethink
@@ -356,9 +355,13 @@ def hooks_of(text: str) -> str:
         return text
 
 
-def template_headings(work: Path) -> list[str]:
+def template_text(work: Path) -> str:
     found = next((work / path for path in TEMPLATES if (work / path).is_file()), None)
-    return re.findall(r"^##\s+(.+?)\s*$", found.read_text(encoding="utf-8"), re.MULTILINE) if found else []
+    return found.read_text(encoding="utf-8") if found else ""
+
+
+def template_headings(template: str) -> list[str]:
+    return re.findall(r"^##\s+(.+?)\s*$", template, re.MULTILINE)
 
 
 def gate_code(step: dict[str, Any]) -> str:
@@ -475,8 +478,8 @@ def _agreed_as(found: dict[str, Any]) -> str:
     return f"{'remove' if found.get('remove') else 'add'}: {learn.bare(found['line'])}"
 
 
-def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None) -> tuple[str, str, str]:
-    """The title and description pr-text wrote, and what's wrong with them, if anything."""
+def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None, template: str | None = None) -> tuple[str, str, str]:
+    """The title and description pr-text wrote, and what's wrong with them, if anything. An empty `template` means the repo has none."""
     lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
     if not lines:
         return "", "", f"`{path}` is missing or empty."
@@ -491,22 +494,9 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
     problems += [f"The description is missing this line of `## Known gaps`: {line}" for line in gaps or [] if line.strip() not in listed]
     if not re.search(r"^##\s+How to revert\s*$", body, re.MULTILINE | re.IGNORECASE):
         problems.append("The description has no `## How to revert` section.")
+    problems += misplaced(body, built, template)
+    problems += faults(body)
     return title, body, "\n".join(problems)
-
-
-THEIRS = "## Added by hand"
-
-
-def with_theirs(text: str, sent: str, found: str) -> str:
-    """The text with what others wrote into the description since workshop sent `sent`, at its end. What the text says already isn't added again."""
-    if not sent:
-        return text
-    was, now = ([line.rstrip() for line in one.strip().splitlines()] for one in (sent, found))
-    known = {line.strip() for line in text.splitlines() if re.search(r"\w", line)} | {THEIRS}
-    changes = difflib.SequenceMatcher(None, was, now, autojunk=False).get_opcodes()
-    blocks = ("\n".join(line for line in now[start:end] if line.strip() not in known).strip("\n") for kind, _, _, start, end in changes if kind in ("insert", "replace"))
-    theirs = "\n\n".join(block for block in blocks if block.strip())
-    return f"{text.rstrip()}\n\n{THEIRS}\n\n{theirs}\n" if theirs else text
 
 
 AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed."}}}

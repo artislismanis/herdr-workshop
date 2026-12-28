@@ -95,7 +95,7 @@ A watch starts nothing while:
 - another run is working or stopped on the PR, or the delivery's agent is at work;
 - a plan from your review is waiting to be built;
 - a reply's drafts are waiting for your go, which holds only another reply;
-- the checkout has uncommitted changes or unpushed commits, or isn't at the PR's head, such as after someone else's push, until you pull there;
+- the checkout has uncommitted changes or unpushed commits, or isn't at the PR's head, such as after someone else's push, until you pull there. Where clean merges of the base are all that differs, that holds only a fix. The watch brings the checkout up to date before a reply;
 - that kind of fix was already tried on the PR's current head, or three pushes have gone on that issue;
 - the run finished on that commit with red checks the base doesn't require. That holds only a CI fix, until a required check fails or is skipped;
 - checks are pending, or GitHub hasn't yet said whether the PR conflicts;
