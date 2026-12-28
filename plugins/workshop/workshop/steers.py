@@ -19,6 +19,17 @@ class Said(NamedTuple):
     at: str
     text: str
     hands: tuple[str, ...]  # who wrote it, and who edited it last, as `steers` names them. "" is a deleted account
+    ident: str = ""  # the tracker's id of the comment
+    url: str = ""
+
+
+def ours(one: Said, steering: set[str], me: str, marks: tuple[str, ...]) -> bool:
+    """Whether workshop wrote it: its mark, by hands that steer or the login it runs as."""
+    return set(one.hands) <= steering | {me} and one.text.startswith(marks, QUOTES.match(one.text).end())  # type: ignore[union-attr]  # it matches any text
+
+
+def steers(one: Said, steering: set[str], me: str, marks: tuple[str, ...]) -> bool:
+    return set(one.hands) <= steering or ours(one, steering, me, marks)
 
 
 def comment_prefix() -> str:
@@ -41,13 +52,11 @@ def comment_parts(said: Iterable[Said], steering: set[str], me: str, marks: tupl
     """
     kept, marked, left = [], [], 0
     for one in said:
-        hands = set(one.hands)
-        ours = hands <= steering | {me} and one.text.startswith(marks, QUOTES.match(one.text).end())  # type: ignore[union-attr]  # it matches any text
-        if not ours and not hands <= steering:
+        if not steers(one, steering, me, marks):
             left += 1
             continue
         line = f"{one.who} ({utc(stamp(one.at))}): {one.text}"
-        if ours:
+        if ours(one, steering, me, marks):
             marked.append("\n".join(f"> {row}".rstrip() for row in line.splitlines()))
         else:
             kept.append(line)
