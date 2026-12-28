@@ -100,25 +100,95 @@ listen() {
   [ "${lines[0]}" = 403 ]
 }
 
-@test "each poll says which listener is current, so an old one can fetch itself again" {
-  run get /listener.ps1
-  served="$(sed -n "s/^\\\$Version = '\\(.*\\)'\$/\\1/p" <<<"$output")"
-  [ -n "$served" ]
+@test "the listener fetches no script: its one web request is the poll" {
+  ps1="$REPO_ROOT/bin/win-bridge-listener.ps1"
+  run grep -E 'X-Listener|\$Version|listener\.ps1|ReleaseMutex|-OutFile' "$ps1"
+  [ "$status" -eq 1 ]
+  requests="$(grep -iwE 'Invoke-WebRequest|Invoke-RestMethod|iwr|irm|curl|wget|WebClient|HttpClient' "$ps1")"
+  [ "$(wc -l <<<"$requests")" -eq 1 ]
+  [[ "$requests" == *'/next"'* ]]
+}
+
+@test "a poll sends no word of which listener is current" {
   listen
   "$REPO_ROOT/bin/win-bridge" open https://github.com/a/b/pull/1
-  told="$(python3 - <<'PY'
+  python3 - <<'PY'
 import os, urllib.request
 req = urllib.request.Request(f"http://127.0.0.1:{os.environ['WIN_BRIDGE_PORT']}/next", headers={"X-Token": "sekrit"})
 with urllib.request.urlopen(req, timeout=40) as r:
-    print(r.headers.get("X-Listener", ""))
+    assert r.status == 200 and "X-Listener" not in r.headers, r.headers
 PY
-)"
-  [ "$told" = "$served" ]
 }
 
-@test "the listener hands over to a new copy when the bridge says it's out of date" {
-  grep -q "X-Listener" "$REPO_ROOT/bin/win-bridge-listener.ps1"
-  grep -q "ReleaseMutex" "$REPO_ROOT/bin/win-bridge-listener.ps1"
+# The served listener's line of hosts, with the hosts file holding $1.
+served_hosts() {
+  printf '%s' "$1" >"$HOME/.config/win-bridge/hosts"
+  get /listener.ps1 | grep '^\$Hosts = '
+}
+
+@test "a hosts file edited to run code puts none of it in the listener, and keeps the good hosts" {
+  [ "$(served_hosts "'github.com'); calc; @('x'")" = '$Hosts = @()' ]
+  run get /listener.ps1
+  [[ "$output" != *calc* ]]
+  [ "$(served_hosts "'github.com', 'a'); calc; @('x', 'example.com'")" = "\$Hosts = @('github.com', 'example.com')" ]
+}
+
+@test "a hosts file from an older set-up gives both hosts, and an empty one gives none" {
+  [ "$(served_hosts "'github.com', 'example.com'")" = "\$Hosts = @('github.com', 'example.com')" ]
+  [ "$(served_hosts "")" = '$Hosts = @()' ]
+}
+
+# Writes $BATS_TEST_TMPDIR/hosts.py: served() gives what the listener has between the brackets of $Hosts.
+hosts_helper() {
+  cat >"$BATS_TEST_TMPDIR/hosts.py" <<'PY'
+import os, pathlib, random, re, subprocess, urllib.request
+SAVED = pathlib.Path.home() / ".config/win-bridge/hosts"
+NAME = r"[A-Za-z0-9.-]+"
+
+def fetch():
+    req = urllib.request.Request(f"http://127.0.0.1:{os.environ['WIN_BRIDGE_PORT']}/listener.ps1", headers={"X-Token": "sekrit"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return r.read().decode()
+
+SAVED.write_text("")
+BEFORE, AFTER = fetch().split("$Hosts = @()")
+
+def served():
+    script, start = fetch(), BEFORE + "$Hosts = @("
+    assert script.startswith(start) and script.endswith(")" + AFTER), script
+    return script[len(start):-len(")" + AFTER)]
+PY
+}
+
+@test "whatever the hosts file holds, each host in the listener is a plain name" {
+  hosts_helper
+  PYTHONPATH="$BATS_TEST_TMPDIR" python3 - <<'PY'
+from hosts import *
+pick, filled = random.Random(1486), 0
+parts = ["github.com", "'a-1.b', ", "calc", "'", '"', ",", ", ", " ", "\n", ";", "(", ")", "$", "@", "_", "`", "é"]
+for _ in range(400):
+    SAVED.write_text(text := "".join(pick.choices(parts, k=pick.randint(0, 12))))
+    got = served()
+    assert re.fullmatch(f"(?:'{NAME}'(?:, '{NAME}')*)?", got), (text, got)
+    filled += bool(got)
+assert filled > 40, filled
+PY
+}
+
+@test "the hosts setup saves come back in the listener, in the same order" {
+  stub_systemctl
+  hosts_helper
+  PYTHONPATH="$BATS_TEST_TMPDIR" python3 - "$REPO_ROOT/bin/win-bridge" <<'PY'
+import sys
+from hosts import *
+pick = random.Random(1486)
+names = ["github.com", "example.com", "a-1.b", "Jira.Example.ORG", "localhost", "bad host", "x'); calc", "a,b", ""]
+for _ in range(30):
+    asked = pick.sample(names, pick.randint(1, 5))
+    subprocess.run([sys.argv[1], "setup", *asked], check=True, capture_output=True)
+    want = ", ".join(f"'{n}'" for n in asked if re.fullmatch(NAME, n))
+    assert (SAVED.read_text(), served()) == (want, want), asked
+PY
 }
 
 # A herdr that lists two workspaces and records what it's asked to focus.
@@ -219,6 +289,17 @@ focus_after() {
   [ -n "$stop" ]
   [ "$stop" -lt "$start" ]
   grep 'Stop-Process' <<<"$output" | grep -qF 'win-bridge\TestEnv\listener.ps1'
+}
+
+@test "setup's text fetches both scripts into one folder, before it swaps the listener" {
+  stub_systemctl
+  run env WSL_DISTRO_NAME=TestEnv "$REPO_ROOT/bin/win-bridge" setup github.com
+  [ "$status" -eq 0 ]
+  for script in listener go; do
+    grep -qF "/$script.ps1 -Headers @{'X-Token'='sekrit'} -OutFile \"\$d\\$script.ps1\"" <<<"$output"
+  done
+  order="$(grep -oE '/(listener|go)\.ps1 |Stop-Process|Start-ScheduledTask -TaskName win-bridge' <<<"$output")"
+  [ "$order" = $'/listener.ps1 \n/go.ps1 \nStop-Process\nStart-ScheduledTask -TaskName win-bridge' ]
 }
 
 @test "setup's steps are numbered, and say which run in PowerShell and which in WSL" {
