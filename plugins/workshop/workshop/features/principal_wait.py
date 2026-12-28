@@ -12,7 +12,7 @@ from typing import Any
 from .. import cost, features, transcripts, updates, workstream_lead, workstreams
 from ..engine import Engine
 from ..launch import config, config_path
-from ..merging import left_to_person
+from ..merging import left_to_person, principal_hold
 from ..shell import ToolError
 from ..store import Run
 from ..tools import HANDED_ON, handover
@@ -80,6 +80,14 @@ def person_only(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bo
         return None
 
 
+def shared_held(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bool:
+    """Whether the line is on a green PR with a shared hold, which gets no line until that clears. A hold that can't be read keeps the line."""
+    try:
+        return line["check"] == "ready" and not line["unread"] and bool(principal_hold(engine, cfg, line["text"].split()[0]))
+    except focus.BROKEN:
+        return False
+
+
 def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """What the focus checks say now, each with what makes two lines the same thing. It adds what is told only once to `once` in the state."""
     engine.tools.cool()
@@ -94,6 +102,8 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]
             what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
             if line["check"] == "stale_tick" and not line["unread"]:
                 what = line["check"]  # one thing, whatever its last error says
+            if what not in state["told"] and shared_held(engine, cfg, line):
+                continue
             if what not in state["told"] and (only := person_only(engine, cfg, line)) is not False:
                 if text in state["once"]:  # the text holds the PR and its head
                     continue

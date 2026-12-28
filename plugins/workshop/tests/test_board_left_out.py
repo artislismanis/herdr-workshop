@@ -111,7 +111,7 @@ class AfterATick(test_land.Lands):
         self.tick()
 
     def question_holds(self):
-        with mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", "lead", "Is DE-1 safe to merge?")]):
+        with mock.patch("workshop.features.asks.holding", return_value=[asks.Found("x", "lead", "Is DE-1 safe to merge?")]):
             self.tick()
 
     def test_a_held_pr_is_listed_by_its_rating(self):

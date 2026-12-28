@@ -1485,7 +1485,7 @@ class Steps:
     def _record_heads(self, run: Run) -> None:
         """Here, as the board only reads. One that can't be read is left empty, and your go asks again."""
         folder = self.store.files(run)
-        if not (urls := listed_prs(folder)):
+        if not (urls := listed_prs(folder, self.store.all())):
             return
         heads = {}
         for url in urls:
