@@ -130,7 +130,7 @@ configs:
         use_scheduler_ring: false
 
       limits_config:
-        max_query_series: 20000  # one series a work item: docs/how-to/track-claude-code-spend.md
+        max_query_series: 20000  # counts the series a query gives back, not events: docs/how-to/track-claude-code-spend.md
         reject_old_samples_max_age: 8760h  # a year, for workshop's past events: docs/how-to/track-claude-code-spend.md
         otlp_config:
           resource_attributes:
