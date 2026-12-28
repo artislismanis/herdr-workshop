@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, cost, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .pr_folds import too_long
@@ -113,6 +113,7 @@ class Steps:
             suffix = f"-{step['id'][:12]}-{hashlib.sha256(step['id'].encode()).hexdigest()[:4]}-{attempt}"
         run.step_agent = run.agent[: AGENT_NAME - len(suffix)] + suffix
         run.step_pane = "" if run.solo else self.tools.split(run.pane, Path(run.worktree))
+        self.save(run)  # a tick can die in the start: docs/reference/operator.md, "What it keeps, and what it proposes"
         self._start_agent(run, run.step_agent, run.step_pane or run.pane, step)
 
     def _fresh_agent(self, run: Run, step: dict[str, Any]) -> None:
@@ -260,12 +261,16 @@ class Steps:
         self._pane_kept(run)
         old, run.pane = run.pane, self.tools.split(run.pane, Path(run.worktree))  # the new pane first, as the last pane closing takes the workspace
         self.tools.close_pane(old)
+        self.save(run)  # not before the close, or a tick that dies there leaves the old agent in a pane the run has forgotten
         self._start_agent(run, agent, run.pane, step, handover)
 
-    def _guard_pane(self, run: Run, pane: str) -> None:
-        """A replacement never starts on top of an agent still at work. The run is left as it was, as that agent may yet write its report."""
-        if pane and self.tools.pane_agent_active(pane):
-            raise Unanswered(f"Pane {pane} still holds an agent at work, so none was started there.")
+    def _guard_pane(self, run: Run, pane: str, agent: str = "") -> None:
+        """A replacement never starts on top of an agent still at work. The run is left as it was, as that agent may yet write its report. `agent` is the run's agent in that pane: one at the folder-trust prompt has had no prompt, so it's replaced."""
+        if not pane or not self.tools.pane_agent_active(pane):
+            return
+        if agent and self.tools.agent_status(agent) == "blocked" and on_screen(self.tools.screen(pane)) == TRUST:
+            return
+        raise Unanswered(f"Pane {pane} still holds an agent at work, so none was started there.")
 
     def _mark(self, run: Run, agent: str) -> str:
         """What tells this attempt's processes from all others, as each attempt's agent has its own name."""
@@ -379,7 +384,9 @@ class Steps:
             if decided
             else ""
         )
-        (self.store.files(run) / "work-item.md").write_text(f"# {work_item.key}: {work_item.title}\n\n{work_item.body}\n{marked}{stack}{workstream}{before}", encoding="utf-8")
+        from .features import other_comments  # here, as that file loads this one
+
+        (self.store.files(run) / "work-item.md").write_text(f"# {work_item.key}: {work_item.title}\n\n{work_item.body}\n{marked}{stack}{workstream}{before}{other_comments.taken(self.store, run)}", encoding="utf-8")
         if work_item.context:  # written over, not added to, as the work item holds all of it
             (self.store.files(run) / "context.md").write_text(f"{OTHERS}{work_item.context}\n", encoding="utf-8")
 
@@ -999,12 +1006,12 @@ class Steps:
         # Before anything is moved or deleted, so a start held for a busy pane leaves the step as it was.
         gone, status = False, ""
         if step.get("fresh"):
-            self._guard_pane(run, run.step_pane)  # its pane is closed next
+            self._guard_pane(run, run.step_pane or (run.pane if run.solo and run.step_agent else ""), run.step_agent)  # its pane is closed next
         else:
             status = "gone" if closed else self.tools.agent_status(run.agent)
             gone = status == "gone"
-            if gone:
-                self._guard_pane(run, run.pane)
+            if gone or self._replaces(run, step, status):
+                self._guard_pane(run, run.pane, run.agent)
         self._restore_settings(run)  # first, as it takes out any hooks an agent put in the local settings
         self._guard_hooks(run)
         if ladder.stops(self, run, step):
@@ -1061,10 +1068,9 @@ class Steps:
             agent = run.agent
             if gone:
                 self._pane_kept(run)
+                self.save(run)
                 self._start_agent(run, agent, run.pane, step)
             elif self._replaces(run, step, status):
-                if run.agent_kind != self.tools.kind(bool(step.get("read_only"))):
-                    self._guard_pane(run, run.pane)  # a blocked pane at the trust prompt is replaced as it is
                 self._replace_agent(run, agent, step)
             elif hidden.in_pipeline(run.pipeline):
                 self._keep_lead(run, handover=False)  # their writer's launch left the local settings without the rule a resume needs
@@ -1173,15 +1179,20 @@ class Steps:
         first, _, rest = text.partition("\n")
         skill = first if SKILL_LINE.fullmatch(first) else ""
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
+        if run.limit_cut.get("wake"):  # a restart that waited on the limit, taken off while `started_at` still says when that began
+            self._wait_off_deadline(run)
+        looked_at = step.get("read_only") and not step.get("interactive")
+        if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
+            run.phase, run.started_at = "prompted", self.clock()
+            self.save(run)
         try:
             self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
-        except STOPS:
-            if step.get("read_only") and not step.get("interactive"):  # it can have arrived: docs/reference/operator.md, "Changes left by a read-only step"
-                run.phase, run.started_at = "unsent", self.clock()
+        except STOPS as failed:
+            if looked_at and not isinstance(failed, Unanswered):
+                run.phase = "unsent"
             raise
         run.limit_cut.pop("replace", None)
-        if run.limit_cut.pop("wake", None):  # a restart that waited on the limit
-            self._wait_off_deadline(run)
+        run.limit_cut.pop("wake", None)
         step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
         guidance.got(run, step, text)
         ladder.prompted(self, run, step)
@@ -1360,7 +1371,7 @@ class Steps:
 
     def _changed_unseen(self, run: Run, step: dict[str, Any] | None) -> bool:
         """Whether a read-only step changed something in a turn that nothing has looked at yet. It puts nothing back, as a person can have been in the worktree since: docs/reference/operator.md, "Changes left by a read-only step"."""
-        if run.phase not in ("prompted", "unsent") or not step or not step.get("read_only"):
+        if run.phase not in PROMPTED or not step or not step.get("read_only"):
             return False
         work, repo = Path(run.worktree), Path(run.repo_path)
         if work.is_dir():

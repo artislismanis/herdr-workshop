@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 966" width="880" height="966" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"><title>How a work item goes through workshop</title><defs><marker id="line" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8b949e"/></marker><marker id="back" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#f0883e"/></marker></defs>
+<rect x="25" y="104" width="830" height="752" rx="14" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="47" y="134" font-size="15" font-weight="600" fill="#9198a1" text-anchor="start">Workshop</text>
+<path d="M440 72 V131" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<path d="M440 190 V343" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<text x="428" y="272" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">most work items</text>
+<path d="M570.0 162 H723 Q735 162 735 174 V237" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<text x="652.5" y="152" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">bigger, high-risk ones</text>
+<path d="M735 296 V362 Q735 374 723 374 H573.0" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<path d="M440 402 V449" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<path d="M440 508 V555" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<text x="452" y="538" font-size="14" font-weight="400" fill="#9198a1" text-anchor="start">pass</text>
+<path d="M440 614 V661" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<path d="M440 720 V767" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<text x="452" y="750" font-size="14" font-weight="400" fill="#9198a1" text-anchor="start">pass</text>
+<path d="M440 826 V887" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)"/>
+<text x="452" y="846" font-size="14" font-weight="400" fill="#9198a1" text-anchor="start">pass</text>
+<path d="M310.0 918 H157 Q145 918 145 906 V386 Q145 374 157 374 H307.0" fill="none" stroke="#f0883e" stroke-width="1.75" marker-end="url(#back)"/>
+<text x="231.5" y="908" font-size="14" font-weight="400" fill="#f0883e" text-anchor="middle">a change</text>
+<path d="M310.0 480 H145" fill="none" stroke="#f0883e" stroke-width="1.75"/>
+<circle cx="145" cy="480" r="3.5" fill="#f0883e"/>
+<text x="231.5" y="470" font-size="14" font-weight="400" fill="#f0883e" text-anchor="middle">fail</text>
+<path d="M310.0 692 H145" fill="none" stroke="#f0883e" stroke-width="1.75"/>
+<circle cx="145" cy="692" r="3.5" fill="#f0883e"/>
+<text x="231.5" y="682" font-size="14" font-weight="400" fill="#f0883e" text-anchor="middle">a fault</text>
+<path d="M310.0 798 H145" fill="none" stroke="#f0883e" stroke-width="1.75"/>
+<circle cx="145" cy="798" r="3.5" fill="#f0883e"/>
+<text x="231.5" y="788" font-size="14" font-weight="400" fill="#f0883e" text-anchor="middle">fail</text>
+<path d="M584.0 452 q10 0 10 10 V816 q0 10 -10 10" fill="none" stroke="#8b949e" stroke-width="1.75" stroke-dasharray="4 4"/>
+<path d="M598.0 639.0 H626.0" fill="none" stroke="#8b949e" stroke-width="1.75" marker-end="url(#line)" marker-start="url(#line)" stroke-dasharray="4 4"/>
+<text x="735" y="597.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">at any step</text>
+<rect x="310.0" y="16" width="260" height="56" rx="28.0" fill="#0c2d6b" stroke="#4493f8" stroke-width="2.5"/>
+<text x="440" y="40" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">You pick a work item</text>
+<text x="440" y="59" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="middle">from your list</text>
+<rect x="310.0" y="134" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="158" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">tasks</text>
+<text x="440" y="177" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">an agent plans it</text>
+<rect x="310.0" y="346" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="370" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">build</text>
+<text x="440" y="389" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">a fresh agent builds it</text>
+<rect x="310.0" y="452" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="476" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">qa</text>
+<text x="440" y="495" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">your tests run</text>
+<rect x="310.0" y="558" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="582" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">open-pr</text>
+<text x="440" y="601" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">a draft pull request</text>
+<rect x="310.0" y="664" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="688" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">ai-review</text>
+<text x="440" y="707" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">another agent reviews it</text>
+<rect x="310.0" y="770" width="260" height="56" rx="8" fill="#212830" stroke="#8b949e" stroke-width="1.5"/>
+<text x="440" y="794" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">ci</text>
+<text x="440" y="813" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">the checks on GitHub pass</text>
+<rect x="630.0" y="240" width="210" height="56" rx="28.0" fill="#0c2d6b" stroke="#4493f8" stroke-width="2.5"/>
+<text x="735" y="264" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">approve</text>
+<text x="735" y="283" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="middle">you say yes to the plan</text>
+<rect x="630.0" y="611.0" width="210" height="56" rx="28.0" fill="#0c2d6b" stroke="#4493f8" stroke-width="2.5"/>
+<text x="735" y="635.0" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">Workshop is stuck</text>
+<text x="735" y="654.0" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="middle">you answer</text>
+<rect x="310.0" y="890" width="260" height="56" rx="28.0" fill="#0c2d6b" stroke="#4493f8" stroke-width="2.5"/>
+<text x="440" y="914" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="middle">You merge it</text>
+<text x="440" y="933" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="middle">or say what to change</text>
+</svg>

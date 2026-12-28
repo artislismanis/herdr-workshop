@@ -70,12 +70,13 @@ FILE_NOTES = {"replies.json": "draft replies", LATE_FINDINGS: "what became of ea
 LIMITED = "GitHub's hourly limit is used up, so this is from the last update. It clears within the hour."
 DONE_HOURS = 24  # how long finished work stays on Delivery and Review, unless the config's done_hours says otherwise
 OPERATE_HOURS = 72  # after the merge things move slower
-KEY_WIDTH = 24  # of a work item on the Backlog, as a Markdown work item's key can be as long as its title
+KEY_WIDTH = 24  # of a work item on the Backlog, and the most a row keeps a name wide for its key, as a Markdown work item's key can be as long as its title
 NOTE_WIDTH = 18  # a long title leaves a skip or a talk this much of its Backlog row
-WHY_WIDTH = 40  # what a merge waits for or a hold says, cut here so the title keeps its room
+WHO_MOST = 40  # columns of the who column, so the title keeps its room
 WHO_WIDTH = 100  # narrower than this, the who column goes, as the title says more. By width, so every tab drops it together
 STALE_AMBER = 3600  # working seconds waiting on you
-TITLE_ROOM = 13  # 12 characters of a saved title and its `…`. With less room, the title takes a second line
+TITLE_ROOM = 13  # 12 characters of a saved title and its `…`, which a long name gives way to
+NAME_ROOM = 14  # as far as a name gives way, unless a key on the list needs more
 
 
 HOLDS_PLACE = "\0"  # in no text that `clean` has read
@@ -546,13 +547,15 @@ def tab_rows(found: dict[str, list["Row"]], title: Callable[[Run], str], ci: Cal
 def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Work, folded: tuple[str, ...] = ()) -> list[Line]:
     """Each group under its heading and count, in one row shape, with columns sized across them all so they line up. A folded one is its count alone."""
     shown = [item for name_, items in groups.items() if name_ not in folded for item in items]
-    sizes = max((columns(item.name) for item in shown), default=0), min(max((columns(item.who) for item in shown), default=0), WHY_WIDTH), max((len(str(item.number)) for item in shown if item.number), default=0)
+    sizes = max((columns(item.name) for item in shown), default=0), min(max((columns(item.who) for item in shown), default=0), WHO_MOST), max((len(str(item.number)) for item in shown if item.number), default=0)
+    ends = (columns(name_parts(item.name)[2]) + 3 for item in shown)  # each behind a repo cut to `a…/`
+    kept = max((end for end in ends if end <= KEY_WIDTH), default=0)
     lines: list[Line] = []
     for heading_name, items in groups.items():
         if items and heading_name in folded:
             lines += [plain(f"  {heading_name} {len(items)}", "dim"), plain()]
         elif items:
-            lines += [rule(f"{heading_name} {len(items)}", width), *(line for item in items for line in item_row(item, sizes, width, now, work)), plain()]
+            lines += [rule(f"{heading_name} {len(items)}", width), *(item_row(item, sizes, width, now, work, kept) for item in items), plain()]
     return lines
 
 
@@ -595,9 +598,14 @@ def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable
     return lines
 
 
+def name_parts(work_item: str) -> tuple[str, str, str]:
+    """The repo of a row's name, the mark after it and what says which work it is."""
+    return work_item.partition("/" if "/" in work_item else "#")
+
+
 def work_item_cell(work_item: str, width: int) -> str:
     """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end."""
-    repo, mark, key = work_item.partition("/" if "/" in work_item else "#")
+    repo, mark, key = name_parts(work_item)
     room = width - 1 - columns(key)
     return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)
 
@@ -797,7 +805,7 @@ class Row:
     red: dict[str, Any] | None = None  # the merge whose CI on its base failed
     held: str = ""  # what holds the merge of your PR
     asking: list[Run] = field(default_factory=list)  # the runs in it that wait on you now
-    why: str = ""  # what its merge waits for, or the reason of its hold
+    why: str = ""  # what its merge waits for, the reason of its hold, or what data it waits for
     asked: Any = None  # its decision on the list of `workshop needs-you`
 
     @property
@@ -997,7 +1005,7 @@ class Standing:
                 row.asked = runs.get((run.repo, run.key)) if run else None
                 if not row.asked and not live(run):
                     row.asked = urls.get(row.url)  # of the PR, never of another run: features/question_first.md
-        for one in (one for one in found if one.kind in ("lead", "queue")):
+        for one in (one for one in found if one.kind in ("lead", "queue", "suggestion")):
             entry = self.hold.snoozed.get(one.ident)
             aside = bool(entry) and asleep(entry, one.ident, self.now)
             if entry and not aside:
@@ -1027,7 +1035,7 @@ class Standing:
 
     def waiting(self) -> list["Waiting"]:
         red = [Waiting(row.ref, red_name(row.key, row.red), row.word, row.since, row.tab, row.red["repo"]) for row in self.asks() if row.red]
-        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word, row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
+        red += [Waiting(row.ref, row.asked.ref or "Principal", row.word + ": read it on the board" * (row.asked.kind == "suggestion"), row.since, row.tab, "") for row in self.asks() if row.ref[0] == "#ask"]
         return red + [Waiting(row.ref, pr_name(row.pr) if row.pr else name(row.run), row.word, row.since, row.tab, row.pr["repo"] if row.pr else row.run.repo) for row in self.asks() if row.pr or row.run]
 
     def sidebar(self, run: Run) -> str:
@@ -1166,7 +1174,7 @@ class Item:
     waiting: bool = False  # on you, so its age turns amber then red
     tone: str = ""  # the title's colour: yellow when someone reviewed first, or a sweep left something alone
     number: int = 0  # of its decision
-    why: str = ""  # said before the title where the who column has gone
+    why: str = ""  # why it waits by itself, said after the title where there's room
     asked: str = ""
     marks: str = ""  # said before the title: what holds the merge, the folded helpers and a wait for data
     titled: bool = False  # `title` is the saved one of the work item or PR
@@ -1196,7 +1204,7 @@ def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) ->
         if asked.kind != "draft" and not item.titled:
             item.title = asked.shorts[0].long_ask or asked.shorts[0].ask
     if row.group in (MERGES_ITSELF, HELD):
-        item.status, item.who, item.why, item.waiting = ("", ""), row.why, row.why, False
+        item.status, item.who, item.why, item.waiting = ("", ""), "", row.why, False
     elif row.group == FOR_DATA:  # in the title, as the who column is too narrow for it
         item.marks, item.who, item.waiting = f"({row.why}) {item.marks}", "", False
     elif row.word == "merge" and item.status[0] != row.word:  # your go was dropped on a PR that waits with people
@@ -1242,34 +1250,36 @@ def stale(at: str, now: float, work: Work = WORK) -> str:
     return "red" if waited >= day else "yellow" if waited >= STALE_AMBER else "dim"
 
 
-def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> list[Line]:
-    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, then the age. The CI dot always stays. A name too long for the list is cut in its repo. A saved title with too little room takes a second line."""
+def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK, kept: int = 0) -> Line:
+    """The one row shape, on every tab, always one line. On a narrow panel the who column goes first, then the title gives way, then the age. The CI dot always stays. A name too long for the list is cut in its repo, and gives way to a saved title. A reason takes only the room the title leaves."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
     fixed = who + (25 if who else 24) + len(number)
-    named = min(sizes[0], max(width - fixed + 1, 1))
-    room = width - named - fixed
-    marks = clean(f"({item.why}) {item.marks}" if item.why and not who else item.marks)
-    floor = min(TITLE_ROOM, columns(clean(item.title)))
-    below = item.titled and room < columns(marks) + floor
-    title = "" if below else marks + item.title
+    named = min(sizes[0], max(width - fixed - TITLE_ROOM, NAME_ROOM, kept), max(width - fixed + 1, 1))
+    wide = max(width - named - fixed, 1)
+    marks = clean(item.marks)
+    if item.titled:  # long marks leave a saved title half the room, or what it needs of it
+        most = max(wide - min(TITLE_ROOM, columns(clean(item.title))), wide // 2)
+        if columns(marks) > most:
+            marks = cell(marks, max(most - 1, 1)).rstrip() + " "
+    title = marks + item.title
+    shown = [Span(cell(title, wide) + " ", item.tone)]
     told = [Span(cell(item.who, who) + " ", item.owner)] if who else []
+    if item.why:
+        head = cell(title, min(columns(clean(title)), wide))
+        free = who + 1 if who and not item.who else 0  # an empty who column is room for the reason
+        spare = wide + free - columns(head) - 2
+        if spare >= 2:
+            shown = [Span(head + "  ", item.tone), Span(cell(item.why, spare) + " ", "dim")]
+            told = [] if free else told
     age = Span(f"{since(item.stamp, now):>4} ", stale(item.stamp, now, work) if item.waiting else "dim")
-    row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(work_item_cell(item.name, named) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
-    row.found = f"{item.name} {row.text}"
-    if columns(row.text) > width:
+    row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(work_item_cell(item.name, named) + " "), *shown, *told, age, item.dot], item.run, item.pr, asked=item.asked)
+    row.found = f"{item.name} {row.text} {clean(f'{item.marks}{item.title} {item.why}')}"
+    if columns(row.text) > width:  # too narrow for any title, so no reason is shown either
         del row.spans[4]
     while columns(row.text) > width and len(row.spans) > 1:
         del row.spans[-2]
-    if not below:
-        return [row]
-    indent = min(len(number) + 3, width - 1)
-    wide = max(width - indent - 1, 1)
-    if columns(marks) > wide - floor:
-        marks = cell(marks, max(wide - floor - 1, 1)).rstrip() + " "
-    second = Line([Span(" " * indent), Span(cell(marks + item.title, wide), item.tone)], item.run, item.pr, asked=item.asked)
-    row.found = second.found = f"{row.found} {second.text}"
-    return [row, second]
+    return row
 
 
 def now_view(runs: list[Run], prs: list[dict[str, Any]], linked: Callable[[dict[str, Any]], Run | None], title: Callable[[Run], str], queued: list[tuple[str, str]], events: list[dict[str, Any]], now: float, width: int, ci: Callable[[str], str] = lambda url: "", work: Work = WORK, standing: "Standing | None" = None, expanded: bool = False) -> list[Line]:
@@ -1616,7 +1626,7 @@ def merging_line(pending: dict[str, Any] | None, width: int) -> list[Line]:
     return wrapped(f"Merging once checks pass at {pending['approved'][:7]}, {why}", width, "yellow")
 
 
-def drill(run: Run, events: list[dict[str, Any]], title: str, next_action: str, files: str, width: int, reports: tuple[str, ...] = (), stopped: tuple[str, str] = ("", ""), earlier: bool = False, handover: str = "", work_item: str = "", alive: list[Line] | None = None, suggest: str = "", budget: str = "", merging: dict[str, Any] | None = None) -> list[Line]:
+def drill(run: Run, events: list[dict[str, Any]], title: str, next_action: str, files: str, width: int, reports: tuple[str, ...] = (), stopped: tuple[str, str] = ("", ""), earlier: bool = False, handover: str = "", work_item: str = "", alive: list[Line] | None = None, suggest: str = "", budget: str = "", merging: dict[str, Any] | None = None, waits: list[Line] | None = None) -> list[Line]:
     spent = [e for e in events if e["type"] == "spent" and not e.get("scorer")]  # a grade changes nothing a run shows
     prices = [e["usd"] for e in spent]
     total = f"{sum(e['minutes'] for e in spent):.1f} min  " + ("unpriced" if None in prices else f"${sum(prices):.2f}") if spent else ""
@@ -1635,7 +1645,7 @@ def drill(run: Run, events: list[dict[str, Any]], title: str, next_action: str, 
     lines += wrapped(f"Held: {run.held}" if run.held else "", width, "yellow")
     lines += [line for note in hidden_notes(events) for line in wrapped(f"Hidden tests: {note}", width, "yellow")]
     lines += wrapped(f"Merge only after: {run.merge_after}" if run.merge_after else "", width, "yellow")
-    lines += merging_line(merging, width)
+    lines += [*(waits or []), *merging_line(merging, width)]
     lines += [line for seen in run.noticed for line in wrapped(f"Since you started: {seen}", width, "yellow")]
     lines += [line for left in run.left_alone for line in wrapped(f"Left alone: {left}", width, "yellow")]
     lines += briefing(handover, width)

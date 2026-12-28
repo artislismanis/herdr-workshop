@@ -5,8 +5,10 @@ from collections import Counter, deque
 from collections.abc import Callable
 from statistics import median
 
-from ..events import NAME, NUMBER, Event, Field
+from ..events import NAME, NUMBER, Event, Field, table
+from ..shell import ToolError
 from ..store import Store
+from . import board_errors
 
 HOUR = 3600
 KINDS = ("keys", "reads", "draws")
@@ -61,11 +63,16 @@ class Timing:
         if now - self.since < HOUR:
             return ""
         self.since = now
+        try:
+            table()
+        except ToolError as failed:  # as after an install. The times still log: board_errors.md
+            board_errors.save(self.store.root, failed, now)
         for tab in dict.fromkeys(tab for tab, _ in self.counts):
             (keys, keys_ms, keys_slow_ms), (reads, reads_ms, reads_slow_ms), (draws, draws_ms, draws_slow_ms) = (self._figure(tab, kind) for kind in KINDS)
             try:
                 self.store.note("workshop", "board", "board_timing", tab=tab, runs=runs, events=events, keys=keys, keys_ms=keys_ms, keys_slow_ms=keys_slow_ms, reads=reads, reads_ms=reads_ms, reads_slow_ms=reads_slow_ms, draws=draws, draws_ms=draws_ms, draws_slow_ms=draws_slow_ms)
-            except OSError as failed:
+            except (OSError, ToolError) as failed:
+                board_errors.save(self.store.root, failed, now)
                 return f"The board's times weren't logged: {failed}"
             for kind in KINDS:
                 self.counts.pop((tab, kind), None)

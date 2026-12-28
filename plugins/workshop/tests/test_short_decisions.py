@@ -121,10 +121,10 @@ class SameText(Kinds):
                 for part in one.shorts:
                     start = next(n for n, row in enumerate(rows) if row.endswith(part.ask))
                     end = next(n for n, row in enumerate(rows) if n > start and re.match(r"[› ]*\d+\. |Its options:", row))
-                    before = [row for row in rows[start:end] if not row.strip().startswith("Release step ")]
+                    before = [row for row in rows[start:end] if not row.strip().startswith(("Release step ", *test_principal_box.ADDED))]
                     self.assertLessEqual(len(" ".join(before).split()), 60, before)
             if name == "no_pick":
-                self.assertRegex("\n".join(shown[-1]), r"\nRecommendation: The reviewer of the change .*\nIts options:")
+                self.assertRegex("\n".join(shown[-1]), r"\nRecommendation: The reviewer of the change .*\nTo ask for a change, .*\nClaude's pick, .*\nIts options:")
             if name == "asked_several":
                 self.assertEqual([part.ask.endswith("it?") for part in one.shorts], [True, True])
                 self.assertIn(short.NO_MERGE, shown[-1])
@@ -146,7 +146,7 @@ class SameText(Kinds):
             boxes = [part.split("\nIts options:\n") for part in re.split(r"\n(?=r/1 \[)", f"\n{said.lstrip()}")[1:]]
             self.assertEqual(len(boxes), len(one.shorts))
             for (lines, options), part in zip(boxes, one.shorts):
-                self.assertEqual(lines.splitlines(), [one.label(part.place), part.ask, *part.below()])
+                self.assertEqual(test_principal_box.short_text(lines), [one.label(part.place), part.ask, *part.below()])
                 for (label, beside), (number, text) in zip(re.findall("^- `(.+?)`(?:, described as: (.*))?$", options, re.M), part.options):
                     gain, _, reason = beside.partition(". Recommendation: ") if number == part.picked else (beside, "", "")
                     self.assertEqual(re.findall(r"\w+", f"{label} {gain}"), re.findall(r"\w+", text))
@@ -242,7 +242,7 @@ class Rules(Kinds):
                         entry = self.only()
                         lines, options = self.told("r/1", "Go")
                         places = {
-                            "box": ([*lines.splitlines()], ": ".join(options[0])),
+                            "box": (test_principal_box.short_text(lines), ": ".join(options[0])),
                             "board": self.halves(self.on_the_board()),
                             "list": self.halves(self.in_the_list()),
                             "card": ([card.short.ask, *card.short.below()], card.short.options[0][1]),
@@ -268,7 +268,7 @@ class Rules(Kinds):
                     line = f"{'on ' * words}it"
                     self.rule(line, reasons)
                     [lines, options] = self.told("r/1", "Go")
-                    self.assertLessEqual(len(lines.split()), 60)
+                    self.assertLessEqual(len(" ".join(test_principal_box.short_text(lines)).split()), 60)
                     self.assertEqual([lines.count(f": {line}?"), options[0][1].count(f'"{line}"')].count(1), 1)
                     self.assertIn(self.into, lines.splitlines())
 
@@ -323,7 +323,7 @@ class Rules(Kinds):
         self.proposal(reason=f"1 of 1: Create a work item: {'on ' * 90}it?", action="create", title=f"{'on ' * 90}it", body="x", size="S", risk="low", why=f"{LONG}.\nInto: {'x ' * 90}")
         [one] = asks.listing(self.engine(), CFG)
         self.assertTrue(one.shorts[0].ask.endswith("…"))
-        self.assertLessEqual(len(self.told("r/1", "Go")[0].split()), 60)
+        self.assertLessEqual(len(" ".join(test_principal_box.short_text(self.told("r/1", "Go")[0])).split()), 60)
 
 
 class Facts(Kinds):

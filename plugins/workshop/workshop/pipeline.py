@@ -12,6 +12,7 @@ from . import old_names
 from .review import section
 
 ID = r"[\w-]+"  # a session id that is safe in a file name
+PRINCIPAL_TAB = "Principal"
 OUTER_STATE = "WORKSHOP_OUTER_STATE_ROOT"  # for an agent in a live check, the state folder of the workshop outside it
 KINDS = ("agent", "gate", "command", "proof", "draft_pr", "ci", "copilot")
 PUBLISH = ("pr", "work_item")

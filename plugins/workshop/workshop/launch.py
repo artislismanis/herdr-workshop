@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,14 +18,14 @@ from .boardview import DONE_HOURS, Standing, Work, full_pile
 from .chat import Chat
 from .checkouts import bad_setting
 from .engine import PREFIX, STOPS, SWEEPS, Engine, Stop
-from .engine_base import delivers, has_priority, holding, pr_key, sharing, size_named, waits_reason, note_left_out
+from .engine_base import delivers, has_priority, holding, one_spelling, pr_key, sharing, size_named, waits_reason, note_left_out
 from .gh_login import read_token
 from .keep import WATCH_DAYS
 from .pipeline import PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
-from .store import SIZING, Run, Store
+from .store import SIZING, Run, Store, UnknownFormat
 from .throttle import hours_of
 from .tools import Tools
 
@@ -450,6 +450,7 @@ def fix_ladder(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tupl
 
 
 def begin_review(engine: Engine, cfg: dict[str, Any], url: str, mode: str = "") -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -458,7 +459,7 @@ def begin_review(engine: Engine, cfg: dict[str, Any], url: str, mode: str = "") 
     source = PullRequestSource(path, settings["claim"] if claimed else "none", chat_of(cfg))
     key = f"pr-{number}"
     again = engine.store.exists(name, key) and engine.review_ready(engine.store.load(name, key))
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("review_pipeline", "review"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), claimed=claimed)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("review_pipeline", "review"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), claimed=claimed)
 
 def begin_independent(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str = "") -> Run:
     """A fresh review of a delivery's draft PR at head. Its work item comes from the delivery's own source, and the run is the delivery's to name."""
@@ -491,6 +492,7 @@ def begin_check(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -
     return run
 
 def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -501,9 +503,10 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     source = ReplySource(path, repo.get("bots", []), found, repo.get("steers", []))
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     pr = source.details(key)  # its body too, as it was before the agent read it
-    return engine.start(name, key, path, pr["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found, body_begun=pr.get("body"))
+    return engine.start(name, key, path, pr["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found, body_begun=pr.get("body"))
 
 def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
@@ -511,7 +514,7 @@ def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     key = f"ci-{number}"
     again = engine.store.exists(name, key) and engine.store.load(name, key).stands == "finished"
     ladder, budget = fix_ladder(engine, cfg, name, url)
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("ci_pipeline", "fix-ci"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), fixing=True, ladder=ladder, budget=budget)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("ci_pipeline", "fix-ci"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), fixing=True, ladder=ladder, budget=budget)
 
 def builds_pr(engine: Engine, run: Run, url: str) -> bool:
     """Whether the run builds this PR. A restarted run has no link until `open-pr`, so GitHub is asked by its branch."""
@@ -522,6 +525,7 @@ def builds_pr(engine: Engine, run: Run, url: str) -> bool:
 
 def begin_fix_conflict(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     """A fix of the PR's clash, refused while the run that opened the PR is at work: docs/how-to/review-a-pr.md, "Keeping a PR green"."""
+    url = one_spelling(url, [])
     name, number = repo_of(cfg, url)
     if own := next((run for run in engine.store.all() if run.stands == "working" and delivers(run) and builds_pr(engine, run, url)), None):
         raise ToolError(f"{own.repo}/{own.key} opened {url} and is at work, so it fixes the clash itself. Try again once that run has finished or stopped.")
@@ -530,7 +534,7 @@ def begin_fix_conflict(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     source = CiSource(path)
     key = f"conflict-{number}"
     again = engine.store.exists(name, key) and engine.store.load(name, key).stands == "finished"
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("conflict_pipeline", "fix-conflict"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), fixing=True, resolving=True)
+    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("conflict_pipeline", "fix-conflict"), path, name), source, restart=again, commands=repo.get("commands"), pr=url, tag_cell=tag_cell(engine, cfg, name, url), fixing=True, resolving=True)
 
 def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: bool = True) -> tuple[str, str]:
     """The repo and key. A work item's key, or words, which you've just typed, so they become the work item being prepared."""
@@ -809,6 +813,8 @@ class Turn:
         self.place: Path | None = None
         self.mine: Any = None
         self.since = self.held = self.waited = 0.0  # when it got the lock, then the seconds it had it and waited for it, over every take
+        self.longest, self.pauses = 0.0, 0  # the longest it had the lock in one go, and how often it let go to take it again
+        self.away: Callable[[], AbstractContextManager[None]] = nullcontext  # goes around each pause
 
     def take(self, patience: float = 0, say: Callable[[str], None] | None = None, saving: bool = False, waiting: Callable[[], None] | None = None) -> bool:
         """Without patience it never goes ahead of one waiting. With it, it waits its turn, and says who holds the lock once. Where the code on disk changed since this started, it lets go and says no: a tick or an update ran meanwhile, and the next run picks the work up with the new code. A save of an act already done (`saving`) runs whatever the code. `waiting` is called at each look that finds the lock taken."""
@@ -842,7 +848,17 @@ class Turn:
                 (self.root / HOLDER).unlink(missing_ok=True)
             self.lock.close()  # the flock goes with it
             self.lock = None
-            self.held += time.monotonic() - self.since
+            stretch = time.monotonic() - self.since
+            self.held, self.longest = self.held + stretch, max(self.longest, stretch)
+
+    def pause(self) -> None:
+        """Lets go, for the holder to take the lock again."""
+        self.release()
+        self.pauses += 1
+
+    def wanted(self, seconds: float) -> bool:
+        """Whether the holder has had the lock that long in one go and another waits in line."""
+        return time.monotonic() - self.since >= seconds and not self._first()
 
     def _join(self) -> None:
         queue = self.root / QUEUE
@@ -908,7 +924,10 @@ def busy(root: Path) -> str:
 
 def locked(root: Path, work: Callable[[], None], patience: float = 0, what: str = "", say: Callable[[str], None] | None = None, saving: bool = False) -> bool:
     turn = Turn(root, what)
-    if not turn.take(patience, say, saving):
+    taken = turn.take(patience, say, saving)
+    if what and patience >= PATIENCE:  # a command, as against the tick and its install
+        log_wait(root, what, turn.waited)
+    if not taken:
         return False
     HOLDING.append(turn)
     try:
@@ -925,12 +944,21 @@ def unlocked() -> Iterator[None]:
         yield
         return
     turn = HOLDING[-1]
-    turn.release()
+    with turn.away():
+        turn.pause()
+        try:
+            yield
+        finally:
+            if not turn.take(PATIENCE, saving=True):
+                raise ToolError(f"{done()} {busy(turn.root)}")
+
+def log_wait(root: Path, what: str, seconds: float) -> None:
+    """A log that can't be written stops no command."""
     try:
-        yield
-    finally:
-        if not turn.take(PATIENCE, saving=True):
-            raise ToolError(f"{done()} {busy(turn.root)}")
+        store = Store(root, make=False)
+        store.note("workshop", "lock", "lock_waited", command=what, seconds=round(seconds, 1))
+    except (OSError, UnknownFormat) as failed:
+        print(f"workshop: can't log how long {what} waited for the lock: {type(failed).__name__}: {failed}", file=sys.stderr)
 
 def waited(root: Path, work: Callable[[], None], what: str = "", saving: bool = False) -> None:
     """For what a person asks for, which no later tick would pick up, so it waits its turn rather than give up. `saving` is for the record of an act already done, which must run whatever the code."""

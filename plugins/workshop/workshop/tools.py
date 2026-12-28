@@ -29,17 +29,17 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
-from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
+from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, Unread, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
-PRINCIPAL_TAB = "Principal"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
@@ -83,6 +83,11 @@ LANDING_LOOK = f"""{HEALTH} reviewDecision baseRefName body author {{ login }} {
   reviewThreads(first: 100) {{ nodes {{ isResolved }} }}
   timelineItems(first: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) {{ filteredCount }}
   baseRef {{ target {{ oid ... on Commit {{ {ROLLUP} }} }} }}"""
+# The commit, and the PRs GitHub ties to it, for merged_as(). The checks of the commit itself are read only to tell a list cut short.
+MERGED_AS = f"""query($o: String!, $r: String!, $sha: GitObjectID!) {{ repository(owner: $o, name: $r) {{ object(oid: $sha) {{ ... on Commit {{
+  tree {{ oid }} statusCheckRollup {{ contexts(first: 100) {{ pageInfo {{ hasNextPage }} }} }}
+  associatedPullRequests(first: 10) {{ pageInfo {{ hasNextPage }} nodes {{ number url merged mergeCommit {{ oid }}
+    commits(last: 1) {{ nodes {{ commit {{ oid tree {{ oid }} {ROLLUP} }} }} }} }} }} }} }} }} }}"""
 LANDING_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
 GITHUB_ISSUE = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/\d+")
 # One watched PR in the batched read: its conversation and whose approval stands. HEALTH goes beside it where a PR needs that.
@@ -271,6 +276,20 @@ def _dependabot_checks(repo: str, checks: list[dict[str, Any]], stored: bool) ->
         return []
     ours = {str(run["id"]) for run in found if run.get("path") == DEPENDABOT_RUN}
     return [c for c in checks if (match := RUN_ID.search(c.get("details_url") or "")) and match[1] in ours]
+
+
+def _runs_on(repo: str, sha: str) -> dict[str, dict[str, Any]] | None:
+    """The Actions runs on a commit by their id, or None where GitHub cuts the list short."""
+    found = run_json("gh", "api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")
+    if found["total_count"] > len(found["workflow_runs"]):
+        return None
+    return {str(run["id"]): run for run in found["workflow_runs"]}
+
+
+def ran_for(ran: dict[str, Any], number: int) -> bool:
+    """Whether this is a run of the `pull_request` event for the PR. GitHub lists no PR on some, such as one from a fork."""
+    prs = [pr["number"] for pr in ran.get("pull_requests") or []]
+    return ran.get("event") == "pull_request" and (not prs or number in prs)
 
 
 def _paths(compared: dict[str, Any]) -> list[str] | None:
@@ -487,11 +506,6 @@ def _names(work: Path, *args: str, env: dict[str, str] | None = None) -> list[st
     return [name for part in os.fsdecode(done.stdout).split("\0") if (name := part.lstrip("\n"))]
 
 
-def _unquoted(path: str) -> str:
-    """The path itself, where git put an odd name in its C quoting."""
-    return os.fsdecode(os.fsencode(path[1:-1]).decode("unicode_escape").encode("latin-1")) if path.startswith('"') else path
-
-
 def _strays(work: Path, tree: str, paths: list[str]) -> list[tuple[str, str]]:
     """Which of these paths differ on disk from what the tree holds there. What's on disk is written to git, so `git cat-file -p` can give it back."""
     held = {}
@@ -613,37 +627,6 @@ def _from_merge(work: Path, path: str) -> bool:
 def _branch_log(since: str, base: str) -> list[str]:
     """What `git log` takes for the files that commits after since add or change, without the base's own commits."""
     return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
-
-
-def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
-    """The path, line number and text of each added line that looks like a secret, from a git diff or log."""
-    return [(path, number, text) for path, lines, _ in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
-
-
-def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str], dict[int, str] | None]]:
-    """The lines a git diff or log adds, by number, and all it gives of the new side, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. A file git calls binary has None for all."""
-    command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
-    done = subprocess.run(command, cwd=work, capture_output=True)
-    if done.returncode != 0:
-        raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-    found: list[tuple[str, dict[int, str], dict[int, str] | None]] = []
-    parents, number, name = 0, 0, ""
-    for line in done.stdout.decode(errors="replace").split("\n"):
-        if line.startswith("diff "):
-            parents, name = 0, line.split(" ", 2)[2]  # in a file's header, up to its first hunk
-        elif hunk := re.match(r"(@{2,}) [^@]*\+(\d+)", line):
-            parents, number = len(hunk[1]) - 1, int(hunk[2])
-        elif not parents:
-            if line.startswith("+++ "):
-                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}, {}))
-            elif line.startswith("Binary files "):
-                found.append((_unquoted(name), {}, None))
-        elif line.startswith(("+", " ")) and "-" not in line[:parents]:
-            found[-1][2][number] = line[parents:]
-            if line[:parents] == "+" * parents:
-                found[-1][1][number] = line[parents:]
-            number += 1
-    return found
 
 
 def claude_settings() -> dict[str, Any]:
@@ -1377,7 +1360,7 @@ class Tools:
 
     def _wt_switch(self, repo: Path, *args: str) -> Path:
         env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env, timeout=LONG_LIMIT, plain_io=True)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
@@ -1505,12 +1488,12 @@ class Tools:
 
     def open_link(self, url: str) -> str:
         """What the opener said, as in WSL it can only pass the link on."""
-        return run("xdg-open", url).strip()
+        return run("xdg-open", url, timeout=None).strip()  # no limit: it can stay open as long as the browser does
 
     def workshop(self, *args: str) -> str:
         # The command, not the engine, so the board takes the same lock as everything else.
         stop = HANDED_STOP.get()
-        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}))
+        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}), timeout=None)  # no limit: it waits its turn for the lock
 
     def open_edit(self, key: str) -> None:
         """The diff to a protected file and its yes, in a pane beside the board. The shell stays, so you can read what became of it."""
@@ -1802,16 +1785,13 @@ class Tools:
         parents = [parent["sha"] for parent in commit["parents"]]
         if len(parents) != 2 or parents[1] != head:
             return ""
-        found = run_json("gh", "api", f"{api}/actions/runs?head_sha={head}&per_page=100")
-        if found["total_count"] > len(found["workflow_runs"]):
+        if (runs := _runs_on(owner_repo(url), head)) is None:
             return ""
-        runs = {str(run["id"]): run for run in found["workflow_runs"]}
         passed, others = set(), False
         for check in checks:
             match = RUN_ID.search(check["link"])
             ran = runs.get(match[1], {}) if match else {}
-            prs = [pr["number"] for pr in ran.get("pull_requests") or []]
-            if ran.get("event") == "pull_request" and (not prs or number in prs):
+            if ran_for(ran, number):
                 if ran["created_at"] <= commit["commit"]["committer"]["date"]:  # a rerun renews its other times
                     return ""
                 if check["state"] == "SUCCESS":
@@ -1820,6 +1800,23 @@ class Tools:
                 others = True
         proven = set(required) <= passed if required else passed and not others
         return parents[0] if proven else ""
+
+    def runs_on(self, repo: str, sha: str) -> dict[str, dict[str, Any]] | None:
+        return _runs_on(repo, sha)
+
+    def merged_as(self, repo: str, sha: str) -> dict[str, Any] | None:
+        """The merged PR that GitHub names `sha` the merge commit of: the tree of each, and the checks of the last commit of the PR. None where it names none, or cuts a list short."""
+        owner, name = repo.split("/")
+        commit = run_json("gh", "api", "graphql", "-f", f"o={owner}", "-f", f"r={name}", "-f", f"sha={sha}", "-f", f"query={MERGED_AS}")["data"]["repository"]["object"]
+        prs = commit["associatedPullRequests"]
+        pr = next((pr for pr in prs["nodes"] if pr["merged"] is True and (pr["mergeCommit"] or {}).get("oid") == sha), None)
+        if not pr or prs["pageInfo"]["hasNextPage"] is not False:
+            return None
+        head = pr["commits"]["nodes"][-1]["commit"]
+        if any(rollup is not None and rollup["contexts"]["pageInfo"]["hasNextPage"] is not False for rollup in (commit["statusCheckRollup"], head["statusCheckRollup"])):
+            return None
+        checks = _checks({"statusCheckRollup": head["statusCheckRollup"] and head["statusCheckRollup"]["contexts"]["nodes"]})
+        return {"number": pr["number"], "url": pr["url"], "tree": commit["tree"]["oid"], "head": head["oid"], "head_tree": head["tree"]["oid"], "checks": checks}
 
     def strict(self, url: str, branch: str) -> bool:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
@@ -2050,7 +2047,7 @@ class Tools:
 
     def remove_worktree(self, repo: Path, work: Path, keep_branch: bool = False) -> None:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
-        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work))
+        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
     def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
         """What runs in a folder, less the shell of each pane and the Claude agent in front of it. What those started counts."""
@@ -2780,13 +2777,11 @@ class Tools:
             run("git", "reset", "-q", "--", *(f":(literal){path}" for path in held), cwd=work)
         merging, leaked = self.merging(work), []
         for path in (path for path in staged if not self._secret(path)):
-            added = _leaks(work, "diff", "--cached", "--diff-filter=AMT", "--", f":(literal){path}")
+            added = leaked_lines(work, "diff", "--cached", "--diff-filter=AMT", "--", f":(literal){path}")
             theirs = None
             if added and merging:  # the base's lines show as added, and they're its own
-                done = subprocess.run(["git", "cat-file", "blob", f"MERGE_HEAD:{path}"], cwd=work, capture_output=True)
-                if done.returncode == 0:
-                    theirs = set(done.stdout.decode(errors="replace").split("\n"))
-                    added = [one for one in added if one[2] not in theirs]
+                theirs = lines_at(work, "MERGE_HEAD", path)
+                added = [one for one in added if one[2] not in (theirs or ())]
             if added:
                 # In a merge the base's copy goes in, as ours from before it would undo the base's changes. The file on disk keeps both.
                 run("git", "reset", "-q", *(["MERGE_HEAD"] if theirs is not None else []), "--", f":(literal){path}", cwd=work)
@@ -2860,7 +2855,7 @@ class Tools:
         """Files that look like secrets, and lines that do as path:line, added or changed by a commit after since that isn't the base's. A merge counts only what differs from both its sides."""
         commits = _branch_log(since, base)
         named = {path for path in _names(work, "log", "--name-only", "--no-renames", *commits) if self._secret(path)}
-        return sorted(named | {f"{path}:{number}" for path, number, _ in _leaks(work, "log", *commits) if not self._secret(path)})
+        return sorted(named | {f"{path}:{number}" for path, number, _ in leaked_lines(work, "log", *commits) if not self._secret(path)})
 
     def branch_secrets(self, work: Path, base: str) -> list[str]:
         """Files that look like secrets in any of the branch's own commits, as one removed later still ships in the history."""
@@ -2868,7 +2863,7 @@ class Tools:
 
     def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
         """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look. `--text` reads a file git calls binary. In a merge it doesn't, so that file is told as a find."""
-        rows = _added(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
+        rows = added_lines(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
         found, unknown = scanners.leaks([(path, lines) for path, lines, _ in rows], [whole or {} for *_, whole in rows])
         unread = [] if unknown else [f"`{scanners.safe_name(path)}` can hold one, as git gives no lines for a binary file changed in a merge" for path, _, whole in rows if whole is None]
         return [*found, *dict.fromkeys(unread)], unknown
@@ -2991,7 +2986,7 @@ class Tools:
 
     def discard(self, work: Path, paths: list[str]) -> None:
         """Puts each file back as HEAD has it, and removes those HEAD hasn't got. Each is as status gives it, so an odd name is in quotes and a rename names both. A repo inside this one stays."""
-        for path in (_unquoted(name) for found in paths for name in re.findall(r'(?:^| -> )("(?:\\.|[^"\\])*"|.+?)(?= -> |$)', found)):
+        for path in (unquoted(name) for found in paths for name in re.findall(r'(?:^| -> )("(?:\\.|[^"\\])*"|.+?)(?= -> |$)', found)):
             if subprocess.run(["git", "cat-file", "-e", f"HEAD:{path}"], cwd=work, capture_output=True).returncode == 0:
                 run("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", f":(literal){path}", cwd=work)
             else:
@@ -3007,7 +3002,7 @@ class Tools:
         return self.current_branch(work) == branch
 
     def push(self, work: Path, branch: str) -> None:
-        run("git", "push", "-u", "origin", branch, cwd=work)
+        run("git", "push", "-u", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def remote_tip(self, work: Path, branch: str) -> str:
         """The branch's commit on origin, or "" where origin has no such branch."""
@@ -3105,7 +3100,7 @@ class Tools:
             raise Conflict(f"moving onto {base} hit a conflict")
 
     def force_push(self, work: Path, branch: str, lease: str = "") -> None:
-        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work)
+        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def retarget(self, work: Path, pr: str, base: str) -> None:
         run("gh", "pr", "edit", pr, "--base", base, cwd=work)
@@ -3152,11 +3147,11 @@ class Tools:
         return pr | found["data"]["repository"]["pullRequest"] | {"checks": _checks(pr)}
 
     def ci_status(self, command: str, work: Path, branch: str) -> str:
-        done = subprocess.run(["sh", "-c", command], cwd=work, env=clean_env({"BRANCH": branch}), capture_output=True, text=True)
+        done = bounded(("sh", "-c", command), work, None, clean_env({"BRANCH": branch}), LONG_LIMIT)
         return (done.stdout + done.stderr).strip()
 
     def start_ci(self, command: str, work: Path, branch: str) -> None:
-        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}))
+        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}), timeout=LONG_LIMIT, plain_io=True)
 
     def mark_ready(self, work: Path | None, pr: str) -> None:
         """work may be None where pr is a URL, which names its repo."""

@@ -9,6 +9,13 @@ root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 [ "${1-}" != hide-tokens ] || [[ "${2-}" == @(-h|--help) ]] || exec /usr/bin/python3 -E -B -P -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.features.hide_tokens import main; sys.exit(main())' "$root"
 # And the guard on spacing, which runs before each Bash call. It has the path of its settings.
 [[ "${1-}" != acting-guard || "${2-}" != /* ]] || exec /usr/bin/python3 -E -B -P -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.spacing import main; sys.exit(main(sys.argv[1]))' "$root" "$2"
+# And both forms of the guard on acting commands, which each shell command of an agent waits for. A fault of any kind ends with 2, as only that stops a call.
+[[ $#:$* != @(1:acting-guard|2:acting-guard\ lead) ]] || exec /usr/bin/python3 -E -B -P -c 'import sys
+try:
+    sys.path.insert(0, sys.argv.pop(1)); from workshop.acting_guard import main; code = main(sys.argv[1:])
+except BaseException as failed:
+    print(f"Refused: the guard failed ({type(failed).__name__}: {failed}).", file=sys.stderr); code = 2
+sys.exit(code)' "$root" "${@:2}"
 # And an `advance` behind one that waits, which walks every run for both: docs/reference/commands.md.
 [[ "$*" != advance ]] || ! /usr/bin/python3 -E -B -P -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.line import waiting; from workshop.pipeline import state_root; sys.exit(not waiting(state_root()))' "$root" || exit 0
 # Cron and herdr events start with a bare PATH, and our tools live in these two.
