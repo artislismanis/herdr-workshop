@@ -1,8 +1,11 @@
 """The end of a green run starts `land-soon`, which picks its PR with no tick in between: features/land_soon.md."""
 
 import isolation  # noqa: F401
+import collections
 import contextlib
 import io
+import json
+import random
 import unittest
 from functools import partial
 from unittest import mock
@@ -13,8 +16,8 @@ import test_second_check
 from test_land import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
 from workshop.basewatch import LAG
-from workshop.engine_base import DROPPED, MERGING, WATCH
-from workshop.features import land, land_soon
+from workshop.engine_base import CI_SETTLE, DROPPED, MERGING, WATCH
+from workshop.features import land, land_soon, merge_clash
 from workshop.launch import MOVED
 from workshop.merging import LANDING_LOCK, merge, sole
 from workshop.pipeline import load
@@ -286,6 +289,174 @@ class Ends(test_land_soon.Process):
             tick.advance_all(self.engine, partial(tick.between_runs, self.engine, self.cfg()))
         self.assertEqual(made, [[(URL, "a1")]])
         self.assertIn("kept", self.engine.holds)
+
+    def request(self):
+        self.engine.store.write(land.LOOK, {"pr": URL, "at": self.now})
+
+    def between(self):
+        """The turn of the tick between two runs."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            tick.between_runs(self.engine, self.cfg())
+
+    def forty(self):
+        """40 saved runs, two of them with a green PR, and a request for a pick."""
+        second = self.two()
+        second.stands = "finished"
+        self.engine.save(second)
+        self.change(stands="finished")
+        for number in range(3, 41):
+            self.other(f"DE-{number}", pr="", stands="working")
+        self.assertEqual(len(self.engine.store.all()), 40)
+        self.request()
+
+    def all_runs(self, turn=lambda: None):
+        """A pass of the tick over each saved run, with `turn` for the turn of the run."""
+        self.engine.tools.begin_tick = lambda: None
+        with mock.patch.object(tick, "_advance_one", lambda engine, found: turn()), contextlib.redirect_stdout(io.StringIO()):
+            tick.advance_all(self.engine, partial(tick.between_runs, self.engine, self.cfg()))
+
+    def counted(self):
+        """Each call to GitHub from here on: the stand-in tools, the shared read of open PRs and the meter."""
+        calls, self.limited = collections.Counter(), False
+
+        def noted(name, answer):
+            return lambda *args, **how: calls.update([name]) or answer(*args, **how)
+
+        for name in dir(self.tools):
+            if not name.startswith("_") and name not in ("cool", "begin_tick") and callable(real := getattr(self.tools, name)):
+                setattr(self.tools, name, noted(name, real))
+        meter = mock.Mock(**{"held.side_effect": noted("meter", lambda: self.limited)})
+        for patch in (mock.patch.object(merge_clash, "shared", noted("shared", lambda *_: {})), mock.patch.object(self.engine, "github_meter", return_value=meter)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return calls
+
+    def raced(self):
+        """A turn in which another process takes the landing lock between the check and the pick. Gives how often it tried."""
+        with contextlib.ExitStack() as held, mock.patch.object(land_soon, "try_pairs", side_effect=lambda *_: held.enter_context(sole(self.engine, LANDING_LOCK))) as tried:
+            self.between()
+        return tried.call_count
+
+    def test_40_runs_read_nothing_while_another_process_has_the_landing_lock(self):
+        self.forty()
+        calls = self.counted()
+        with sole(self.engine, LANDING_LOCK), mock.patch.object(land_soon, "try_pairs", wraps=land_soon.try_pairs) as tried:
+            self.all_runs()
+        self.assertEqual((calls, tried.call_count, self.merged, self.asked()), ({}, 0, [], True))
+
+    def test_40_runs_and_a_free_lock_make_one_pick(self):
+        self.forty()
+        with mock.patch.object(land_soon, "pick_next", wraps=land_soon.pick_next) as picked:
+            self.all_runs()
+        self.assertEqual((picked.call_count, self.merged, self.asked()), (1, [(URL, "a1")], False))
+
+    def test_a_taken_lock_means_no_read_and_no_change_however_often_it_looks(self):
+        rand, calls, store = random.Random(1552), self.counted(), self.engine.store
+
+        def saved():
+            return {path: path.read_bytes() for path in store.root.rglob("*") if path.is_file()}
+
+        def merges():
+            entry = {"tick": rand.random() < 0.8, "since": self.now - rand.choice((0, CI_SETTLE, 10 * CI_SETTLE)), "from": "a1", "branch": "x", "fixing": rand.random() < 0.2, "fixed": ""}
+            return rand.choice(({}, {URL: entry}, {TOP: entry}, {URL: entry | {"stack": {URL: "a1", TOP: "a1"}}}))
+
+        with sole(self.engine, LANDING_LOCK), mock.patch.object(land_soon, "try_pairs") as tried:
+            for trial in range(200):
+                request = rand.choice(("", "{", "[1]", "{}", json.dumps({"pr": URL, "at": self.now})))
+                store.state_path(land.LOOK).write_text(request)
+                store.write(MERGING, merges())
+                store.write(land.NEXT, merges())
+                self.engine.soon = rand.choice(({}, {"at": self.now}, {"tried": ({"pr": URL, "at": self.now}, self.now)}))
+                self.now += rand.choice((-600, 0, land_soon.EVERY - 1, land_soon.EVERY, 600))
+                self.limited = rand.random() < 0.3
+                before, soon = saved(), dict(self.engine.soon)
+                for _ in range(2):
+                    self.between()
+                    with self.subTest(trial=trial):
+                        self.assertEqual((saved(), self.engine.soon, calls, tried.call_count), (before, soon, {}, 0))
+
+    def test_a_waiting_merge_is_not_looked_at_until_the_lock_is_free_and_then_at_once(self):
+        for name, behind in ((MERGING, 1), (land.NEXT, 0)):
+            with self.subTest(name):
+                self.setUp()
+                self.change(stands="finished")
+                self.behind, self.tip = behind, RUNNING
+                self.tick()
+                if behind:
+                    self.update_lands()
+                self.assertIn(URL, self.engine.store.read(name))
+                self.now += CI_SETTLE
+                calls = self.counted()
+                with sole(self.engine, LANDING_LOCK):
+                    self.between()
+                self.assertEqual(calls, {})
+                self.between()
+                self.assertTrue(calls["checks"])
+
+    def test_the_turn_after_the_holder_lets_go_picks(self):
+        self.forty()
+        seen = []
+        with contextlib.ExitStack() as held:
+            held.enter_context(sole(self.engine, LANDING_LOCK))
+
+            def turn():
+                seen.append(list(self.merged))
+                if len(seen) == 20:
+                    held.close()
+
+            self.all_runs(turn)
+        self.assertEqual((seen[19], seen[20], self.asked()), ([], [(URL, "a1")], False))
+
+    def test_the_end_of_the_tick_picks_where_the_holder_lets_go_after_the_last_run(self):
+        self.forty()
+        with sole(self.engine, LANDING_LOCK):
+            self.all_runs()
+        self.assertEqual((self.tick(), self.asked()), ([(URL, "a1")], False))
+
+    def test_a_request_that_stays_saved_is_tried_again_only_after_20_seconds(self):
+        self.request()
+        start = self.now
+        for after, tries in ((0, 1), (0, 0), (land_soon.EVERY - 1, 0), (land_soon.EVERY, 1), (land_soon.EVERY + 1, 0)):
+            with self.subTest(after=after):
+                self.now = start + after
+                self.assertEqual((self.raced(), self.asked()), (tries, True))
+
+    def test_a_run_that_ends_green_after_a_try_is_picked_at_once(self):
+        self.request()
+        self.assertEqual(self.raced(), 1)
+        self.now += 1
+        self.end()
+        self.between()
+        self.assertEqual((self.merged, self.asked()), ([(URL, "a1")], False))
+
+    def test_a_waiting_merge_still_starts_at_its_own_look_soon_after_a_try(self):
+        self.change(stands="finished")
+        self.behind, self.tip = 1, RUNNING
+        self.waiting_for_the_base()
+        self.tip, self.now = RUNNING, self.now + CI_SETTLE
+        self.between()  # its first look, which finds the base still running
+        self.now += land_soon.EVERY - 5
+        self.request()
+        self.assertEqual(self.raced(), 1)
+        self.now, self.tip = self.now + 5, GREEN
+        self.between()
+        self.assertEqual(self.merged, [(URL, "u1")])
+
+    def test_a_clock_that_moves_back_holds_the_try_and_the_end_of_the_tick_still_picks(self):
+        self.change(stands="finished")
+        self.request()
+        self.assertEqual(self.raced(), 1)
+        self.now -= 3600
+        self.assertEqual(self.raced(), 0)
+        self.assertEqual((self.tick(), self.asked()), ([(URL, "a1")], False))
+
+    def test_a_lock_file_that_cant_be_opened_means_no_read_and_is_logged_once(self):
+        self.forty()
+        (self.engine.store.root / LANDING_LOCK).mkdir()
+        calls, turns = self.counted(), []
+        self.all_runs(lambda: turns.append(1))
+        said = [e["reason"] for e in self.logged("check_failed") if LANDING_LOCK in e["reason"]]
+        self.assertEqual((calls, len(turns), len(said), self.asked()), ({}, 40, 1, True))
 
     def test_a_run_that_ends_on_a_restack_is_timed_from_that_end(self):
         self.engine.store.event(self.run_, "finished", pr=URL)

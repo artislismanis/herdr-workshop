@@ -167,7 +167,7 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
     if said[-1:] == ["CHANGES_NEEDED"]:
         return "a second AI review of this commit asks for changes"
-    runs = [r for r in engine.store.all() if r.repo == name and r.pr == url]
+    runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
     by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits
     reviewed = said[-1:] == ["PASS"] or any(r.passed.get("ai-review", ["", ""])[1] == head for r in whole)

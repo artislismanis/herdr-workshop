@@ -43,9 +43,16 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 ### Settling a gate on your click
 
-In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send the option you picked, or the words you typed in the box. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate.
 
-- A typed number or yes settles nothing. It doesn't say which option you mean, so pick one.
+Typed words save a click in three forms alone:
+
+- They name an option. `Waiting on data` counts too, at a gate that takes it.
+- At an analysis, they start `places:`.
+- They start `Send back:`, and the rest is your change. Nothing is saved where no change follows, or where it says yes.
+
+Any other words save nothing and take back an unused click. That takes in a typed number or yes. The session gets them as your remark, with tokens hidden. Where the box got no answer, nothing is saved either.
+
 - A click belongs to the gate, so any session can use it once, within 24 hours. Of two clicks on one gate the last one holds. `Not now` takes it back.
 - A change to the question, a reason, an option or [the background](question_guard.md#the-background-of-a-gate) ends the click. Workshop checks those when you click, and again when the command runs. It checks the title and the risk when the command runs.
 - An update of workshop can drop a command. A click saved with that command settles nothing, so click again.

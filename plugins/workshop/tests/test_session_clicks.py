@@ -110,7 +110,7 @@ class Clicks(Sessions):
             if (roll := rolls.random()) < 0.4:
                 self.sit(rolls.choice(KINDS))
                 clicked = rolls.choice(said) if roll < 0.3 else None
-                self.click(self.box(), clicked or "Not now")
+                self.click(self.box(), "Not now" if clicked is None else clicked if clicked == "Accept it" else f"Send back: {clicked}")
             kind, picked = rolls.choice((*KINDS, "script")), rolls.choice(said)
             self.sit(kind)
             argv = ("approve", "1") if picked == "Accept it" else ("send-to", "1", picked)
@@ -205,7 +205,7 @@ class Clicks(Sessions):
         self.gate()
         read = question_guard.read_state
         for _ in range(20):
-            picked = rolls.choice(("Accept it", "Split it", "Not now"))
+            picked = rolls.choice(("Accept it", "Send back: split it", "Not now"))
             box = self.box()
             self.assertEqual((self.ask(box), self.hook("PreToolUse", **self.call)[1]), ("", ""))
             event = self.call | {"tool_response": {"answers": {box[0]: picked}}}

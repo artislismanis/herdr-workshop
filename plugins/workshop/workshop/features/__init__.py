@@ -5,6 +5,7 @@ Import no feature file when this module loads. `store.py` imports `events.py`, w
 
 import importlib
 import pkgutil
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -32,6 +33,15 @@ def modules() -> list[ModuleType]:
             found.append(importlib.import_module(f"{__name__}.{name}"))
         except BaseException as bad:  # docs/reference/safety.md: anything else would turn the guard off
             raise ToolError(f"features/{name}.py won't import: {type(bad).__name__}: {bad}") from bad
+    return found
+
+
+def loaded(table: str) -> dict[str, Any]:
+    """What the feature files already imported add to `table`."""
+    found: dict[str, Any] = {}
+    for name, module in list(sys.modules.items()):
+        if name.startswith(f"{__name__}."):
+            found |= getattr(module, table, {})
     return found
 
 

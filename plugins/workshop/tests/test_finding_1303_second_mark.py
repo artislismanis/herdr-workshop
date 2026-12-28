@@ -1,7 +1,6 @@
 """Words that two options both start with pick neither, wherever the colons and full stops of each option are: docs/reference/commands.md, How typed words pick an option."""
 
 import isolation  # noqa: F401
-import shlex
 import unittest
 
 import test_principal_box
@@ -28,12 +27,13 @@ class ByCommand(test_send_to.Sends):
 
 
 class ByBox(test_principal_box.Gates):
-    def test_words_that_two_options_start_with_save_no_yes(self):
+    def test_words_that_two_options_start_with_save_nothing(self):
         for yes, no, said in PAIRS:
             with self.subTest(said):
                 self.gate()
                 self.report(test_principal_box.TWO.replace("Use the old one. Quick, but mixed.", yes).replace("Add a table. Clean, but slower.", no).replace("Recommendation: 2", "Built on: 1\nRecommendation: 1"))
-                self.assertIn(f"`workshop send-to r/1 {shlex.quote(said)}`", self.click(self.told("r/1", "Go"), said))
+                self.assertIn("Nothing was saved", self.click(self.told("r/1", "Go"), said))
+                self.assertEqual(self.files(), [])
 
 
 for name in [name for name in dir(test_send_to.Sends) if name.startswith("test_")]:

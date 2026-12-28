@@ -51,6 +51,7 @@ NOW, BACKLOG, DELIVERY, REVIEW, OPERATE, SHIPPED, USAGE = range(7)
 TOP = 1  # a gap under herdr's tab bar
 WHEEL = 3
 MESSAGE_SECONDS = 5
+RETRY_SECONDS = 5  # between tries of a read that fails
 ENTER_HELD_SECONDS = 1
 CLICKS = curses.BUTTON1_PRESSED | curses.BUTTON1_RELEASED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED | curses.REPORT_MOUSE_POSITION
 DRAGS_ON, DRAGS_OFF = "\033[?1002h", "\033[?1002l"
@@ -62,6 +63,7 @@ NOTE_ROWS = 6
 BRIEF_ROWS = 2  # a line that runs longer is cut, as the report above has it in full
 KEPT = "Kept with: "
 KEPT_COLUMNS = 60  # the keep offer cuts each answer here, so it can't push the asks off screen
+CRAMPED = "The whole sum-up doesn't fit, so this card takes no yes. Make the window bigger, or read it with `workshop needs-you`."
 OPTION_ROWS = 3  # an option that isn't picked is cut here, so it can't push the picked one off screen
 CURSOR = "▌"
 CTRL_U, CTRL_W = 21, 23
@@ -213,6 +215,9 @@ class Board:
         self.meter = Meter()
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
+        self.snapshot: dict[str, Any] = {}  # these stand empty where the first read fails
+        self.skipped, self.approvals, self.merging, self.bases = {}, {}, {}, {}
+        self.unreadable, self.retry_at = "", 0.0  # the line on a read that fails, and when to try again
         self.shown = False  # the list under Done lately, or under Snoozed on Now
         self.snoozing: tuple[str, str] | None = None  # the row a snooze card is for
         self.news = 0  # counts the reads that found more in the log than the board's own events
@@ -243,6 +248,7 @@ class Board:
         self.cursor = 0
         self.looking = False  # something was opened from the card, so it makes room
         self.takes_enter_at = 0.0
+        self.cramped = False  # the card as last drawn has no room for a whole sum-up, so it takes no yes
         self.choice = 0  # which option the card has selected. Past the last is your own words
         self.follow: dict[str, Ask | None] = {}  # the runs whose answer was sent, each with any offer of a standing decision
         self.answered_at: dict[str, tuple[str, ...]] = {}  # the stop each of those was answered at
@@ -272,6 +278,11 @@ class Board:
         self.timing = board_timing.Timing(self.store, clock)
         self.reload()
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
+        from .features import board_errors  # here, as `workshop update` loads no feature file
+
+        if stopped := board_errors.unsaid(self.store.root):
+            self.say(stopped)
+            self.failed = True
 
     def stamp(self, names: tuple[str, ...] = STAMPED) -> tuple[int, ...]:
         paths = map(self.store.state_path, names)
@@ -282,16 +293,36 @@ class Board:
         found, self.ready = self.ready, None
         if found is None:
             self.aside = None  # it began before this read, so it's never shown
-            if (stamp := self.stamp()) == self.seen:
+            try:
+                if (stamp := self.stamp()) == self.seen and not self.unreadable:
+                    return False
+                found = self.read(stamp, self.was())
+            except Exception as failed:
+                self.cant_read(failed)
                 return False
-            found = self.read(stamp, self.was())
         self.show(found)
+        self.unreadable = ""
         return True
+
+    def cant_read(self, failed: BaseException) -> None:
+        """What the board last showed stays, and the read is tried again: docs/reference/board.md"""
+        from .features import board_errors  # here, as `workshop update` loads no feature file
+
+        self.unreadable = f"Can't read the files, trying again. {board_errors.words(failed)}"
+        self.retry_at = self.clock() + RETRY_SECONDS
+        board_errors.save(self.store.root, failed, self.clock())
 
     def look(self) -> None:
         """The loop's reload. The files are read beside the keys, so a slow read holds none of them up: docs/reference/board.md"""
         if self.aside is None:
-            if (stamp := self.stamp()) == self.seen:
+            if self.unreadable and self.clock() < self.retry_at:
+                return
+            try:
+                stamp = self.stamp()
+            except OSError as failed:
+                self.cant_read(failed)
+                return
+            if stamp == self.seen and not self.unreadable:
                 return
             self.aside = Aside(partial(self.read, stamp, self.was()))
             threading.Thread(target=self.aside.run, daemon=True).start()
@@ -300,7 +331,10 @@ class Board:
             return
         aside, self.aside = self.aside, None
         if aside.failed:
-            raise aside.failed
+            if not isinstance(aside.failed, Exception):
+                raise aside.failed
+            self.cant_read(aside.failed)
+            return
         assert aside.found
         self.ready, started = aside.found, time.perf_counter() - aside.found.took
         if self.reload():
@@ -523,7 +557,7 @@ class Board:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
         if self.asking or self.finding:
             return []
-        if one and one.kind == "lead":
+        if one and one.kind in ("lead", "suggestion"):
             return [("a answer", ANSWER)]
         run, row = self.run_of(ref), self.standing().row_of(ref)
         if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", "Snoozed")):
@@ -1185,9 +1219,11 @@ class Board:
         while self.follow and not self.asking:
             key = next(iter(self.follow))
             if not self.follow[key]:
-                if self.aside:
-                    return  # it may have begun before the command ended, so it's shown first
+                if self.aside or self.unreadable and self.clock() < self.retry_at:
+                    return  # a read beside the keys may have begun before the command ended, so it's shown first
                 self.reload()  # the next question comes only from a read begun after the command ended
+                if self.unreadable:
+                    return
             offer = self.follow.pop(key)
             run = next((r for r in self.runs if named(r) == key), None)
             if run is None:
@@ -1261,7 +1297,7 @@ class Board:
         self.begin_note(Ask("", f"What should be prepared in {repo}?" if repo else "What should be prepared?", (), (), "A work item number, or an idea to make into a work item", SIZE, repo))
 
     def begin_note(self, asking: Ask) -> None:
-        self.record.card, self.looking, self.takes_enter_at = self.clock(), False, 0.0
+        self.record.card, self.looking, self.takes_enter_at, self.cramped = self.clock(), False, 0.0, False
         self.asking, self.typed = asking, self.drafts.get((asking.key, asking.command, asking.stop), "")
         self.cursor = len(self.typed)
         self.choice = len(asking.options) if self.typed or all(command == TALK for _, command, _ in asking.options) else 0  # a talk is offered, never the default
@@ -1294,6 +1330,8 @@ class Board:
         elif key in ENTERS:
             typing = self.choice == len(asking.options)
             command, words = (asking.command, self.typed.strip()) if typing else asking.options[self.choice][1:]
+            if self.cramped and words.lower() not in ("2", "no"):  # a no adds nothing: features/other_comments.md
+                return
             if command == SNOOZE_NOW:
                 self.asking = None
                 self.snooze(self.snoozing, words)
@@ -1498,6 +1536,10 @@ class Board:
                 self.engine.tools.workshop("refresh")
             except STOPS:
                 pass  # the header shows how old it is
+            except Exception as failed:
+                from .features import board_errors  # here, as `workshop update` loads no feature file
+
+                board_errors.save(self.store.root, failed, self.clock())
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1552,8 +1594,14 @@ class Board:
                     self.reopen = True  # the open board still runs the old code
                 if args[0] != "refresh":
                     self.catch_up()
-            except STOPS as failed:
-                self.say(" ".join(filter(None, (str(failed), you_typed(unsent)))), first=True)
+            except Exception as failed:  # any other would end this thread, with its command queued for good
+                said = str(failed)
+                if not isinstance(failed, STOPS):
+                    from .features import board_errors  # here, as `workshop update` loads no feature file
+
+                    board_errors.save(self.store.root, failed, self.clock())
+                    said = f"The command broke. {board_errors.words(failed)}"
+                self.say(" ".join(filter(None, (said, you_typed(unsent)))), first=True)
                 self.failed = True
                 if args[0] == SIZE:  # a later command clears `failed`, and an older entry mustn't answer for this one
                     self.sizing = [one for one in self.sizing if one != args[-1]]
@@ -1678,9 +1726,11 @@ class Board:
         head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
         context = [*part.below(), *part.advice()] if part else asking.context
+        uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
-                ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
+                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut else BRIEF_ROWS])]
+        end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
         said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
@@ -1710,7 +1760,13 @@ class Board:
         ranked += [(1, line) for line in wrapped(f"up and down choose, enter confirms{tab}, esc keeps a draft" if asking.options else "enter sends, esc keeps a draft", width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
-        return [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        self.cramped = bool(uncut) and (end in cut or width < room + 4)
+        if not self.cramped:
+            return kept
+        rows = wrapped(CRAMPED, width - 1, "yellow")
+        fits = len(kept) + len(rows) if height is None else max(height, 0)
+        return [*kept[: max(fits - len(rows), 0)], *rows][:fits]
 
     def full(self, width: int) -> bool:
         """A detail or report across the whole window, which scrolls like the panel rather than stepping through its links."""
@@ -1958,6 +2014,8 @@ class Board:
         screen.erase()
         self.put(screen, TOP, self.header(width - 1), styles, width)
         status = fold(self.status(), width - 1)
+        if self.unreadable:
+            status.append(plain(cell(clean(self.unreadable), width - 1).rstrip(), "yellow"))
         room = rows - TOP - 4 - len(status)
         if self.asking and self.looking and (self.viewing or self.open):
             room //= 2  # what you opened from the card has to be readable above it

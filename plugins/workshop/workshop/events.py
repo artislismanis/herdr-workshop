@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import features
+from .shell import ToolError
 
 
 @dataclass(frozen=True)
@@ -345,7 +346,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `other-comments` for a sum-up, or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),
@@ -400,9 +401,19 @@ def table() -> dict[str, Event]:
     return EVENTS | features.gather("EVENTS", EVENTS, "events.py")
 
 
+def _with(kind: str) -> dict[str, Event]:
+    """The table that has a feature's event. An install under an open board leaves files that won't import into it, so what it loaded then counts: features/board_errors.md."""
+    try:
+        return table()
+    except ToolError:
+        if kind not in (found := features.loaded("EVENTS")):
+            raise
+        return found
+
+
 def check(kind: str, given: Collection[str]) -> None:
     """Whether a field is there, not what it holds: an empty reason or an unknown price is a value too."""
-    known = EVENTS if kind in EVENTS else table()  # not a scan for each old event, so a broken feature file stops none
+    known = EVENTS if kind in EVENTS else _with(kind)  # not a scan for each old event, so a broken feature file stops none
     if kind not in known:
         raise Refused(f"{kind!r} isn't an event: add it to a file in workshop/features/")
     if missing := [name for name in known[kind].required if name not in given]:
