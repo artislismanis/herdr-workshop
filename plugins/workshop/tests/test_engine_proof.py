@@ -376,7 +376,7 @@ class Bugs(Proving):
         run = self.finish_agent(run, run.step_agent, "build", built())
         self.assertIn("no `## Regression test`", self.goes_back(run))
 
-    def sent_back(self, run):
+    def back_to_build(self, run):
         """The findings wait for the checks to settle, then go to the builder."""
         run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nVERDICT: CHANGES_NEEDED\n")
         self.assertEqual(run.current["id"], "ai-review")
@@ -396,7 +396,7 @@ class Bugs(Proving):
         self.assertEqual(run.current["id"], "ai-review")
         self.assertEqual([(e["bug"], e["skipped"], e["base"], e["head"]) for e in self.events(run, "proof")], [(True, False, "1", "0")])
         self.assertEqual(self.file("departures.md"), said.lstrip())
-        run = self.sent_back(run)
+        run = self.back_to_build(run)
         self.assertEqual((run.current["id"], self.tools.prompts[-1][0]), ("build", "ws-fd420d-de-1"))
 
     def test_a_solo_run_gives_each_step_its_own_kind_of_token_in_either_order(self):
@@ -410,7 +410,7 @@ class Bugs(Proving):
         run = self.finish_agent(run, "ws-fd420d-de-1", "build", built())
         run = self.ran(self.ran(run, "base", 1), "head", 0)
         self.assertEqual((run.current["id"], self.tools.kinds[-1], json.loads(self.tools.local)["env"]), ("ai-review", ("start", True), {"GH_TOKEN": "read"}))
-        run = self.sent_back(run)
+        run = self.back_to_build(run)
         self.assertEqual((run.current["id"], self.tools.kinds[-1], self.tools.started.count("ws-fd420d-de-1")), ("build", ("start", False), 2))  # the reviewer left the other kind's token in the file
         self.assertEqual(self.tools.local, self.engine.store.read("local-settings.json")[run.worktree]["wrote"])
         self.assertEqual(json.loads(self.tools.local)["env"], {"GH_TOKEN": "build"})
@@ -438,7 +438,7 @@ class Bugs(Proving):
         self.assertEqual(run.current["id"], "ai-review")
         self.assertIn("work-item.md` changed", (self.kept() / "prompt-ai-review-1.md").read_text(encoding="utf-8"))
         self.assertTrue(self.engine.store.load("repo", "DE-1").work_item_changed)  # the agent that read the old brief hasn't been told
-        run = self.sent_back(run)
+        run = self.back_to_build(run)
         self.assertEqual(run.current["id"], "build")
         self.assertIn("work-item.md` changed", (self.kept() / "prompt-build-2.md").read_text(encoding="utf-8"))
         self.assertFalse(self.engine.store.load("repo", "DE-1").work_item_changed)

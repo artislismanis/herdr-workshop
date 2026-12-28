@@ -123,6 +123,8 @@ class World(Case):
     def setUp(self):
         super().setUp()
         self.made = self.to_verify()
+        self.made.pr = ""  # GitHub here knows the PRs a test makes alone
+        self.engine.save(self.made)
         self.health, self.bases, self.stacks, self.clashes, self.tried = {}, {}, {}, {}, []
         self.tools.health = lambda pr, fresh=False: self.health[pr]
         self.tools.pr_state = lambda pr, fresh=False: {"state": self.health[pr]["state"], "isDraft": True, "baseRefName": self.bases.get(pr, "main"), "headRefOid": self.health[pr]["head"], "reviewDecision": ""}

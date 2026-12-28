@@ -180,9 +180,11 @@ def to_draft(*kept):
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 
 def old_order(pipeline):
-    """The pipeline with its PR opened after the reviews, as a repo of its own list or an old saved run has it."""
+    """The pipeline with its PR opened after the reviews, as a repo of its own list or an old saved run has it. One that opens no PR stays as it is."""
     steps = pipeline["steps"]
-    opener = next(s for s in steps if s["kind"] == "draft_pr")
+    opener = next((s for s in steps if s["kind"] == "draft_pr"), None)
+    if opener is None:
+        return pipeline
     rest = [s for s in steps if s is not opener]
     at = max(n for n, s in enumerate(rest) if s["id"] in ("ai-review", "security", "pr-text")) + 1
     return pipeline | {"steps": [*rest[:at], opener, *rest[at:]]}
