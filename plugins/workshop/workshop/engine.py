@@ -496,7 +496,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if not no:
                 from .features import fresh_read  # here, as `workshop update` loads no feature file
 
-                fresh_read.sent_back(self, run, [step["id"], *(also or [])])
+                fresh_read.count_send_back(self, run, [step["id"], *(also or [])])
             self._take_back(run, self._by() if no else "", rule["goto"], self.answered_by() if no else "check", step["id"], verdict, note=owed.pop() if owed else None)
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])

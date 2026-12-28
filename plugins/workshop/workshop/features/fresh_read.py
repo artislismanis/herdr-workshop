@@ -52,7 +52,7 @@ def saving(engine: Engine, run: Run) -> None:
             found(engine, run, [])
 
 
-def sent_back(engine: Engine, run: Run, by: list[str]) -> None:
+def count_send_back(engine: Engine, run: Run, by: list[str]) -> None:
     """Counts one send-back over the whole life of the run. `by` is each step that sent it."""
     found(engine, run, by)
     read = run.fresh_read
