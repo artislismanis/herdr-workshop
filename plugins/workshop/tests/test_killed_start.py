@@ -141,7 +141,8 @@ class KilledStart(Case):
         self.assertEqual(self.cut_short(place, at_trust), -signal.SIGKILL, place)
 
     def report(self, agent, step):
-        (self.engine.store.files(self.saved()) / f"{step}.md").write_text("## Decision\n\nAsk: B?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n\nVERDICT: READY\n", encoding="utf-8")
+        verdict = self.saved().current.get("verdict", ["READY"])[0]  # the first is the one that passes
+        (self.engine.store.files(self.saved()) / f"{step}.md").write_text("## Decision\n\nAsk: B?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n\nVERDICT: " + verdict + "\n", encoding="utf-8")
         self.tools.set(agent, "idle")
 
     def holders(self):
@@ -185,6 +186,8 @@ class KilledStart(Case):
         run = self.start()
         self.tools.set(run.agent, "idle")  # so the close isn't counted as one at work
         self.tools.close_pane(run.pane)
+        run.phase = ""
+        self.engine.save(run)
 
     def missing_report(self):
         self.tools.set(self.start().agent, "idle")
@@ -219,7 +222,7 @@ class KilledStart(Case):
                     self.assertEqual(old in self.tools.closed, begin != "new_kind_of_token" or place == AFTER)
 
     def test_a_tick_killed_after_the_prompt_leaves_the_agent_at_work(self):
-        for begin in ("fresh_step", "solo_step", "missing_report", "new_rung"):
+        for begin, phase in (("fresh_step", ""), ("solo_step", "unsent"), ("missing_report", "unsent"), ("new_rung", "unsent")):
             with self.subTest(begin):
                 self.setUp()
                 getattr(self, begin)()
@@ -227,10 +230,31 @@ class KilledStart(Case):
                 agents, starts = self.tools.read()["agents"], len(self.tools.started)
                 self.assertEqual(len(self.holders()), 1)
                 run = self.tick()
-                self.assertEqual((run.stands, run.phase, self.tools.read()["agents"], len(self.tools.started), self.tools.read()["faults"]), ("working", "", agents, starts, []), run.reason)
-                self.assertEqual(self.engine.store.history()[-1]["type"], "unanswered")
-                self.tools.set(self.holders()[0], "idle")
-                self.assert_one_agent(self.tick())
+                self.assertEqual((run.stands, run.phase, self.tools.read()["agents"], len(self.tools.started), self.tools.read()["faults"]), ("working", phase, agents, starts, []), run.reason)
+                self.assertEqual(self.engine.store.history()[-1]["type"] == "unanswered", not phase)
+                if begin != "missing_report":  # its one restart for no report is spent
+                    self.tools.set(self.holders()[0], "idle")
+                    self.assert_one_agent(self.tick())
+
+    def test_what_a_read_only_agent_changed_after_its_tick_was_killed_is_seen(self):
+        changed = lambda: f"{self.step} is read-only but changed files."
+        for begin in ("solo_step", "trial_step", "missing_report", "new_rung"):
+            for left in ("commit", "edit", "nothing"):
+                with self.subTest(begin, left=left):
+                    self.setUp()
+                    getattr(self, begin)()
+                    self.killed(PROMPTED)
+                    if left == "commit":
+                        self.tools.heads[0] = "c0mm1t"
+                    elif left == "edit":
+                        self.tools.changed = ["?? left.py"]
+                    self.report(self.holders()[0], self.step)
+                    run = self.tick()
+                    if left == "commit" or left == "edit" and begin == "solo_step":  # the checkout of a PR isn't workshop's to clean
+                        self.assertEqual((run.stands, run.reason_code, run.reason.startswith(changed())), ("stop", "rule", True), run.reason)
+                    else:
+                        self.assertNotIn(changed(), run.reason)
+                        self.assertEqual((self.tools.changed, getattr(self.tools, "discarded", [])), ([], ["left.py"] if left == "edit" else []))
 
     def test_a_start_herdr_never_answered_is_closed_and_made_again(self):
         for begin in ("fresh_step", "solo_step", "new_kind_of_token"):

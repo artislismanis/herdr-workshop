@@ -1167,12 +1167,10 @@ class Steps:
         first, _, rest = text.partition("\n")
         skill = first if SKILL_LINE.fullmatch(first) else ""
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
-        try:
-            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
-        except STOPS:
-            if step.get("read_only") and not step.get("interactive"):  # it can have arrived: docs/reference/operator.md, "Changes left by a read-only step"
-                run.phase, run.started_at = "unsent", self.clock()
-            raise
+        if step.get("read_only") and not step.get("interactive"):  # it can arrive though this tick fails or dies: docs/reference/operator.md, "Changes left by a read-only step"
+            run.phase, run.started_at = "unsent", self.clock()
+            self.save(run)
+        self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
         run.limit_cut.pop("replace", None)
         if run.limit_cut.pop("wake", None):  # a restart that waited on the limit
             self._wait_off_deadline(run)
