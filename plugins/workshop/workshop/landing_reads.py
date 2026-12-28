@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict
 from functools import partial
 from types import SimpleNamespace
@@ -145,6 +145,13 @@ def acting(engine: "Engine") -> None:
         raise Changed
     if isinstance(engine.tools, Reads):
         engine.tools = engine.tools.tools
+
+
+def forget(engine: "Engine", urls: Collection[str]) -> None:
+    """Drops the saved answers for these PRs, so the next look at each reads all afresh."""
+    saved = engine.store.read(LANDING_READS)
+    if saved.keys() & set(urls):
+        engine.store.write(LANDING_READS, {url: entry for url, entry in saved.items() if url not in urls})
 
 
 def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:

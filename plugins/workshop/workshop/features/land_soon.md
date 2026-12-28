@@ -30,7 +30,9 @@ Every 20 seconds it looks at each merge the tick waits on. It takes the lock onc
 
 A tip whose files differ from those of its PR is never proven. `land-soon` asks GitHub about such a tip once. It asks again about any other tip at the next look.
 
-Any other merge that waits keeps its reason in `workshop status`.
+The tick [saves what GitHub said](land.md#what-a-held-pr-costs) of a PR it holds. Those answers can be from before the tip was proven. On a proven tip, `land-soon` drops them and reads the PR afresh. Right before the merge, workshop checks the proof again. If that check fails for any reason, `land-soon` repeats it at the next look.
+
+Each merge that `land-soon` didn't try keeps its reason in `workshop status`.
 
 A draft is marked ready at that point. It can still wait for checks that this starts. A long tick does the same looks between two runs.
 

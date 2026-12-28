@@ -6,7 +6,7 @@ from statistics import median
 from tomllib import TOMLDecodeError
 from typing import Any
 
-from .. import basewatch, features, proven, schedule
+from .. import basewatch, features, landing_reads, proven, schedule
 from ..engine import STOPS, Engine
 from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
@@ -37,8 +37,16 @@ def asked(engine: Engine) -> bool:
     return bool(read_state(engine.store, LOOK)) and not engine.github_meter().held()
 
 
+def short(engine: Engine, url: str) -> bool:
+    """Whether the last turn found the tip of the base neither passed nor proven."""
+    return any(engine.tip_was.get(layer) == "" for layer in engine.store.read(MERGING).get(url, {}).get("stack") or [url])
+
+
 def passed(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any]) -> tuple[Any, ...] | None:
-    """What the checks of a waiting merge read, where each has passed on the PR, and on its base or that is proven. None until then."""
+    """What the checks of a waiting merge read, where each has passed on the PR, and on its base or that is proven. None until then.
+
+    It ends in proven.PROVEN where the proof stands in for the checks on the base.
+    """
     stack = entry.get("stack", {})
     if engine.clock() - entry["since"] < CI_SETTLE or entry.get("fixing") and not entry["fixed"]:
         return None
@@ -54,14 +62,16 @@ def passed(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any])
     base, slug = basewatch.base_of(engine, url, entry["branch"], usual), owner_repo(url)
     sha = engine.tools.commit_sha(slug, base)
     tip = engine.tools.commit_checks(slug, sha)
-    if ci_state(tip) != "passed":
-        differing = engine.soon.setdefault("differing", set())  # commits that no later read can prove
-        if sha in differing or any(c["state"] in BASE_RED for c in tip):
-            return None
-        if (said := proven.of_tip(engine.tools, slug, base, sha)) != proven.PROVEN:
-            differing.update([sha] if said == proven.DIFFERS else [])
-            return None
-    return found, sha, tip
+    read = found, sha, tip
+    if ci_state(tip) == "passed" and not (engine.soon.get(url) == read and short(engine, url)):
+        return read
+    differing = engine.soon.setdefault("differing", set())  # commits that no later read can prove
+    if sha in differing or any(c["state"] in BASE_RED for c in tip):
+        return None
+    if (said := proven.of_tip(engine.tools, slug, base, sha)) != proven.PROVEN:
+        differing.update([sha] if said == proven.DIFFERS else [])
+        return None
+    return *read, said
 
 
 def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
@@ -93,13 +103,16 @@ def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], 
     merged = merged or asked(engine)
     before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
     engine.unanswered.clear()
+    engine.tip_was.clear()
     settle_sent(engine, cfg)  # first, as a merge that went in unread is no base for the next one yet
     for url, read in ready.items():
         if finish_saved(engine, cfg, url):
             engine.soon[url] = read
     keep_reasons(engine, ready.keys())
+    proved = {url for url, read in ready.items() if read[-1] == proven.PROVEN}
+    landing_reads.forget(engine, proved)  # a tick can have saved that the tip was not proven: land_soon.md, "The look"
     busy = (merged or first or set(waiting(engine)) != before) and not pick_next(engine, cfg)
-    for url in ready if busy else ready.keys() & engine.unanswered:
+    for url in ready if busy else ready.keys() & engine.unanswered | {url for url in proved if short(engine, url)}:
         engine.soon.pop(url, None)  # the process that was busy, or the failed read, may not have seen it, so look again
 
 

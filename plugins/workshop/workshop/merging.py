@@ -837,7 +837,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     usual = cfg["repos"][name].get("base", "main")
     base = basewatch.base_of(engine, url, pr["baseRefName"], usual)
     unproven, tip, required = tip_unproven(engine, url, base)
-    engine.tip_was[url] = proven.WAITED if tip_passed(tip, required) else proven.PROVEN  # read only where it merges
+    engine.tip_was[url] = proven.WAITED if tip_passed(tip, required) else "" if unproven else proven.PROVEN
     unstarted = not pr["isDraft"] and required - {c["name"] for c in checks}  # some start only on leaving draft
     if unproven:
         first = ahead and not stack and ci_state(tip) != "failed" and not unstarted

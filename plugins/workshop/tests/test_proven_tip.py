@@ -15,7 +15,7 @@ import test_tick_install
 import test_updates
 from test_land import GREEN, RUNNING, URL
 from workshop import basewatch, proven, updates
-from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, LANDING, PASSED_CHECKS, ci_state
+from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, LANDING, MERGING, PASSED_CHECKS, ci_state
 from workshop.features import install, land_soon
 from workshop.merging import finish_merges, tip_unproven
 from workshop.shell import ToolError
@@ -285,6 +285,60 @@ class LandSoon(test_land_soon.Process):
         self.tools.mark_ready = lambda work, url: (marked.append(self.now), self.tools.pr.update(isDraft=False))
         self.assertEqual(self.process({named: lambda: setattr(self.hub, "named", True)}), [(URL, "u1")])
         self.assertTrue(named <= marked[0] <= named + land_soon.EVERY, marked[0] - named)
+
+    def line_up(self, behind, tip=RUNNING):
+        """The tick keeps the PR waiting, on answers it saves while GitHub names no merge commit. Gives a later time."""
+        test_land_soon.Process.setUp(self)
+        self.hub, self.behind, self.tip, self.turns, self.in_turn = wire(self, self.tools), behind, RUNNING if ci_state(tip) == "failed" else tip, [], False
+        self.hub.named = False
+        self.tools.landing_look = lambda url, item="": {"pr": {"headRefOid": "a1", "baseRefName": "main", "baseRef": {"target": {"oid": "tip", "checks": self.tip}}}}
+        self.tools.branch_rules = lambda url, branch: []
+        self.tick()
+        self.tip = tip  # cancelled while the merge waits, as none is put in line on such a tip
+        if behind:
+            self.update_lands()
+        return self.now + 400
+
+    def turn(self, work):
+        self.turns.append(self.now)
+        self.in_turn = True
+        work()
+        self.in_turn = False
+
+    def merges_from(self, named):
+        """Runs the process while GitHub names the merge commit at that time. The checks on main pass long after it."""
+        self.assertEqual(len(self.process({named: lambda: setattr(self.hub, "named", True), named + 600: lambda: setattr(self, "tip", GREEN)}, locked=self.turn)), 1)
+        return self.merged_at[0] - named
+
+    def test_each_kind_of_waiting_merge_starts_once_its_tip_is_proven(self):
+        for behind in (1, 0):  # one updated early, and one that waits for the base alone
+            for tip in (RUNNING, [], checks(ci="CANCELLED"), checks(ci="IN_PROGRESS", lint="SUCCESS"), checks(lint="SUCCESS")):  # on the last, a check the base requires has yet to start
+                with self.subTest(behind=behind, tip=tip):
+                    self.assertLessEqual(self.merges_from(self.line_up(behind, tip)), land_soon.EVERY + CI_SETTLE + land_soon.EVERY)  # as a draft marked ready waits for its checks
+
+    def test_a_proof_that_fails_once_at_the_merge_delays_it_by_one_look(self):
+        for behind in (1, 0):
+            with self.subTest(behind=behind):
+                named = self.line_up(behind)
+                left = self.once("merged_as", ToolError("HTTP 502"))
+                self.assertLessEqual(self.merges_from(named), 2 * land_soon.EVERY + CI_SETTLE + land_soon.EVERY)
+                self.assertEqual(left, [])
+
+    def test_a_merge_that_another_rule_holds_on_a_proven_tip_gets_one_turn(self):
+        named = self.line_up(1)
+        self.tools.open_threads = lambda url: 1
+        self.process({named: lambda: setattr(self.hub, "named", True), named + 600: lambda: self.engine.store.write(MERGING, {})}, locked=self.turn)
+        self.assertEqual((len(self.turns), self.merged), (1, []))
+
+    def test_a_tip_short_of_a_required_check_gets_one_turn_until_that_check_passes(self):
+        for differs in (True, False):
+            with self.subTest(differs=differs):
+                passes = self.line_up(1, checks(lint="SUCCESS"))
+                self.hub.named, self.hub.trees = differs, ["t1", "t2"]
+                before = []
+                self.assertEqual(self.process({passes: lambda: (before.extend(self.turns), setattr(self, "tip", GREEN))}, locked=self.turn), [(URL, "u1")])
+                self.assertEqual(len(before), 1)
+                self.assertEqual(len(self.hub.asked) < 5, differs, self.hub.asked)  # files that differ can't change, so it stops asking
 
     def test_it_asks_again_while_github_names_no_merge_commit(self):
         self.assertEqual((self.looks(), len(self.hub.asked)), ([], 3))
