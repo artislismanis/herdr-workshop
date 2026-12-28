@@ -23,10 +23,10 @@ ENTRY = {"kind": "interface", "text": "`Table.load` is now `Table.read`."}
 
 
 def jira_of(description, attachments):
-    jira = JiraSource.__new__(JiraSource)  # its own `get` and `body`, with only Jira's answers faked
-    jira.base, jira.auth = "https://jira.test", "none"
-    fields = {"summary": "Title", "description": description, "comment": {"comments": []}, "issuetype": {"name": "Task"}, "issuelinks": [], "attachment": [{"filename": name, "content": f"https://jira.test/{name}", "created": "1"} for name in attachments]}
-    jira._call = lambda method, path, body=None: {"fields": fields}
+    jira = JiraSource("repo", "ai", [], {"base_url": "https://jira.test", "email": "a@b", "token": "t"})  # its own `get` and `body`, with only Jira's answers faked
+    sam = {"accountId": "sam", "displayName": "Sam"}
+    fields = {"summary": "Title", "description": description, "creator": sam, "created": "2026-01-01T00:00:00Z", "comment": {"comments": []}, "issuetype": {"name": "Task"}, "issuelinks": [], "attachment": [{"filename": name, "content": f"https://jira.test/{name}", "created": "1", "author": sam} for name in attachments]}
+    jira._call = lambda method, path, body=None: {"accountId": "sam", "fields": fields, "values": []}
     return jira
 
 

@@ -909,7 +909,8 @@ def last_rules(engine: Engine, cfg: dict[str, Any], url: str, cells: list[str], 
 
 def unheard(cfg: dict[str, Any], run: Run, found: dict[str, Any], entry: dict[str, Any]) -> dict[str, list[int]]:
     """The comments on the PR of this delivery that the watch has yet to start a reply for, by thread."""
-    trusted, _ = ReplySource(Path(run.repo_path), cfg["repos"][run.repo].get("bots", [])).said(run.key, found)
+    repo = cfg["repos"][run.repo]
+    trusted, _ = ReplySource(Path(run.repo_path), repo.get("bots", []), steers=repo.get("steers", [])).said(run.key, found)
     return waiting(trusted, found["viewer"], entry)
 
 

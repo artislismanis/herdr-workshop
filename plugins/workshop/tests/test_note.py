@@ -305,6 +305,15 @@ class DoneLines(Noted):
         self.assertNotIn("workshop answer", reason)
         self.assertIn("old hidden tests", reason)
 
+    def test_a_run_the_guard_holds_back_stops_with_the_way_on(self):
+        self.to_build()
+        self.source.guard = lambda key, below="": "eve changed it"
+        with self.assertRaisesRegex(ToolError, "DE-1: eve changed it"):
+            self.leave("--done-line", "1", NEW)
+        self.assertEqual(self.at(), ("stop", "build"))
+        self.assertIn("Done line 1 is saved, but the run couldn't go back to acceptance-tests: DE-1: eve changed it", self.load().reason)
+        self.assertIn("workshop send-to repo/DE-1 acceptance-tests", self.load().reason)
+
     def test_the_review_a_run_left_offers_no_recommendation_to_go_with(self):
         run = self.to_build(["tasks", "acceptance-tests", "build", "ai-review"])
         self.build(run)

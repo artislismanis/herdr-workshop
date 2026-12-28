@@ -25,7 +25,8 @@ from workshop import __main__ as cli  # noqa: E402
 from workshop import followups  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import AFTER_MERGE_STEP, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED  # noqa: E402
-from workshop.features import asks, page  # noqa: E402
+from workshop.features import asks, page, question_guard  # noqa: E402
+from workshop.reason_codes import COMMITTED_SECRET  # noqa: E402
 from workshop.store import SNAPSHOT  # noqa: E402
 from workshop.tools import agent_settings  # noqa: E402
 
@@ -117,13 +118,13 @@ class Page(unittest.TestCase):
         self.doCleanups()
         self.setUp()
 
-    def test_each_decision_but_a_follow_up_is_on_the_page_once_in_order_with_its_number(self):
+    def test_each_decision_is_on_the_page_once_in_order_with_its_number(self):
         for seed in range(25):
             with self.subTest(seed=seed):
                 self.reset()
                 self.random_state(random.Random(seed))
                 decisions = json.loads(self.run_main("needs-you", "--json"))["decisions"]
-                wanted = [one["number"] for one in decisions if not one["ask"].startswith(asks.FOLLOW_ASK)]
+                wanted = [one["number"] for one in decisions]
                 self.run_main("page")
                 shown = [int(found) for found in re.findall(r"(?m)^- \*\*(\d+)\.\*\* ", self.part("Needs you"))]
                 self.assertEqual(shown, wanted)
@@ -168,39 +169,180 @@ class Page(unittest.TestCase):
         (self.store.files(run) / MERGES).write_text(f"{OTHER}\n", encoding="utf-8")
         self.run_main("page")
         found = self.part("Needs you")
-        self.assertIn(f"For: {PR}", found)
-        self.assertRegex(found, rf"For: r/2, {OTHER}\b")
+        self.assertIn(f"  - PR: {PR}\n", found)
+        self.assertIn(f"  - PR: {OTHER}\n", found)
 
-    def test_each_entry_says_what_to_do_where_and_what_it_is_for(self):
-        self.titled(self.save("1", "gated", "approve", stands="wait", reason="Accept the plan?"), "Gate one")
-        self.titled(self.save("2", at="build", stands="stop", reason="The build failed."), "Stop two")
-        self.titled(self.save("prep-3", "medium", your_turn=True, preparing=True), "Talk three")
-        self.board(prs=[self.merge(move="you", state="changes requested", title="Fix me", checks="FAILURE")])
+    def entries(self):
         self.run_main("page")
-        entries = re.split(r"(?m)^(?=- )", self.part("Needs you"))
-        by = {title: next(one for one in entries if title in one) for title in ("Gate one", "Stop two", "Talk three", "Fix me")}
-        for title, key in ("Gate one", "r/1"), ("Stop two", "r/2"):
-            self.assertRegex(by[title], rf"  - Do: Press a on {key} on the board, or run `workshop decide \d+ <choice>`\.")
-            self.assertIn(f"  - Work item {key}: {title}", by[title])
-        self.assertRegex(by["Talk three"], r"  - Do: Run `workshop decide \d+ talk`, or talk in the herdr workspace prep-3\.")
-        self.assertIn("  - Work item r/3: Talk three", by["Talk three"])
-        self.assertRegex(by["Fix me"], rf"  - Do: .*`workshop (reply|fix-ci) {PR}`")
-        self.assertIn(f"  - For: {PR}", by["Fix me"])
+        return [one.rstrip("\n") for one in re.split(r"(?m)^(?=- )", self.part("Needs you")) if one]
 
-    def test_an_entry_says_what_it_holds_up_and_what_to_pick_with_the_reason(self):
+    def ageless_entries(self):
+        return [re.sub(r"\n  - Age: .*", "", one) for one in self.entries()]
+
+    def card(self, holds, pick="Recommendation: 2, it is apart.\n"):
         card = self.config.parent / "card.md"
-        card.write_text("Ask: Which table?\nWhy now: Two could hold it.\nOption 1: The old one.\nOption 2: A new one.\nRecommendation: 2, it is apart.\nHolds up: r/1 waits.\n", encoding="utf-8")
+        card.write_text(f"Ask: Which table?\nWhy now: Two could hold it.\nOption 1: The old one.\nOption 2: A new one.\n{pick}Holds up: {holds}\n", encoding="utf-8")
         self.run_main("ask", str(card))
+
+    def test_each_entry_leads_with_its_work_item_then_asks_then_gives_a_step(self):
+        cases = {
+            "stop": (lambda: self.titled(self.save("2", at="build", stands="stop", reason="The build failed."), "Stop two"),
+                     '- **1.** r/2: Stop two\n  - Ask: The build failed.\n  - Do: Send "1 yes" in the chat.'),
+            "gate": (lambda: self.titled(self.save("1", "gated", "approve", stands="wait", reason="Accept the plan?"), "Gate one"),
+                     '- **1.** r/1: Gate one\n  - Ask: Accept the plan?\n  - Do: Send "Open the box for 1" in the chat, then click your answer.'),
+            "question": (lambda: (self.board({"key": "1", "title": "First"}), self.card("r/1 waits.")),
+                         '- **1.** r/1: First\n  - Ask: Which table?\n  - Do: Send "1 yes" in the chat.\n  - Recommendation: 2. A new one. it is apart.'),
+            "protected edit": (lambda: self.titled(self.save("4", at="build", stands="stop", reason="A file needs your yes.", edit_digest="abc"), "Edit four"),
+                               "- **1.** r/4: Edit four\n  - Ask: A file needs your yes.\n  - Do: Needs a desk. Run `workshop apply-edit r/4`."),
+        }
+        for case, (make, wanted) in cases.items():
+            with self.subTest(case):
+                self.reset()
+                make()
+                self.assertEqual(self.ageless_entries(), [wanted])
+
+    def test_holds_up_is_there_only_where_something_else_waits(self):
+        self.save("2", at="build", stands="stop", reason="The build failed.")
+        self.assertNotIn("Holds up", self.entries()[0])
+        self.save("3", at="build", below="2")
+        self.assertIn("  - Holds up: r/3\n", self.entries()[0])
+
+    def test_a_question_that_names_no_work_item_leads_with_its_ask(self):
+        self.card("Every new start waits.")
+        self.assertEqual(self.ageless_entries(), ['- **1.** Which table?\n  - Do: Send "1 yes" in the chat.\n  - Holds up: Every new start waits.\n  - Recommendation: 2. A new one. it is apart.'])
+
+    def test_a_stop_with_nothing_recommended_asks_for_its_options(self):
+        self.save("2", at="build", stands="stop", reason=f"build {COMMITTED_SECRET}: a.txt")
+        self.assertIn('  - Do: Send "What are the options for 1?" in the chat.', self.entries()[0])
+
+    def test_changed_hooks_need_a_desk(self):
+        self.save("2", at="build", stands="stop", reason="Hooks changed.", hooks_pending=["abc"])
+        self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
+
+    def test_a_push_that_waits_takes_the_box_or_a_desk(self):
+        self.save("2", at="ci", stands="wait", reason="A fix of CI waits to push.")
+        self.assertIn('  - Do: Send "Open the box for 1" in the chat, then click your answer.\n', self.entries()[0])
+        with mock.patch.object(question_guard, "gate_cards", return_value=[]):
+            self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board", self.entries()[0])
+
+    def test_a_question_holds_up_what_its_line_adds_to_its_work_item(self):
+        cases = {
+            "r/1": "",
+            "Only r/1 waits on this.": "",
+            "r/1 and r/2 wait.": "r/2",
+            "r/1 and every merge wait.": "r/1 and every merge wait. Also r/3.",
+        }
+        for holds, wanted in cases.items():
+            with self.subTest(holds):
+                self.reset()
+                self.board({"key": "1", "title": "First"})
+                if "Also" in wanted:
+                    self.save("1", at="build")
+                    self.save("3", at="build", below="1")
+                self.card(holds)
+                [found] = self.entries()
+                self.assertEqual([line for line in found.splitlines() if "Holds up" in line], [f"  - Holds up: {wanted}"] if wanted else [])
+
+    def test_a_queue_question_with_no_title_of_its_own_takes_the_one_on_the_page(self):
+        one = asks.Found("queue|r/7", "queue", "Queue r/7?", ref="r/7", holds_up="Only this work item waits.", since="2026-11-01T10:00:00Z")
+        lines = page.needs_you(self.engine(), self.cfg(), [one], [], {}, lambda ref: f"{ref}: Seventh", time.time())
+        self.assertEqual(lines[:2], ["- **0.** r/7: Seventh", "  - Ask: Queue it?"])
+
+    def test_a_choice_that_waits_for_your_key_needs_a_desk(self):
         self.save("2", at="build", stands="stop", reason="The build failed.")
         self.run_main("page")
-        by = {title: next(one for one in re.split(r"(?m)^(?=- )", self.part("Needs you")) if title in one) for title in ("Which table?", "The build failed.")}
-        self.assertIn("  - Holds up: r/1 waits.\n  - Recommendation: 2. A new one. it is apart.\n", by["Which table?"])
-        self.assertIn("  - Holds up: Only this run waits.\n", by["The build failed."])
-        self.assertNotIn("Recommendation: ", by["The build failed."])  # no reason, so no pick
+        one = asks.listing(self.engine(), self.cfg())[0]
+        asks.hold(self.engine(), one, "Merge it", asks.ANSWER_KEY)
+        self.assertIn("  - Do: Needs a desk. You chose Merge it. Press a on r/2 on the board.\n", self.entries()[0])
+
+    def test_a_stop_whose_card_cannot_be_read_needs_a_desk(self):
+        self.save("2", at="build", stands="stop", reason="The build failed.")
+        with mock.patch.object(asks, "cards", side_effect=ValueError("torn")):
+            self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board.\n", self.entries()[0])
+
+    def test_a_gate_a_box_cannot_hold_needs_a_desk(self):
+        self.save("1", "gated", "approve", stands="wait", reason="Accept the plan?")
+        with mock.patch.object(question_guard, "gate_cards", return_value=[]):
+            self.assertIn("  - Do: Needs a desk. Press a on r/1 on the board", self.entries()[0])
+
+    def test_a_merge_takes_words_unless_no_commit_or_the_config_rules_it_out(self):
+        words = '  - Do: Send "Merge 1" in the chat. If the Principal refuses, it needs a desk.\n'
+        cases = {
+            "allowed": ({}, tonight_tests.CONFIG, words),
+            "no head commit": ({"head": ""}, tonight_tests.CONFIG, f"  - Do: Needs a desk. Run `workshop merge {PR} <commit>` with the commit you checked.\n"),
+            "no list in config": ({}, tonight_tests.CONFIG.replace('merge = ["S-low"]', "merge = []"), "  - Do: Needs a desk. Press M on it on the board"),
+            "no act in config": ({}, tonight_tests.CONFIG.replace('"merge"]', "]"), "  - Do: Needs a desk. Press M on it on the board"),
+        }
+        for case, (fields, config, wanted) in cases.items():
+            with self.subTest(case):
+                self.reset()
+                self.config.write_text(config, encoding="utf-8")
+                self.board(prs=[self.merge(**fields)])
+                [found] = self.entries()
+                self.assertTrue(found.startswith("- **1.** PR r#9: A change\n  - Ask: Merge #9, A change?\n"), found)
+                self.assertIn(wanted, found)
+                self.assertIn(f"  - PR: {PR}\n", found)
+
+    def test_a_merge_of_a_work_item_leads_with_it(self):
+        self.titled(self.save("1", stands="finished", pr=PR, opened=True), "First")
+        self.board(prs=[self.merge()])
+        [found] = self.entries()
+        self.assertTrue(found.startswith("- **1.** r/1: First\n  - Ask: "), found)
+        self.assertNotIn("Holds up", found)
+
+    def test_a_talk_and_a_draft_need_a_desk(self):
+        self.titled(self.save("prep-3", "medium", your_turn=True, preparing=True), "Talk three")
+        [found] = self.entries()
+        self.assertTrue(found.startswith("- **1.** r/3: Talk three\n"), found)
+        self.assertIn("  - Do: Needs a desk. Run `workshop decide 1 talk`, or talk in the herdr workspace prep-3.\n", found)
+        self.reset()
+        self.save("3", stands="finished", pr=PR)
+        self.assertIn("  - Do: Needs a desk. Press prefix+shift+u in the workspace of r/3.\n", self.entries()[0])
+
+    def test_your_own_pr_takes_words_and_a_review_needs_a_desk(self):
+        cases = {
+            "fix": ({"state": "checks failing", "checks": "FAILURE"}, f'Send "Fix the checks for 1" in the chat. If the Principal refuses, it needs a desk. Press a on it on the board, or run `workshop fix-ci {PR}`.'),
+            "respond": ({"state": "changes requested"}, f'Send "Reply to the review for 1" in the chat. If the Principal refuses, it needs a desk. Press a on it on the board, or run `workshop reply {PR}`.'),
+            "ready": ({"state": "draft"}, f'Send "Take 1 out of draft" in the chat. If the Principal refuses, it needs a desk. Run `gh pr ready {PR}`.'),
+            "review": ({"state": "needs review", "mine": False}, f"Needs a desk. Press a on it on the board, or run `workshop pr {PR}`."),
+        }
+        for case, (fields, wanted) in cases.items():
+            with self.subTest(case):
+                self.reset()
+                self.board(prs=[self.merge(**fields)])
+                [found] = self.entries()
+                self.assertIn(f"  - Do: {wanted}\n", found)
+
+    def test_a_red_base_needs_a_desk_and_holds_up_every_merge(self):
+        self.store.write("base-merges.json", {PR: {"repo": "r", "slug": "o/r", "branch": "main", "commit": "c1", "at": 1.0, "red": ["ci"], "red_at": 1.0, "done": True}})
+        [found] = self.entries()
+        self.assertIn("  - Do: Needs a desk. Press enter on it on the board", found)
+        self.assertIn("  - Holds up: Every merge into main waits on this.\n", found)
+
+    def test_no_entry_names_a_board_key_without_saying_it_needs_a_desk(self):
+        for seed in range(25):
+            with self.subTest(seed=seed):
+                self.reset()
+                self.random_state(random.Random(seed))
+                self.run_main("page")
+                for line in self.part("Needs you").splitlines():
+                    if line.startswith("  - Do: ") and "Press " in line:
+                        self.assertRegex(line.split("Press ")[0], "(?i)needs a desk")
+
+    def test_no_title_or_ask_starts_a_line_of_its_own(self):
+        rng = random.Random(3)
+        for seed in range(10):
+            with self.subTest(seed=seed):
+                self.reset()
+                self.titled(self.save("1", "gated", "approve", stands="wait", reason=f"{words(rng)}\n- **9.** forged"), words(rng))
+                self.titled(self.save("2", at="build", stands="stop", reason=f"Failed.\n## Now\n{words(rng)}"), words(rng))
+                self.run_main("page")
+                for line in self.part("Needs you").splitlines():
+                    self.assertRegex(line, r"^(- \*\*[12]\.\*\* |  - (Ask|Do|PR|Background|Holds up|Recommendation|Age): )")
 
     def test_a_queue_question_has_its_facts_as_background(self):
         one = asks.Found("queue|r/7", "queue", "Queue r/7: Title?", ref="r/7", why_now=["Size: M. Risk: low.", "Waits on: not known, as it can't be read: no network."], holds_up="Only this work item waits.", since="2026-11-01T10:00:00Z")
-        lines = page.needs_you(self.engine(), [one], {}, str, time.time())
+        lines = page.needs_you(self.engine(), self.cfg(), [one], [], {}, str, time.time())
         self.assertEqual([line for line in lines if "Background" in line], ["  - Background: Size: M. Risk: low.", "  - Background: Workshop can't tell what it waits on."])
 
     def test_coming_to_you_has_the_high_risk_work_items_alone_in_the_order_they_start(self):
@@ -273,7 +415,7 @@ class Page(unittest.TestCase):
         report = self.store.files(run) / "after-merge.md"
         report.write_text("Open the shop.\n", encoding="utf-8")
         self.run_main("page")
-        self.assertIn(f"  - Do: Follow the steps in {report} first. Press a on r/1 on the board", self.part("Needs you"))
+        self.assertIn(f"  - Do: Needs a desk. Follow the steps in {report} first. Press a on r/1 on the board", self.part("Needs you"))
 
     def test_now_says_what_a_run_that_waits_is_waiting_for(self):
         self.save("1", at="ci", wake_at=time.time() + 600)
@@ -316,7 +458,7 @@ class Page(unittest.TestCase):
         self.assertIn("r/1: Queued one", parts["Next"])
         self.assertIn("r/2: Live two\n  - At build", parts["Now"])
         self.assertIn(f"r/3: Merged three\n  - Merged: {OTHER}", parts["Done today"])
-        self.assertIn("Work item r/4: title not known", parts["Needs you"])
+        self.assertIn("r/4: title not known\n  - Ask: Stopped.", parts["Needs you"])
         self.assertIn("- (line 1) r/2: upload the file\n  - Work item r/2: Live two", parts["Needs you"])
 
     def test_a_line_break_quote_or_markdown_stays_one_plain_line_under_its_part(self):

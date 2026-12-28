@@ -75,10 +75,13 @@ class Interventions:
                         return acted
                     guidance[-1] = parsed[1]  # an answer goes on as a plain comment does
                 stops.reach(self, run)
-            except KeyError as refused:
-                if not isinstance(refused, stops.Refused) and not (parsed and parsed[0] == "send-to"):
+            except (KeyError, work_item_copy.NeedsYes) as refused:
+                said = str(refused.args[0])
+                if isinstance(refused, work_item_copy.NeedsYes):
+                    run, said = self.store.load(run.repo, run.key), f"{said} Nothing was done, so comment again after that."  # as saved, or a queued answer would be lost
+                elif not isinstance(refused, stops.Refused) and not (parsed and parsed[0] == "send-to"):
                     raise
-                self._post(run, str(refused.args[0]))
+                self._post(run, said)
                 run.blocked_at = max(c.at for c in comments)  # or each tick answers it again
                 self.save(run)
                 return run
@@ -865,7 +868,7 @@ class Interventions:
         fixing = stopped and what == "retry" and to == fix_step(run)
         found = [one["id"] for one in (run.current, *self._held_reviews(run, by)) if self._report(run, one).exists()] if fixing else []  # the reviews whose findings go along, as after their own verdicts
         if stopped:
-            read = work_item_copy.live(self.source_for(run), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
+            read = work_item_copy.live(work_item_copy.covered(self.store, run, self.source_for(run)), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
             if afresh:
                 self._retire_agent(run)
                 if run.current and run.current["kind"] == "agent" and run.phase == "prompted" and not run.resumes_at:  # a usage hold has logged its own

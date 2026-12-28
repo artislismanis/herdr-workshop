@@ -132,6 +132,19 @@ class Rewritten(Reconcile):
         self.assertTrue(self.store.load("repo", "DE-4").work_item_changed)
         self.assertFalse(self.store.load("repo", "DE-2").work_item_changed)
 
+    def test_a_work_item_the_guard_holds_back_keeps_no_other_brief_from_being_written(self):
+        self.run_of("DE-2")
+        workstreams.split(self.store, "repo", [("DE-1", ""), ("DE-2", "DE-1"), ("DE-4", "DE-1"), ("DE-3", "")], "The design.")
+        self.tracker.bodies["DE-4"] = "Part four."
+        self.run_of("DE-4")
+        self.source.guard = lambda key, below="": "eve changed it" if key == "DE-2" else ""
+        self.interface()
+        self.assertIn("reconcile: `work-item.md` after an interface change: DE-2: eve changed it", [e.get("reason") for e in self.store.history()])
+        self.assertFalse((self.store.files(self.store.load("repo", "DE-2")) / "work-item.md").exists())
+        self.assertFalse(self.store.load("repo", "DE-2").work_item_changed)
+        self.assertIn("## Changes below it", self.brief_of("DE-4"))
+        self.assertTrue(self.store.load("repo", "DE-4").work_item_changed)
+
 
 def load_tests(loader, tests, pattern):  # only the new tests, not every test of the class they reuse
     return unittest.TestSuite([case(name) for case in (Shown, Rewritten) for name in loader.getTestCaseNames(case) if name in case.__dict__])

@@ -23,6 +23,7 @@ SNAPSHOT = "board.json"  # what was last seen on the backlog and PRs
 SIZING = "sizes.json"  # the size suggested for each work item you asked to prepare, until it's used
 FOCUS = "focus.json"  # what the last notification was about, so the board opens on it
 HERDR = "herdr.json"  # why herdr gave no answer in the last tick that asked, empty when it did
+TICK_HEALTH = "tick-health.json"  # when a tick last got through, and when and why one last failed
 LABELS = "priority.json"  # what each work item last answered, and when it was asked, until its run lands
 ENDINGS = {  # by the word a run ends with, the outcome and what it says in plain words
     "merged": ("merged", "Its PR merged."),

@@ -17,7 +17,7 @@ import test_gate_background  # noqa: E402
 import test_principal_box  # noqa: E402
 from board_acceptance_world import Throttle  # noqa: E402
 from fakes import FakeTools  # noqa: E402
-from workshop import followups, short  # noqa: E402
+from workshop import short  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, page, question_guard  # noqa: E402
@@ -61,10 +61,6 @@ class Kinds(test_gate_background.Background):
     def failed(self):
         self.stop("1", step=2, reason=f"The verify step failed.\n{LONG}. {LONG}. {LONG}.")
 
-    def follow_up(self):
-        draft = {"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "Tidy the loader", "problem": f"{LONG}. {LONG}. {LONG}.", "fix": "Read it once."}
-        self.store.write(followups.STATE, {"drafts": [draft]})
-
     def merge(self):
         self.pr()
 
@@ -72,7 +68,7 @@ class Kinds(test_gate_background.Background):
         (self.tmp / "card.md").write_text(test_asks.PRINCIPAL, encoding="utf-8")
         self.assertEqual(self.run_main("ask", str(self.tmp / "card.md"))[0], 0)
 
-    KINDS = ("release", "proposal", "plan", "questions", "failed", "follow_up", "merge", "principal")
+    KINDS = ("release", "proposal", "plan", "questions", "failed", "merge", "principal")
 
     def each(self, *names):
         for name in names or self.KINDS:
@@ -286,7 +282,7 @@ class Rules(Kinds):
         least = next(height for height in range(len(rows), 0, -1) if f'"{self.RULE}"' not in " ".join(row.text.strip() for row in board.note(60, height)))
         self.assertNotIn("Into: ", "\n".join(row.text for row in board.note(60, least)))  # each line above the options goes before the end of this one
         [one] = asks.listing(self.engine(), CFG)
-        self.assertIn(f"{self.RULE}?", "\n".join(page.needs_you(self.engine(), [one], {}, str, self.now)))
+        self.assertIn(f"{self.RULE}?", "\n".join(page.needs_you(self.engine(), CFG, [one], [], {}, str, self.now)))
         [row] = [row for row in board.standing().rows if row.group == "Needs you"]
         self.assertIn(f"{self.RULE}?", row_item(row, lambda run: "", lambda url: "").title)
 
@@ -448,7 +444,7 @@ class SameAnswer(Kinds):
             for number, _, command, words in one.options:
                 self.assertEqual(self.sends(one, str(number)), (command, words))
             if one.options:  # with several questions, `decide` sends a yes to each card
-                self.assertEqual(self.sends(one, "yes"), "refused" if name == "follow_up" else one.options[0][2:] if name != "principal" else ("", ""))
+                self.assertEqual(self.sends(one, "yes"), one.options[0][2:] if name != "principal" else ("", ""))
 
     def test_the_line_of_an_option_can_be_typed_in_the_box_and_in_the_list(self):
         for _, one in self.each("release", "plan", "failed"):

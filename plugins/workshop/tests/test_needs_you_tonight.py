@@ -108,7 +108,7 @@ class Tonight(unittest.TestCase):
 
     def test_a_follow_up_draft_is_left_out(self):
         self.store.write(followups.STATE, {"drafts": [FOLLOW_UP]})
-        self.assertIn("Tidy up", self.run_main("needs-you"))
+        self.assertNotIn("Tidy up", self.run_main("needs-you"))
         self.assertEqual(self.tonight(), {"decisions": [], "ahead": []})
         self.assertEqual(self.run_main("needs-you", "--tonight"), "Nothing waits on you tonight that workshop can see.\n")
 
@@ -248,7 +248,7 @@ class Tonight(unittest.TestCase):
                 self.assertEqual(self.tonight(), first)
                 self.assertEqual(self.ageless(), text)
                 plain = plain or json.loads(self.run_main("needs-you", "--json"))["decisions"]
-                self.assertEqual([one for one in plain if not one["ask"].startswith("File a follow-up")], [{field: value for field, value in one.items() if field != "prs"} for one in first["decisions"]])
+                self.assertEqual(plain, [{field: value for field, value in one.items() if field != "prs"} for one in first["decisions"]])
                 for one in first["decisions"]:
                     self.assertIn(f"  {one['number']}. {one['ask']}", text)
                 for one in first["ahead"]:

@@ -79,6 +79,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `watch` | `true` [fixes clashes and red CI](../how-to/review-a-pr.md#keeping-a-pr-green) on the PRs it opened. It starts replies to new comments too | `false` |
 | `watch_days` | For how long it watches each PR, in days | `7` |
 | `bots` | Bots whose PR comments get a reply | `[]` |
+| `steers` | The logins [whose comments steer](safety.md#whose-comments-steer-a-build) a build, replies and ratings. On Jira add account IDs | `[]`: a build reads the login workshop runs as |
 | `analysis_mcp` | Connectors for the `investigate` step of an [analysis](pipelines.md#analysis-work-items) | `[]` |
 | `analysis_deny.<connector>` | The write tools of that connector, which the step never gets | none |
 | `analysis_deny_commands` | Commands the step never runs | `[]` |
