@@ -130,13 +130,8 @@ def full_text(one: asks.Found) -> str:
     return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split())])
 
 
-def waiting(engine: Engine, cfg: dict[str, Any]) -> list[asks.Found]:
-    """What waits on the person now: each decision but the drafts of follow-ups."""
-    return [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
-
-
 def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
-    decisions = waiting(engine, cfg)
+    decisions = asks.listing(engine, cfg)
     ahead = coming(engine, cfg)
     if as_json:
         print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))

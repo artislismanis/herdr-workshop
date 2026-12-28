@@ -117,13 +117,13 @@ class Page(unittest.TestCase):
         self.doCleanups()
         self.setUp()
 
-    def test_each_decision_but_a_follow_up_is_on_the_page_once_in_order_with_its_number(self):
+    def test_each_decision_is_on_the_page_once_in_order_with_its_number(self):
         for seed in range(25):
             with self.subTest(seed=seed):
                 self.reset()
                 self.random_state(random.Random(seed))
                 decisions = json.loads(self.run_main("needs-you", "--json"))["decisions"]
-                wanted = [one["number"] for one in decisions if not one["ask"].startswith(asks.FOLLOW_ASK)]
+                wanted = [one["number"] for one in decisions]
                 self.run_main("page")
                 shown = [int(found) for found in re.findall(r"(?m)^- \*\*(\d+)\.\*\* ", self.part("Needs you"))]
                 self.assertEqual(shown, wanted)
