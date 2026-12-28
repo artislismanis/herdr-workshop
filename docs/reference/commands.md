@@ -163,10 +163,10 @@ There is one exception, at the gate of a plan. The option the plan is built on c
 | --- | --- | --- |
 | `approve` | Refused | Refused |
 | `send-to` and the board | Sent as a change | Sent as a change |
-| The question box | Saved as a change | Nothing is saved |
+| The question box | Nothing is saved, unless they start `Send back:` or `places:` | Nothing is saved |
 
 - What `decide` does with your words is under [Answering by number](../../plugins/workshop/workshop/features/asks.md#answering-by-number).
-- The question box saves nothing for the number of an option, `yes` or other words that read as a yes.
+- In the question box, start a change with `Send back:`. [Settling a gate on your click](../../plugins/workshop/workshop/features/without_me.md#settling-a-gate-on-your-click) has the whole rule.
 - `approve` also takes the places of an analysis, and the picks for all the questions of a gate.
 - Where a gate asks several questions, the label of one yes approves nothing.
 - The Principal can add `(Recommended)` to a label in the box. Workshop then reads your click with the mark and without it. Where only the first is a yes and the second is another option, it saves nothing.
