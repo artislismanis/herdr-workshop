@@ -35,6 +35,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Safety](../../docs/reference/safety.md) | Safety · What an agent is kept from · A token that can't act as you · Limits |
 | [Work items](../../docs/reference/work-items.md) | Work items · Several sources · Backlog · A draft instead of the talk · PRs |
 | [Board](../../docs/reference/board.md) | Board |
+| [Errors of the board](workshop/features/board_errors.md) | Each error in the file · After an install · Who hears of it |
 | [The Operator](../../docs/reference/operator.md) | The Operator · What it keeps, and what it proposes · Reconcile on merge · Talk to the Principal |
 | [The lines that make a finding block](workshop/features/blocking_lines.md) | The three lines and the four faults that always block · What workshop turns into a note |
 | [The check of pre-existing findings](workshop/features/pre_existing.md) | The first rule that fits decides · The `Breaks:` line · The two runs of a test · The work item for an old fault · Which lines `git blame` checks · Three answers: old, touched or unchecked |
@@ -52,8 +53,10 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
+| [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
+| [The spend of each day](workshop/features/spend_day.md) | `workshop fill-spend` and the `spend_day` events |
 | [Pairs of hand-copied values](workshop/features/pairs.md) | `workshop pairs` and its map, `.workshop/pairs.toml` or `pairs.toml` in your config folder |
 | [What happened since you last spoke](workshop/features/catch_up.md) | `workshop catch-up` and its JSON |
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |

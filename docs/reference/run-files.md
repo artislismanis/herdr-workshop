@@ -83,7 +83,7 @@ While one saved file is in an older format, workshop writes nothing in the state
 
 The tick has one way out more. An install that is cut off before its check can leave the new version on old files. The tick then puts the version from before back.
 
-Workshop also refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` keeps that error on screen until you press a key.
+Workshop also refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` stays open and gives that error on [one line](board.md#reading-the-files). A narrow board cuts the line short, and [`board-errors.json`](../../plugins/workshop/workshop/features/board_errors.md) keeps the whole error.
 
 One such file stops each command that reads, starts, merges or changes a run. Some things still run:
 
@@ -349,7 +349,7 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
 
 ## Test copies
 

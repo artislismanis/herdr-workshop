@@ -608,7 +608,7 @@ class PRs(unittest.TestCase):
         found = run("1099", "finished", pr=url)
         found.repo = "herdr-workshop"
         row = next(line for line in deliveries([found], [], lambda r: "T" * 90, 56) if line.run)
-        self.assertIn("herdr-workshop/1099 #1112", row.text)
+        self.assertRegex(row.text, r"herdr-w…/1099 #1112 T{12}…")
         self.assertLessEqual(columns(row.text), 54)
         self.assertEqual(row.spans[-1].text, "●")
 

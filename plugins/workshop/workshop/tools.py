@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from itertools import product, takewhile
+from itertools import groupby, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
@@ -31,16 +31,15 @@ from urllib.parse import quote
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
-from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
+from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, Unread, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
-PRINCIPAL_TAB = "Principal"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
@@ -84,6 +83,11 @@ LANDING_LOOK = f"""{HEALTH} reviewDecision baseRefName body author {{ login }} {
   reviewThreads(first: 100) {{ nodes {{ isResolved }} }}
   timelineItems(first: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) {{ filteredCount }}
   baseRef {{ target {{ oid ... on Commit {{ {ROLLUP} }} }} }}"""
+# The commit, and the PRs GitHub ties to it, for merged_as(). The checks of the commit itself are read only to tell a list cut short.
+MERGED_AS = f"""query($o: String!, $r: String!, $sha: GitObjectID!) {{ repository(owner: $o, name: $r) {{ object(oid: $sha) {{ ... on Commit {{
+  tree {{ oid }} statusCheckRollup {{ contexts(first: 100) {{ pageInfo {{ hasNextPage }} }} }}
+  associatedPullRequests(first: 10) {{ pageInfo {{ hasNextPage }} nodes {{ number url merged mergeCommit {{ oid }}
+    commits(last: 1) {{ nodes {{ commit {{ oid tree {{ oid }} {ROLLUP} }} }} }} }} }} }} }} }} }}"""
 LANDING_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
 GITHUB_ISSUE = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/\d+")
 # One watched PR in the batched read: its conversation and whose approval stands. HEALTH goes beside it where a PR needs that.
@@ -274,10 +278,54 @@ def _dependabot_checks(repo: str, checks: list[dict[str, Any]], stored: bool) ->
     return [c for c in checks if (match := RUN_ID.search(c.get("details_url") or "")) and match[1] in ours]
 
 
+def _runs_on(repo: str, sha: str) -> dict[str, dict[str, Any]] | None:
+    """The Actions runs on a commit by their id, or None where GitHub cuts the list short."""
+    found = run_json("gh", "api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")
+    if found["total_count"] > len(found["workflow_runs"]):
+        return None
+    return {str(run["id"]): run for run in found["workflow_runs"]}
+
+
+def ran_for(ran: dict[str, Any], number: int) -> bool:
+    """Whether this is a run of the `pull_request` event for the PR. GitHub lists no PR on some, such as one from a fork."""
+    prs = [pr["number"] for pr in ran.get("pull_requests") or []]
+    return ran.get("event") == "pull_request" and (not prs or number in prs)
+
+
 def _paths(compared: dict[str, Any]) -> list[str] | None:
     """The files a compare lists, a rename as both its names. None where it lists none, or as many as GitHub ever gives, so may be cut short."""
     files = compared.get("files")
     return None if files is None or len(files) >= 300 else [path for f in files for path in (f["filename"], f.get("previous_filename")) if path]
+
+
+# A `uses:` line of a workflow: all before the @, then the version and a comment.
+USES_LINE = re.compile(r"""(\s*(?:- )?uses:[ \t]+["']?[\w./-]+)@[^\s"'#]+["']?(?:[ \t]+#.*)?\s*""")
+
+
+def _only_bumps(compared: dict[str, Any]) -> bool:
+    """Whether a compare lists each commit, and each changed line moves an action to another version: features/key_files.md."""
+    files = compared.get("files") or []
+    if not files or len(compared.get("commits") or []) != compared.get("total_commits"):
+        return False
+    for file in files:
+        if file["status"] != "modified" or not file.get("patch"):
+            return False
+        lines = [line for line in file["patch"].split("\n") if not line.startswith("\\")]
+        for changed, block in groupby(lines, lambda line: line[:1] in ("-", "+")):
+            if not changed:
+                continue
+            actions: dict[str, list[str | None]] = {"-": [], "+": []}
+            for line in block:
+                one = len(line.splitlines()) == 1  # YAML ends a line at more than "\n": features/key_files.md, "Dependabot"
+                actions[line[0]].append(found[1] if one and (found := USES_LINE.fullmatch(line[1:])) else None)
+            if None in actions["-"] or actions["-"] != actions["+"]:
+                return False
+    return True
+
+
+def _by_dependabot(commit: dict[str, Any]) -> bool:
+    wrote, signed = (commit.get("author") or {}).get("login"), (commit.get("committer") or {}).get("login")
+    return (wrote, signed) == ("dependabot[bot]", "web-flow") and commit["commit"]["verification"]["verified"]  # features/key_files.md, "Dependabot"
 
 
 def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
@@ -1342,7 +1390,7 @@ class Tools:
 
     def _wt_switch(self, repo: Path, *args: str) -> Path:
         env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env, timeout=LONG_LIMIT, plain_io=True)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
@@ -1470,12 +1518,12 @@ class Tools:
 
     def open_link(self, url: str) -> str:
         """What the opener said, as in WSL it can only pass the link on."""
-        return run("xdg-open", url).strip()
+        return run("xdg-open", url, timeout=None).strip()  # no limit: it can stay open as long as the browser does
 
     def workshop(self, *args: str) -> str:
         # The command, not the engine, so the board takes the same lock as everything else.
         stop = HANDED_STOP.get()
-        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}))
+        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}), timeout=None)  # no limit: it waits its turn for the lock
 
     def open_edit(self, key: str) -> None:
         """The diff to a protected file and its yes, in a pane beside the board. The shell stays, so you can read what became of it."""
@@ -1746,6 +1794,36 @@ class Tools:
                 print(f"reading what {pr['baseRefName']} changed since {url}: {failed}")
         return {"behind": found["behind_by"], "base": found["base_commit"]["sha"], "branch": pr["baseRefName"], "mergeable": pr.get("mergeable") or "UNKNOWN", "files": _paths(found), "theirs": theirs}
 
+    def key_changes(self, url: str, head: str) -> dict[str, Any]:
+        """What the key file rule reads of the PR at head: features/key_files.md.
+
+        paths is None where GitHub may have cut the list. sectioned has the files whose check sections differ. Raises where a copy of one can't be read.
+        bumps says the PR is from Dependabot and only moves actions to other versions. others then has the sha and parents of each commit Dependabot didn't write.
+        """
+        pr = run_json("gh", "pr", "view", url, "--json", "baseRefName,author")
+        compared = self._compare(url, pr["baseRefName"], head)
+        if (paths := _paths(compared)) is None:
+            return {"paths": None, "sectioned": [], "bumps": False}
+        bumps = (pr.get("author") or {}).get("login") == "app/dependabot" and _only_bumps(compared)
+        others = [[commit["sha"], [parent["sha"] for parent in commit["parents"]]] for commit in compared["commits"] if not _by_dependabot(commit)] if bumps else []
+        return {"paths": paths, "sectioned": self._sections_changed(url, compared, head), "bumps": bumps, "others": others, "base": pr["baseRefName"]}
+
+    def _sections_changed(self, url: str, compared: dict[str, Any], head: str) -> list[str]:
+        def copy(path: str, ref: str) -> str | None:
+            return run("gh", "api", f"repos/{owner_repo(url)}/contents/{quote(path)}?ref={ref}", "-H", "Accept: application/vnd.github.raw+json") if path else None
+
+        found = []
+        for file in compared["files"]:
+            path, status = file["filename"], file.get("status")
+            sides = [(path, "" if status in ("added", "copied") else path, "" if status == "removed" else path)]
+            if status == "renamed":
+                sides = [(file["previous_filename"], file["previous_filename"], ""), (path, "", path)]
+            for named, before, after in sides:
+                name = named.rsplit("/", 1)[-1].lower()
+                if name in SECTIONED and sections_differ(name, copy(before, compared["merge_base_commit"]["sha"]), copy(after, head)):
+                    found.append(named)
+        return found
+
     def behind(self, url: str, base: str, head: str) -> int:
         return self._compare(url, base, head)["behind_by"]
 
@@ -1767,16 +1845,13 @@ class Tools:
         parents = [parent["sha"] for parent in commit["parents"]]
         if len(parents) != 2 or parents[1] != head:
             return ""
-        found = run_json("gh", "api", f"{api}/actions/runs?head_sha={head}&per_page=100")
-        if found["total_count"] > len(found["workflow_runs"]):
+        if (runs := _runs_on(owner_repo(url), head)) is None:
             return ""
-        runs = {str(run["id"]): run for run in found["workflow_runs"]}
         passed, others = set(), False
         for check in checks:
             match = RUN_ID.search(check["link"])
             ran = runs.get(match[1], {}) if match else {}
-            prs = [pr["number"] for pr in ran.get("pull_requests") or []]
-            if ran.get("event") == "pull_request" and (not prs or number in prs):
+            if ran_for(ran, number):
                 if ran["created_at"] <= commit["commit"]["committer"]["date"]:  # a rerun renews its other times
                     return ""
                 if check["state"] == "SUCCESS":
@@ -1785,6 +1860,23 @@ class Tools:
                 others = True
         proven = set(required) <= passed if required else passed and not others
         return parents[0] if proven else ""
+
+    def runs_on(self, repo: str, sha: str) -> dict[str, dict[str, Any]] | None:
+        return _runs_on(repo, sha)
+
+    def merged_as(self, repo: str, sha: str) -> dict[str, Any] | None:
+        """The merged PR that GitHub names `sha` the merge commit of: the tree of each, and the checks of the last commit of the PR. None where it names none, or cuts a list short."""
+        owner, name = repo.split("/")
+        commit = run_json("gh", "api", "graphql", "-f", f"o={owner}", "-f", f"r={name}", "-f", f"sha={sha}", "-f", f"query={MERGED_AS}")["data"]["repository"]["object"]
+        prs = commit["associatedPullRequests"]
+        pr = next((pr for pr in prs["nodes"] if pr["merged"] is True and (pr["mergeCommit"] or {}).get("oid") == sha), None)
+        if not pr or prs["pageInfo"]["hasNextPage"] is not False:
+            return None
+        head = pr["commits"]["nodes"][-1]["commit"]
+        if any(rollup is not None and rollup["contexts"]["pageInfo"]["hasNextPage"] is not False for rollup in (commit["statusCheckRollup"], head["statusCheckRollup"])):
+            return None
+        checks = _checks({"statusCheckRollup": head["statusCheckRollup"] and head["statusCheckRollup"]["contexts"]["nodes"]})
+        return {"number": pr["number"], "url": pr["url"], "tree": commit["tree"]["oid"], "head": head["oid"], "head_tree": head["tree"]["oid"], "checks": checks}
 
     def strict(self, url: str, branch: str) -> bool:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
@@ -2015,7 +2107,7 @@ class Tools:
 
     def remove_worktree(self, repo: Path, work: Path, keep_branch: bool = False) -> None:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
-        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work))
+        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
     def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
         """What runs in a folder, less the shell of each pane and the Claude agent in front of it. What those started counts."""
@@ -2970,7 +3062,7 @@ class Tools:
         return self.current_branch(work) == branch
 
     def push(self, work: Path, branch: str) -> None:
-        run("git", "push", "-u", "origin", branch, cwd=work)
+        run("git", "push", "-u", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def remote_tip(self, work: Path, branch: str) -> str:
         """The branch's commit on origin, or "" where origin has no such branch."""
@@ -3068,7 +3160,7 @@ class Tools:
             raise Conflict(f"moving onto {base} hit a conflict")
 
     def force_push(self, work: Path, branch: str, lease: str = "") -> None:
-        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work)
+        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def retarget(self, work: Path, pr: str, base: str) -> None:
         run("gh", "pr", "edit", pr, "--base", base, cwd=work)
@@ -3115,11 +3207,11 @@ class Tools:
         return pr | found["data"]["repository"]["pullRequest"] | {"checks": _checks(pr)}
 
     def ci_status(self, command: str, work: Path, branch: str) -> str:
-        done = subprocess.run(["sh", "-c", command], cwd=work, env=clean_env({"BRANCH": branch}), capture_output=True, text=True)
+        done = bounded(("sh", "-c", command), work, None, clean_env({"BRANCH": branch}), LONG_LIMIT)
         return (done.stdout + done.stderr).strip()
 
     def start_ci(self, command: str, work: Path, branch: str) -> None:
-        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}))
+        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}), timeout=LONG_LIMIT, plain_io=True)
 
     def mark_ready(self, work: Path | None, pr: str) -> None:
         """work may be None where pr is a URL, which names its repo."""

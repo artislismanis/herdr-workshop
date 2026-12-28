@@ -9,6 +9,7 @@ The list holds these:
 - Your own PR that is ready to merge, and a merge go that was dropped
 - Your own PR that the tick marked ready, then left to the Principal
 - Your own PR whose merge you cancelled
+- Your own PR held for a [key file](key_files.md), even a draft
 - A question from the Principal
 - [A suggestion from a comment](other_comments.md), for you to take or leave
 - [Whether to queue a work item](gate_pick.md#a-work-item-that-is-being-planned), once a pick settles its design
@@ -33,6 +34,20 @@ A work item whose PR has merged or closed does not count. Nor does one whose run
 
 A number stays while its decision waits. A new stop gets a new number, and so does a push to a PR that is ready to merge. Numbers run to 999, then start at 1 again. With all of them taken, the next goes past 999.
 
+## Who settles each one
+
+`--json` gives each decision an `owner` of `person` or `principal`, with `owner_why`. You own them all unless a session runs in the `principal` folder of the state folder. One session record that can't be read means no chat.
+
+With a chat, the Principal gets these, unless a case below makes one yours:
+
+- A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds` or `conflict`
+- A `rule` stop for lockfiles that workshop put back, or a `changed` stop after files changed under a proof run
+- A PR to merge where [`without_me`](without_me.md) allows that PR and each open one below it
+
+Every other decision is yours, such as a gate or a protected edit. So is a page to publish, or a push that waits for your yes. So is an offer to approve and merge, or an `ai-review` out of rounds above `medium` or unrated risk. So is a stop for a pane prompt, a login, your call, unmerged commits, a half-applied edit or a branch an agent couldn't move onto the PR below it.
+
+A merge is yours where it failed, you cancelled it or your go was dropped. So is one with no rating, an unfinished run, a hold or a second check against it. The same goes for a `security` step passed by hand or a decision that names it.
+
 ## Answering by number
 
 `workshop decide <number> <choice>` sends what the board sends for that choice. What it takes depends on the entry:
@@ -42,7 +57,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 | A stopped run or a gate | `yes` for the recommendation, the number of an option, `talk` or your own words |
 | A stop with several questions | `talk`, your own words, or `yes` if each question has a recommendation. The entry gives each one |
 | A run that waits for a talk | `talk` or `yes` |
-| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `why_now` gives the reason |
+| A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are five such cases: a cancelled merge, a dropped go, a PR its second check holds, a PR with a key file and a ready PR the tick left to the Principal. `why_now` gives the reason |
 | A question from the Principal | `yes`, a number, `talk` or your own words |
 | Whether to queue a work item | `yes` or `1` queues the work item. `no` or `2` leaves it at `designed` |
 | A suggestion from a comment | `yes` or `1` adds it, and a Claude session needs [your click](other_comments.md#only-your-yes-adds-a-sum-up). `no` or `2` leaves it out |
@@ -61,7 +76,7 @@ An answer can wait while workshop is busy. A run can ask something new in that t
 Some choices wait for your own key. Once you have tried `decide`, the entry names that key in `your_key`:
 
 - A draft of a PR or of replies waits for `prefix+shift+u`.
-- A merge that [`without_me`](without_me.md) keeps from the Principal waits for `M` on the board.
+- A merge that [`without_me`](without_me.md) or a [key file](key_files.md) keeps from the Principal waits for `M` on the board.
 - A PR leaves the list as soon as your merge of it passes.
 - PRs that a run listed wait for `a` on the board, under the same rule.
 

@@ -93,7 +93,7 @@ def look(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
             text, run.findings_open = comment(engine, run)
             engine.save(run)
             engine._send(run, "comment", text, on_pr=True)
-    if run.findings_told == "up" and not run.findings_open and not merge_check(engine, cfg, run.repo, run.pr)[0]:
+    if run.findings_told == "up" and not run.findings_open and not merge_check(engine, cfg, run.repo, run.pr, keys=False)[0]:  # a key file holds the PR, not this run
         run.findings_told = "settled"
         engine.save(run)
 
@@ -133,6 +133,9 @@ def post_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, h
         return "the tick couldn't merge the PR after the review"
     draft, begun = reply.drafted, reply.body_begun or ""
     try:
+        top = (engine.tools.open_stack(delivery.pr) or [delivery.pr])[-1]
+        if why := merge_check(engine, cfg, delivery.repo, top, {delivery.pr: head})[0]:  # review_due() leaves key files out: late_findings.md
+            return why
         current = plain(engine.tools.pr_state(delivery.pr, fresh=True).get("body") or "")
         text = protected_edit.added_to(engine, reply, draft)
         sent = engine._scrub(reply, text)

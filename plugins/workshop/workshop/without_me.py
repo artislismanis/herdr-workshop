@@ -1,24 +1,18 @@
 """Who a merge is for, and what each repo lets workshop merge without a person: features/without_me.md."""
 
-import itertools
-import json
-import os
-import re
-import shlex
 import sys
 from collections.abc import Mapping
 from typing import Any
 
-from . import acting, landing_reads, short_paths, slow_calls
+from . import acting, landing_reads
+from .acting_guard import adds_label, label_guard  # noqa: F401  # tests import them from here
 from .engine import STOPS, Engine, Stop, ci_state
 from .engine_base import pr_key
-from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
-from .pipeline import RISKS, SIZES, role_settings
+from .pipeline import RISKS, SIZES
 from .prs import review_base
 from .shell import Offline, ToolError
 from .store import Run
-from .tools import PRINCIPAL_TAB
 
 
 def by_person(command: str, via: str, environ: Mapping[str, str]) -> bool:
@@ -81,8 +75,11 @@ def landing(engine: Engine, url: str) -> list[str]:
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
 
-def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, list[str]]:
-    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it."""
+def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads: Mapping[str, str] | None = None, keys: bool = True, log: bool = False) -> tuple[str, list[str]]:
+    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it.
+
+    heads has the commit that would merge of each PR read already. Without keys, key files are left for the caller to look at. log is as in key_files.held().
+    """
     if not (listed := allowed(cfg, name, "merge")):
         return f"repos.{name}.without_me allows no merge", []
     if "merge" not in acts_of(cfg):
@@ -99,11 +96,17 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
         if cell not in listed:
             return f"{what} is {cell}, which repos.{name}.without_me.merge leaves out", []
         cells.append(cell)
+    from .features import key_files  # here, as features load this module
+
+    layers = engine.tools.open_stack(url) or [url] if keys else []  # to the top, as a key file in any layer holds them all: features/key_files.md
+    for layer in layers:  # after every cell, so one that leaves the PR to a person costs no read
+        if why := key_files.held(engine, cfg, name, layer, (heads or {}).get(layer) or engine.tools.checks(layer)[0], log):
+            return f"{layer} holds its stack: {why}" if len(layers) > 1 else why, cells
     return "", cells
 
 
-def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
-    return merge_check(engine, cfg, name, url)[0]
+def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, keys: bool = True) -> str:
+    return merge_check(engine, cfg, name, url, keys=keys)[0]
 
 
 def not_ready(engine: Engine, url: str, admin: bool, drafts: bool = False) -> str:
@@ -138,11 +141,11 @@ def alone(engine: Engine, pending: dict[str, Any] | None) -> bool:
     return not engine.person and not (pending and not pending.get("no_go") and not pending.get("fixed"))
 
 
-def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None) -> bool:
+def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None, heads: Mapping[str, str] | None = None) -> bool:
     """Whether the merge uses the admin override. Raises where it needs a person and has none."""
     if not alone(engine, pending):
         return cfg["repos"][name].get("merge") == "admin"
-    why, cells = merge_check(engine, cfg, name, url)
+    why, cells = merge_check(engine, cfg, name, url, heads, log=True)
     if why:
         raise ToolError(f"{url} waits for you: {why}. Press M on the board, or run workshop merge in your own terminal.")
     return set(cells) <= set(allowed(cfg, name, "admin"))
@@ -150,6 +153,7 @@ def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pendi
 
 DUE, RUNNING = "its second AI review is due", "its second AI review is running"
 NO_VERDICT = "no verdict came from its second AI review of this commit"
+ASKS_CHANGES = "a second AI review of this commit asks for changes"
 GAVE_NONE, NOT_ENDED = "its second AI review gave no verdict", "its second AI review hasn't ended"
 SOMEONE_ELSE, NONE_PASSED = "someone else pushed to it, and no AI review passed on that commit", "no AI review passed on this commit"
 UNREVIEWED = (SOMEONE_ELSE, NONE_PASSED, NO_VERDICT, GAVE_NONE)  # left to the person, as no AI review counts at the head
@@ -172,7 +176,7 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     history = [e for e in engine.store.history() if e["repo"] == name]
     said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
     if said[-1:] == ["CHANGES_NEEDED"]:
-        return "a second AI review of this commit asks for changes"
+        return ASKS_CHANGES
     runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
     by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits
@@ -231,67 +235,3 @@ def start_check(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> Non
         return
     if why := queue_refusal(engine, cfg, name, key):
         raise Stop(why)
-
-
-QUOTES = re.compile(r"""["'\\]""")
-FLAGS = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+"  # those between two words of a command
-WRITES = re.compile(r"\b(?:issue|pr)\b(?:.*\b(?:create|new|edit)\b|\s+\S*[$`{])", re.S)
-LABELS = re.compile(r"(?:--(?:add-)?label(?![\w-])|(?<!\S)-[a-z]*l)[=\s]*(.*?)(?=\s-|[;|&\n()<>]|$)", re.S)
-PLAIN = re.compile(r"[\w\s,.:/#+-]*[^\W_][\w\s,.:/#+-]*")
-TEXTS = re.compile(r"""(?<!\S)(?:--(?:title|body)|-[tb])[\s=]*(?:"(?:\\.|[^"\\])*"|'[^']*')""")
-RENAMES = re.compile(rf"\bgh{FLAGS}label{FLAGS}(?:edit\b|clone\b|\S*[$`{{])")
-BY_PATH = re.compile(r"/gh(?![\w.-])|\bgh\.exe\b")  # the stand-in never sees such a call
-
-
-def adds_label(command: str, labels: set[str], final: bool = False) -> bool:
-    """Whether a Bash command puts a delivery label on a work item through `gh`. One that can't be read plainly counts, such as one with a variable outside its title and body. With `final`, the check on the words `gh` gets judges those."""
-    text = QUOTES.sub("", command.lower())
-    if not re.search(r"\bgh\b", text):
-        return False
-    if RENAMES.search(text) or API_WRITES.search(text) and "label" in text:
-        return True
-    if not WRITES.search(text):
-        return False
-    final = final and not BY_PATH.search(text)
-    bare = WRITES.search(QUOTES.sub("", TEXTS.sub(" ", command.lower())))
-    if not final and bare and re.search(r"[$`{]", bare.string[bare.start():]):  # what the shell puts there could be a flag
-        return True
-    return any(not (final or PLAIN.fullmatch(value)) or labels & set(re.split(r"[,\s]+", value)) for value in LABELS.findall(text))
-
-
-TYPES = {"agent": ("send-keys", "prompt"), "pane": ("run", "send")}  # each herdr command that types into a pane
-
-
-def drives_itself(command: str, environ: Mapping[str, str], name: str) -> bool:
-    """Whether a command types into the pane it runs in, where a key could answer the person's box."""
-    mine = {environ.get("HERDR_PANE_ID", ""), "$HERDR_PANE_ID", "${HERDR_PANE_ID}", name} - {""}
-    lexer = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
-    try:
-        words = list(lexer)
-    except ValueError:  # an open quote, such as in a here-document
-        words = QUOTES.sub("", command).split()
-    for at, word in enumerate(words):
-        if " " in word and "herdr" in word and word != command and drives_itself(word, environ, name):  # behind a shell
-            return True
-        if word.rpartition("/")[2] != "herdr":
-            continue
-        rest = list(itertools.takewhile(lambda one: not set(one) <= set(";&|()\n"), words[at + 1:]))
-        verbs = [n for noun, kinds in TYPES.items() if noun in rest for n, one in enumerate(rest) if n > rest.index(noun) and one.startswith(kinds)]
-        if verbs and any(one.rpartition("=")[2] in mine for one in rest):
-            return True
-    return False
-
-
-def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
-    """The PreToolUse hook of the Principal. A deny rule can't do this, as GitHub reads a label in any case and `gh` takes it in many forms."""
-    event = json.loads(stdin or "{}")
-    command = (event.get("tool_input") or {}).get("command", "")
-    if drives_itself(command, os.environ, str(role_settings(cfg, "principal").get("name", PRINCIPAL_TAB))):
-        return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
-    final = proven(str(event.get("session_id", "")))
-    if not adds_label(command, labels_in(cfg), final):
-        from .features import first_use  # here, as `workshop update` loads no feature file
-
-        return slow_calls.message(event) or short_paths.message(event) or first_use.message(event)
-    return REFUSED if final else f"{REFUSED} Write any other `gh issue` or `gh pr` command with no variable outside its title and body."

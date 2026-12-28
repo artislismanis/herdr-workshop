@@ -15,7 +15,7 @@ from unittest import mock
 from workshop import board as boards, merging, store as stores  # noqa: E402
 from workshop.board import Ask, Board  # noqa: E402
 from workshop.features import asks, second_check  # noqa: E402
-from workshop.store import FOCUS, Log, Run, Store, UnknownFormat, run_from  # noqa: E402
+from workshop.store import FOCUS, Log, Run, Store, run_from  # noqa: E402
 from board_fakes import PIPELINE, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
 from test_board_scale import fake_engine  # noqa: E402
@@ -192,16 +192,13 @@ class Loop(World):
             self.assertTrue(aside.done.wait(20))
         self.assertNotEqual(self.store.read(asks.STATE), before)
 
-    def test_a_run_file_that_cannot_be_read_ends_the_board_as_it_would_in_line(self):
-        for text, error in (("{", json.JSONDecodeError), ('{"format": 99, "key": "9"}', UnknownFormat)):
-            with self.subTest(text=text):
-                self.store.path("r", "9").write_text(text, encoding="utf-8")
-                self.touched(self.store.root / "runs")
-                with self.assertRaises(error) as inline:
-                    self.board.reload()
-                with self.assertRaises(error) as aside:
-                    self.loop(lambda: None, lambda: None)
-                self.assertEqual(str(aside.exception), str(inline.exception))
+    def test_a_run_file_that_cannot_be_read_leaves_the_board_open(self):
+        def bad():
+            self.store.path("r", "9").write_text("{", encoding="utf-8")
+            self.touched(self.store.root / "runs")
+
+        self.loop(bad, lambda: None, lambda: ord("q"))
+        self.assertEqual([r.key for r in self.board.runs], list("123"))
 
 
 class OneWholeRead(World):

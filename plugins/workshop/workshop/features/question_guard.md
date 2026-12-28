@@ -19,6 +19,8 @@ The hook checks the rest of each question too:
 - An option has a label and a description, and no `preview`.
 - Only the option workshop recommends can end in `(Recommended)`.
 
+A gate box can have [two lines of its own](#the-pick-in-a-gate-box) too.
+
 The list can hold [a question on whether to queue a work item](gate_pick.md#the-facts-in-the-question-on-the-queue). A box for that work item has the same text. If the title, size or risk has changed since, workshop reads the facts again for the box. The click is tied to those three alone.
 
 The Principal waits while that box is open. Its rules say to open one only straight after your message, but nothing enforces that.
@@ -35,6 +37,25 @@ block_questions = false
 ```
 
 The checks on a box for a work item or a gate stay on.
+
+### The pick in a gate box
+
+Each question of a gate box says to type `Send back:` and then the change.
+
+Where no option of a question shows `Recommendation:`, the session must add its own pick. The hook refuses the box without this last line:
+
+```text
+Claude's pick, not checked by workshop: <label>, as <reason>
+```
+
+The pick is advice alone. It changes no option, no command and no click. No option can end in `(Recommended)` beside it. Where an option shows a recommendation, the hook refuses a pick.
+
+The hook also refuses the box where:
+
+- The label isn't an option of that question or `Not now`.
+- The reason is over 30 words, blank or still `<reason>`.
+- The reason has a token, `(Recommended)` or a link: `://`, `www.` or `](`.
+- The pick is split over two lines, or has a character that no screen draws.
 
 ### In your other sessions
 

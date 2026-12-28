@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import features
+from .shell import ToolError
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ COMMON = {
     "at": Field("when it was logged, in UTC, as `2026-11-29T12:00:00Z`"),
     "type": Field("which event it is", mark=NAME),
     "repo": Field("the repo's name in your config, `chat` for a chat call, or `workshop` for what belongs to no repo", mark=NAME),
-    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, or `asks` for a question from the Principal", mark=ID, sent_as="work_item"),
+    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
 }
 REASON = Field("why, as text")
 NOTE = Field("what you wrote with it, which may be empty")
@@ -384,7 +385,8 @@ EVENTS = {
     "went_on": Event("2026-12-01", "A run held on a prompt in its agent's pane went on by itself, as the agent had since finished its step.", {"step": STEP, "reason": Field("why it had held")}),
     "unresolved": Event("2026-12-14", "A tick found a host that doesn't resolve, so it did nothing, or found that names resolve again. Logged when that changes, not every tick.", {"reason": Field("which hosts and nameservers, empty once names resolve again")}),
     "watch_stopped": Event("2026-11-30", "The watch on a delivery's PR ended.", {"reason": Field("`merged`, `closed`, `dropped`, `removed`, `turned off` or `days up`", mark=NAME)}),
-    "looks_saved": Event("2026-12-28", "A timed tick ended with no lock, so what the Operator found waits for a later tick.", {"looks": Field("how many looks this tick saved", mark=NUMBER)}),
+    "lock_waited": Event("2026-12-28", "A command got its turn at the lock of workshop, or gave up. The tick logs none for itself.", {"command": Field("the command, with the work item or PR it names"), "seconds": Field("how long it waited for the lock", mark=NUMBER)}),
+    "looks_saved": Event("2026-12-28", "A timed tick ended with no lock or in a pause, so what the Operator found waits for a later tick.", {"looks": Field("how many looks this tick saved", mark=NUMBER)}),
     "looks_used": Event("2026-12-28", "A tick applied looks that an earlier tick saved.", {"looks": Field("how many it applied", mark=NUMBER)}),
     "watch_read": Event("2026-12-08", "What the PR watch read from GitHub for a repo in about an hour of ticks.", {"ticks": Field("how many ticks had a watched PR", mark=NUMBER), "calls": Field("the GitHub reads the watch made in them, batched queries included and the shared read of the open PRs left out", mark=NUMBER), "fell_back": Field("the ticks whose batched query failed, so each PR was read on its own", mark=NUMBER)}),
     "watching": Event("2026-11-30", "The watch began on a delivery's PR, or began again after it was turned off."),
@@ -400,9 +402,19 @@ def table() -> dict[str, Event]:
     return EVENTS | features.gather("EVENTS", EVENTS, "events.py")
 
 
+def _with(kind: str) -> dict[str, Event]:
+    """The table that has a feature's event. An install under an open board leaves files that won't import into it, so what it loaded then counts: features/board_errors.md."""
+    try:
+        return table()
+    except ToolError:
+        if kind not in (found := features.loaded("EVENTS")):
+            raise
+        return found
+
+
 def check(kind: str, given: Collection[str]) -> None:
     """Whether a field is there, not what it holds: an empty reason or an unknown price is a value too."""
-    known = EVENTS if kind in EVENTS else table()  # not a scan for each old event, so a broken feature file stops none
+    known = EVENTS if kind in EVENTS else _with(kind)  # not a scan for each old event, so a broken feature file stops none
     if kind not in known:
         raise Refused(f"{kind!r} isn't an event: add it to a file in workshop/features/")
     if missing := [name for name in known[kind].required if name not in given]:

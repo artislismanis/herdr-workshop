@@ -20,7 +20,7 @@ from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
@@ -52,6 +52,7 @@ NOW, BACKLOG, DELIVERY, REVIEW, OPERATE, SHIPPED, USAGE = range(7)
 TOP = 1  # a gap under herdr's tab bar
 WHEEL = 3
 MESSAGE_SECONDS = 5
+RETRY_SECONDS = 5  # between tries of a read that fails
 ENTER_HELD_SECONDS = 1
 CLICKS = curses.BUTTON1_PRESSED | curses.BUTTON1_RELEASED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED | curses.REPORT_MOUSE_POSITION
 DRAGS_ON, DRAGS_OFF = "\033[?1002h", "\033[?1002l"
@@ -215,6 +216,9 @@ class Board:
         self.meter = Meter()
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
+        self.snapshot: dict[str, Any] = {}  # these stand empty where the first read fails
+        self.skipped, self.approvals, self.merging, self.bases = {}, {}, {}, {}
+        self.unreadable, self.retry_at = "", 0.0  # the line on a read that fails, and when to try again
         self.shown = False  # the list under Done lately, or under Snoozed on Now
         self.snoozing: tuple[str, str] | None = None  # the row a snooze card is for
         self.news = 0  # counts the reads that found more in the log than the board's own events
@@ -275,6 +279,11 @@ class Board:
         self.timing = board_timing.Timing(self.store, clock)
         self.reload()
         self.looked = self.piles()  # what each tab held when you last looked, so what's arrived since gets a dot
+        from .features import board_errors  # here, as `workshop update` loads no feature file
+
+        if stopped := board_errors.unsaid(self.store.root):
+            self.say(stopped)
+            self.failed = True
 
     def stamp(self, names: tuple[str, ...] = STAMPED) -> tuple[int, ...]:
         paths = map(self.store.state_path, names)
@@ -285,16 +294,36 @@ class Board:
         found, self.ready = self.ready, None
         if found is None:
             self.aside = None  # it began before this read, so it's never shown
-            if (stamp := self.stamp()) == self.seen:
+            try:
+                if (stamp := self.stamp()) == self.seen and not self.unreadable:
+                    return False
+                found = self.read(stamp, self.was())
+            except Exception as failed:
+                self.cant_read(failed)
                 return False
-            found = self.read(stamp, self.was())
         self.show(found)
+        self.unreadable = ""
         return True
+
+    def cant_read(self, failed: BaseException) -> None:
+        """What the board last showed stays, and the read is tried again: docs/reference/board.md"""
+        from .features import board_errors  # here, as `workshop update` loads no feature file
+
+        self.unreadable = f"Can't read the files, trying again. {board_errors.words(failed)}"
+        self.retry_at = self.clock() + RETRY_SECONDS
+        board_errors.save(self.store.root, failed, self.clock())
 
     def look(self) -> None:
         """The loop's reload. The files are read beside the keys, so a slow read holds none of them up: docs/reference/board.md"""
         if self.aside is None:
-            if (stamp := self.stamp()) == self.seen:
+            if self.unreadable and self.clock() < self.retry_at:
+                return
+            try:
+                stamp = self.stamp()
+            except OSError as failed:
+                self.cant_read(failed)
+                return
+            if stamp == self.seen and not self.unreadable:
                 return
             self.aside = Aside(partial(self.read, stamp, self.was()))
             threading.Thread(target=self.aside.run, daemon=True).start()
@@ -303,7 +332,10 @@ class Board:
             return
         aside, self.aside = self.aside, None
         if aside.failed:
-            raise aside.failed
+            if not isinstance(aside.failed, Exception):
+                raise aside.failed
+            self.cant_read(aside.failed)
+            return
         assert aside.found
         self.ready, started = aside.found, time.perf_counter() - aside.found.took
         if self.reload():
@@ -542,12 +574,17 @@ class Board:
 
             return shipped.gone(self, ref, width)
         if pr := next((p for p in self.pr_items() if ("#pr", p["url"]) == ref), None):
-            return pull(pr, width, [*merging_line(self.merging.get(pr["url"]), width), *self.pull_context(pr, width)], self.linked(pr))
+            return pull(pr, width, [*self.waits_by_itself(ref, width), *merging_line(self.merging.get(pr["url"]), width), *self.pull_context(pr, width)], self.linked(pr))
         run = next((r for r in self.runs if (r.repo, r.key) == ref), None)
         if run is None:
             return []
         events = list(self.by_run.get(ref, ()))
-        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
+        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr), self.waits_by_itself(ref, width))
+
+    def waits_by_itself(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
+        """The whole reason a row is on hold or merges by itself, as the row can cut it."""
+        row = self.standing().row_of(ref)
+        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.group in (MERGES_ITSELF, HELD) else []
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)
@@ -1192,9 +1229,11 @@ class Board:
         while self.follow and not self.asking:
             key = next(iter(self.follow))
             if not self.follow[key]:
-                if self.aside:
-                    return  # it may have begun before the command ended, so it's shown first
+                if self.aside or self.unreadable and self.clock() < self.retry_at:
+                    return  # a read beside the keys may have begun before the command ended, so it's shown first
                 self.reload()  # the next question comes only from a read begun after the command ended
+                if self.unreadable:
+                    return
             offer = self.follow.pop(key)
             run = next((r for r in self.runs if named(r) == key), None)
             if run is None:
@@ -1507,6 +1546,10 @@ class Board:
                 self.engine.tools.workshop("refresh")
             except STOPS:
                 pass  # the header shows how old it is
+            except Exception as failed:
+                from .features import board_errors  # here, as `workshop update` loads no feature file
+
+                board_errors.save(self.store.root, failed, self.clock())
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1561,8 +1604,14 @@ class Board:
                     self.reopen = True  # the open board still runs the old code
                 if args[0] != "refresh":
                     self.catch_up()
-            except STOPS as failed:
-                self.say(" ".join(filter(None, (str(failed), you_typed(unsent)))), first=True)
+            except Exception as failed:  # any other would end this thread, with its command queued for good
+                said = str(failed)
+                if not isinstance(failed, STOPS):
+                    from .features import board_errors  # here, as `workshop update` loads no feature file
+
+                    board_errors.save(self.store.root, failed, self.clock())
+                    said = f"The command broke. {board_errors.words(failed)}"
+                self.say(" ".join(filter(None, (said, you_typed(unsent)))), first=True)
                 self.failed = True
                 if args[0] == SIZE:  # a later command clears `failed`, and an older entry mustn't answer for this one
                     self.sizing = [one for one in self.sizing if one != args[-1]]
@@ -1975,6 +2024,8 @@ class Board:
         screen.erase()
         self.put(screen, TOP, self.header(width - 1), styles, width)
         status = fold(self.status(), width - 1)
+        if self.unreadable:
+            status.append(plain(cell(clean(self.unreadable), width - 1).rstrip(), "yellow"))
         room = rows - TOP - 4 - len(status)
         if self.asking and self.looking and (self.viewing or self.open):
             room //= 2  # what you opened from the card has to be readable above it

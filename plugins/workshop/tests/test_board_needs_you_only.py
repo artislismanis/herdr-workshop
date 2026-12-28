@@ -103,10 +103,10 @@ class MergesItself(Numbered):
         self.verdict("held", "reply-926 isn't finished with it")
         self.merges_itself("reply-926 isn't finished with it")
 
-    def test_a_narrow_list_says_why_before_the_title(self):
+    def test_a_narrow_list_says_why_after_the_title(self):
         self.verdict("wait", "the base is red")
         row = next(line.text for line in self.section(self.listing(self.board(), DELIVERY, 90), "Merging by itself"))
-        self.assertIn("(the base is red) Work item 926", row)
+        self.assertIn("Work item 926  the base is red", row)
 
     def test_what_the_tick_leaves_needs_you_until_it_can_merge_again(self):
         for kind in ("leave", "refuse"):

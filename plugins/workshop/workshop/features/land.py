@@ -7,7 +7,7 @@ from .. import landing_reads
 from ..doctor import Result
 from ..engine import STOPS, Engine
 from ..engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, LANDING_LEFT, MERGED_PRS, MERGING, VERDICTS, ci_state, unfinished
-from ..events import ID, Event, Field
+from ..events import ID, NAME, Event, Field
 from ..launch import acts_of, repo_of
 from ..merging import DEPENDABOT, LANDING_LOCK, TO_DRAFT, UNREAD, ReadyFault, StackChanged, delivered, give_up, hold_green, hold_stack, in_its_stack, judge, landing_on, leave_for_good, local_hold, look_again, needed_from_base, note_landing, read_layers, save_ahead, sole, tick_merge, unread
 from ..shell import Offline, passes
@@ -19,8 +19,8 @@ NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the
 LOOK = "landing-look.json"  # that a run ended green and no pick has been made since, for features/land_soon.md
 
 EVENTS = {
-    "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID)}),
-    "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. `passed` in the first for a head says when they did. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks"), "passed": Field("when GitHub says the last of those checks passed, in UTC. Blank where it can't say")}),
+    "merged_by_tick": Event("2026-12-23", "The tick merged the PR of a finished run.", {"pr": Field("the PR's URL", mark=ID)}, {"needs_fix": Field("a list of the PRs that now need a conflict fix, where a trial merge found any", "2026-12-26", mark=ID), "tip": Field("`proven` where the tip of the base had passed on its PR and still ran checks, or `waited` where its own checks had passed. Blank where a cut-off merge saved neither", "2026-12-28", mark=NAME)}),
+    "merge_ready": Event("2026-12-26", "A merge of the tick found each check it needs passed. `passed` in the first for a head says when they did. See features/land_soon.md.", {"pr": Field("the PR's URL", mark=ID), "head": Field("the commit to merge"), "draft": Field("whether the PR was still a draft, as leaving draft can start more checks"), "passed": Field("when GitHub says the last of those checks passed, in UTC. Where the tip of the base was proven, the checks of the PR alone count. Blank where it can't say")}),
 }
 
 

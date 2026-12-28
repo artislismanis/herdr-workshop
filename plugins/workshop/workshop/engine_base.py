@@ -56,6 +56,7 @@ MERGE_HEADS = "merge-heads.json"  # each one's head when you were asked, so your
 UPDATES = "updates.json"  # by PR URL: the [head, base] of each update workshop asked GitHub for, kept after its merge stops waiting
 UPDATES_CHECKED = "updates-checked.json"  # by PR URL: when each PR in UPDATES was last asked whether it's still open
 UPDATES_POLL = 3600
+KEY_HELD = "only a person merges"  # in why a key file holds a merge, which the board reads: features/key_files.md
 DATA_WAIT = "Waiting on data"  # the answer at a gate after the merge that leaves it with people, not on you
 DATA_GATES = ("release", "after-merge-by-hand")  # by id, as each run keeps its steps as they were made
 TALKS = ("TALK", "TALK_LARGE")  # a draft's verdict when you ask for a talk instead: over the same parts, or over the requirements alone
@@ -870,6 +871,11 @@ def ci_state(checks: list[dict[str, str]]) -> str:
 
 def unfinished(checks: list[dict[str, str]]) -> bool:
     return any(c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS) for c in checks)
+
+
+def unproven_by(checks: list[dict[str, str]], required: set[str]) -> list[str]:
+    """The required checks that are missing, or have a run that didn't pass."""
+    return sorted(name for name in required if {c["state"] for c in checks if c["name"] == name} != {"SUCCESS"})
 
 
 def check_lines(checks: list[dict[str, str]]) -> str:

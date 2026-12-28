@@ -348,7 +348,7 @@ class AsThePerson(Sent):
         seen = []
         with mock.patch("workshop.engine.Engine.reject", lambda engine, run, words, to="": seen.append(engine.principal) or run):
             box.save("9", stands="working")
-            told = box.click(box.told("Settle r/1?", "Go"), SAID)
+            told = box.click(box.told("Settle r/1?", "Go"), f"Send back: {SAID}")
             self.assertIn(f"`workshop send-to r/1 '{SAID}'`", told)
             _, _, err = box.run_main("send-to", "1", SAID)
         self.assertEqual(seen, [False], err)

@@ -15,11 +15,32 @@ A step of the tick that fails does not stop the install. A bad config stops it, 
 
 Reopen the board after an install, as it runs the old code.
 
+### A proven commit
+
+A commit on a base branch is proven where its files already passed on its PR. Workshop then installs a new `main` with no wait for its checks. The tick starts the next merge on such a commit too.
+
+A commit is proven where all of these hold:
+
+- GitHub lists a merged PR for it, and names it as the merge commit.
+- It has the same tree as the last commit of the PR.
+- Each check on that last commit passed or still runs. Failed, cancelled and unknown states are neither.
+- The rules of the base name at least one check.
+- The checks they name are each `SUCCESS` there, in an Actions run of the `pull_request` event.
+
+Only a check the rules don't name can still be running. A named check can have more than one result, and each must be `SUCCESS`.
+
+A red check on a proven commit still stops the install and the merge. A cancelled one on that commit does not. Where GitHub cuts a list short, nothing is proven. After a read that fails, the next tick asks again.
+
+The checks of the PR ran on a merge with the base as it was then. Equal trees can't show that the base was the same.
+
+Each install, by the tick or by hand, prints whether the commit was proven or waited for its checks.
+
 ### What waits
 
 The tick waits while any of these is true, and you get no notice:
 
-- A check on `main` has failed, is still running or is missing.
+- A check on `main` is red.
+- The commit is not [proven](#a-proven-commit), and its checks haven't all passed.
 - GitHub is offline, or gives an error on the checks.
 - A host that workshop reads does not resolve.
 - The fetch fails or runs past its limit.

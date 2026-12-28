@@ -20,8 +20,9 @@ from ..blocking import BLOCKED
 from ..engine import STOPS, Engine
 from ..card import bare, joined, spell
 from ..gate_background import tidy
-from ..engine_base import at_gate, holding, sharing
+from ..engine_base import DATA_GATES, DATA_WAIT, PLACES_ANSWER, at_gate, holding, sharing
 from ..launch import never_holds
+from ..learn import unseen
 from ..pipeline import ID, RISKS, role_settings
 from ..session_token import held
 from ..shell import ToolError
@@ -41,6 +42,13 @@ HEADER = "Go"  # over each question. The tool wants one, and any other could say
 ASKS, OFFERS = {"question", "header", "options", "multiSelect"}, {"label", "description"}  # all that a question and an option may hold
 MARK = re.compile(r"\s*\(recommended\)\s*$", re.I)
 QUEUE_IT = re.compile(r"Queue (\S+/\S+)")
+BACK =re.compile(r"send back:", re.I)  # what starts a typed change in the box of a gate
+TYPE_BACK = "To ask for a change, type Send back: and then the change."
+SAYS_YES = "the words after `Send back:` say yes and not what to change, so ask the person to pick an option"
+PICK = "Claude's pick, not checked by workshop: "
+PICK_FORM, REASON = f"{PICK}<label>, as <reason>", 30  # the most words of the reason for that pick
+LINKED = re.compile(r"://|www\.|\]\(", re.I)
+NO_ANSWER = "The user did not answer this question. Make a reasonable assumption and carry on, but tell the user what assumption you made."  # Claude Code's own words, so no rule leans on them
 SUGGESTION = re.compile(r"(?:Add|Leave) suggestion (\d+)")  # by its number on the list
 CLICK = dict.fromkeys(("kind", "ref", "title", "rated", "stop", "card", "command", "words", "said"), str)
 
@@ -216,6 +224,18 @@ def should_say(lines: list[str], options: list[tuple[str, str]]) -> str:
     return "\n".join(["", *lines, "Its options:", listed, *([] if NOT_NOW in dict(options) else [f"- `{NOT_NOW}`, where there is room for it"])])
 
 
+def without_pick(question: dict[str, Any], labels: list[str]) -> dict[str, Any] | None:
+    """The question less its last line, where that line picks one of these labels within the limits. It is read before any space is joined."""
+    head, _, last = str(question.get("question", "")).rstrip(" \t\n").rpartition("\n")
+    line = flat(last)
+    starts = [start for label in labels if line.startswith(start := f"{PICK}{flat(label)}, as ")]
+    if not starts or unseen(last):
+        return None
+    reason = line.removeprefix(max(starts, key=len))
+    bad = len(reason.split()) > REASON or not re.search(r"\w", reason) or LINKED.search(reason) or hide(reason) != reason
+    return None if bad or any(word in reason.casefold() for word in ("<label>", "<reason>", "(recommended)")) else question | {"question": head}
+
+
 def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
     """What the box should say where it doesn't, or nothing, what to note of each question, and the words left for a line on what the work item changes."""
     facts = work_item_facts(engine, cfg, ref)
@@ -239,15 +259,20 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
         return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
     merges = any(command == "merge-listed" for card in one.cards for _, command, _ in card.options)
-    texts, picks = [], []
+    texts, judged = [], []
     for card, part in zip(cards, one.shorts):
         shown = offered(card, part)
-        picks.append(next((label for (label, _), (number, *_) in zip(shown, card.options) if number == part.picked), ""))
+        marked = next((label for (label, _), (number, *_) in zip(shown, card.options) if number == part.picked and part.reason), "")  # nothing where no option shows a recommendation
+        judged.append((marked, [] if marked else [*(label for label, _ in shown), NOT_NOW]))
         typed = [f"Type it to pick it: {label}{': ' * bool(beside)}{beside}" for label, beside in shown[4:]]  # a question takes four options
         advice = part.advice() if part.picked not in [number for number, *_ in card.options[:4]] else part.after
-        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed], shown[:4]))
-    if len(questions) != len(cards) or any(lacks(question, *text, pick=pick) for question, text, pick in zip(questions, texts, picks)):
-        return "\n".join(should_say(*text) for text in texts), [], 0
+        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed, TYPE_BACK], shown[:4]))
+    wrong = len(questions) != len(cards)
+    for question, (lines, options), (marked, labels) in zip(questions, texts, judged):
+        rest = without_pick(question, labels) if labels else question
+        wrong = wrong or rest is None or lacks(rest, lines, options, pick=marked)
+    if wrong:
+        return "\n".join(should_say([*lines, *([PICK_FORM] if labels else [])], options) for (lines, options), (_, labels) in zip(texts, judged)), [], 0
     return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
 
@@ -310,7 +335,8 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
         notes += noting
     if wrong:
         more = f" You can add one line that starts `{CHANGES}`, on what a work item changes, of {min(rooms)} words at most." if rooms else ""  # up here, as a box holds all that comes below
-        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again. The `header` is `{HEADER}`. Give the options in this order, each with a label and a description alone. Only one with a `Recommendation:` can end in `(Recommended)`.{more}" + "\n".join(wrong)
+        own = f" A last line `{PICK_FORM}` is yours to fill in, on one line. The label is an option of that question or `{NOT_NOW}`. The reason has {REASON} words at most, with no link, token or `(Recommended)`." if any(PICK_FORM in text for text in wrong) else ""
+        return 0, f"Refused: the box must say what workshop read, and no more. Copy the lines below into the question, each on a line of its own, and open it again. The `header` is `{HEADER}`. Give the options in this order, each with a label and a description alone. Only one with a `Recommendation:` can end in `(Recommended)`.{own}{more}" + "\n".join(wrong)
     if not (file := noted(event.get("tool_use_id"))):
         print("workshop question-guard: the call has no id to tie a click to, so no click is saved", file=sys.stderr)
         return 1, ""
@@ -345,8 +371,31 @@ def answer_to(response: dict[str, Any], question: str) -> str:
     return said.strip() if isinstance(said, str) else ""
 
 
+def note_of(said: str) -> str:
+    """What was typed after `Send back:`, or nothing."""
+    return said[found.end() :].strip() if (found := BACK.match(said)) else ""
+
+
+def gate_words(run: Run, said: str) -> bool:
+    """Whether the gate takes these words, though its card may list no option for them."""
+    return stops.takes_places(run) and said.lower().startswith(PLACES_ANSWER) or run.current["id"] in DATA_GATES and asks.plain(said) == asks.plain(DATA_WAIT)
+
+
+def agrees(run: Run, rows: list[tuple[str, ...]], note: str) -> bool:
+    if all(word.isdecimal() or word in asks.YES_WORDS for word in re.findall(r"\w+", note.casefold())):
+        return True
+    return asks.plain(note) in asks.YES_PHRASES or gate_words(run, note) or any(row[1] == "approve" for row in asks.fitting(rows, unmarked(note)))
+
+
+def no_option(said: str) -> str:
+    """Why words that are none of the three forms save nothing."""
+    if flat(said) == NO_ANSWER:
+        return "no answer came to the box. That is no go"
+    return f"the typed words name no option. Take them as a remark of the person, never as a go: {json.dumps(hide(said), ensure_ascii=False)}"
+
+
 def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
-    """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words don't say which option they mean. The Principal can put `(Recommended)` after a label, so a yes must be that yes without the mark too: docs/reference/commands.md, How typed words pick an option."""
+    """The option as shown, its command and its words, or the typed words with the command they go to. Raises where the words are neither an option, words of the gate nor a change. The Principal can put `(Recommended)` after a label, so a yes must be that yes without the mark too: docs/reference/commands.md, How typed words pick an option."""
     rows = [(name, command, words, label) for (whole, label), (_, text, command, words) in zip(labelled(card), card.options) for name in (label, whole, text)]
     lines = [] if asks.fitting(rows, said) else [(f"{label}: {beside}", command, words, label) for (label, beside), (_, _, command, words) in zip(offered(card, card.shorts[0]), card.options)]
     hit = asks.matched(rows, said) or asks.matched(lines, said)
@@ -355,14 +404,17 @@ def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
     names = {asks.plain(name) for name in (NOT_NOW, *(row[0] for row in rows))}
     if asks.fitting(rows, said) or all(asks.plain(part) in names for part in said.split(", ")):
         raise ToolError("it names more than one option")
-    if all(word.isdecimal() or word in asks.YES_WORDS for word in re.findall(r"\w+", said.casefold())):
-        raise ToolError("a number or a yes doesn't say which option of the box it means, so ask the person to pick one")
-    choice = asks.spelled(card, said)
-    if choice == "talk":
-        raise ToolError(f"it asks for a talk, so run `workshop talk {card.ref}`")
-    if found := asks.option(card, choice):
-        return found[1], found[2], found[3]
-    return said, card.cards[0].command, said
+    if found := asks.matched(asks.as_shown(card, [(text, command, words, number) for number, text, command, words in card.options]), said):
+        _, text, command, words = asks.option(card, str(found[3]))
+        return text, command, words
+    change = card.cards[0].command
+    if gate_words(card.run, said):
+        return said, change, said
+    if note := note_of(said):
+        if agrees(card.run, rows, note):
+            raise ToolError(SAYS_YES)
+        return said, change, note
+    raise ToolError("`Send back:` has no change after it" if BACK.match(said) else no_option(said))
 
 
 def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: list[str]) -> dict[str, str]:
@@ -377,8 +429,13 @@ def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: lis
     if len(chosen) == 1:
         [(shown, command, words)] = chosen
         if command == cards[0].cards[0].command:
-            command, words = stops.meant(engine, one.run, words)
-            stops.change(engine, one.run, words, "") if command == "send-to" else None  # raises where the saved line would be refused
+            meant, its_words = stops.meant(engine, one.run, words)
+            if words != note_of(given[0]):
+                command, words = meant, its_words
+            elif meant == "approve":  # a note goes as typed, and never as a yes
+                raise ToolError(SAYS_YES)
+            if command == "send-to":  # the words the saved line sends. Raises where it would be refused
+                _, words = stops.change(engine, one.run, words, "")
     else:
         command, words = joined(cards[0].cards[0].command, [(card.cards[0].asked, command, words) for card, (_, command, words) in zip(cards, chosen)])
         shown = "; ".join(label for label, _, _ in chosen)
