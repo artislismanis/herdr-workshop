@@ -490,12 +490,17 @@ def _agreed_as(found: dict[str, Any]) -> str:
     return f"{'remove' if found.get('remove') else 'add'}: {learn.bare(found['line'])}"
 
 
+def pr_written(path: Path) -> tuple[str, str] | None:
+    """The title and description in `pr.md`, or nothing where it's missing or empty."""
+    lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
+    return (lines[0].lstrip("#").strip(), "\n".join(lines[1:]).strip()) if lines else None
+
+
 def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None, template: str | None = None) -> tuple[str, str, str]:
     """The title and description pr-text wrote, and what's wrong with them, if anything. An empty `template` means the repo has none."""
-    lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
-    if not lines:
+    if not (found := pr_written(path)):
         return "", "", f"`{path}` is missing or empty."
-    title, body = lines[0].lstrip("#").strip(), "\n".join(lines[1:]).strip()
+    title, body = found
     problems = [] if title.startswith(key) else [f"The title must start with {key}: {title}"]
     problems += [f"The description has no `## {h}` heading from the template." for h in headings if not re.search(rf"^##\s+{re.escape(h)}\s*$", body, re.MULTILINE)]
     written = {line.strip() for line in body.splitlines()}

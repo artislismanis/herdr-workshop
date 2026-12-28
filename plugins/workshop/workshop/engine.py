@@ -86,6 +86,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.deciding = False  # `decide` runs another command, which holds what the person said
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
+        self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
+        self.clicked = False  # the command settles a gate on the click of the person
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None, body_begun: str | None = None) -> Run:
@@ -842,6 +844,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _end_github_wait(self, run: Run) -> None:
         """Ends the whole wait, as each way off a step must. A stop keeps the owed ci command: features/github_limit.md."""
+        run.end_base_wait()
         if run.held or run.github_until:  # or `status` would give the wait over why it stopped
             run.github_until = 0.0
             run.hold_back("")

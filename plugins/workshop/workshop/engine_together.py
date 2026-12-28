@@ -7,6 +7,7 @@ from typing import Any
 from .engine_base import BESIDE, CI_MINUTES, CI_SETTLE, FAILED_CHECKS, STOPS, Stop, unfinished
 from .pipeline import is_security, moves_branch
 from .review import findings
+from .shell import Offline
 from .store import Run
 
 
@@ -64,7 +65,7 @@ class Together:
         self._follow(run, first, first["then"][verdict], verdict, f"See {self._report(run, first)}.", also)
 
     def _beside(self, run: Run, review: dict[str, Any], findings: bool) -> str:
-        """What the checks on an early PR say as its reviews end: `failed`, with the report of `ci` written, `pending` while findings wait for them, or nothing."""
+        """What the checks on an early PR say as its reviews end: `failed`, with the report of `ci` written, `pending` while findings wait for them, or nothing, which is also where the base fails the same tests."""
         ci = run.ci_beside(review)
         if not ci or run.base_tip:  # a conflict fix isn't pushed yet, so the checks are of older code
             return ""
@@ -102,10 +103,23 @@ class Together:
                 return ""
         if findings and not late and (state in ("pending", "waiting") or state == "failed" and unfinished(checks)):
             return "pending"
-        if state == "failed":
+        if state != "failed":
+            return ""
+        from .features import red_base  # here, as `workshop update` loads no feature file
+
+        try:
+            answer = red_base.asks(self, run, ci, checks, needed, findings and late)
+        except Offline as failed:
+            self.store.event(run, "check_failed", reason=f"checks beside the reviews: {failed}")
+            return ""
+        if answer == "no":
             self._write_red(run, ci, checks, needed)
             self.store.event(run, "step", step=ci["id"], state="done", verdict="FAILED", beside=True)
             return "failed"
+        if findings and answer == "later":
+            return "pending"
+        if findings:
+            run.red_base = {}  # the fix gets checks of its own, and without one `ci` starts from what was read
         return ""
 
     def _reviews_hold(self, run: Run, step: dict[str, Any] | None) -> bool:

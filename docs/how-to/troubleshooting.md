@@ -85,6 +85,12 @@ For `GitHub didn't request a Copilot review`, turn that review on for the repo o
 
 `Waits for <key>, which plans to change <path> too`. Two runs would change one file at once. This run goes on by itself, as `workshop status` shows. The `priority` label on the work item skips the wait.
 
+### `base`
+
+`Waits for <base> to be green. It fails there too`. The base of the PR fails the same tests. A new build has nothing to fix. `workshop status` lists the wait.
+
+Fix the base. Workshop then merges in what is new there and runs CI again. A PR out of draft waits for your `workshop approve <key>` before that push. To end the run, use `workshop drop <key>`. See [waiting for the base](../../plugins/workshop/workshop/features/red_base.md).
+
 ### `clash`
 
 `Waits for the Principal to weigh a clash with the plan of`. Two plans set opposite rules, so workshop holds the build. `workshop status` shows the wait. Where it asks you, run `workshop answer <key> "<text>"`. See [when two plans clash](../../plugins/workshop/workshop/features/plan_clash.md).

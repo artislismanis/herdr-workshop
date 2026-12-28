@@ -17,7 +17,7 @@ The Operator also weighs [two plans that set opposite rules](../../plugins/works
 
 ### What it keeps, and what it proposes
 
-Each answer you give at a stop is kept once, with the question, the repo, the work item, the date, what you did (`answer`, `approve`, `reject`, `override`, `retry` or a work item `comment`) and your words, or the act where you gave none. It's `answers.jsonl` in workshop's state folder (`~/.local/state/workshop`) on this machine, and `workshop answers` shows it. Workshop never syncs or shares it, so nothing in it crosses machines, and it's never read as instructions. It holds what you typed as you typed it, secrets too. What the Operator or a rule does isn't kept, nor are answers given in an agent's pane, `merge-listed`, or your say on a proposal. Workshop also keeps what [the Principal says at a stop](../../plugins/workshop/workshop/features/note.md#text-the-principal-sends-on-its-own), with `by` as `principal`. Your own entries have `by` as `person`, and older entries have no `by`. The Operator gets all but those with `by` as `principal`.
+Each answer you give at a stop is kept once, with the question, the repo, the work item, the date, what you did (`answer`, `approve`, `reject`, `override`, `retry` or a work item `comment`) and your words, or the act where you gave none. It's `answers.jsonl` in workshop's state folder (`~/.local/state/workshop`) on this machine, and `workshop answers` shows it. Workshop never syncs or shares it, so nothing in it crosses machines, and it's never read as instructions. It holds what you typed as you typed it, secrets too. What the Operator or a rule does isn't kept, nor are answers given in an agent's pane, `merge-listed`, or your say on a proposal. Workshop also keeps what [the Principal says at a stop](../../plugins/workshop/workshop/features/note.md#text-the-principal-sends-on-its-own), with `by` as `principal`. Your own entries have `by` as `person`, and older entries have no `by`. The Operator gets all but those with `by` as `principal`. It isn't told you gave an answer whose [`source`](../../plugins/workshop/workshop/features/audit.md#who-gave-the-answer) is `session`.
 
 When you've answered something new, the next `tick` gives the latest 50 answers to the Operator, which proposes a one-line standing decision where alike answers recur, or one answer plainly holds beyond its work item. You're notified, and `workshop status` counts what's waiting. `workshop decisions` shows each with the answers behind it and the file it goes into. `workshop decisions go <number>` writes it under `## Standing decisions`, and `no <number>` stops it being proposed again, from any repo. Nothing is written without your `go`, and a line that looks like a secret is never written. A line with a character that no screen draws is never proposed or written. A proposal isn't asked where it cites no kept answer, or one work item's answer with no reason it reaches further, or an answer behind an earlier proposal, or where the file already has the line.
 
@@ -89,6 +89,16 @@ At that stop, workshop refuses these commands from the Principal and changes not
 A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
 
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
+
+### Saved looks
+
+A timed tick asks the Operator before it takes the lock. It saves what it finds in `looks.json` before it waits. It saves looks at questions, stops and standing decisions. It saves those for reconcile, follow-ups and each feature file too. A tick that gets no lock then loses nothing. The next tick to get one applies them.
+
+- A saved look isn't asked for again. While a feature file has a saved look, its `consult` doesn't run.
+- A look at a question or stop is dropped where its run has moved on. A question asked again in the same words gets a new look.
+- Each look leaves the file before it's applied. If a tick is killed while applying one, that look is lost. It can't apply twice.
+- With the Operator off, its saved looks are dropped, rulings on plan clashes too. A file that can't be read, or has another format, is dropped too and logged.
+- The log of events gets `looks_saved` when a tick ends with no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
 
 ### Chores the Operator does alone
 

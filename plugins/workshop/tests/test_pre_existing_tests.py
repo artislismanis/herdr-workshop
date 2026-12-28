@@ -132,6 +132,24 @@ class Old(filing.FollowUps):
 
 
 class Asked(Old):
+    def test_each_prompt_says_when_the_finding_blocks(self):
+        for name in ("ai-review.md", "ai-re-review.md", "ai-review-light.md", "ai-re-review-light.md", "security.md", "security-re-review.md"):
+            text = (filing.PLUGIN / "workshop" / "prompts" / name).read_text(encoding="utf-8")
+            bullet = next(line for line in text.splitlines() if line.startswith("  - `pre-existing`:"))
+            public = "A security fault blocks" if name.startswith("ai-") else "The finding blocks"
+            with self.subTest(name):
+                self.assertNotIn("sends nothing back", bullet)
+                for words in (
+                    "turn the finding into `blocking`",
+                    f"{public} where the repo is public or workshop can't tell.",
+                    "lacks a single `Breaks: none` line",
+                    "keeps its label if it has one from an earlier round",
+                    "passes at the base but fails on the branch",
+                    "The finding blocks if workshop can't file that work item.",
+                    "it blocks if the branch changed a line the finding gives. Workshop checks that with `git blame`.",
+                ):
+                    self.assertIn(words, bullet)
+
     def test_each_prompt_asks_for_the_line_and_a_test_only_with_a_command(self):
         for name in ("ai-review.md", "ai-re-review.md", "ai-review-light.md", "ai-re-review-light.md", "security.md", "security-re-review.md"):
             text = (filing.PLUGIN / "workshop" / "prompts" / name).read_text(encoding="utf-8")

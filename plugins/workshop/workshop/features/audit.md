@@ -17,11 +17,18 @@ One log covers all your repos. It starts with the first entry, and older events 
 
 `by` in a yes, no or pass has one of these:
 
+- `click`: your click in a question box, for a gate a Claude session settled.
 - `board`: a key on your board.
 - `terminal`: a terminal of yours that no Claude session runs in.
-- `session`: a Claude session, or a script with no terminal.
+- `session`: a Claude session with no click, or a script with no terminal.
 - `comment`: your comment on the work item. It can pass a stopped step but never answer a gate.
 - `workshop`: workshop itself, for `auto_approved`.
+
+Each answer in `answers.jsonl` holds the same word as `source`. An `intervened` event holds it too. An answer with `session` never counts as yours. This counts the yes and no at gates, by week and source:
+
+```bash
+jq -rs 'map(select(.type == "intervened" and (.what == "approve" or .what == "reject"))) | group_by([(.at | fromdate | strftime("%G-W%V")), .source]) | .[] | "\(.[0].at | fromdate | strftime("%G-W%V")) \(.[0].source) \(length)"' ~/.local/state/workshop/events.jsonl
+```
 
 Workshop writes the entry before your answer acts. Where it can't write, your answer does nothing. The run stays where it was and the command says why.
 

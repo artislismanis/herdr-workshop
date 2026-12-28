@@ -79,6 +79,7 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 - **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
 - **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.
 - **Red beside a pass:** the run goes back before `pr-text` starts.
+- **Red on the base too:** where the base fails the same tests, the failed checks don't go back. See [the rules beside the reviews](../../plugins/workshop/workshop/features/red_base.md#beside-the-reviews).
 - **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
 
 #### `gitleaks` reads the commits before each push
@@ -185,6 +186,8 @@ It waits for the required ones to pass and the rest to end. Then it reruns the f
 - A `fix-ci` or `fix-conflict` run counts every red check, and so does [`workshop merge`](../how-to/deploy.md).
 
 Where a required check fails, every red check goes back. In the report of `ci`, workshop marks the ones the base doesn't require. [When a CI fix stops for you](../how-to/review-a-pr.md#when-a-ci-fix-stops-for-you) says what the agent does with them. Workshop also lists each required check that GitHub skipped.
+
+There is one exception, for a run that builds a work item. Where every failed test also fails on the base, it [waits for the base to be green](../../plugins/workshop/workshop/features/red_base.md), required check or not.
 
 #### A clash at ci
 
@@ -314,6 +317,7 @@ The first step that isn't `fresh` sets the model your-review talks to, such as `
 `pr-text` writes a summary and plain `##` sections. `open-pr` checks the text, folds the sections and sends it. The four lines on top are `What`, `Why`, `Context` and `Check before you merge`, in that order.
 
 - `open-pr` sends the text back once where a summary line is missing or empty. It does the same past 100 words above the first fold. Release steps and steps after the merge don't count.
+- Workshop checks that count before `pr-text` ends. Past the limit, its agent gets the count and one turn to cut. `open-pr` sends back a text that stays too long.
 - Workshop adds a line on top for each criterion that is `fail` or `unverified`. Past three, the last line gives the number of the rest. These lines count towards the 100 words.
 - Workshop finds the criteria in a section by a table with the columns `Criterion`, `Status` and `Evidence`. It skips each table there with no `Criterion` or no `Status` column. The title of that fold counts the same rows. A `|---|` line below the second line of a table starts no new one.
 - `open-pr` also sends back `Nothing` under `Check before you merge` where there is a release step or such a criterion. [The `release` gate](../how-to/deploy.md#deploy) decides what a release step is.
