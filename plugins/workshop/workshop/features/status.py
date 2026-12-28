@@ -18,12 +18,18 @@ from . import Command, asks, leftovers
 
 
 def _counts(engine: Engine, cfg: dict[str, Any]) -> tuple[dict[str, int], str]:
-    """The decisions of the person and of the Principal, or why they can't be counted."""
+    """The decisions of the person and of the Principal, or what to check where they can't be read."""
+    file = str(engine.store.state_path(asks.STATE))
     try:
-        engine.store.read(asks.STATE)  # the list takes a broken one as empty, and so would count short
+        state = engine.store.read(asks.STATE)  # the list takes a broken one as empty, and so would count short
+    except (OSError, ValueError):
+        return {}, file
+    if not isinstance(state, dict) or not isinstance(state.get("rows", {}), dict):
+        return {}, file
+    try:
         found = Counter(one.owner for one in asks.listing(engine, cfg, save=False))
-    except asks.UNREADABLE as failed:
-        return {}, str(failed)
+    except asks.UNREADABLE:
+        return {}, "workshop needs-you"
     return {owner: found[owner] for owner in (owners.PERSON, owners.PRINCIPAL)}, ""
 
 
@@ -42,7 +48,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
         line["run"] = f"{owner.repo}/{owner.key}" if owner else ""
     waits = [{"run": f"{run.repo}/{run.key}", "since": run.started_at, "behind": line.get("run") or line.get("folder", ""), "command": line.get("command", "")} for run in runs if engine.qa_waits(run)]
     theirs = owners.their_gates(owners.Saved(engine, cfg, owners.principal_live(engine.store), runs), runs)
-    counts, uncounted = _counts(engine, cfg)
+    counts, check = _counts(engine, cfg)
     if as_json:
         print(json.dumps({"runs": [run_fields(run) for run in runs], "held": held, "skipped": skipped, "kept": kept, "unpushed": unpushed, "suite": line, "suite_waits": waits, "copies": copies, "needs_you": counts.get(owners.PERSON), "with_principal": counts.get(owners.PRINCIPAL)}, indent=2))
         return
@@ -72,8 +78,8 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     for one in waits:
         behind = f", behind {one['behind']} with {one['command']}" if one["behind"] else ""
         print(f"waits    {one['run']} qa has waited {ago(engine.clock() - one['since'])} in the line for full test suites{behind}")
-    if uncounted:
-        print(f"counts   what waits can't be counted: {' '.join(uncounted.split())}")
+    if check:
+        print(f"counts   the counts of what waits can't be read, check {check}")
     else:
         print(f"needs you: {counts[owners.PERSON]}, see workshop needs-you")
         print(f"with the Principal: {counts[owners.PRINCIPAL]}, see workshop needs-you")

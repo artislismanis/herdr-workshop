@@ -108,12 +108,25 @@ class Settles(world.World):
         self.cli("sample")
         self.assertIn("1 waiting on you", "\n".join(self.tools.notes))
 
-    def test_status_says_it_cant_count_and_never_counts_nothing(self):
-        self.add("1", **MINE["a login"])
-        (self.root / asks.STATE).write_text("{", encoding="utf-8")
+    def no_counts(self, check):
         out = self.cli("status")[1]
-        self.assertIn("what waits can't be counted", out)
+        self.assertIn("r/1", out)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("counts")], [f"counts   the counts of what waits can't be read, check {check}"])
         self.assertNotIn("needs you:", out)
+        self.assertNotIn(f"{PRINCIPALS.lower()}:", out.lower())
+        found = self.status_json()
+        self.assertEqual((found["needs_you"], found["with_principal"]), (None, None))
+
+    def test_status_says_the_counts_cant_be_read_and_never_counts_nothing(self):
+        self.add("1", **MINE["a login"])
+        file = self.root / asks.STATE
+        for broken in ("", "{", "[]", '{"rows": []}'):
+            with self.subTest(broken=broken):
+                file.write_text(broken, encoding="utf-8")
+                self.no_counts(file)
+        file.unlink()
+        with mock.patch.object(asks, "listing", side_effect=PermissionError(13, "Permission denied")):
+            self.no_counts("workshop needs-you")
 
     def test_a_pr_that_nobody_can_merge_yet_is_not_under_needs_you(self):
         for draft in (True, False):
