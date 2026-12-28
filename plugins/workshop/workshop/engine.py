@@ -844,6 +844,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _end_github_wait(self, run: Run) -> None:
         """Ends the whole wait, as each way off a step must. A stop keeps the owed ci command: features/github_limit.md."""
+        run.end_base_wait()
         if run.held or run.github_until:  # or `status` would give the wait over why it stopped
             run.github_until = 0.0
             run.hold_back("")
