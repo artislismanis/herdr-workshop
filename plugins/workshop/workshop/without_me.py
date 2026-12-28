@@ -75,8 +75,11 @@ def landing(engine: Engine, url: str) -> list[str]:
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
 
-def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, list[str]]:
-    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it."""
+def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads: Mapping[str, str] | None = None, keys: bool = True, log: bool = False) -> tuple[str, list[str]]:
+    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it.
+
+    heads has the commit that would merge of each PR read already. Without keys, key files are left for the caller to look at. log is as in key_files.held().
+    """
     if not (listed := allowed(cfg, name, "merge")):
         return f"repos.{name}.without_me allows no merge", []
     if "merge" not in acts_of(cfg):
@@ -93,11 +96,17 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
         if cell not in listed:
             return f"{what} is {cell}, which repos.{name}.without_me.merge leaves out", []
         cells.append(cell)
+    from .features import key_files  # here, as features load this module
+
+    layers = engine.tools.open_stack(url) or [url] if keys else []  # to the top, as a key file in any layer holds them all: features/key_files.md
+    for layer in layers:  # after every cell, so one that leaves the PR to a person costs no read
+        if why := key_files.held(engine, cfg, name, layer, (heads or {}).get(layer) or engine.tools.checks(layer)[0], log):
+            return f"{layer} holds its stack: {why}" if len(layers) > 1 else why, cells
     return "", cells
 
 
-def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
-    return merge_check(engine, cfg, name, url)[0]
+def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, keys: bool = True) -> str:
+    return merge_check(engine, cfg, name, url, keys=keys)[0]
 
 
 def not_ready(engine: Engine, url: str, admin: bool, drafts: bool = False) -> str:
@@ -132,11 +141,11 @@ def alone(engine: Engine, pending: dict[str, Any] | None) -> bool:
     return not engine.person and not (pending and not pending.get("no_go") and not pending.get("fixed"))
 
 
-def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None) -> bool:
+def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None, heads: Mapping[str, str] | None = None) -> bool:
     """Whether the merge uses the admin override. Raises where it needs a person and has none."""
     if not alone(engine, pending):
         return cfg["repos"][name].get("merge") == "admin"
-    why, cells = merge_check(engine, cfg, name, url)
+    why, cells = merge_check(engine, cfg, name, url, heads, log=True)
     if why:
         raise ToolError(f"{url} waits for you: {why}. Press M on the board, or run workshop merge in your own terminal.")
     return set(cells) <= set(allowed(cfg, name, "admin"))
@@ -144,6 +153,7 @@ def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pendi
 
 DUE, RUNNING = "its second AI review is due", "its second AI review is running"
 NO_VERDICT = "no verdict came from its second AI review of this commit"
+ASKS_CHANGES = "a second AI review of this commit asks for changes"
 GAVE_NONE, NOT_ENDED = "its second AI review gave no verdict", "its second AI review hasn't ended"
 SOMEONE_ELSE, NONE_PASSED = "someone else pushed to it, and no AI review passed on that commit", "no AI review passed on this commit"
 UNREVIEWED = (SOMEONE_ELSE, NONE_PASSED, NO_VERDICT, GAVE_NONE)  # left to the person, as no AI review counts at the head
@@ -166,7 +176,7 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     history = [e for e in engine.store.history() if e["repo"] == name]
     said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
     if said[-1:] == ["CHANGES_NEEDED"]:
-        return "a second AI review of this commit asks for changes"
+        return ASKS_CHANGES
     runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
     by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits

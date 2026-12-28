@@ -52,6 +52,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
+| [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [Lead cost](workshop/features/principal_cost.md) | Lead cost per merged work item |
 | [The spend of each day](workshop/features/spend_day.md) | `workshop fill-spend` and the `spend_day` events |
