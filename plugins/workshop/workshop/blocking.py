@@ -14,12 +14,12 @@ BLOCKED = re.compile(r"blocked by (.+)\.")  # how a source's guard words the hol
 
 
 def has_merged(run: Run) -> bool:
-    """Whether the run of a blocker merged its PR, so it holds nothing back. A dropped run holds until GitHub or Jira closes its work item."""
+    """Whether the run of a blocker merged its PR, so it holds nothing back. A dropped run never counts as merged."""
     return run.how != "dropped" and bool(run.merged_by or run.how == "merged")
 
 
 def blocker_run(repos: dict[str, Any], run_of: Callable[[str, str], Run | None], repo: str, key: str) -> Run | None:
-    """The run of what blocks a work item of `repo`, which can be in another repo of the config. Of several, one that hasn't merged, as it still holds."""
+    """The run of what blocks a work item of `repo`, which can be in another repo of the config. Of several, one still to merge comes first, then a merged one. A dropped one counts only where all were dropped."""
     from .backlog import github_repo  # here, as both load sources.py, which reads this file
     from .sources import _prefix
 
@@ -32,7 +32,7 @@ def blocker_run(repos: dict[str, Any], run_of: Callable[[str, str], Run | None],
             run = run_of(name, f"{_prefix(entry)}:{bare}" if "sources" in table else bare)
             if run and (not slug or github_repo(Path(table["path"]).expanduser()).lower() == slug.lower()):
                 found.append(run)
-    return min(filter(None, found), key=has_merged, default=None)
+    return min(filter(None, found), key=lambda run: 2 if run.how == "dropped" else int(has_merged(run)), default=None)
 
 
 def merged(repo: str, key: str) -> bool:

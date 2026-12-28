@@ -354,6 +354,13 @@ class OtherRepos(World):
                 self.assertEqual((self.status(), self.tick()), ({}, ["DE-2"]))
                 self.run_of("DE-1", repo="r")  # its part in this repo has not merged
                 self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
+                dropped = {"stands": "finished", "left_as": "dropped"}
+                self.run_of("DE-1", repo="r", **dropped)  # this repo needed no change
+                self.assertEqual((self.status(), self.tick()), ({}, ["DE-2"]))
+                self.run_of(key, repo="other")
+                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (at build)"}))
+                self.run_of(key, repo="other", **dropped)
+                self.assertEqual((self.tick(), self.status()), ([], {"r/DE-2": "waits for DE-1 (dropped)"}))
                 self.store.path("r", "DE-1").unlink()
 
 

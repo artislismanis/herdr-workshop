@@ -28,7 +28,7 @@ A blocker with no merged run holds until GitHub or Jira closes it:
 - A blocker you dropped.
 - A blocker in a repo that your config lacks.
 
-Workshop finds a GitHub blocker by its repo and number. It reads the repo of each checkout from `origin`. A Jira blocker can have a run in more than one repo. It holds until each of those runs has merged or Jira closes it.
+Workshop finds a GitHub blocker by its repo and number. It reads the repo of each checkout from `origin`. A Jira blocker can have a run in more than one repo. A dropped run holds nothing if another run merged. The blocker holds while any other run has yet to merge.
 
 A blocker you started again holds until its new run merges or it closes. With `stack = true`, a work item with one blocker left can [start on its PR](../../../../docs/how-to/split-and-stack.md#how-to-stack).
 
