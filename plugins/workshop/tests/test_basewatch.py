@@ -61,7 +61,7 @@ class Base(unittest.TestCase):
         self.engine.clock = lambda: self.now
         tools = self.engine.tools
         tools.checks.side_effect = lambda url: (f"head{url[-1]}", check("SUCCESS"))
-        tools.pr_state.side_effect = lambda url: {"state": "OPEN", "isDraft": False, "baseRefName": "main", "mergeCommit": {"oid": f"merge{url[-1]}"} if url in self.merged else None}
+        tools.pr_state.side_effect = lambda url, fresh=False: {"state": "OPEN", "isDraft": False, "baseRefName": "main", "mergeCommit": {"oid": f"merge{url[-1]}"} if url in self.merged else None}
         tools.against_base.side_effect = self.gap
         tools.merge.side_effect = lambda url, admin, sha: self.merged.append(url)
         tools.commit_checks.side_effect = lambda slug, sha: self.ci.get(sha, [])

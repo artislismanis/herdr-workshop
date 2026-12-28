@@ -7,6 +7,7 @@ import secrets
 import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -108,6 +109,14 @@ def hold_listed(folder: Path, url: str, why: str) -> None:
     """Records why a listed PR isn't merged, so merge_listed() leaves it."""
     heads = merge_heads(folder)
     (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+
+
+def forget_settled(folder: Path) -> None:
+    """Deletes a list that merge_listed() has settled, which has no time. One the run wrote since has a time of its own: features/land.md."""
+    for path in (folder / MERGES, folder / MERGE_HEADS):
+        with suppress(FileNotFoundError):  # a tick that saw the merge first has closed the offer
+            if not path.stat().st_mtime_ns:
+                path.unlink()
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md

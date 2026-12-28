@@ -24,7 +24,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, forget_settled, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -1446,6 +1446,8 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     done = list(dict.fromkeys(done))
     if waiting:
         (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": stopped, "moved": moved}, indent=2), encoding="utf-8")
+        with suppress(FileNotFoundError):
+            os.utime(folder / MERGES)  # an earlier go can have settled it: features/land.md
         return "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", f"Waiting on checks: {', '.join(waiting)}. {run.key}'s agent is answered once they're done.", *unread])
     failed += [f"{url}: {why}" for url, why in stopped.items()]
     if moved and not heads.get("reasked") and not run.independent:  # a second AI review's offer is for the commit it read, so a moved head ends it
@@ -1456,22 +1458,27 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
         engine.ask_again(run, brief, "question")
         return brief
     failed += [f"{url}: {why}" for url, (_, why) in moved.items()]
-    if moved:  # held from here on, so a run of this after a failed answer logs none of them again
-        for url, (_, why) in moved.items():
-            engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
-        record = heads | {"held": stopped | {url: why for url, (_, why) in moved.items()}, "moved": {}}
-        (folder / MERGE_HEADS).write_text(json.dumps(record, indent=2), encoding="utf-8")
+    end_moved(engine, cfg, folder, heads | {"held": stopped, "moved": moved})
     text = "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", *([f"Not merged: {'; '.join(failed)}"] if failed else [])])
-    lists = [folder / MERGES, folder / MERGE_HEADS]
-    for path in lists:
+    for path in (folder / MERGES, folder / MERGE_HEADS):
         with suppress(FileNotFoundError):
             os.utime(path, ns=(0, 0))
-    engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
-    for path in lists:
-        with suppress(FileNotFoundError):  # a tick that saw the merge first has closed the offer
-            if not path.stat().st_mtime_ns:  # a list written since has a time of its own: features/land.md
-                path.unlink()
+    try:
+        engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
+    except KeyError:  # it isn't waiting, so its next question must not offer this list: features/land.md
+        forget_settled(folder)
+        raise
+    forget_settled(folder)
     return text
+
+
+def end_moved(engine: Engine, cfg: dict[str, Any], folder: Path, heads: dict[str, Any]) -> dict[str, str]:
+    """Ends each listed PR whose head moved and that nobody is asked about again, and returns why by URL. Each is held from here on, so it's logged once."""
+    if ended := {url: why for url, (_, why) in heads.get("moved", {}).items()}:
+        for url, why in ended.items():
+            engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
+        (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | ended, "moved": {}}, indent=2), encoding="utf-8")
+    return ended
 
 
 def asked_again(run: Run, moved: dict[str, str], heads: dict[str, Any], done: list[str], failed: list[str]) -> str:
@@ -1641,7 +1648,9 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         give_up(engine, cfg, url, pending | {"drafted": False}, "Your go ended, as someone closed the PR.")
     elif state != "OPEN":
         drop(engine, url)
-        if listed and not over:
+        if over:
+            tell_moved(engine, cfg, listed)
+        elif listed:
             tell_run(engine, cfg, url, listed)
     elif over:
         pushed = head != pending["from"] and not updated
@@ -1749,6 +1758,8 @@ def give_up(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, An
     engine.tools.notify(f"Workshop: #{url.rsplit('/', 1)[-1]} wasn't merged", f"{why} {url}")
     if listed:
         tell_run(engine, cfg, url, listed, why)
+    elif pending["run"]:
+        tell_moved(engine, cfg, pending["run"])
 
 
 def run_over(engine: Engine, ref: str) -> bool:
@@ -1757,6 +1768,21 @@ def run_over(engine: Engine, ref: str) -> bool:
         return engine.store.find(ref).over
     except KeyError:
         return True
+
+
+def tell_moved(engine: Engine, cfg: dict[str, Any], ref: str) -> None:
+    """Tells you of each listed PR whose head moved, once the run that would ask about it again is over. One that has merged since is left out."""
+    repo, _, key = ref.rpartition("/")
+    folder = engine.store.path(repo, key).with_suffix("")  # the file of the run can be gone
+    heads, moved = merge_heads(folder), {}
+    for url, found in heads.get("moved", {}).items():
+        with suppress(*STOPS):
+            if engine.tools.pr_state(url)["state"] == "MERGED":
+                continue
+        moved[url] = found
+    for url, why in end_moved(engine, cfg, folder, heads | {"moved": moved}).items():
+        leave_notice(engine, url, why)
+        engine.tools.notify(f"Workshop: #{url.rsplit('/', 1)[-1]} wasn't merged", f"{why} {url}")
 
 
 def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str = "") -> None:
