@@ -12,7 +12,7 @@ from ..engine_base import HELD_CHECK, RETRY_AFTER, STOPS, delivers, files_of, pl
 from ..events import ID, NAME, Event, Field, said_no
 from ..pipeline import contract_text, role_settings, workflow_files
 from ..review import section, verdicts
-from ..said import PERSON, said_by
+from ..said import said_by
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit
@@ -300,8 +300,8 @@ def decided(engine: Any, run: Run) -> str:
         return f"{against}, whose plan you approved or have been asked to"
     log = [e for e in engine.store.history() if e["repo"] == run.repo]
     ours = {run.key, f"prep-{run.key}"} | {e["key"] for e in log if e["type"] == "part_filed" and e["part"] == run.key}  # the talk that split it off planned it
-    if given := [e.get("by") for e in answers.not_principals(engine.store) if e["repo"] == run.repo and e["key"] in ours and e["answer"] != e["act"]]:
-        return f"{against}, where {'you gave an answer or a note' if PERSON in given else 'an answer or a note was given'}"
+    if given := [e for e in answers.not_principals(engine.store) if e["repo"] == run.repo and e["key"] in ours and e["answer"] != e["act"]]:
+        return f"{against}, where {'you gave an answer or a note' if any(map(answers.from_person, given)) else 'an answer or a note was given'}"
     for e in log:
         if e["key"] in ours and decides(e):
             return f"{against}, where the log has `{e['what'] if e['type'] == 'intervened' else e['type']}`, which can hold a decision of yours"

@@ -43,18 +43,21 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 ### Settling a gate on your click
 
-In the Principal, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send the option you picked, or the words you typed in the box. The box offers no merge. The board, your terminal and other sessions work without a click.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send the option you picked, or the words you typed in the box. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate.
 
 - A typed number or yes settles nothing. It doesn't say which option you mean, so pick one.
-- As for a work item, the Principal can use a click once, within 24 hours.
+- A click belongs to the gate, so any session can use it once, within 24 hours. Of two clicks on one gate the last one holds. `Not now` takes it back.
 - A change to the question, a reason, an option or [the background](question_guard.md#the-background-of-a-gate) ends the click. Workshop checks those when you click, and again when the command runs. It checks the title and the risk when the command runs.
 - An update of workshop can drop a command. A click saved with that command settles nothing, so click again.
+- No box offers `rethink`, so workshop refuses it at a gate in any Claude session. Workshop also refuses [a note that takes a run off its gate](note.md#refused-notes).
+
+A session saves a click only where it has [the hook](question_guard.md#in-your-other-sessions). Start a new session after `install.sh`. The workshop plugin alone adds no hook outside the Principal. A session in the worktree of a live run counts as its agent, which can't settle a gate.
 
 ### What proves the click
 
 One hook runs before the box opens. It checks the text against what workshop reads and notes the id of the call. It refuses a call that already holds `answers`. A second hook runs after your click and saves it only for a noted id.
 
-The noted id and the saved click are files in `agent-settings/goes/` in the state folder. The Principal is refused writes there. A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
+The noted id and the saved click are files in `agent-settings/goes/` in the state folder. The Principal is refused writes there, but [your other sessions aren't](#limits-of-the-guard). A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
 
 ### Queueing from a talk or the board
 
@@ -146,7 +149,7 @@ Workshop merges a stack it built itself from the bottom, one PR at a time. The t
 
 ### How workshop knows a command is yours
 
-A merge or a start is yours where you press a key on the board. It is yours too where you type the command in a terminal. Workshop looks for `CLAUDECODE`, which Claude Code sets in each shell it runs. A command with that mark counts as from the Principal. The same goes for one the timer runs. It also goes for one from a script with no terminal, such as a cron job.
+A merge or a start is yours where you press a key on the board. It is yours too where you type the command in a terminal. Workshop looks for `CLAUDECODE`, which Claude Code sets in each shell it runs. A command with that mark counts as from the Principal. At a gate it needs [your click](#settling-a-gate-on-your-click), `! workshop approve` too. So does a command with a Claude session above it. The same goes for one the timer runs. It also goes for one from a script with no terminal, such as a cron job.
 
 The same rule says whose `workshop retry` accepts [changed hooks](../../../../docs/reference/safety.md#safety). A retry that counts as from the Principal accepts none, even after your yes. That takes in `! workshop retry` in a Claude session.
 
@@ -162,6 +165,8 @@ The settings of the Principal refuse the merge commands of `gh`. They refuse the
 - A connector in `[principal] mcp` that writes to Jira can add the label there.
 - An agent you start outside workshop has none of these rules.
 - A script of the Principal can fake a click, as it runs as you. It can write the saved click or hide that it runs in the Principal.
+- Your other sessions have none of those rules, so one can write a saved click.
+- A script with no `CLAUDECODE` and no session above it needs no click. [The log](audit.md#who-gave-the-answer) has its answer as `session`.
 - A Lead can press keys in the pane of the Principal. So can an agent you start outside workshop. The Principal itself is refused `herdr` commands that type into its own pane.
 
 The check on the words `gh` gets stops mistakes, not someone who goes round it. These get past it:

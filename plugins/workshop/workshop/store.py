@@ -156,6 +156,8 @@ class Run:
     began_level: bool = False  # the checkout of a reply or fix was clean and at GitHub's head when it began, so `start` was on GitHub and the fixes of a reply may go out early
     push_waits: str = ""  # why a reply's fixes weren't pushed when it ended
     left_drafts: bool = False  # a reply run ended with an answer or PR text for your go, held here as an agent can write in the run folder
+    drafted: str = ""  # `draft` as a reply run ended with no reply for you: features/late_findings.md
+    body_begun: str | None = None  # the PR description as a reply run began
     left_unpushed: int = 0  # commits a reply or conflict run ended with that weren't on origin, or -1 where git couldn't count them
     kept_branch: str = ""  # why a drop left the branch
     resolving: bool = False  # a fix for your PR's conflict with its base, rather than for its CI
@@ -252,6 +254,7 @@ class Run:
     reran: dict[str, list[str]] = field(default_factory=dict)  # by head, the checks workshop's rules have rerun on it
     refused: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each check whose rerun was refused, and why
     left_red: dict[str, list[str]] = field(default_factory=dict)  # by the head `ci` passed on with failed checks, a line for each
+    red_base: dict[str, Any] = field(default_factory=dict)  # the logs `ci` has read and, with a `head`, its wait for the base: features/red_base.md
     left_alone: list[str] = field(default_factory=list)  # proposals you approved that weren't done, and why. A later failure overwrites reason
     agreed: list[str] = field(default_factory=list)  # the standing decisions you've said yes to, added or removed, which are all a sweep may write
     bug: bool = False  # the tracker or the task list says so, and it stays so, so the builder can't call its bug a task
@@ -442,13 +445,31 @@ class Run:
         return not self.holds_drafts
 
     @property
+    def draft(self) -> str:
+        """The PR text in its folder, or blank where there's none that can be sent."""
+        from .engine_base import PR_BODY  # here, as engine_base imports this module
+
+        try:
+            text = read_agent_file(Path(self.folder) / PR_BODY) or ""
+        except (OSError, ValueError):
+            return ""
+        return text if text.strip() else ""
+
+    @property
+    def no_replies(self) -> bool:
+        """Whether its list of replies is there and empty."""
+        try:
+            return json.loads(read_agent_file(Path(self.folder) / "replies.json") or "null") == []
+        except (OSError, ValueError, RecursionError):
+            return False
+
+    @property
     def holds_drafts(self) -> bool:
         """Whether its folder holds an answer or PR text, or can't say."""
         from .engine_base import PR_BODY  # here, as engine_base imports this module
 
         try:
-            replies = read_agent_file(Path(self.folder) / "replies.json")
-            return replies is None or json.loads(replies) != [] or read_agent_file(Path(self.folder) / PR_BODY) is not None
+            return not self.no_replies or read_agent_file(Path(self.folder) / PR_BODY) is not None
         except Exception:  # whatever stops the read, as one run must not stop the board or the tick
             return True
 
@@ -512,6 +533,17 @@ class Run:
 
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
+
+    @property
+    def waits_for_base(self) -> bool:
+        """Its failed tests fail on the base too, so `ci` waits for that to be green."""
+        return self.stands == "working" and "head" in self.red_base
+
+    def end_base_wait(self) -> None:
+        if "head" in self.red_base:
+            self.hold_back("")
+            self.held_since = 0.0
+        self.red_base = {}
 
     def set_command(self, pid: int = 0, started: str = "") -> None:
         """Saves the command now running, or none. Both are set as one, so no start time outlives its number."""
@@ -609,7 +641,7 @@ RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr"
 
 def run_fields(run: Run) -> dict[str, Any]:
     """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. A field that goes or gets a new name is in docs/reference/commands.md, JSON output."""
-    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold else 0.0} | run.data_facts()
+    return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold or run.waits_for_base else 0.0} | run.data_facts()
 
 
 class UnknownFormat(ToolError):

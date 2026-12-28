@@ -117,9 +117,12 @@ class Keeping:
         """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
         return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
+    def writers_on(self, run: Run) -> list[Run]:
+        """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
+        return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
+
     def writer_on(self, run: Run) -> bool:
-        """Whether a fix or a reply holds the checkout of this run's PR. Finished replies with something to send hold it until you do, as the send commits."""
-        return any(r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished") for r in self.store.all())
+        return bool(self.writers_on(run))
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
@@ -330,6 +333,12 @@ class Keeping:
             self._start_draft_ci(run, work)
             run.started_at = self.clock()
             return
+        if run.waits_for_base:
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            if red_base.wait(self, run):
+                return
+            run.watch_until = self.clock() + step.get("minutes", CI_MINUTES) * 60
         if self.clock() - run.started_at < CI_SETTLE:
             return
         health, ours = self.tools.health(run.pr), self.tools.head(work)
@@ -357,6 +366,11 @@ class Keeping:
         state, needed, unlisted = self._judge_checks(run, step, head, checks, deadline)
         if state == "waiting":
             return
+        if state == "failed":
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            if red_base.holds(self, run, step, head, checks, needed, self.clock() > deadline):
+                return
         # A CI fix has checks to wait for. A conflict's may be in a repo with none.
         if state == "none" and (run.resolving or not run.fixing) and self.clock() - run.started_at > CI_NONE:
             if partly:
@@ -379,7 +393,7 @@ class Keeping:
             reran, refused = run.reran.get(head, []), run.refused.get(head, {})
             note = lambda name: "" if name in reran else f" (not rerun: {refused[name]})" if name in refused else " (not rerun)"
             left = [f"{'Failed' if c['state'] in FAILED_CHECKS else 'Still rerunning after a failure'}, though {run.base} doesn't require it{note(c['name'])}: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
-        run.left_red = {head: left} if left else {}
+        run.left_red, run.red_base = {head: left} if left else {}, {}
         report = self._report(run, step)
         if verdict == "FAILED":
             self._write_red(run, step, checks, needed)

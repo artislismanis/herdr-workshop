@@ -27,7 +27,7 @@ With WSL interop off, nothing in WSL can start a Windows program. By default, `x
 3. Set `delivery = "system"` under `[ui.toast]` in the config of herdr. The setup says so if it is missing.
 4. Run `win-bridge status`. It says whether Windows is listening. When it isn't, `xdg-open` copies links as before.
 
-The PowerShell lines fetch a listener and register a scheduled task. The task runs the listener now and at every sign-in. `conhost --headless` hides it, so no window ever shows. The setup also prints how to remove it. It prints the task to [keep WSL running](#keep-wsl-running) too, with your distro filled in.
+The PowerShell lines fetch two scripts, the listener and its click handler. They also register a scheduled task. The task runs the listener now and at every sign-in. `conhost --headless` hides it, so no window ever shows. The setup also prints how to remove it. It prints the task to [keep WSL running](#keep-wsl-running) too, with your distro filled in.
 
 ### Clicks on a toast
 
@@ -65,7 +65,10 @@ Each distro gets its own listener. All distros share one network. The setup pick
 
 ### Updates
 
-You don't paste anything again after an update. An install restarts the server when `win-bridge` changed. Each answer from the server has the version of the current listener. An old listener then fetches itself again and hands over. A listener too old to do that needs one last paste.
+An install restarts the server when `win-bridge` changed. The scripts on Windows stay as they are. After a change to `win-bridge-listener.ps1` or `win-bridge-go.ps1`, paste the set-up text again:
+
+1. Run `win-bridge setup` in WSL to print the text. If you named sites, name them again in this command.
+2. Paste the lines of its first step into PowerShell on Windows.
 
 ## Keep WSL running
 

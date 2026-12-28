@@ -35,8 +35,8 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     for run in runs:
         step = run.current["id"] if run.current else "-"
         unread = " Has a note no build step has read." if run.unread_note else ""
-        if run.on_hold:
-            print(f"{'held':9} {run.repo}/{run.key} {step} {run.reason} Held for {ago(engine.clock() - run.held_since)}.{unread}")
+        if run.on_hold or run.waits_for_base:
+            print(f"{'held':9} {run.repo}/{run.key} {step} {run.reason if run.on_hold else run.held} Held for {ago(engine.clock() - run.held_since)}.{unread}")
             continue
         queued = f"answer queued, {where.state(run)}" if run.stands == "working" and run.queued_at else ""
         aside = f" On hold: {run.hold_reason}" if run.hold_reason else ""

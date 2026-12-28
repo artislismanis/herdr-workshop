@@ -38,7 +38,7 @@ status: draft
 | [Comment tag](../reference/safety.md#safety) | Your words apart from workshop's | `engine.py`, `engine_reviews.py` | `[ai]` | `comment_prefix` | nothing |
 | [Work item moves](../reference/work-items.md#work-items) | Status your team sees | `sources.py` | Labels on GitHub, none on Jira | `[jira.moves]`, `skip_statuses` | only failures: `move_failed` |
 | [Reviews of others](../how-to/review-a-pr.md#reviewing-a-pr) | What gets posted | `engine_reviews.py` | Your key, silent | `[review]` `mode`, `claim` | `posted`, `claimed_review` |
-| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go, bar most fixes on a draft | No setting | `replied`, `pr_body_updated`, `pushed` |
+| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go, bar most fixes on a draft and [some drafted descriptions](../../plugins/workshop/workshop/features/late_findings.md#when-the-tick-posts-the-drafted-description) at low risk | `without_me.merge`, for drafted descriptions alone | `replied`, `pr_body_updated`, `pushed`, `review_waits` |
 | [Late findings](../../plugins/workshop/workshop/features/late_findings.md) | What a second AI review found, in one comment on your PR | `features/late_findings.py` | On, with no go. Replies still need one | No setting | only failures: `report_failed`, `write_gave_up` |
 | [Copilot threads](../how-to/connect-chat.md#chat) | Replies to a bot | `engine_keeping.py` | Off | `[review] copilot` | `step` |
 | [Chat](../how-to/connect-chat.md#chat) | Messages and reactions | `chat.py` | Off | `[chat]`, `after_post`, `claim` | `spent` |
@@ -71,7 +71,7 @@ status: draft
 | [Overlapping runs](../reference/commands.md#json-output) | Clashing edits | `engine_steps.py` | Waits for the PR | `overlap_waits_for`, `never_holds` | `files_held` |
 | [Rounds](../reference/pipelines.md#pipelines) | Endless send-backs | `engine.py` | 1 to 3 | cell `rounds` | `held` |
 | [Effort ladder](../../plugins/workshop/workshop/features/ladder.md#set-a-ladder) | A dearer model on retry | `features/ladder.py` | On in the cells | cell `ladder` | `stepped_up` |
-| [Operator budget](../reference/operator.md#the-operator) | Spend on looks | `operator.py` | `$5` a day each | `daily_usd`, `stops_usd` | `spent` |
+| [Operator budget](../reference/operator.md#the-operator) | Spend on looks | `operator.py` | `$5` a day each, `$2` for follow-up work items | `daily_usd`, `stops_usd`, `follow_ups_usd` | `spent` |
 | [Reconcile looks](../reference/operator.md#reconcile-on-merge) | Spend on stacks and splits | `reconcile.py` | On, `$5` a day | `[reconcile]` `enabled`, `daily_usd` | `spent`, `reconciled` |
 | [Live checks](../how-to/deploy.md#deploy) | Spend on a scratch repo | `livecheck.py`, `engine_landing.py` | Off. Once on, `$10` a live check at most | `scratch`, `[live_check] max_usd` | `live_check` |
 | [Quarantine](../how-to/send-work-back.md#a-work-item-that-keeps-failing) | A work item that keeps failing | `quarantine.py` | After 3 runs | `quarantine_after` | `quarantined`, `released` |
@@ -92,7 +92,7 @@ Paths in the third column start at `plugins/workshop/workshop/`. `profiles.toml`
 
 ## Gates and approvals
 
-Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in the Principal. A comment on a work item settles no gate.
+Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in a Claude session. A comment on a work item settles no gate.
 
 With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. On a draft, it also pushes fixes for CI, conflicts and review comments. Some fixes [still wait for you](../how-to/review-a-pr.md#answering-comments-on-your-pr), such as one that changes check config.
 

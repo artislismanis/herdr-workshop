@@ -314,6 +314,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 | `conflict` | Its branch clashes with the base, or with the PR below it |
 | `usage` | The Claude limit holds it |
 | `github` | The hourly limit of GitHub holds it |
+| `base` | Its CI fails only where the base fails too |
 | `on-hold` | `workshop hold` or a note set it aside |
 | `broken` | A tool, an agent or the setup died, hung, ran out of time or can't start |
 | `changed` | The branch, the PR or the checkout isn't as workshop left it |

@@ -490,7 +490,7 @@ class Listed(unittest.TestCase):
     def test_own_words_at_a_gate_are_the_change(self):
         self.stop("1", stands="wait", step=1, reason="Accept the plan?")
         number = str(self.only()["number"])
-        self.assertEqual(self.answering("reject", argv=("decide", number, "Split", "it"))[0], "Split it")
+        self.assertEqual(self.answering("reject", via="board", argv=("decide", number, "Split", "it"))[0], "Split it")
         self.assertEqual([e["choice"] for e in self.decided()], ["Split it"])
 
     def test_words_of_yes_never_reject_a_gate(self):
@@ -506,7 +506,7 @@ class Listed(unittest.TestCase):
     def test_a_change_that_opens_like_a_yes_still_rejects(self):
         self.stop("1", stands="wait", step=1, reason="Accept the plan?")
         with mock.patch("workshop.engine.Engine.reject", autospec=True, return_value=None) as rejected, mock.patch("workshop.engine.Engine.explain", return_value=""):
-            self.run_main("decide", str(self.only()["number"]), "looks good to me, but split step 2")
+            self.run_main("decide", str(self.only()["number"]), "looks good to me, but split step 2", via="board")
         rejected.assert_called_once()
 
     def test_talk_it_through_never_answers_a_principal_question(self):
@@ -535,7 +535,7 @@ class Listed(unittest.TestCase):
         for words in ("Accept it", "accept it.", "Accept it (recommended)"):
             with self.subTest(words):
                 self.stop("1", stands="wait", step=1, reason="Accept the plan?")
-                self.answering("approve", argv=("decide", str(self.only()["number"]), words))
+                self.answering("approve", via="board", argv=("decide", str(self.only()["number"]), words))
 
     def test_drop_it_typed_on_a_failed_stop_does_not_retry(self):
         self.stop("1")

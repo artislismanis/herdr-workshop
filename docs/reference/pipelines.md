@@ -79,6 +79,7 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 - **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
 - **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.
 - **Red beside a pass:** the run goes back before `pr-text` starts.
+- **Red on the base too:** where the base fails the same tests, the failed checks don't go back. See [the rules beside the reviews](../../plugins/workshop/workshop/features/red_base.md#beside-the-reviews).
 - **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
 
 #### `gitleaks` reads the commits before each push
@@ -185,6 +186,8 @@ It waits for the required ones to pass and the rest to end. Then it reruns the f
 - A `fix-ci` or `fix-conflict` run counts every red check, and so does [`workshop merge`](../how-to/deploy.md).
 
 Where a required check fails, every red check goes back. In the report of `ci`, workshop marks the ones the base doesn't require. [When a CI fix stops for you](../how-to/review-a-pr.md#when-a-ci-fix-stops-for-you) says what the agent does with them. Workshop also lists each required check that GitHub skipped.
+
+There is one exception, for a run that builds a work item. Where every failed test also fails on the base, it [waits for the base to be green](../../plugins/workshop/workshop/features/red_base.md), required check or not.
 
 #### A clash at ci
 

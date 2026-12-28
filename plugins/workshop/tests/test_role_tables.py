@@ -111,7 +111,7 @@ class Pages(unittest.TestCase):
 
     def test_the_example_has_each_key_under_its_new_table(self):
         text = (REPO / "plugins/workshop/config.example.toml").read_text(encoding="utf-8")
-        for table, keys in {"operator": ("enabled", "model", "daily_usd", "stops_usd", "act"), "principal": ("name", "mcp", "allow", "block_questions", "remote_control")}.items():
+        for table, keys in {"operator": ("enabled", "model", "daily_usd", "stops_usd", "follow_ups_usd", "act"), "principal": ("name", "mcp", "allow", "block_questions", "remote_control")}.items():
             part = text.partition(f"\n# [{table}]\n")[2].partition("\n\n")[0]
             self.assertEqual(re.findall(r"^# (\w+) = ", part, re.MULTILINE), list(keys))
 

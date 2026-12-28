@@ -66,7 +66,8 @@ jobs:
       - name: bats
         run: |
           files="$(.github/ci-part.sh bats "$PART" "$PARTS")"
-          bats --print-output-on-failure $files
+          bats --print-output-on-failure --report-formatter junit --output "$RUNNER_TEMP" $files
+          .github/ci-times.py report "$RUNNER_TEMP/report.xml" tests
 
       - &check-sleep
         name: the suites left the outside sleep alone
@@ -98,7 +99,8 @@ jobs:
       - name: workshop
         run: |
           files="$(.github/ci-part.sh workshop "$PART" "$PARTS")"
-          uvx --with pytest-xdist==3.9.0 pytest@9.2.0 -n auto --dist worksteal --durations=30 $files
+          uvx --with pytest-xdist==3.9.0 pytest@9.2.0 -n auto --dist worksteal --durations=30 --junit-xml="$RUNNER_TEMP/report.xml" $files
+          .github/ci-times.py report "$RUNNER_TEMP/report.xml" .
 
       - *check-sleep
 

@@ -248,6 +248,7 @@ class FakeTools:
         self.blocked_start = ""  # the error herdr gives for an agent blocked as it starts
         self.busy = 0  # how many starts herdr refuses because the pane isn't a free shell yet
         self.reruns = []
+        self.logs, self.logs_read, self.history = {}, [], ()  # the log of each failed job by its link, and the base's commits, the newest first
         self.efforts, self.ttls, self.kept, self.launches = {}, {}, [], {}
         self.kept_launches = []
         self.replies, self.asked = [], []  # what claude answers, in turn, and each call it got
@@ -315,6 +316,16 @@ class FakeTools:
 
     def run_head(self, pr, link):
         return self.heads[0]
+
+    def failed_log(self, pr, link):
+        self.logs_read.append(link)
+        found = self.logs.get(link, ToolError("log not found"))
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    def first_parents(self, work, commit, count):
+        return list(self.history[:count]) or [commit]
 
     def ask_copilot(self, work, pr):
         self.copilot_asked += 1
@@ -802,7 +813,7 @@ class FakeTools:
         self.hidden_public = public
         return list(self.hidden_calls), list(self.hidden_refused)
 
-    def spent(self, work, since, until):
+    def spent(self, work, since, until, billed=()):
         return {"turns": 3, "model": "claude-sonnet-5-5", "tokens_in": 1000, "tokens_out": 50, "minutes": 1.5, "usd": 0.25, "peak_context": 600}
 
     def close_pane(self, pane):

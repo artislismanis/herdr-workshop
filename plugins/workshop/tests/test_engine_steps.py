@@ -1023,7 +1023,7 @@ class CutOff(Case):
 
     def test_the_cost_before_the_wait_isnt_counted_again(self):
         spent, windows = self.tools.spent, []
-        self.tools.spent = lambda work, since, until: windows.append((since, until)) or spent(work, since, until)
+        self.tools.spent = lambda work, since, until, billed: windows.append((since, until)) or spent(work, since, until)
         run = self.start()
         self.now = 2000.0
         run = self.cut(run=run)
