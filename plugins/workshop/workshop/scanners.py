@@ -5,8 +5,8 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -69,10 +69,6 @@ def safe_name(name: str) -> str:
     return "".join(c if c.isprintable() and c != "`" else "?" for c in name)  # someone else chose the name, and it goes in a report or a comment
 
 
-def _renamed(name: str) -> str:
-    return f"{name}.scanned" if name.rsplit("/", 1)[-1] in GITLEAKS_FILES else name
-
-
 def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
     """Copies the changed files out of the worktree, so scanners leave nothing in it. Gives each copy's path, and the name it has in the change."""
     copies = {}
@@ -80,7 +76,7 @@ def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
         source = work / name
         if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(work.resolve()):
             continue  # a link could lead to a file of yours
-        copy = _renamed(name)
+        copy = f"{name}.scanned" if source.name in GITLEAKS_FILES else name
         (tree / copy).parent.mkdir(parents=True, exist_ok=True)
         text = source.read_bytes()
         if _workflow(Path(name)):  # zizmor has no flag to report what these comments hide
@@ -125,8 +121,21 @@ def scan(work: Path, names: list[str]) -> str:
         return "- Every scanner skipped, so nothing is known: workshop couldn't copy the changed files"
 
 
-def leaks(added: list[tuple[str, dict[int, str]]]) -> tuple[list[str], str]:
-    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look."""
+def _own_name(name: str) -> str:
+    """The name a file from a commit gets on disk. It is never the one in the commit, which can lead out of the folder, but keeps what the rules of `gitleaks` go by."""
+    from .app_evidence import LOCKFILES  # here, as it imports a module that imports this one
+
+    last = name.rsplit("/", 1)[-1].lower()
+    ending = re.search(r"\.[a-z0-9]{1,16}$", last)
+    return next((own for own in (*LOCKFILES, "nuget.config") if own.lower() == last), f"file{ending[0] if ending else ''}")
+
+
+def leaks(added: list[tuple[str, dict[int, str]]], whole: Sequence[dict[int, str]] = ()) -> tuple[list[str], str]:
+    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look. `whole` has all lines of each file, as a secret can start on an old one."""
+    def touching(found: Any) -> list[tuple[str, int, str]]:
+        lines = [added[int(Path(f["File"]).parent.name)][1] for f in found]
+        return _gitleaks([f for f, new in zip(found, lines) if not f["StartLine"] or any(n in new for n in range(f["StartLine"], f.get("EndLine", f["StartLine"]) + 1))])  # line 0 is a rule on the name alone
+
     env = {key: value for key, value in os.environ.items() if key in KEPT_ENV}
     try:
         with tempfile.TemporaryDirectory() as folder:
@@ -135,11 +144,11 @@ def leaks(added: list[tuple[str, dict[int, str]]]) -> tuple[list[str], str]:
             config.write_text(CONFIG, encoding="utf-8")
             for at, (name, lines) in enumerate(added):
                 if lines:
-                    copy = f"{at}/{_renamed(name)}"  # a folder each, as two commits can add to one file
-                    (tree / copy).parent.mkdir(parents=True)
-                    (tree / copy).write_text("\n".join(lines.get(number, "") for number in range(1, max(lines) + 1)), encoding="utf-8")
+                    copy, text = f"{at}/{_own_name(name)}", whole[at] if whole else lines  # a folder each, as two commits can add to one file
+                    (tree / copy).parent.mkdir()
+                    (tree / copy).write_text("".join(f"{text.get(number, '')}\n" for number in range(1, max(text) + 1)), encoding="utf-8")
                     copies[copy] = name
-            said = _one(SCANNERS[0], tree, config, copies, env)
+            said = _one(replace(SCANNERS[0], read=touching), tree, config, copies, env)
     except OSError:
         return [], "workshop couldn't copy the lines for `gitleaks`"
     found = [line.removeprefix("- `gitleaks` ") for line in said.splitlines() if line.startswith("- `gitleaks` `")]

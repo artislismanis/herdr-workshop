@@ -81,18 +81,21 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 - **Red beside a pass:** the run goes back before `pr-text` starts.
 - **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
 
-#### `gitleaks` reads the commits before the first push
+#### `gitleaks` reads the commits before each push
 
-Where the PR opens before the reviews, no reviewer has read the code at the push. Workshop first runs `gitleaks` over each line the commits of the branch add. That takes in a line that a later commit removed.
+Where the PR opens before the reviews, no reviewer has read the code at the push. Before each push of the run, workshop runs `gitleaks` over the files its commits change. A hit counts where it touches an added line, even one removed later. The move of a [stacked branch](safety.md#safety) is such a push.
 
-- A hit stops the run at `open-pr`, before workshop pushes. The stop gives the rule and the place, never the secret.
-- Rewrite the commits without the secret, then retry. A retry with the secret still there pushes it.
-- A later round stops only for a new hit.
+- A hit stops the run before workshop pushes. The stop gives the rule and the place, never the secret. It also says if GitHub has the branch.
+- Rewrite the commits without the secret, then retry. If GitHub has the secret from an earlier push, change it too. A retry with the secret still there pushes it. A later round stops only for a new hit.
+- A tick can also move the stacked branch of a finished or waiting run. A hit then gives you a notice, and each tick tries again. To send the branch as it is, push it by hand.
+- Git gives no lines for a binary file changed in a merge. That counts as a hit, as the file can hold a secret.
 - Where `gitleaks` is missing or fails, the log says so and the push goes ahead.
 
 #### The Principal can't merge the PR until its run finishes
 
-Only you can merge it before then. That holds too where the run stops in its reviews, or you drop it there. The other conditions are in [the rules for a merge without you](../../plugins/workshop/workshop/features/without_me.md#the-rules-for-a-merge-without-you).
+Only you can merge it before then. That holds too where the run stops in its reviews or you drop it there.
+
+A restart of the run doesn't lift this, as workshop finds the run by the branch of the PR. Where it can't read that branch, it merges nothing. The other conditions are in [the rules for a merge without you](../../plugins/workshop/workshop/features/without_me.md#the-rules-for-a-merge-without-you).
 
 #### The final description goes up after the reviews
 

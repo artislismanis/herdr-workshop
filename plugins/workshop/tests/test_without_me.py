@@ -41,6 +41,7 @@ class Merges(Case):
         super().setUp()
         self.run_ = self.to_verify()
         self.run_.pr, self.run_.cell, self.run_.stands = URL, "S-low", "finished"
+        self.tools.branches = {URL: self.run_.branch}
         self.engine.save(self.run_)
         self.tools.pr = {"isDraft": False, "reviewDecision": "REVIEW_REQUIRED", "baseRefName": "main"}
         self.tools.heads, self.tools.ci_head, self.tools.ci = ["a1"], "a1", [{"name": "ci", "state": "SUCCESS", "link": ""}]
@@ -185,6 +186,31 @@ class Merges(Case):
         self.engine.save(self.run_)
         self.refuses("hasn't finished")
 
+    def test_a_restarted_run_still_holds_the_pr_it_opened(self):
+        self.run_.stands = "stop"
+        self.assertEqual(self.run_.current["id"], "ai-review")
+        self.engine.save(self.run_)
+        self.refuses("hasn't finished")
+        self.tools.closes = lambda url: {"9": ["size-s", "risk-low"]}  # its final text of an earlier round links the issue
+        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", self.run_.pipeline, self.source, restart=True)
+        self.assertEqual((self.run_.pr, self.run_.current["id"]), ("", "tasks"))
+        self.refuses("DE-1 opened .* before its reviews and hasn't finished")
+
+    def test_a_run_that_never_had_a_pr_link_holds_the_pr_of_its_branch(self):
+        self.tools.closes = lambda url: {"9": ["size-s", "risk-low"]}
+        self.run_.pr, self.run_.stands = "", "working"
+        self.engine.save(self.run_)
+        self.refuses("hasn't finished")
+        self.tools.branches = {URL: "someone/else"}
+        self.go()
+        self.assertEqual(self.merged, [True])
+
+    def test_a_branch_that_cant_be_read_merges_nothing(self):
+        self.run_.stands = "stop"
+        self.engine.save(self.run_)
+        with mock.patch.object(self.tools, "head_branch", side_effect=ToolError("gh is down")):
+            self.refuses("gh is down")
+
     def test_a_run_dropped_once_its_steps_were_done_merges_as_before(self):
         self.run_.step = len(self.run_.pipeline["steps"])
         self.run_.conclude("dropped")
@@ -201,7 +227,8 @@ class Merges(Case):
     def test_an_unfinished_layer_below_holds_the_stack(self):
         lower = "https://github.com/o/r/pull/8"
         self.stack(lower)
-        self.engine.store.save(replace(self.run_, key="DE-0", pr=lower, stands="working"))
+        self.engine.store.save(replace(self.run_, key="DE-0", branch="workshop/de-0", pr=lower, stands="working"))
+        self.tools.branches = {**self.tools.branches, lower: "workshop/de-0"}
         self.refuses("DE-0 opened .*/8 before its reviews")
 
     def test_a_stack_whose_layers_are_all_in_admin_skips_the_review(self):

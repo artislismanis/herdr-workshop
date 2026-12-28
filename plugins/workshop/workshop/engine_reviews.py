@@ -437,7 +437,7 @@ class Reviews:
         run.pushed_commits = before + self.tools.unpushed_commits(work, run.branch)
         self.save(run)
         try:
-            self.tools.push(work, run.branch)
+            self._send_branch(run, work, run.base)
         except STOPS:
             run.pushed_commits = before
             self.save(run)

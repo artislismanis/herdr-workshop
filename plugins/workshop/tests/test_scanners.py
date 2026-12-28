@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ PLANTED = "ghp_" + "a1B2c3D4e5F6" * 3  # built here, so no commit holds a line t
 
 # Each stand-in prints the real tool's JSON shape, with the secret in every field workshop drops.
 GITLEAKS = """#!/bin/sh
-grep -rn ghp_ tree | while IFS=: read -r path line rest; do
+grep -arn ghp_ tree | while IFS=: read -r path line rest; do
   printf '[{"File": "%s", "StartLine": %s, "RuleID": "github-pat", "Secret": "%s", "Match": "%s"}]' "$path" "$line" "$rest" "$rest"
   echo "$rest" >&2
   exit 0
@@ -141,8 +142,6 @@ class Scan(StandIns):
         self.assertEqual(scanners.leaks(added), (["`github-pat`: `src/a.py:3`"], ""))
         self.assertEqual(scanners.leaks([("src/a.py", {1: "x"})]), ([], ""))
         self.assertEqual(scanners.leaks([]), ([], ""))
-        self.stand_in("gitleaks", '#!/bin/sh\n[ -f tree/0/.gitleaksignore.scanned ] && [ ! -e tree/0/.gitleaksignore ] && echo "[]"\n')
-        self.assertEqual(scanners.leaks([(".gitleaksignore", {1: "x"})]), ([], ""))
         self.stand_in("gitleaks", f"#!/bin/sh\necho {PLANTED} >&2; exit 1\n")
         found, unknown = scanners.leaks(added)
         self.assertEqual(found, [])
@@ -168,6 +167,68 @@ class Scan(StandIns):
         git("commit", "-qam", "remove")
         self.write("held.py", f"key = '{PLANTED}'\n")
         self.assertEqual(Tools().scan_commits(self.work, "main"), (["`github-pat`: `new.py:2`"], ""))
+
+    def test_a_file_from_a_commit_gets_a_name_of_our_own_that_keeps_what_the_rules_go_by(self):
+        self.stand_in("gitleaks", f"#!/bin/sh\nfind tree -type f | sort > {self.root}/seen\necho '[]'\n")
+        names = ["../../up.py", ".gitleaksignore", "a/.gitleaks.toml", "a/NuGet.Config", "web/package-lock.json", "a.tf/..", "x.p q", "Makefile"]
+        self.assertEqual(scanners.leaks([(name, {1: "x"}) for name in names]), ([], ""))
+        self.assertEqual((self.root / "seen").read_text().split(), ["tree/0/file.py", "tree/1/file.gitleaksignore", "tree/2/file.toml", "tree/3/nuget.config", "tree/4/package-lock.json", "tree/5/file", "tree/6/file", "tree/7/file"])
+
+    def test_a_hit_counts_only_where_it_touches_an_added_line(self):
+        def hit(start, end, rule):
+            return {"File": "tree/0/file.py", "StartLine": start, "EndLine": end, "RuleID": rule}
+
+        self.stand_in("gitleaks", f"#!/bin/sh\ncp tree/0/file.py {self.root}/seen\ncat <<'EOF'\n{json.dumps([hit(1, 2, 'split'), hit(3, 3, 'old'), hit(0, 0, 'by-name')])}\nEOF\n")
+        whole = {1: "password =", 2: "  'x'", 3: "old"}
+        self.assertEqual(scanners.leaks([("a.py", {2: "  'x'"})], [whole]), (["`by-name`: `a.py:0`", "`split`: `a.py:1`"], ""))
+        self.assertEqual((self.root / "seen").read_text(), "password =\n  'x'\nold\n")
+
+    def test_the_look_before_the_push_reads_a_file_git_calls_binary(self):
+        for name, mark, start in (("a.ipynb", "*.ipynb -diff\n", ""), ("a.ipynb", "*.ipynb binary\n", ""), ("a.py", "", "x\0\n")):
+            with self.subTest(name=name, mark=mark):
+                self.setUp()
+                self.based(**{".gitattributes": mark, "base.py": "x\n"})
+                self.write(name, f"{start}key = '{PLANTED}'\n")
+                self.git("add", "-A")
+                self.git("commit", "-qm", "add")
+                line = 2 if start else 1
+                self.assertIn(f"`github-pat`: `{name}:{line}`", scanners.scan(self.work, [name]))
+                self.assertEqual(Tools().scan_commits(self.work, "main"), ([f"`github-pat`: `{name}:{line}`"], ""))
+
+    def test_the_look_before_the_push_gives_the_old_lines_beside_a_new_one(self):
+        self.stand_in("gitleaks", f"#!/bin/sh\ncp tree/0/file.py {self.root}/seen\necho '[]'\n")
+        self.based(**{"a.py": "api_key =\n'x'\nend\n"})
+        self.write("a.py", "api_key =\n'y'\nend\n")
+        self.git("commit", "-qam", "change")
+        self.assertEqual(Tools().scan_commits(self.work, "main"), ([], ""))
+        self.assertEqual((self.root / "seen").read_text(), "api_key =\n'y'\nend\n")
+
+    def test_a_binary_file_changed_in_a_merge_is_told_as_unread(self):
+        self.based(**{"m.bin": "x\0\nold\n"})
+        self.git("switch", "-qc", "other")
+        self.write("m.bin", "x\0\nother\n")
+        self.git("commit", "-qam", "other")
+        self.git("switch", "-q", "-")
+        self.write("m.bin", "x\0\nmine\n")
+        self.git("commit", "-qam", "mine")
+        self.git("merge", "-q", "-s", "ours", "--no-commit", "other")
+        self.write("m.bin", f"x\0\nkey = '{PLANTED}'\n")
+        self.git("commit", "-qam", "merged")
+        found, unknown = Tools().scan_commits(self.work, "main")
+        self.assertEqual((len(found), unknown), (1, ""))
+        self.assertIn("`m.bin` can hold one", found[0])
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.work, check=True, capture_output=True)
+
+    def based(self, **files):
+        """A repo whose base on GitHub has these files."""
+        self.git("init", "-q")
+        for name, text in files.items():
+            self.write(name, text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
     def test_doctor_lists_which_can_run_and_passes_without_one(self):
         (self.bin / "gitleaks").unlink()

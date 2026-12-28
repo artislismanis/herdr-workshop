@@ -55,6 +55,7 @@ LINE_WATCH = 'while kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]; do [ -s "$5" ] &&
 USAGE_TIMEOUT = 30
 CHAT_TIMEOUT = 120
 COMPARE_TIMEOUT = 60
+WHOLE_FILE = 1_000_000  # lines of context in a diff, past any file's length
 NO_LOGIN = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # How git's log of HEAD words a commit it wrote here, unlike one it only moved to.
 WRITTEN = re.compile(r"(?:commit|revert|am)\b|cherry-pick: (?!fast-forward$)|(?:merge|pull)\b.*: Merge made by|(?:rebase|pull)[^(]*\((?:pick|continue|reword|edit|squash|fixup|skip)\)")
@@ -607,26 +608,29 @@ def _branch_log(since: str, base: str) -> list[str]:
 
 def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
     """The path, line number and text of each added line that looks like a secret, from a git diff or log."""
-    return [(path, number, text) for path, lines in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
+    return [(path, number, text) for path, lines, _ in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
 
 
-def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str]]]:
-    """The lines a git diff or log adds, by number, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. Binary files have no lines."""
+def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str], dict[int, str] | None]]:
+    """The lines a git diff or log adds, by number, and all it gives of the new side, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. A file git calls binary has None for all."""
     command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
     done = subprocess.run(command, cwd=work, capture_output=True)
     if done.returncode != 0:
         raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-    found: list[tuple[str, dict[int, str]]] = []
-    parents, number = 0, 0
+    found: list[tuple[str, dict[int, str], dict[int, str] | None]] = []
+    parents, number, name = 0, 0, ""
     for line in done.stdout.decode(errors="replace").split("\n"):
         if line.startswith("diff "):
-            parents = 0  # in a file's header, up to its first hunk
+            parents, name = 0, line.split(" ", 2)[2]  # in a file's header, up to its first hunk
         elif hunk := re.match(r"(@{2,}) [^@]*\+(\d+)", line):
             parents, number = len(hunk[1]) - 1, int(hunk[2])
         elif not parents:
             if line.startswith("+++ "):
-                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}))
+                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}, {}))
+            elif line.startswith("Binary files "):
+                found.append((_unquoted(name), {}, None))
         elif line.startswith(("+", " ")) and "-" not in line[:parents]:
+            found[-1][2][number] = line[parents:]
             if line[:parents] == "+" * parents:
                 found[-1][1][number] = line[parents:]
             number += 1
@@ -2828,8 +2832,11 @@ class Tools:
         return self.secrets_committed(work, f"origin/{base}", base)
 
     def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
-        """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look."""
-        return scanners.leaks(_added(work, "log", *_branch_log(f"origin/{base}", base)))
+        """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look. `--text` reads a file git calls binary. In a merge it doesn't, so that file is told as a find."""
+        rows = _added(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
+        found, unknown = scanners.leaks([(path, lines) for path, lines, _ in rows], [whole or {} for *_, whole in rows])
+        unread = [] if unknown else [f"`{scanners.safe_name(path)}` can hold one, as git gives no lines for a binary file changed in a merge" for path, _, whole in rows if whole is None]
+        return [*found, *dict.fromkeys(unread)], unknown
 
     def rule_changes(self, work: Path, base: str) -> list[str]:
         """The files that set rules which the branch changes, deletions included."""

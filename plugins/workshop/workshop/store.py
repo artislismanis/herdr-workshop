@@ -514,7 +514,7 @@ class Run:
     @property
     def opens_early(self) -> bool:
         """Its PR opens before its reviews."""
-        return not self.on_a_pr and reviewed_at(self.pipeline["steps"]) >= 0
+        return not self.on_a_pr and reviewed_at(self.pipeline.get("steps", [])) >= 0
 
     @property
     def pr_settled(self) -> bool:

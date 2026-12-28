@@ -528,8 +528,6 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 return
         if self.tools.ahead(work, run.base) == 0:
             raise Stop("The agents changed nothing, so there is no PR to open.", "failed")
-        if early:
-            self._hold_leaks(run, work)
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
@@ -609,9 +607,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         tip = self.tools.remote_tip(work, run.branch) if self._owned(run) else ""  # an agent can push before there's a PR
         if self._overwrites(run, work, tip):
             self._stop_lost(run, work, tip)
-            self.tools.force_push(work, run.branch, tip)
+            self._send_branch(run, work, run.base, tip)
         else:
-            self.tools.push(work, run.branch)
+            self._send_branch(run, work, run.base)
         run.pushed = self.tools.head(work)
 
     def _stop_off_branch(self, run: Run, work: Path) -> None:

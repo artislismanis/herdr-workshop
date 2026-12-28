@@ -1,17 +1,21 @@
 """A delivery opens its draft PR before its reviews: docs/reference/pipelines.md, The draft PR opens before the reviews."""
 
 import isolation  # noqa: F401
+import inspect
 import json
 import os
 import random
+import re
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from fakes import Case, old_order
 from workshop import launch, profiles
 from workshop.board import Board
 from workshop.features import note, plan_clash
-from workshop.engine_base import CI_MINUTES, CI_SETTLE, holding, with_theirs
+from workshop.engine_base import CI_MINUTES, CI_SETTLE, Stop, holding, with_theirs
+from workshop.engine_safety import Safety
 from workshop.pipeline import load
 from workshop.shell import ToolError
 from workshop.store import Run
@@ -144,6 +148,57 @@ class Order(Early):
         self.assertEqual((self.run_.stands, self.at(), self.tools.pushes), ("stop", "open-pr", 1))
         self.assertIn(new, self.run_.reason)
         self.assertNotIn(old, self.run_.reason)
+
+    def test_the_stop_for_a_secret_says_if_the_branch_is_on_github(self):
+        old, new = "`stripe-access-token`: `a.py:3`", "`npm-access-token`: `b.py:1`"
+        self.begin()
+        self.tools.leaked = ([old], "")
+        self.says("build")
+        self.assertIn("The branch isn't on GitHub.", self.run_.reason)
+        self.run_ = self.engine.retry(self.run_)
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", BLOCKS)
+        self.tools.leaked, self.tools.tips = ([old, new], ""), {self.run_.branch: "head1"}
+        self.says("build")
+        self.assertIn("The branch is on GitHub from an earlier push.", self.run_.reason)
+
+    def test_a_stacked_run_no_retry_can_reach_holds_its_push_until_the_secret_is_settled(self):
+        for stands in ("wait", "finished", "stop"):
+            for settled in ("rewritten", "pushed by hand"):
+                with self.subTest(stands=stands, settled=settled):
+                    self.setUp()
+                    self.to_review()
+                    self.engine.store.save(Run(repo="repo", key="DE-0", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch="workshop/DE-0"))
+                    self.run_.below, self.run_.below_head, self.run_.stands, self.run_.phase, self.run_.unvetted = "DE-0", "below1", stands, "", ""
+                    self.engine.save(self.run_)
+                    self.tools.tips, self.tools.leaked = {"workshop/DE-0": "below2"}, (["`npm-access-token`: `b.py:1`"], "")
+                    for _ in range(3):
+                        moved = self.engine.restack(self.engine.store.load("repo", "DE-1"))
+                    self.assertEqual((getattr(self.tools, "forced", []), moved.leaks_told), ([], []))
+                    self.assertEqual(len([e for e in self.logged("check_failed") if "npm-access-token" in e["reason"]]), stands != "stop")
+                    if settled == "rewritten":
+                        self.tools.leaked = ([], "")
+                    else:
+                        self.tools.tips = {**self.tools.tips, self.run_.branch: self.tools.head(self.root)}
+                    self.engine.restack(self.engine.store.load("repo", "DE-1"))
+                    self.assertEqual(self.tools.forced, [self.run_.branch])
+
+    def test_a_push_you_ask_for_is_stopped_once_for_a_secret(self):
+        self.to_review()
+        self.run_.stands = "finished"
+        self.engine.save(self.run_)
+        self.tools.leaked, pushes = (["`npm-access-token`: `b.py:1`"], ""), self.tools.pushes
+        with self.assertRaisesRegex(Stop, "npm-access-token"):
+            self.engine._push(self.run_, self.root)
+        self.assertEqual(self.tools.pushes, pushes)
+        self.engine._push(self.engine.store.load("repo", "DE-1"), self.root)
+        self.assertEqual(self.tools.pushes, pushes + 1)
+
+    def test_no_code_pushes_a_branch_but_the_method_that_scans_it(self):
+        package = Path(launch.__file__).parent
+        found = [(path.name, line.strip()) for path in sorted(package.rglob("*.py")) for line in path.read_text(encoding="utf-8").splitlines() if re.search(r"\btools\.(?:force_)?push\b", line)]
+        self.assertEqual(found, [("engine_safety.py", "self.tools.push(work, run.branch)"), ("engine_safety.py", "self.tools.force_push(work, run.branch, lease)")])
+        self.assertIn("self._hold_leaks(", inspect.getsource(Safety._send_branch))
 
     def test_a_missing_gitleaks_is_logged_and_stops_nothing(self):
         self.begin()

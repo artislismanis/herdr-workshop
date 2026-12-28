@@ -122,19 +122,35 @@ class Safety:
                 "If the agent already pushed it, workshop can only report it: rewriting here doesn't take it back, so change the secret.", "rule"
             )
 
-    def _hold_leaks(self, run: Run, work: Path) -> None:
-        """The last look before an early PR's push, which no reviewer has read: docs/reference/safety.md. Each secret is told once, so a retry goes on."""
-        found, unknown = self.tools.scan_commits(work, run.base)
+    def _send_branch(self, run: Run, work: Path, base: str, lease: str | None = None, alone: bool = False) -> None:
+        """The one way the engine pushes a branch, over the commit `lease` where given. It scans an early PR first, as no reviewer has read that: docs/reference/safety.md. `alone` is a move that nobody can retry."""
+        if run.opens_early:
+            self._hold_leaks(run, work, base, alone)
+        if lease is None:
+            self.tools.push(work, run.branch)
+        else:
+            self.tools.force_push(work, run.branch, lease)
+
+    def _hold_leaks(self, run: Run, work: Path, base: str, alone: bool) -> None:
+        """Each secret is told once, so a retry goes on. A move made `alone` waits until the secret is gone or the branch is on GitHub as it is."""
+        found, unknown = self.tools.scan_commits(work, base)
         if unknown:
             self.store.event(run, "check_failed", reason=f"secrets before the push: {unknown}")
         new = [one for one in found if one not in run.leaks_told]
-        run.leaks_told = found
-        if new:
-            raise Stop(
-                f"The branch {COMMITTED_SECRET}: {', '.join(new)}. Workshop hasn't pushed it. To take it out, rewrite the commits in {work}, "
-                f"such as with git reset --soft {self.tools.fork_point(work, run.base)}, then commit again without the secret. Then retry. A retry without that pushes it. "
-                "If an agent already pushed it, rewriting here doesn't take it back, so change the secret.", "rule"
-            )
+        there = self.tools.remote_tip(work, run.branch) if new else ""
+        if new and alone and there == self.tools.head(work):
+            new = []
+        if not (new and alone):
+            run.leaks_told = found
+        if not new:
+            return
+        self.save(run)  # a push you ask for is no step, so nothing else keeps what was told
+        on_github = "The branch is on GitHub from an earlier push. If the secret is in that, rewriting here doesn't take it back, so change the secret." if there else "The branch isn't on GitHub."
+        then = "Workshop then tries again by itself. To send it as it is, push the branch by hand." if alone else "Then retry. A retry without that pushes it."
+        raise Stop(
+            f"The branch {COMMITTED_SECRET}: {', '.join(new)}. Workshop stopped before this push. {on_github} To take it out, rewrite the commits in {work}, "
+            f"such as with git reset --soft {self.tools.fork_point(work, base)}, then commit again without the secret. {then}", "rule"
+        )
 
     def _check_rules(self, run: Run, step: dict[str, Any], passing: bool = False, quiet: bool = False) -> bool:
         """Whether a rule of the repo now holds the run for your yes. A rule that refuses stops it, as does any new hit where you pass the step. `quiet` logs no hit."""

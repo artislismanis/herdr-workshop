@@ -58,7 +58,7 @@ class Keeping:
             if run.pr:
                 self._stop_lost(run, work, there)
                 self._hold_approvals(run.repo, run.key, run.pr)
-                self.tools.force_push(work, run.branch, there)
+                self._send_branch(run, work, onto, there, alone=run.stands != "working")
                 run.pushed = head
                 if merged:
                     self.tools.retarget(work, run.pr, onto)  # GitHub does it when the branch below is deleted, but not every repo deletes it
