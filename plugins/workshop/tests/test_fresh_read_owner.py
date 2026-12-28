@@ -5,8 +5,9 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
+from test_asks import CARD
 from test_fresh_read import Reading
-from workshop import boardview, remind
+from workshop import boardview, quarantine, remind
 from workshop.features import asks, focus
 
 LATER = 3 * 3600
@@ -53,6 +54,19 @@ class Owner(Reading):
                 self.tick()
                 self.assertEqual(len(getattr(self.tools, "notes", [])), wanted)
                 self.assertEqual((self.source.moves, self.source.sent), (moves, said))
+                self.assertEqual(quarantine.outcomes(self.engine.store.history(), "repo", "DE-1"), [("skip", "")])
+
+    def test_a_question_that_names_the_run_is_listed_with_a_chat_or_without(self):
+        for chat in (True, False):
+            with self.subTest(chat=chat):
+                self.setUp()
+                self.chat = chat
+                self.stopped()
+                card = self.root / "card.md"
+                card.write_text(CARD + "Holds up: repo/DE-1 waits.\n", encoding="utf-8")
+                asks.add(self.engine, str(card))
+                (found,) = [one for one in asks.listing(self.engine, {}) if one.kind == "lead"]
+                self.assertEqual(found.holds, ["repo/DE-1"])
 
     def test_a_chat_that_closes_or_opens_later_moves_it_at_the_next_tick(self):
         self.stopped()
