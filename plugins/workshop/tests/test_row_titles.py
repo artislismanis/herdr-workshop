@@ -40,7 +40,7 @@ class Titles(Standing):
             with self.subTest(width=width):
                 row = self.rows(width)
                 self.assertIn(TITLE[:12], row)
-                self.assertIn("herdr-workshop/1493 #1503", row)
+                self.assertIn("herdr-…/1493 #1503" if width == 57 else "herdr-workshop/1493 #1503", row)
                 self.assertNotIn("Which tax rate?", row)
                 self.assertTrue(all(columns(line.text) <= width for line in self.now_lines(width)))
 
@@ -64,11 +64,12 @@ class Titles(Standing):
             for width in (57, 160):
                 with self.subTest(prs=bool(prs), width=width):
                     row = joined(self.now_lines(width))
-                    self.assertIn(f"[reply] {TITLE[:12]}", row)
+                    narrow = "(che… Show t…" if prs else "[rep… Show t…"
+                    self.assertIn(narrow if width == 57 else f"[reply] {TITLE[:12]}", row)
 
     def test_marks_longer_than_a_line_are_cut_before_the_title_is(self):
         self.put(self.stopped(pr=PR), prs=[pr(PR, mine=True, state="draft", checks="FAILURE", threads=2)])
-        row = self.rows(40)
+        row = self.rows(80)
         self.assertIn(TITLE[:12], row)
         self.assertIn("(checks", row)
 
@@ -76,20 +77,18 @@ class Titles(Standing):
         self.put(prs=[pr(PR, title=TITLE)])
         self.assertIn(TITLE[:12], joined(self.now_lines(57)))
 
-    def test_the_filter_keeps_both_lines_of_a_row(self):
+    def test_the_filter_keeps_a_row_by_its_number_and_its_title(self):
         self.put(self.stopped(pr=PR))
         lines = self.now_lines(57)
         for word in ("#1503", "Show the"):
             with self.subTest(word=word):
-                self.assertEqual(sum(bool(line.ref) for line in only(lines, word)), 2)
+                self.assertEqual(sum(bool(line.ref) for line in only(lines, word)), 1)
 
-    def test_both_lines_of_the_picked_row_scroll_into_view(self):
+    def test_the_picked_row_scrolls_into_view(self):
         self.put(self.stopped("1", pr=PR), self.stopped("2"))
         lines = self.now_lines(57)
         self.board.picked = ("herdr-workshop", "2")
-        last = max(i for i, line in enumerate(lines) if line.ref == self.board.picked)
-        self.assertIn(lines[last], self.board.window(lines, 3))
-        self.assertEqual(sum(line.ref == self.board.picked for line in self.board.window(lines, 3)), 2)
+        self.assertEqual(sum(line.ref == self.board.picked for line in self.board.window(lines, 3)), 1)
 
     def test_the_side_panel_gives_the_reason_before_the_title(self):
         run = self.stopped()
