@@ -2,16 +2,17 @@
 
 import sys
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from . import acting, landing_reads
 from .acting_guard import adds_label, label_guard  # noqa: F401  # tests import them from here
 from .engine import STOPS, Engine, Stop, ci_state
-from .engine_base import pr_key
+from .engine_base import UPDATES, pr_key
 from .launch import acts_of, prepare_source
 from .pipeline import RISKS, SIZES
 from .prs import review_base
-from .shell import Offline, ToolError
+from .shell import Offline, ToolError, passes
 from .store import Run
 
 
@@ -75,21 +76,52 @@ def landing(engine: Engine, url: str) -> list[str]:
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
 
+def cell_or_none(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
+    """The cell of a PR, or nothing where it has none or GitHub's answer rates no work item of it."""
+    try:
+        return pr_cell(engine, cfg, name, url)[1]
+    except ToolError as failed:
+        if passes(failed):
+            raise
+        return ""
+
+
+def same_code(engine: Engine, cfg: dict[str, Any], name: str, url: str, was: str, head: str) -> bool:
+    """Whether head is the commit `was`, or that with only updates workshop made of its branch."""
+    made = {before for link, updates in engine.store.read(UPDATES).items() if pr_key(link) == pr_key(url) for before, _ in updates}
+    while head != was:
+        parents = engine.tools.parents(url, head)
+        if len(parents) != 2 or parents[0] not in made or not engine.tools.took_base(Path(cfg["repos"][name]["path"]).expanduser(), url, *parents, head, engine.tools.pr_state(url)["baseRefName"]):
+            return False
+        made, head = made - {parents[0]}, parents[0]
+    return True
+
+
+def typed_go(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str = "") -> bool:
+    """Whether the person's typed go covers this PR as it is now: features/typed_go.md."""
+    go = engine.typed.get(pr_key(url))
+    return bool(go) and go["cell"] == cell_or_none(engine, cfg, name, url) and same_code(engine, cfg, name, url, go["head"], head or engine.tools.checks(url)[0])
+
+
 def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads: Mapping[str, str] | None = None, keys: bool = True, log: bool = False) -> tuple[str, list[str]]:
     """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it.
 
+    A typed go stands in for the list, `act` and the key files of its own PR alone, and gives no cell to a repo that lists none.
     heads has the commit that would merge of each PR read already. Without keys, key files are left for the caller to look at. log is as in key_files.held().
     """
-    if not (listed := allowed(cfg, name, "merge")):
-        return f"repos.{name}.without_me allows no merge", []
-    if "merge" not in acts_of(cfg):
-        return "`[operator] act` leaves out merge", []
+    typed = [layer for layer in landing(engine, url) if typed_go(engine, cfg, name, layer, (heads or {}).get(layer, ""))] if engine.typed else []
+    listed, acts = allowed(cfg, name, "merge"), "merge" in acts_of(cfg)
+    if not (listed and acts) and (not typed or set(landing(engine, url)) - {*typed}):
+        return "`[operator] act` leaves out merge" if listed else f"repos.{name}.without_me allows no merge", []
     cells = []
     reading = [run for run in engine.store.all() if run.repo == name and run.branch and run.opens_early and (run.stands != "finished" or run.over and run.current)]
     for layer in landing(engine, url):
         branch = engine.tools.head_branch(layer) if reading else ""  # not `run.pr`, which a restart clears. A failed read raises, so nothing merges
         if going := next((run.key for run in reading if run.branch == branch), ""):
             return f"{going} opened {layer} before its reviews and hasn't finished", []
+        if layer in typed:
+            cells.append(engine.typed[pr_key(layer)]["cell"] if acts else "")
+            continue
         what, cell = pr_cell(engine, cfg, name, layer)
         if not cell:
             return f"{what} has no size or no risk", []
@@ -98,8 +130,8 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads:
         cells.append(cell)
     from .features import key_files  # here, as features load this module
 
-    layers = engine.tools.open_stack(url) or [url] if keys else []  # to the top, as a key file in any layer holds them all: features/key_files.md
-    for layer in layers:  # after every cell, so one that leaves the PR to a person costs no read
+    layers = engine.tools.open_stack(url) or [url] if keys and len(typed) < len(cells) else []  # to the top, as a key file in any layer holds them all: features/key_files.md
+    for layer in (one for one in layers if one not in typed):  # after every cell, so one that leaves the PR to a person costs no read
         if why := key_files.held(engine, cfg, name, layer, (heads or {}).get(layer) or engine.tools.checks(layer)[0], log):
             return f"{layer} holds its stack: {why}" if len(layers) > 1 else why, cells
     return "", cells

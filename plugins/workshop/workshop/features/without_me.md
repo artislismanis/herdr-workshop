@@ -37,13 +37,13 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 - The Principal can use a click once, within 24 hours. The click ends early if the title, size or risk changes.
 - It queues only the work items the box names. A split work item needs its own question or a place on the list.
-- It doesn't count for a merge or for changed hooks.
+- It doesn't count for a merge or for changed hooks. For a merge, [type the go](typed_go.md#a-merge-you-type).
 - `Not now` queues nothing and takes back an unused click.
 - `workshop events` lists each such work item as `queued_by_go`, with the question and your choice. These events stay on this machine.
 
 ### Settling a gate on your click
 
-In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. In the Principal chat, [a go you type](typed_go.md) does it too. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your go. That is a click, or [a go you type](typed_go.md) in the Principal chat. A CI or conflict fix that waits to push is a gate too. The command must send what your click saved. The box offers no merge, but [a go you type](typed_go.md#a-merge-you-type) in the Principal chat allows one. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
 
 Words typed in the box save a click in three forms alone:
 
@@ -119,13 +119,15 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 
 ### The rules for a merge without you
 
+[A merge you type](typed_go.md#a-merge-you-type) in the Principal chat needs no size, risk or place in `merge`. A key file doesn't stop it. The other rules hold.
+
 - The work item has a size and a risk, from its labels or from `prepare`. The highest of each counts. The rating at the start of the run can raise them. It never fills in a missing one.
 - That size and risk are in `merge`.
 - The run has finished, where its PR [opened before the reviews](../../../../docs/reference/pipelines.md#the-draft-pr-opens-before-the-reviews). A run dropped in its reviews leaves the PR to you.
 - Nobody is still waiting for changes they requested. `admin` never skips that.
 - Someone approved the PR, if the branch rules need a review. `admin` skips this for what it lists. Where workshop can't read the branch rules, the merge waits for you.
 - Each check the base needs has passed. Where workshop can't read which ones those are, the merge waits for you too.
-- The PR changes no [key file](key_files.md), and nor does any layer of its GitHub stack. A PR with one waits for you, not the Principal.
+- The PR changes no [key file](key_files.md), and nor does any layer of its GitHub stack. A PR with one waits for you or [your typed go](typed_go.md#a-merge-you-type).
 
 The tick holds its own merges to [a few rules more](land.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
 
@@ -161,7 +163,7 @@ A merge or a start is yours where you press a key on the board. It is yours too 
 
 The same rule says whose `workshop retry` accepts [changed hooks](../../../../docs/reference/safety.md#safety). A retry that counts as from the Principal accepts none, even after your yes. That takes in `! workshop retry` in a Claude session.
 
-Your own merge needs no table, unless workshop fixes a conflict in it first. A separate setting, `merge = "admin"` under `[repos.my-app]`, lets your own merges skip a missing review. It isn't part of the `without_me` table. The Principal can't merge past the table, even on your word. Press `M` on the board, or run the command in your own terminal. To queue a work item the list leaves out, [your click](#queueing-on-your-click-in-the-principal-chat) or [your typed go](typed_go.md) in the chat is enough.
+Your own merge needs no table, unless workshop fixes a conflict in it first. A separate setting, `merge = "admin"` under `[repos.my-app]`, lets your own merges skip a missing review. It isn't part of the `without_me` table. The Principal merges past the table only on [your typed go](typed_go.md#a-merge-you-type). You can also press `M` on the board, or run the command in your own terminal. To queue a work item the list leaves out, [your click](#queueing-on-your-click-in-the-principal-chat) or [your typed go](typed_go.md) in the chat is enough.
 
 ### Limits of the guard
 
@@ -174,11 +176,10 @@ The settings of the Principal refuse the merge commands of `gh`. They refuse the
 - An agent you start outside workshop has none of these rules.
 - A script of the Principal can fake a click, as it runs as you. It can write the saved click or hide that it runs in the Principal.
 - Your other sessions have none of those rules, so one can write a saved click.
-- An agent that types into the pane of the Principal looks like you, so its words can be a typed go.
 - A second session you start in the folder of the Principal has the same transcripts folder. A script can edit the transcript there.
 - A typed go from a phone, through `remote_control`, is untested. Where the mark of a person is missing there, the go doesn't count.
 - A script with no `CLAUDECODE` and no session above it needs no click. [The log](audit.md#who-gave-the-answer) has its answer as `session`.
-- A Lead can press keys in the pane of the Principal. So can an agent you start outside workshop. The Principal itself is refused `herdr` commands that type into its own pane.
+- A Lead can press keys in the pane of the Principal. So can an agent you start outside workshop. Their words can pass as your typed go. The Principal itself is refused `herdr` commands that type into its own pane.
 
 The check on the words `gh` gets stops mistakes, not someone who goes round it. These get past it:
 

@@ -142,11 +142,11 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     A comment the watch hasn't heard is left out, as that clears by itself. A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither.
     """
     engine = copy(engine)
-    engine.person = person
+    engine.person, engine.typed = person, {}
     url = own_link(engine, cfg, url)
     name = repo_of(cfg, url)[0]
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
-    admin = table.get("merge") == "admin"
+    admin, engine.typed = table.get("merge") == "admin", (pending or {}).get("typed", {})
     if alone(engine, pending):
         why, cells = merge_check(engine, cfg, name, url)
         if why:
@@ -235,6 +235,9 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
     Where your go leaves draft and then merges nothing, the PR goes back to draft.
     """
     url, left = own_link(engine, cfg, url), {}
+    if not (engine.person or engine.typed) and (goes := engine.store.read(MERGING).get(url, {}).get("typed")):
+        with typed(engine, goes):
+            return merge(engine, cfg, url, sha, run, tries, tick, reviewed, bound)
     try:
         try:
             said = attempt(engine, cfg, url, sha, run, tries, tick, left, reviewed, bound)
@@ -252,6 +255,16 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
     if left and isinstance(said, Updating) and (entry := engine.store.read(MERGING).get(url)):
         wait_for(engine, url, entry | {"drafted": True})  # one that gives up later puts it back too
     return said
+
+
+@contextmanager
+def typed(engine: Engine, goes: dict[str, dict[str, str]]) -> Iterator[None]:
+    """Holds a merge to the typed goes given for it, by pr_key(): features/typed_go.md."""
+    engine.typed = goes
+    try:
+        yield
+    finally:
+        engine.typed = {}
 
 
 def back_to_draft(engine: Engine, url: str) -> str:
@@ -315,8 +328,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if alone(engine, pending) and (why := second_check.refusal(engine, cfg, repo, url, head, checked)):
         raise ToolError(why)
     pr, usual = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main")
-    if engine.person and pending and not bound:
-        pending = take_over(engine, url, pending, head, target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
+    if pending and (engine.person and not bound or engine.typed and alone(engine, pending) and engine.typed != pending.get("typed")):
+        pending = take_over(engine, url, pending, head, bound or target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
     go = {} if tick else pending or {"target": bound or target_of(engine, url, pr["baseRefName"], usual)}
     ready = bool(pending and pending.get("ready"))
     level = bool(pending and pending.get("level"))  # its head may never move
@@ -1188,7 +1201,7 @@ def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str
     branch = gap["branch"]
 
     def fixes() -> bool:
-        return cfg is not None and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url, keys=False)  # a merge with no go was held for those already
+        return cfg is not None and not engine.typed and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url, keys=False)  # a merge with no go was held for those already
 
     conflict = f"{url} conflicts with {branch}: run workshop fix-conflict {url}; where watch is on, the next tick starts it itself."
     if gap["mergeable"] == "CONFLICTING":
@@ -1244,7 +1257,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
 
 def go_of(engine: Engine, pending: dict[str, Any] | None) -> dict[str, Any]:
     """Marks a saved merge no person gave a go for, so the tick holds it to what the repo allows again before it merges. The target of a go stays too."""
-    return ({"no_go": True} if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
+    return ({"no_go": True} if alone(engine, pending) else {}) | ({"typed": engine.typed} if engine.typed else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
 
 
 def target_of(engine: Engine, url: str, branch: str, usual: str) -> dict[str, Any]:
@@ -1270,7 +1283,9 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
     taken = pending | {"target": target}
     if seen and pending.get("fixed"):
         taken = {mark: value for mark, value in taken.items() if mark not in ("fixing", "fixed")} | {"approved": head}
-    if pending.get("no_go"):
+    if engine.typed:  # the merge keeps every hold of a merge with no go
+        taken["typed"] = engine.typed
+    elif pending.get("no_go"):
         taken["no_go"] = False
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
         taken["branch"] = target["base"]
@@ -1302,10 +1317,13 @@ def forget_drop(engine: Engine, url: str) -> None:
 
 def cancel(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     """Ends a waiting merge at your word, that of its whole stack too. The run that listed the PR is answered, and no notice is left, as you asked."""
+    from .features import question_guard  # here, as features load this module
+
     url, why = own_link(engine, cfg, url), "you cancelled the merge"
     if not (entry := end_go(engine.store, saved_under(engine, url), why)):
         raise ToolError(f"{url} has no merge waiting.")
     forget_drop(engine, url)
+    question_guard.take_back(engine, "merge", pr_key(url))
     engine.store.write(CANCELLED, engine.store.read(CANCELLED) | {url: CANCEL_SAID})
     engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
     if entry["run"]:

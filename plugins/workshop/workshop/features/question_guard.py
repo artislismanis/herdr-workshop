@@ -453,7 +453,7 @@ def click_of(engine: Engine, run: Run, cards: list[asks.Found], given: list[str]
 
 
 def line_of(click: dict[str, Any]) -> str:
-    return shlex.join(["workshop", *spell(click["command"], click["ref"], click["words"])])
+    return shlex.join(["workshop", *spell(click["command"], click.get("url", click["ref"]), click["words"])])
 
 
 def after(engine: Engine, event: dict[str, Any]) -> list[str]:

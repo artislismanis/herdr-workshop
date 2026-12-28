@@ -13,8 +13,10 @@ from .. import acting, stops
 from .. import without_me as rules
 from ..backlog import github_repo
 from ..engine import STOPS, Engine
-from ..engine_base import at_gate
+from ..engine_base import CANCELLED, at_gate, pr_key
 from ..events import ID, NAME, Event, Field
+from ..launch import repo_of
+from ..merging import key_of, own_link, target_of, typed
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -26,7 +28,7 @@ TYPED = "typed"
 PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
 EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
 ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*))"
-GO = re.compile(rf"(?:{EASY}\s+)*(?P<act>queue|approve)\s+{ITEM}(?:\s+{EASY})*[.!]*", re.I)
+GO = re.compile(rf"(?:{EASY}\s+)*(?P<act>queue|approve|merge)\s+{ITEM}(?:\s+{EASY})*[.!]*", re.I)
 BACK = re.compile(rf"(?:{EASY},?\s+)*send\s+back\s+{ITEM}\s*:(?P<words>.*)", re.I)
 OPTION = re.compile(rf"(?:{EASY},?\s+)*{ITEM}\s+(?P<words>[^?]+)", re.I)
 NO = re.compile(rf"(?:no|not\s+now|(?:don['\u2019]?t|do\s+not)(?:\s+(?:queue|approve|merge|send\s+back))?)\s+{ITEM}\b", re.I)
@@ -35,7 +37,7 @@ CLAUSE = re.compile(r"[,;]|\band\b", re.I)
 
 
 class Go(NamedTuple):
-    act: str  # `queue`, `approve`, `send back`, `option` or `no`
+    act: str  # `queue`, `approve`, `merge`, `send back`, `option` or `no`
     repo: str  # as typed, or empty
     key: str
     said: str
@@ -171,7 +173,32 @@ def settles(engine: Engine, run: Run, one: Go) -> dict[str, str]:
     return sent
 
 
-SAVES: dict[str, Callable[..., dict[str, Any]]] = {"queue": to_queue, "approve": to_gate, "send back": to_gate, "option": to_gate}
+def its_pr(engine: Engine, cfg: dict[str, Any], name: str, one: Go) -> dict[str, Any]:
+    """The PR as GitHub has it: the one with this number, or the one open PR of the work item."""
+    slug = slug_of(cfg, name)
+    found = engine.tools.numbered(slug, one.key) if one.key.isdigit() else {}
+    if found.get("url"):
+        if not found["open"]:
+            raise ToolError(f"{name}#{one.key} is closed")
+        return found
+    links = [*found.get("closing", []), *(run.pr for run in engine.store.all() if run.repo == name and run.work_item == one.key and run.pr)]
+    numbers = {pr_key(link).partition("#")[2] for link in links if pr_key(link).startswith(f"{slug.lower()}#")}
+    prs = [pr for number in sorted(numbers) if (pr := engine.tools.numbered(slug, number)).get("open") and pr["url"]]
+    if len(prs) != 1:
+        raise ToolError(f"{name}/{one.key} has {len(prs)} open PRs" + (f": {', '.join(pr['url'] for pr in prs)}. Name one by its own number" if prs else ""))
+    return prs[0]
+
+
+def to_merge(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    name = place(engine, cfg, one)
+    pr = its_pr(engine, cfg, name, one)
+    url = own_link(engine, cfg, pr["url"])
+    names = dict.fromkeys(f"{name}/{key}" for key in (pr_key(url).partition("#")[2], one.key, *(run.key for run in rules.opened_by(engine.store.all(), url))))
+    target = target_of(engine, url, engine.tools.pr_state(url)["baseRefName"], cfg["repos"][name].get("base", "main"))
+    return {"title": pr["title"], "rated": rules.cell_or_none(engine, cfg, name, url), "target": target, "kind": "merge", "ref": pr_key(url), "url": url, "under": f"{name}/{key_of(engine, url)}", "names": [*names], "head": engine.tools.checks(url)[0], "stop": "", "card": "", "command": "merge", "words": ""}
+
+
+SAVES: dict[str, Callable[..., dict[str, Any]]] = {"queue": to_queue, "merge": to_merge, "approve": to_gate, "send back": to_gate, "option": to_gate}
 
 
 # The hook
@@ -235,7 +262,7 @@ def taken_back(engine: Engine, one: Go) -> str:
     if ours:  # a command has it now, or died with it
         return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
     if used := [e for e in used_goes(engine) if fits(e.get("items"))][-1:]:
-        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. Tell the person."
+        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. Tell the person. `workshop merge-cancel <url>` ends a merge that waits for its checks."
     return f"There is no unused go for {one.item}."
 
 
@@ -279,6 +306,45 @@ def joined(said: str, text: str, waiting: list[str]) -> bool:
     for one in [text, *waiting]:
         left = left.replace(f"\n{one}\n", "\n", 1)
     return not left.strip() or bool(read(said)[0])
+
+
+# A merge on typed goes
+
+
+def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., None]) -> None:
+    """Runs a merge, on the typed goes for the PR and each layer below that GitHub merges with it. `act` takes the target of the go."""
+    if engine.person or not any(question_guard.goes_folder(engine).glob("merge-*.json")):
+        return act()
+    name, goes, bad = repo_of(cfg, url)[0], {}, ""
+    for layer in rules.landing(engine, own_link(engine, cfg, url)):
+        if go := question_guard.kept(engine, "merge", pr_key(layer)):
+            if why := question_guard.unproven(engine, go) or changed(engine, cfg, name, layer, go):
+                bad = f" The typed go on {layer} does not count, as {why}. The person can type it again. No question box merges a PR."
+            else:
+                goes[pr_key(layer)] = go
+    mine, was = goes.get(pr_key(url), {}), engine.store.read(CANCELLED)
+    try:
+        if not goes:
+            return act()
+        with question_guard.using(engine, list(goes.values())), typed(engine, {key: {"head": go["head"], "cell": go["rated"]} for key, go in goes.items()}):
+            engine.clicked = TYPED if mine else ""
+            engine.store.write(CANCELLED, {link: why for link, why in was.items() if pr_key(link) not in goes})  # a new go lifts an earlier cancel
+            act(bound=mine.get("target"))
+    except STOPS as failed:
+        if goes:
+            engine.store.write(CANCELLED, was | engine.store.read(CANCELLED))
+        if bad:
+            raise ToolError(f"{failed}{bad}") from failed
+        raise
+    finally:
+        engine.clicked = ""
+
+
+def changed(engine: Engine, cfg: dict[str, Any], name: str, url: str, go: dict[str, Any]) -> str:
+    title = engine.tools.numbered(slug_of(cfg, name), pr_key(url).partition("#")[2]).get("title", "")
+    if (title, rules.cell_or_none(engine, cfg, name, url)) != (go["title"], go["rated"]):
+        return "its title, size or risk has changed since"
+    return "" if rules.same_code(engine, cfg, name, url, str(go.get("head")), engine.tools.checks(url)[0]) else "it has a new commit"
 
 
 COMMANDS = {"typed-go": Command("typed-go", 0, command, reads=True)}

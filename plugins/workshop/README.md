@@ -53,7 +53,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
-| [A go you type in the Principal chat](workshop/features/typed_go.md) | The words · A number has to fit one repo · How long a typed go lasts · What proves you typed it · The log |
+| [A go you type in the Principal chat](workshop/features/typed_go.md) | The words · A number has to fit one repo · How long a typed go lasts · A merge you type · What proves you typed it · The log |
 | [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [The start of a release step](workshop/features/release_steps.md) | The Principal settles a gate · Steps that wait for data |

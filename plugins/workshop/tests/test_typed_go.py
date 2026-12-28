@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -15,17 +16,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_asks  # noqa: E402
 import test_principal_box as boxes  # noqa: E402
+import test_without_me  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from test_principal_work_items import opened  # noqa: E402
 from test_session_clicks import Sessions  # noqa: E402
-from workshop import answers, transcripts  # noqa: E402
-from workshop.features import question_guard, typed_go  # noqa: E402
+from test_without_me import URL  # noqa: E402
+from workshop import acting, answers, transcripts  # noqa: E402
+from workshop.engine_base import BASES, CANCELLED, MERGING, UPDATES  # noqa: E402
+from workshop.features import asks, key_files, question_guard, second_check, typed_go  # noqa: E402
+from workshop.merging import cancel, finish_merges, merge  # noqa: E402
 from workshop.pipeline import state_root  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.tools import Tools, own_folder_rules  # noqa: E402
 
 HUMAN = {"kind": "human"}
 OPEN = {"open": True, "url": "", "title": "", "closing": []}
+PULL = OPEN | {"url": URL, "title": "A change"}
 
 
 def user(text, origin=HUMAN):
@@ -146,7 +152,7 @@ class Words(Typed):
         self.numbers["o/s", "7"] = ToolError("HTTP 502")
         self.assertIn("s can't be read", self.type("queue #7"))
         del self.numbers["o/s", "7"]
-        self.store.save(boxes.replace(self.save("7", stands="working"), repo="s"))
+        self.store.save(replace(self.save("7", stands="working"), repo="s"))
         self.assertIn("#7 fits r and s", self.type("queue #7"))
         self.assertIn("in any repo", self.type("queue #99"))
         self.assertIn("no repo is called x", self.type("queue x#7"))
@@ -160,6 +166,7 @@ class Proof(Typed):
             "a helper": [user(go) | {"isSidechain": True}], "the model": [{"type": "assistant", "origin": HUMAN, "message": {"content": [{"type": "text", "text": go}]}}],
             "a tool result": [user([{"type": "tool_result", "content": go}])], "a quote": [user(f"> {go}")], "a line of a longer message": [user(f"it said\n{go}\nwhy?")],
             "a marked paste": [user(f'<pasted_content id="a">\n{go}\n</pasted_content>')], "other words": [user("queue #8")],
+            "a paste in a change": [user(f'send back #1: do it\n<pasted_content id="a">\n{go}\n</pasted_content>')],
         }
         for what, wrote in lines.items():
             with self.subTest(what):
@@ -304,6 +311,177 @@ class Ends(Typed):
         with mock.patch("workshop.engine.Engine.accept", side_effect=ToolError("a secret")) as passed:  # the scan that a pass runs has no way past it
             self.assertIn("a secret", self.run_main("override", "7", "fine")[2])
         self.assertNotIn("typed", str(passed.call_args))
+
+
+class Merged(test_without_me.Landing):
+    """An approved, green PR #9 of DE-1, in a repo whose `without_me` has no table. The person typed the go in the Principal chat."""
+
+    def setUp(self):
+        super().setUp()
+        self.tools.pr["reviewDecision"] = "APPROVED"
+        self.prs = {"9": PULL}
+        self.tools.numbered = lambda slug, number: self.prs.get(number, {})
+        self.chat = self.root / "chat.jsonl"
+        for patch in (mock.patch.object(typed_go, "github_repo", return_value="o/r"), mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def type(self, text="merge #9", table=None, origin=HUMAN):
+        self.chat.touch()
+        said = "\n".join(typed_go.heard(self.engine, self.cfg(table), {"prompt": text, "prompt_id": str(self.chat.stat().st_size), "transcript_path": str(self.chat)}))
+        with self.chat.open("a", encoding="utf-8") as chat:
+            chat.write(json.dumps(user(text, origin)) + "\n")
+        return said
+
+    def go(self, table=None, person=False, act=()):
+        self.engine.person, said = person, []
+        typed_go.merges(self.engine, self.cfg(table, act), URL, lambda **bound: said.append(merge(self.engine, self.cfg(table, act), URL, **bound)))
+        return said[0]
+
+    def refuses(self, why="allows no merge", table=None, **how):
+        super().refuses(why, table, **how)
+        self.assertEqual(self.engine.typed, {})
+
+    def ticks(self, table=None):
+        """Finishes the saved merge, as a tick does once its checks are back."""
+        saved = self.engine.store.read(MERGING)
+        self.engine.store.write(MERGING, {url: entry | {"since": -9e5} for url, entry in saved.items()})
+        finish_merges(self.engine, self.cfg(table, ()))
+
+    def waits(self):
+        """Merges a draft on the go, so the merge waits for the checks that leaving draft starts."""
+        self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda *_: None
+        self.type()
+        self.assertIn("ready", self.go())
+        self.tools.pr["isDraft"] = False
+
+    def landed(self, merges=True):
+        """Checks what merged, then clears it for the next case."""
+        self.assertEqual(self.merged, [False] * merges)
+        self.merged.clear()
+        for name in (MERGING, BASES):
+            self.engine.store.write(name, {})
+
+    def test_a_go_merges_what_the_table_the_rating_and_the_key_files_leave_to_the_person(self):
+        for what, labels, key in (("high risk", ("size-l", "risk-high"), ""), ("no rating", (), ""), ("a key file", ("size-s", "risk-low"), "it changes install.sh"), ("CI", ("size-s", "risk-low"), "it changes .github/workflows/ci.yml")):
+            for table in (None, test_without_me.BOTH):
+                with self.subTest(what, table=table), mock.patch.object(key_files, "held", return_value=key):
+                    self.labels(*labels)
+                    self.refuses("waits for you", table, act=("merge",))
+                    self.assertIn(f"Run `workshop merge {URL}` now", self.type(text="yes, merge #9"))
+                    self.go(table)
+                    self.landed()
+                    self.refuses(table=table, why="waits for you", act=("merge",))
+        self.assertEqual({e["act"] for e in self.engine.store.history() if e["type"] == "go_ended"}, {"merge"})
+
+    def test_every_other_hold_stays_at_once_and_in_a_later_tick(self):
+        pr, ci, run, decision = self.tools.pr, self.tools.ci, self.run_, mock.Mock(ref="", url="", ask="Merge #9?", why_now=[], holds_up="", options=[])
+        holds = {
+            "a failed check": lambda: mock.patch.dict(ci[0], state="FAILURE"), "a missing check": lambda: mock.patch.object(self.tools, "required", ("ci", "e2e")),
+            "changes requested": lambda: mock.patch.dict(pr, reviewDecision="CHANGES_REQUESTED"), "no approval": lambda: mock.patch.dict(pr, reviewDecision="REVIEW_REQUIRED"),
+            "an open thread": lambda: mock.patch.object(self.tools, "open_threads", lambda url: 1), "a decision": lambda: mock.patch.object(asks, "holding", return_value=[decision]),
+            "the second check": lambda: mock.patch.object(second_check, "refusal", return_value="its second check says not safe"),
+            "security by hand": lambda: mock.patch("workshop.merging.passed_by_hand", return_value=[run]),
+            "an unfinished run": lambda: mock.patch.object(self.engine.store, "all", return_value=[replace(run, stands="stop")]),
+        }
+        for what, hold in holds.items():
+            with self.subTest(what):
+                self.type()
+                with hold():
+                    try:
+                        said = self.go()
+                    except ToolError:
+                        said = ""
+                    self.assertFalse(self.merged or said.startswith("Merged"), said)
+                    self.engine.store.write(MERGING, {})
+                self.waits()
+                with hold():
+                    self.ticks()
+                self.assertEqual(self.merged, [])
+                self.engine.store.write(MERGING, {})
+        self.waits()
+        self.ticks()
+        self.assertEqual(self.merged, [False])
+
+    def test_each_layer_below_needs_its_own_go_or_the_table(self):
+        lower = "https://github.com/o/r/pull/8"
+        self.stack(lower)
+        self.prs["8"] = PULL | {"url": lower}
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-high"]}
+        self.type()
+        self.refuses()
+        self.refuses("8, which is S-high", test_without_me.BOTH, act=("merge",))
+        self.type("merge #8")
+        self.go()
+        self.assertEqual(self.merged, [False])
+
+    def test_a_new_commit_ends_a_go_and_an_update_of_workshops_does_not(self):
+        base = {"behind": 0, "base": "b1", "branch": "main", "mergeable": "MERGEABLE"}
+        for what, made, forged, merges in (("a push", None, (), False), ("workshop's update", [["a1", "b1"]], (), True), ("a merge of main by another", [], (), False), ("a conflict fix", [["a1", "b1"]], ("a2",), False)):
+            for later in (False, True):
+                with self.subTest(what, later=later), mock.patch.object(self.tools, "against_base", lambda *_: base):
+                    self.tools.ci_head = "a1"
+                    self.waits() if later else self.type()
+                    self.tools.ci_head, self.tools.forged = "a2", forged
+                    self.tools.parented = {"a2": ["a0"] if made is None else ["a1", "b1"]}
+                    self.engine.store.write(UPDATES, {URL: made or []})
+                    if later:
+                        self.ticks()
+                    elif merges:
+                        self.go()
+                    else:
+                        self.refuses("has a new commit.*question box")
+                    self.landed(merges)
+
+    def test_a_merge_go_needs_its_proof_too(self):
+        self.assertIn("is saved", self.type(origin=None))
+        self.refuses("doesn't show that a person typed it")
+        self.type()
+        self.go()
+        self.landed()
+
+    def test_a_new_rating_ends_a_go_whose_merge_waits(self):
+        self.waits()
+        self.labels("size-l", "risk-high")
+        self.ticks()
+        self.landed(False)
+
+    def test_a_new_title_or_rating_and_a_no_end_a_merge_go(self):
+        for change in (lambda: self.prs.update({"9": PULL | {"title": "Drop it all"}}), lambda: self.labels("size-l", "risk-high"), lambda: self.type("don't merge #9"), lambda: self.type("no repo/DE-1")):
+            self.type()
+            change()
+            self.refuses()
+
+    def test_a_go_lifts_an_earlier_cancel_and_a_later_cancel_ends_it(self):
+        self.engine.store.write(CANCELLED, {URL: "you cancelled it"})
+        self.type()
+        with mock.patch.object(self.tools, "open_threads", lambda url: 1), self.assertRaises(ToolError):
+            self.go()
+        self.assertEqual(self.engine.store.read(CANCELLED), {URL: "you cancelled it"})
+        self.waits()
+        self.type()
+        cancel(self.engine, self.cfg(None), URL)
+        self.refuses()
+        self.type()
+        self.go()
+        self.assertEqual((self.merged, self.engine.store.read(CANCELLED)), ([False], {}))
+
+    def test_a_go_leaves_a_merge_that_waits_on_m_as_it_is(self):
+        self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda *_: None
+        self.go(person=True)
+        was = self.engine.store.read(MERGING)
+        self.tools.pr["isDraft"] = False
+        self.type()
+        self.go()
+        self.assertEqual(self.engine.store.read(MERGING), was)
+
+    def test_a_number_is_a_pr_or_a_work_item_with_one_open_pr(self):
+        second = PULL | {"url": "https://github.com/o/r/pull/10"}
+        self.prs |= {"10": second, "11": PULL | {"open": False}, "12": OPEN | {"closing": [URL]}, "13": OPEN | {"closing": [URL, second["url"]]}, "14": OPEN}
+        for text in ("merge #12", "merge repo/DE-1", "MERGE repo#9"):
+            self.assertIn(f"workshop merge {URL}", self.type(text))
+        for text, why in (("merge repo#11", "is closed"), ("merge #13", "has 2 open PRs"), ("merge #14", "has 0 open PRs"), ("merge #9?", "^$"), ("merge #9 once CI is green", "^$")):
+            self.assertRegex(self.type(text), why)
 
 
 class Record(Typed):
