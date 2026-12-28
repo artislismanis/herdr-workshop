@@ -269,6 +269,19 @@ class Settles(world.World):
         with mock.patch.object(asks, "listing", side_effect=PermissionError(13, "Permission denied")):
             self.no_counts("workshop needs-you")
 
+    def test_status_gives_no_count_where_it_cant_read_the_whole_list(self):
+        self.add("1", stands="working")
+        file = self.root / asks.STATE
+        for row in ("text", {"since": ""}, {"number": 1, "since": "", "card": {"ask": 3}}):
+            with self.subTest(row=row):
+                file.write_text(json.dumps({"rows": {"lead|1": row}}), encoding="utf-8")
+                self.no_counts(file)
+        for target in (self.root / "gone", file):
+            with self.subTest(target=target.name):
+                file.unlink()
+                file.symlink_to(target)
+                self.no_counts(file)
+
     def test_a_pr_that_nobody_can_merge_yet_is_not_under_needs_you(self):
         for draft in (True, False):
             for risk in ("low", "high"):
