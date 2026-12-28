@@ -565,7 +565,7 @@ def delivers(run: Run) -> bool:
 
 def delivered(runs: list[Run], name: str, url: str) -> Run | None:
     """The finished run that delivered the PR."""
-    return next((r for r in runs if r.repo == name and pr_key(r.pr) == pr_key(url) and r.stands == "finished" and delivers(r)), None)
+    return next((r for r in runs if r.repo == name and r.stands == "finished" and delivers(r) and pr_key(r.pr) == pr_key(url)), None)
 
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
