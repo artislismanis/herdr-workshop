@@ -98,6 +98,16 @@ A prompt to a read-only step can fail to send. A retry then sends the full promp
 
 Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
 
+### Saved looks
+
+A timed tick asks the Operator before it takes the lock. It saves what it finds in `looks.json` before it waits. It saves looks at questions, stops and standing decisions. It saves those for reconcile, follow-ups and each feature file too. A tick that gets no lock then loses nothing. The next tick to get one applies them.
+
+- A saved look isn't asked for again. While a feature file has a saved look, its `consult` doesn't run.
+- A look at a question or stop is dropped where its run has moved on. A question asked again in the same words gets a new look.
+- Each look leaves the file before it's applied. If a tick is killed while applying one, that look is lost. It can't apply twice.
+- With the Operator off, its saved looks are dropped, rulings on plan clashes too. A file that can't be read, or has another format, is dropped too and logged.
+- The log of events gets `looks_saved` when a tick ends with no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
+
 ### Chores the Operator does alone
 
 `act` under `[operator]` lists the chores the tick does for you. Only a fix at [the review cap](#the-review-cap) makes a model call. The words are `fix`, `install`, `merge`, `merge-finished`, `resume` and `work_items`. The list is empty by default. Any other word stops each command at startup. Each `fix`, `merge` and `resume` logs a `operator_acted` event with its PR or step. The log of the board shows those events.

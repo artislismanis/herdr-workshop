@@ -148,7 +148,7 @@ def consult(engine: Engine, cfg: dict[str, Any], age: float = SAME_TICK) -> dict
     if not repos:
         return None
     saved = load(engine)
-    found: dict[str, Any] = {"cfg": cfg, "saved": saved, "read": [], "heads": {}, "green": {}, "pairs": {}, "untested": {}, "said": {}}
+    found: dict[str, Any] = {"repos": list(cfg["repos"]), "saved": saved, "read": [], "heads": {}, "green": {}, "pairs": {}, "untested": {}, "said": {}}
     health, why = {}, ""
     try:
         health = shared(engine.store.root, cfg, engine.clock, age)
@@ -177,7 +177,7 @@ def settle(engine: Engine, found: dict[str, Any]) -> None:
         state[name] = {key: entry for key, entry in state[name].items() if all(found["heads"].get(url, head) == head for url, head in entry["heads"].items())}
     for at, (repo, key, why) in found["said"].items():
         log_change(engine, at, why, repo, key)
-    keep(engine, found["cfg"], state)
+    keep(engine, {"repos": found["repos"]}, state)
 
 
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:

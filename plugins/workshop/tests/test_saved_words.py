@@ -110,7 +110,7 @@ NEEDS_NONE = {
     "quarantine.py:_outcome": "",
     "stats.py:_corrections": "",
     "stats.py:_senders": "",
-    "without_me.py:review_hold": "",
+    "without_me.py:passed_by_hand": "",
 }
 
 

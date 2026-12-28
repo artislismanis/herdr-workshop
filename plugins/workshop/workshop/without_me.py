@@ -11,6 +11,7 @@ from typing import Any
 
 from . import acting, landing_reads, short_paths, slow_calls
 from .engine import STOPS, Engine, Stop, ci_state
+from .engine_base import pr_key
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
 from .pipeline import RISKS, SIZES, role_settings
@@ -57,9 +58,14 @@ def risk_now(engine: Engine, cfg: dict[str, Any], name: str, run: Run) -> str:
     return rating(engine, cfg, name, {run.key: prepare_source(cfg, name).work_item.labels(run.key)}, run.cell)[1]
 
 
+def opened_by(runs: list[Run], url: str) -> list[Run]:
+    """The runs that opened the PR."""
+    return [run for run in runs if pr_key(run.pr) == pr_key(url) and not (run.on_a_pr or run.solo or run.independent)]
+
+
 def pr_work_items(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, dict[str, list[str]], str]:
     """The key of the run that opened the PR, the labels of its work items and the cell it began in. With no such run, no key, and the work items GitHub says the PR closes."""
-    if run := next((run for run in engine.store.all() if run.pr == url and not (run.on_a_pr or run.solo or run.independent)), None):
+    if run := next(iter(opened_by(engine.store.all(), url)), None):
         return run.key, {run.key: landing_reads.labels(engine, name, run.key, lambda: prepare_source(cfg, name).work_item.labels(run.key))}, run.cell
     return "", engine.tools.closes(url), ""
 
@@ -155,6 +161,12 @@ def reply_pushes(history: list[dict[str, Any]], name: str, url: str) -> list[str
     return [e["commit"] for e in history if e["type"] == "pushed" and (e["repo"], e["key"]) == (name, key) and "commit" in e]
 
 
+def passed_by_hand(history: list[dict[str, Any]], runs: list[Run], step: str) -> list[Run]:
+    """The runs of these where someone took this step as good enough, at its stop or with `send-to`."""
+    passed = {(e["repo"], e["key"]) for e in history if e["type"] == "overridden" and e.get("step") == step}
+    return [run for run in runs if (run.repo, run.key) in passed]
+
+
 def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: str, left: str, checked: bool = False) -> str:
     """Why the reviews hold a merge the tick starts: features/land.md. head is the commit reviewed, now the one an update left and left the one the run pushed."""
     history = [e for e in engine.store.history() if e["repo"] == name]
@@ -162,7 +174,7 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     if said[-1:] == ["CHANGES_NEEDED"]:
         return "a second AI review of this commit asks for changes"
     runs = [r for r in engine.store.all() if r.repo == name and r.pr == url]
-    by_hand = any(e["type"] == "overridden" and e.get("step") == "ai-review" and e["key"] in {r.key for r in runs} for e in history)
+    by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits
     reviewed = said[-1:] == ["PASS"] or any(r.passed.get("ai-review", ["", ""])[1] == head for r in whole)
     if cell.endswith("-low") and head != left and not (checked or reviewed or by_hand) and head in reply_pushes(history, name, url):

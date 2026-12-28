@@ -14,9 +14,10 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
+from .pr_folds import too_long
 from .proof import bug_flag, form_problems
 from .reason_codes import code_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, opens, review_report, verdicts, with_needs_you, with_verdict
@@ -300,6 +301,13 @@ class Steps:
         wrong = form_problems(report.read_text(encoding="utf-8", errors="replace"))
         listed = "\n".join(f"- {line}" for line in wrong)
         return f"Workshop checked your report and its acceptance criteria table can't be used yet:\n{listed}\nPut the table right in `{report}`, keep the rest as it is, and change no code. The table is under `## Acceptance criteria`, with the columns `| Criterion | Status | Evidence |`. Each line of another table there counts as a row too, its header included. A line is left out only where its table has a `Finding` column and none of its cells says `fail`, `failed` or `unverified`. Status is `pass`, `fail` or `unverified`, and a `pass` needs evidence. Where you can't tell the status, write `unverified`." if wrong else ""
+
+    def _long_told(self, run: Run, step: dict[str, Any]) -> str:
+        """What to tell `pr-text` where its description is over the limit on words."""
+        path = self.store.files(run) / PR_TEXT
+        if step["id"] != "pr-text" or not (found := pr_written(path)) or not (long := too_long(found[1])):
+            return ""
+        return f"Workshop counted your PR description, and it is too long. {long}\nCut words above the first fold in `{path}`, and keep the rest as it is."
 
     def _evidence_problems(self, run: Run, step: dict[str, Any]) -> list[str]:
         """What's wrong with the report the evidence step left."""
@@ -1449,7 +1457,7 @@ class Steps:
                 self._new_turn(run, run.step_agent or run.agent, told)
                 guidance.got(run, step, told)
                 return
-        told = self._left_problems(run, step)[1] or self._table_told(run, step)
+        told = self._left_problems(run, step)[1] or self._table_told(run, step) or self._long_told(run, step)
         if told and not run.loops.get(f"{step['id']}~"):
             run.loops[f"{step['id']}~"] = 1
             run.started_at = self.clock()
@@ -1494,7 +1502,7 @@ class Steps:
     def _record_heads(self, run: Run) -> None:
         """Here, as the board only reads. One that can't be read is left empty, and your go asks again."""
         folder = self.store.files(run)
-        if not (urls := listed_prs(folder)):
+        if not (urls := listed_prs(folder, self.store.all())):
             return
         heads = {}
         for url in urls:

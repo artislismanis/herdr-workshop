@@ -138,6 +138,13 @@ def _has_steps(text: str) -> bool:
     return bool(_steps_by_heading(sections(text, "release steps", blanks=True)))
 
 
+def too_long(text: str) -> str:
+    """What's wrong with the length of a description, if anything."""
+    if (count := words_on_top(text)) <= MOST_WORDS:
+        return ""
+    return f"The part above the first fold has {count} words, and the limit is {MOST_WORDS}. That counts the lines workshop adds for criteria that are not a pass. It also counts a section that can't fold, as it leaves a code block open or has a `<details>` line of its own."
+
+
 def faults(text: str) -> list[str]:
     """What's wrong with the summary of a description."""
     found = summary(text)
@@ -149,8 +156,8 @@ def faults(text: str) -> list[str]:
     left = [why for why, true in (("a criterion that is not a pass", _not_passed(text.splitlines())), ("a release step", _has_steps(text))) if true]
     if left and re.match(r"\W*(nothing|none)\b", dict(found).get(LABELS[-1], ""), re.IGNORECASE):
         problems.append(f"`{LABELS[-1]}` says there is nothing, but the description has {' and '.join(left)}.")
-    if (count := words_on_top(text)) > MOST_WORDS:
-        problems.append(f"The part above the first fold has {count} words, and the limit is {MOST_WORDS}. That counts the lines workshop adds for criteria that are not a pass. It also counts a section that can't fold, as it leaves a code block open or has a `<details>` line of its own.")
+    if long := too_long(text):
+        problems.append(long)
     return problems
 
 

@@ -159,7 +159,7 @@ class World(Case):
 
     def tick(self):
         if found := merge_clash.consult(self.engine, self.cfg()):
-            merge_clash.settle(self.engine, found)
+            merge_clash.settle(self.engine, json.loads(json.dumps(found)))  # keep the trip through JSON: docs/reference/operator.md, "Saved looks"
         merge_clash.tick_ended(self.engine, self.cfg())
 
     def current(self):

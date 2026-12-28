@@ -33,7 +33,7 @@ A file in `features/` can hold any of these names:
 - `check_settings(table)`: checks the config table with the same name as the file. It returns what is wrong, or an empty string.
 - `check_config(cfg)`: the same for the whole config, such as a setting in the table of each repo.
 - `doctor(cfg)`: a list of results, printed after those of workshop.
-- `consult(engine, cfg)`: work on each tick, outside the lock.
+- `consult(engine, cfg)`: work on each tick, outside the lock. A timed tick keeps the result as [a saved look](operator.md#saved-looks). Return only what JSON can hold. A tuple reads back as a list.
 - `settle(engine, found)`: gets what `consult` returned, inside the lock. An empty return skips it.
 - `tick_ended(engine, cfg)`: work at the end of each tick, inside the lock, once it has started what it can.
 - `tick_done(engine, cfg)`: work once a timed tick has got to its end, outside the lock. It runs after the look at the backlog. A tick that fails skips it.

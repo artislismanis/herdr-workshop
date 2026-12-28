@@ -72,9 +72,10 @@ def next_number(taken: Iterable[int]) -> int:
     return next(n for n in count(1 + max((n for n in there if n < 10**9), default=0)) if n not in there)
 
 
-def listed_prs(folder: Path) -> list[str]:
+def listed_prs(folder: Path, runs: list[Run]) -> list[str]:
+    """The PRs in the list of a run, each once, as one_spelling() gives them."""
     path = folder / MERGES
-    return re.findall(r"https://github\.com/[^\s/]+/[^\s/]+/pull/\d+", path.read_text(encoding="utf-8")) if path.exists() else []
+    return list(dict.fromkeys(one_spelling(found[0], runs) for found in PR_LINK.finditer(path.read_text(encoding="utf-8")))) if path.exists() else []
 
 
 def merge_heads(folder: Path) -> dict[str, Any]:
@@ -97,7 +98,7 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
             folder = store.files(store.find(entry["run"]))
         except KeyError:  # the run is gone, so there's nothing for it to merge
             return entry
-        if url in listed_prs(folder):
+        if url in listed_prs(folder, store.all()):
             heads = merge_heads(folder)
             (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
     return entry
@@ -215,6 +216,17 @@ def pr_key(url: str) -> str:
     """Owner, repo and number of a PR link, so each spelling of it gives one key. Nothing for other text."""
     found = re.search(r"([^/]+/[^/]+)/pull/0*([0-9]+)/?$", url)
     return f"{found[1].lower()}#{found[2]}" if found else ""
+
+
+PR_LINK = re.compile(r"(?i:https://(?:[^\s/]*[.@])?github\.com(?::[0-9]*)?)/([^\s/]+/[^\s/]+)/pull/0*([0-9]+)(?!\d)/?")  # any host that gh takes for github.com: features/land.md, "Shared holds"
+
+
+def one_spelling(url: str, runs: list[Run]) -> str:
+    """The link of a GitHub PR as workshop saves and compares it. Owner and repo take their case from the first run on the PR. Other text stays as it is."""
+    if not (found := PR_LINK.fullmatch(url)):
+        return url.rstrip("/")
+    saved = next((link for run in runs if pr_key(run.pr) == pr_key(url) and (link := PR_LINK.fullmatch(run.pr))), found)
+    return f"https://github.com/{saved[1]}/pull/{found[2]}"
 
 
 def commit_key(sha: str) -> str:
@@ -478,12 +490,17 @@ def _agreed_as(found: dict[str, Any]) -> str:
     return f"{'remove' if found.get('remove') else 'add'}: {learn.bare(found['line'])}"
 
 
+def pr_written(path: Path) -> tuple[str, str] | None:
+    """The title and description in `pr.md`, or nothing where it's missing or empty."""
+    lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
+    return (lines[0].lstrip("#").strip(), "\n".join(lines[1:]).strip()) if lines else None
+
+
 def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: list[str] | None = None, template: str | None = None) -> tuple[str, str, str]:
     """The title and description pr-text wrote, and what's wrong with them, if anything. An empty `template` means the repo has none."""
-    lines = path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
-    if not lines:
+    if not (found := pr_written(path)):
         return "", "", f"`{path}` is missing or empty."
-    title, body = lines[0].lstrip("#").strip(), "\n".join(lines[1:]).strip()
+    title, body = found
     problems = [] if title.startswith(key) else [f"The title must start with {key}: {title}"]
     problems += [f"The description has no `## {h}` heading from the template." for h in headings if not re.search(rf"^##\s+{re.escape(h)}\s*$", body, re.MULTILINE)]
     written = {line.strip() for line in body.splitlines()}
