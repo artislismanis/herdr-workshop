@@ -218,6 +218,7 @@ class Board:
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
         self.saved: Any = None  # the `owners.Saved` of the last read
+        self.apart: dict[tuple[str, str], Run | None] = {}  # as the last standing has it
         self.unwritten_then: tuple[bool, bool] | None = None
         self.checked = float("-inf")  # when those were last looked for
         self.snapshot: dict[str, Any] = {}  # these stand empty where the first read fails
@@ -476,6 +477,7 @@ class Board:
 
     def keep(self, found: Standing) -> None:
         """Keeps what it found settled, and keeps it itself for the rest of a frame."""
+        self.apart = found.apart
         if found.fresh or found.lapsed or found.woke:
             unchanged = self.stamp() == self.seen
             found.keep(self.store)
@@ -656,7 +658,7 @@ class Board:
         return pr_rows(self.runs, self.snapshot.get("prs", {}).get("items", []), self.engine.reviewable)
 
     def run_of(self, ref: tuple[str, str] | None) -> Run | None:
-        return run_for(self.runs, ref)
+        return self.apart[ref] if ref in self.apart else run_for(self.runs, ref)
 
     def advice(self, run: Run | None) -> str:
         """The agent's bottom line, for the top of the detail."""
@@ -752,10 +754,10 @@ class Board:
             return
         now = self.clock()
         if how == "wake":
-            settle.wake(self.store, {row.key})
+            settle.wake(self.store, {row.aside or row.key, row.key})
         else:
             until = {"hour": now + settle.HOUR, "day": settle.next_start(now, self.work()), "change": 0.0}[how]
-            settle.put_aside(self.store, row.key, until, row.change if how == "change" else "")
+            settle.put_aside(self.store, row.aside or row.key, until, row.change)
             if run := self.owner(row.ref):
                 self.record.snoozed(run)
         self.seen = None

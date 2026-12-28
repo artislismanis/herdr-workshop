@@ -889,11 +889,13 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         release_steps.opens(self, run)
         from . import owners  # here, as that file loads this one
 
-        if owners.owner_of(owners.Saved(self, {}, owners.principal_live(self.store), [run]), run)[0] == owners.PRINCIPAL:  # none of yours, so no notice goes to your desktop
+        theirs = owners.owner_of(owners.Saved(self, {}, owners.principal_live(self.store), [run]), run)[0] == owners.PRINCIPAL  # none of yours, so no notice goes to your desktop
+        if theirs and run.for_principal:
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
-        self._tell(run, spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}"))
+        text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
+        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str) -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import board_acceptance_world as world  # noqa: E402
 from workshop import transcripts  # noqa: E402
-from workshop.engine_base import MERGING, VERDICTS  # noqa: E402
+from workshop.engine_base import DROPPED, MERGING, VERDICTS  # noqa: E402
 from workshop.features import asks, release_steps  # noqa: E402
 
 PRINCIPALS = "With the Principal"
@@ -107,6 +107,125 @@ class Settles(world.World):
         self.chat()
         self.cli("sample")
         self.assertIn("1 waiting on you", "\n".join(self.tools.notes))
+
+    def beside(self, draft, fix, chat, dropped=False):
+        """A work item with its PR and a CI fix on it, each with the owner it has while a chat runs, or `none` where it asks nothing."""
+        self.repo_extra = "without_me = { merge = ['M-low'] }"
+        self.setUp()
+        if chat:
+            self.chat()
+        if dropped:
+            self.delivery("9", 9, "low", False)
+            self.store.write(DROPPED, {world.url(9): {"why": "a check failed"}})
+        elif draft == "none":
+            self.add("9", stands="working", pr=world.url(9))
+            self.pr(9, mine=True, state="draft")
+        else:
+            self.delivery("9", 9, {"person": "high", "principal": "low"}[draft], True)
+        asks_ = {"none": {"stands": "working"}, "person": MINE["a login"], "principal": THEIRS["a failed step"]}[fix]
+        self.add("ci-9", pr=world.url(9), fixing=True, **asks_)
+
+    def counts(self):
+        """The count of the person and of the Principal, on the board, in `status`, in `needs-you` and on the page."""
+        board, found, owned = self.board(), self.status_json(), [d["owner"] for d in self.decisions()]
+        self.cli("page")
+        parts = dict(part.split("\n", 1) for part in (self.root / "page.md").read_text(encoding="utf-8").split("\n## ")[1:])
+        return {
+            "board": tuple(len(self.refs(board, title)) for title in ("Needs you", PRINCIPALS)),
+            "status": (found["needs_you"], found["with_principal"]),
+            "needs-you": (owned.count("person"), owned.count("principal")),
+            "page": tuple(len(re.findall(r"(?m)^- \*\*\d+\.\*\* ", parts.get(title, ""))) for title in ("Needs you", PRINCIPALS)),
+        }
+
+    def test_each_open_decision_of_a_work_item_has_a_row_and_every_list_the_same_counts(self):
+        for draft in ("none", "person", "principal"):
+            for fix in ("none", "person", "principal"):
+                for chat in (True, False):
+                    with self.subTest(draft=draft, fix=fix, chat=chat):
+                        self.beside(draft, fix, chat)
+                        owned = [owner if chat else "person" for owner in (draft, fix) if owner != "none"]
+                        wanted = (owned.count("person"), owned.count("principal"))
+                        self.assertEqual(self.counts(), dict.fromkeys(("board", "status", "needs-you", "page"), wanted))
+                        rows = self.refs(self.board(), "Needs you") + self.refs(self.board(), PRINCIPALS)
+                        self.assertEqual(set(rows), {("r", key) for key, owner in (("9", draft), ("ci-9", fix)) if owner != "none"})
+
+    def test_a_dropped_go_beside_a_stopped_fix_has_a_row_of_its_own(self):
+        for fix in ("person", "principal"):
+            for chat in (True, False):
+                with self.subTest(fix=fix, chat=chat):
+                    self.beside("", fix, chat, dropped=True)
+                    theirs = int(chat and fix == "principal")
+                    self.assertEqual(self.counts(), dict.fromkeys(("board", "status", "needs-you", "page"), (2 - theirs, theirs)))
+                    board = self.board()
+                    self.assertIn(("#pr", world.url(9)), self.refs(board, "Needs you"))
+                    self.assertEqual(board.run_of(("#pr", world.url(9))).key, "9", "its keys never act on the fix")
+
+    def test_the_title_card_and_keys_of_a_row_are_those_of_the_run_that_asks(self):
+        self.beside("person", "principal", True)
+        board = self.board()
+        numbers = {d["ref"]: d["number"] for d in self.decisions()}
+        for key, title, marked in (("9", "Needs you", False), ("ci-9", PRINCIPALS, True)):
+            with self.subTest(key=key):
+                [line] = self.section(self.listing(board, world.DELIVERY), title)
+                self.assertEqual(line.ref, ("r", key))
+                self.assertEqual("[ci]" in line.text, marked)
+                self.assertRegex(line.text, rf"^ +{numbers[f'r/{key}']} ")
+                self.assertEqual((board.standing().row_of(line.ref).asked.run.key, board.run_of(line.ref).key), (key, key))
+
+    def test_z_puts_aside_one_decision_even_as_its_row_splits_and_joins(self):
+        for choice in (world.AN_HOUR, world.CHANGES):
+            with self.subTest(choice=choice):
+                self.beside("person", "none", True)
+                self.snooze(self.board(), world.DELIVERY, ("r", "9"), choice)
+                self.assertEqual(self.refs(self.board(), "Needs you"), [])
+                self.change("ci-9", **MINE["a login"])
+                self.assertEqual(self.refs(self.board(), "Needs you"), [("r", "ci-9")])
+                self.snooze(self.board(), world.DELIVERY, ("r", "ci-9"), choice)
+                self.assertEqual(self.refs(self.board(), "Needs you"), [])
+                board = self.board()
+                board.snooze(("r", "ci-9"), "wake")
+                self.assertEqual(self.refs(board, "Needs you"), [("r", "ci-9")])
+                self.change("ci-9", stands="working")
+                self.assertEqual(self.refs(self.board(), "Needs you"), [])
+
+    def test_a_snoozed_merge_never_hides_a_fix_that_stops_on_its_pr(self):
+        for choice in ("hour", "change"):
+            with self.subTest(choice=choice):
+                self.setUp()
+                self.chat()
+                self.delivery("9", 9, "low", False)
+                self.store.write(DROPPED, {world.url(9): {"why": "a check failed"}})
+                self.board().snooze(("#pr", world.url(9)), choice)
+                self.assertEqual(self.refs(self.board(), "Needs you"), [])
+                self.add("ci-9", pr=world.url(9), fixing=True, **MINE["a login"])
+                self.assertEqual(self.refs(self.board(), "Needs you"), [("r", "ci-9")])
+
+    def test_a_dropped_go_says_merge_where_no_rule_rates_the_pr(self):
+        for chat in (True, False):
+            with self.subTest(chat=chat):
+                self.setUp()
+                self.pr(9, move="others", mine=True, state="needs review")
+                self.store.write(DROPPED, {world.url(9): {"why": "a check failed"}})
+                if chat:
+                    self.chat()
+                [line] = self.section(self.listing(self.board(), world.REVIEW), "Needs you")
+                self.assertIn(" merge ", line.text)
+                self.assertEqual("Saved files" in line.text, chat)
+
+    def test_a_row_with_the_principal_says_why(self):
+        self.add("1", **THEIRS["a failed step"])
+        self.chat()
+        [line] = self.section(self.listing(self.board(), world.DELIVERY), PRINCIPALS)
+        self.assertIn("The Principal can deal with", line.text)
+
+    def test_the_list_for_the_night_has_the_items_of_the_principal_apart(self):
+        self.add("1", **MINE["a login"])
+        self.add("2", **THEIRS["a failed step"])
+        self.assertNotIn(PRINCIPALS, self.cli("needs-you", "--tonight")[1])
+        self.chat()
+        mine, theirs = self.cli("needs-you", "--tonight")[1].partition("Will wait on you:")[0].split(f"{PRINCIPALS}:")
+        self.assertIn("Waits on you now:", mine)
+        self.assertEqual(["r/1" in mine, "r/2" in mine, "r/1" in theirs, "r/2" in theirs], [True, False, False, True])
 
     def no_counts(self, check):
         out = self.cli("status")[1]

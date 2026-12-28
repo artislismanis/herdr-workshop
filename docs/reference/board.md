@@ -35,7 +35,17 @@ You don't have to watch the board. Each run's state shows beside its workspace i
 
 ### Groups and tabs
 
-Every tab but Backlog, Shipped and Usage groups rows the same way, with a count in each heading: Needs you, With the Principal, Merging by itself, On hold, With agents, Waiting for data, With people and Snoozed. A heading with no rows doesn't show. Needs you holds only [what you settle](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one). One list decides what needs you, and the tabs, their counts, the reminders and herdr's sidebar all read it, so they agree. Each run has one home tab: Backlog while you prepare a work item, Delivery until its PR leaves draft, Review from then on, and Operate once workshop has seen its merge. A run on a PR with no delivery, such as a review of someone else's PR or a reply on your own, lives on Review. A reply, CI fix, conflict fix or second AI review on a work item's PR folds into that work item's row, which takes the word of whichever is closest to done and names the helper in brackets, as `[reply]`. Its detail opens on the helper that waits on you. Finished work is a count, `Done lately N`, until `s` lists it, and `/` still finds its rows. `s` on Now lists what's snoozed in the same way. On Now and Operate, Waiting for data is a count too, until `s` or `/` opens it.
+Every tab but Backlog, Shipped and Usage groups rows the same way, with a count in each heading: Needs you, With the Principal, Merging by itself, On hold, With agents, Waiting for data, With people and Snoozed. A heading with no rows doesn't show. Needs you holds only [what you settle](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one). One list decides what needs you, and the tabs, their counts, the reminders and herdr's sidebar all read it, so they agree. Each run has one home tab: Backlog while you prepare a work item, Delivery until its PR leaves draft, Review from then on, and Operate once workshop has seen its merge. A run on a PR with no delivery, such as a review of someone else's PR or a reply on your own, lives on Review. A reply, CI fix, conflict fix or second AI review on a work item's PR folds into that work item's row, which takes the word of whichever is closest to done and names the helper in brackets, as `[reply]`. Its detail opens on the helper that waits on you. Where [more than one decision waits](#a-row-for-each-decision), each has a row. Finished work is a count, `Done lately N`, until `s` lists it, and `/` still finds its rows. `s` on Now lists what's snoozed in the same way. On Now and Operate, Waiting for data is a count too, until `s` or `/` opens it.
+
+#### A row for each decision
+
+A row holds one decision at most. A work item can have two, such as a draft and a stopped conflict fix. Each then gets a row, in the group of the one who settles it.
+
+The row of the fix has `[conflict]` before its title. The number, the card and the keys of a row are for its decision alone. That goes for `z` too.
+
+The board, the page, `workshop status` and `workshop needs-you` then count alike. Only the board leaves out a snoozed row.
+
+Your dropped go on the PR gets a row beside a stopped fix. Its keys act on the PR and never on the fix. A decision nobody can act on yet gets no extra row.
 
 #### What waits, but not for you
 
@@ -45,8 +55,6 @@ Rows under With the Principal, Merging by itself and On hold give a reason after
 - **Merging by itself** holds a finished work item that [the tick merges](../../plugins/workshop/workshop/features/land.md), and any PR you gave a go. The row says what the merge waits for, such as `after 1132`. After your go on a draft that needs no update, it says for 90 seconds that the PR left draft and waits for checks to start. After that, it says the checks haven't finished. Where your merge fails, the row moves to Needs you with the reason. The row also moves there where [the merge is yours to make](../../plugins/workshop/workshop/features/land.md#where-the-board-lists-it).
 - **On hold** holds a run you put on [hold](../../plugins/workshop/workshop/features/hold.md), with the reason.
 - **Waiting for data** holds a merged run between two looks at its [checks after the merge](../how-to/deploy.md#deploy). No agent is on it. The title starts with the time to the next look. Then come the count so far and what the run waits for. It reads like `(look in 5h0m, 3 of 10 PRs, for 10 merged PRs)`. A narrow list cuts off the end. A long count or wait is cut at any width. The title says `the look is due` once that time has passed. In preprod, past its third try, it says `waits for prod`. `n` looks at once, and `d` drops the checks. A failed check moves the run to Needs you as a `Follow-up after release`. A run with [`Measure:` steps](../../plugins/workshop/workshop/features/release_steps.md#steps-that-wait-for-data) waits here too. Once the data is in, the title says `waits for the figure`.
-
-Where another run on the same PR waits for you, the row is under Needs you instead.
 
 A PR isn't yours while it waits for its turn to merge, its checks or a conflict fix. It is under Merging by itself, On hold or With agents. Where no tick has ended for 15 minutes, a merge the tick was to make goes to you or the Principal.
 
