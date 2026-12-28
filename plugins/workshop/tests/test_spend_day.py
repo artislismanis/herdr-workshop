@@ -142,6 +142,21 @@ class Ties(World):
         self.tick()
         self.assertEqual(self.sums("family", "group", "rework"), {("Opus", "build", True): price("claude-opus-5-5", usage()), ("Sonnet", "plan", False): price("claude-sonnet-5-6", usage())})
 
+    def test_a_round_logged_with_no_round_field_is_rework_once_the_log_has_a_send_back(self):
+        work = self.root / "tree"
+        self.log(when(0, 1), "worktree", path=str(work))
+        self.log(when(0, 2), "step", step="build", state="running")
+        self.turn("first", when(0, 2.5), work=work)
+        self.log(when(0, 3), "spent", step="build", usd=1.0)
+        self.log(when(0, 3), "sent_to", step="build", verdict="FAILED", sender="qa", by="check")
+        self.log(when(0, 4), "step", step="build", state="running")
+        self.turn("again", when(0, 4.5), work=work, model="claude-sonnet-5-6")
+        self.log(when(0, 5), "spent", step="build", usd=1.0)
+        self.log(when(0, 6), "step", step="build", state="running")
+        self.log(when(0, 7), "spent", step="build", round=2, usd=1.0)
+        self.tick()
+        self.assertEqual({(e["family"], e["group"], e["rework"]) for e in self.logged()}, {("Opus", "build", False), ("Sonnet", "build", True)})
+
     def test_a_talk_after_the_handover_is_review(self):
         work = self.root / "tree"
         self.log(when(0, 1), "worktree", path=str(work))

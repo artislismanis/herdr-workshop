@@ -40,13 +40,14 @@ That is 30 days where you don't set it. The command leaves out a day that Claude
 - Each message in a transcript counts once, at the rates in `cost.py`.
 - A model with no price is in the family `Other`, at the dearest rate.
 - A one-shot call leaves no transcript. Workshop counts its `spent` event on the day of that event.
-- `rework` is true after the work has gone back to an earlier step.
-- A round whose `spent` event has no `round` field counts as the first go.
+- `rework` is true after the work has gone back to an earlier step. A `round` above 0 in the `spent` event says it has.
+- Where that event has no `round` field, the send-backs in the log decide.
 
 ### Gaps in the figures
 
 - A machine with no workshop.
 - Transcripts that are already deleted.
+- Requests that no transcript holds, probably the permission checks of auto mode. The cost in the telemetry has them, so it is higher than the total here.
 - One-shot calls that failed.
 - Prices that differ from those of Claude Code.
 - The one-shot calls of a live check, which runs a workshop of its own.

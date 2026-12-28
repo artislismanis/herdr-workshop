@@ -90,7 +90,7 @@ class Ties:
         self.ids: dict[str, tuple[str, bool, RunId]] = {}  # by message id, the step, rework and run that counted it
         self.folders: dict[str, dict[RunId, None]] = {}  # by transcript folder, the runs with that checkout
         self.steps: dict[RunId, list[list[Any]]] = {}  # each [start, end, step, gone back] of a run
-        self.rounds: dict[tuple[RunId, str], list[tuple[float, bool]]] = {}  # when each round was logged, and whether it was rework
+        self.rounds: dict[tuple[RunId, str], list[tuple[float, bool | None]]] = {}  # when each round was logged, and whether it was rework, or `None` with no `round` field
         self.calls: list[tuple[float, str, bool, RunId, str, float]] = []
         names = {""} | {found.name for home in ("principal", "lead") if (root / home).is_dir() for found in (root / home).iterdir() if found.is_dir()}
         self.principal = {transcripts.transcripts(root / home / name).name for home in ("principal", "lead") for name in names}  # `lead` is its old name
@@ -123,7 +123,7 @@ class Ties:
         again = back if e["step"] == "your-review" else e.get("round", 0) > 0
         self.ids |= dict.fromkeys(e.get("ids", ()), (e["step"], again, run))
         if not e.get("check"):
-            self.rounds.setdefault((run, e["step"]), []).append((stamp(e["at"]), again))
+            self.rounds.setdefault((run, e["step"]), []).append((stamp(e["at"]), again if "round" in e or e["step"] == "your-review" else None))
 
     def of(self, message: str, at: float, folder: str) -> tuple[str, bool, RunId | None]:
         """The group, rework and run of a message."""
@@ -137,7 +137,8 @@ class Ties:
         if not running:
             return "other", False, next(reversed(runs))
         start, step, back, run = max(running)
-        return group_of(step), next((again for logged, again in self.rounds.get((run, step), []) if logged >= start), back), run
+        again = next((again for logged, again in self.rounds.get((run, step), []) if logged >= start), None)
+        return group_of(step), back if again is None else again, run
 
 
 def _files(since: float) -> Iterator[tuple[str, Path]]:
