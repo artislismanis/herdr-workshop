@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
@@ -1167,13 +1167,20 @@ class Steps:
         first, _, rest = text.partition("\n")
         skill = first if SKILL_LINE.fullmatch(first) else ""
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
-        if step.get("read_only") and not step.get("interactive"):  # it can arrive though this tick fails or dies: docs/reference/operator.md, "Changes left by a read-only step"
-            run.phase, run.started_at = "unsent", self.clock()
-            self.save(run)
-        self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
-        run.limit_cut.pop("replace", None)
-        if run.limit_cut.pop("wake", None):  # a restart that waited on the limit
+        if run.limit_cut.get("wake"):  # a restart that waited on the limit, taken off while `started_at` still says when that began
             self._wait_off_deadline(run)
+        looked_at = step.get("read_only") and not step.get("interactive")
+        if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
+            run.phase, run.started_at = "prompted", self.clock()
+            self.save(run)
+        try:
+            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+        except STOPS as failed:
+            if looked_at and not isinstance(failed, Unanswered):
+                run.phase = "unsent"
+            raise
+        run.limit_cut.pop("replace", None)
+        run.limit_cut.pop("wake", None)
         step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
         guidance.got(run, step, text)
         ladder.prompted(self, run, step)
@@ -1352,7 +1359,7 @@ class Steps:
 
     def _changed_unseen(self, run: Run, step: dict[str, Any] | None) -> bool:
         """Whether a read-only step changed something in a turn that nothing has looked at yet. It puts nothing back, as a person can have been in the worktree since: docs/reference/operator.md, "Changes left by a read-only step"."""
-        if run.phase not in ("prompted", "unsent") or not step or not step.get("read_only"):
+        if run.phase not in PROMPTED or not step or not step.get("read_only"):
             return False
         work, repo = Path(run.worktree), Path(run.repo_path)
         if work.is_dir():

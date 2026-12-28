@@ -527,6 +527,7 @@ READY_POLL = 10  # seconds between looks for a check that marking a draft ready 
 PROD_CHECK = 30 * 60  # seconds between looks for a preprod merge in prod, as each look fetches and diffs
 CI_MINUTES = 60
 BESIDE = "checks"  # the phase of a review that has ended with findings, while the checks beside it finish
+PROMPTED = ("prompted", "unsent")  # the phases of a turn whose agent can have its prompt: docs/reference/operator.md, "Changes left by a read-only step"
 COPILOT_MINUTES = 20
 CI_NONE = 600  # seconds with no checks at all before a delivery counts the repo as having no CI
 PASSED_CHECKS = ("SUCCESS", "NEUTRAL", "SKIPPED")

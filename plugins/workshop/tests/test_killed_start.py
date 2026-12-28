@@ -222,7 +222,7 @@ class KilledStart(Case):
                     self.assertEqual(old in self.tools.closed, begin != "new_kind_of_token" or place == AFTER)
 
     def test_a_tick_killed_after_the_prompt_leaves_the_agent_at_work(self):
-        for begin, phase in (("fresh_step", ""), ("solo_step", "unsent"), ("missing_report", "unsent"), ("new_rung", "unsent")):
+        for begin, phase in (("fresh_step", ""), ("solo_step", "prompted"), ("missing_report", "prompted"), ("new_rung", "prompted")):
             with self.subTest(begin):
                 self.setUp()
                 getattr(self, begin)()
@@ -255,6 +255,18 @@ class KilledStart(Case):
                     else:
                         self.assertNotIn(changed(), run.reason)
                         self.assertEqual((self.tools.changed, getattr(self.tools, "discarded", [])), ([], ["left.py"] if left == "edit" else []))
+
+    def test_a_run_whose_tick_was_killed_after_the_prompt_goes_on_once_you_answer_its_agent(self):
+        self.new_rung()
+        self.killed(PROMPTED)
+        agent = self.holders()[0]
+        self.tools.set(agent, "blocked", "Allow edit? | 1. Yes 2. No")
+        self.tick()
+        self.now += 11 * 60
+        self.assertEqual(self.tick().stands, "stop")
+        self.report(agent, "tasks")
+        run = self.fresh_engine().answered_prompt(self.saved())
+        self.assertEqual((run.stands, run.current["id"]), ("working", "build"), run.reason)
 
     def test_a_start_herdr_never_answered_is_closed_and_made_again(self):
         for begin in ("fresh_step", "solo_step", "new_kind_of_token"):

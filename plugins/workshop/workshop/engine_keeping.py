@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import workstreams
-from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
+from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
 from .pipeline import load
 from .review import section
 from .rules import FLAKY, OPTIONAL
@@ -128,7 +128,7 @@ class Keeping:
                 continue
             step = review.current
             self._let_go(review, keep=False)
-            if step and review.phase == "prompted" and self._kept_edits(review, step):
+            if step and review.phase in PROMPTED and self._kept_edits(review, step):
                 review.phase = ""
                 self._stop_run(review, f"{step['id']} is read-only but changed files.", "rule")
                 self.save(review)

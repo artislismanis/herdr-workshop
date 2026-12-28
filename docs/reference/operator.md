@@ -96,7 +96,7 @@ A Claude session that workshop can't read counts as the Principal. So does `! wo
 
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 
-A process kill can end a tick right after it sends that prompt. Workshop saves the run before it sends. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
+Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
 
 ### Chores the Operator does alone
 
