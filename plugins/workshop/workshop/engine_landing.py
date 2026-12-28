@@ -186,12 +186,17 @@ class Landing:
         if place:
             self._reach(run, "prod")
         self.save(run)
-        if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
-            edited = self._edited(run)  # after that read, or an edit in between would pass as read with a yes: features/release_steps.md
+        if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]):
+            found = self._release_steps(run, pr)
+            edited = self._edited(run)  # after that read and with no step too, or an edit could slip past the yes: features/release_steps.md
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
-            trouble = "its live check did not start" if steps != found[0] else ""
-            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand.", trouble, edited):
+            trouble, reason = "its live check did not start" if steps != found[0] else "", "It's in prod, and it has release steps to do by hand."
+            if any(s["id"] == LIVE_CHECK_STEP["id"] for s in run.pipeline["steps"]):  # no pass gets here: features/release_steps.md
+                trouble, reason = "its live check did not pass", "It's in prod, and its live check didn't pass. It has release steps to do by hand."
+            if not steps:
+                reason = "It's in prod, and its work item changed after your yes. It lists no release steps."
+            if self._release_gate(run, steps, reason, trouble, edited):
                 return
         self._end_merged(run)
 
@@ -210,7 +215,8 @@ class Landing:
         gate, measures = release_steps.gate(lines), [] if self._dropped(run) else release_steps.measures(lines)
         if edited:
             trouble = "someone who doesn't steer changed its work item"
-            gate, measures = [f"The work item changed after your yes: {edited} A yes given now changes nothing here, so read each step before you do it.", *lines], []
+            read = "read each step before you do it." if lines else "check its history for release steps the edit took out."
+            gate, measures = [f"The work item changed after your yes: {edited} A yes given now changes nothing here, so {read}", *lines], []
         if gate:
             (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *gate, ""]), encoding="utf-8")
             run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}) | ({"trouble": trouble} if trouble else {}))
