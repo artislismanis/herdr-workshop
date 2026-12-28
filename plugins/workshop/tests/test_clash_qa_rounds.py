@@ -6,6 +6,7 @@ import test_engine_keeping as keeping
 
 class ClashQaRounds(keeping.Case):
     writes_notes = True
+    no_fresh_read = True
     BATS, GREEN, RED = keeping.WorkItemCi.BATS, keeping.WorkItemCi.GREEN, keeping.WorkItemCi.RED
     PARTLY = keeping.WorkItemCi.PARTLY
     start, at_ci, at_partly, later = keeping.WorkItemCi.start, keeping.WorkItemCi.at_ci, keeping.WorkItemCi.at_partly, keeping.WorkItemCi.later

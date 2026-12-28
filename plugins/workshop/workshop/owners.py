@@ -27,7 +27,7 @@ CODE_OWNERS = {  # one for each of CODES, which a test holds it to
     "budget": (PERSON, "Spending more of your money is your call."),
     "clash": (PERSON, "The Principal has already weighed this clash."),
     **dict.fromkeys((UNKNOWN, ON_HOLD), (PERSON, NO_RULE)),
-    **{code: (PRINCIPAL, f"The Principal can deal with a `{code}` stop.") for code in ("failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict")},
+    **{code: (PRINCIPAL, f"The Principal can deal with a `{code}` stop.") for code in ("failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict", "fresh-read")},
 }
 # Yours whatever the code, by the start of a stop or the words workshop puts after an error, as the rest can quote an agent or a tool.
 YOURS = (

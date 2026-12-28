@@ -42,7 +42,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 
 With a chat, the Principal gets these, unless a case below makes one yours:
 
-- A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds` or `conflict`
+- A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds`, `conflict` or `fresh-read`
 - A `rule` stop for lockfiles that workshop put back, or a `changed` stop after files changed under a proof run
 - A PR to merge where [`without_me`](without_me.md) allows that PR and each open one below it
 - A gate it can [settle with proof](release_steps.md#the-principal-settles-a-gate)
@@ -70,7 +70,9 @@ A card at a gate can name the option [the plan is built on](gate_pick.md). Each 
 
 You can type the label of an option in place of its number, with or without that text. `talk it through` counts as `talk`. At a gate, words that name no option reject it, apart from `yes` and `talk`. `decide` refuses words such as "approve the plan". It knows a list of them, so check how you phrase a change. For `Drop it` or a send back, it names the command to run.
 
-Your words can fit two options that send different things. At a gate, `decide` then refuses them: see [How typed words pick an option](../../../../docs/reference/commands.md#how-typed-words-pick-an-option). On a question from the Principal, `decide` records them as you typed them. It does the same with words that name no option.
+Your words can fit two options that send different things. At a gate, `decide` then refuses them: see [How typed words pick an option](../../../../docs/reference/commands.md#how-typed-words-pick-an-option).
+
+On a question from the Principal, `decide` records such words as you typed them. It does the same with words that name no option. But `yes` in any case and with any end mark picks the recommended option.
 
 What `decide` sends counts as the word of the person. That holds when the Principal runs it. It [marks the text of some other commands](note.md#text-the-principal-sends-on-its-own) that the Principal sends on its own.
 
@@ -105,6 +107,8 @@ A Claude session settles a gate after [your click in a question box](without_me.
 
 ## The record
 
-An answer by command or by a key on the board logs a `decided` event: see `workshop events`. Its `place` is the spot of the decision on the list, from 1. An answer in a work item comment or in the pane of an agent clears the entry and logs nothing.
+`workshop ask <file>` logs an `asked` event, with each run or PR on the `Holds up:` line.
+
+An answer by command or by a key on the board logs a `decided` event: see `workshop events`. Its `place` is the spot of the decision on the list, from 1. On a question from the Principal, `option` is the number of the option you picked. An answer in your own words has no `option`. An answer in a work item comment or in the pane of an agent clears the entry and logs nothing.
 
 `workshop follow-ups file` and `skip` log a `decided` event too. Its `decision` is the number of the follow-up work item. It has no `place`.

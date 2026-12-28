@@ -27,7 +27,7 @@ status: draft
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |
 | [Your merge](../../plugins/workshop/workshop/features/land.md#your-own-go) | Unreviewed merges | `merging.py`, `without_me.py` | Needs approval where the base asks for it | `merge = "admin"` | `merged`, `merge_refused`, `merge_held` |
-| [Merge without you](../../plugins/workshop/workshop/features/land.md#landing-from-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
+| [Merge without you](../../plugins/workshop/workshop/features/land.md#merges-by-the-tick) | Who merges | `features/land.py` | Off | `without_me.merge`, `admin`, `[operator] act` | `merged_by_tick`, `operator_acted` |
 | [Second check](../../plugins/workshop/workshop/features/second_check.md#the-second-check) | Risky merges | `features/second_check.py` | Off | `second_check` | `second_ai_verdict` |
 | [Red base](../how-to/deploy.md#deploy) | Merging onto a broken base | `basewatch.py` | On | No setting | `base_red` |
 | [Drafts only](../reference/safety.md#safety) | What your team sees | `tools.py` | On | No setting | `finished` |
@@ -126,7 +126,7 @@ Agents use your `gh` login unless you name tokens. A token limits what `gh` does
 
 A delivery takes its budget from `max_usd`, else from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each step ends. One long step can pass the budget.
 
-A cap on rounds stops endless send-backs. Reconcile looks check stacks and split designs, under their own daily cap.
+A cap on rounds stops endless send-backs. A delivery with a plan also gets a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) at its third one. Reconcile looks check stacks and split designs, under their own daily cap.
 
 The throttle holds new work and new steps near your Claude limits. It also holds them where you use up the week too fast. Running steps still finish.
 

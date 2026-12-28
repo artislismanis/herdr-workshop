@@ -97,6 +97,7 @@ from .pipeline import PROSE_SKILLS, RISKS, PipelineError, load, role_settings
 from .publishers import publishers
 from .remind import remind
 from .review import needs_you
+from .said import PRINCIPAL
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
@@ -574,8 +575,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
     engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
-    by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and acting.sent_by_principal(root)
-    engine.principal = by_principal and not decided and command in WORDED_COMMANDS
+    by_principal = command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person and acting.sent_by_principal(root)
+    engine.principal = by_principal and not decided and command in WORDED_COMMANDS | {"drop"}
     engine.deciding = decided
 
     def again(*args: str, still: Callable[[], None] = still) -> int:
@@ -644,7 +645,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 run = engine.store.find(argv[1])
                 print(json.dumps(engine.facts(run), indent=2) if as_json else engine.explain(run))
             case "resume":
-                waited(root, lambda: print(engine.explain(engine.resume(yours(engine.store.find(argv[1])), person=True))))
+                waited(root, lambda: print(engine.explain(engine.resume(yours(engine.store.find(argv[1])), person=True, who=PRINCIPAL if by_principal else ""))))
             case "pr":
                 mode = "claimed" if "--claimed" in argv else "silent" if "--silent" in argv else ""
                 waited(root, lambda: print(engine.explain(begin_review(engine, cfg, argv[1], mode))))

@@ -21,8 +21,8 @@ from workshop.features import otel  # noqa: E402
 from workshop.share import build  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
 
-# What the code at b3fd6848 gave for the generated logs, with `sent_back` and `came_back_again` in its JSON as `senders` and `came_back_again`. A change to a figure moves it.
-BEFORE = "2dc2634fe74fe42a3384961009238debb942e7cda00e0ad2caa44725bc7fced9"
+# What the code at b3fd6848 gave for the generated logs, with `sent_back` and `came_back_again` in its JSON as `senders` and `came_back_again`. Its text has "Chat cost" for "Lead cost". A change to a figure moves it.
+BEFORE = "9a270dcb462d6936aba785fb4032b4bc645030079d7a44b6586cb19028a84e09"
 SEEDS = range(200)
 
 

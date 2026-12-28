@@ -126,6 +126,8 @@ Each run works in a linked worktree, grouped under its repo's workspace in herdr
 
 A stop's card numbers its rows. A number picks a row and `enter` sends it. With no draft, `enter` alone takes the recommendation. An agent's rows keep the numbers the agent gave them, as its report cites those. The recommended row stays first, so the numbers can be out of order. Once you're writing your own answer, a digit types. To start an answer with a digit, move down to the row for your own answer first. `tab` moves to the next stopped run's card, in the order of Needs you, and `shift+tab` goes back. Your draft and your place in a set of cards are kept. Both come back only at the stop where you left them. A new question drops the answers given to the old one.
 
+`D` opens your open questions one after the other. See [the walk through your questions](../../plugins/workshop/workshop/features/walk.md).
+
 A card stays until you close it or answer it. While a card is open, the next question of a run you answered waits. So does the offer to keep an answer. A recommended row ends in `(recommended)`. Workshop never sends that mark, or the one that says what a pick does.
 
 `enter` sends your answer only while the run is still at that stop. Your answer waits its turn while another command runs. The board checks the stop again before it sends. That command then [checks under the lock](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) too, apart from a talk. If the run has moved on, the agent gets nothing and the board says so. The drop card from `d` follows the same rule on your turn. A new turn there counts as moved on. The message holds the words you typed, so you can copy them. If the run has stopped again, the board opens the card for that stop. That card waits while another card is open. Nothing is typed in it. A `You typed:` line shows your old words until the card closes. This can reopen a card you've closed.
@@ -139,6 +141,7 @@ Some cards ignore `enter` for one second, so a double press can't answer them un
 - The keep offer
 - The size card
 - The second merge ask
+- Each card after the first in [a walk](../../plugins/workshop/workshop/features/walk.md), apart from the card that `z` opens
 
 The drop card that `Drop it` opens waits too. Any other card takes `enter` at once. That includes the drop card from `d`.
 

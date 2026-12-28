@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from .reason_codes import FRESH_READ
+
 
 def label_for(label: str) -> str:
     return f"{label}-quarantined"
@@ -29,7 +31,7 @@ def _outcome(run: list[dict[str, Any]]) -> tuple[str, str]:
     if any(e["type"] == "finished" for e in run):
         return "success", ""
     stops = [e for e in run if e.get("held_as", e["type"]) in ("stop", "dropped")]
-    if not stops:
+    if not stops or stops[-1].get("reason_code") == FRESH_READ:  # it waits on the Principal, whatever stopped it before: features/fresh_read.md
         return "skip", ""
     return ("rejected", "") if stops[-1].get("yours") else ("failed", stops[-1]["reason"])
 

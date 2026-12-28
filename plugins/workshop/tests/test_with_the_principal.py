@@ -159,6 +159,8 @@ class Settles(world.World):
                     board = self.board()
                     self.assertIn(("#pr", world.url(9)), self.refs(board, "Needs you"))
                     self.assertEqual(board.run_of(("#pr", world.url(9))).key, "9", "its keys never act on the fix")
+                    keys = [key for _, _, key in board.stops(0)]
+                    self.assertEqual(len(keys), len(set(keys)), "`a` and `D` open each card once")
 
     def test_the_title_card_and_keys_of_a_row_are_those_of_the_run_that_asks(self):
         self.beside("person", "principal", True)

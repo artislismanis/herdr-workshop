@@ -28,14 +28,26 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 - The run is on [hold](hold.md). `workshop hold off <[repo/]key>` ends the hold.
 - You said no at the gate. `workshop retry` opens it for you alone.
 - You answered that the gate waits on data.
-- The [live check](../../../../docs/how-to/deploy.md#deploy) of the run failed, ran over budget or did not start.
+- The [live check](../../../../docs/how-to/deploy.md#deploy) of the run failed, ran over budget or did not start. You keep it too for one you [override or drop](#a-live-check-you-end-by-hand-has-not-passed).
 - Someone off the `steers` list [edited the title or description after your yes](#an-edit-after-your-yes).
 
 `Run.gate_no` in `store.py` decides who settles the gate. `workshop prove`, the board, `workshop status` and `workshop wait` ask it. Of these, `workshop prove` alone reads the risk and the steps again first.
 
+## A live check you end by hand has not passed
+
+A live check can stop with no verdict. You can end it with `workshop override <[repo/]key>` or `workshop drop <[repo/]key>`.
+
+The next tick opens the `release` gate and says the check didn't pass. `release.md` lists the line of the check with your other steps. The gate waits for you at any risk.
+
+To end the run as merged, remove all release steps. Take them out of the PR and the work item. The agent of the check can write `PASS` in `live-check.md` before it stops. That changes nothing.
+
 ## A gate keeps its strictest reading
 
-Workshop reads the risk and the steps as a gate opens. The Principal can change a label or a list of steps later. Neither change lets the Principal settle your gate.
+Workshop reads the risk and the steps of a gate as the gate opens. It reads them again at each `workshop prove`. A label raised and then lowered between two reads isn't seen.
+
+Some gates are yours as they open, as after a failed check or an edit. Workshop skips both reads for those.
+
+The Principal can change a label or a list of steps after a gate opens. Neither change lets the Principal settle your gate.
 
 The run keeps these in `gate_read`:
 
@@ -57,6 +69,8 @@ A drop at the `release` gate itself ends the run.
 Someone off the `steers` list can edit the title or description after your yes. Workshop checks for that right after it reads the release steps. [Safety](../../../../docs/reference/safety.md#safety) says which edits and runs count.
 
 Where it finds an edit, all the steps wait at the `release` gate for you. That holds whatever word they start with. No agent gets a `Measure:` step.
+
+An edit can take out all the steps. The gate opens then too. It also opens where neither the PR nor the work item had a step. Check the history of the work item for steps the edit took out.
 
 `release.md` says who made the edit. A new yes changes nothing at that gate. Read each step before you do it.
 
