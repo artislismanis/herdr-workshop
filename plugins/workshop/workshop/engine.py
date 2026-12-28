@@ -38,7 +38,7 @@ from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import PrepareSource, Source, for_readers, owner, short_summary
 from .stops import mark
-from .store import FOCUS, Run, Store
+from .store import FOCUS, Run, Store, write_whole
 from .throttle import Throttle
 from .tools import CommitRefused, Shadowed, Tools, slug, tracking_ref
 
@@ -874,9 +874,20 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self.store.event(run, "limit", reason="", reason_code="")
         run.head_owed, run.ci_owed = "", False
 
+    def keep_answer(self, run: Run, text: str) -> None:
+        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/land.md."""
+        try:
+            file = self.store.files(run) / MERGE_ANSWER
+            if text:
+                write_whole(file, text)
+            else:
+                file.unlink(missing_ok=True)
+        except STOPS as failed:
+            self.store.event(run, "check_failed", reason=f"{MERGE_ANSWER}: {failed}")
+
     def _stop_run(self, run: Run, reason: str, code: str, yours: bool = False) -> None:
         checked(code)  # before anything changes
-        (self.store.files(run) / MERGE_ANSWER).unlink(missing_ok=True)
+        self.keep_answer(run, "")
         # Reported once: a held run waits for a person, it never retries by itself.
         self._end_wait(run)
         owed = run.ci_owed
@@ -895,7 +906,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self._maybe_quarantine(run)
 
     def _wait(self, run: Run, reason: str, code: str) -> None:
-        (self.store.files(run) / MERGE_ANSWER).unlink(missing_ok=True)
+        self.keep_answer(run, "")
         run.stopped_by(code)
         run.stands, run.reason, run.deadline_from, run.stopped_at = "wait", reason, 0.0, self.clock()
         run.said_outside = self._outward(run)

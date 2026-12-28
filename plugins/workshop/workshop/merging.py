@@ -1331,7 +1331,13 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     Where the last answer failed and the run still waits for it, this sends that one and does nothing else.
     """
     folder = engine.store.files(run)
-    if run.stands in ("wait", "stop") and (folder / MERGE_ANSWER).exists() and (owed := (folder / MERGE_ANSWER).read_text(encoding="utf-8")):
+    owed = ""
+    if run.stands in ("wait", "stop") and (folder / MERGE_ANSWER).is_file():
+        try:
+            owed = (folder / MERGE_ANSWER).read_text(encoding="utf-8")
+        except (OSError, ValueError) as failed:  # it counts as none
+            engine.store.event(run, "check_failed", reason=f"{MERGE_ANSWER}: {failed}")
+    if owed:
         return answer_listed(engine, run, owed)
     if not (urls := listed_prs(folder, engine.store.all())):
         raise ToolError(f"{run.key} lists no PRs to merge.")
@@ -1455,7 +1461,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
         failed.append(f"{url}: {why}")
         note_held(engine, cfg, url, why)
     text = "\n".join([f"Approved and merged: {', '.join(done) or 'none'}.", *([f"Not merged: {'; '.join(failed)}"] if failed else [])])
-    (folder / MERGE_ANSWER).write_text(text, encoding="utf-8")  # before the list goes, so a kill between the two loses neither
+    engine.keep_answer(run, text)  # before the list goes, so a kill between the two loses neither
     return answer_listed(engine, run, text)
 
 
@@ -1465,12 +1471,14 @@ def answer_listed(engine: Engine, run: Run, text: str) -> str:
     for name in (MERGES, MERGE_HEADS):
         (folder / name).unlink(missing_ok=True)  # a tick that saw the merge first has closed the offer
     engine.answer(run, text, who="Workshop, on the person's go,", where="with merge-listed")
-    (folder / MERGE_ANSWER).unlink(missing_ok=True)
+    engine.keep_answer(run, "")
     return text
 
 
 def note_held(engine: Engine, cfg: dict[str, Any], url: str, why: str) -> None:
-    engine.store.note(repo_of(cfg, url)[0], key_of(engine, url), "merge_held", pr=url, why=why)
+    from .features.asks import configured  # here, as features load this module
+
+    engine.store.note(configured(cfg, url, url.split("/")[4]), key_of(engine, url), "merge_held", pr=url, why=why)  # a run can list a PR of any repo
 
 
 def asked_again(run: Run, moved: dict[str, str], heads: dict[str, Any], done: list[str], failed: list[str]) -> str:

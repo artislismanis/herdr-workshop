@@ -5,6 +5,7 @@ import contextlib
 import io
 import itertools
 import json
+import os
 import random
 import unittest
 from unittest import mock
@@ -176,6 +177,23 @@ class Owed(Answered):
             (self.engine.store.files(run) / name).write_text(text, encoding="utf-8")
         with self.assertRaisesRegex(ToolError, "lists no PRs"):
             self.press(run)
+
+    def test_a_saved_answer_that_cannot_be_kept_read_or_deleted_holds_up_nothing(self):
+        in_the_way = {"a folder": lambda file: file.mkdir(), "not text": lambda file: file.write_bytes(b"\xff"), "a pipe": os.mkfifo}
+        for (name, block), then in itertools.product(in_the_way.items(), ("go", "question", "stop")):
+            with self.subTest(name, then=then):
+                self.setUp()
+                run = self.listing()
+                block(self.engine.store.files(run) / MERGE_ANSWER)
+                if then == "go":
+                    self.press(run)
+                    self.assertEqual((self.merged, self.answers, MERGES in self.left(run)), (["a1"], [TOLD], False))
+                else:
+                    run.stands = "working"
+                    run = self.stop_gone(run) if then == "stop" else self.asks(run)
+                    self.assertEqual(self.engine.store.find(run.key).stands, "stop" if then == "stop" else "wait")
+                logged = [e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed"]
+                self.assertEqual(any(MERGE_ANSWER in why for why in logged), name == "a folder" or (name, then) == ("not text", "go"))
 
 
 class Ends(Answered):
