@@ -1401,7 +1401,7 @@ class Board:
                     self.begin_note(card._replace(stop=asking.stop, wrote=wrote, logs=logs))
                     return
                 self.asking, self.series = None, False
-                if command == "merge-listed" and run and not set(self.listed_heads(run)) <= set(asking.context):
+                if command == "merge-listed" and run and not (set(offered := self.listed_heads(run)) <= set(asking.context) and offered):
                     self.say("The PRs listed changed since this card opened. Open it again.")
                     return
                 offer = None

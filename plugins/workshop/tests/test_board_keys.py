@@ -476,6 +476,18 @@ class Keys(unittest.TestCase):
         self.tools.workshop.assert_not_called()
         self.assertIn("changed since this card opened", self.board.message)
 
+    def test_a_card_whose_prs_have_a_go_by_now_gives_no_second_one(self):
+        self.stopped(stands="wait")
+        run, url = self.board.runs[0], "https://github.com/o/r/pull/1"
+        folder = self.store.files(run)
+        (folder / "merges.md").write_text(f"{url}\n", encoding="utf-8")
+        (folder / "merge-heads.json").write_text(f'{{"{url}": "abc1234def"}}', encoding="utf-8")
+        self.board.press(ord("a"))
+        self.store.write("merging.json", {url: {"run": "r/1"}})
+        self.board.press(10)
+        self.tools.workshop.assert_not_called()
+        self.assertIn("changed since this card opened", self.board.message)
+
     def answered_with_operator(self, left):
         self.stopped(stands="wait")
         self.board.press(ord("a"))

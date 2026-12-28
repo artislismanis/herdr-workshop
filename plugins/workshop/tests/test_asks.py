@@ -646,6 +646,20 @@ class Listed(unittest.TestCase):
         self.store.write("merging.json", {other: {"run": "r/1"}})
         self.assertEqual(self.listed(), [])
 
+    def test_decide_gives_no_go_to_a_list_with_one_still_waiting(self):
+        run = self.stop("1", stands="wait", step=2, reason="Merge these?")
+        other = "https://github.com/o/r/pull/10"
+        (self.store.files(run) / "merges.md").write_text(f"{PR}\n{other}\n", encoding="utf-8")
+        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1", other: "a1"}), encoding="utf-8")
+        one = self.only()
+        option = str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))
+        self.store.write("merging.json", {other: {"run": "r/1"}})
+        with cli_patch("merge_listed") as merged:
+            code, _, err = self.run_main("decide", str(one["number"]), option, via="board")
+        self.assertEqual(code, 1)
+        self.assertIn("is gone", err)
+        merged.assert_not_called()
+
     def test_a_push_to_a_dropped_go_gets_a_new_number(self):
         self.store.write("dropped-merges.json", {PR: {"why": "checks failed", "run": "", "told": True}})
         self.pr()

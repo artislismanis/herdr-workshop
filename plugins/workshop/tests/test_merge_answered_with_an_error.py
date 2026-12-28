@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import contextlib
 import io
 import itertools
+import json
 import random
 import unittest
 from unittest import mock
@@ -14,7 +15,7 @@ from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_HEADS
 from workshop.features import note
 from workshop.merging import cancel, merge, merge_listed
 from workshop.shell import Offline, ToolError
-from workshop.stopcards import cards
+from workshop.stopcards import cards, listed_heads
 
 ERROR, TOLD, LISTS = "gh pr merge failed: HTTP 502", f"Approved and merged: {URL}.", [MERGES, MERGE_HEADS]
 WAITS = "https://github.com/o/r/pull/10"
@@ -353,6 +354,68 @@ class Answered(test_merge_wait.Waits):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.tick(CI_SETTLE)
                 self.assertEqual((self.landed, self.approved, self.saved()), ([], [URL], None))
+
+    def test_a_yes_on_a_card_that_names_one_pr_leaves_the_go_of_another_that_waits(self):
+        for change, state in itertools.product(("nothing", "pushed to", "new target", "cancelled", "no go"), ("gate", "question")):
+            with self.subTest(change=change, state=state), mock.patch("workshop.basewatch.catch_up", return_value=None):  # or the second merge waits on the first
+                self.setUp()
+                run, world = self.two(URL)
+                read, base = self.tools.pr_state, {URL: "main", WAITS: "main"}
+                self.tools.pr_state = lambda url, fresh=False: read(url) | {"baseRefName": base[url]}
+                for part, value in (("draft", False), ("state", "OPEN"), ("head", "a1"), ("ci", "SUCCESS")):
+                    world[part][WAITS] = value
+                if change == "no go":
+                    self.engine.store.write(MERGING, {URL: self.saved() | {"no_go": True}})
+                (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n{WAITS}\n", encoding="utf-8")
+                run = self.stops_next(run, "question")
+                if state == "gate":  # it saves no commit itself
+                    self.engine.answer(run, "Carry on.")
+                    run = self.stops_next(self.engine.store.find(run.key), state)
+                if change == "pushed to":
+                    world["head"][URL] = "b2"
+                elif change == "new target":
+                    base[URL] = "release"
+                was, approved = self.engine.store.read(MERGING), merge_heads(self.engine.store.files(run)).get(URL)
+                self.assertEqual((listed_heads(self.engine, run), self.offers(run)), (("#10 at a1",), True))
+                self.press(run)
+                self.assertEqual((self.landed, self.engine.store.read(MERGING)), ([(WAITS, "a1")], was))
+                self.assertEqual((approved, merge_heads(self.engine.store.files(run))[URL]), ("a1", "a1"))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    if change == "cancelled":  # before the yes it answers the run, so no card is left
+                        cancel(self.engine, self.cfg, URL)
+                    self.tick(CI_SETTLE)
+                self.assertEqual(self.landed, [(WAITS, "a1")] + [(URL, "a1")] * (change == "nothing"))
+                self.assertEqual(self.approved.count(URL), 1 + (change == "nothing"))
+
+    def test_a_yes_that_leaves_a_pr_out_ends_no_merge_of_the_tick_for_its_stack(self):
+        top = "https://github.com/o/r/pull/11"
+        for listed, ends in (((URL, WAITS), False), ((URL,), True)):  # with nothing else on offer it's a go by hand
+            with self.subTest(listed):
+                self.setUp()
+                run, world = self.two(URL)
+                for part, value in (("draft", False), ("state", "OPEN"), ("head", "a1"), ("ci", "SUCCESS")):
+                    world[part][WAITS] = value
+                (self.engine.store.files(run) / MERGES).write_text("".join(f"{url}\n" for url in listed), encoding="utf-8")
+                run = self.stops_next(run, "question")
+                self.engine.store.write(MERGING, self.engine.store.read(MERGING) | {top: {"tick": True, "run": "", "approved": "a1", "stack": {URL: "a1", top: "a1"}}})
+                self.press(run)
+                self.assertEqual(top not in self.engine.store.read(MERGING), ends)
+
+    def test_a_go_by_hand_with_nothing_else_on_offer_renews_one_that_waits(self):
+        run, _ = self.two(URL)
+        self.engine.store.write(MERGING, {URL: self.saved() | {"no_go": True, "target": {"base": "old", "onto": "old", "below": []}}})
+        self.press(self.stops_next(run, "question"))
+        self.assertEqual((self.saved()["no_go"], self.saved()["target"]["onto"]), (False, "main"))
+
+    def test_a_yes_never_merges_a_listed_pr_the_card_left_out(self):
+        self.tools.merge = lambda url, admin, sha: self.landed.append(url)
+        self.landed = []
+        run = self.listing(URL, WAITS)
+        path = self.engine.store.files(run) / MERGE_HEADS
+        path.write_text(json.dumps({URL: "a1", WAITS: "a1", "held": {URL: "it failed"}}), encoding="utf-8")  # as the agent can write it
+        self.assertEqual(listed_heads(self.engine, run), ("#10 at a1",))
+        self.press(run)
+        self.assertNotIn(URL, self.landed)
 
     def test_asking_by_name_never_hides_what_the_run_waits_on(self):
         for state in ("gate", "question", "blocked"):

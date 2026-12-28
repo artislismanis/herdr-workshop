@@ -256,7 +256,9 @@ Where the answer fails, the list stays until the run next stops or asks. Until t
 
 When a run asks, workshop saves the commit of each listed PR. Your go merges that commit once. A cancel, a push or a failed merge ends the go. Workshop then drops the saved commit. To merge the PR, give a new go that names it.
 
-A list also stays while a PR on it waits for checks. Workshop keeps the saved commit of that PR, whatever the run asks next. No card offers the PR in that time. A yes to something else gives it no new go.
+A list also stays while a PR on it waits for checks. Workshop keeps the saved commit of that PR, whatever the run asks next. No card offers the PR in that time.
+
+Your go merges the PRs on offer alone. Any waiting PR in the same list keeps its old go, for the same commit and target. With nothing on offer, `workshop merge-listed` gives each waiting PR a new go.
 
 A card offers to merge a listed PR only where workshop saved its commit. A blocked report saves none. A question saves none while GitHub can't be reached. `workshop merge-listed` then asks about the PR by name.
 
