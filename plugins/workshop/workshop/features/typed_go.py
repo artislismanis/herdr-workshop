@@ -28,7 +28,7 @@ TYPED = "typed"
 PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
 EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
 ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*))"
-GO = re.compile(rf"(?:{EASY}\s+)*(?P<act>queue|approve|merge)\s+{ITEM}(?:\s+{EASY})*[.!]*", re.I)
+GO = re.compile(rf"(?:{EASY},?\s+)*(?P<act>queue|approve|merge)\s+{ITEM}(?:,?\s+{EASY})*[.!]*", re.I)
 BACK = re.compile(rf"(?:{EASY},?\s+)*send\s+back\s+{ITEM}\s*:(?P<words>.*)", re.I)
 OPTION = re.compile(rf"(?:{EASY},?\s+)*{ITEM}\s+(?P<words>[^?]+)", re.I)
 NO = re.compile(rf"(?:no|not\s+now|(?:don['\u2019]?t|do\s+not)(?:\s+(?:queue|approve|merge|send\s+back))?)\s+{ITEM}\b", re.I)
@@ -75,7 +75,7 @@ def read(text: str) -> tuple[list[Go], list[Go]]:
             no = asks.plain(found["words"]) in ("no", "not now")
             (backs if no else goes).append(go_from("no" if no else "option", found, line, found["words"]))
             continue
-        for clause in filter(None, map(str.strip, CLAUSE.split(line))):
+        for clause in [line] if GO.fullmatch(line) else filter(None, map(str.strip, CLAUSE.split(line))):
             if found := NO.match(clause):
                 backs.append(go_from("no", found, clause))
             elif found := GO.fullmatch(clause):
@@ -181,7 +181,7 @@ def its_pr(engine: Engine, cfg: dict[str, Any], name: str, one: Go) -> dict[str,
         if not found["open"]:
             raise ToolError(f"{name}#{one.key} is closed")
         return found
-    links = [*found.get("closing", []), *(run.pr for run in engine.store.all() if run.repo == name and run.work_item == one.key and run.pr)]
+    links = [*(engine.tools.closing(slug, one.key) if found else []), *(run.pr for run in engine.store.all() if run.repo == name and run.work_item == one.key and run.pr)]
     numbers = {pr_key(link).partition("#")[2] for link in links if pr_key(link).startswith(f"{slug.lower()}#")}
     prs = [pr for number in sorted(numbers) if (pr := engine.tools.numbered(slug, number)).get("open") and pr["url"]]
     if len(prs) != 1:

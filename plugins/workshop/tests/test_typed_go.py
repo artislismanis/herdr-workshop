@@ -6,6 +6,7 @@ import json
 import random
 import re
 import shlex
+import subprocess
 import sys
 import unittest
 from dataclasses import replace
@@ -15,13 +16,15 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_asks  # noqa: E402
+import test_land_calls  # noqa: E402
 import test_principal_box as boxes  # noqa: E402
 import test_without_me  # noqa: E402
+from cli_patch import cli_patch  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from test_principal_work_items import opened  # noqa: E402
 from test_session_clicks import Sessions  # noqa: E402
 from test_without_me import URL  # noqa: E402
-from workshop import acting, answers, transcripts  # noqa: E402
+from workshop import acting, answers, shell, transcripts  # noqa: E402
 from workshop.engine_base import BASES, CANCELLED, MERGING, UPDATES  # noqa: E402
 from workshop.features import asks, key_files, question_guard, second_check, typed_go  # noqa: E402
 from workshop.merging import cancel, finish_merges, merge  # noqa: E402
@@ -30,7 +33,8 @@ from workshop.shell import ToolError  # noqa: E402
 from workshop.tools import Tools, own_folder_rules  # noqa: E402
 
 HUMAN = {"kind": "human"}
-OPEN = {"open": True, "url": "", "title": "", "closing": []}
+NUMBERED = Tools.numbered
+OPEN = {"open": True, "url": "", "title": ""}
 PULL = OPEN | {"url": URL, "title": "A change"}
 
 
@@ -320,7 +324,9 @@ class Merged(test_without_me.Landing):
         super().setUp()
         self.tools.pr["reviewDecision"] = "APPROVED"
         self.prs = {"9": PULL}
+        self.closing = {}
         self.tools.numbered = lambda slug, number: self.prs.get(number, {})
+        self.tools.closing = lambda slug, number: self.closing.get(number, [])
         self.chat = self.root / "chat.jsonl"
         for patch in (mock.patch.object(typed_go, "github_repo", return_value="o/r"), mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))])):
             patch.start()
@@ -477,11 +483,111 @@ class Merged(test_without_me.Landing):
 
     def test_a_number_is_a_pr_or_a_work_item_with_one_open_pr(self):
         second = PULL | {"url": "https://github.com/o/r/pull/10"}
-        self.prs |= {"10": second, "11": PULL | {"open": False}, "12": OPEN | {"closing": [URL]}, "13": OPEN | {"closing": [URL, second["url"]]}, "14": OPEN}
+        self.prs |= {"10": second, "11": PULL | {"open": False}, "12": OPEN, "13": OPEN, "14": OPEN}
+        self.closing |= {"12": [URL], "13": [URL, second["url"]]}
         for text in ("merge #12", "merge repo/DE-1", "MERGE repo#9"):
             self.assertIn(f"workshop merge {URL}", self.type(text))
         for text, why in (("merge repo#11", "is closed"), ("merge #13", "has 2 open PRs"), ("merge #14", "has 0 open PRs"), ("merge #9?", "^$"), ("merge #9 once CI is green", "^$")):
             self.assertRegex(self.type(text), why)
+
+
+class Hub(test_land_calls.GitHub):
+    """GitHub as `gh` answers for it, with two repos. PRs 9 and 10 are in o/r, and `issues` has the open issues of each repo. A repo in `shut` can't be read."""
+
+    def __init__(self):
+        super().__init__()
+        self.open, self.linked, self.shut = {("o/r", "7"), ("o/s", "8"), ("o/r", "30"), ("o/s", "30")}, {}, ()
+        for pr in self.prs.values():
+            pr["draft"] = False
+
+    def graphql(self, argv):
+        if "closingIssuesReferences" in " ".join(argv):
+            return {"resource": {"authorAssociation": "OWNER", "baseRepository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": 0, "nodes": []}}}
+        return super().graphql(argv)
+
+    def api(self, path):
+        found = super().api(path)
+        return found | {"parents": [{"sha": "h0"}]} if re.search(r"/commits/\w+$", path) else found
+
+    def answer(self, argv):
+        path = " ".join(argv)
+        if any(slug in path for slug in self.shut):
+            raise ToolError("gh: Not Found (HTTP 404)")
+        if found := re.fullmatch(r"repos/(o/\w)(?:/issues/(\d+))?", argv[2]):
+            slug, number = found.groups()
+            if number is None:
+                return {"full_name": slug}
+            if slug == "o/r" and number in self.prs:
+                link = f"https://github.com/o/r/pull/{number}"
+                return {"state": "open" if self.prs[number]["state"] == "OPEN" else "closed", "title": "A change", "html_url": link, "pull_request": {"html_url": link}}
+            if (slug, number) not in self.open:
+                raise ToolError("gh: Not Found (HTTP 404)")
+            return {"state": "open", "title": "Fix it", "html_url": f"https://github.com/{slug}/issues/{number}"}
+        if argv[1:3] == ("issue", "view"):
+            return {"closedByPullRequestsReferences": [{"url": f"https://github.com/o/r/pull/{number}"} for number in self.linked.get(argv[3], ())]}
+        return self.run(*argv) if argv[2] in ("merge", "ready") else self.json(*argv)
+
+    def __call__(self, argv, *_, **__):
+        try:
+            said = self.answer(argv)
+        except ToolError as refused:
+            return subprocess.CompletedProcess(argv, 1, "", str(refused))
+        return subprocess.CompletedProcess(argv, 0, said if isinstance(said, str) else json.dumps(said), "")
+
+
+class Whole(Typed):
+    """From the words to the merge through the command line, with a stand-in for `gh`. No repo has a checkout, so the fetch of its branches is left out."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub = Hub()
+        real = shell.bounded
+        for patch in (cli_patch("github_repo", side_effect=lambda path: f"o/{path.name}"), mock.patch.object(Tools, "numbered", NUMBERED), mock.patch.object(shell, "bounded", side_effect=lambda argv, *rest, **how: (self.hub if argv[0] == "gh" else real)(argv, *rest, **how)), mock.patch.object(Tools, "look_alikes")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.repos("r", "s")
+
+    def test_a_typed_go_merges_through_the_command_line(self):
+        self.hub.linked = {"7": ["9"]}
+        for text in ("merge #9", "Yes, merge r/9", "merge #7"):
+            with self.subTest(text):
+                self.assertIn("waits for you", self.run_main("merge", URL)[2])
+                line = self.line(self.type(text))
+                self.assertEqual(line, ["merge", URL])
+                code, out, err = self.run_main(*line)
+                self.assertEqual((code, self.hub.merged), (0, [URL]), out + err)
+                self.assertIn(("merge", text, "typed"), [(e["act"], e["words"], e["source"]) for e in self.ended()])
+                self.hub.prs["9"]["state"] = "OPEN"
+                self.hub.merged.clear()
+                for name in (MERGING, BASES):
+                    self.store.write(name, {})
+        self.hub.prs["9"]["state"] = "MERGED"
+        self.assertIn("is closed", self.type("merge r#9"))
+
+    def test_what_a_go_covers_and_what_ends_it_hold_through_the_command_line(self):
+        pr = self.hub.prs["9"]
+        self.type("merge #9")
+        pr["head"] = "h11"
+        self.assertIn("it has a new commit", self.run_main("merge", URL)[2])
+        self.hub.stack = [10, 9]
+        self.type("merge #9")
+        self.assertIn("waits for you", self.run_main("merge", URL)[2])
+        self.hub.stack = []
+        pr["threads"] = 1
+        self.assertIn("open thread", " ".join(self.run_main("merge", URL)[1:]))
+        self.assertEqual(self.hub.merged, [])
+        pr |= {"threads": 0, "files": [".github/workflows/ci.yml", "install.sh"]}
+        code, out, err = self.run_main("merge", URL)
+        self.assertEqual((code, self.hub.merged), (0, [URL]), out + err)
+
+    def test_a_number_is_looked_up_in_each_repo(self):
+        self.assertEqual(self.line(self.type("queue #7")), ["queue", "r/7"])
+        self.assertEqual(self.line(self.type("queue #8")), ["queue", "s/8"])
+        self.assertIn("#30 fits r and s", self.type("queue #30"))
+        self.assertIn("in any repo", self.type("queue #99"))
+        self.hub.shut = ("o/s",)
+        self.assertIn("s can't be read", self.type("queue #7"))
+        self.assertEqual(self.line(self.type("queue r#7")), ["queue", "r/7"])
 
 
 class Record(Typed):

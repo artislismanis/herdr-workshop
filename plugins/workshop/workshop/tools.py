@@ -1950,17 +1950,19 @@ class Tools:
         return {str(issue["number"]): [label["name"] for label in issue["labels"]["nodes"]] for issue in issues["nodes"]}
 
     def numbered(self, slug: str, number: str) -> dict[str, Any]:
-        """Whether the issue or PR with this number is open, with the link and title of a PR and the open PRs that close an issue. Nothing where the repo has no such number."""
-        owner, _, repo = slug.partition("/")
-        query = "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issueOrPullRequest(number:$number){... on Issue{issue:state closedByPullRequestsReferences(first:50){nodes{url state}}} ... on PullRequest{pr:state url title}}}}"
+        """Whether the issue or PR with this number is open, with its title and the link of a PR. Nothing where the repo has no such number. Raises where the repo can't be read."""
         try:
-            found = run_json("gh", "api", "graphql", "-f", f"owner={owner}", "-f", f"repo={repo}", "-F", f"number={number}", "-f", f"query={query}")["data"]["repository"]["issueOrPullRequest"]
+            found = run_json("gh", "api", f"repos/{slug}/issues/{number}")
         except ToolError as failed:
-            if "Could not resolve to an issue or pull request" in str(failed):
-                return {}
-            raise
-        closing = found.get("closedByPullRequestsReferences", {}).get("nodes", [])
-        return {"open": "OPEN" in (found.get("issue"), found.get("pr")), "url": found.get("url", ""), "title": found.get("title", ""), "closing": [pr["url"] for pr in closing if pr["state"] == "OPEN"]}
+            if not re.search(r"HTTP 4(04|10)\b", str(failed)):
+                raise
+            run_json("gh", "api", f"repos/{slug}")  # raises for a repo that can't be read, as GitHub says 404 for that too
+            return {}
+        return {"open": found["state"] == "open", "url": found["html_url"] if "pull_request" in found else "", "title": found["title"]}
+
+    def closing(self, slug: str, number: str) -> list[str]:
+        """The open PRs that GitHub says close the issue with this number."""
+        return [pr["url"] for pr in run_json("gh", "issue", "view", number, "--repo", slug, "--json", "closedByPullRequestsReferences")["closedByPullRequestsReferences"]]
 
     def _compare(self, url: str, base: str, head: str) -> dict[str, Any]:
         owner, repo = url.rstrip("/").split("/")[-4:-2]
