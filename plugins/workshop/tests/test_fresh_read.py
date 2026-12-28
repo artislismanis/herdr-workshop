@@ -558,7 +558,6 @@ class Choosing(Reading):
                 self.assertEqual((after.stands, after.step, after.reason), (before.stands, before.step, before.reason))
                 self.assertEqual([e["advice"] for e in self.events("fresh_read_ended")], [""])
 
-
     def test_a_restart_while_it_reads_stops_it_and_the_new_run_hears_nothing(self):
         self.sent(3)
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, restart=True)
@@ -665,6 +664,11 @@ class AtTheCommandLine(unittest.TestCase):
             self.decide(self.ask(), "yes")
             self.ask("Go on?", "Go on", "r/2 waits.")
             self.assertTrue(self.dropped())
+
+    def test_a_yes_from_before_the_read_ended_lets_the_principal_drop_nothing(self):
+        self.decide(self.ask(), "yes")
+        self.store.event(self.store.load("r", "1"), "fresh_read_ended", read="a2", step="verify", minutes=1.0, advice="drop", failed="")
+        self.assertFalse(self.dropped())
 
     def test_the_answer_to_a_question_is_logged_with_the_runs_it_names(self):
         (self.tmp / "card.md").write_text(test_asks.CARD + "Holds up: r/1 waits.\n", encoding="utf-8")
