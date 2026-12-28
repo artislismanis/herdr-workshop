@@ -14,6 +14,7 @@ These features add their own lines:
 - [Effort ladder](ladder.md#what-stats-count), by rung
 - [Blocking findings by cause](odd_cases.md)
 - [Overlaps between live builds](overlap_log.md)
+- [The time from the end of a run to its merge](land_soon.md#the-time-from-the-end-of-a-run-to-its-merge) by the tick
 
 `workshop stats --by-arm` splits each step on [trial](trial.md) by arm. It counts the bugs found after the review too. It ends with [a verdict](trial.md#read-the-verdict) for each trial.
 
@@ -82,4 +83,5 @@ These features add their own lines:
 - `ladder_rungs`: rung to `taken`, `fixed` and `open` ([effort ladder](ladder.md)).
 - `finding_causes`: cause to a count of `blocking` findings, `unknown` included ([odd cases](odd_cases.md)).
 - `overlaps`: `total` and `found`, a list of `repo`, `runs`, `parts`, `seen` and `lead_seconds`. `lead_seconds` is null with no PR yet ([overlap log](overlap_log.md)).
+- `run_end_to_merge`: `median_minutes`, `slowest_minutes` and `merges`, for merges by the tick. It is null with no such merge ([the end of a run to its merge](land_soon.md#the-time-from-the-end-of-a-run-to-its-merge)).
 - `hidden_checks`: answer to a count of done lines ([the check of a hidden test](hidden_check.md)).

@@ -24,9 +24,11 @@ from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
 from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
 from .finishing import on_its_own
+from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
 from .shell import GH_TRIES, Offline, ToolError, passes
+from .sources import ReplySource
 from .store import Run, Store, read_state, utc
 from .tools import owner_repo, sets_checks
 from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, pr_cell, reply_pushes, review_hold, skips_review
@@ -126,7 +128,7 @@ def left_to_person(engine: Engine, cfg: dict[str, Any], url: str) -> bool:
 def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
-    A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither.
+    A comment the watch hasn't heard is left out, as that clears by itself. A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither.
     """
     engine = copy(engine)
     engine.person = person
@@ -310,6 +312,12 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         raise ToolError(why)
     if tick and (said := held_back(url, hold_stack(engine, cfg, heads, reviewed))):  # before any layer leaves draft or its branch is updated
         return said
+    if not tick and alone(engine, pending) and cfg["repos"][repo].get("watch"):  # one by the Principal, which hold() never sees
+        for layer in second_check.landing(engine, url):
+            if why := unheard_on(engine, cfg, layer):
+                if pending:
+                    wait_for(engine, url, pending | {"aside": True})
+                return held_back(url, ("held" if pending else "refuse", why))  # a tick looks at a saved merge again
     if tick:
         engine.store.note(repo, key_of(engine, url), "merge_ready", pr=url, head=head, draft=pr["isDraft"], passed=passed_at(engine, url, heads, pr["baseRefName"], usual))
     drafts = [layer for layer, at in reread(engine, heads).items() if at.draft] if len(heads) > 1 else [url] if pr["isDraft"] else []
@@ -803,13 +811,31 @@ def last_rules(engine: Engine, cfg: dict[str, Any], url: str, cells: list[str], 
     why = not_ready(engine, url, admin, drafts=bool(stack)) or engine.tools.open_threads(url) and "it has an open thread"
     if why:  # after every wait, as a wait is told to nobody
         return "refuse", str(why)
-    try:  # last, so it's read only for a PR that passes all else
-        events = engine.tools.timeline(url)
+    reading = "events"
+    try:  # last, so these are read only for a PR that passes all else
+        if any(e.get("event") == "convert_to_draft" for e in engine.tools.timeline(url)):
+            return "leave", TO_DRAFT
+        reading = "comments"
+        why = unheard_on(engine, cfg, url)
     except STOPS as failed:  # the merge only waits: features/land.md
         for layer in layers or [url]:
             judge(engine, [layer], *unread(engine, layer, failed))
-        return "wait", f"GitHub's events for it can't be read: {failed}"
-    return ("leave", TO_DRAFT) if any(e.get("event") == "convert_to_draft" for e in events) else ("", "")
+        return "wait", f"GitHub's {reading} for it can't be read: {failed}"
+    return ("held", why) if why else ("", "")
+
+
+def unheard(cfg: dict[str, Any], run: Run, found: dict[str, Any], entry: dict[str, Any]) -> dict[str, list[int]]:
+    """The comments on the PR of this delivery that the watch has yet to start a reply for, by thread."""
+    trusted, _ = ReplySource(Path(run.repo_path), cfg["repos"][run.repo].get("bots", [])).said(run.key, found)
+    return waiting(trusted, found["viewer"], entry)
+
+
+def unheard_on(engine: Engine, cfg: dict[str, Any], url: str) -> str:
+    """Why a watched PR waits for the watch to hear a comment, or a blank: features/land.md, "A comment the watch hasn't heard"."""
+    name, entry = repo_of(cfg, url)[0], engine.watched(url)
+    if not entry or "seen" not in entry or not cfg["repos"][name].get("watch") or not (run := delivered(engine.store.all(), name, url)):
+        return ""
+    return "the watch has yet to look at a comment on it" if unheard(cfg, run, engine.tools.conversation(url, fresh=True), entry) else ""
 
 
 def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -> bool:
@@ -1427,6 +1453,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             drop(engine, url)
             look_again(engine, seen)
             return
+        if (kind == "held") != pending.get("aside", False):  # kept, as a new try would need a new review: features/land.md
+            wait_for(engine, url, pending := pending | {"aside": kind == "held"})
     if listed and engine.store.find(listed).over:  # dropped or over, so its go is too
         drop(engine, url)
     elif state == "CLOSED" and not tick:

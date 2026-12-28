@@ -58,7 +58,7 @@ def acted(key, day, hour, minute=0, what="approve", step="tasks-ok"):
     return at("intervened", key, day, hour, minute, what=what, step=step)
 
 
-DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "senders", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "hidden_checks"}
+DATA = {"work_items_finished", "first_pass", "first_pass_machine", "cost_per_work_item", "rounds_per_work_item", "analysis", "senders", "send_back_causes", "send_backs_per_merged", "interventions", "retried_by_rule", "stops", "by_step", "by_model", "by_repo", "by_work_item", "merged_without_approval", "watch_calls", "findings", "corrections", "scores", "risk_review", "board", "free_slots", "denied", "clashes", "soft_limit_by_step", "test_minutes_by_step", "design_note", "security_rounds", "lead_cost_per_merged", "ladder_rungs", "finding_causes", "overlaps", "run_end_to_merge", "hidden_checks"}
 ROWS = {"rounds", "tokens_in", "tokens_out", "minutes", "usd", "unpriced"}
 
 

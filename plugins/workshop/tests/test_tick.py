@@ -978,6 +978,35 @@ class Watching(unittest.TestCase):
         self.tools.heads = ["theirs"]
         self.assertEqual(len(self.look()), 1)
 
+    def test_a_comment_after_updates_of_the_branch_gets_a_reply_once_the_checkout_has_them(self):
+        on_top = {"u2": ["u1", "b2"], "u1": ["a1", "b1"]}
+        for why, change, wanted in (
+            ("two updates", {}, [("reply", self.URL)]),
+            ("a commit by someone else on top", {"parented": on_top | {"u2": ["u1"]}}, []),
+            ("files that differ from a clean merge", {"forged": ("u2",)}, []),
+            ("a compare that fails", {"parents": mock.Mock(side_effect=ToolError("HTTP 502"))}, []),
+            ("an edit in the checkout", {"tracked": [" M a.py"]}, []),
+        ):
+            with self.subTest(why):
+                self.setUp()
+                self.tools.heads, self.tools.ci = ["a1"], [{"name": "test", "state": "SUCCESS", "link": ""}]
+                self.look()
+                self.tools.ci_head, self.tools.parented = "u2", on_top
+                for name, value in change.items():
+                    setattr(self.tools, name, value)
+                self.comment(1)
+                self.assertEqual(self.look(), wanted)
+                self.assertEqual((self.tools.heads, self.tools.notes), (["u2" if wanted else "a1"], []))
+
+    def test_a_checkout_that_cant_take_in_the_update_starts_no_reply_and_tells_you(self):
+        self.tools.heads, self.tools.ci = ["a1"], [{"name": "test", "state": "SUCCESS", "link": ""}]
+        self.look()
+        self.tools.ci_head, self.tools.parented = "u1", {"u1": ["a1", "b1"]}
+        self.comment(1)
+        with mock.patch.object(self.tools, "follow_pr", side_effect=ToolError("a file is in the way")):
+            self.assertEqual(self.look(), [])
+        self.assertEqual(self.tools.notes, ["Workshop: 7's reply didn't start"])
+
     def test_a_reply_that_waits_for_nothing_but_you_doesnt_hold_it(self):
         self.save("reply-7", replying=True)
         self.assertEqual(len(self.look()), 1)

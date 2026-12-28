@@ -112,7 +112,9 @@ class OldAndNewFigures(unittest.TestCase):
         digest = hashlib.sha256()
         with utc():
             for seed in SEEDS:
-                digest.update(json.dumps(figures(log(seed)), sort_keys=True).encode())
+                found = figures(log(seed))
+                self.assertIsNone(found[1].pop("run_end_to_merge"))  # newer than BEFORE, and no log here has a merge by the tick
+                digest.update(json.dumps(found, sort_keys=True).encode())
         self.assertEqual(digest.hexdigest(), BEFORE)
 
     def test_no_name_in_the_json_holds_ticket(self):

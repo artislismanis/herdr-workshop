@@ -21,6 +21,7 @@ class Facts:
     working: bool = False  # the delivery's agent is at work
     rework: bool = False  # a plan from your review is waiting to be built
     unfinished: bool = False  # tracked changes or unpushed commits in the checkout, such as your review's
+    behind: bool = False  # the checkout lacks only clean merges of the base, such as workshop's own updates, which come in before a reply starts
     full: bool = False  # max_active is reached, or the throttle holds
     replying: bool = False  # a reply on the PR has drafts you haven't sent, or is still making them
     red_passed: bool = False  # the delivery's `ci` step passed this head with red checks, and no required one is red
@@ -95,7 +96,7 @@ def decide(health: dict[str, Any], entry: dict[str, Any], facts: Facts, waiting:
             if entry.get("tries", {}).get(thread, 0) >= REPLIES:
                 return "held", thread
         return "reply" if waiting and not facts.replying else "", ""
-    if entry["tried"].get(issue) == health["head"]:
+    if facts.behind or entry["tried"].get(issue) == health["head"]:
         return "", ""
     if len(entry["pushes"].get(issue, [])) >= PUSHES:
         return "spent", issue
