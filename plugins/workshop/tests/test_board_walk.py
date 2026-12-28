@@ -12,14 +12,16 @@ from board_acceptance_world import DELIVERY, NOW, WIDTH, World, joined_note, url
 from test_board_keys import Screen
 from test_card import GOOD
 
-from workshop.board import Board
+from workshop.board import ANSWER, ENTERS, PAGE, SNOOZE_NOW, TABS, Board, you_typed
 from workshop.boardview import files_name
 from workshop.features import walk
-from workshop.stopcards import Ask
+from workshop.stopcards import Ask, named
 
 QUESTION, TWO, OTHER = f"Dev asks: {GOOD}", f"Dev asks: {GOOD}{GOOD}", f"Dev asks: {GOOD.replace('widgets', 'gadgets')}"
-D, S, Z, A, ENTER, ESC, TAB = ord("D"), ord("s"), ord("z"), ord("a"), 10, 27, 9
+D, M, S, Z, A, ENTER, ESC, TAB = ord("D"), ord("M"), ord("s"), ord("z"), ord("a"), 10, 27, 9
 KEYS = (ENTER, ENTER, ENTER, S, Z, ESC, D, D, A, TAB, curses.KEY_UP, curses.KEY_DOWN, ord("x"), ord("2"))
+OUTSIDE = (*KEYS, A, A, A, M, M, curses.KEY_UP, curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_BTAB, ord("d"))
+SEEN = {"asking", "choice", "typed", "cursor", "message", "failed", "picked", "open", "viewing", "offset", "side", "tab", "shown", "series", "queue", "given", "paused", "drafts", "printed", "pending", "refused", "follow", "snoozing", "takes_enter_at", "walking"}
 MERGES = {"merge", "merge-listed"}
 CARD = "Ask: Which table holds widgets?\nWhy now: Two could.\nOption 1: The old one.\nOption 2: A new one.\nRecommendation: 2, it keeps them apart.\nHolds up: r/9 waits.\n"
 
@@ -315,17 +317,81 @@ class TheWalk(Walked):
         self.assertIn("| `walk` |", self.cli("events")[1])
 
 
+class Before(Board):
+    """The board with its older code for a key on an open card. Both boards share the rest, such as the list, the footer and the log."""
+
+    def press(self, key, width=120):
+        if key in (curses.ERR, curses.KEY_RESIZE) or not (card := self.asking):
+            return super().press(key, width)
+        self.record.acted()
+        if key in ENTERS and self.clock() < self.takes_enter_at:
+            self.hold_enter()
+            return True
+        if self.failed:
+            self.message, self.failed = "", False
+        if key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
+            self.scroll(PAGE if key == curses.KEY_NPAGE else -PAGE, width)
+        else:
+            self.type_key(key)
+        if card.key not in self.refused and (not self.asking or self.asking.key != card.key):
+            self.printed.pop(card.key, None)
+        return True
+
+    def type_key(self, key):
+        asking = self.asking
+        if key == ESC:
+            self.put_down(asking)
+        elif asking.counted and key in (TAB, curses.KEY_BTAB):
+            self.next_stop(asking, 1 if key == TAB else -1)
+        elif key in (S, Z):
+            self.insert(chr(key))
+        elif key in ENTERS and asking.command == SNOOZE_NOW and not self.cramped:
+            self.asking = None
+            self.snooze(self.snoozing, asking.options[self.choice][2])
+        else:
+            super().type_key(key)
+
+    def moved_on(self, asking):
+        self.drafts.pop((asking.key, asking.command, asking.stop), None)
+        self.asking, self.series, self.opener = None, False, None
+        self.say_moved(asking.key, (*asking.wrote, self.typed.strip()))
+        self.draw_current(asking.key)
+
+    def say_moved(self, key, wrote):
+        if words := tuple(dict.fromkeys(filter(None, (*self.printed.get(key, ()), *wrote)))):
+            self.printed[key] = words
+        gone = f"Decision {key} is gone" if key.isdecimal() else f"{key} has moved on"
+        self.say(" ".join(filter(None, (f"{gone}, so that answer wasn't sent.", you_typed(words)))))
+        self.failed = True
+
+    def next_stop(self, asking, by):
+        rows = self.standing().on(None if self.tab == NOW else TABS[self.tab])["Needs you"]
+        stops = [(row, run, named(run) if run else str(row.asked.number)) for row in rows if ANSWER in self.run_actions(run := self.run_of(row.ref)) or row.ref[0] == "#ask"]
+        here = next((n for n, (_, _, key) in enumerate(stops) if key == asking.key), None)
+        if here is None or len(stops) < 2:
+            return
+        row, run, _ = stops[(here + by) % len(stops)]
+        ref = row.ref
+        self.put_down(asking)
+        self.picked, self.open, self.viewing, self.offset, self.side, self.earlier, self.filter = ref, ref if self.open else None, "", 0, 0, False, ""
+        if run:
+            self.begin_series(run)
+        else:
+            self.series = False
+            self.begin_note(self.principal_ask(row))
+
+
 class Rules(Walked):
     """Rules that hold over many orders of keys, while runs change under the board."""
 
-    def orders(self, seed, trials):
+    def orders(self, seed, trials, keys=KEYS, kind=Board):
         """Boards over four runs, each with the key to press next. Another hand moves runs on between keys."""
         chance = random.Random(seed)
         for _ in range(trials):
             for key in "1234":
                 self.asked(key, reason=chance.choice((QUESTION, TWO, "Stuck.")), step=1)
                 self.merges(key, listed=chance.random() < 0.3)
-            board = self.board()
+            board = kind(self.engine, self.cfg, lambda: self.now)
             for _ in range(60):
                 if chance.random() < 0.08:
                     self.change(chance.choice("1234"), reason=chance.choice((QUESTION, TWO, "Another.")) + " " * chance.randrange(3))
@@ -334,7 +400,37 @@ class Rules(Walked):
                 if chance.random() < 0.08:
                     self.drain(board)
                 self.now += chance.choice((0.3, 2.0))
-                yield board, chance.choice(KEYS)
+                yield board, chance.choice(keys)
+
+    def outside(self, kind, seed, start):
+        """The state of a fresh board after each key. The board never walks."""
+        self.setUp()
+        self.now = start
+        self.principal()
+        self.add("5", stands="finished", pr=url(5))
+        self.pr(5, mine=True, state="ready to merge")
+        steps = []
+        for board, key in self.orders(seed, 1, OUTSIDE, kind):
+            card = board.asking
+            if key != D or card:  # on the list `D` starts a walk
+                board.press(key, WIDTH)
+            state = {name: value for name, value in vars(board).items() if name in SEEN}
+            groups = [(row.ref, row.group) for row in board.standing().rows]
+            text = repr((state, groups, self.ran, self.store.history())).replace(str(self.tmp), "")
+            steps.append((key, card.command if card else "", board.message, re.sub(r" at 0x[0-9a-f]+|\d{4}(-\d\d){2}T(\d\d:){2}\d\dZ", "", text)))
+        return steps
+
+    def test_outside_a_walk_each_key_does_what_it_did_before_d(self):
+        start, done, moved = self.now, collections.Counter(), 0
+        for seed in range(40):
+            now, before = (self.outside(kind, seed, start) for kind in (Board, Before))
+            for at, (ours, theirs) in enumerate(zip(now, before, strict=True)):
+                self.assertEqual(ours, theirs, f"seed {seed}, key {at}")
+            done.update((key, command) for key, command, _, _ in now)
+            moved += sum("so that answer wasn't sent" in message for _, _, message, _ in now)
+        for key, command in ((A, ""), (Z, ""), (S, ""), (M, ""), (ENTER, "snooze"), (ESC, "snooze"), (ENTER, "merge"), *((key, "answer") for key in (TAB, S, Z, D, ESC, ENTER))):
+            self.assertTrue(done[key, command], (key, command))
+        self.assertTrue(moved)
 
     def test_no_key_sends_an_answer_to_a_stop_other_than_the_one_on_its_card(self):
         shown, ran = {}, []
