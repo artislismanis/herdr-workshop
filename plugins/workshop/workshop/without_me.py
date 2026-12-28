@@ -161,10 +161,10 @@ def reply_pushes(history: list[dict[str, Any]], name: str, url: str) -> list[str
     return [e["commit"] for e in history if e["type"] == "pushed" and (e["repo"], e["key"]) == (name, key) and "commit" in e]
 
 
-def passed_by_hand(history: list[dict[str, Any]], runs: list[Run], step: str) -> bool:
-    """Whether someone took this step of one of these runs as good enough, at its stop or with `send-to`."""
-    ours = {(run.repo, run.key) for run in runs}
-    return any(e["type"] == "overridden" and e.get("step") == step and (e["repo"], e["key"]) in ours for e in history)
+def passed_by_hand(history: list[dict[str, Any]], runs: list[Run], step: str) -> list[Run]:
+    """The runs of these where someone took this step as good enough, at its stop or with `send-to`."""
+    passed = {(e["repo"], e["key"]) for e in history if e["type"] == "overridden" and e.get("step") == step}
+    return [run for run in runs if (run.repo, run.key) in passed]
 
 
 def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: str, left: str, checked: bool = False) -> str:

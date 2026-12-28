@@ -6,6 +6,7 @@ import copy
 import io
 import json
 import random
+import subprocess
 import time
 import unittest
 from unittest import mock
@@ -149,9 +150,9 @@ class Both(Holds):
                     self.principal()
                 self.assertEqual(self.merged, [] if held else [(URL, "a1")])
 
-    def restart(self):
+    def restart(self, repo="repo"):
         self.tools.closes = lambda url: {"DE-1": self.labels}
-        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", old_order(to_draft()), self.source, restart=True)
+        self.run_ = self.engine.start(repo, "DE-1", self.root, "main", old_order(to_draft()), self.source, restart=True)
         self.assertEqual(self.run_.pr, "")
 
     def saved_under_an_earlier_name(self):
@@ -159,8 +160,18 @@ class Both(Holds):
         self.change(repo="older")
         self.passed_security()
 
-    def test_security_passed_by_hand_holds_after_a_restart_or_a_rename_of_the_repo(self):
-        for name, put in (("restart", lambda: (self.passed_security(), self.restart())), ("rename", self.saved_under_an_earlier_name)):
+    def opens_another_pr(self):
+        self.tools.closes = lambda url: {"DE-1": self.labels}
+        self.passed_security()
+        self.change(pr=LOWER)
+
+    def test_security_passed_by_hand_holds_after_a_restart_a_rename_of_the_repo_or_a_new_pr(self):
+        for name, put in (
+            ("restart", lambda: (self.passed_security(), self.restart())),
+            ("rename", self.saved_under_an_earlier_name),
+            ("restart, then rename", lambda: (self.saved_under_an_earlier_name(), self.restart("older"))),
+            ("a new PR on the branch", self.opens_another_pr),
+        ):
             with self.subTest(name):
                 self.doCleanups()
                 self.setUp()
@@ -187,12 +198,40 @@ class Both(Holds):
                 self.principal()
                 self.assertEqual(self.merged, [(URL, "a1")])
 
-    def test_the_branch_is_read_only_for_a_run_with_no_pr_that_was_passed_by_hand(self):
+    def test_a_run_under_another_name_counts_by_the_origin_of_its_checkout(self):
+        for origin, held in (("https://github.com/O/r.git", True), ("https://github.com/o/other.git", False), ("", True)):  # one that can't be read holds
+            with self.subTest(origin):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                checkout = self.root / "older"
+                subprocess.run(["git", "init", "-q", checkout], check=True)
+                if origin:
+                    subprocess.run(["git", "-C", checkout, "remote", "add", "origin", origin], check=True)
+                self.other("DE-1", repo="older", repo_path=str(checkout), pr="")
+                self.engine.store.note("older", "DE-1", "overridden", step="security", note="")
+                self.tools.head_branch = mock.Mock(return_value=self.run_.branch)
+                with self.assertRaisesRegex(ToolError, SECURITY) if held else contextlib.nullcontext():
+                    self.principal()
+                self.assertEqual((self.merged, self.tools.head_branch.called), ([], True) if held else ([(URL, "a1")], False))
+
+    def test_the_branch_is_read_only_where_a_run_of_this_repo_was_passed_by_hand_and_no_link_holds(self):
         self.ready()
-        self.restart()
         self.tools.head_branch = mock.Mock(side_effect=AssertionError("asked GitHub"))
-        self.principal()
-        self.assertEqual(self.merged, [(URL, "a1")])
+        self.assertEqual(refused_to(self.engine, self.cfg(), URL, person=False), "")
+        self.passed_security()
+        self.assertIn(SECURITY, refused_to(self.engine, self.cfg(), URL, person=False))
+        self.tools.head_branch.assert_not_called()
+
+    def test_a_branch_that_cannot_be_read_merges_nothing_on_either_route(self):
+        self.ready()
+        self.other("DE-7", pr=LOWER)
+        self.engine.store.note("repo", "DE-7", "overridden", step="security", note="")
+        self.tools.head_branch = mock.Mock(side_effect=ToolError("HTTP 502"))
+        self.assertEqual(self.ticked(), [])
+        with self.assertRaisesRegex(ToolError, "HTTP 502"):
+            self.principal()
+        self.assertEqual(self.merged, [])
 
     def test_the_board_lists_a_pr_held_over_security_under_needs_you(self):
         self.passed_security()

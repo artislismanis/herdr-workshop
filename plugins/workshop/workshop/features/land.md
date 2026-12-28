@@ -40,7 +40,7 @@ These four holds stop the tick and the Principal alike:
 - An open gate names the work item or the PR.
 - An open question from the Principal names the work item or the PR.
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
-- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this.
+- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
 
 None of them stops your own go, with one exception. Where a conflict fix follows your go, a `security` step passed by hand ends it. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
 

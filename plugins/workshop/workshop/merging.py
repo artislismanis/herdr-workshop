@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import basewatch, landing_reads, tools
+from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
@@ -600,15 +601,14 @@ def cancelled_hold(engine: Engine, url: str) -> str:
 
 
 def security_hold(engine: Engine, name: str, url: str) -> str:
-    """Why a `security` step passed by hand holds the PR until you merge it, or a blank. A restart clears the PR of a run. Such a run still counts by its branch."""
+    """Why a `security` step passed by hand holds the PR until you merge it, or a blank. A run counts by its PR, or by its branch in this repo. A run saved under another name of the repo counts too, or one whose origin can't be read."""
     from .features import second_check
 
-    history, runs = engine.store.history(), engine.store.all()
-    held = passed_by_hand(history, [r for r in runs if pr_key(r.pr) == pr_key(url)], "security")
-    unlinked = [r for r in runs if r.repo == name and r.branch and not r.pr]
-    if not held and passed_by_hand(history, unlinked, "security"):
+    passed, slug = passed_by_hand(engine.store.history(), engine.store.all(), "security"), pr_key(url).partition("#")[0]
+    held = any(pr_key(r.pr) == pr_key(url) for r in passed)
+    if not held and (ours := [r for r in passed if r.branch and (r.repo == name or github_repo(Path(r.repo_path)).lower() in ("", slug))]):
         branch = engine.tools.head_branch(url)
-        held = passed_by_hand(history, [r for r in unlinked if r.branch == branch], "security")
+        held = any(r.branch == branch for r in ours)
     return f"its security step was passed by hand. {second_check.YOURS}" if held else ""
 
 

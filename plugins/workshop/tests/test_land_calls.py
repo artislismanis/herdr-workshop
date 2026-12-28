@@ -12,7 +12,7 @@ from collections import Counter
 from unittest import mock
 
 import test_land
-from fakes import FakeTools
+from fakes import FakeTools, old_order, to_draft
 from test_land import TOP, URL
 from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS
 from workshop.basewatch import LAG
@@ -28,7 +28,7 @@ LANDING_LEFT, LANDING_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
     "_warmed _rules _compare _stack _reviewed pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
-    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft"
+    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch"
 ).split()
 
 
@@ -70,6 +70,7 @@ class GitHub:
         every = {
             "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
             "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "commits": [], "mergeStateStatus": "CLEAN",
+            "headRefName": f"branch-{number}", "isCrossRepository": False,
         }
         return {name: every[name] for name in fields.split(",")}
 
@@ -235,6 +236,18 @@ class Calls(test_land.Lands):
                 clear()
                 self.tick()
                 self.assertEqual(self.hub.merged, [URL])
+
+    def test_a_security_step_passed_by_hand_on_another_pr_costs_a_held_pr_one_call_in_all(self):
+        self.pr(checks={"ci": "PENDING"})
+        self.settle()
+        usual = self.tick()
+        self.other("2", pr=TOP, left_as="merged", merged_by="ann", branch="branch-10", pipeline=old_order(to_draft()))
+        self.engine.store.note("repo", "2", "overridden", step="security", note="")
+        reads = [sum("headRefName,isCrossRepository" in call for call in self.tick()) for _ in range(3)]
+        self.assertEqual((reads, len(self.tick())), ([1, 0, 0], len(usual)))
+        self.pr(checks={"ci": "SUCCESS"})
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL])
 
     def test_a_ready_pr_that_waits_for_a_check_costs_few_calls(self):
         self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
