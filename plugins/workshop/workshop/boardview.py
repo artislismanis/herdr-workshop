@@ -496,7 +496,7 @@ def doing(run: Run) -> str:
         return "preprod"
     if run.stands == "working" and run.stalled:
         return "stalled"
-    return "working" if run.stands == "working" and not run.wake_at and not run.queued_at else "waiting"
+    return "working" if run.stands == "working" and not run.wake_at and not run.queued_at and not run.waits_for_base else "waiting"
 
 
 def rank(word: str, run: Run | None = None) -> int:

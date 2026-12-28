@@ -191,7 +191,7 @@ class SaysSo(unittest.TestCase):
         def look():
             with mock.patch.object(engine.store, "all", return_value=[run]):
                 if found := hide_tokens.consult(engine, {}):
-                    hide_tokens.settle(engine, found)
+                    hide_tokens.settle(engine, json.loads(json.dumps(found)))  # keep the trip through JSON: docs/reference/operator.md, "Saved looks"
 
         look()
         look()

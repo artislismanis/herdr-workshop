@@ -1,6 +1,6 @@
 # The check of pre-existing findings
 
-`ai-review` and `security` can call a fault `pre-existing`. It was there before the change, and sends nothing back. Workshop checks that label as the review ends. It leaves every other kind alone. It never runs on a review of someone's PR.
+`ai-review` and `security` can call a fault `pre-existing`. It was there before the change. It sends nothing back unless workshop turns it into `blocking`. Workshop checks that label as the review ends. It leaves every other kind alone. It never runs on a review of someone's PR.
 
 ## The first rule that fits decides
 

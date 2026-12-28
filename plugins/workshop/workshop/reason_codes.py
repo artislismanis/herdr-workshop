@@ -14,6 +14,7 @@ CODES = {
     "rounds": "It was sent back as often as it may be",
     "budget": "It has spent what it may",
     "files": "Another run changes the same files",
+    "base": "Its CI fails only where the base fails too",
     "clash": "Its plan clashes with another plan",
     "conflict": "Its branch clashes with the base, or with the PR below it",
     "usage": "The Claude limit holds it",

@@ -54,6 +54,10 @@ def pairs(prompt):
 
 
 class Answered(checks.Checks):
+    def setUp(self):
+        super().setUp()
+        self.engine.person = True  # the words here are the person's
+
     def asked(self, text=QUESTION):
         run = self.start()
         (self.kept() / "ask.md").write_text(text, encoding="utf-8")
@@ -357,15 +361,15 @@ class Rules(Answered):
 
 class Sender(Sent):
     def test_a_pick_from_a_session_that_cant_be_read_is_no_answer_of_the_person(self):
-        for by, wanted in (("unread", "principal"), ("terminal", "person")):
+        for by, wanted in (("unread", []), ("terminal", [(ASK, PICK, "person")])):
             with self.subTest(by):
                 self.setUp()
                 run = self.engine.start("repo", "DE-1", self.root, "main", load("gated"), self.source)
                 (self.kept() / "tasks.md").write_text(PLAN, encoding="utf-8")
                 self.tools.statuses[run.step_agent or run.agent] = "idle"
                 self.engine.advance(run)
-                self.send("approve", "DE-1", PICK, by=by)
-                self.assertEqual([(e["question"], e["answer"], e["by"]) for e in answers.entries(self.engine.store)], [(ASK, PICK, wanted)])
+                self.tried("approve", "DE-1", PICK, by=by)
+                self.assertEqual([(e["question"], e["answer"], e["by"]) for e in answers.entries(self.engine.store)], wanted)
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, Unread, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -1983,6 +1983,17 @@ class Tools:
         if not (found := re.match(rf"{re.escape(repo)}/actions/runs/(\d+)(?:/|$)", link)):
             return ""
         return run_json("gh", "run", "view", found[1], "--repo", repo.split("://")[-1], "--json", "headSha")["headSha"]
+
+    def failed_log(self, pr: str, link: str) -> str:
+        """The log of the failed steps of the Actions job behind this link, each line as the job, the step and the words."""
+        repo = pr.rsplit("/pull/", 1)[0]
+        if not (found := re.match(rf"{re.escape(repo)}/actions/runs/\d+/job/(\d+)", link)):
+            raise Unread(f"only the log of a GitHub Actions job in the PR's repo can be read, not {link or 'a check with no link'}")
+        return run("gh", "run", "view", "--job", found[1], "--log-failed", "--repo", repo.split("://")[-1])
+
+    def first_parents(self, work: Path, commit: str, count: int) -> list[str]:
+        """A fetched commit and the ones before it on its own branch, the newest first."""
+        return run("git", "rev-list", "--first-parent", f"--max-count={count}", commit, "--", cwd=work).split()
 
     def reached(self, repo: Path, pr: str, commit: str, branches: list[str]) -> bool:
         """Whether a merged PR is on any of these branches. Promotions can squash, so if its commit isn't there, its changes can be."""
