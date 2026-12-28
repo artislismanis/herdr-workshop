@@ -238,6 +238,10 @@ class Reviews:
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
         ]), "question")
 
+    def _gives_check(self, run: Run, step: dict[str, Any]) -> bool:
+        """Whether this step writes the report of a second check, which is the last step of its run."""
+        return bool(run.check_of) and step["id"] == run.pipeline["steps"][-1]["id"]
+
     def _sent_to_mend(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether a second check's report went back to it, as its layout alone is wrong. Once for each check: features/second_check.md."""
         report = self._report(run, step)
@@ -260,7 +264,7 @@ class Reviews:
 
     def _layout_left(self, run: Run, step: dict[str, Any]) -> str:
         """The rule and the line, for the stop of a second check that leaves no mended report to judge."""
-        if not run.check_of:
+        if not self._gives_check(run, step):
             return ""
         report = self._report(run, step)
         if opens(report):
