@@ -19,6 +19,7 @@ import test_reconcile  # noqa: E402
 
 from workshop import followups, looks, operator, reconcile, tick  # noqa: E402
 from workshop.features import plan_clash  # noqa: E402
+from workshop.tools import UsageLimit  # noqa: E402
 
 KINDS = looks.KINDS
 FEATURES = ("overlap_log", "plan_clash")
@@ -205,7 +206,6 @@ class MovedOn(Worlds):
         a_tick(engine, cfg | {"operator": {"enabled": False}})
         self.assertEqual((left(engine), applied()), ([], False))
 
-
     def test_an_operator_turned_off_drops_a_saved_ruling_on_a_plan_clash(self):
         engine = mock.Mock()
         off = {"operator": {"enabled": False}}
@@ -214,6 +214,31 @@ class MovedOn(Worlds):
             settle.assert_not_called()
             tick.ask_operator(engine, off, [("", "plan_clash", "feature", [], False)])
             settle.assert_called_once()
+
+
+class SavedTimes(Worlds):
+    """The `after` and `since` times that a saved look holds."""
+
+    def test_a_saved_wait_for_the_usage_limit_stops_the_next_ask(self):
+        for make, module in ((self.reconcile, reconcile), (self.follow_ups, followups)):
+            with self.subTest(make.__name__):
+                world, engine, cfg, asked, _ = make()
+                world.tools.replies.insert(0, UsageLimit("limit", 5000.0))
+                a_tick(engine, cfg, held=True)
+                a_tick(engine, cfg, held=True)
+                self.assertEqual((asked(), event(engine, "looks_saved")), (1, [1, 0]))
+                a_tick(engine, cfg)
+                self.assertGreater(module.read_state(engine)["after"], 5000.0)
+                self.doCleanups()  # the patches of one world break the next
+
+    def test_reconcile_keeps_the_first_since_time(self):
+        engine = self.world(test_operator.Operator).engine
+        engine.store.state_path(reconcile.STATE).unlink()
+        with mock.patch.object(reconcile, "now", side_effect=["first", "second", "third"]):
+            a_tick(engine, {}, held=True)
+            a_tick(engine, {}, held=True)
+            a_tick(engine, {})
+        self.assertEqual((reconcile.read_state(engine)["since"], event(engine, "looks_saved")), ("first", [1, 0]))
 
 
 class TheFile(Worlds):
