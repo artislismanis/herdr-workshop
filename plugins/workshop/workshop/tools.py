@@ -171,6 +171,7 @@ KILLS = (
 # Run by path, so the repo's command gets no PYTHONPATH of workshop's.
 HUNG = 128 + signal.SIGRTMAX  # the exit code a shell gives a suite that workshop stopped
 HOLD = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.suite import hold; sys.exit(hold(sys.argv[1:]))"
+KILL_LATER = "import sys; sys.path.insert(0, sys.argv[1]); from workshop.tools import kill_after; kill_after(int(sys.argv[2]), float(sys.argv[3]), sys.argv[4])"
 AGENT_ALLOW: list[str] = []  # phrases from [agents] allow: each lifts every deny rule that holds it, for every agent
 RESET_RULE = "Bash(*{} reset-auto*)"
 BASES: list[str] = []  # the base branch of every repo in the config, which no agent or Principal pushes to
@@ -1157,6 +1158,14 @@ def settings_file(path: Path, settings: dict[str, Any]) -> str:
     return shlex.quote(str(path))
 
 
+def kill_after(pid: int, grace: float, begun: str) -> None:
+    """Kills what is left of a stopped command once its grace is up, unless its number went to another process by then."""
+    time.sleep(grace)
+    if not transcripts.another(pid, begun):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)
+
+
 def reviewer_settings(folder: Path) -> Path:
     """The settings file of the panel's reviewer in this folder, where no agent may write."""
     return Path(os.path.abspath(state_root())) / "agent-settings" / f"panel-{folder.parent.name}-{folder.name}.json"
@@ -1391,7 +1400,7 @@ class Tools:
         """A commit of this tree that no branch holds, so it can be checked out."""
         return run("git", "commit-tree", tree, "-p", parent, "-m", "workshop: the change as a reviewer reads it", cwd=work).strip()
 
-    def start_reviewer(self, folder: Path, work: Path, model: str, effort: str, base: str, servers: list[str], launch: Launch, limit: float, closed: list[Path]) -> int:
+    def start_reviewer(self, folder: Path, work: Path, model: str, effort: str, base: str, servers: list[str], launch: Launch, limit: float, closed: list[Path]) -> tuple[int, str]:
         """A reviewer with no pane, in a checkout of its own. It reads folder/prompt.md and answers in folder/answer.json, then writes its exit code to folder/exit. It can't read or edit what's `closed`."""
         pushes.guard_pushes(work, (base, *BASES))
         flag = reviewer_settings(folder)
@@ -2705,8 +2714,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> int:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -2722,12 +2731,14 @@ class Tools:
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
-            pid = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env).pid
+            process = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+        pid = process.pid
+        begun = transcripts.started(pid)  # read while `process` is held: once let go, a later Popen can reap an ended command
         if limit and then:
             # A second past the limit, so the check has passed when it wakes. In its own session, as stopping the command would otherwise stop the wake part-way.
             watch = [LINE_WATCH, "sh", str(pid), str(finished), str(math.ceil(limit) + 1), then, str(line)] if line else [WATCH, "sh", str(pid), str(finished), str(math.ceil(time.time() + limit) + 1), then]
             subprocess.Popen(["sh", "-c", *watch], cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return pid
+        return pid, begun
 
     def in_line(self, work: Path, since: float, until: float) -> float:
         """The seconds between the two that commands of this worktree stood in line for a full test suite."""
@@ -2735,7 +2746,7 @@ class Tools:
 
         return suite.in_line(suite.waits(work, since), since, until)
 
-    def running(self, pid: int) -> bool:
+    def running(self, pid: int, started: str = "") -> bool:
         """Whether a command started here is still there. One that ended has written its exit code, unless it was killed."""
         try:
             os.kill(pid, 0)
@@ -2743,19 +2754,22 @@ class Tools:
             return False
         except PermissionError:
             pass
-        return True
+        return not transcripts.another(pid, started)
 
     def live_workshop(self, env: dict[str, str], *argv: str) -> str:
         """Runs workshop with another config and state, as a live check keeps its own."""
         return run(str(Path(__file__).resolve().parent.parent / "bin" / "workshop"), *argv, env=os.environ | env, timeout=600)
 
-    def stop_command(self, pid: int, grace: float = KILL_GRACE) -> None:
-        """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up."""
+    def stop_command(self, pid: int, grace: float = KILL_GRACE, started: str = "") -> None:
+        """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up. A number that went to another process is left alone."""
+        if transcripts.another(pid, started):
+            return
         try:
             os.killpg(pid, signal.SIGTERM)
         except ProcessLookupError:
             return
-        subprocess.Popen(["sh", "-c", 'sleep "$1"; kill -9 -"$2"', "sh", str(grace), str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        later = [sys.executable, "-P", "-c", KILL_LATER, str(Path(__file__).resolve().parents[1]), str(pid), str(grace), started]
+        subprocess.Popen(later, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     def commit_all(self, work: Path, message: str) -> list[str]:
         """Commits what the agents left, but for files that look like secrets. Returns their names, with the line where it's what was added that looks like one."""

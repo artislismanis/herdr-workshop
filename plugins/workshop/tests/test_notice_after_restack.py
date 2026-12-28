@@ -12,6 +12,7 @@ import test_engine_planning as planning
 from workshop.boardview import Standing
 from workshop.engine_base import Stop
 from workshop.remind import notice
+from workshop.store import write_whole
 
 PR = "https://example.test/pr/1"
 AGENT = "ws-fd420d-de-1-restack-1"
@@ -23,7 +24,7 @@ def age(engine, kind, seconds):
     log = engine.store.root / "events.jsonl"
     events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     then = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(timespec="seconds")
-    log.write_text("".join(json.dumps(e | {"at": then} if e.get("held_as", e["type"]) == kind else e) + "\n" for e in events), encoding="utf-8")
+    write_whole(log, "".join(json.dumps(e | {"at": then} if e.get("held_as", e["type"]) == kind else e) + "\n" for e in events))  # a new file, as the store reads only what a log gains
 
 
 def look(engine, after=0):

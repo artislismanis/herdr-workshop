@@ -604,6 +604,12 @@ class PlanningAgain(Case):
         self.assertFalse((self.kept() / "context.md").exists())
         self.assertEqual(acted(self.engine), [("rethink", "build")])
 
+    def test_rethink_stops_a_command_still_saved_by_its_start_time(self):
+        run = self.planned()
+        run.set_command(4242, "began")  # as a stop that failed leaves it
+        again = self.engine.rethink(run)
+        self.assertEqual((self.tools.stopped_started, again.command_pid, again.command_started), (["began"], 0, ""))
+
     def test_rethink_stops_on_a_tag_before_anything_changes(self):
         run = self.planned()
         self.tools.shadow = "The clone has a tag named `origin/main`"

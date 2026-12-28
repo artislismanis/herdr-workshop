@@ -23,7 +23,7 @@ from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
-from ..merging import saved_landing
+from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
@@ -147,10 +147,10 @@ def entries(engine: Engine, file: str) -> dict[str, Any]:
     return {key: entry for key, entry in read_state(engine.store, file).items() if sound(entry, {})}
 
 
-def listed(folder: Path) -> list[str]:
+def listed(folder: Path, runs: list[Run]) -> list[str]:
     """The run's agent writes this file, so it can hold anything."""
     try:
-        return listed_prs(folder)
+        return listed_prs(folder, runs)
     except (OSError, ValueError):
         return []
 
@@ -255,6 +255,27 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
     named = sorted(named_in(LINK.sub("", card["holds_up"])))
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
+
+
+def holding(engine: Engine, strict: bool) -> list[Found]:
+    """Each open gate and question from the Principal, for the holds of a merge in merging.py. It takes no lock and writes nothing, unlike `listing`. With `strict`, a STATE that can't be read raises, as it can't tell there is no question. Without, it counts as empty."""
+    store = engine.store
+    path = store.state_path(STATE)
+    try:
+        empty = path.exists() and not path.stat().st_size
+        state = {} if empty else store.read(STATE) if strict else read_state(store, STATE)
+        rows = state.get("rows", {})
+        if strict and not all(map(sound_row, rows.values())):
+            raise ValueError("a row has the wrong shape")
+    except (OSError, ValueError, AttributeError) as failed:
+        raise ToolError(f"{STATE} can't be read, so nothing merges: {failed}") from failed
+    asked = [principal_row(ident, {"since": "", **row}) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and "card" in row]
+    runs = store.all()
+    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you"]
+    if not gates:
+        return asked
+    log = by_run(store.history())
+    return [*(run_row(engine, run, log.get((run.repo, run.key), []), runs, False, logged=log) for run in gates), *asked]
 
 
 def waiting_on(runs: list[Run]) -> dict[tuple[str, str], list[str]]:
@@ -377,10 +398,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
                 continue
             covered.add(run.pr)
             folder = engine.store.files(run)
-            if (folder / MERGES).exists() and (urls := listed(folder)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
+            if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
                 continue  # your go is given, and one of them still waits for checks
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, row.group != "Needs you", waits, logged)
-            names = set(listed(folder)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
+            names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
             one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
             one.why_now += one.dropped
@@ -753,7 +774,7 @@ def send_series(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) ->
 def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: str, choice: str) -> int:
     """As the board sends a row of the card."""
     if command == "merge-listed" and one.run and not engine.person:
-        for url in listed_prs(engine.store.files(one.run)):
+        for url in listed_prs(engine.store.files(one.run), engine.store.all()):
             if why := merge_refusal(engine, cfg, repo_of(cfg, url)[0], url):
                 hold(engine, one, choice, ANSWER_KEY)
                 print(f"Only you can merge these: {why}. Press {ANSWER_KEY} on {one.ref} on the board.")
@@ -762,7 +783,7 @@ def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: s
 
 
 def send_merge(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) -> int:
-    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url)):
+    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url) or principal_hold(engine, cfg, one.url)):
         hold(engine, one, choice, MERGE_KEY)
         print(f"Only you can merge this: {why}. Press {MERGE_KEY} on it on the board.")
         return 0

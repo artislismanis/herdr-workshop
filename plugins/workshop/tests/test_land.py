@@ -339,12 +339,12 @@ class Lands(Case):
         return [line for line in out.getvalue().splitlines() if line.startswith("unmerged")]
 
     def test_a_gate_a_stop_or_a_principal_question_that_names_it_holds_it_and_status_says_why(self):
-        for kind in ("gate", "stop", "lead"):
+        for kind, read in (("gate", "holding"), ("stop", "listing"), ("lead", "holding")):
             for named in ("DE-1", URL, "#9"):
-                with self.subTest(kind=kind, named=named), mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
+                with self.subTest(kind=kind, named=named), mock.patch(f"workshop.features.asks.{read}", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
                     self.assertEqual(self.tick(), [])
                     self.assertEqual(self.status(), [f"unmerged repo/DE-1 an open decision names it: Is {named} safe to merge?"])
-        with mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", "lead", "Is DE-12 or #90 safe?")]):
+        with mock.patch("workshop.features.asks.holding", return_value=[asks.Found("x", "lead", "Is DE-12 or #90 safe?")]):
             self.assertEqual((self.tick(), self.status()), ([(URL, "a1")], []))
 
     def test_a_drafted_follow_up_that_names_it_holds_nothing(self):

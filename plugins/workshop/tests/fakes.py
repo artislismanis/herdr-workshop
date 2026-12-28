@@ -210,6 +210,7 @@ class FakeTools:
         self.prompts, self.lines, self.started, self.closed = [], [], [], []
         self.told = []
         self.commands, self.stopped, self.limits = [], [], []
+        self.running_started, self.stopped_started = [], []  # the start times `running` and `stop_command` were given
         self.envs, self.laid, self.proof_trees, self.missing, self.lay_fails, self.blocked, self.edited_under = [], [], [], [], False, [], []
         self.dead = set()  # pids of commands that were killed
         self.lined = []  # the start and end of each wait in line for a full suite
@@ -343,16 +344,18 @@ class FakeTools:
         self.commands.append(command)
         self.then = then
         self.limits.append((limit, stack_dump))
-        return 4242
+        return 4242, f"began-{len(self.commands)}"  # each command its own start time, as two may get one number
 
     def in_line(self, work, since, until):
         return suite.in_line(self.lined, since, until)
 
-    def running(self, pid):
+    def running(self, pid, started=""):
+        self.running_started.append((pid, started))
         return pid not in self.dead
 
-    def stop_command(self, pid):
+    def stop_command(self, pid, grace=0, started=""):
         self.stopped.append(pid)
+        self.stopped_started.append(started)
 
     def live_workshop(self, env, *argv):
         self.inner_calls = [*getattr(self, "inner_calls", []), (env, argv)]
@@ -451,7 +454,7 @@ class FakeTools:
     def start_reviewer(self, folder, work, model, effort, base, servers, launch, limit, closed):
         """A test ends one by writing its answer and exit code into the folder."""
         self.reviewers = [*getattr(self, "reviewers", []), {"folder": folder, "work": work, "model": model, "effort": effort, "launch": launch, "limit": limit, "closed": closed}]
-        return 5000 + len(self.reviewers)
+        return 5000 + len(self.reviewers), f"began-{5000 + len(self.reviewers)}"
 
     def since_checked(self, work, base, last):
         return "tree1" if self.contains(work, last) else ""

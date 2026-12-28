@@ -548,6 +548,7 @@ class StopOnMerge(OnAPr):
         self.assertEqual(self.engine.advance(run).current["id"], "qa")
         fix, _ = self.ends("CLOSED")
         self.assertEqual((self.tools.stopped, fix.command_pid, self.tools.pushes), ([4242], 0, 0))
+        self.assertEqual((self.tools.stopped_started, fix.command_started), (["began-1"], ""))
 
     def test_the_delivery_keeps_its_checkout_when_the_fix_ends(self):
         self.start()

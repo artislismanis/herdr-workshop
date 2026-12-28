@@ -424,8 +424,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.proof_laid = False  # the base's files went with the folder
         if run.phase.startswith("proof-"):  # the test runs in a folder that's gone
             if run.command_pid:
-                self.tools.stop_command(run.command_pid)
-            run.command_pid, run.phase = 0, ""
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+            run.set_command()
+            run.phase = ""
         if run.phase in ("prompted", "unsent"):  # what its agent did went with the folder, but for its commits
             run.phase = ""
         if changed:
