@@ -6,7 +6,7 @@
 
 | Part | Name in `page add` | What it holds |
 |---|---|---|
-| Needs you | `needs-you` | Each [open decision](asks.md), with what to do and where |
+| Needs you | `needs-you` | Each [open decision](asks.md), with [a step to take](#an-entry-under-needs-you) |
 | Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Those with a run come first. The queue follows |
 | Done today | `done` | Each merge and each finished analysis since midnight, local time |
 | Now | `now` | The runs under way, each with its step |
@@ -14,9 +14,36 @@
 
 Each work item has its number and title. The title comes from the run or from the saved backlog. Where neither has one, the page says `title not known`. Titles and added lines go on the page as one line each, with tokens hidden.
 
+## An entry under Needs you
+
+The first line has the entry number, then the work item and its title. A PR with no work item shows its PR number and title instead. The ask comes next, then the step under `Do:`.
+
+A question that names no work item starts with its ask. PR links are on their own line.
+
+`Holds up:` is there where more than this work item waits. A red base and a question with no work item have it too.
+
+The `3` below is the entry number.
+
+| What waits | Step |
+|---|---|
+| A stop, or a question from the Principal | Send `3 yes` in the chat. With no pick, ask for the options |
+| Whether to queue, or most gates | Ask in the chat for the question box, then click |
+| A merge | Send `Merge 3` in the chat |
+| A fix or a reply on your PR, or taking it out of draft | Send in the chat the words under `Do:` |
+
+For a merge or a step on your PR, the Principal can refuse. Then use a desk.
+
+An entry says `Needs a desk` for these:
+
+- A choice that waits for your own key, or a [protected edit](protected_edit.md).
+- A talk, a red base, a review or a draft of a run.
+- A stop with a broken card, or one that takes no answer.
+- A merge with no head commit, or one your config bars for the Principal.
+- A gate with more than four questions, or a question with no options.
+- A `release` or `after-merge-by-hand` gate with a file of steps. Its entry gives the path.
+
 ## What goes under which part
 
-- A `release` or `after-merge-by-hand` gate has steps to do by hand. "Needs you" gives the path of their file.
 - An open PR can outlast its run, as a draft or out for review. Its merge is under "Coming to you". Once workshop asks you for the merge, it moves to "Needs you".
 - The page leaves out a merge that has your go. It leaves out one that the tick makes too.
 - "Now" has prepare runs too. It also has runs that wait for a set time or a free slot.
