@@ -542,11 +542,14 @@ def saved_landing(store: Store, cfg: dict[str, Any], read: Callable[[str], dict[
     def rating(run: Run) -> str:
         return saved_cell(whole() if logged is None else latest(e for key in (run.key, f"prep-{run.key}") for e in logged.get((run.repo, key), [])), run)
 
-    def allows(run: Run) -> bool:
+    def cell(run: Run) -> str:
         ticked = landing.verdicts.get("cells", {}).get(run.pr)  # rated from the labels as the last tick read them
-        return run.repo in repos and (rating(run) if ticked is None else ticked) in allowed(cfg, run.repo, "merge")
+        return rating(run) if ticked is None else ticked
 
-    landing = Landing(*((read or partial(read_state, store))(file) for file in (MERGING, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS)), repos, allows)
+    def allows(run: Run) -> bool:
+        return run.repo in repos and cell(run) in allowed(cfg, run.repo, "merge")
+
+    landing = Landing(*((read or partial(read_state, store))(file) for file in (MERGING, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS)), repos, allows, cell)
     return landing
 
 

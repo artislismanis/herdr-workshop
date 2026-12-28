@@ -732,6 +732,7 @@ class Landing:
     verdicts: dict[str, Any] = field(default_factory=dict)
     repos: Collection[str] = ()
     allows: Callable[[Run], bool] = lambda run: False
+    cell: Callable[[Run], str] = lambda run: ""
 
     @cached_property
     def given(self) -> dict[str, str]:
