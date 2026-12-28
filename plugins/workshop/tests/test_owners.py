@@ -21,7 +21,7 @@ from workshop import __main__ as cli  # noqa: E402
 from workshop import owners, reason_codes, transcripts  # noqa: E402
 from workshop.boardview import LISTED, Standing  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.features import asks  # noqa: E402
+from workshop.features import asks, fresh_read  # noqa: E402
 from workshop.merging import saved_landing  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
@@ -134,7 +134,7 @@ class Owned(unittest.TestCase):
         self.assertEqual(set(owners.CODE_OWNERS), set(reason_codes.CODES))
         with mock.patch.dict(reason_codes.CODES, {"made-up": "x"}):
             self.assertNotEqual(set(owners.CODE_OWNERS), set(reason_codes.CODES))
-        cases = [({"reason_code": code}, "principal" if code in TO_PRINCIPAL else "person") for code in [*reason_codes.CODES, "", "made-up"]]
+        cases = [({"reason_code": code}, "principal" if code in TO_PRINCIPAL else "person") for code in [*reason_codes.CODES, "", "made-up"] if code != "fresh-read"]  # on no list with a chat, as the next test shows
         cases += [({"reason": reason, "reason_code": "failed"}, "person") for reason in (
             "build is blocked at Claude Code's trust prompt, so it can't start. Run `claude`.",
             "login: preflight failed, so build didn't run. See x.",
@@ -164,6 +164,21 @@ class Owned(unittest.TestCase):
                 self.session()
                 self.save(**fields)
                 self.assertEqual(self.owner()[0], owner)
+
+    def test_a_stop_for_a_fresh_read_is_the_principals_and_on_no_list(self):
+        self.session()
+        run = self.save(reason="The fresh read of this run advises to drop.", reason_code="fresh-read")
+        fresh_read.tick_ended(self.engine, self.cfg)
+        self.assertEqual(self.cards(), [])
+        self.assertEqual(owners.owner_of(self.saved(), asks.Found("run|r/1|", "stop", "?", run=run))[0], "principal")
+
+    def test_a_stop_for_a_fresh_read_is_yours_and_on_the_list_from_the_tick_after_the_chat_closes(self):
+        self.session()
+        self.save(reason="The fresh read of this run advises to drop.", reason_code="fresh-read")
+        fresh_read.tick_ended(self.engine, self.cfg)
+        (self.sessions / "1.json").unlink()
+        fresh_read.tick_ended(self.engine, self.cfg)
+        self.assertEqual(self.owner(), ("person", owners.NO_CHAT))
 
     def test_a_follow_up_is_yours_to_pick(self):
         self.store.write("follow-ups.json", {"drafts": [{"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "Tidy"}]})

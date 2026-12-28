@@ -131,6 +131,8 @@ Workshop flags a build over the [size target](../../plugins/workshop/workshop/fe
 
 From the second time one step sends work back, the builder writes a [design note](../../plugins/workshop/workshop/features/design_note.md) first.
 
+At the third send-back of a delivery with a plan, the step the work went to waits. A new agent does a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) of every round. The run then stops, and the Principal picks: go on, plan it again or drop.
+
 A build or CI fix that comes back, by a send-back or your retry, climbs one rung of its [effort ladder](../../plugins/workshop/workshop/features/ladder.md). A rung that does not fit the budget stops the run before the build, unless `budget_stop = false`.
 
 When a step passes its [soft limit](../../plugins/workshop/workshop/features/soft_limit.md), workshop asks its agent to finish. The message never stops the run.

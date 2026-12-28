@@ -456,7 +456,10 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     try:
         engine._follow(run, {"id": SENDER, "kind": "agent"}, rule, "NOT_SAFE", f"See {engine.store.files(run) / SECOND_CHECK}.")
     except Stop as stop:
+        from . import fresh_read  # here, as it imports `asks`, which loads this file
+
         run.step, run.phase, run.next_prompt = run.index_of("build"), "", rule["prompt"]  # where a retry goes on
+        fresh_read.note_send_back(engine, run, [SENDER], once_at="build")
         engine._stop_run(run, str(stop), code_of(stop))
     engine.save(run)
     _acted(engine, run, "sent")  # after the save, so a tick killed between them sends it again

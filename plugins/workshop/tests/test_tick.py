@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from collections import Counter
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
@@ -15,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop.features import otel, outcome_look
-from workshop import __main__ as cli, tools, workstreams  # noqa: E402
-from fakes import ALONE, FakeThrottle, FakeTools, allow_merges  # noqa: E402
+from workshop import __main__ as cli, outcomes, tools, workstreams  # noqa: E402
+from fakes import ALONE, FakeThrottle, FakeTools, allow_merges, merged_reads  # noqa: E402
 from workshop.engine import APPROVALS, WATCH, Engine, Stop  # noqa: E402
 from workshop.engine_base import CI_MINUTES, CI_SETTLE, DROPPED, MERGING, end_go  # noqa: E402
 from workshop.merging import cancel, finish_merges, fix_first, forget_updates, merge  # noqa: E402
@@ -1236,6 +1237,7 @@ class CheckOutcomes(unittest.TestCase):
         fix = {"title": "Fix it", "pull_request": {"html_url": "https://github.com/o/r/pull/11", "merged_at": "2026-11-02T10:00:00Z"}}
         self.tools.timeline.return_value = [{"event": "cross-referenced", "source": {"issue": fix}}]
         self.source.closed.return_value = True
+        self.tools.merged_reads.side_effect = partial(merged_reads, self.tools)
         self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: self.source, FakeThrottle(), clock=lambda: self.now)
         self.cfg = {"repos": {"r": {"path": str(self.root), "base": "dev", "source": "github"}}}
         self.merged("7")
@@ -1384,6 +1386,9 @@ class CheckOutcomes(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.look_on_its_own(busy)
         self.assertEqual(self.logged(), [])
+        self.now += outcomes.AGAIN - 60
+        self.tick()
+        self.started.assert_not_called()
         self.now += 60
         self.tick()
         self.started.assert_called_once_with("outcome-look")
@@ -1395,7 +1400,7 @@ class CheckOutcomes(unittest.TestCase):
             first = cli.look_outcomes(self.engine, self.cfg)
             self.now += 6 * 3600
             cli.look_outcomes(self.engine, self.cfg)
-        cli.look_again(self.engine, 0, first)
+        cli.look_again(self.engine, first)
         self.assertEqual(self.engine.store.read("outcomes.json")["looked"], self.now)
 
     def test_a_markdown_work_item_never_reads_as_reopened(self):

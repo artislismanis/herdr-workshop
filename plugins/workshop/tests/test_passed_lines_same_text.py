@@ -6,6 +6,7 @@ from test_engine_proof_hidden import TASKS, Hidden
 
 class SameText(Hidden):
     writes_notes = True
+    no_fresh_read = True
 
     def capped(self, run, first, second):
         for _ in range(3):
