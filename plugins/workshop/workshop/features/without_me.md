@@ -109,6 +109,7 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 
 - The work item has a size and a risk, from its labels or from `prepare`. The highest of each counts. The rating at the start of the run can raise them. It never fills in a missing one.
 - That size and risk are in `merge`.
+- The run has finished, where its PR [opened before the reviews](../../../../docs/reference/pipelines.md#the-draft-pr-opens-before-the-reviews). A run dropped in its reviews leaves the PR to you.
 - Nobody is still waiting for changes they requested. `admin` never skips that.
 - Someone approved the PR, if the branch rules need a review. `admin` skips this for what it lists. Where workshop can't read the branch rules, the merge waits for you.
 - Each check the base needs has passed. Where workshop can't read which ones those are, the merge waits for you too.

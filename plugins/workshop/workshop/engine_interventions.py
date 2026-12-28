@@ -10,7 +10,7 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -337,6 +337,7 @@ class Interventions:
         self._rearm(run)
         if person:
             self._intervened(run, "retry", said=note or "retry", settles=settles)
+            self._accept_leaks(run)
             if run.fixing:  # you've looked, so its issue gets its pushes back
                 self._forget_pushes(run)
         if accept_hooks and run.hooks_pending:
@@ -360,6 +361,8 @@ class Interventions:
         step = run.current
         if step is not None:
             run.passed.pop(step["id"], None)  # a retry is a deliberate request to look again
+            if step["kind"] == "ci":
+                run.checks_started = ""
         if step is not None and step.get("proposals"):
             try:
                 self._proposals(run)
@@ -610,6 +613,7 @@ class Interventions:
         self._lose_go(run, "was resumed")
         if person:
             self._intervened(run, "resume")
+            self._accept_leaks(run)
         # A live agent may already have finished its step, so check it before prompting again.
         try:
             status = self.tools.agent_status(run.step_agent or run.agent) if run.phase == "prompted" else "gone"
@@ -1289,6 +1293,8 @@ class Interventions:
             lines.append(f"Held: {run.held} The next tick after it clears carries on.")
         elif run.phase == "prompted":
             lines.append(f"Waiting for agent {run.step_agent or run.agent}. See it in herdr workspace {run.key}.")
+        elif run.phase == BESIDE:
+            lines.append("Its findings wait for the checks on the PR, so both go back in one trip.")
         if facts["own_rework"]:
             lines.append(f"Rework started without your yes, as {facts['own_rework']}.")
         if facts["second_check_waits"]:

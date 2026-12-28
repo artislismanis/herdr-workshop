@@ -1,3 +1,3 @@
 # Work item to reviewed draft PR with green CI and Copilot's threads answered. The steps are in ../steps.toml, and `docs/reference/pipelines.md`, Pipelines, says how to change them.
 work_item_stage = "Plan and Design"
-steps = ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"]
+steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci", "copilot"]

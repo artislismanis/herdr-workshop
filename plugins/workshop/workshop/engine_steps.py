@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .proof import bug_flag, form_problems
@@ -394,6 +394,9 @@ class Steps:
     def _agent(self, run: Run, step: dict[str, Any]) -> None:
         from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
 
+        if run.phase == BESIDE:
+            self._route_reviews(run) if run.paired(step) else self._route_alone(run, step)
+            return
         if run.phase.startswith("proof-"):
             if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
@@ -407,6 +410,9 @@ class Steps:
                 self._route_reviews(run)
                 if run.current != step or run.phase:
                     return
+            elif run.ci_beside(step) and run.reads.get(step["id"], ["", ""])[1] in step.get("then", {}):  # a stop kept its findings from going back
+                self._route_alone(run, step)
+                return
             if self._unchanged(run, step):
                 return
             if not self._held(run):
@@ -1559,6 +1565,8 @@ class Steps:
         rule = step.get("then", {}).get(verdict)
         if run.paired(step):
             run.reads[step["id"]] = [run.seen_by.get(step["id"], ""), verdict]
+        elif run.ci_beside(step):
+            run.reads[step["id"]] = [run.seen_by.get(step["id"], ""), verdict]  # kept while the checks beside it finish
         elif not moves_branch(step):
             run.reads.pop(step["id"], None)  # this verdict acts now, so an older one holds nothing
         if rule is None:
@@ -1568,6 +1576,8 @@ class Steps:
                 self._post(run, report.read_text(encoding="utf-8"))
         if run.paired(step):
             self._route_reviews(run)
+        elif run.ci_beside(step):
+            self._route_alone(run, step)
         elif rule is None:
             run.step, run.phase = run.step + 1, ""
         else:

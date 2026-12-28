@@ -24,7 +24,7 @@ Write a pipeline with the shipped one's name, in one of the folders above. List 
 
 ```toml
 work_item_stage = "Plan and Design"
-steps = ["tasks", "build", "qa", "proof", "ai-review", "licences", "open-pr", "ci"]
+steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "licences", "ci"]
 
 [step.ai-review]
 effort = "xhigh"
