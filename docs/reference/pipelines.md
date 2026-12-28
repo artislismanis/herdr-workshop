@@ -79,6 +79,7 @@ In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then ru
 - **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
 - **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.
 - **Red beside a pass:** the run goes back before `pr-text` starts.
+- **Red on the base too:** where the base fails the same tests, the failed checks don't go back. See [the rules beside the reviews](../../plugins/workshop/workshop/features/red_base.md#beside-the-reviews).
 - **The end:** a run with a `ci` step ends only once `ci` is happy with its last commit.
 
 #### `gitleaks` reads the commits before each push

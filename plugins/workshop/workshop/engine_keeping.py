@@ -366,7 +366,7 @@ class Keeping:
         if state == "failed":
             from .features import red_base  # here, as `workshop update` loads no feature file
 
-            if red_base.holds(self, run, step, head, checks, needed, deadline):
+            if red_base.holds(self, run, step, head, checks, needed, self.clock() > deadline):
                 return
         # A CI fix has checks to wait for. A conflict's may be in a repo with none.
         if state == "none" and (run.resolving or not run.fixing) and self.clock() - run.started_at > CI_NONE:

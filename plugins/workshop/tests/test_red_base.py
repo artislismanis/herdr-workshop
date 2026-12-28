@@ -18,6 +18,7 @@ from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
+import test_early_pr as early  # noqa: E402
 import test_engine_keeping as keeping  # noqa: E402
 from fakes import Case, FakeTools, to_draft  # noqa: E402
 
@@ -25,8 +26,16 @@ ACTIONS = "https://github.com/o/r/actions/runs"
 # The case of 27 December: the test ran in part 2 on main and in part 3 on the PR.
 TEST = "plugins/workshop/tests/test_config_reference.py::Page::test_every_table_the_scan_cannot_follow_is_listed"
 OTHER = "plugins/workshop/tests/test_reason_code.py::EachPlace::test_each_stop_gives_a_code"
-SUMMED = ["##[group]Run echo \"Results of the parts: $RESULTS\"", "\x1b[36;1mecho \"Results\"\x1b[0m", "##[endgroup]", "Results of the parts: success success failure", "##[error]Process completed with exit code 1."]
 LINT = ["##[group]Run ./lint.sh", "docs/a.md: a line with an em-dash", "##[error]Process completed with exit code 1."]
+
+
+def summed(results):
+    """The step of the `test` job of this repo, which lists the result of each part."""
+    said = 'echo "Results of the parts: $RESULTS"'
+    return [f"##[group]Run {said}", f"\x1b[36;1m{said}\x1b[0m", '\x1b[36;1m[ "$RESULTS" = "success success success" ]\x1b[0m', "env:", f"  RESULTS: {results}", "##[endgroup]", f"Results of the parts: {results}", "##[error]Process completed with exit code 1."]
+
+
+SUMMED = summed("success success failure")
 
 
 def link(run, job):
@@ -350,7 +359,7 @@ class GoesBack(Held):
 
     def test_no_commit_of_main_has_finished_checks(self):
         run = self.at_ci()
-        self.base(check("test", "IN_PROGRESS", link(1, 19)))
+        self.base(check("test", "CANCELLED", link(1, 19)))
         self.pr_red(TEST)
         self.assert_unread(self.later(run))
 
@@ -404,15 +413,17 @@ class MainMoves(Held):
         self.assertEqual((run.held_since, len(self.tools.logs_read), len(self.logged("base_wait"))), (held, 6, 1))
         self.assertEqual(self.green_after(run).red_base, {})
 
-    def test_the_last_finished_commit_decides_while_the_newest_runs(self):
-        for name, back in ((TEST, False), (OTHER, True)):
+    def test_only_the_newest_commit_ends_the_wait_and_only_once_it_has_ended(self):
+        for name in (TEST, OTHER):
             with self.subTest(name=name):
                 self.setUp()
                 run = self.waiting(TEST)
                 self.base_red(name, run=2, sha="m2")
                 self.base(check("test", "IN_PROGRESS", link(3, 39)), sha="m3", under=("m2", "m1"))
-                run = self.later(run)
-                self.assert_went_back(run) if back else self.assert_waits(run)
+                run = self.later(run, 5 * 3600)
+                self.assert_waits(run)
+                self.base_red(OTHER, run=3, sha="m3")
+                self.assert_went_back(self.later(run))
 
     def test_a_green_commit_under_one_that_runs_keeps_it(self):
         run = self.waiting(TEST)
@@ -454,23 +465,39 @@ class Formats(Held):
         self.assert_waits(run)
         self.assertIn("tests/a.bats: adds", run.held)
 
-    def test_a_job_with_no_test_name_holds_where_main_has_the_same_words(self):
+    def no_test(self, ours, theirs, step="Lint", there="Lint", job="checks"):
+        """A job that names no test, red on both sides, beside the job that sums up the others."""
+        self.setUp()
         run = self.at_ci()
-        self.base(self.job(1, 11, "checks", LINT, "Lint"), self.job(1, 19, "test", SUMMED, "every part passed"))
-        self.tools.ci = [check("checks", "FAILURE", link(5, 51)), self.job(5, 59, "test", SUMMED, "every part passed")]
-        self.tools.logs[link(5, 51)] = log("checks", "Lint", LINT, at="2026-12-28T17")
-        run = self.later(run)
-        self.assert_waits(run)
-        self.assertEqual(run.held, "Waits for main to be green. It fails there too: checks, and 1 more.")
+        self.base(self.job(1, 11, job, theirs, there), self.job(1, 19, "test", summed("failure success success"), "every part passed"))
+        self.tools.ci = [self.job(5, 51, "checks", ours, step), self.job(5, 59, "test", summed("failure failure success"), "every part passed")]
+        return self.later(run)
 
-    def test_a_job_with_no_test_name_goes_back_where_the_words_or_the_step_differ(self):
-        for why, lines, step in (("words", ["docs/b.md: too long", *LINT], "Lint"), ("step", LINT, "other")):
+    def test_a_job_with_no_test_name_holds_where_main_fails_it_at_the_same_step(self):
+        for why, theirs in (("same words", LINT), ("other words", ["docs/b.md: too long", *LINT])):
             with self.subTest(why=why):
-                self.setUp()
-                run = self.at_ci()
-                self.base(self.job(1, 11, "checks", LINT, "Lint"), self.job(1, 19, "test", SUMMED, "every part passed"))
-                self.tools.ci = [self.job(5, 51, "checks", lines, step), self.job(5, 59, "test", SUMMED, "every part passed")]
-                self.assert_went_back(self.later(run))
+                run = self.no_test(LINT, theirs)
+                self.assert_waits(run)
+                self.assertEqual(run.held, "Waits for main to be green. It fails there too: checks, and 1 more.")
+
+    def test_a_job_with_no_test_name_goes_back_where_the_job_or_the_step_differs(self):
+        for why, change in (("step", {"there": "free evals"}), ("job", {"job": "lint"})):
+            with self.subTest(why=why):
+                self.assert_went_back(self.no_test(LINT, LINT, **change))
+
+    def test_a_job_with_no_test_name_goes_back_where_main_names_a_test_in_it(self):
+        self.assert_went_back(self.no_test(["--- FAIL: TestAdds (0.00s)", LINT[-1]], pytest_lines(TEST)))
+
+    def test_the_job_that_sums_up_the_others_holds_with_other_words_on_each_side(self):
+        run = self.at_ci()
+        self.base(self.job(1, 11, "bats", bats_lines("adds")), self.job(1, 12, "workshop (2)", pytest_lines(TEST)), self.job(1, 19, "test", summed("success failure failure"), "every part passed"))
+        self.pr_red(TEST)
+        self.assert_waits(self.later(run))
+
+    def test_a_log_cut_short_before_any_name_is_not_read(self):
+        for ours, theirs in ((LINT[:2], LINT), (LINT, LINT[:2])):
+            with self.subTest(ours=len(ours)):
+                self.assert_unread(self.no_test(ours, theirs))
 
 
 class SubTests(unittest.TestCase):
@@ -525,20 +552,20 @@ class BatsFailures(unittest.TestCase):
 class WholeLogs(unittest.TestCase):
     """A job log with no step names, as `gh` can give it."""
 
-    def read(self, *lines, step="UNKNOWN STEP"):
+    BEFORE = ["Worker ID: {a1}", "##[group]Run actions/checkout@v5", "Checked out", "##[group]Run pytest", "====== 9 passed in 1.00s ======="]
+
+    def read(self, *lines):
         from workshop.features.red_base import failed_steps
 
-        return [(tests, mark) for _, tests, mark in failed_steps(log("test", step, lines))]
+        return failed_steps(log("test", "UNKNOWN STEP", lines))
 
-    def test_only_the_steps_that_failed_are_in_it(self):
-        before = ["Worker ID: {a1}", "##[group]Run actions/checkout@v5", "Checked out", "##[group]Run pytest", "====== 9 passed in 1.00s ======="]
-        self.assertEqual(self.read(*before, *SUMMED, "Post job cleanup."), self.read(*SUMMED, step="every part passed"))
-        self.assertEqual(self.read(*before, *pytest_lines(TEST), *SUMMED), self.read(*pytest_lines(TEST), step="a") + self.read(*SUMMED, step="b"))
+    def test_the_tests_in_it_are_read(self):
+        self.assertEqual(self.read(*self.BEFORE, *pytest_lines(TEST), "Post job cleanup."), [["UNKNOWN STEP", [TEST]]])
+        self.assertEqual(self.read(*self.BEFORE, *SUMMED), [["UNKNOWN STEP", []]])
 
-    def test_a_log_with_no_failed_step_in_it_is_refused(self):
-        for lines in (["Worker ID: {a1}", "##[error]No runner"], ["##[group]Run pytest", "The job was cut short"]):
-            with self.subTest(lines=lines), self.assertRaises(ToolError):
-                self.read(*lines)
+    def test_a_log_with_no_error_in_it_is_refused(self):
+        with self.assertRaises(ToolError):
+            self.read(*self.BEFORE)
 
 
 class HostileLogs(unittest.TestCase):
@@ -574,8 +601,140 @@ class WhichCommit(Held):
     def test_the_last_finished_commit_decides_while_the_newest_runs(self):
         self.assert_waits(self.running_on_top(TEST))
 
-    def test_it_goes_back_where_that_commit_passed_the_test(self):
-        self.assert_went_back(self.running_on_top(OTHER))
+    def assert_looks_again(self, run):
+        self.assertEqual((run.stands, run.current["id"], run.waits_for_base, run.loops.get("ci", 0)), ("working", "ci", False, 0), run.reason)
+
+    def test_the_newest_has_its_say_where_that_commit_passed_the_test(self):
+        for name in (TEST, OTHER):
+            with self.subTest(name=name):
+                self.setUp()
+                run = self.running_on_top(OTHER)
+                self.assert_looks_again(run)
+                self.base_red(name, run=2, sha="m2")
+                run = self.later(run)
+                self.assert_waits(run) if name == TEST else self.assert_went_back(run)
+
+    def test_at_the_time_limit_it_goes_back(self):
+        self.assert_went_back(self.later(self.running_on_top(OTHER), 61 * 60))
+
+    def over_a_green_commit(self, *newest):
+        run = self.at_ci()
+        self.base_green("m1")
+        self.base(*newest, sha="m2", under=("m1",))
+        self.pr_red(TEST)
+        return self.later(run)
+
+    def test_a_failure_on_the_newest_holds_while_another_run_of_it_goes(self):
+        run = self.over_a_green_commit(self.job(3, 32, "workshop (2)", pytest_lines(TEST)), self.job(3, 39, "test", SUMMED, "every part passed"), check("slow", "IN_PROGRESS", link(4, 41)))
+        self.assert_waits(run)
+
+    def test_a_failure_in_a_run_that_still_goes_is_read_once_it_ends(self):
+        failed = self.job(3, 32, "workshop (2)", pytest_lines(TEST))
+        run = self.over_a_green_commit(failed, check("workshop (1)", "IN_PROGRESS", link(3, 31)))
+        self.assert_looks_again(run)
+        self.assertNotIn(link(3, 32), self.tools.logs_read)
+        self.base(failed, check("workshop (1)", "SUCCESS", link(3, 31)), self.job(3, 39, "test", SUMMED, "every part passed"), sha="m2", under=("m1",))
+        self.assert_waits(self.later(run))
+
+    def test_a_newest_that_turns_green_sends_it_back(self):
+        run = self.over_a_green_commit(check("test", "IN_PROGRESS", link(3, 39)))
+        self.assert_looks_again(run)
+        self.base_green("m2")
+        self.assert_went_back(self.later(run))
+
+    def test_a_newest_with_no_finished_commit_under_it_is_looked_at_again(self):
+        run = self.at_ci()
+        self.base(check("test", "IN_PROGRESS", link(1, 19)))
+        self.pr_red(TEST)
+        self.assert_looks_again(self.later(run))
+
+
+class BesideTheReviews(early.Early):
+    """The checks beside the reviews ask the same of main, and start no wait: docs/reference/pipelines.md, The draft PR opens before the reviews."""
+
+    job, base, base_red, pr_red, read_checks = Held.job, Held.base, Held.base_red, Held.pr_red, Held.read_checks
+    SLOW = check("slow", "IN_PROGRESS", link(8, 81))
+
+    def review(self, ours=(TEST,), theirs=(TEST,), security=False):
+        self.setUp()
+        self.tools.required, self.on_base, self.tools.commit_checks = ["test"], {}, self.read_checks
+        self.to_review(security)
+        self.base_red(*theirs)
+        self.pr_red(*ours)
+
+    def at_step(self):
+        return self.at(), self.run_.loops.get("ci", 0), self.run_.waits_for_base
+
+    def test_reviews_that_pass_go_on_and_ci_starts_the_wait(self):
+        for security in (False, True):
+            with self.subTest(security=security):
+                self.review(security=security)
+                self.says("ai-review", early.PASS)
+                if security:
+                    self.says("security", early.PASS)
+                self.assertEqual(self.at_step(), ("pr-text", 0, False))
+                self.assertEqual(self.logged("base_wait"), [])
+                self.says("pr-text", early.READY)
+                self.later()
+                self.assertEqual((self.at_step(), self.builds), (("ci", 0, True), 1))
+                self.assertEqual(len(self.tools.logs_read), 4)
+
+    def test_findings_go_back_alone(self):
+        for security in (False, True):
+            with self.subTest(security=security):
+                self.review(security=security)
+                self.run_.loops["ci"] = 2  # a round of `ci` would stop the run here
+                self.engine.save(self.run_)
+                self.says("ai-review", early.BLOCKS)
+                if security:
+                    self.says("security", early.PASS)
+                self.assertEqual((self.at_step(), self.run_.loops["ai-review"], self.run_.red_base), (("build", 2, False), 1, {}), self.run_.reason)
+                self.assertNotIn("ci.md", self.told())
+
+    def test_a_test_that_fails_on_the_pr_alone_goes_back(self):
+        for said in (early.PASS, early.BLOCKS):
+            with self.subTest(said=said[-10:]):
+                self.review(ours=(TEST, OTHER))
+                self.says("ai-review", said)
+                self.assertEqual((self.at_step(), self.run_.red_base), (("build", 1, False), {}))
+                self.assertIn(str(self.kept() / "ci.md") if said == early.BLOCKS else "CI is failing on", self.told())
+
+    def test_a_log_that_cant_be_read_goes_back(self):
+        self.review()
+        self.tools.logs[link(1, 12)] = ToolError("log not found")
+        self.says("ai-review", early.PASS)
+        self.assertEqual(self.at_step(), ("build", 1, False))
+
+    def test_a_main_that_still_runs_holds_findings_but_no_pass(self):
+        for said, at in ((early.PASS, "pr-text"), (early.BLOCKS, "ai-review")):
+            with self.subTest(at=at):
+                self.review(theirs=(OTHER,))
+                self.base(check("test", "IN_PROGRESS", link(2, 29)), sha="m2", under=("m1",))
+                self.says("ai-review", said)
+                self.later()
+                self.assertEqual(self.at_step(), (at, 0, False))
+        self.base_red(TEST, run=2, sha="m2")
+        self.later()
+        self.assertEqual((self.at_step(), len(self.prompts("ai-review"))), (("build", 0, False), 1))
+
+    def test_findings_wait_for_main_no_longer_than_the_time_limit(self):
+        self.review(theirs=(OTHER,))
+        self.base(check("test", "IN_PROGRESS", link(2, 29)), sha="m2", under=("m1",))
+        self.says("ai-review", early.BLOCKS)
+        self.later(61 * 60)
+        self.assertEqual(self.at_step(), ("build", 1, False))
+
+    def test_a_pass_beside_checks_that_still_run_goes_on(self):
+        self.review()
+        self.tools.ci.append(self.SLOW)
+        self.says("ai-review", early.PASS)
+        self.assertEqual(self.at_step(), ("pr-text", 0, False))
+
+    def test_no_answer_from_github_leaves_it_to_ci(self):
+        self.review()
+        self.on_base["m1"] = Offline("no route")
+        self.says("ai-review", early.PASS)
+        self.assertEqual(self.at_step(), ("pr-text", 0, False))
 
 
 class StillRunning(Held):
@@ -656,12 +815,9 @@ class Rules(Held):
         return rng, run, self.pr <= set(base), slow
 
     def passes_there(self):
-        """Whether the last finished commit of main passes a failed test of the PR. A broken read gives no answer."""
-        for sha in self.tools.history:
-            if isinstance(self.on_base[sha], Exception):
-                return False
-            if sha in self.fails:
-                return not self.pr <= self.fails[sha]
+        """Whether the newest commit of main passes a failed test of the PR. One that still runs, or can't be read, gives no answer."""
+        newest = self.tools.history[0]
+        return newest in self.fails and not self.pr <= self.fails[newest]
 
     def turn(self, rng, at):
         """main, as it is at the next tick."""

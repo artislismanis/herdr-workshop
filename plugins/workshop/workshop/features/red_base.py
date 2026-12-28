@@ -1,8 +1,7 @@
 """A `ci` step whose failed tests all fail on the base too waits for the base: red_base.md."""
 
-import hashlib
 import re
-from itertools import chain, pairwise, takewhile
+from itertools import chain, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -56,26 +55,16 @@ def failed_tests(lines: list[str]) -> list[str]:
     return named + bats
 
 
-def _failed_parts(lines: list[str]) -> list[list[str]]:
-    """The failed steps in the whole log of a job, each from its `Run` line to its last error, as `gh` cuts them."""
-    starts = [at for at, line in enumerate(lines) if line.startswith("##[group]Run ")]
-    parts = []
-    for start, end in pairwise([*starts, len(lines)]):
-        if errors := [at for at in range(start, end) if lines[at].startswith("##[error]")]:
-            parts.append(lines[start : errors[-1] + 1])
-    return parts
-
-
 def failed_steps(log: str) -> list[list[Any]]:
-    """Each failed step of a job: its name, its failed tests and a mark of its words, with the times left out."""
+    """Each failed step of a job: its name and its failed tests."""
     steps: dict[str, list[str]] = {}
     for line in log.splitlines():
         _, step, said = line.split("\t", 2)
         steps.setdefault(step, []).append(COLOUR.sub("", TIME.sub("", said.removeprefix("\ufeff"))))
-    parts = [(step, part) for step, lines in steps.items() for part in (_failed_parts(lines) if step == UNKNOWN else [lines])]
-    if not parts:
-        raise ToolError("the log of a failed job has no failed step in it")
-    return [[step, failed_tests(part), hashlib.sha256("\n".join(part).encode()).hexdigest()] for step, part in parts]
+    read = [[step, failed_tests(lines)] for step, lines in steps.items()]
+    if not read or any(not tests and not any(line.startswith("##[error]") for line in steps[step]) for step, tests in read):
+        raise ToolError("the log of a failed job ends before its error")
+    return read
 
 
 def green(checks: list[dict[str, str]], required: list[str]) -> bool:
@@ -95,12 +84,20 @@ def _run_of(check: dict[str, str]) -> str:
     return found[1] if found else check["link"]
 
 
+def _logged(checks: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The checks whose run has ended, as GitHub gives a log only then."""
+    going = {_run_of(c) for c in checks if unfinished([c])}
+    return [c for c in checks if _run_of(c) not in going]
+
+
 def _decides(engine: Engine, run: Run, tip: str, newest: list[dict[str, str]], required: list[str]) -> list[dict[str, str]]:
-    """The checks of the last commit of the base whose checks have all ended."""
+    """The checks of the last commit of the base whose checks have all ended. None is no fault while the newest still runs."""
     older = engine.tools.first_parents(Path(run.worktree), tip, LOOK_BACK)[1:]
     for checks in chain([newest], (engine.tools.commit_checks(owner_repo(run.pr), sha) for sha in older)):
         if _ended(checks, required):
             return checks
+    if unfinished(newest):
+        return []
     raise ToolError(f"no recent commit of {run.base} has all its checks ended")
 
 
@@ -117,60 +114,75 @@ def _steps(engine: Engine, run: Run, checks: list[dict[str, str]]) -> list[tuple
 
 
 def _all_fail_there(ours: list[tuple[Any, ...]], base: list[tuple[Any, ...]]) -> bool:
-    tests = {test for _, _, failed, _ in base for test in failed}
-    words = {(job, name, mark) for job, step, failed, mark in base if not failed for name in (step, "")}
+    """Each test by its full name. A step that names no test needs the same job red at the same step, where `gh` could tell the steps apart."""
+    tests = {test for *_, failed in base for test in failed}
+    nameless = {(job, step) for job, step, failed in base if not failed}
 
-    def there(job: str, step: str, mark: str) -> bool:
-        return any((job, name, mark) in words for name in ([""] if step == UNKNOWN else [step, UNKNOWN]))
+    def there(job: str, step: str) -> bool:
+        return any(job == name and (step == other or UNKNOWN in (step, other)) for name, other in nameless)
 
-    return all(set(failed) <= tests if failed else there(job, step, mark) for job, step, failed, mark in ours)
-
-
-def holds(engine: Engine, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], required: set[str], deadline: float) -> bool:
-    """Whether `ci` stays where it is, as its red can be the base's. False sends the run back."""
-    if run.on_a_pr or run.below or "goto" not in step.get("then", {}).get("FAILED", {}):
-        return False
-    try:
-        if _judge(engine, run, head, checks, sorted(required), deadline):
-            return True
-    except Offline:
-        raise
-    except STOPS as failed:
-        engine.store.event(run, "check_failed", reason=f"whether {run.base} fails the same tests: {failed}")
-    run.red_base = {}
-    return False
+    return all(set(failed) <= tests if failed else there(job, step) for job, step, failed in ours)
 
 
-def _judge(engine: Engine, run: Run, head: str, checks: list[dict[str, str]], required: list[str], deadline: float) -> bool:
-    """Starts the wait, or leaves the step to look again while checks still run."""
-    red = [c for c in checks if c["state"] in FAILED_CHECKS]
-    if not red:
-        return False
+def asks(engine: Engine, run: Run, ci: dict[str, Any], checks: list[dict[str, str]], required: set[str], late: bool) -> str:
+    """Whether the base fails the same way as these checks of the PR: `yes`, `no`, or `later` while checks that can settle it still run. It starts no wait."""
+    answer = "no"
+    if not run.on_a_pr and not run.below and "goto" in ci.get("then", {}).get("FAILED", {}):
+        try:
+            answer = _compare(engine, run, checks, sorted(required), late)
+        except Offline:
+            raise
+        except STOPS as failed:
+            engine.store.event(run, "check_failed", reason=f"whether {run.base} fails the same tests: {failed}")
+    if answer == "no":
+        run.red_base = {}
+    return answer
+
+
+def _compare(engine: Engine, run: Run, checks: list[dict[str, str]], required: list[str], late: bool) -> str:
+    if ci_state(checks) != "failed":  # only a check that GitHub skipped is at fault
+        return "no"
     tip = engine.tools.tip(Path(run.worktree), run.base)
     newest = engine.tools.commit_checks(owner_repo(run.pr), tip)
     if green(newest, required):
-        return False
-    base_red = [c for c in _decides(engine, run, tip, newest, required) if c["state"] in BASE_RED]
-    if not base_red:
-        return False
-    going = {_run_of(c) for c in checks if unfinished([c])}  # GitHub gives a log once its run has ended
-    ours = _steps(engine, run, [c for c in red if _run_of(c) not in going])
-    if ours and not _all_fail_there(ours, _steps(engine, run, base_red)):
-        return False
+        return "no"
+    ours = _steps(engine, run, [c for c in _logged(checks) if c["state"] in FAILED_CHECKS])
+
+    def fails(base: list[dict[str, str]]) -> bool:
+        theirs = [c for c in _logged(base) if c["state"] in BASE_RED]
+        return bool(theirs) and (not ours or _all_fail_there(ours, _steps(engine, run, theirs)))
+
+    going = unfinished(newest)
+    if not fails(_decides(engine, run, tip, newest, required)) and not (going and fails(newest)):
+        return "later" if going and not late else "no"
     if unfinished(checks):
-        return engine.clock() <= deadline
-    failed = sorted({test for _, _, found, _ in ours for test in found})
+        return "no" if late else "later"
+    return "yes"
+
+
+def holds(engine: Engine, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], required: set[str], late: bool) -> bool:
+    """Whether `ci` stays where it is, as its red can be the base's. Starts the wait once that is sure. False sends the run back."""
+    answer = asks(engine, run, step, checks, required, late)
+    if answer == "yes":
+        _start(engine, run, head, [c for c in checks if c["state"] in FAILED_CHECKS], sorted(required))
+    return answer != "no"
+
+
+def _start(engine: Engine, run: Run, head: str, red: list[dict[str, str]], required: list[str]) -> None:
+    ours = _steps(engine, run, red)
+    failed = sorted({test for *_, found in ours for test in found})
     first, *rest = failed or sorted({job for job, *_ in ours})
     said = f"Waits for {run.base} to be green. It fails there too: {first}{f', and {len(rest)} more' if rest else ''}."
     run.red_base |= {"head": head, "required": required, "said": said, "red": [{"name": c["name"], "link": c["link"]} for c in red]}
     run.held_since = engine.clock()
     run.hold_back(said, "base")
     engine.store.event(run, "base_wait", reason=said, tests=failed)
-    return True
 
 
 def _still_fails(engine: Engine, run: Run, tip: str, newest: list[dict[str, str]]) -> bool:
-    """Whether a base that isn't green still fails each test the run waits on."""
+    """Whether a base that isn't green still fails each test the run waits on. While its newest commit runs, that one has yet to say."""
+    if unfinished(newest):
+        return True
     red, required = run.red_base["red"], run.red_base["required"]
     theirs = _decides(engine, run, tip, newest, required)
     base_red = [c for c in theirs if c["state"] in BASE_RED]
