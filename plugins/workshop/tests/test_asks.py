@@ -553,6 +553,15 @@ class Listed(unittest.TestCase):
         self.store.write("dropped-merges.json", {PR: {"why": "a check failed", "run": "r/1", "told": True}})
         self.assertIn("Your go on #9 was dropped: a check failed", self.only()["why_now"])
 
+    def test_a_listed_pr_whose_go_has_ended_has_a_row_of_its_own(self):
+        run, other = self.stop("1", stands="wait", step=2, reason="Merge these?"), "https://github.com/o/r/pull/8"
+        (self.store.files(run) / "merges.md").write_text(f"{other}\n{PR}\n", encoding="utf-8")
+        (self.store.files(run) / "merge-heads.json").write_text(json.dumps({other: "a1", "held": {PR: "a check failed"}}), encoding="utf-8")
+        self.pr()
+        self.store.write("dropped-merges.json", {PR: {"why": "a check failed", "run": "r/1", "told": True}})
+        rows = {one["ref"]: " ".join(one["why_now"]) for one in self.listed()}
+        self.assertEqual((sorted(rows), "was dropped" in rows["r/1"]), ([PR, "r/1"], False))
+
     def test_a_dropped_go_stays_while_the_run_of_its_pr_is_stopped(self):
         self.stop("1", pr=PR)
         self.pr()

@@ -9,7 +9,7 @@ from . import gate_background, stops
 from .boardview import EDIT_HALF, asked_of_you, edit_counts, files_name
 from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
-from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
+from .engine_base import COMMITTED_SECRET, DATA_WAIT, at_gate, at_rework_gate, fix_step, merge_heads, offered_prs
 from .gate_background import shown
 from .operator import current_look, question, read, repeated, suggestion
 from .reason_codes import leaked, moved, pushed_over
@@ -145,7 +145,7 @@ def step_file(engine: Engine, run: Run) -> Path | None:
 def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
     folder = engine.store.files(run)
     heads = merge_heads(folder)
-    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder, engine.store.all()))
+    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in offered_prs(folder, engine.store.all()))
 
 
 def cards(engine: Engine, run: Run) -> list[Ask]:
@@ -210,8 +210,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
         rows = (*[(f"Read the diff and answer in a terminal: `workshop {APPLY_EDIT} {named(run)}`", APPLY_EDIT, "")] * stops.fits(engine, run, APPLY_EDIT), ("Drop it", DROP_IT, ""))
         return [Ask(named(run), asked, (*[EDIT_HALF] * run.edit_write, *edit_counts(run), *reasons), rows, typed, command)]
     merge, own = [], options
-    if (engine.store.files(run) / MERGES).exists():
-        count = len(listed_prs(engine.store.files(run), []))
+    if count := len(offered_prs(engine.store.files(run), engine.store.all())):
         merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
     if guarded(run):

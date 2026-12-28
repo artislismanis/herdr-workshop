@@ -19,7 +19,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
-from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs, offered_prs
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
@@ -153,10 +153,10 @@ def entries(engine: Engine, file: str) -> dict[str, Any]:
     return {key: entry for key, entry in read_state(engine.store, file).items() if sound(entry, {})}
 
 
-def listed(folder: Path, runs: list[Run]) -> list[str]:
+def listed(folder: Path, runs: list[Run], read: Callable[[Path, list[Run]], list[str]] = listed_prs) -> list[str]:
     """The run's agent writes this file, so it can hold anything."""
     try:
-        return listed_prs(folder, runs)
+        return read(folder, runs)
     except (OSError, ValueError):
         return []
 
@@ -419,7 +419,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
                 continue  # your go is given, and one of them still waits for checks
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, row.group != "Needs you", waits, logged)
-            names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
+            names = set(listed(folder, runs, offered_prs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
             one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
             one.why_now += one.dropped

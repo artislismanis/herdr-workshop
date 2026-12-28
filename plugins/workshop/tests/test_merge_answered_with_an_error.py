@@ -10,13 +10,15 @@ from unittest import mock
 
 import test_merge_wait
 from test_merge_wait import URL, check, ours
-from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_HEADS, MERGED_PRS, MERGES, MERGING, drop_merge
+from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_HEADS, MERGED_PRS, MERGES, MERGING, drop_merge, end_go, merge_heads
 from workshop.features import note
 from workshop.merging import cancel, merge, merge_listed
 from workshop.shell import Offline, ToolError
 from workshop.stopcards import cards
 
 ERROR, TOLD, LISTS = "gh pr merge failed: HTTP 502", f"Approved and merged: {URL}.", [MERGES, MERGE_HEADS]
+WAITS = "https://github.com/o/r/pull/10"
+GATED = {"name": "x", "steps": [*test_merge_wait.to_draft()["steps"][:1], {"id": "approve", "kind": "gate", "report": "tasks"}]}
 UNRELATED = (
     "Ask: Use tabs in the file?\nWhy now: It has both.\nOption 1: Tabs. Short.\nOption 2: Spaces. Long.\nRecommendation: 1, as most lines do.\n\n"
     "Ask: Keep the old name?\nWhy now: Two pages use it.\nOption 1: Keep it. Safe.\nOption 2: Change it. Clear.\nRecommendation: 1, as links hold.\n"
@@ -39,8 +41,8 @@ class Answered(test_merge_wait.Waits):
             raise OSError("no answer")
         self.answers.append(text)
 
-    def listing(self, *urls):
-        run = self.engine.start("repo", "DE-0", self.root, "main", test_merge_wait.to_draft(), self.source)
+    def listing(self, *urls, pipeline=None):
+        run = self.engine.start("repo", "DE-0", self.root, "main", pipeline or test_merge_wait.to_draft(), self.source)
         folder = self.engine.store.files(run)
         (folder / MERGES).write_text("".join(f"{url}\n" for url in urls or [URL]), encoding="utf-8")
         (folder / MERGE_HEADS).write_text(str({url: "a1" for url in urls or [URL]}).replace("'", '"'), encoding="utf-8")
@@ -165,16 +167,16 @@ class Answered(test_merge_wait.Waits):
         return self.engine.store.find(run.key)
 
     def stops_next(self, run, how):
-        """Brings a run at work to its next question, to a blocked report on other decisions or to a step that failed."""
+        """Brings a run at work to its next question, to a blocked report or a gate on other decisions, or to a step that failed."""
         if how == "question":
             run = self.asks(run, UNRELATED)
-        elif how == "blocked":
-            (self.engine.store.files(run) / "tasks.md").write_text(f"## Needs you\n\n{UNRELATED}\nVERDICT: BLOCKED\n", encoding="utf-8")
+        elif how in ("blocked", "gate"):
+            (self.engine.store.files(run) / "tasks.md").write_text(f"## Needs you\n\n{UNRELATED}\nVERDICT: {'BLOCKED' if how == 'blocked' else 'READY'}\n", encoding="utf-8")
             self.tools.statuses[run.step_agent or run.agent] = "idle"
             run = self.engine.advance(run)
         else:
             run = self.stop_gone(run)
-        self.assertEqual(run.stands, "wait" if how == "question" else "stop", run.reason)
+        self.assertEqual(run.stands, "wait" if how in ("question", "gate") else "stop", run.reason)
         return run
 
     def offers(self, run):
@@ -247,6 +249,106 @@ class Answered(test_merge_wait.Waits):
                     self.engine.answer(self.engine.store.find(run.key), "Carry on.")
                     run = self.engine.store.find(run.key)
                 self.tools.merge.assert_not_called()
+
+    def two(self, *urls):
+        """A run whose go on these PRs waits on checks, and which you have since answered in words, so it's back at work."""
+        world = {"draft": dict.fromkeys(urls, True), "state": dict.fromkeys(urls, "OPEN"), "head": dict.fromkeys(urls, "a1"), "ci": dict.fromkeys(urls, "SUCCESS")}
+        self.approved, self.landed = [], []
+        self.tools.pr_state = lambda url, fresh=False: {"state": world["state"][url], "isDraft": world["draft"][url], "baseRefName": "main", "reviewDecision": ""}
+        self.tools.checks = lambda url: (world["head"][url], [check("ci", world["ci"][url])])
+        self.tools.mark_ready = lambda work, url: world["draft"].update({url: False})
+        self.tools.mark_draft = lambda work, url: world["draft"].update({url: True})
+        self.tools.approve = lambda url, body: self.approved.append(url)
+
+        def land(url, admin, sha):
+            self.landed.append((url, sha))
+            world["state"][url] = "MERGED"
+
+        self.tools.merge = land
+        run = self.listing(*urls, pipeline=GATED)
+        del self.engine.answer
+        run = self.asks(run, UNRELATED.partition("\n\n")[0])
+        self.press(run)
+        self.engine.answer(self.engine.store.find(run.key), "Carry on.")
+        if WAITS in urls:
+            world["ci"][WAITS] = "PENDING"
+        return self.engine.store.find(run.key), world
+
+    def ends(self, how, world):
+        """Ends the go for URL, then puts the PR back as it was, so that only its commit is missing."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            if how == "cancelled":
+                cancel(self.engine, self.cfg, URL)
+            elif how == "lost":  # the command was killed before it reached URL
+                self.engine.store.write(MERGING, {url: entry for url, entry in self.engine.store.read(MERGING).items() if url != URL})
+                cancel(self.engine, self.cfg, WAITS)
+            elif how == "dropped":
+                drop_merge(self.engine.store, URL, "its run went back to work", "repo", "9")
+            else:
+                part, value = {"draft again": ("draft", True), "closed": ("state", "CLOSED"), "red": ("ci", "FAILURE"), "pushed to": ("head", "b2")}[how]
+                was, world[part][URL] = world[part][URL], value
+        self.tick(CI_SETTLE)
+        self.assertIsNone(self.saved(), how)
+        if how not in ("cancelled", "lost", "dropped"):
+            world[part][URL] = was
+        world["draft"][URL] = False
+
+    def test_a_yes_to_something_else_never_merges_a_pr_whose_go_has_ended(self):
+        ways, states = ("cancelled", "dropped", "draft again", "closed", "red", "pushed to", "lost"), ("gate", "question", "blocked", "at work")
+        for how, state, beside, fails in itertools.product(ways, states, (False, True), (False, True)):
+            if how == "lost" and not beside:
+                continue
+            with self.subTest(how=how, state=state, beside=beside, fails=fails):
+                self.setUp()
+                run, world = self.two(URL, *[WAITS] * beside)
+                if state != "at work":
+                    run = self.stops_next(run, state)
+                real = self.engine.answer
+                with mock.patch.object(self.engine, "answer", side_effect=OSError("no answer") if fails else real):
+                    self.ends(how, world)
+                run = self.engine.store.find(run.key)
+                if run.stands == "working":
+                    run = self.stops_next(run, "question")
+                asked = how == "pushed to" and not beside  # workshop's own question, about the new head
+                self.assertEqual(self.offers(run), asked or beside and how != "lost")
+                with contextlib.suppress(ToolError, KeyError):  # with no offer it's the command, which no list or a gate refuses
+                    self.press(run)
+                self.assertEqual(([url for url, _ in self.landed], self.approved.count(URL)), ([], 1))
+
+    def test_the_question_about_a_pr_whose_go_has_ended_says_why(self):
+        for how, says, head in (("cancelled", "#9 wasn't merged (you cancelled the merge), now at a1.", "a1"), ("pushed to", "#9 changed since you approved it, now at b2.", "b2")):
+            with self.subTest(how), mock.patch("workshop.basewatch.catch_up", return_value=None):  # or the second merge waits on the first
+                self.setUp()
+                run, world = self.two(URL, WAITS)
+                run = self.stops_next(run, "question")
+                self.ends(how, world)
+                world["head"][URL], world["ci"][WAITS] = head, "SUCCESS"
+                self.press(run)
+                self.tick(CI_SETTLE)
+                run = self.engine.store.find(run.key)
+                self.assertEqual((self.landed, run.stands), ([(WAITS, "a1")], "wait"))
+                self.assertIn(says, run.reason)
+                self.press(run)
+                self.tick(CI_SETTLE)
+                self.assertEqual(self.landed[1:], [(URL, head)])
+
+    def test_a_go_that_ends_as_workshop_is_cut_short_takes_its_commit_with_it(self):
+        for ci, target, fault in (("FAILURE", "workshop.merging.leave_notice", KeyboardInterrupt), ("SUCCESS", "workshop.merging.merge_listed", OSError)):
+            with self.subTest(target):
+                self.setUp()
+                run, world = self.two(URL)
+                world["ci"][URL] = ci
+                with mock.patch(target, side_effect=fault), contextlib.suppress(KeyboardInterrupt):
+                    self.tick(CI_SETTLE)
+                self.assertEqual((self.saved(), URL in merge_heads(self.engine.store.files(run))), (None, False))
+
+    def test_a_go_that_ends_on_a_list_of_the_wrong_shape_still_ends(self):
+        run, world = self.two(URL)
+        folder = self.engine.store.files(run)
+        (folder / MERGE_HEADS).write_text('{"held": 5}', encoding="utf-8")
+        self.assertIsNotNone(end_go(self.engine.store, URL, "you cancelled the merge"))
+        self.assertIsNone(self.saved())
+        self.assertEqual(merge_heads(folder), {"held": {URL: "you cancelled the merge"}})
 
     def test_a_list_of_the_wrong_shape_still_lets_the_run_stop(self):
         for heads in ('{"held": 5, "moved": [1]}', "[]", "{", '{"held": {"a": 1}, "a": {}}'):

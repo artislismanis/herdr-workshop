@@ -90,25 +90,34 @@ def merge_heads(folder: Path) -> dict[str, Any]:
 
 
 def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
-    """Takes a PR out of MERGING and returns its entry. The run that listed it holds it too, as merge_listed would otherwise merge it from the heads it recorded."""
+    """Takes a PR out of MERGING and returns its entry. The run that listed it holds it first, as merge_listed would otherwise merge it from the heads it recorded."""
     entry = store.read(MERGING).get(url)
     if entry is None:
         return None
-    store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
-    if entry["run"]:
-        try:
+    try:
+        if entry["run"]:
             folder = store.files(store.find(entry["run"]))
-        except KeyError:  # the run is gone, so there's nothing for it to merge
-            return entry
-        if url in listed_prs(folder, store.all()):
-            hold_listed(folder, url, why)
+            if url in listed_prs(folder, store.all()):
+                hold_listed(folder, url, why)
+    except KeyError:  # the run is gone, so there's nothing for it to merge
+        pass
+    finally:
+        store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
     return entry
 
 
-def hold_listed(folder: Path, url: str, why: str) -> None:
-    """Records why a listed PR isn't merged, so merge_listed() leaves it."""
+def hold_listed(folder: Path, url: str, why: str, tried: bool = False) -> None:
+    """Records why a listed PR isn't merged, so merge_listed() leaves it. Its commit goes in the same write, unless a merge was tried and failed: features/land.md."""
     heads = merge_heads(folder)
-    (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+    kept = {key: value for key, value in heads.items() if tried or key != url}
+    (folder / MERGE_HEADS).write_text(json.dumps(kept | {"held": ended_goes(heads).get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+
+
+def offered_prs(folder: Path, runs: list[Run]) -> list[str]:
+    """The listed PRs that a card offers to merge. One whose go has ended with its commit is left out."""
+    heads = merge_heads(folder)
+    ended = {url for found in ended_goes(heads).values() for url in found}
+    return [url for url in listed_prs(folder, runs) if heads.get(url) or url not in ended]
 
 
 def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:

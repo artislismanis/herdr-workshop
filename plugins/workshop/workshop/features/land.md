@@ -252,8 +252,10 @@ GitHub can answer a merge with an error though the PR merged. Workshop reads the
 
 `merge-listed` deletes the list once the run has the answer. It keeps a list that the run writes in the meantime.
 
-Where the answer fails, the list stays until the run next stops or asks. Until then, `workshop merge-listed <[repo/]key>` is a new go for unmerged PRs. After that the list is gone, so no later yes merges from it.
+Where the answer fails, the list stays until the run next stops or asks. Until then, `workshop merge-listed <[repo/]key>` is a new go for unmerged PRs. After that the list is gone.
 
-A list also stays while a PR on it waits. Your go can end for another PR there, as when you cancel. A later yes doesn't merge that PR, and workshop asks about it again.
+Your go for a listed PR can end before it merges, as when you cancel or someone pushes. Workshop then drops its saved commit too. A yes to something else can't merge that PR. It needs a new yes that names it.
+
+A list also stays while a PR on it waits. If the merge of another PR there fails, its commit stays as well. `workshop merge-listed` tries that merge again until the run next stops or asks.
 
 A listed PR with a new head waits while others merge. Workshop then asks you once more, unless a second AI review made the offer. If the run is over by then, workshop tells you unless it merged.
