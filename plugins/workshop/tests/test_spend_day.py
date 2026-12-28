@@ -23,7 +23,7 @@ from fakes import Case  # noqa: E402
 
 from workshop import boardview, cost, events, operator, share, transcripts  # noqa: E402
 from workshop.engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, RESTACK_STEP  # noqa: E402
-from workshop.features import otel, spend_day  # noqa: E402
+from workshop.features import otel, rate, spend_day  # noqa: E402
 from workshop.pipeline import PREPARES, SHIPPED, blocks  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
@@ -301,11 +301,15 @@ def shipped_steps():
     found = set(blocks()) | set(PREPARES) | {AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], RESTACK_STEP["id"]}
     for path in SHIPPED.glob("*.toml"):
         found |= set(tomllib.loads(path.read_text(encoding="utf-8")).get("steps", []))
-    constants = {"STEP": set(), "kind": {"size", "risk"}, "step": {"size", "risk"}, 'step["id"]': set()}  # the last: a pipeline's step, found above
+    found |= set(rate.READERS)
+    reads = set(re.findall(r'\("([a-z-]+)", \w+, source\.', (CODE / "__main__.py").read_text(encoding="utf-8")))
+    assert reads, "__main__.py: the reads of `size_work_item` weren't found"
+    found |= reads
+    variables = {("rate.py", "kind"), ("__main__.py", "step"), ("chat.py", "step")}  # the values of each are read here
     for path in CODE.rglob("*.py"):
         code = path.read_text(encoding="utf-8")
         found |= set(re.findall(r'\{"id": "([a-z-]+)"(?:, "stage"|, "interactive")', code))
-        found |= set(re.findall(r'\b_(?:ask|write|react)\("(chat-[a-z]+)"', code))
+        found |= set(re.findall(r'\bself\._(?:ask|write|react)\("([a-z-]+)"', code))
         if path.name != "spend_day.py":
             found |= set(re.findall(r'^(?:STEP|WORKSTREAM_LEAD) = "([a-z-]+)"', code, re.MULTILINE))
         for line in code.splitlines():
@@ -315,8 +319,8 @@ def shipped_steps():
             assert named, f"{path.name}: {line}"
             if named[1].startswith('"'):
                 found.add(named[1].strip('"'))
-            elif named[1] != "WORKSTREAM_LEAD":
-                assert named[1] in constants, f"{path.name} logs `spent` under `{named[1]}`, which this test doesn't know"
+            elif named[1] not in ("STEP", "WORKSTREAM_LEAD", 'step["id"]'):
+                assert (path.name, named[1]) in variables, f"{path.name} logs `spent` under `{named[1]}`, which this test doesn't know"
     return found
 
 
@@ -326,7 +330,7 @@ class Groups(unittest.TestCase):
 
     def test_every_step_has_a_group_and_one_taken_out_is_found(self):
         self.assertEqual(self.missing(spend_day.GROUP_OF), set())
-        for step in ("qa", "live-check", "chat-reply", "cause", "lead", "release"):
+        for step in ("qa", "live-check", "chat-reply", "cause", "lead", "release", "size", "risk"):
             self.assertEqual(self.missing({k: v for k, v in spend_day.GROUP_OF.items() if k != step}), {step})
 
     def test_one_list_gives_each_step_one_group(self):
