@@ -90,6 +90,10 @@ MERGED_AS = f"""query($o: String!, $r: String!, $sha: GitObjectID!) {{ repositor
     commits(last: 1) {{ nodes {{ commit {{ oid tree {{ oid }} {ROLLUP} }} }} }} }} }} }} }} }} }}"""
 LANDING_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
 GITHUB_ISSUE = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/\d+")
+# The PRs and work items of one query in `merged_reads`, and the links of each, a page at a time.
+MERGED_BATCH = 50
+MERGED_LINKS = """timelineItems(first: 100, {after}itemTypes: [CROSS_REFERENCED_EVENT]) {{ pageInfo {{ hasNextPage endCursor }}
+  nodes {{ ... on CrossReferencedEvent {{ source {{ ... on PullRequest {{ url title body mergedAt }} }} }} }} }}"""
 # One watched PR in the batched read: its conversation and whose approval stands. HEALTH goes beside it where a PR needs that.
 WATCHED = f"""fragment watched on PullRequest {{{SAID}
   author {{ login }}
@@ -356,6 +360,12 @@ def _finished(checks: list[dict[str, Any]]) -> float:
 
 def _approved(pr: dict[str, Any]) -> list[str]:
     return [who for who, review in prs.latest_reviews(pr).items() if review["state"] == "APPROVED"]
+
+
+def _cross_reference(source: dict[str, Any]) -> dict[str, Any]:
+    """A mention as REST's timeline has it, which `outcomes.fixes` reads. An issue that mentions has no fields here, and is never a fix."""
+    pr = {"html_url": source.get("url", ""), "merged_at": source.get("mergedAt")}
+    return {"event": "cross-referenced", "source": {"issue": {"title": source.get("title", ""), "body": source.get("body", ""), "pull_request": pr}}}
 
 
 def _key(read: str, *args: Any) -> tuple[str, ...]:
@@ -1702,6 +1712,67 @@ class Tools:
             return hit
         owner, repo, _, number = url.rstrip("/").split("/")[-4:]
         return [event for page in run_json("gh", "api", f"repos/{owner}/{repo}/issues/{number}/timeline", "--paginate", "--slurp") for event in page]
+
+    def merged_reads(self, cwd: Path, wanted: Sequence[str], found: dict[str, Any]) -> None:
+        """For each PR URL and issue number: whether it's closed, and the PRs that mention it, in the shape `timeline` gives.
+
+        Fills `found` as it goes, so what was read stays where the hourly limit raises. One that can't be read has its ToolError there.
+        """
+        pages: list[tuple[str, str, list[dict[str, Any]]]] = []
+        for one in wanted:
+            if one.startswith("https://") or one.isdigit():
+                pages.append((one, "", []))
+            else:
+                found[one] = ToolError(f"{one} isn't an issue number")
+        while pages:
+            batch, pages = pages[:MERGED_BATCH], pages[MERGED_BATCH:]
+            try:
+                data, errors = self._merged_batch(cwd, batch)
+            except Limited:
+                raise
+            except (ToolError, OSError, KeyError, TypeError, ValueError) as failed:
+                found |= {one: ToolError(str(failed)) for one, _, _ in batch}
+                continue
+            for n, (one, _, events) in enumerate(batch):
+                try:
+                    if said := errors.get(f"n{n}"):
+                        raise ToolError(said)
+                    node = data[f"n{n}"] if one.startswith("https://") else data[f"n{n}"]["issueOrPullRequest"]
+                    links = node["timelineItems"]
+                    events = events + [_cross_reference(item["source"]) for item in links["nodes"] if item["source"]]
+                    if links["pageInfo"]["hasNextPage"]:
+                        pages.append((one, links["pageInfo"]["endCursor"], events))
+                    else:
+                        found[one] = {"closed": node.get("closed", False), "timeline": events}
+                except (KeyError, TypeError):
+                    found[one] = ToolError(f"GitHub gave no answer for {one}")
+                except ToolError as failed:
+                    found[one] = failed
+
+    def _merged_batch(self, cwd: Path, batch: list[tuple[str, str, list[dict[str, Any]]]]) -> tuple[dict[str, Any], dict[str, str]]:
+        """One query, and what GitHub said against each of its names. A missing item makes gh fail, with the other answers in its output."""
+        parts, issues = [], False
+        for n, (one, cursor, _) in enumerate(batch):
+            links = MERGED_LINKS.format(after=f"after: {json.dumps(cursor)}, " if cursor else "")
+            if one.startswith("https://"):
+                parts.append(f"n{n}: resource(url: {json.dumps(one)}) {{ ... on PullRequest {{ {links} }} }}")
+            else:
+                issues = True
+                parts.append(f"n{n}: repository(owner: $owner, name: $name) {{ issueOrPullRequest(number: {int(one)}) {{ ... on Issue {{ closed {links} }} ... on PullRequest {{ closed {links} }} }} }}")
+        head = "query($owner: String!, $name: String!)" if issues else "query"
+        variables = ["-F", "owner={owner}", "-F", "name={repo}"] if issues else []
+        try:
+            answer = run_json("gh", "api", "graphql", "-f", f"query={head} {{ rateLimit {{ cost }} {' '.join(parts)} }}", *variables, cwd=cwd)
+        except Limited:
+            raise
+        except ToolError as failed:
+            try:
+                answer = json.loads(failed.out)
+            except ValueError:
+                raise failed from None
+            if not isinstance(answer, dict) or not answer.get("data"):
+                raise failed
+        return answer["data"], {error["path"][0]: error["message"] for error in answer.get("errors", []) if error.get("path")}
 
     def base_log(self, repo: Path, base: str, since: float) -> list[tuple[str, float, str]]:
         """The commits on origin's base made since then: each one's hash, commit time and message."""
