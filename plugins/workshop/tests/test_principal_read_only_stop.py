@@ -1,6 +1,7 @@
 """Only the person clears a stop for files a read-only step changed: docs/reference/operator.md, "Changes left by a read-only step"."""
 
 import isolation  # noqa: F401
+import json
 import random
 import unittest
 from unittest import mock
@@ -58,11 +59,15 @@ class ReadOnlyStop(test_principal_words.Sent):
         self.engine.save(run)
 
     def everything(self):
-        """Each saved file of the run and its worktree, the logs included, and what the agents were sent. `asks.json` only numbers the open decisions, for each command that can answer one."""
+        """Each saved file of the run and its worktree, the logs included, and what the agents were sent. `asks.json` only numbers the open decisions, for each command that can answer one. A `lock_waited` line only says how long a command waited for the lock."""
         root = self.engine.store.root
         files = [path for folder in (root, self.tools.work) for path in sorted(folder.rglob("*")) if path.is_file() and "lock" not in path.name and path.name != "asks.json"]
         self.assertTrue(any(path.name == "events.jsonl" for path in files))
-        return {str(path): path.read_bytes() for path in files}, len(self.tools.prompts), len(self.tools.started), self.tools.heads[0]
+        saved = {str(path): path.read_bytes() for path in files}
+        for name in saved:
+            if name.endswith("/events.jsonl"):
+                saved[name] = b"".join(line for line in saved[name].splitlines(keepends=True) if json.loads(line)["type"] != "lock_waited")
+        return saved, len(self.tools.prompts), len(self.tools.started), self.tools.heads[0]
 
     def refused(self, *argv, by="principal"):
         code, out, err = self.tried(*argv, by=by, after=[])

@@ -4,7 +4,7 @@ The tick merges the draft of a finished run, so it doesn't wait for you or the P
 
 Each merge goes through [the rules for a merge without you](without_me.md). The tick also needs these:
 
-- Each check on the PR and on the tip of the base has passed, and none the base requires is missing.
+- Each check on the PR has passed, and none the base requires is missing. The tip of the base must have passed too, or be [proven](install.md#a-proven-commit) with no red check.
 - At low risk, the head is the commit the run pushed, or an AI review passed on it. A head that a reply run pushed [gets one](#a-head-a-reply-run-pushed).
 - At medium or high risk, an AI review passed on that exact commit. That is `ai-review` in a run on the PR, a second AI review or a [second check](second_check.md).
 - Where the repo sets `second_check` for the risk, that check says `safe` for that exact commit.
@@ -23,7 +23,7 @@ Last, the tick reads the events and the comments of the PR on GitHub. It waits w
 
 A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
 
-One PR merges at a time in each repo. None merges until the checks on the base have passed. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`.
+One PR merges at a time in each repo. None merges until the checks on the base have passed, or its tip is [proven](install.md#a-proven-commit) with no red check. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`. Its `tip` says `waited` where the checks on the base had passed, and `proven` where the merge didn't wait for them.
 
 A hold is the one exception. A waiting merge gives up its turn while a hold stops it, such as an open question from the Principal. The next PR can then merge first.
 
@@ -31,7 +31,7 @@ Once the hold clears, the tick tries the merge again. On a branch workshop has u
 
 After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
 
-As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `land-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute.
+As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `land-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute. On a proven tip with no red check, `land-soon` waits for the checks of the PR alone.
 
 ### Shared holds
 
@@ -81,7 +81,7 @@ Your own go never waits for the watch. Workshop refuses a `workshop merge` by th
 
 ### The next PR catches up early
 
-The next in line can catch up while the checks on the base still run. Where it [has to catch up](../../../../docs/how-to/deploy.md#deploy), the tick brings its branch up to date. The PR stays a draft until those checks and its own have passed.
+The next in line can catch up while the checks on an unproven tip of the base still run. Where it [has to catch up](../../../../docs/how-to/deploy.md#deploy), the tick brings its branch up to date. The PR stays a draft until its own checks have passed. The tip of the base must pass too, or be proven with none red.
 
 A PR that needs nothing from the base gets no update. It waits for the base alone, and no later PR goes past it.
 
@@ -93,7 +93,7 @@ A push by someone else ends the wait, and the next PR gets the turn. [What is le
 
 ### An update whose checks fail
 
-The checks of a PR can fail after the tick updates it. The tick then looks at the checks on the base commit that came in:
+The checks of a PR can fail after the tick updates it. The tick then looks at the checks on the base commit that came in. Proof doesn't count here, as only the checks on the base show who is at fault:
 
 - They passed: the failure belongs to the PR. The tick gives the merge up and tells you.
 - They failed: the merge waits, and `workshop status` says why. Once the base is green, the tick updates the PR again. That update doesn't count towards [the limit of three](../../../../docs/how-to/deploy.md#deploy).
@@ -153,7 +153,9 @@ The tick gives GitHub the head of the top PR alone. GitHub doesn't document what
 
 The tick waits and tries again while the items below hold. It tells nobody, unless a merge under way fails as said further down.
 
-- A check on the PR or the base has not passed.
+- A check on the PR has not passed.
+- A check on the base is red.
+- The tip of the base is not [proven](install.md#a-proven-commit), and its checks haven't all passed.
 - A check the base requires has not started on the PR, once it has left draft.
 - The PR sits on a lower layer or has a `merge-after` order.
 - Another run on the PR has not finished.
@@ -167,15 +169,13 @@ The tick waits and tries again while the items below hold. It tells nobody, unle
 
 Where the checks on a held PR have passed, `workshop status` says why in one `unmerged` line. A lower layer, a `merge-after` order or a cancel gets a PR the line anyway. So does a ready PR with no mark from the tick at its head. A commit the tick tried and didn't finish gets one too. Each tick writes these lines afresh.
 
-Where a check on the base failed, the line says which: `main is red: ci failed`. For one that is running, missing or cancelled, it says `the checks on main haven't all passed`.
+Where a check on the base failed, the line says which: `main is red: ci failed`. Where the tip is not proven and a check is running, missing or cancelled, it says `the checks on main haven't all passed`.
 
 These are left to the Principal, also without a notice:
 
 - A [stack on GitHub](#a-stack-on-github) with a layer on this list.
 - A Dependabot PR.
-- A PR that changes CI, or anything under `.github/`.
 - A PR with release steps.
-- A PR whose list of files can't be read in full.
 - A PR that conflicts.
 - A PR whose `ai-review` you passed by hand, or went past with [`send-to`](../../../../docs/how-to/send-work-back.md#sending-a-stopped-run-on).
 - A PR someone else pushed to, with no review of that commit.
@@ -184,6 +184,8 @@ These are left to the Principal, also without a notice:
 - A PR you marked ready yourself.
 - A PR that was put back to draft, even where workshop did it after your review.
 - A PR no finished run delivered.
+
+A PR that changes a [key file](key_files.md) is left to you, not the Principal. The same goes where workshop can't read its list of files in full. In a GitHub stack, a key file in one layer holds every layer. Neither the tick nor the Principal merges any of them. The tick holds such a PR once the checks and reviews pass. An open thread, asked changes or a missing approval on its draft gives you no notice of a failed merge.
 
 A stack workshop built with `stack = true` is no GitHub stack. The tick lands it from the bottom, one PR at a time.
 
@@ -226,7 +228,7 @@ Your own go gets the same tries. If each one fails, workshop refuses the go and 
 Each tick saves what it made of each finished PR in `landing-verdicts.json`, in the state folder. The board sorts by that file and asks GitHub nothing.
 
 - **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events or comments of the PR counts the same.
-- **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR stays here while another in its repo merges first.
+- **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR held for a [key file](key_files.md) is here as well, even on a draft the tick never marked. A PR stays here while another in its repo merges first.
 
 Without your go, Merging by itself takes only what [`without_me.merge`](without_me.md) allows. That holds whatever verdict the last tick saved. The board goes by the cell each tick saves in `landing-verdicts.json`.
 

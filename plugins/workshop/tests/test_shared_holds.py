@@ -691,9 +691,7 @@ class LeftToThePrincipal(Holds):
         return {
             "a stack with a layer on the list": self.lower,
             "Dependabot": lambda: setattr(self.tools, "author", lambda url: "app/dependabot"),
-            "a change to CI": lambda: setattr(self, "files", [".github/workflows/x.yml"]),
             "release steps": lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh it.\n"),
-            "files that cannot be read": lambda: setattr(self, "files", None),
             "an ai-review passed by hand": lambda: self.engine.store.event(self.run_, "overridden", step="ai-review", note=""),
             "a push by someone else": lambda: self.change(pushed="a0"),
             "work on a conflict": lambda: setattr(self.engine, "unread_fix", lambda runs, history: True),

@@ -26,9 +26,13 @@ Where the process can't start, the event log says why. The run still ends as it 
 
 ## The look
 
-Every 20 seconds it looks at each merge the tick waits on. Once each check on the PR and the base has passed, it takes the lock. First it [looks for a clash in each pair of green PRs](merge_clash.md). Then it finishes the merge and picks the next PR in line.
+Every 20 seconds it looks at each merge the tick waits on. It takes the lock once each check on the PR has passed. The checks on the base must have passed too. A [proven](install.md#a-proven-commit) tip with no red check also counts. First it [looks for a clash in each pair of green PRs](merge_clash.md). Then it finishes the merge and picks the next PR in line.
 
-Any other merge that waits keeps its reason in `workshop status`.
+A tip whose files differ from those of its PR is never proven. `land-soon` asks GitHub about such a tip once. It asks again about any other tip at the next look.
+
+The tick [saves what GitHub said](land.md#what-a-held-pr-costs) of a PR it holds. Those answers can be from before the tip was proven. On a proven tip, `land-soon` drops them and reads the PR afresh. Right before the merge, workshop checks the proof again. If that check fails for any reason, `land-soon` repeats it at the next look.
+
+Each merge that `land-soon` didn't try keeps its reason in `workshop status`.
 
 A draft is marked ready at that point. It can still wait for checks that this starts. A long tick does the same looks between two runs.
 
@@ -52,8 +56,8 @@ If the process dies, the next tick takes over. A saved merge is in `merging.json
 ## The wait in the event log
 
 - `merge_updated`: workshop brought the branch up to date
-- `merge_ready`: workshop found that each check had passed. `passed` is when GitHub says the last one ended, on the PR or the base
-- `merged_by_tick`: the PR merged
+- `merge_ready`: workshop found that each check had passed. `passed` is when GitHub says the last one ended, on the PR or the base. Where the merge didn't wait for the tip, it counts those of the PR alone
+- `merged_by_tick`: the PR merged. `tip` says `waited` where the checks on the base had passed. It says `proven` where the merge didn't wait for them
 
 The wait runs from `passed` in the first `merge_ready` for a commit to `merged_by_tick`. That time includes any wait for the lock. Where GitHub gives no time, `passed` is blank.
 

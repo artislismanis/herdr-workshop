@@ -507,6 +507,45 @@ class Draft(Drafted):
                 self.left_alone()
                 self.assertEqual(self.waits(), [])
 
+    def test_on_a_pr_held_for_a_key_file_it_waits_for_your_go_and_the_review_follows(self):
+        steps = BEGUN + "\n\n## Release steps\n\n- Refresh the data"
+        for why, files, begun in (("`CLAUDE.md`", ["CLAUDE.md"], BEGUN), ("can't be read in full", None, BEGUN), ("`CLAUDE.md`", ["CLAUDE.md"], steps)):
+            with self.subTest(why, begun=begun):
+                self.fresh()
+                self.files = files
+                self.drafts(begun=begun)
+                self.left_alone()
+                self.assertIn(why, self.waits()[0])
+                self.engine.send_replies(self.now_())
+                self.look()
+                self.assertEqual((self.posted, self.started()), ([(begun, NEW)], 1))
+
+    def test_a_key_file_in_another_layer_of_the_stack_holds_it_too(self):
+        for stack in ([test_land.URL, test_land.TOP], [test_land.TOP, test_land.URL]):
+            for keyed in (True, False):
+                with self.subTest(stack=stack, keyed=keyed):
+                    self.fresh()
+                    self.other("DE-2", pr=test_land.TOP, pushed=FIX)
+                    self.tools.open_stack = lambda url, stack=stack: list(stack)
+                    self.tools.in_stack = lambda url: True
+                    self.tools.open_below = lambda url, stack=stack: [{"html_url": layer} for layer in stack[:stack.index(url)]]
+                    self.tools.key_changes = lambda url, head, keyed=keyed: {"paths": ["CLAUDE.md" if keyed and url == test_land.TOP else "a.py"], "sectioned": [], "bumps": False}
+                    self.drafts()
+                    if keyed:
+                        self.left_alone()
+                        self.assertIn(f"{test_land.TOP} holds its stack", self.waits()[0])
+                    else:
+                        self.look()
+                        self.assertEqual((self.posted, self.started()), ([(BEGUN, NEW)], 1))
+
+    def test_a_failed_read_of_the_key_files_posts_nothing_and_the_next_tick_tries_again(self):
+        self.drafts()
+        with mock.patch.object(self.tools, "key_changes", side_effect=ToolError("no answer")):
+            self.left_alone()
+        self.assertIn("no answer", self.waits()[0])
+        self.look()
+        self.assertEqual((self.posted, self.started()), ([(BEGUN, NEW)], 1))
+
     def test_an_edit_in_the_checkout_after_the_post_still_holds_the_merge(self):
         self.drafts(worktree=str(self.root))
         self.look()
