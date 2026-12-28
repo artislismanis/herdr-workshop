@@ -595,6 +595,7 @@ class Groups(unittest.TestCase):
 for cls, base in ((Keys, test_land.Lands), (Stacked, test_land_stack.Stack)):
     for name in [name for name in dir(base) if name.startswith("test_") and name not in cls.__dict__]:
         setattr(cls, name, None)  # its tests run in their own file
+del cls  # pytest would run its tests again under this name
 
 
 if __name__ == "__main__":

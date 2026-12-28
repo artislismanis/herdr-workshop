@@ -258,6 +258,9 @@ class Ready(Wait):
         tools.required_checks = lambda url, branch: ["test"]
         tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
         tools.open_threads, tools.stale_below, tools.look_alikes = lambda url: 0, lambda url: None, lambda *named: None
+        tools.checks = lambda url: (self.health["head"], self.health["checks"])
+        tools.key_changes = lambda url, head: {"paths": self.files, "sectioned": [], "bumps": False}
+        self.files = ["a.py"]
         for patch in (
             mock.patch.object(focus, "CHECKS", [pair for pair in focus.CHECKS if pair[0].__name__ == "ready"]),
             mock.patch("workshop.launch.github_repo", lambda path: "o/r"),
@@ -310,6 +313,11 @@ class Ready(Wait):
                 arrange()
                 self.green(f"head{'abcd'[n]}")
                 self.assertEqual(len(self.hear(45)), 1)
+
+    def test_a_key_file_leaves_the_merge_to_the_person(self):
+        self.allow("S-low")
+        self.files = ["CLAUDE.md"]
+        self.assertEqual(self.hear(65), [0])
 
     def test_a_line_the_principal_can_act_on_comes_back_after_30_minutes(self):
         self.allow("S-low")

@@ -35,6 +35,7 @@ class Layers(test_key_files.Stacked):
 for cls in (Asked, Layers):
     for name in [name for name in dir(cls) if name.startswith("test_") and name not in cls.__dict__]:
         setattr(cls, name, None)  # its tests run in their own file
+del cls  # pytest would run its tests again under this name
 
 
 if __name__ == "__main__":
