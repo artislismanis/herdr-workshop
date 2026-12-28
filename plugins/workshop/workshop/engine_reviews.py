@@ -9,7 +9,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, split_quote, stat_of, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -365,7 +365,11 @@ class Reviews:
         self._post(run, "Marked ready for review.")
         return self.land(run)
 
-    _split_quote = staticmethod(split_quote)
+    def _split_quote(self, text: str) -> tuple[str, str]:
+        """A quote at the top, and what follows it."""
+        lines = text.split("\n")
+        count = next((i for i, line in enumerate(lines) if not line.startswith(">")), len(lines))
+        return "\n".join(lines[:count]), "\n".join(lines[count:]).lstrip()
 
     def _marked(self, text: str) -> str:
         """The mark goes on our words: in front of a quote it stops being a quote."""

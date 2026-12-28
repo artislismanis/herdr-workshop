@@ -17,7 +17,7 @@ A half report gets no round number. The next reviewer takes the highest round fo
 
 An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
 
-`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
+`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
 These replace the copy with the live work item:
 

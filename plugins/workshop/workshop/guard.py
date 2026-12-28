@@ -22,12 +22,17 @@ def opened(opener: str, edits: list[Change], yeses: list[str], label: str) -> st
     """
     if not yeses:
         return f"opened by {opener}, who doesn't steer this repo. Read it, then add the {label}-override label, or start it with --over-cap."
+    return f"opened by {opener}, and {later}" if (later := edited(edits, yeses, label)) else ""
+
+
+def edited(edits: list[Change], yeses: list[str], label: str) -> str:
+    """The reason a work item waits for a new yes, or nothing. `edits` and `yeses` are as in `opened`."""
     yes = max(_when(stamp).replace(microsecond=0) for stamp in yeses)
     later = [c for c in edits if _when(c.at).replace(microsecond=0) > yes]
     if not later:
         return ""
     last = max(later, key=lambda c: _when(c.at))
-    return f"opened by {opener}, and {last.who} changed its title or description at {last.at}, after your yes. Read it, then add the {label}-override label again, or start it with --over-cap."
+    return f"{last.who} changed its title or description at {last.at}, after your yes. Read it, then add the {label}-override label, taking it off first if it's on. Or start it with --over-cap."
 
 
 def check(changes: list[Change], me: str, overrides: list[str]) -> str:

@@ -47,13 +47,6 @@ def verdicts(text: str) -> list[str]:
     return VERDICT.findall(text)
 
 
-def split_quote(text: str) -> tuple[str, str]:
-    """A quote at the top, and what follows it."""
-    lines = text.split("\n")
-    count = next((i for i, line in enumerate(lines) if not line.startswith(">")), len(lines))
-    return "\n".join(lines[:count]), "\n".join(lines[count:]).lstrip()
-
-
 def section(text: str, heading: str, *, blanks: bool = False) -> list[str]:
     """The lines under a report's heading, subheadings included, and with `blanks` the blank ones too."""
     return [line for part in sections(text, heading, blanks=blanks) for line in part]

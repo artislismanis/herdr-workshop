@@ -3,15 +3,17 @@
 import isolation  # noqa: F401
 import random
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from fakes import Case, to_draft
-from workshop import doctor, launch, merging, work_item_copy
+from workshop import doctor, launch, merging, reconcile, work_item_copy
 from workshop.engine import Stop
 from workshop.pipeline import config_path
-from workshop.sources import GitHubSource, JiraSource, PrepareSource, ReplySource, WorkItem
+from workshop.sources import CommandSource, GitHubSource, JiraSource, PrepareSource, ReplySource, WorkItem, make_source
+from workshop.store import Run, stamp
 
 T1, T2, T3, T4 = (f"2026-01-0{day}T10:00:00Z" for day in (1, 2, 3, 4))
 CFG = {"base_url": "https://x.test", "email": "a@b", "token": "t"}
@@ -32,7 +34,8 @@ def event(kind, who, at, label=""):
 class GitHub:
     """One issue, as each `gh` read of workshop's sees it."""
 
-    def __init__(self, *comments, opener="me", editor=None, edited=None, timeline=(), body="Why.", labels=(), blocked=(), page=100):
+    def __init__(self, *comments, opener="me", editor=None, edited=None, timeline=(), body="Why.", labels=(), blocked=(), page=100, edits=()):
+        self.edits = list(edits)  # (time, who) of each edit of the description, newest first
         self.comments, self.opener, self.editor, self.edited = list(comments), opener, editor, edited
         self.timeline, self.body, self.labels, self.blocked, self.page = list(timeline), body, list(labels), list(blocked), page
         self.calls = []
@@ -53,7 +56,8 @@ class GitHub:
         return {"comments": {"pageInfo": {"hasNextPage": end < len(self.comments), "endCursor": str(end)}, "nodes": self.comments[start:end]}}
 
     def history(self):
-        return {"createdAt": T1, "lastEditedAt": self.edited, "author": user(self.opener), "editor": user(self.editor), "state": "OPEN",
+        edits = [{"editedAt": at, "editor": user(who)} for at, who in self.edits]
+        return {"createdAt": T1, "someEdits": {"nodes": edits[:100]}, "otherEdits": {"nodes": edits[-100:]}, "lastEditedAt": self.edited, "author": user(self.opener), "editor": user(self.editor), "state": "OPEN",
                 "labels": {"nodes": [{"name": name} for name in self.labels]}, "blockedBy": {"nodes": self.blocked},
                 "comments": {"nodes": self.comments}, "timelineItems": {"nodes": self.timeline}}
 
@@ -103,8 +107,8 @@ class Jira:
         return source
 
 
-def edit(who, at, field="description", to=""):
-    return {"author": account(who), "created": at, "items": [{"field": field, "toString": to}]}
+def edit(who, at, field="description", to="", before="", kind="atlassian"):
+    return {"author": account(who, kind), "created": at, "items": [{"field": field, "fromString": before, "toString": to}]}
 
 
 def github_source(*steers):
@@ -186,6 +190,16 @@ class Brief(unittest.TestCase):
         self.assertNotIn("touched", body)
         self.assertIn("2 comments.", body)
 
+    def test_a_long_comment_of_quotes_costs_no_time_whoever_wrote_it(self):
+        for unit in (">\n\n", "{quote}", "bq. x\n", " \n"):
+            text = unit * (200_000 // len(unit))
+            hub = GitHub(said(text, "eve"), said(f"{text}\n\n[ai] ours"), said(text + "mine")).patched(self)
+            began = time.process_time()
+            body = github_source().get("7").body
+            self.assertLess(time.process_time() - began, 2, unit)
+            self.assertIn("1 comment.", body)
+            self.assertTrue(hub.calls)
+
     def test_jira_knows_its_mark_as_it_holds_it_and_under_its_own_quote(self):
         config_path().parent.mkdir(parents=True, exist_ok=True)
         config_path().write_text('comment_prefix = "{bot}"\n', encoding="utf-8")
@@ -257,6 +271,60 @@ class Opener(unittest.TestCase):
             jira = Jira(remark("ok", at=T4), creator="eve", history=[edit("me", T2, "labels", "ai-override"), edit("bob", T3, field)])
             self.assertIn("Bob (bob) changed", jira.source(self).guard("DE-1"))
 
+    def test_a_write_by_workshop_hides_no_edit_a_stranger_made_after_the_yes(self):
+        yes = event("LabeledEvent", "me", T2, "ai-override")
+        ours = [(T4, "me")] * 150
+        for name, edits in (("newest first", [*ours, (T3, "eve"), (T1, "eve")]), ("oldest first", [(T1, "eve"), (T3, "eve"), *ours])):
+            with self.subTest(name):
+                hub = GitHub(opener="eve", editor="me", edited=T4, timeline=[yes], edits=edits)
+                self.assertIn(f"eve changed its title or description at {T3}, after your yes", self.guard(hub))
+        self.assertEqual(self.guard(GitHub(opener="eve", editor="me", edited=T4, timeline=[yes], edits=[(T4, "me"), (T1, "eve")])), "")
+
+    def test_the_query_asks_for_each_edit(self):
+        hub = GitHub()
+        self.guard(hub)
+        asked = next(call for call in hub.calls if call[1:3] == ("api", "graphql"))[4]
+        for end in ("first", "last"):
+            self.assertIn(f"userContentEdits({end}: 100) {{ nodes {{ editedAt editor {{ login __typename }} }} }}", asked)
+
+    def test_on_jira_only_adding_the_label_is_a_yes(self):
+        added, kept = edit("me", T2, "labels", "ai-override"), edit("me", T4, "labels", "ai ai-override", "ai-override")
+        self.assertIn("after your yes", Jira(creator="eve", history=[added, edit("eve", T3), kept]).source(self).guard("DE-1"))
+        again = [edit("me", T4, "labels", "", "ai-override"), edit("me", T4, "labels", "ai-override")]
+        self.assertEqual(Jira(creator="eve", history=[added, edit("eve", T3), *again]).source(self).guard("DE-1"), "")
+
+    def reread(self, source, since=T2):
+        source.since = since
+        return source.guard("7" if isinstance(source, GitHubSource) else "DE-1")
+
+    def test_a_later_read_looks_for_edits_since_the_run_began_and_nothing_else(self):
+        blocked = [{"number": 3, "state": "OPEN"}]
+        quiet = GitHub(said("theirs", "bob", at=T4), opener="eve", labels=["ai-quarantined"], blocked=blocked, edits=[(T1, "eve")]).patched(self)
+        self.assertEqual(self.reread(github_source()), "")
+        for opener in ("me", "eve"):
+            quiet.opener, quiet.edits, quiet.timeline = opener, [(T4, "me"), (T3, "eve")], []
+            self.assertIn("eve changed", self.reread(github_source()))
+            quiet.timeline = [event("LabeledEvent", "me", T4, "ai-override")]
+            self.assertEqual(self.reread(github_source()), "")
+        for creator in ("me", "eve"):
+            hub = Jira(remark("ok", at=T4), creator=creator, history=[edit("eve", T3)])
+            self.assertIn("Eve (eve) changed", self.reread(hub.source(self)))
+            hub.history.append(edit("me", T4, "labels", "ai-override"))
+            self.assertEqual(self.reread(hub.source(self)), "")
+
+    def test_a_bots_edit_holds_a_later_read_only_where_a_stranger_opened_it(self):
+        for opener, held in (("me", False), ("eve", True)):
+            jira = Jira(creator=opener, history=[edit("auto", T3, kind="app")])
+            self.assertEqual(bool(self.reread(jira.source(self))), held, opener)
+            hub = GitHub(opener=opener, timeline=[event("RenamedTitleEvent", "ci", T3)]).patched(self)
+            hub.timeline[0]["actor"] = user("ci", "Bot")
+            self.assertEqual(bool(self.reread(github_source())), held, opener)
+
+    def test_a_script_item_you_ran_with_over_cap_can_be_read_again(self):
+        source = CommandSource("r", "s", ["true"])
+        self.assertIn("trusted", source.guard("one"))
+        self.assertEqual(self.reread(source), "")
+
     def test_a_change_on_the_same_second_as_the_yes_is_covered(self):
         hub = GitHub(opener="eve", editor="eve", edited=T2, timeline=[event("LabeledEvent", "me", T2, "ai-override")])
         self.assertEqual(self.guard(hub), "")
@@ -312,6 +380,37 @@ class Trust(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
+    """The list as the config gives it, on its way to each part that reads it."""
+
+    TABLE = {"path": ".", "source": "github", "steers": ["ann"]}
+
+    def test_a_build_gets_the_list_from_the_config(self):
+        GitHub(said("<ann>", "ann"), said("<me>")).patched(self)
+        jira = Jira(remark("<ann>", "ann"), remark("<me>"))
+        run = Run("web", "7", ".", "main", {"steps": []})
+        for table in (self.TABLE, self.TABLE | {"source": "jira"}):
+            with self.subTest(table["source"]), mock.patch.object(JiraSource, "_call", lambda source, *args: jira.call(*args)):
+                for source in (make_source("web", table, CFG), launch.source_for({"repos": {"web": table}, "jira": CFG})(run)):
+                    body = source.get("7").body
+                    self.assertEqual(("<ann>" in body, "<me>" in body), (True, False))
+
+    def test_a_reply_gets_the_list_from_the_config_at_its_start_and_after(self):
+        cfg, engine = {"repos": {"web": self.TABLE}}, mock.Mock()
+        engine.store.exists.return_value = False
+        with mock.patch("workshop.launch.repo_of", return_value=("web", "7")), mock.patch.object(ReplySource, "details", return_value={"baseRefName": "main"}):
+            launch.begin_reply(engine, cfg, "https://x.test/pull/7")
+        run = Run("web", "reply-7", ".", "main", {"steps": []}, replying=True)
+        with mock.patch("workshop.sources.run", side_effect=AssertionError("asked who can write")):
+            for source in (engine.start.call_args.args[5], launch.source_for(cfg)(run)):
+                self.assertEqual([source.trusted({"author": user(who)}) for who in ("ann", "bob")], [True, False])
+
+    def test_the_check_of_a_repo_prints_who_steers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".git").mkdir()
+            with mock.patch("workshop.doctor.run_json", return_value={"login": "ann"}), mock.patch("workshop.doctor.source_check", return_value=doctor.Result("s", True)):
+                found = {one.name: one.note for one in doctor._repo("web", self.TABLE | {"path": tmp}, {}, [])}
+        self.assertEqual(found["web steers"], "ann")
+
     def test_a_bad_list_stops_every_command_and_names_the_repo_and_the_key(self):
         for steers in ("me", ["me", " "], [""], [1], {"a": 1}):
             with self.subTest(steers=steers):
@@ -366,10 +465,76 @@ class Runs(Case):
         self.engine._write_work_item(run)
         self.check_brief("mine")
 
+    def guarded(self):
+        """The guard is the real one too, and the run begins at T2."""
+        self.now = stamp(T2)
+
+        def guard(key, below=""):
+            self.real.yes, self.real.since = self.source.yes, getattr(self.source, "since", "")
+            return self.real.guard(key)
+
+        self.source.guard = guard
+
+    def test_a_rebuild_and_a_new_plan_wait_for_a_yes_to_a_later_edit(self):
+        self.guarded()
+        run = self.start()
+        for name, act in (("rebuild", lambda run: self.engine.retry(run, "Plan it again", to="tasks")), ("new plan", self.engine.rethink)):
+            with self.subTest(name):
+                run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
+                run.stands = "stop"
+                self.engine.save(run)
+                self.hub.body, self.hub.edits, self.hub.timeline = f"EDIT before the {name}", [(T3, "eve")], []
+                self.hub.comments = [said("Stopped", at=T4)]
+                before = self.brief()
+                with self.assertRaisesRegex(Stop, "eve changed its title or description"):
+                    act(self.engine.store.load("repo", "DE-1"))
+                self.assertEqual((self.brief(), self.engine.store.load("repo", "DE-1").stands), (before, "stop"))
+                self.hub.timeline = [event("LabeledEvent", "me", T4, "ai-override")]
+                run = act(self.engine.store.load("repo", "DE-1"))
+                self.assertIn(self.hub.body, self.brief())
+
+    def test_a_first_read_that_comes_late_stops_the_run_on_a_later_edit(self):
+        self.guarded()
+        run = self.start()
+        for name in ("work-item.json", "work-item.md"):
+            (self.kept() / name).unlink()
+        self.hub.body, self.hub.edits = "EDIT", [(T3, "eve")]
+        with self.assertRaisesRegex(Stop, "eve changed"):
+            self.engine._write_work_item(run)
+        self.assertFalse((self.kept() / "work-item.md").exists())
+
+    def test_a_note_from_reconcile_is_held_before_anything_is_written(self):
+        self.start()
+        self.source.guard, self.source.note = lambda key, below="": "eve changed it", mock.Mock()
+        card = {"id": 1, "workstream": "w", "sibling": "repo/DE-1", "layer": "repo/DE-0", "how": "merged", "pr": "u", "entry": 0, "quote": "Old.", "change": "New.", "state": "pending"}
+        reconcile.write_state(self.engine, {"cards": [card]})
+        with mock.patch("workshop.reconcile.make_source", return_value=self.source), self.assertRaisesRegex(Stop, "eve changed it"):
+            reconcile.decide(self.engine, {"repos": {"repo": {}}}, "apply", "1")
+        self.source.note.assert_not_called()
+        self.assertEqual(reconcile.read_state(self.engine)["cards"][0]["state"], "pending")
+
+    def test_a_repo_with_several_sources_keeps_the_yes_of_over_cap(self):
+        self.hub.opener, self.hub.comments = "eve", [said("Started", at=T3)]
+        table = {"path": str(self.root), "sources": [{"provider": "github"}, {"provider": "markdown", "intents": str(self.root)}]}
+        for name in ("claim", "move", "report", "queued_at"):
+            patch = mock.patch.object(GitHubSource, name, return_value=None)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.engine.source_for = lambda run: self.engine.outlet(run, make_source("repo", table, {}))
+        start = lambda **how: self.engine.start("repo", "gh:7", self.root, "main", to_draft(), make_source("repo", table, {}), **how)  # noqa: E731
+        with self.assertRaisesRegex(Stop, "opened by eve"):
+            start()
+        self.now = time.time()
+        start(override=True)
+        run = start(restart=True)
+        self.hub.edits = [("2099-01-01T00:00:00Z", "eve")]
+        with self.assertRaisesRegex(Stop, "eve changed"):
+            work_item_copy.covered(self.engine.store, run, self.engine.source_for(run))
+
     def test_a_restart_after_over_cap_asks_no_second_yes_until_a_stranger_edits(self):
         self.hub.opener = "eve"
         self.hub.comments = [said("Started", at=T3)]
-        self.source.guard = lambda key, below="": setattr(self.real, "yes", self.source.yes) or self.real.guard(key)
+        self.guarded()
         with self.assertRaisesRegex(Stop, "opened by eve"):
             self.start()
         self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, override=True)

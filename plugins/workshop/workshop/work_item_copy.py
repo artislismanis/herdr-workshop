@@ -6,8 +6,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .engine_base import Stop
 from .sources import Source, WorkItem
-from .store import Run, Store, write_json
+from .store import Run, Store, utc, write_json
 
 FILE = "work-item.json"  # agents are kept from writing it
 Read = tuple[WorkItem, list[tuple[str, str]]]
@@ -16,6 +17,20 @@ Read = tuple[WorkItem, list[tuple[str, str]]]
 def loaded(folder: Path) -> Any:
     """What the copy in this run folder holds."""
     return json.loads((folder / FILE).read_text(encoding="utf-8"))
+
+
+def over_cap(store: Store, repo: str, key: str) -> str:
+    """When the work item was last started with --over-cap, which was a yes to it as it stood, or nothing."""
+    return max((e["at"] for e in store.history() if e["type"] == "claimed" and e.get("override") and (e["repo"], e["key"]) == (repo, key)), default="")
+
+
+def covered(store: Store, run: Run, source: Source) -> Source:
+    """The source of a run that reads its work item again. It stops where someone who doesn't steer edited the work item since the run began, with no new yes: docs/reference/safety.md."""
+    if not (run.on_a_pr or run.preparing or run.sweeping or run.independent):  # those start with no yes to their text
+        source.yes, source.since = over_cap(store, run.repo, run.key), utc(run.begun)  # type: ignore[attr-defined]
+        if reason := source.guard(run.key, run.below) if run.below else source.guard(run.key):  # type: ignore[call-arg]  # as in `Engine.start`
+            raise Stop(f"{run.key}: {reason}")
+    return source
 
 
 def live(source: Source, key: str) -> Read:
@@ -32,7 +47,7 @@ def kept(store: Store, run: Run, source: Callable[[], Source]) -> Read:
     try:
         return _parsed(loaded(store.files(run)))
     except (OSError, ValueError, KeyError, TypeError):
-        read = live(source(), run.key)
+        read = live(covered(store, run, source()), run.key)
         save(store, run, read)
         return read
 

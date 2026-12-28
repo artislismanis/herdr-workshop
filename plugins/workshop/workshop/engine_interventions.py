@@ -865,7 +865,7 @@ class Interventions:
         fixing = stopped and what == "retry" and to == fix_step(run)
         found = [one["id"] for one in (run.current, *self._held_reviews(run, by)) if self._report(run, one).exists()] if fixing else []  # the reviews whose findings go along, as after their own verdicts
         if stopped:
-            read = work_item_copy.live(self.source_for(run), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
+            read = work_item_copy.live(work_item_copy.covered(self.store, run, self.source_for(run)), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
             if afresh:
                 self._retire_agent(run)
                 if run.current and run.current["kind"] == "agent" and run.phase == "prompted" and not run.resumes_at:  # a usage hold has logged its own

@@ -7,7 +7,7 @@ from typing import Any
 
 from . import operator, leaks, work_item_copy, workstreams
 from .engine import STOPS, Engine
-from .engine_base import RETRY_AFTER
+from .engine_base import RETRY_AFTER, Stop
 from .review import section
 from .shell import ToolError
 from .sources import HEADING, ORIGINAL_LINE, make_source, summary_of, wiki
@@ -302,7 +302,7 @@ def rewrite_above(engine: Engine, found: dict[str, Any]) -> None:
         if (run := run_of(engine, repo, key)) and not run.over:
             try:
                 engine._write_work_item(run)
-            except STOPS as failed:  # the look stands, and the others are still written
+            except (Stop, *STOPS) as failed:  # the look stands, and the others are still written
                 engine.store.note(run.repo, run.key, "check_failed", reason=f"reconcile: `work-item.md` after an interface change: {failed}")
                 continue
             run.work_item_changed = True
@@ -399,11 +399,12 @@ def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
             raise leaks.SecretRefused(leaks.refusal(kind))
         if not (note := getattr(source, "note", None)):
             raise ToolError(f"{repo}'s work items can't take a note, so add it by hand, or skip.")
+        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
+        reads = work_item_copy.covered(engine.store, run, engine.source_for(run)) if run and not run.over else None  # before the note, so a work item that waits for a yes gets none
         note(key, card["layer"] if happened(card) == "merged" else f"{card['layer']}, card {card['id']}", text)  # a note replaces one from the same origin, so a card of a layer that changed again has its own
         said = f"Added the note to {card['sibling']}."
-        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
-        if run and not run.over:
-            work_item_copy.save(engine.store, run, work_item_copy.live(engine.source_for(run), run.key))  # the note went on after the copy was made
+        if run and reads:
+            work_item_copy.save(engine.store, run, work_item_copy.live(reads, run.key))  # the note went on after the copy was made
             engine._write_work_item(run)  # a running step carries on as it was, and only its next prompt says it changed
             run.work_item_changed = True
             engine.save(run)

@@ -6,11 +6,10 @@ from typing import NamedTuple
 
 from .engine_base import PREFIX
 from .pipeline import config, config_path
-from .review import split_quote
 from .store import stamp, utc
 
 GONE = "a deleted account"
-JIRA_QUOTES = re.compile(r"\A(?:\s*(?:\{quote\}.*?\{quote\}|bq\.[^\n]*))*", re.DOTALL)
+QUOTES = re.compile(r"(?:\s*(?:>[^\n]*|\{quote\}.*?\{quote\}|bq\.[^\n]*))*\s*", re.DOTALL)  # at the top of a comment, as GitHub or Jira writes them
 
 
 class Said(NamedTuple):
@@ -35,13 +34,6 @@ def gh_name(user: dict[str, str] | None) -> str:
     return f"{user['login']}[bot]" if user.get("__typename") == "Bot" else user["login"]
 
 
-def _past_quotes(text: str) -> str:
-    text = JIRA_QUOTES.sub("", text).lstrip()
-    while text.startswith(">"):
-        text = split_quote(text)[1]
-    return text
-
-
 def comment_parts(said: Iterable[Said], steering: set[str], me: str, marks: tuple[str, ...], files: int = 0) -> list[str]:
     """What comments add to the body of a work item: those of people who steer, how much was left out, then the ones with workshop's mark.
 
@@ -49,8 +41,9 @@ def comment_parts(said: Iterable[Said], steering: set[str], me: str, marks: tupl
     """
     kept, marked, left = [], [], 0
     for one in said:
-        ours = _past_quotes(one.text).startswith(marks)
-        if not set(one.hands) <= (steering | {me} if ours else steering):
+        hands = set(one.hands)
+        ours = hands <= steering | {me} and one.text.startswith(marks, QUOTES.match(one.text).end())  # type: ignore[union-attr]  # it matches any text
+        if not ours and not hands <= steering:
             left += 1
             continue
         line = f"{one.who} ({utc(stamp(one.at))}): {one.text}"
