@@ -87,6 +87,6 @@ A Claude session settles a gate after [your click in a question box](without_me.
 
 `workshop ask <file>` logs an `asked` event, with each run or PR on the `Holds up:` line.
 
-An answer by command or by a key on the board logs a `decided` event: see `workshop events`. Its `place` is the spot of the decision on the list, from 1. An answer in a work item comment or in the pane of an agent clears the entry and logs nothing.
+An answer by command or by a key on the board logs a `decided` event: see `workshop events`. Its `place` is the spot of the decision on the list, from 1. On a question from the Principal, `option` is the number of the option you picked. An answer in your own words has no `option`. An answer in a work item comment or in the pane of an agent clears the entry and logs nothing.
 
 `workshop follow-ups file` and `skip` log a `decided` event too. Its `decision` is the number of the follow-up work item. It has no `place`.

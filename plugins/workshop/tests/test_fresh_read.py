@@ -621,6 +621,10 @@ class AtTheCommandLine(unittest.TestCase):
             "the words of the option": ({}, "drop it"),
             "drop, typed": ({"first": "Yes"}, "Drop."),
             "the question in capitals": ({"ask": "DROP IT?"}, "1"),
+            "an option with its cost, by number": ({"first": "Drop it. The branch is lost."}, "1"),
+            "an option with its cost, by yes": ({"first": "DROP IT. It frees the slot, but the work is lost."}, "yes"),
+            "an option with its cost, by its words": ({"first": "Drop it. The branch is lost."}, "drop it. the branch is lost"),
+            "a drop typed beside an option with its cost": ({"first": "Drop it. The branch is lost."}, "drop it"),
         }
         for name, (card, choice) in cases.items():
             with self.subTest(name):
@@ -638,6 +642,10 @@ class AtTheCommandLine(unittest.TestCase):
             "a yes with more to it": ({}, "Yes, after one more round"),
             "an option with more to it": ({"first": "Drop it after one more round"}, "yes"),
             "a no that says drop": ({}, "Drop nothing"),
+            "a drop taken back in the same words": ({}, "Drop it. No wait, keep it"),
+            "an option with a condition": ({"first": "Drop it only if the tests fail"}, "1"),
+            "an option that goes on": ({"first": "Yes, go on"}, "1"),
+            "an option with its cost, not picked": ({"first": "Drop it. The branch is lost."}, "2"),
         }
         for name, (card, choice) in cases.items():
             with self.subTest(name):
@@ -677,6 +685,11 @@ class AtTheCommandLine(unittest.TestCase):
         code, said = self.run_main("decide", str(found["number"]), "1")
         self.assertEqual(code, 0, said)
         self.assertEqual([e["runs"] for e in self.store.history() if e["type"] == "decided"], [["r/1"]])
+
+    def test_an_answer_is_logged_with_the_option_picked_and_own_words_with_none(self):
+        self.decide(self.ask(), "2")
+        self.decide(self.ask(), "Ask me tomorrow")
+        self.assertEqual([e.get("option") for e in self.store.history() if e["type"] == "decided"], [2, None])
 
 
 class HiddenTests(Reading):

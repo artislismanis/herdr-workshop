@@ -536,7 +536,8 @@ def text_of(one: Found) -> str:
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:
     channel = "card" if via == "board" else "chat" if "CLAUDECODE" in engine.environ else "terminal"
-    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}), **({"runs": refs_of(one.holds_up)} if one.kind == "lead" else {}))
+    picked = next((n for n, text, *_ in one.options if text == choice), None) if one.kind == "lead" else None
+    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}), **({"runs": refs_of(one.holds_up)} if one.kind == "lead" else {}), **({"option": picked} if picked is not None else {}))
 
 
 @contextmanager
@@ -896,6 +897,6 @@ EVENTS = {
         "2026-12-22",
         "You answered a decision on `workshop needs-you`. Or a follow-up was filed or skipped.",
         {"decision": Field("its number on the list, or that of a follow-up work item", mark=NUMBER), "ask": Field("what was asked"), "choice": Field("the option's words, your own words, or the command you ran"), "via": Field("`card` from the board, `chat` from a Claude session, else `terminal`", mark=NAME)},
-        {"place": Field("where it stood on the list as it was answered, from 1. A follow-up work item has none", "2026-12-24", mark=NUMBER), "runs": Field("each run or PR the `Holds up:` line names, on a question from the Principal or a Lead", "2026-12-28")},
+        {"place": Field("where it stood on the list as it was answered, from 1. A follow-up work item has none", "2026-12-24", mark=NUMBER), "runs": Field("each run or PR the `Holds up:` line names, on a question from the Principal or a Lead", "2026-12-28"), "option": Field("the number of the option picked on such a question. Your own words have none", "2026-12-28", mark=NUMBER)},
     )
 }

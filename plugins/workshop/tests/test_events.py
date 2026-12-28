@@ -80,7 +80,7 @@ class Events(unittest.TestCase):
             logged[kind].add("outcome")  # spread in by `Run.conclude`, only where the event ended the run
         logged["sent_to"].add("note")  # spread in only for a no at a gate
         logged["decided"].add("place")  # spread in only for a decision on the list, not for a follow-up
-        logged["decided"].add("runs")  # spread in only for a question from the Principal or a Lead
+        logged["decided"] |= {"runs", "option"}  # spread in only for a question from the Principal or a Lead
         logged["finding"].add("reason")  # spread in only where something was said
         logged["finding"].add("cause")  # spread in only on a blocking finding
         logged["step"].add("peak_context")  # spread in only where a round recorded one

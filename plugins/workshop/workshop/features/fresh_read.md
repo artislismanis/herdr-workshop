@@ -52,9 +52,11 @@ You can drop the run as ever. The Principal needs your yes first, which it gets 
 
 - The question is exactly `Drop it?`, in any case.
 - Its `Holds up:` line names this run and no other.
-- Your whole answer is `Yes`, `Drop` or `Drop it`. Where you pick an option, its words are your answer.
+- Your whole answer is `Yes`, `Drop` or `Drop it`. The words of a picked option are your answer. They also count where their whole first sentence is `Drop it.`
 - You gave it after the read ended.
 - Nobody has asked or answered another question on this run since.
+
+Any words can follow `Drop it.` in an option, as in `Drop it. The branch is lost.` The option `Drop it only if the tests fail` is no yes.
 
 A typed `yes` picks the option the Principal recommends. A question asked after your yes ends it, even if the Principal takes that question back.
 
