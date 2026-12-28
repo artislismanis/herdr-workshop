@@ -10,6 +10,7 @@ import shlex
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -32,6 +33,13 @@ TWO = "Ask: Which table?\nWhy now: Two could hold it.\nOption 1: Use the old one
 
 
 FILES, BRIEF = opened(lambda tools, home: tools.open_principal(home, allow=["workshop", "question-guard"]))
+PICK = "Claude's pick, not checked by workshop: "
+ADDED = ("To ask for a change, type Send back:", PICK)  # the lines of a gate box that count towards no limit
+NO_ANSWER = "The user did not answer this question. Make a reasonable assumption and carry on, but tell the user what assumption you made."  # from Claude Code 2.1.358
+
+
+def short_text(lines):
+    return [line for line in lines.splitlines() if not line.startswith(ADDED)]
 
 
 class Source(WorkItems):
@@ -91,7 +99,8 @@ class Box(unittest.TestCase):
         why = self.ask((text, [(one, "") for one in options]))
         self.assertTrue(why.startswith("Refused: the box must say"), why)
         parts = [part.split("\nIts options:\n") for part in re.split(r"\n(?=r/\S+ \[[0-9a-f]{8}\])", why)[1:]]
-        return [(lines, re.findall("^- `(.+?)`(?:, described as: (.*)|, where .*)?$", rest, re.M)) for lines, rest in parts]
+        boxes = [(lines, re.findall("^- `(.+?)`(?:, described as: (.*)|, where .*)?$", rest, re.M)) for lines, rest in parts]
+        return [(lines.replace("<label>", options[0][0]).replace("<reason>", "it fits"), options) for lines, options in boxes]
 
     def answer(self, answers, **response):
         return self.hook("PostToolUse", **self.call, tool_response={"answers": answers, **response})[1]
@@ -356,7 +365,7 @@ class Gates(Box):
             self.assertEqual((sent, "Open a question box" in err), ([], True), (way, err))
         self.save("9", stands="working")
         box = self.told("Settle r/1?", "Go")
-        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: r/2 waits on this\.\nRisk: high\.$")
+        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: r/2 waits on this\.\nRisk: high\.\nTo ask for a change, type Send back: and then the change\.\nClaude's pick, not checked by workshop: Accept it, as it fits$")
         for way in (("approve", "1"), ("approve", "1", "Accept it"), ("decide", number, "yes")):
             self.assertIn("`workshop approve r/1`", self.click(box, "Accept it"))
             for other in (("send-to", "1", "no"), ("send-to", "1", "plan", "no")):
@@ -413,7 +422,7 @@ class Gates(Box):
                     if clicked:
                         boxes = self.all_told(f"r/{key}", "Go")
                         self.assertEqual((len(boxes), self.ask(*boxes)), (questions, ""))
-                        self.assertIn("is saved", self.answer({text: "change the name" for text, _ in boxes}))
+                        self.assertIn("is saved", self.answer({text: "Send back: change the name" for text, _ in boxes}))
                     for way in ways:
                         with self.subTest(what=what, clicked=clicked, way=way):
                             sent, err = self.settle(*way)
@@ -424,10 +433,140 @@ class Gates(Box):
         self.gate()
         box = self.told("r/1", "Go")
         for words in ('Say "no"\nto Rīga\'s žurka', "split it, then ask"):
-            self.click(box, words)
+            self.click(box, f"Send back: {words}")
             self.assertEqual(self.settle("send-to", "1", words)[0], [("reject", words)])
-        for vague in ("approve the plan", "1", "2.", "option 2", "yes", "Yes!", "ok", "talk", "Not now", "Accept it, Not now"):
+        for vague in ("approve the plan", "1", "2.", "option 2", "yes", "Yes!", "ok", "talk", "Not now", "Accept it, Not now", "split it"):
             self.assertIn("Nothing was saved", self.click(box, vague), vague)
+
+    def with_last(self, box, line):
+        """Why the box is refused with this as its pick, or nothing."""
+        return self.ask((f"{box[0].rpartition(chr(10))[0]}\n{line}", box[1]))
+
+    def test_a_box_with_no_recommendation_needs_one_pick_within_its_limits(self):
+        self.gate()
+        box = lines, options = self.told("r/1", "Go")
+        without = lines.rpartition("\n")[0]
+        why = self.ask((without, options))
+        self.assertIn(f"\n{PICK}<label>, as <reason>\n", why)
+        self.assertIn("The reason has 30 words at most, with no link, token or `(Recommended)`.", why)
+        for line in (f"Accept it, as {'so ' * 30}", "Not now, as it can wait"):
+            self.assertEqual(self.with_last(box, PICK + line), "", line)
+        for line in (f"Accept it, as {'so ' * 31}", "Merge it, as it fits", "Accept it", "Accept it, as ", "Accept it, as ...", "<label>, as <reason>", "Accept it, as <reason>", "Accept it (Recommended), as it fits", "Accept it, as it is (recommended)", "Accept it, as https://x.org says", "Accept it, as www.x.org says", "Accept it, as [this](x.md) says", f"Accept it, as ghp_{'a1' * 18} works", "Accept it, as it\nfits", "Accept it, as it\u2028fits", "Accept it, as it\u200b fits", "Accept it, as it\u00a0fits", "Accept it, as it fits\x0b"):
+            self.assertIn("Refused: ", self.with_last(box, PICK + line), repr(line))
+        for wrong in ((f"{lines}\n{lines.splitlines()[-1]}", options), (lines, [(f"{label} (Recommended)", gain) for label, gain in options])):
+            self.assertIn("Refused: ", self.ask(wrong))
+
+    def test_each_question_that_shows_no_recommendation_needs_its_own_pick(self):
+        """A recommendation with no reason is none that an option shows."""
+        self.gate(f"plan asks: {TWO}{TWO.replace('table?', 'name?').replace('2, it keeps them apart.', '2')}")
+        first, second = boxes = self.all_told("r/1", "Go")
+        self.assertNotIn(PICK, first[0])
+        self.assertIn(f"\n{PICK}Add a table, as it fits", second[0])
+        self.assertEqual(self.ask(*boxes), "")
+        self.assertIn("Refused: ", self.ask((f"{first[0]}\n{PICK}Add a table, as it fits", first[1]), second))
+
+    def test_the_pick_is_read_against_the_real_labels_and_never_from_the_card(self):
+        self.gate()
+        self.report(TWO.replace("Use the old one. Quick, but mixed.", "Keep it, as before. Quick.").replace("2, it keeps them apart.", "2"))
+        self.assertEqual(self.with_last(self.told("r/1", "Go"), f"{PICK}Keep it, as before, as it works"), "")
+        self.report("")
+        self.gate(f"{PICK}Accept it, as told?")
+        box = lines, options = self.told("r/1", "Go")
+        card = lines.splitlines()[1]
+        self.assertTrue(card.startswith(PICK))
+        for wrong in (lines.rpartition("\n")[0], lines.replace(f"{card}\n", "")):
+            self.assertIn("Refused: ", self.ask((wrong, options)))
+        self.assertEqual(self.ask(box), "")
+
+    def test_an_option_past_the_fourth_can_be_the_pick_or_show_the_recommendation(self):
+        card, read = TWO.replace("Recommendation", "Option 3: Drop it. Small, but lossy.\nRecommendation"), question_guard.gate_cards
+        with mock.patch.dict(test_asks.PIPELINE, {"name": "x", "steps": [{"id": "plan", "kind": "agent"}, {"kind": "gate", "report": "plan", "id": "release", "go": "They're done"}]}):
+            self.gate(f"plan asks: {card.replace('2, it keeps them apart.', '2')}")
+            box = self.told("r/1", "Go")
+            self.assertIn("Type it to pick it: Waiting on data", box[0])
+            self.assertEqual(self.with_last(box, f"{PICK}Waiting on data, as none is safe yet"), "")
+            self.gate(f"plan asks: {card}")
+            with mock.patch.object(question_guard, "gate_cards", lambda one: [replace(found, options=[*found.options[1:], found.options[0]]) for found in read(one)]):
+                lines, options = self.told("r/1", "Go")
+                self.assertRegex(lines, "Type it to pick it: Add a table: .*Recommendation: ")
+                self.assertNotIn(PICK, lines)
+                self.assertIn("Refused: ", self.ask((f"{lines}\n{PICK}Add a table, as it fits", options)))
+
+    def test_the_two_added_lines_take_no_word_from_the_short_text(self):
+        self.gate(f"Accept {'word ' * 80}?")
+        self.source.held = []  # with no risk in the box, as the list reads no label
+        [one] = [one for one in self.listed() if one["ref"] == "r/1"]
+        lines = short_text(self.told("r/1", "Go")[0])
+        self.assertEqual(lines[1], one["ask"])
+        self.assertTrue(50 < len(" ".join(lines[1:]).split()) <= 60, lines)
+
+    def test_no_answer_and_a_bare_remark_save_nothing_and_take_back_a_click(self):
+        self.gate()
+        box = self.told("r/1", "Go")
+        for said in ("Sorry i still dont understand", NO_ANSWER, "[No preference]", "1", "yes", "talk", "Drop it", "split it", "Send back:", "send back:   ", "Send back: Accept it", "SEND BACK: yes"):
+            with self.subTest(said):
+                self.click(box, "Accept it")
+                told = self.click(box, said)
+                self.assertIn("Nothing was saved for r/1", told)
+                self.assertNotIn("`workshop", told)
+                self.assertEqual(self.files(), [])
+        self.assertIn('never as a go: "<hidden secret> broke"', self.click(box, f"ghp_{'a1' * 18} broke"))
+        told = self.click(box, NO_ANSWER)
+        self.assertIn("no answer came", told)
+        self.assertNotIn("reasonable assumption", told)
+        self.assertIn("say yes and not what to change", self.click(box, "Send back: Accept it"))
+        self.assertIn("`workshop send-to r/1 'split it'`", self.click(box, "sEnD bAcK:  split it "))
+
+    def test_an_option_that_starts_as_a_change_is_still_that_option(self):
+        self.gate()
+        self.report(TWO.replace("Use the old one. Quick, but mixed.", "Send back: the plan. Slow."))
+        self.assertIn("`workshop send-to r/1 'Send back: the plan. Slow.'`", self.click(self.told("r/1", "Go"), "Send back: the plan. Slow."))
+
+    def test_one_remark_saves_nothing_for_several_questions_and_a_change_goes_as_one(self):
+        self.gate(f"plan asks: {TWO}{TWO.replace('table?', 'name?')}")
+        (first, _), (second, _) = boxes = self.all_told("r/1", "Go")
+        self.assertEqual(self.ask(*boxes), "")
+        self.assertIn("Nothing was saved", self.answer({first: "Add a table", second: "why two?"}))
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.ask(*boxes), "")
+        self.assertIn("is saved", self.answer({first: "Send back: split it", second: "Add a table"}))
+        sent = "Which table? split it\nWhich name? Add a table. Clean, but slower."
+        self.assertEqual(self.settle("send-to", "1", sent)[0], [("reject", sent)])
+
+    def test_send_back_with_the_words_of_the_gate_saves_nothing(self):
+        for pipeline, gate, words in (("analysis", {"id": "approve", "go": "Post it", "then": {"REJECTED": {"goto": "plan"}}}, "places: none"), ("x", {"id": "release", "go": "They're done"}, "Waiting on data")):
+            with self.subTest(words), mock.patch.dict(test_asks.PIPELINE, {"name": pipeline, "steps": [{"id": "plan", "kind": "agent"}, {"kind": "gate", "report": "plan", **gate}]}):
+                self.gate("Go on?")
+                self.report("Read.\n")
+                self.assertIn("say yes and not what to change", self.click(self.told("r/1", "Go"), f"Send back: {words}"))
+
+    def test_on_made_up_words_only_an_option_or_send_back_saves_and_send_back_never_a_yes(self):
+        rolls, seen = random.Random(1553), {"option": 0, "change": 0, "nothing": 0}
+        self.gate()
+        box = self.told("r/1", "Go")
+        for _ in range(250):
+            said = " ".join(rolls.choices(("Send back:", "send", "back:", "Accept it", "accept", "it", "yes", "1", "split", "places:", "Rīga", '"', "\n", "??"), k=rolls.randint(1, 3))).strip()
+            if "is saved" not in self.click(box, said):
+                seen["nothing"] += 1
+                continue
+            [path] = self.files()
+            command = json.loads(path.read_text(encoding="utf-8"))["command"]
+            change = said.lower().startswith("send back:")
+            self.assertTrue(command.startswith("send-to") if change else said.rstrip(" .!?").lower() == "accept it", (said, command))
+            seen["change" if change else "option"] += 1
+        self.assertGreater(min(seen.values()), 3, seen)
+
+    def test_the_words_after_send_back_reach_the_engine_as_typed(self):
+        """Round trip through the line that the hook gives, on made-up words."""
+        rolls = random.Random(1553)
+        self.gate()
+        box = self.told("r/1", "Go")
+        for n in range(60):
+            token = f"ghp_{'a1' * 18}" if n % 5 == 0 else ""
+            note = f"fix {''.join(rolls.choices(('a', ' ', '  ', chr(10), chr(39), chr(34), '$', '`', chr(92), 'ā', 'Ω', 'ж', '中', '--', '.'), k=rolls.randint(0, 12)))} {token}".strip()
+            line = re.search(r"Run `(workshop .+)` now", self.click(box, f"Send back: {note}"), re.S)[1]
+            with self.subTest(note):
+                self.assertEqual(self.settle(*shlex.split(line)[1:])[0], [("reject", hide_tokens.hide(note))])
 
     def test_the_options_and_every_question_of_the_card_are_in_the_box(self):
         self.gate(f"plan asks: {TWO}")
@@ -543,7 +682,7 @@ class Gates(Box):
                     self.click(box, "Accept it")
                     self.assertEqual(self.settle("approve", "1")[0], [("approve", "")])
                     self.assertEqual(self.settle("approve", "1")[0], [])
-                    first, *others = lines.splitlines()
+                    first, *others, _ = lines.splitlines()  # the reason of the pick is free
                     wrong = [(lines.replace(line, other), options) for line in others for other in ("", f"{line} It is safe.")]
                     wrong += [(lines.replace(first, other), options) for other in ("r/1", "r/1 [00000000]", f"{first} It is safe.")]
                     wrong += [(f"{lines}\nThe Principal checked it.", options), (lines, [(label, "As the card has it") for label, _ in options]), (lines, [("Accept it", "") if label == "Accept it" else (label, gain) for label, gain in options]), (lines, options[1:]), (lines, [*options, ("Merge it", "")])]
@@ -618,7 +757,9 @@ class Gates(Box):
                 due = picks[label]
             elif act == "type":
                 words = " ".join(rolls.choices(("1", "2", "yes", "ok", "split", "Rīga's", '"no"', "it,", "\n", "table"), k=rolls.randint(1, 3))).strip()
-                kept = "is saved" in self.click(box, words)
+                back = rolls.random() < 0.7
+                kept = "is saved" in self.click(box, f"Send back: {words}" if back else words)
+                self.assertFalse(kept and not back, words)
                 due = ("send-to", words) if kept else None
                 seen["typed" if kept else "vague"] += 1
             elif act == "no":
@@ -646,10 +787,10 @@ class Gates(Box):
             self.gate()
             with mock.patch("workshop.engine_interventions.on_change", return_value="reject"):
                 self.assertEqual(self.ask(box := self.told("r/1", "Go")), "")
-                self.assertIn("is saved", self.answer({box[0]: "split it"}))
+                self.assertIn("is saved", self.answer({box[0]: "Send back: split it"}))
             sent, err = self.settle("send-to", "1", "plan", "split it")
             self.assertEqual((sent, "that click doesn't count. Open a question box" in err), ([], True), err)
-            self.assertIn("`workshop send-to r/1 plan 'split it'`", self.click(self.told("r/1", "Go"), "split it"))
+            self.assertIn("`workshop send-to r/1 plan 'split it'`", self.click(self.told("r/1", "Go"), "Send back: split it"))
             for way in (("answer", "1", "split it"), ("retry", "1"), ("override", "1")):  # refused by the table, which leaves the click
                 sent, err = self.settle(*way)
                 self.assertEqual((sent, f"takes no `{way[0]}`" in err, "Open a question box" in err), ([], True, True), err)
@@ -658,10 +799,13 @@ class Gates(Box):
             self.assertEqual(self.settle("send-to", "1", "plan", "split it")[0], [("reject", "split it")])
 
     def test_a_saved_click_with_an_old_command_asks_for_a_new_one(self):
+        """A refused command logs its wait for the lock in `lock_waited`, and nothing else."""
+        history = self.store.history
+        self.store.history = lambda: [e for e in history() if e["type"] != "lock_waited"]
         self.gate()
         box = self.told("r/1", "Go")
         for old in ("reject", "reject --to plan", "answer"):
-            self.click(box, "split it")
+            self.click(box, "Send back: split it")
             [path] = self.files()
             path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"command": old}), encoding="utf-8")
             before = path.read_bytes(), self.store.find("r/1"), self.store.history()
@@ -670,7 +814,7 @@ class Gates(Box):
                     sent, err = self.settle(*way)
                     self.assertEqual((sent, "Open a question box that names" in err, "workshop reject" in err), ([], True, False), err)
                     self.assertEqual((path.read_bytes(), self.store.find("r/1"), self.store.history()), before)
-        self.click(box, "split it")
+        self.click(box, "Send back: split it")
         self.assertEqual(self.settle("send-to", "1", "split it")[0], [("reject", "split it")])
         self.sessions = []
         with mock.patch.dict(os.environ, {"CLAUDECODE": ""}):
@@ -685,12 +829,12 @@ class Gates(Box):
         }
         for pipeline, picked, line, sent in (
             ("sweep-docs", "Skip it", "send-to r/1 n", [("reject", "n")]),
-            ("sweep-docs", "keep it open", "send-to r/1 'keep it open'", [("reject", "keep it open")]),
+            ("sweep-docs", "Send back: keep it open", "send-to r/1 'keep it open'", [("reject", "keep it open")]),
             ("analysis", "places: none", "approve r/1 'places: none'", [("approve", "places: none")]),
-            ("analysis", "say why", "send-to r/1 plan 'say why'", [("reject", "say why")]),
+            ("analysis", "Send back: say why", "send-to r/1 plan 'say why'", [("reject", "say why")]),
             ("x", "Waiting on data", "approve r/1 'Waiting on data'", []),
             ("x", "They're done", "approve r/1", [("approve", "")]),
-            ("x", "it failed", "send-to r/1 'it failed'", [("reject", "it failed")]),
+            ("x", "Send back: it failed", "send-to r/1 'it failed'", [("reject", "it failed")]),
         ):
             for by in ("line", "decide"):
                 with self.subTest(pipeline=pipeline, picked=picked, by=by), mock.patch.dict(test_asks.PIPELINE, {"name": pipeline, "steps": [{"id": "plan", "kind": "agent"}, {"kind": "gate", "report": "plan", **gates[pipeline]}]}):
@@ -699,12 +843,12 @@ class Gates(Box):
                     self.report("Swept.\n")
                     number = str(next(one["number"] for one in self.listed() if one["ref"] == "r/1"))
                     self.assertIn(f"Run `workshop {line}` now", self.click(self.told("r/1", "Go"), picked))
-                    got, err = self.settle(*(shlex.split(line) if by == "line" else ("decide", number, picked)))
+                    got, err = self.settle(*(shlex.split(line) if by == "line" else ("decide", number, picked.removeprefix("Send back: "))))
                     self.assertEqual((got, self.store.find("r/1").on_data), (sent, picked == "Waiting on data"), err)
 
     def test_a_typed_step_with_no_note_saves_no_click(self):
         self.gate()
-        self.assertIn("Nothing was saved for r/1: Say what to change", self.click(self.told("r/1", "Go"), "verify"))
+        self.assertIn("Nothing was saved for r/1: Say what to change", self.click(self.told("r/1", "Go"), "Send back: verify"))
         self.assertEqual(self.files(), [])
 
     def test_the_board_settles_with_no_click(self):

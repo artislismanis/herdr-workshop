@@ -20,37 +20,10 @@ Writing the code was never the whole job. Someone has to plan it, test it, doubt
 4. **You get a draft pull request,** with the review notes beside the diff.
 5. **You merge it, or say what to change.**
 
-```mermaid
-flowchart TD
-    pick(["You pick a work item"]):::you
-    subgraph work["Workshop"]
-        tasks["tasks: an agent plans it"]
-        approve(["approve: you say yes to the plan"]):::you
-        build["build: a fresh agent builds it"]
-        qa["qa: your tests run"]
-        pr["open-pr: a draft pull request"]
-        review["ai-review: another agent reviews it"]
-        ci["ci: the checks on GitHub pass"]
-    end
-    merge(["You merge it, or say what to change"]):::you
-    stuck(["Workshop is stuck: you answer"]):::you
-
-    pick --> tasks
-    tasks -->|most work items| build
-    tasks -->|bigger, high-risk ones| approve
-    approve --> build
-    build --> qa
-    qa -->|pass| pr
-    qa -->|fail| build
-    pr --> review
-    review -->|pass| ci
-    review -->|a fault| build
-    ci -->|fail| build
-    ci -->|pass| merge
-    merge -->|a change| build
-    work <-.->|at any step| stuck
-    classDef you stroke-width:4px
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/flow-dark.svg">
+  <img src="docs/pictures/flow-light.svg" alt="How a work item goes through workshop. You pick a work item from your list. Then tasks: an agent plans it. Most work items go straight to build. Big high-risk ones go to approve first. There you say yes to the plan. Then build: a fresh agent builds it. Then qa: your tests run. Then open-pr: a draft pull request. Then ai-review: another agent reviews it. Then ci: the checks on GitHub pass. Then you merge it, or say what to change. The work goes back to build on a fail in qa or ci. A fault in ai-review or a change you ask for sends it back too. When workshop is stuck at any step, you answer.">
+</picture>
 
 You pick work items, approve plans for big risky ones, answer when workshop is stuck and merge or request changes.
 

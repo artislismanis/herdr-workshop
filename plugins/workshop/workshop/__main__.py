@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, acting_guard, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -106,7 +106,7 @@ from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
 from .tools import Tools, temp_folder
 from .usage import sample
-from .without_me import by_person, label_guard, off_list, start_check
+from .without_me import by_person, off_list, start_check
 
 
 # Commands here that print JSON on --json. Only these, and a feature command with `json=True`, take the flag out of argv: retry, pass and drop join the rest into a note, which the flag mustn't lose a word from.
@@ -382,7 +382,12 @@ def main(argv: list[str]) -> int:
     after: list[Callable[[int], None]] = []
     code = 1
     try:
-        code = dispatch(argv, after)
+        if argv[:1] == ["board"]:
+            from .features import board_errors  # here, as `workshop update` loads no feature file
+
+            code = board_errors.watched(partial(dispatch, argv, after))
+        else:
+            code = dispatch(argv, after)
         return code
     finally:
         for record in after:
@@ -415,21 +420,11 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             print(f"At a gate, a click for this command doesn't count. {to_the_box(key if '/' in key else f'<repo>/{key}')}", file=sys.stderr)
         return 2
     if argv == ["acting-guard", "lead"]:
-        try:
-            refusal = label_guard(sys.stdin.read(), config())
-        except Exception as failed:  # only exit 2 stops a command
-            refusal = f"Refused: the guard can't read this call or the config ({failed})."
-        print(refusal, end="\n" if refusal else "", file=sys.stderr)
-        return 2 if refusal else 0
+        return acting_guard.lead()
     if command == "acting-guard" and argv[1:]:
         return spacing.main(argv[1])
     if command == "acting-guard":
-        try:
-            allow = config().get("agents", {}).get("allow", [])
-        except (OSError, ValueError, AttributeError):
-            allow = []  # a broken config must not lift the guard
-        tools.AGENT_ALLOW[:] = allow if isinstance(allow, list) else []
-        return session_token.guard_main(state_root())
+        return acting_guard.bare()
     if command == "label-check":
         try:
             if not next(old_names.unmoved(state_root(), FORMAT), ""):  # it writes in the state folder: docs/reference/run-files.md
@@ -563,6 +558,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         off_list_for=lambda run, keys: off_list(engine, cfg, run.repo, keys, it=run.key.removeprefix("prep-")),
         note_rounds=cfg.get("design_note", {}).get("rounds", 2) if scans else 2,
     )
+    if scans and command != "doctor":
+        from .features import call_limits  # here, as `workshop update` loads no feature file
+
+        call_limits.start(engine.store)
     engine.acts = acts_of(cfg)
     engine.person = by_person(command, via, os.environ)
     set_room(engine, cfg)
@@ -797,9 +796,13 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return 0
     except (Stop, PipelineError, ToolError, KeyError) as stop:
         print(f"workshop: {stop.args[0] if isinstance(stop, KeyError) and stop.args else stop}", file=sys.stderr)  # a KeyError quotes its message
-        if command == "board" and isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
-            print("Press any key to close this.", file=sys.stderr)
-            pick()
+        if command == "board":
+            from .features import board_errors  # here, as `workshop update` loads no feature file
+
+            board_errors.CAUGHT.append(stop)
+            if isinstance(stop, UnknownFormat):  # herdr closes the pane, and this text, with the process
+                print("Press any key to close this.", file=sys.stderr)
+                pick()
         return 1
 
 

@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict
 from functools import partial
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ T = TypeVar("T")
 ONCE = ("open_stack", "closes")
 NO_STACK = {"in_stack": False, "open_below": []}
 RULES = ("required_checks", "review_asked", "strict")
-SAVED = (*NO_STACK, *RULES, "pr_state", "checks", "author", "against_base", "behind", "files_between", "tested_base", "commit_sha", "commit_checks", "blockers", "open_threads", "timeline", "head_branch", "key_changes")
+SAVED = (*NO_STACK, *RULES, "pr_state", "checks", "author", "against_base", "behind", "files_between", "tested_base", "merged_as", "runs_on", "commit_sha", "commit_checks", "blockers", "open_threads", "timeline", "head_branch", "key_changes")
 
 
 class Changed(Exception):
@@ -145,6 +145,13 @@ def acting(engine: "Engine") -> None:
         raise Changed
     if isinstance(engine.tools, Reads):
         engine.tools = engine.tools.tools
+
+
+def forget(engine: "Engine", urls: Collection[str]) -> None:
+    """Drops the saved answers for these PRs, so the next look at each reads all afresh."""
+    saved = engine.store.read(LANDING_READS)
+    if saved.keys() & set(urls):
+        engine.store.write(LANDING_READS, {url: entry for url, entry in saved.items() if url not in urls})
 
 
 def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:

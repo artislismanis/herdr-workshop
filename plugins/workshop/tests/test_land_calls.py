@@ -27,7 +27,7 @@ from workshop.work_item_copy import save
 LANDING_LEFT, LANDING_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
-    "_warmed _rules _compare _stack _reviewed pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
+    "_warmed _rules _compare _stack _reviewed merged_as runs_on pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
     "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch key_changes _sections_changed"
 ).split()
 
@@ -40,6 +40,13 @@ class GitHub:
         self.prs = {str(n): {"head": f"h{n}", "draft": True, "state": "OPEN", "checks": {"ci": "SUCCESS"}, "threads": 0, "events": [], "author": "me", "files": ["a.py"], "mergeable": "MERGEABLE", "body": "", "changes": False} for n in (9, 10)}
         self.issues = {str(n): {"labels": ["size-s", "risk-low"], "body": "Do it.", "comments": []} for n in (1, 2)}
         self.tip, self.base, self.required, self.stack = "b1", {"ci": "SUCCESS"}, ["ci"], []
+        self.proven = False  # whether the files at the tip passed on the PR it came from
+
+    def merged_from(self, sha):
+        tree = lambda oid: {"oid": oid}
+        head = {"oid": "h3", "tree": tree("t1" if self.proven else "t2"), "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/7/job/1"}]}}}
+        pr = {"number": 3, "url": "https://github.com/o/r/pull/3", "merged": True, "mergeCommit": {"oid": sha}, "commits": {"nodes": [{"commit": head}]}}
+        return {"repository": {"object": {"tree": tree("t1"), "statusCheckRollup": None, "associatedPullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": [pr]}}}}
 
     def rollup(self, checks):
         return {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [{"__typename": "StatusContext", "context": name, "state": state, "targetUrl": ""} for name, state in checks.items()]}}
@@ -59,6 +66,8 @@ class GitHub:
 
     def graphql(self, argv):
         given = dict(pair.split("=", 1) for pair in argv[4::2])
+        if "associatedPullRequests" in given["query"]:
+            return self.merged_from(given["sha"])
         if "pr: resource" in given["query"]:
             return self.look(given["url"].rsplit("/", 1)[-1], given.get("item", ""))
         if "resource(url: $url)" in given["query"]:
@@ -75,6 +84,8 @@ class GitHub:
         return {name: every[name] for name in fields.split(",")}
 
     def api(self, path):
+        if "/actions/runs?" in path:
+            return {"total_count": 1, "workflow_runs": [{"id": 7, "event": "pull_request", "pull_requests": []}]}
         if path.endswith("/stacks"):
             return [[{"number": 1, "open": True, "pull_requests": [{"number": n} for n in self.stack]}] if self.stack else []]
         if path.endswith("/stacks/1"):
@@ -236,6 +247,28 @@ class Calls(test_land.Lands):
                 clear()
                 self.tick()
                 self.assertEqual(self.hub.merged, [URL])
+
+    def test_a_held_pr_on_a_proven_base_costs_few_calls_and_merges_once_its_hold_clears(self):
+        self.hub.proven = True
+        self.hub.base["ci"] = "PENDING"
+        self.pr(threads=1)
+        self.settle()
+        first = self.said()
+        calls = self.tick()
+        self.assertLessEqual(len(calls), FEW, calls)
+        self.assertEqual((self.said(), self.hub.merged), (first, []))
+        self.pushed()
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL])
+
+    def test_a_saved_no_of_the_proof_costs_time_alone_and_the_merge_reads_it_afresh(self):
+        proofs = lambda calls: sum("associatedPullRequests" in call[-1] for call in calls)
+        self.hub.base["ci"] = "PENDING"
+        self.settle()
+        self.hub.proven = True  # GitHub is late to say so, and the short look shows no change
+        self.assertEqual((proofs(self.tick()), self.hub.merged), (0, []))
+        self.hub.base["slow"] = "PENDING"
+        self.assertEqual((proofs(self.tick()) > 0, self.hub.merged), (True, [URL]))
 
     def test_a_security_step_passed_by_hand_on_another_pr_costs_a_held_pr_one_call_in_all(self):
         self.pr(checks={"ci": "PENDING"})

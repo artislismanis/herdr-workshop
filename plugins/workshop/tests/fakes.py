@@ -704,6 +704,13 @@ class FakeTools:
     def commit_checks(self, repo, sha):
         return []
 
+    def merged_as(self, repo, sha):
+        """None is a commit from no PR, so no tip is proven. test_proven_tip.py has the real one."""
+        return None
+
+    def runs_on(self, repo, sha):
+        return {}
+
     def checks_done(self, url):
         return 0.0
 

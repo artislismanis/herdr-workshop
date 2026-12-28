@@ -1,24 +1,18 @@
 """Who a merge is for, and what each repo lets workshop merge without a person: features/without_me.md."""
 
-import itertools
-import json
-import os
-import re
-import shlex
 import sys
 from collections.abc import Mapping
 from typing import Any
 
-from . import acting, landing_reads, short_paths, slow_calls
+from . import acting, landing_reads
+from .acting_guard import adds_label, label_guard  # noqa: F401  # tests import them from here
 from .engine import STOPS, Engine, Stop, ci_state
 from .engine_base import pr_key
-from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
-from .pipeline import RISKS, SIZES, role_settings
+from .pipeline import RISKS, SIZES
 from .prs import review_base
 from .shell import Offline, ToolError
 from .store import Run
-from .tools import PRINCIPAL_TAB
 
 
 def by_person(command: str, via: str, environ: Mapping[str, str]) -> bool:
@@ -241,67 +235,3 @@ def start_check(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> Non
         return
     if why := queue_refusal(engine, cfg, name, key):
         raise Stop(why)
-
-
-QUOTES = re.compile(r"""["'\\]""")
-FLAGS = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+"  # those between two words of a command
-WRITES = re.compile(r"\b(?:issue|pr)\b(?:.*\b(?:create|new|edit)\b|\s+\S*[$`{])", re.S)
-LABELS = re.compile(r"(?:--(?:add-)?label(?![\w-])|(?<!\S)-[a-z]*l)[=\s]*(.*?)(?=\s-|[;|&\n()<>]|$)", re.S)
-PLAIN = re.compile(r"[\w\s,.:/#+-]*[^\W_][\w\s,.:/#+-]*")
-TEXTS = re.compile(r"""(?<!\S)(?:--(?:title|body)|-[tb])[\s=]*(?:"(?:\\.|[^"\\])*"|'[^']*')""")
-RENAMES = re.compile(rf"\bgh{FLAGS}label{FLAGS}(?:edit\b|clone\b|\S*[$`{{])")
-BY_PATH = re.compile(r"/gh(?![\w.-])|\bgh\.exe\b")  # the stand-in never sees such a call
-
-
-def adds_label(command: str, labels: set[str], final: bool = False) -> bool:
-    """Whether a Bash command puts a delivery label on a work item through `gh`. One that can't be read plainly counts, such as one with a variable outside its title and body. With `final`, the check on the words `gh` gets judges those."""
-    text = QUOTES.sub("", command.lower())
-    if not re.search(r"\bgh\b", text):
-        return False
-    if RENAMES.search(text) or API_WRITES.search(text) and "label" in text:
-        return True
-    if not WRITES.search(text):
-        return False
-    final = final and not BY_PATH.search(text)
-    bare = WRITES.search(QUOTES.sub("", TEXTS.sub(" ", command.lower())))
-    if not final and bare and re.search(r"[$`{]", bare.string[bare.start():]):  # what the shell puts there could be a flag
-        return True
-    return any(not (final or PLAIN.fullmatch(value)) or labels & set(re.split(r"[,\s]+", value)) for value in LABELS.findall(text))
-
-
-TYPES = {"agent": ("send-keys", "prompt"), "pane": ("run", "send")}  # each herdr command that types into a pane
-
-
-def drives_itself(command: str, environ: Mapping[str, str], name: str) -> bool:
-    """Whether a command types into the pane it runs in, where a key could answer the person's box."""
-    mine = {environ.get("HERDR_PANE_ID", ""), "$HERDR_PANE_ID", "${HERDR_PANE_ID}", name} - {""}
-    lexer = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
-    try:
-        words = list(lexer)
-    except ValueError:  # an open quote, such as in a here-document
-        words = QUOTES.sub("", command).split()
-    for at, word in enumerate(words):
-        if " " in word and "herdr" in word and word != command and drives_itself(word, environ, name):  # behind a shell
-            return True
-        if word.rpartition("/")[2] != "herdr":
-            continue
-        rest = list(itertools.takewhile(lambda one: not set(one) <= set(";&|()\n"), words[at + 1:]))
-        verbs = [n for noun, kinds in TYPES.items() if noun in rest for n, one in enumerate(rest) if n > rest.index(noun) and one.startswith(kinds)]
-        if verbs and any(one.rpartition("=")[2] in mine for one in rest):
-            return True
-    return False
-
-
-def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
-    """The PreToolUse hook of the Principal. A deny rule can't do this, as GitHub reads a label in any case and `gh` takes it in many forms."""
-    event = json.loads(stdin or "{}")
-    command = (event.get("tool_input") or {}).get("command", "")
-    if drives_itself(command, os.environ, str(role_settings(cfg, "principal").get("name", PRINCIPAL_TAB))):
-        return "Refused: this types into your own pane, where a key could answer a box that only the person answers."
-    final = proven(str(event.get("session_id", "")))
-    if not adds_label(command, labels_in(cfg), final):
-        from .features import first_use  # here, as `workshop update` loads no feature file
-
-        return slow_calls.message(event) or short_paths.message(event) or first_use.message(event)
-    return REFUSED if final else f"{REFUSED} Write any other `gh issue` or `gh pr` command with no variable outside its title and body."

@@ -144,6 +144,11 @@ class Copilot(unittest.TestCase):
             self.assertEqual(Tools().copilot(Path("/w"), "https://github.com/o/r/pull/1", 0), (False, []))
 
 
+def through_run(argv, cwd, stdin, env, *rest):
+    """Sends a call under a limit to the faked subprocess.run, with its environment."""
+    return shell.subprocess.run(argv, env=env)
+
+
 class Pinned(unittest.TestCase):
     """Whatever the caller's environment says, herdr is asked on the server the runs live on."""
 
@@ -151,6 +156,7 @@ class Pinned(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"HERDR_SOCKET_PATH": "/tmp/foreign.sock"})
         patch.start()
         self.addCleanup(patch.stop)
+        self.enterContext(mock.patch.object(shell, "_run_bounded", through_run))
         self.pin = shell.herdr_socket()
 
     def test_it_is_the_default_servers_socket_not_the_callers(self):
@@ -188,6 +194,7 @@ class Chosen(unittest.TestCase):
         chosen = mock.patch.object(shell, "SOCKET", "/run/named.sock")
         chosen.start()
         self.addCleanup(chosen.stop)
+        self.enterContext(mock.patch.object(shell, "_run_bounded", through_run))
 
     def test_a_lookup_a_pane_call_run_and_to_top_use_it(self):
         with mock.patch.object(shell.subprocess, "run", return_value=answer(0, LIVE)) as ran:
@@ -300,6 +307,7 @@ class Ticks(unittest.TestCase):
         engine.advance.side_effect = advance
         engine.store = store
         engine.store.all = lambda: runs
+        engine.store.exists = lambda repo, key: True
         engine.store.load = lambda repo, key: next(r for r in runs if (r.repo, r.key) == (repo, key))
         with mock.patch.object(tools, "herdr_run", side_effect=subprocess.TimeoutExpired("herdr", 10)) as herdr, mock.patch.object(tools.time, "sleep"):
             tick.advance_all(engine)
