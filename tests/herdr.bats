@@ -282,6 +282,55 @@ STUB
   ! grep -q herdr-workshop "$HOME/.config/hunk/config.toml"
 }
 
+commands() { jq -r '[.hooks[][] | .hooks[].command] | sort | join(", ")' "$HOME/.claude/settings.json"; }
+OURS="workshop question-guard answered || exit 1, workshop question-guard || exit 1"
+
+@test "a missing settings file is made with both hooks, and --check and --dry-run only tell of them" {
+  install
+  [ "$status" -eq 0 ]
+  [ "$(commands)" = "$OURS" ]
+  [ "$(jq -r '[.hooks.PreToolUse[0].matcher, .hooks.PostToolUse[0].matcher] | join(" ")' "$HOME/.claude/settings.json")" = "AskUserQuestion AskUserQuestion" ]
+  echo '{}' >"$HOME/.claude/settings.json"
+  install --check
+  [ "$status" -ne 0 ]
+  echo "$stderr" | grep -q "$HOME/.claude/settings.json differs"
+  install --dry-run
+  echo "$output" | grep -q "would write $HOME/.claude/settings.json"
+  [ "$(cat "$HOME/.claude/settings.json")" = "{}" ]
+}
+
+@test "the hooks keep every other setting, go in once and come out on rollback" {
+  mine='{"model": "opus", "env": {"NAME": "Rīga"}, "hooks": {"PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "mine"}]}], "Stop": [{"hooks": [{"type": "command", "command": "done"}]}]}}'
+  mkdir -p "$HOME/dotfiles" "$HOME/.claude"
+  echo "$mine" >"$HOME/dotfiles/claude.json"
+  ln -s "$HOME/dotfiles/claude.json" "$HOME/.claude/settings.json"
+  install
+  [ "$(commands)" = "done, mine, $OURS" ]
+  [ -L "$HOME/.claude/settings.json" ]
+  before="$(cat "$HOME/dotfiles/claude.json")"
+  install
+  ! echo "$output" | grep -q wrote
+  [ "$(cat "$HOME/dotfiles/claude.json")" = "$before" ]
+  install --check
+  [ "$status" -eq 0 ]
+  "$REPO_ROOT/install.sh" --rollback | bash
+  [ -L "$HOME/.claude/settings.json" ]
+  [ "$(jq -S . "$HOME/dotfiles/claude.json")" = "$(echo "$mine" | jq -S .)" ]
+}
+
+@test "Claude settings that aren't JSON are left alone, and the install says so" {
+  mkdir -p "$HOME/.claude"
+  for bad in '{"model":' '[]' '{"hooks": []}'; do
+    echo "$bad" >"$HOME/.claude/settings.json"
+    install
+    [ "$status" -eq 0 ]
+    [ "$(cat "$HOME/.claude/settings.json")" = "$bad" ]
+    echo "$stderr" | grep -q "left $HOME/.claude/settings.json alone"
+    install --check
+    [ "$status" -ne 0 ]
+  done
+}
+
 @test "win-bridge is on PATH as typed" {
   install
   [ "$status" -eq 0 ]

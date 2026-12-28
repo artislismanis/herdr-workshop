@@ -15,7 +15,6 @@ from .pipeline import workflow_files, workflow_source
 from .engine_base import RETRY_AFTER, WAITING
 from .reason_codes import PERSON, UNKNOWN, at_round_cap, own_code, refused
 from .review import finding_blocks, findings
-from .said import PERSON as BY_PERSON
 from .shell import ToolError
 from .store import Run, write_json
 from .tools import UsageLimit
@@ -537,7 +536,7 @@ def consult_proposals(engine: Engine, settings: dict[str, Any]) -> dict[str, Any
         return None
     shown = [{"id": e["id"], "repo": e["repo"], "work_item": e["key"], "date": e["at"][:10], "act": e["act"], "question": e["question"][:PART], "answer": e["answer"][:PART]} for e in log[-RECENT:]]
     known = "\n".join(one["line"] for one in state.get("proposals", []))
-    opening = "what a person answered the team's runs" if all(e.get("by") == BY_PERSON for e in log[-RECENT:]) else "how the stops of the team's runs were answered"
+    opening = "what a person answered the team's runs" if all(map(answers.from_person, log[-RECENT:])) else "how the stops of the team's runs were answered"
     found: dict[str, Any] = {"looked": log[-1]["id"], "proposals": []}
     try:
         reply = engine.tools.claude(PROPOSE.format(opening=opening, answers=json.dumps(shown, indent=1), known=known or "None."), settings.get("model", MODEL), ["Read"], tags={"role": "operator", "step": "operator"})

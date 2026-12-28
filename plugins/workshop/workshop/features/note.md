@@ -30,7 +30,7 @@ Workshop marks the text of six commands run from the tab of the Principal. They 
 
 ## Workshop saves who sent the words
 
-Workshop saves the sender next to the words, as `by`. The value is `person` or `principal`. It is in `answers.jsonl` and the events `answered`, `retried`, `overridden` and `budget`. A `sent_to` event keeps it in `who`, and says in `by` how it was sent. An old `rejected` keeps it in `by`. Where an event has no sender, workshop names no person. It says `was sent back`, for example.
+Workshop saves the sender next to the words, as `by`. The value is `person` or `principal`. In `answers.jsonl` it saves [how the words came in](audit.md#who-gave-the-answer) too, as `source`. Words with `session` are never taken as yours. It is in `answers.jsonl` and the events `answered`, `retried`, `overridden` and `budget`. A `sent_to` event keeps it in `who`, and says in `by` how it was sent. An old `rejected` keeps it in `by`. Where an event has no sender, workshop names no person. It says `was sent back`, for example.
 
 - The function `_take_back` alone sets `sender_who` on the run and `who` on `sent_to`. A check or workshop itself leaves the sender empty. That way no old sender stays.
 - The files `answers.md` and `feedback.md` have no such field, and nor do comments. There [the line of the Principal](#text-the-principal-sends-on-its-own) marks its words.

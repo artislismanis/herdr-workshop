@@ -63,6 +63,9 @@ class Sends(Case):
                     self.setUp()
                     self.at(step, status, pipeline, pr="https://github.com/o/r/pull/9" if not step else "")
                     code, _, err = self.run_main("send-to", "repo/DE-1", "tasks", "Split", "it", **who)
+                    if (by, sender) == ("session", "approve"):  # a Claude session needs a click at a gate: features/without_me.md
+                        self.assertEqual((code, self.sent()), (1, []), err)
+                        continue
                     self.assertEqual((code, self.now_at(), self.sent()), (0, ("working", "tasks"), [("tasks", by, sender, "REJECTED")]), err)
                     self.assertIn("Split it", (self.kept() / "feedback.md").read_text())
                     before = self.all_of_it()
