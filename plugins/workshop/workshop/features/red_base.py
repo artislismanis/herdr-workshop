@@ -127,9 +127,10 @@ def _all_fail_there(ours: list[tuple[Any, ...]], base: list[tuple[Any, ...]]) ->
     """Each test by its full name. A step that names no test needs the same job red at the same step, where `gh` could tell the steps apart."""
     tests = {test for *_, failed in base for test in failed}
     nameless = {(job, step) for job, step, failed in base if not failed}
+    jobs = {job for job, _ in nameless}
 
     def there(job: str, step: str) -> bool:
-        return any(job == name and (step == other or UNKNOWN in (step, other)) for name, other in nameless)
+        return (job, step) in nameless or (job, UNKNOWN) in nameless or step == UNKNOWN and job in jobs
 
     return all(set(failed) <= tests if failed else there(job, step) for job, step, failed in ours)
 

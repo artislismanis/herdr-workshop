@@ -631,6 +631,10 @@ class HostileLogs(unittest.TestCase):
                 code = f"from workshop.features.red_base import failed_steps\ntry:\n    failed_steps(''.join(f'a\\tUNKNOWN STEP\\t{{line}}\\n' for line in ['##[group]Run a', *{lines}, '##[error]b']))\nexcept RuntimeError:\n    pass"
                 subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True, timeout=30)
 
+    def test_many_steps_on_both_sides_are_matched_in_time(self):
+        code = "from workshop.features.red_base import _all_fail_there\nsteps = [('a', f'step {n}', []) for n in range(100_000)]\nassert _all_fail_there(steps, steps)"
+        subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True, timeout=30)
+
 
 class WhichCommit(Held):
     def running_on_top(self, under):
