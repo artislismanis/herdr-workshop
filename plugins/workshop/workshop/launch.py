@@ -410,7 +410,7 @@ def risk_of(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> tuple[s
 
 def repo_of(cfg: dict[str, Any], url: str) -> tuple[str, str]:
     """The configured repo and number of a PR. Matched on origin, because a repo's table can have any name."""
-    found = re.fullmatch(r"https://[^/]+/([^/]+)/([^/]+)/pull/(\d+)/?", url)
+    found = re.fullmatch(r"https://[A-Za-z0-9.-]+/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)/?", url)
     if found is None:
         raise KeyError(f"not a PR link: {url}")
     for name, repo in cfg["repos"].items():

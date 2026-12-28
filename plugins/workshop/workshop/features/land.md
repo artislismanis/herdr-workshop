@@ -46,7 +46,9 @@ None of them stops your own go, with one exception. Where a conflict fix follows
 
 The tick and the Principal give the same reason. A new merge by the Principal is refused. A saved one waits, gives up its turn and goes in once the hold clears. `workshop status` and the board say what holds it. The Principal can pick that merge with `workshop decide`. The command then says to press `M`.
 
-The holds stop a PR under any spelling of its link, such as `pull/09` or `www.github.com`. Workshop puts the link in one spelling before it checks or saves the merge. An order from `merge-after` meets each spelling too, and it stops your own go as well.
+A link to a PR on GitHub has more than one spelling, such as `pull/09` or `www.github.com`. Workshop puts them all in one spelling before it checks or saves the merge. The holds and an order from `merge-after` then stop the PR, and that order stops your own go too.
+
+In that spelling, the host has plain letters, digits, `.` and `-` alone. The owner and repo can have `_` too, and the number has digits alone. Workshop refuses any other form as `not a PR link`.
 
 Take a PR that no run opened. A gate or question holds it where it has the URL or `#number`. The same goes for a work item that GitHub says the PR closes.
 
