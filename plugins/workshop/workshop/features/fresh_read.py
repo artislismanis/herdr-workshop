@@ -11,7 +11,7 @@ from ..engine import STOPS, Engine
 from ..engine_base import CHECK_MODEL, CHECK_TOOLS, HELD_CHECK, _effort_and_ttl, delivers, planned, spoken
 from ..engine_steps import _tags
 from ..events import ID, NAME, NUMBER, Event, Field
-from ..pipeline import blocks, contract_text
+from ..pipeline import blocks, contract_text, moves_branch
 from ..reason_codes import read_waits, with_principal
 from ..review import read_agent_file, stat_of
 from ..shell import ToolError
@@ -59,8 +59,10 @@ def note_send_back(engine: Engine, run: Run, by: list[str], once_at: str = "") -
 
 
 def _count(run: Run) -> None:
-    """Adds the send-back that is owed, over the whole life of the run. The only place that counts, so a retry of one already counted adds nothing."""
+    """Adds the send-back that is owed, over the whole life of the run. The only place that counts, so a retry of one already counted adds nothing. One owed at a named step stays owed while workshop moves the branch first."""
     read = run.fresh_read
+    if read.get("owed") and moves_branch(run.current):
+        return
     if (once_at := read.pop("owed", None)) is None or once_at not in ("", run.current["id"]):
         return
     read["count"] = count = read.get("count", 0) + 1

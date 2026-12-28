@@ -13,7 +13,7 @@ At a count of three, the step the work went to waits. A new agent starts to read
 - Findings you or the Principal send to `build` from a round limit count too, by `send-to` or `rethink`.
 - Where a review stopped with `NEEDS_YOU`, a `send-to` with its findings to `build` counts as well.
 - Your no and your own note don't count. Nor does a stop at a round limit.
-- The [second check](second_check.md#not-safe) can stop at its limit, before its fix is built. The first retry then builds the fix and counts as one.
+- The [second check](second_check.md#not-safe) can stop at its limit, before its fix is built. The first retry then builds the fix and counts as one. If the branch clashes with the one below it, an agent fixes that first. The count then goes up as `build` starts.
 - The count never goes down. `--restart` starts a new run at zero.
 - A reply, CI fix or conflict fix gets no read. Nor does a review or a sweep.
 

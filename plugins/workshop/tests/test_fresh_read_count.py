@@ -1,6 +1,7 @@
 """Each check or review that sends work back counts once, with and without its round cap reached: features/fresh_read.md."""
 
 import isolation  # noqa: F401
+import copy
 import unittest
 
 import test_second_check
@@ -98,6 +99,35 @@ class SecondCheckAtItsCap(test_second_check.Checks):
                 run = act(self.stopped_at_cap())
                 self.assertNotEqual(run.current["id"], "build")
                 self.assertEqual((run.fresh_read["count"], "owed" in run.fresh_read), (0, False))
+
+    def clashing(self, count=0):
+        """A run stopped at the cap, whose branch then clashes with the one below as the tick moves it."""
+        run = self.stopped_at_cap(count)
+        below = copy.deepcopy(run)
+        below.key, below.stands, below.fresh_read = "DE-0", "finished", {}
+        below.branch, below.worktree, below.pr = "DE-0-branch", f"{run.worktree}-below", ""
+        self.engine.store.save(below)
+        run.below, run.below_head = "DE-0", "0ld0ld0"
+        self.engine.save(run)
+        self.tools.conflict, self.tools.ancestor = True, False
+        run = self.engine.advance(self.engine.restack(run))
+        self.assertEqual((run.current["id"], run.phase, run.fresh_read["count"]), ("restack", "prompted", count))
+        self.tools.conflict, self.tools.ancestor = False, True
+        run.below = ""
+        self.engine.save(run)
+        return run
+
+    def test_a_clash_the_tick_finds_first_holds_the_third_until_the_build(self):
+        run = self.clashing(2)
+        run = self.finish_agent(run, run.step_agent, "restack", "VERDICT: DONE\n")
+        self.assertEqual((run.current["id"], run.fresh_read["count"], run.fresh_read["state"]), ("build", 3, "reading"))
+        self.assertEqual(len(self.tools.reviewers), 1)
+
+    def test_a_clash_fixed_on_the_way_to_the_plan_counts_none(self):
+        run = self.clashing()
+        self.engine._stop_run(run, "The agent died.", "broken")
+        run = self.engine.send_to(run, "tasks", "Plan it again.")
+        self.assertEqual((run.current["id"], run.fresh_read["count"], "owed" in run.fresh_read), ("tasks", 0, False))
 
     def test_the_third_starts_the_reader_before_the_build(self):
         run = self.stopped_at_cap(2)
