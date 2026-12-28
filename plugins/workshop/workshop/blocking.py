@@ -19,7 +19,7 @@ def has_merged(run: Run) -> bool:
 
 
 def blocker_run(repos: dict[str, Any], run_of: Callable[[str, str], Run | None], repo: str, key: str) -> Run | None:
-    """The run of what blocks a work item of `repo`, which can be in another repo of the config. Of several, one still to merge comes first, then a merged one. A dropped one counts only where all were dropped."""
+    """The run of what blocks a work item of `repo`, which can be in another repo of the config. Of several, an unmerged one yet to end comes first, then a merged one. A run that ended with no merge holds nothing if another run merged. A bare number is never a Jira key."""
     from .backlog import github_repo  # here, as both load sources.py, which reads this file
     from .sources import _prefix
 
@@ -27,12 +27,12 @@ def blocker_run(repos: dict[str, Any], run_of: Callable[[str, str], Run | None],
     found = [run_of(repo, key)]
     for name, table in repos.items():
         for entry in table.get("sources", [table]):
-            if entry.get("provider", entry.get("source")) != ("github" if slug else "jira"):
+            if entry.get("provider", entry.get("source")) != ("github" if slug else "jira") or not slug and bare.isdigit():
                 continue
             run = run_of(name, f"{_prefix(entry)}:{bare}" if "sources" in table else bare)
             if run and (not slug or github_repo(Path(table["path"]).expanduser()).lower() == slug.lower()):
                 found.append(run)
-    return min(filter(None, found), key=lambda run: 2 if run.how == "dropped" else int(has_merged(run)), default=None)
+    return min(filter(None, found), key=lambda run: 1 if has_merged(run) else 2 if run.over else 0, default=None)
 
 
 def merged(repo: str, key: str) -> bool:

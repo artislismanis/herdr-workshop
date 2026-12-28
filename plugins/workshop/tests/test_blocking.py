@@ -22,7 +22,7 @@ from workshop.launch import stack_on
 from workshop.pipeline import state_root
 from workshop.shell import ToolError
 from workshop.sources import GITHUB_HISTORY, GITHUB_LINKS, GitHubSource, JiraSource, make_source
-from workshop.store import SNAPSHOT, Run, Store
+from workshop.store import ENDINGS, SNAPSHOT, Run, Store
 
 AT = "2026-10-01T10:00:00Z"
 ME = {"login": "me", "__typename": "User"}
@@ -330,14 +330,26 @@ class OtherRepos(World):
         self.run_of(1, repo="other", merged_by="me")
         self.assertEqual((self.status(), self.tick()), ({}, ["gh:2"]))
 
+    def test_a_number_is_never_looked_up_in_a_repo_on_jira(self):
+        self.github.add(1, labels=("ai-claimed",))
+        self.github.add(2, 1)
+        self.cfg["jira"] = {"base_url": "https://x.test", "email": "me@x.test", "token": "t"}
+        for key, table in (("1", {"source": "jira"}), ("jira:1", {"sources": [{"provider": "jira"}, {"provider": "github"}]})):
+            self.other(**table)
+            with self.subTest(key=key), mock.patch.object(JiraSource, "_call", lambda *_: {"accountId": "me", "displayName": "Me", "issues": []}):
+                self.run_of(1, stands="finished", left_as="dropped")
+                self.run_of(key, repo="other", merged_by="me")
+                self.look()
+                self.assertEqual((self.tick(), self.waits()), ([], "waits for #1 Title 1 (dropped)"))
+
     def test_every_mix_of_runs_of_a_jira_blocker_in_two_repos(self):
-        runs = {"no run": None, "at work": {}, "merged": {"merged_by": "me"}, "dropped": {"stands": "finished", "left_as": "dropped"}}
+        ended = ("dropped", *(word for word in ENDINGS if word != "merged"))
+        runs = {"no run": None, "at work": {}, "merged": {"merged_by": "me"}} | {word: {"stands": "finished", "left_as": word} for word in ended}
         waits = {  # a row for its run in `r`, a column for its run in `other` in the order of `runs`, "" where it is free
-            "no run": ("has not started", "at build", "", "dropped"),
-            "at work": ("at build", "at build", "at build", "at build"),
-            "merged": ("", "at build", "", ""),
-            "dropped": ("dropped", "at build", "", "dropped"),
-        }
+            "no run": ("has not started", "at build", "", *ended),
+            "at work": ("at build", "at build", "at build", *("at build" for _ in ended)),
+            "merged": ("", "at build", "", *("" for _ in ended)),
+        } | {word: (word, "at build", "", *(word for _ in ended)) for word in ended}
         link = {"type": {"inward": "is blocked by"}, "inwardIssue": {"key": "DE-1", "fields": {"status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}}}}
 
         def call(source, method, path, body=None):
