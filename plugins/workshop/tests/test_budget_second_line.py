@@ -180,7 +180,7 @@ class SecondLine(Priced):
         self.assertEqual(self.ends(run, 45.0).stands, "working")
 
     def test_no_go_moves_the_line_however_the_spends_and_goes_come(self):
-        """Property, over a fixed seed: the first stop is at the first step end with twice the budget spent, and it is the only one. The rung check before a build keeps to the same line."""
+        """Property, over a fixed seed: the first stop is at the first step end with twice the budget spent, and it is the only one. The ladder takes a rung where it fits under that line or the stop has come, and it never stops the run."""
         pick = random.Random(1537)
         run = self.begin()
         step = run.current
@@ -196,16 +196,12 @@ class SecondLine(Priced):
                     if what == "go":
                         self.engine._rearm(run)
                     elif what == "rung":
-                        guess = pick.choice((0.0, round(pick.uniform(0, self.limit), 2)))
+                        guess, over = pick.choice((0.0, round(pick.uniform(0, self.limit), 2))), run.over_budget
                         built = sum(e["usd"] for e in self.engine.store.events(run)[::-1] if e.get("step") == "build" and e["type"] == "spent")
                         run.rungs = {"build": {"due": "retry", "model": "sonnet", "effort": "medium", "dearest": guess, "counted": built + 1000}}
                         fits = spent + guess <= 2 * self.limit if guess else spent < 2 * self.limit
-                        found = ladder.stops(self.engine, run, {"id": "build"})
-                        if found:
-                            self.assertEqual((stopped, fits), (False, False))
-                            stopped = True
-                        else:
-                            self.assertTrue(stopped or fits)
+                        ladder.climb(self.engine, run, {"id": "build"})
+                        self.assertEqual((run.rungs["build"]["effort"], run.over_budget, run.spend_stopped), ("high" if stopped or fits else "medium", over, stopped))
                     else:
                         price = round(pick.uniform(0, self.limit), 2)
                         spent = round(spent + price, 4)

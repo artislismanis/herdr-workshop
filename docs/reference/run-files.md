@@ -308,7 +308,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 | `denied` | An agent was refused a command, and asks |
 | `failed` | A test, a check or a command failed, or a step had nothing to deliver |
 | `rounds` | It was sent back as often as it may be |
-| `budget` | It has spent twice its budget, or a rung would take it past that |
+| `budget` | It has spent at least twice its budget |
 | `files` | Another run changes the same files |
 | `clash` | Its plan clashes with another plan |
 | `conflict` | Its branch clashes with the base, or with the PR below it |

@@ -176,7 +176,7 @@ class Interventions:
         step, under_way = run.current, run.phase == "prompted" and not retry
         if step is None or step["kind"] != "agent" or run.check_of or run.independent and run.offered or step.get("fresh") and not under_way:
             return False
-        if retry and ladder.climbs(run, step, retry=True):
+        if retry and ladder.climbs(self, run, step, retry=True):
             return False
         agent, pane = (run.step_agent, run.step_pane or run.pane) if under_way and run.step_agent else (run.agent, run.pane)
         if not agent:
@@ -389,7 +389,7 @@ class Interventions:
             return run
         if run.phase == "unsent":  # its prompt can have arrived, so it could commit after the look
             self._let_go_of_step(run)
-        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
+        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(self, run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
             return self.answer(run, note, who, person=False, replied=replied or not question, where=where, guided=False, settles=settles)  # done above, for a person's
         if agreed:
             return self.resume(run)

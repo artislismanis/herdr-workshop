@@ -1014,8 +1014,7 @@ class Steps:
                 self._guard_pane(run, run.pane, run.agent)
         self._restore_settings(run)  # first, as it takes out any hooks an agent put in the local settings
         self._guard_hooks(run)
-        if ladder.stops(self, run, step):
-            return
+        ladder.climb(self, run, step)
         climbed = run.rungs.get(step["id"], {}).get("stale")  # a new rung needs a new agent, where the step keeps one
         wanted = self._criteria(run) if step["id"] == app_evidence.STEP else []
         if step["id"] == app_evidence.STEP:

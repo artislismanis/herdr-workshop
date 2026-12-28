@@ -43,9 +43,9 @@ It needs a PR with a work item workshop can read, to get both. The cell also nee
 
 Before a step up, workshop guesses the cost of the round. It takes the dearest round of that step so far. For a larger model it scales that by price.
 
-Workshop adds that guess to the spend of the run. Where that passes twice the [budget](../../../../docs/reference/cost-and-trust.md#cost), the run stops before any agent starts. `workshop override` or `retry` starts the build on that rung.
+Workshop adds that guess to the spend of the run. Where that passes twice the [budget](../../../../docs/reference/cost-and-trust.md#cost), the build stays on its rung. The ladder never stops a run.
 
-The run won't stop for spend again, so it takes each rung after that.
+The run can still stop for spend at the end of a step. After your go there, a build takes each rung it is due.
 
 With `budget_stop = false` the build stays on its rung once spend plus guess passes the budget. A run with no budget takes each rung.
 

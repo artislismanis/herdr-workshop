@@ -37,10 +37,12 @@ class Safety:
         # In a talk you're there and have just agreed, and after the last step there's nothing left to stop.
         goes_on = "goto" in rule or bool(rule) and "last" not in rule or run.step + 1 < end
         if share >= 2 and not run.spend_stopped and not step.get("interactive") and goes_on and self.budget_stops(run):
-            run.phase = "finished"
+            run.phase, run.over_budget, run.spend_stopped = "finished", True, True
             run.budget_told = run.budget_spent_told = True  # nor does a notice follow your go
             first = run.index_of(rule["goto"]) if "goto" in rule else run.step + 1
-            self._stop_for_spend(run, events, f"at least twice its first budget of ${limit:.2f}", run.pipeline["steps"][first:end])
+            left = ", ".join(one["id"] for one in run.pipeline["steps"][first:end]) or "none"
+            self._wait(run, f"It has spent ${spent:.2f}, at least twice its first budget of ${limit:.2f}. Spend by step: {breakdown(events)}. Steps left: {left}.", "budget")
+            self._block(run)
             return True
         if share >= 1 and not run.budget_spent_told:
             run.budget_told = run.budget_spent_told = True  # a jump past both marks gets the one notice
@@ -55,13 +57,6 @@ class Safety:
         self.save(run)  # ahead of the notice, so that second look sends no second one
         self.store.event(run, "budget", spent=total(events), limit=limit)
         self._notify(run, what, breakdown(events))
-
-    def _stop_for_spend(self, run: Run, events: list[dict[str, Any]], why: str, left: list[dict[str, Any]]) -> None:
-        """The one stop a run gets for its spend, which only you clear: docs/reference/cost-and-trust.md, Cost."""
-        run.over_budget = run.spend_stopped = True
-        names = ", ".join(step["id"] for step in left) or "none"
-        self._wait(run, f"It has spent ${total(events):.2f}, {why}. Spend by step: {breakdown(events)}. Steps left: {names}.", "budget")
-        self._block(run)
 
     def _rearm(self, run: Run) -> None:
         """Any go clears a stop for spend. `spend_stopped` stays, so no second one comes."""
