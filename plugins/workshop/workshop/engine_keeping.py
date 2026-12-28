@@ -13,7 +13,7 @@ from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COP
 from .pipeline import load
 from .review import section
 from .rules import FLAKY, OPTIONAL
-from .shell import Limited, Offline, ToolError
+from .shell import Limited, Offline, ToolError, passes
 from .store import Run
 from .tools import RUN_ID, Conflict, Shadowed, tracking_ref, tracking_refspec
 
@@ -575,13 +575,15 @@ class Keeping:
             waiting = True
         return waiting
 
-    def _own_run(self, run: Run, head: str, link: str) -> bool:
-        """A commit status takes any link, so only an Actions run in the PR's repo, on this commit, is rerun."""
+    def _own_run(self, run: Run, head: str, link: str, again: bool = False) -> bool:
+        """A commit status takes any link, so only an Actions run in the PR's repo, on this commit, is rerun. With `again`, a fault that passes is left for the next tick."""
         try:
             return self.tools.run_head(run.pr, link) == head
         except Offline:
             raise
         except STOPS as failed:
+            if again and passes(failed):
+                raise Offline(str(failed)) from failed
             self.store.event(run, "check_failed", reason=f"{OPTIONAL} rule: {failed}")
             return False
 

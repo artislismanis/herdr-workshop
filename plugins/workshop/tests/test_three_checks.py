@@ -1,6 +1,7 @@
 """Which red checks `ci` reruns, which lines make a finding block, and which retry accepts hooks."""
 
 import isolation  # noqa: F401
+import contextlib
 import random
 import sys
 import unittest
@@ -11,12 +12,14 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from workshop import merging  # noqa: E402
 from workshop.features import red_base  # noqa: E402
 from workshop.features.blocking_lines import lacking  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
+from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.tick import resume_answers  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 import test_engine_keeping as keeping  # noqa: E402
+import test_red_base as red_main  # noqa: E402
 import test_retry_hooks_person as hooks  # noqa: E402
 from fakes import Case, to_draft  # noqa: E402
 
@@ -147,6 +150,41 @@ class OptionalReruns(Case):
             with self.subTest(checks=checks, flaky=self.flaky):
                 self.assertEqual(sorted(self.rerun_once(run, checks)), sorted(runs))
 
+    def test_on_any_checks_each_other_path_reruns_what_its_own_rule_says(self):
+        run = self.ready()
+        dice, self.unread, tried = random.Random(1615), {"13"}, dict.fromkeys(("base", "merge", "flaky"), 0)
+        work, head, step = Path(run.worktree), self.tools.heads[0], run.pipeline["steps"][run.index_of("ci")]
+        ours = {self.actions(5): {("gh", "5")}, self.actions(7): {("gh", "7")}}
+        links = ours | {self.actions(91): {("gh", "91")}, self.actions(13): {("gh", "13")}, self.actions(6, "https://example.test/x/y"): {("gh", "6")}, AZURE.format("own", 1): {("az", "own", "1")},
+                        AZURE.format("other", 3) + "&x=/actions/runs/8/": {("gh", "8"), ("az", "other", "3")}, "https://ci.test/1": set(), "": set()}  # what a rerun of each link asks for
+
+        def all_or_none(checks):
+            return set().union(*(links[c["link"]] for c in checks)) if all(links[c["link"]] for c in checks) else set()
+
+        def rerun(name, path, *args):
+            self.calls.clear()
+            path(*args)
+            tried[name] += bool(self.calls)
+            return sorted(self.made())
+
+        def merge():
+            with mock.patch.object(merging, "repo_of", lambda cfg, url: ("repo", None)), mock.patch.object(merging, "wait_for", lambda *a: None), contextlib.suppress(ToolError):
+                merging.run_again(self.engine, {"repos": {"repo": {"path": str(self.root)}}}, run.pr, {"since": self.now, "branch": "main"}, head, checks)
+
+        for _ in range(600):
+            pool = dice.choice([list(ours), list(links)])
+            checks = [self.check(dice.choice("abc"), dice.choice(pool), dice.choice(["FAILURE", "FAILURE", "CANCELLED", "SUCCESS", "SUCCESS", dice.choice(["SUCCESS", "IN_PROGRESS"])])) for _ in range(dice.randint(1, 5))]
+            needed, self.flaky = set(dice.sample("abc", dice.randint(0, 2))), dice.choice([["a", "b", "c"], ["a", "b"]])
+            red = [] if any(c["state"] == "IN_PROGRESS" for c in checks) else [c for c in checks if c["state"] != "SUCCESS"]
+            own = [c for c in red if c["link"] in ours]
+            listed = {c["name"] for c in red} <= set(self.flaky)
+            run.ruled, run.reran = {}, {}
+            for name, path, args, wanted in (("base", red_base._rerun, (self.engine, run, work, checks), all_or_none(own)), ("merge", merge, (), all_or_none(red) if own == red else set()),
+                                             ("flaky", self.engine._rerun_flaky, (run, step, head, checks, needed, self.now + 60), all_or_none([c for c in red if not needed or c["name"] in needed or c in own]) if listed else set())):
+                with self.subTest(path=name, checks=checks, needed=needed, flaky=self.flaky):
+                    self.assertEqual(rerun(name, path, *args), sorted(wanted))
+        self.assertGreater(min(tried.values()), 50, tried)
+
     def test_on_any_runs_a_check_gets_one_rerun_at_most_on_each_commit(self):
         run = self.at_ci()
         repo = run.pr.rsplit("/pull/", 1)[0]
@@ -177,6 +215,22 @@ class OptionalReruns(Case):
             with self.subTest(case=case):
                 self.assertEqual({key: taken.get(key) for key in first}, dict.fromkeys(first, 1))
                 self.assertLessEqual(max(taken.values(), default=0), 1)
+
+
+class FaultAfterARedBase(red_main.Held):
+    def test_a_read_of_a_run_that_fails_for_a_moment_is_tried_again_and_loses_no_rerun(self):
+        ours = [red_main.link(5, 53), red_main.link(5, 59)]
+        for fault, passes in ((ToolError("HTTP 502: Bad Gateway"), True), (Offline("no route"), True), (ToolError("HTTP 404: Not Found"), False)):
+            with self.subTest(fault=fault):
+                self.setUp()
+                run = self.waiting()
+                self.base(red_main.check("test", "SUCCESS", red_main.link(1, 19)), sha="m1")
+                with mock.patch.object(self.tools, "run_head", side_effect=fault):
+                    run = self.later(run)
+                self.assertEqual((run.stands, run.current["id"], self.tools.reruns, run.waits_for_base), ("working", "ci", [], passes), run.reason)
+                if passes:
+                    run = self.later(run)
+                    self.assertEqual((run.stands, run.current["id"], self.tools.reruns, run.red_base), ("working", "ci", [ours], {}), run.reason)
 
 
 class RuleLines(unittest.TestCase):
