@@ -26,7 +26,7 @@ from .engine_base import PENDING, STOPS
 from . import autoapprove, features, gh_login, hidden, old_names, scanners, updates
 from .backlog import github_repo
 from .transcripts import NOTICE
-from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, RESTACK_STEP, _effort_and_ttl
+from .engine import AFTER_MERGE_STEP, AGENT_NAME, LIVE_CHECK_STEP, MEASURE_STEP, RESTACK_STEP, _effort_and_ttl
 from .profiles import can_prepare, preparing, stand_in, table
 from .pipeline import RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
@@ -495,7 +495,7 @@ def models(loaded: list[dict[str, Any]], launch: bool, token: str = "") -> Itera
     named: dict[str, dict[str, None]] = {}
     advised: dict[tuple[str, str], dict[str, None]] = {}
     same: dict[str, None] = {}
-    for pipeline in [*loaded, {"name": "workshop", "steps": [RESTACK_STEP, AFTER_MERGE_STEP, LIVE_CHECK_STEP]}]:
+    for pipeline in [*loaded, {"name": "workshop", "steps": [RESTACK_STEP, AFTER_MERGE_STEP, LIVE_CHECK_STEP, MEASURE_STEP]}]:
         for step in pipeline["steps"]:
             if step["kind"] != "agent":
                 continue

@@ -10,7 +10,7 @@ from typing import Any
 
 from . import cost, livecheck, work_item_copy
 from .checkouts import mark_merged
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, MEASURE_STEP, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step
 from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
@@ -186,16 +186,35 @@ class Landing:
         if place:
             self._reach(run, "prod")
         self.save(run)
-        if place and not any(s["id"] == "release" for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
+        if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
-            (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *steps, ""]), encoding="utf-8")
-            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"})
-            run.step = len(run.pipeline["steps"]) - 1
-            self._wait(run, "It's in prod, and it has release steps to do by hand.", "gate")
-            self.save(run)
-            return
+            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand."):
+                return
         self._end_merged(run)
+
+    def _release_gate(self, run: Run, lines: list[str], reason: str) -> bool:
+        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left."""
+        from .features import release_steps  # here, as `workshop update` loads no feature file
+
+        gate, measures = release_steps.gate(lines), release_steps.measures(lines)
+        if gate:
+            (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *gate, ""]), encoding="utf-8")
+            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}))
+            run.step = len(run.pipeline["steps"]) - 1
+            self._wait(run, reason, "gate")
+            self.save(run)
+        elif measures:
+            self._await_data(run, measures)
+        else:
+            return False
+        return True
+
+    def _await_data(self, run: Run, measures: list[str]) -> None:
+        run.pipeline["steps"].append(MEASURE_STEP | {"measures": measures})
+        run.step, run.stands, run.phase = len(run.pipeline["steps"]) - 1, "working", ""
+        run.reopen()
+        self.save(run)
 
     def _ready_at(self, run: Run) -> float | None:
         """From GitHub, as a PR marked ready there and merged straight away is never seen by a tick. A measurement never holds up a landing."""
@@ -387,14 +406,17 @@ class Landing:
             self._end_merged(run)
             return
         lines = left if verdict == "PASS" else [f"The live check ended as {verdict}. {report} has the runs and the spend.", check["line"], *left]
-        (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *lines, ""]), encoding="utf-8")
-        run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"})
-        run.step = len(run.pipeline["steps"]) - 1
         self._tidy(run)
-        self._wait(run, "The live check passed, and it has release steps to do by hand." if verdict == "PASS" else f"The live check ended as {verdict}.", "gate")
-        self.save(run)
+        if not self._release_gate(run, lines, "The live check passed, and it has release steps to do by hand." if verdict == "PASS" else f"The live check ended as {verdict}."):
+            self._end_merged(run)
 
     def _end_merged(self, run: Run) -> None:
+        """Ends the run, unless the `Measure:` steps its `release` gate left still wait on their data."""
+        steps = run.pipeline["steps"]
+        measures = next((s["measures"] for s in steps if s["id"] == "release" and "measures" in s), None)
+        if measures and not any(s["id"] == "measure" for s in steps):
+            self._await_data(run, measures)
+            return
         self.store.event(run, "ended", state="merged", **run.conclude("merged"))
         self._move(run, "merged")
         self.save(run)

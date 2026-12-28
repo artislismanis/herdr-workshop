@@ -13,7 +13,7 @@ status: draft
 | [Preparing sign-off](../reference/work-items.md#backlog) | What gets written on the work item | `engine_planning.py` | Your go | `prepare_pipeline`, `medium_pipeline`, cell `prepare` | `signed_off` |
 | [Approve gate](../reference/pipelines.md#pipelines) | A plan before the build | `engine.py` | `M-high` and `L-high` | `pipeline = "gated"`, profile cell | `approved`, `rejected` |
 | [Report sign-off](../reference/pipelines.md#analysis-work-items) | Where a report goes | `engine.py` | Your go | No setting | `approved`, `placed` |
-| [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes | No setting | `approved` |
+| [Release steps](../how-to/deploy.md#deploy) | Steps by hand at release | `engine_landing.py` | Your yes, or proof from the Principal | No setting | `approved`, `gate_proved` |
 | [Rework from comments](../../plugins/workshop/workshop/features/own_rework.md#rework-that-starts-with-no-yes) | Bigger changes to a PR | `features/own_rework.py` | Your yes, bar low risk drafts | No setting | `own_rework` |
 | [Fixes to open PRs](../how-to/review-a-pr.md#fixing-ci-on-your-pr) | A push your team sees | `engine_keeping.py` | Your go, bar most fixes on a draft | `fix` in `[operator] act`, for conflict fixes outside a stack | `pushed`, `operator_acted` |
 | [Queue label](../reference/work-items.md#backlog) | What runs on a timer | `sources.py` | `ai`, sized and rated on GitHub | `label`, `needs_labels`, [`skip_statuses`](../reference/work-items.md#work-items) | nothing |
@@ -92,7 +92,7 @@ Paths in the third column start at `plugins/workshop/workshop/`. `profiles.toml`
 
 ## Gates and approvals
 
-Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in a Claude session. A comment on a work item settles no gate.
+Workshop waits for your sign-off on a design and your yes to a sweep proposal. A plan waits for you only at an approve gate. By default no agent can queue work or skip your review by itself. You answer a gate on the board, in your terminal or by a click in a Claude session. The Principal needs no click to settle [a gate after the merge](../../plugins/workshop/workshop/features/release_steps.md#the-principal-settles-a-gate). That is at low or medium risk, with proof of each step. A comment on a work item settles no gate.
 
 With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. On a draft, it also pushes fixes for CI, conflicts and review comments. Some fixes [still wait for you](../how-to/review-a-pr.md#answering-comments-on-your-pr), such as one that changes check config.
 

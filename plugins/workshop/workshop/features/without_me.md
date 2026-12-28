@@ -43,7 +43,7 @@ Ask the Principal to queue any work item. It opens a question box with the title
 
 ### Settling a gate on your click
 
-In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send the option you picked, or the words you typed in the box. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate.
+In any Claude session, `approve`, `send-to` and `decide` settle a gate only after your click. A CI or conflict fix that waits to push is a gate too. The command must send the option you picked, or the words you typed in the box. The box offers no merge. The board and your own terminal need no click. A comment on the work item settles no gate. There is one exception. At low or medium risk, the Principal can [settle a gate after the merge](release_steps.md#the-principal-settles-a-gate) with proof.
 
 - A typed number or yes settles nothing. It doesn't say which option you mean, so pick one.
 - A click belongs to the gate, so any session can use it once, within 24 hours. Of two clicks on one gate the last one holds. `Not now` takes it back.

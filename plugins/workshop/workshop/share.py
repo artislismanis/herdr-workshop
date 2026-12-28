@@ -13,7 +13,7 @@ from typing import Any
 from . import cost
 from .causes import CAUSES, CAUSE_SOURCES, FINDING_CAUSES, UNKNOWN
 from .doctor import RANK
-from .engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, RESTACK_STEP
+from .engine_base import AFTER_MERGE_STEP, LIVE_CHECK_STEP, MEASURE_STEP, RESTACK_STEP
 from .findings import OUTCOMES
 from .pipeline import EFFORTS, PREPARES, RISKS, SHIPPED, SIZES, blocks
 from .reason_codes import KINDS
@@ -48,7 +48,7 @@ FIELDS = {
 PSEUDO = ("chat", "workshop")  # repos that are no repo of yours, so they get no number
 NOT_A_WORK_ITEM = re.compile(r"(?:ci|conflict|reply|pr)-\d+|sweep-.+-\d{8}")  # runs on a PR, a review and a sweep also log `finished`, under the keys launch.py gives them
 WHAT = {"answer", "retry", "rethink", "override", "drop", "resume", "approve", "reject", "talk", "over-cap", "restart", "your-review"}
-STEPS = {*blocks(), *PREPARES, "principal", "lead", "operator", "follow-ups", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], RESTACK_STEP["id"]}  # The last five and publish are defined in code, not in a pipeline
+STEPS = {*blocks(), *PREPARES, "principal", "lead", "operator", "follow-ups", "score", "your-review", "handover", "size", "risk", "cause", "publish", AFTER_MERGE_STEP["id"], LIVE_CHECK_STEP["id"], MEASURE_STEP["id"], RESTACK_STEP["id"]}  # The last six and publish are defined in code, not in a pipeline
 SOURCES = {"work_item", *(path.stem.removeprefix("sweep-") for path in SHIPPED.glob("sweep-*.toml"))}
 CELLS = {f"{size}-{risk}" for size in SIZES for risk in RISKS} | {f"analysis-{size}" for size in SIZES} | {"none"}
 MODELS = set(cost.RATES)

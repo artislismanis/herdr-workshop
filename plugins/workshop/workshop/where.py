@@ -75,8 +75,10 @@ def _plain(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | 
         return HOLDS
     if "hand" in rule:
         return f"waits for a person, in a step called {step['id']}-by-hand"
+    if "ready" in rule:
+        return "waits for the figure from the Principal"
     if "wait" in rule:
-        if step["id"] == "after-merge":  # never out of tries
+        if step["id"] in ("after-merge", "measure"):  # never out of tries
             return f"runs {step['id']} again after a wait"
         return HOLDS + f", as all {rule['max']} tries are used" if _spent(run, step, rule) else f"runs {step['id']} again after a wait ({_used(run, step, rule)})"
     ends = f", and the run ends after {rule['last']}" if "last" in rule else ""

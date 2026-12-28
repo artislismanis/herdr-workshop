@@ -807,9 +807,10 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "it changes CI, conflicts or its files can't be read in full"
     if stack and gap["behind"]:  # an update would make a head no review has read
         return "leave", f"it is behind {gap['branch']}"
-    if landing_reads.release_steps(engine, run, pr):
-        return "leave", "it has release steps"
-    from .features import second_check
+    from .features import release_steps, second_check
+
+    if before := release_steps.before_merge(landing_reads.release_steps(engine, run, pr)):
+        return "leave", f"a step has to be done first: {before}"
 
     if checked := second_check.covers_cell(cfg, name, cells[-1]):
         if not run.check_due:  # the labels can give a risk the run didn't start with, and then nothing else would check it
