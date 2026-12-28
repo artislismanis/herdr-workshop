@@ -247,3 +247,7 @@ You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 
 `merge-listed` reads the head of every PR the tick waits on before it ends any of those merges. Where GitHub is offline then, it keeps the list for your next go. Once it takes your go, the run that listed the PRs gets an answer.
+
+GitHub can answer a merge with an error though the PR merged. Workshop then reads the PR once more. Where GitHub says it merged, workshop counts it as merged. Otherwise you get the first error. After a failed read, the PR can still have merged.
+
+`merge-listed` answers the run once each PR has merged or been refused. A moved head can get you asked again first. Workshop saves the answer until the run has it. Where sending it fails, you get an error or a `needs you` notice. While the run waits or is stopped, run `workshop merge-listed <[repo/]key>` again. That sends the saved answer and merges nothing. Workshop drops it when the run next stops or asks you something.
