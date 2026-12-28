@@ -230,11 +230,11 @@ class Hold(Late):
                 self.assertEqual((len(self.look()), self.now_().with_you), (1, False))
 
     def test_it_waits_for_you_with_a_finding_not_fixed_or_words_drafted(self):
-        for why, how in (("no fix", {"answers": (FIXED, KEPT), "found": FOUND}), ("a reply", {"replies": '[{"comment": 12, "reply": "Fixed"}]'}), ("a description", {})):
+        for why, how in (("no fix", {"answers": (FIXED, KEPT), "found": FOUND}), ("a reply", {"replies": '[{"comment": 12, "reply": "Fixed"}]'}), ("a description with no copy of the first one", {})):
             with self.subTest(why):
                 self.doCleanups()
                 self.setUp()
-                if why == "a description":
+                if why.startswith("a description"):
                     self.engine.store.files(self.other("reply-9")).joinpath(PR_BODY).write_text("New words")
                 self.ends(**how)
                 self.assertEqual((len(self.look()), self.now_().with_you, self.tick()), (1, True, []))
@@ -355,6 +355,262 @@ class NoSecret(unittest.TestCase):
             answer = late_findings.answers(path).get("F1", {})
             line = late_findings.line_of({"id": "F1", "kind": "note", "summary": words().replace("\n", " ")}, answer, late_findings.fixed_in(answer.get("commit"), [FIX]))
             self.assertEqual((private_in([line]), line.count("\n")), ("", 0), (case, line))
+
+
+BEGUN, NEW = "**What:** the old words\n\nMore of them.", "**What:** the new words"
+ASKED = '[{"comment": 12, "reply": "Fixed"}]'
+
+
+class Drafted(Late):
+    """A reply run that drafted a PR description. `posted` holds what each write replaced and put there, `faults` what each next write does."""
+
+    def setUp(self):
+        super().setUp()
+        self.posted, self.faults = [], []
+        write = self.tools.edit_pr_body
+
+        def edit(work, pr, body):
+            fault = self.faults.pop(0) if self.faults else ""
+            if fault not in ("refused", "killed before"):
+                self.posted.append((self.tools.body, body))
+                write(work, pr, body)
+            if fault:
+                raise KeyboardInterrupt if fault.startswith("killed") else ToolError("no answer")
+
+        self.tools.edit_pr_body = edit
+
+    def fresh(self):
+        self.doCleanups()
+        self.setUp()
+
+    def drafts(self, text=NEW, begun=BEGUN, **how):
+        self.tools.body = begun
+        self.file().write_text(text)
+        how.setdefault("found", "")
+        how.setdefault("answers", None)
+        return self.ends(passes=lambda run: setattr(run, "body_begun", begun) or run, **how)
+
+    def file(self):
+        run = self.now_() if self.engine.store.exists("repo", "reply-9") else self.other("reply-9")
+        return self.engine.store.files(run) / PR_BODY
+
+    def left_alone(self):
+        """A tick posts nothing, starts no review and leaves the run with the person."""
+        self.look()
+        self.assertEqual((self.posted, self.started(), self.now_().with_you), ([], 0, True))
+
+    def waits(self):
+        return [e["reason"] for e in self.kinds("review_waits")]
+
+
+class Draft(Drafted):
+    def test_the_tick_posts_it_and_then_starts_the_review(self):
+        self.drafts()
+        self.look()
+        order = [e["type"] for e in self.engine.store.history() if e["type"] in ("pr_body_updated", "second_ai_review")]
+        self.assertEqual((self.posted, order, self.now_().with_you, self.now_().replied), ([(BEGUN, NEW)], ["pr_body_updated", "second_ai_review"], False, False))
+        self.assertEqual([e["sent_by"] for e in self.kinds("pr_body_updated")], ["tick"])
+
+    def test_a_reply_with_findings_and_a_draft_goes_from_its_push_to_the_merge_with_no_go(self):
+        seen, write = [], self.tools.edit_pr_body
+        self.tools.edit_pr_body = lambda *args: (seen.append((len(self.gh.comments), self.started())), write(*args))
+        self.drafts(found=ONE, answers=(FIXED,))
+        self.look()
+        self.assertEqual((seen, self.started(), self.tick()), ([(1, 0)], 1, []))
+        self.report(landing.CLEAN)
+        self.assertEqual((self.tick(), len(self.gh.comments), self.started(), self.kinds("replied")), ([(test_land.URL, FIX)], 1, 1, []))
+
+    def test_a_description_that_a_person_changed_stays_and_your_go_still_sends_the_draft(self):
+        self.drafts()
+        self.tools.body = "Their words"
+        self.left_alone()
+        self.assertIn("someone changed the description", self.waits()[0])
+        self.engine.send_replies(self.now_())
+        self.assertEqual((self.posted, [e["sent_by"] for e in self.kinds("pr_body_updated")]), ([("Their words", NEW)], ["go"]))
+
+    def test_line_endings_and_blank_space_at_the_end_are_no_change(self):
+        self.drafts()
+        self.tools.body = BEGUN.replace("\n", "\r\n") + "  \r\n\r\n"
+        self.look()
+        self.assertEqual((len(self.posted), self.started()), (1, 1))
+
+    def test_the_protected_files_workshop_added_are_no_change_and_go_out_again(self):
+        path = ".claude/skills/a.md"
+        self.tools.diff = [(path, 1, 0)]
+        self.engine.store.note("repo", "reply-9", "protected_edit_applied", step="build", files=[path], digest="d", reasons=["a rule"], pr=test_land.URL)
+        self.drafts()
+        listed = self.tools.body
+        self.assertIn("## Protected files", listed)
+        self.posted.clear()
+        self.look()
+        ((before, after),) = self.posted
+        self.assertEqual((before, after.startswith(NEW), "## Protected files" in after, self.started()), (listed, True, True, 1))
+
+    def test_a_reply_a_finding_with_no_fix_or_a_fix_not_pushed_posts_nothing(self):
+        def left(**fields):
+            run = self.now_()
+            for name, value in fields.items():
+                setattr(run, name, value)
+            self.engine.save(run)
+
+        for why, how, after in (
+            ("a reply waits", {"replies": ASKED}, lambda: None),
+            ("a finding has no fix", {"answers": (FIXED, KEPT), "found": FOUND}, lambda: None),
+            ("isn't pushed", {}, lambda: left(worktree=str(self.root)) or setattr(self.tools, "changed", [" M a.py"])),
+            ("isn't pushed", {}, lambda: left(push_waits="The PR isn't a draft.")),
+            ("isn't pushed", {}, lambda: left(left_unpushed=1)),
+            ("it pushed no fix", {}, lambda: left(pushed_commits=[OLD]) or self.engine.store.note("repo", "reply-9", "pushed", commit=FIX)),
+        ):
+            with self.subTest(why):
+                self.fresh()
+                self.drafts(**how)
+                after()
+                self.posted.clear()
+                self.left_alone()
+                self.assertIn(why, self.waits()[0])
+
+    def test_it_waits_for_you_above_low_risk_even_where_the_cell_is_listed(self):
+        for size, risk in (("m", "medium"), ("l", "high")):
+            with self.subTest(risk):
+                self.fresh()
+                cfg = self.cfg()
+                cfg["repos"]["repo"]["without_me"] = {"merge": [f"{size.upper()}-{risk}"], "admin": []}
+                self.labels = [f"size-{size}", f"risk-{risk}"]
+                self.drafts()
+                with mock.patch.object(self, "cfg", return_value=cfg):
+                    self.left_alone()
+
+    def test_it_waits_where_the_tick_could_not_merge_after_a_review(self):
+        steps = BEGUN + "\n\n## Release steps\n\n- Refresh the data"
+        for why, begun, spoil in (
+            ("the cell is not listed", BEGUN, lambda: setattr(self, "labels", ["size-l", "risk-low"])),
+            ("out of draft", BEGUN, lambda: self.tools.pr.update(isDraft=False)),
+            ("on hold", BEGUN, lambda: self.change(hold_reason="aside")),
+            ("release steps", steps, lambda: None),
+        ):
+            with self.subTest(why):
+                self.fresh()
+                self.drafts(begun=begun)
+                spoil()
+                self.left_alone()
+                self.assertEqual(self.waits(), [])
+
+    def test_an_edit_in_the_checkout_after_the_post_still_holds_the_merge(self):
+        self.drafts(worktree=str(self.root))
+        self.look()
+        self.report(landing.CLEAN)
+        self.tools.changed = [" M a.py"]
+        self.assertEqual((self.tick(), self.saved()[0]), ([], "held"))
+
+    def test_an_empty_gone_linked_big_or_later_changed_file_is_never_posted(self):
+        def link(file):
+            (file.parent / "other.md").write_text(NEW)
+            file.unlink()
+            file.symlink_to(file.parent / "other.md")
+
+        for why, spoil in (("empty", lambda f: f.write_text(" \n")), ("gone", Path.unlink), ("a link", link), ("over 1 MB", lambda f: f.write_text("a" * 1_000_001)), ("changed", lambda f: f.write_text("Other words"))):
+            with self.subTest(why):
+                self.fresh()
+                self.drafts()
+                spoil(self.file())
+                self.left_alone()
+                self.assertIn("its drafted description is gone", self.waits()[0])
+        self.fresh()
+        self.drafts(text="")
+        self.file().write_text(NEW)
+        self.left_alone()
+
+    def test_a_run_saved_with_no_record_of_its_draft_or_first_text_waits(self):
+        for gone in ("drafted", "body_begun"):
+            with self.subTest(gone):
+                self.fresh()
+                self.drafts()
+                saved = self.engine.store.path("repo", "reply-9")
+                saved.write_text(json.dumps({name: value for name, value in json.loads(saved.read_text()).items() if name != gone}))
+                self.left_alone()
+
+    def test_the_log_gets_one_line_for_each_reason(self):
+        self.drafts()
+        self.tools.body = "Their words"
+        self.look()
+        self.look()
+        self.assertEqual(len(self.waits()), 1)
+        self.tools.body = BEGUN
+        self.file().write_text("Other words")
+        self.look()
+        self.look()
+        self.assertEqual(len(self.waits()), 2)
+        self.assertTrue(self.waits()[1].startswith(f"the second AI review of {FIX[:7]} waits for reply-9: its drafted"))
+
+    def test_a_wait_that_the_log_has_asks_github_nothing_on_the_next_tick(self):
+        self.drafts(replies=ASKED)
+        self.look()
+        with mock.patch.object(self.tools, "pr_state", wraps=self.tools.pr_state) as state, mock.patch.object(self.tools, "against_base", wraps=self.tools.against_base) as compared:
+            self.look()
+        self.assertEqual((state.call_count, compared.call_count, len(self.waits())), (0, 0, 1))
+
+    def test_a_reply_at_work_or_a_pr_with_no_review_due_logs_nothing(self):
+        self.drafts(replies=ASKED)
+        self.tools.pr["isDraft"] = False
+        self.look()
+        self.tools.pr["isDraft"], run = True, self.now_()
+        run.stands = "working"
+        self.engine.save(run)
+        self.look()
+        self.assertEqual(self.waits(), [])
+
+    def test_a_refused_or_unanswered_post_is_tried_again_and_logged_once(self):
+        for fault, writes in (("refused", 1), ("no answer", 1)):
+            with self.subTest(fault):
+                self.fresh()
+                self.drafts()
+                self.faults = [fault, "refused"] if fault == "refused" else [fault]
+                self.look()
+                self.assertEqual(self.started(), 0)
+                if fault == "refused":
+                    self.look()
+                    self.assertEqual(self.started(), 0)
+                self.look()
+                self.assertEqual((len(self.posted), self.started(), len(self.waits())), (writes, 1, 1))
+
+    def test_a_kill_after_the_post_leaves_one_post_and_the_next_tick_starts_the_review(self):
+        self.drafts()
+        self.faults = ["killed after"]
+        with self.assertRaises(KeyboardInterrupt):
+            self.look()
+        self.look()
+        self.assertEqual((len(self.posted), self.started(), self.now_().with_you), (1, 1, False))
+
+    def test_any_order_of_ticks_edits_faults_and_kills_keeps_each_edit_and_posts_once(self):
+        """Two rules that always hold: the tick never replaces an edit of a person, and posts a draft at most once."""
+        rand, outcomes = random.Random(1483), set()
+        for case in range(60):
+            self.fresh()
+            self.drafts()
+            turns = [rand.choice(["tick", "tick", "edit", "refused", "no answer", "killed before", "killed after", "killed late"]) for _ in range(rand.randint(1, 7))]
+            for number, turn in enumerate(turns):
+                if turn == "edit":
+                    self.tools.body = f"Their words {number}"
+                    continue
+                self.faults = [] if turn in ("tick", "killed late") else [turn]
+                with mock.patch.object(self.engine, "_keep_earlier", side_effect=KeyboardInterrupt) if turn == "killed late" else mock.MagicMock():
+                    try:
+                        self.look()
+                    except KeyboardInterrupt:
+                        pass
+            self.assertLessEqual(len(self.posted), 1, (case, turns))
+            self.assertEqual([before for before, _ in self.posted if before != BEGUN], [], (case, turns))
+            outcomes.add(len(self.posted))
+        self.assertEqual(outcomes, {0, 1})
+
+    def test_a_reply_run_starts_with_a_copy_of_the_description(self):
+        with mock.patch("workshop.launch.repo_of", return_value=("repo", "9")), mock.patch("workshop.launch.tag_cell", return_value=""), mock.patch.object(ReplySource, "details", return_value={"baseRefName": "main", "body": BEGUN}), mock.patch.object(self.engine, "start") as start:
+            launch.begin_reply(self.engine, self.cfg(), test_land.URL)
+        self.assertEqual(start.call_args.kwargs["body_begun"], BEGUN)
+
+    def test_a_line_from_before_that_says_no_sender_still_reads(self):
+        self.engine.store.note("repo", "reply-9", "pr_body_updated")
+        self.assertEqual([e.get("sent_by") for e in self.kinds("pr_body_updated")], [None])
 
 
 class Pushed(OnRealGit):

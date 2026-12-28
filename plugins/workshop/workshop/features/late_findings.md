@@ -38,6 +38,20 @@ The reply run holds the merge until all of these are true:
 
 Otherwise the run waits for you. The tick still needs [a review of the new head](land.md#landing-from-the-tick) to merge it, at any risk.
 
+## When the tick posts the drafted description
+
+A reply run can draft a new PR description in `pr-body.md`. The tick posts it with no go, then starts the review of the new head. All of these must be true:
+
+- The run pushed a head, and [its review](land.md#a-head-a-reply-run-pushed) is due. This takes low risk and a PR the tick could then merge.
+- `replies.json` is there and empty.
+- Each finding has a fix, and the comment is on the PR. No fix or edit waits in the checkout.
+- `pr-body.md` reads as it did when the run ended. It has text and is a plain file of 1 MB at most.
+- Nobody changed the description after the run began. Lines that workshop adds for protected files or old faults don't count. Nor do line endings or blank space at the end.
+
+Otherwise the new description waits for your go. A [second check](second_check.md) can add notes to the PR description after the run began. Those count as a change. Where a post fails, each tick tries again.
+
+A review can be due while the run still waits. The event log then gets a `review_waits` line with the reason. The log gets each reason once. The `sent_by` field of `pr_body_updated` is `tick` or `go`.
+
 ## Which fixes count
 
 The agent writes `late-findings.json` in the run folder. A fix counts where this run pushed its commit to the PR. An older or made-up commit counts as no fix. Where the file is missing or broken, the comment says it has no answer.

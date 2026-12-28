@@ -156,6 +156,8 @@ class Run:
     began_level: bool = False  # the checkout of a reply or fix was clean and at GitHub's head when it began, so `start` was on GitHub and the fixes of a reply may go out early
     push_waits: str = ""  # why a reply's fixes weren't pushed when it ended
     left_drafts: bool = False  # a reply run ended with an answer or PR text for your go, held here as an agent can write in the run folder
+    drafted: str = ""  # `draft` as a reply run ended: features/late_findings.md
+    body_begun: str | None = None  # the PR description as a reply run began
     left_unpushed: int = 0  # commits a reply or conflict run ended with that weren't on origin, or -1 where git couldn't count them
     kept_branch: str = ""  # why a drop left the branch
     resolving: bool = False  # a fix for your PR's conflict with its base, rather than for its CI
@@ -440,6 +442,17 @@ class Run:
         if not self.replying or self.review_findings and self.findings_told != "settled" or self.left_drafts or self.left_unpushed or self.push_waits or not self.folder:
             return False
         return not self.holds_drafts
+
+    @property
+    def draft(self) -> str:
+        """The PR text in its folder, or blank where there's none that can be sent."""
+        from .engine_base import PR_BODY  # here, as engine_base imports this module
+
+        try:
+            text = read_agent_file(Path(self.folder) / PR_BODY) or ""
+        except (OSError, ValueError):
+            return ""
+        return text if text.strip() else ""
 
     @property
     def holds_drafts(self) -> bool:

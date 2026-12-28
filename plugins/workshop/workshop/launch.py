@@ -508,7 +508,8 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
         found = found or (old.findings_open if old.findings_told in ("up", "settled") else old.review_findings)
     source = ReplySource(path, repo.get("bots", []), found, repo.get("steers", []))
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
-    return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found)
+    pr = source.details(key)  # its body too, as it was before the agent read it
+    return engine.start(name, key, path, pr["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found, body_begun=pr.get("body"))
 
 def begin_fix_ci(engine: Engine, cfg: dict[str, Any], url: str) -> Run:
     name, number = repo_of(cfg, url)
