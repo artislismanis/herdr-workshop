@@ -555,6 +555,24 @@ class Draft(Drafted):
         self.assertEqual(len(self.waits()), 2)
         self.assertTrue(self.waits()[1].startswith(f"the second AI review of {FIX[:7]} waits for reply-9: its drafted"))
 
+    def test_the_log_names_all_that_waits_where_the_run_drafted_no_description(self):
+        reply, finding, push = "a reply waits for your go", "a finding has no fix", "a fix in it isn't pushed"
+        open_finding = {"answers": (FIXED, KEPT), "found": FOUND}
+        for how, unpushed, named in (
+            (open_finding, 0, [finding]),
+            ({"replies": ASKED}, 0, [reply]),
+            (open_finding | {"replies": ASKED}, 0, [reply, finding]),
+            ({"found": ""}, 1, [push]),
+        ):
+            with self.subTest(named):
+                self.fresh()
+                run = self.ends(**how)
+                run.left_unpushed = unpushed
+                self.engine.save(run)
+                self.left_alone()
+                (why,) = self.waits()
+                self.assertEqual([one for one in (reply, finding, push, "drafted description") if one in why], named)
+
     def test_a_wait_that_the_log_has_asks_github_nothing_on_the_next_tick(self):
         self.drafts(replies=ASKED)
         self.look()

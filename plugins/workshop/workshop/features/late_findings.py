@@ -106,14 +106,15 @@ def waits_here(engine: Engine, reply: Run, head: str, merges: bool) -> str:
     """What this machine alone can tell keeps a finished reply run's drafted PR text from the tick, or nothing."""
     if reply.owes_comment:
         return "the comment on its findings isn't on the PR yet"
-    if not reply.no_replies:
-        return "a reply waits for your go, or `replies.json` can't be read"
+    waits = {
+        "a reply waits for your go, or `replies.json` can't be read": not reply.no_replies,
+        "a finding has no fix": reply.review_findings and reply.findings_told != "settled",
+        "a fix in it isn't pushed": reply.left_unpushed or reply.push_waits or worked_since(engine, reply),
+    }
+    if any(waits.values()):
+        return ", and ".join(why for why, holds in waits.items() if holds)
     if not reply.drafted:
         return "it ended with a reply for you, or workshop kept no copy of its drafted description"
-    if reply.review_findings and reply.findings_told != "settled":
-        return "a finding has no fix"
-    if reply.left_unpushed or reply.push_waits or worked_since(engine, reply):
-        return "a fix in it isn't pushed"
     if reply.body_begun is None:
         return "workshop has no copy of the description from when the run began"
     if reply.draft != reply.drafted:
