@@ -18,7 +18,7 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import basewatch, landing_reads, tools
+from . import basewatch, landing_reads, proven, tools
 from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
@@ -429,7 +429,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     files = gap.get("files") if target == gap["branch"] else None  # a stack lands files this never read
     if tick:  # so it's still recorded where GitHub can't be read once the call is made
         for layer, at in heads.items():
-            mark_landing(engine, layer, sent={"head": at, "target": target, "files": files})
+            mark_landing(engine, layer, sent={"head": at, "target": target, "files": files}, tip=engine.tip_was.get(url, ""))
     try:
         engine.tools.merge(url, admin, head)
     except tools.HeadMoved as refusal:
@@ -449,7 +449,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     for layer, at in heads.items():
         record_merge(engine, repo, layer, at, target, files)
         if tick:  # only here, as a merge another made during the wait is not the tick's
-            left += merged_by_tick(engine, repo, layer)
+            left += merged_by_tick(engine, repo, layer, engine.tip_was.get(url, ""))
     tell_left(engine, left)
     if going:
         engine.store.note(repo, key_of(engine, url), "merged_early", pr=url, checks=going)
@@ -461,11 +461,14 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
 
 
 def passed_at(engine: Engine, url: str, heads: Iterable[str], branch: str, usual: str) -> str:
-    """When the last check on each layer and on the base passed, as GitHub has it. Blank where GitHub can't say, as the merge goes on without it."""
+    """When the last check on each layer and on the base passed, as GitHub has it. Blank where GitHub can't say, as the merge goes on without it.
+
+    Where the tip of the base was proven, its checks still run, so the layers alone count.
+    """
     slug = owner_repo(url)
     with suppress(*STOPS):
-        tip = engine.tools.commit_sha(slug, basewatch.base_of(engine, url, branch, usual))
-        times = [engine.tools.commit_done(slug, tip), *map(engine.tools.checks_done, heads)]
+        base = [] if engine.tip_was.get(url) == proven.PROVEN else [engine.tools.commit_done(slug, engine.tools.commit_sha(slug, basewatch.base_of(engine, url, branch, usual)))]
+        times = [*base, *map(engine.tools.checks_done, heads)]
         return utc(max(times)) if all(times) else ""
     return ""
 
@@ -565,12 +568,12 @@ def delivers(run: Run) -> bool:
 
 def delivered(runs: list[Run], name: str, url: str) -> Run | None:
     """The finished run that delivered the PR."""
-    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and delivers(r)), None)
+    return next((r for r in runs if r.repo == name and r.stands == "finished" and delivers(r) and pr_key(r.pr) == pr_key(url)), None)
 
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
     """Whether this run only holds the merge offer of a clean second AI review. pushed is the head the delivery pushed: past it, only a review of the commit lets the tick merge, so an older offer holds nothing."""
-    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and url in listed_prs(engine.store.files(run), engine.store.all())
+    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and pr_key(url) in map(pr_key, listed_prs(engine.store.files(run), engine.store.all()))
 
 
 def naming(repo: str, keys: Iterable[str], url: str) -> re.Pattern[str]:
@@ -757,12 +760,13 @@ def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]
     return "", ""
 
 
-def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False) -> tuple[str, str]:
+def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False, aside: str = "") -> tuple[str, str]:
     """Every condition of a merge the tick starts, draft or not: features/land.md. Gives a kind and why, or two blanks.
 
     "wait" clears by itself, and so does "held", which gives up the turn of the repo. "leave" is the Principal's, and nothing is said of it. "refuse" is told as a failed merge.
     head is the commit to merge, and reviewed the one an update started from. layers is the whole stack the caller holds to this, without which a PR in one is left.
     With ahead, a PR outside a stack that waits for the running checks on its base alone gets "ahead" rather than "wait".
+    aside is the key of a finished reply run, to ask what would hold the PR without it. No merge passes one.
     """
     engine.tools.cool()  # a merge turns on what is true now
     url = own_link(engine, cfg, url)
@@ -779,7 +783,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "its stack changed" if layers else "it is in a stack"
     past = ""  # a stopped review that review_hold() speaks for below
     for other in engine.store.all():
-        if other.pr != url:
+        if pr_key(other.pr) != pr_key(url) or other.key == aside:
             continue
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
@@ -833,6 +837,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     usual = cfg["repos"][name].get("base", "main")
     base = basewatch.base_of(engine, url, pr["baseRefName"], usual)
     unproven, tip, required = tip_unproven(engine, url, base)
+    engine.tip_was[url] = proven.WAITED if tip_passed(tip, required) else "" if unproven else proven.PROVEN
     unstarted = not pr["isDraft"] and required - {c["name"] for c in checks}  # some start only on leaving draft
     if unproven:
         first = ahead and not stack and ci_state(tip) != "failed" and not unstarted
@@ -851,14 +856,24 @@ def base_unproven(engine: Engine, url: str, base: str, sha: str) -> tuple[str, l
     checks, required = engine.tools.commit_checks(owner_repo(url), sha), set(engine.tools.required_checks(url, base))
     if failed := sorted({c["name"] for c in checks if c["state"] in tools.BASE_RED}):
         return f"{base} is red: {', '.join(failed)} failed", checks, required
-    passed = ci_state(checks) == "passed" and not required - {c["name"] for c in checks}
-    return "" if passed else f"the checks on {base} haven't all passed", checks, required
+    return "" if tip_passed(checks, required) else f"the checks on {base} haven't all passed", checks, required
 
 
-def tip_unproven(engine: Engine, url: str, base: str) -> tuple[str, list[dict[str, str]], set[str]]:
-    """base_unproven() of the tip, which GitHub can also give from before the last merge."""
-    sha = engine.tools.commit_sha(owner_repo(url), base)
+def tip_passed(checks: list[dict[str, str]], required: set[str]) -> bool:
+    """Whether the checks on a commit of the base all passed, with each one the base requires among them."""
+    return ci_state(checks) == "passed" and not required - {c["name"] for c in checks}
+
+
+def tip_unproven(engine: Engine, url: str, base: str, proof: bool = True) -> tuple[str, list[dict[str, str]], set[str]]:
+    """base_unproven() of the tip, which GitHub can also give from before the last merge.
+
+    With proof, a tip with no red check counts too where its files passed on its PR: features/land.md.
+    """
+    slug = owner_repo(url)
+    sha = engine.tools.commit_sha(slug, base)
     why, checks, required = base_unproven(engine, url, base, sha)
+    if why and proof and not any(c["state"] in tools.BASE_RED for c in checks) and proven.of_tip(engine.tools, slug, base, sha) == proven.PROVEN:
+        why = ""
     if not why and basewatch.unseen(engine, url, base, sha):
         why = f"the checks on {base} haven't all passed"
     return why, checks, required
@@ -879,7 +894,7 @@ def base_to_blame(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[s
         return None
     if reran or held != ("wait", UNPASSED):  # right after a rerun the old result can still show
         return *held, broke
-    if why := tip_unproven(engine, url, base)[0]:
+    if why := tip_unproven(engine, url, base, proof=False)[0]:  # only its own checks tell whether the base is to blame
         return "wait", why, broke
     if not engine.tools.against_base(url, head)["behind"] and engine.tools.commit_sha(owner_repo(url), base) != took:
         return "wait", f"GitHub doesn't show what {base} has since", broke
@@ -937,24 +952,24 @@ def unheard_on(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     return "the watch has yet to look at a comment on it" if unheard(cfg, run, engine.tools.conversation(url, fresh=True), entry) else ""
 
 
-def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -> bool:
+def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str, aside: str = "") -> bool:
     """Whether the tick waits on nothing but a review of this head, which a reply run pushed, and leaves no layer of its stack to the Principal."""
     url = delivery.pr
     tried = delivery.review_head == head or engine.store.read(LANDING).get(url, {}).get("head") == head
     if tried or head not in reply_pushes(engine.store.history(), delivery.repo, url):  # ahead of hold(), which reads GitHub
         return False
     layers = engine.tools.open_stack(url)
-    if hold(engine, cfg, url, head, layers=layers) != ("wait", DUE):
+    if hold(engine, cfg, url, head, layers=layers, aside=aside) != ("wait", DUE):
         return False
     landing_reads.acting(engine)
     return all(hold(engine, cfg, layer, engine.tools.checks(layer)[0], layers=layers)[0] not in ("leave", "refuse") for layer in layers if layer != url)
 
 
 def note_landing(engine: Engine, url: str, head: str | None, **waits: Any) -> None:
-    """Records the head the tick tried, or with None forgets the PR. The marks `ready`, `asked` and `sent` stay until it's forgotten."""
+    """Records the head the tick tried, or with None forgets the PR. The marks `ready`, `asked`, `sent` and `tip` stay until it's forgotten."""
     found = engine.store.read(LANDING)
     was = found.pop(url, {})
-    marks = {key: was[key] for key in ("ready", "asked", "sent") if key in was}
+    marks = {key: was[key] for key in ("ready", "asked", "sent", "tip") if key in was}
     engine.store.write(LANDING, found if head is None else found | {url: {"head": head, **marks, **waits}})
 
 
@@ -1001,20 +1016,20 @@ def settle_sent(engine: Engine, cfg: dict[str, Any]) -> None:
             continue
         if state == "MERGED":
             record_merge(engine, repo, url, **sent)
-            left += merged_by_tick(engine, repo, url)
+            left += merged_by_tick(engine, repo, url, entry.get("tip", ""))
             land_now(engine, url)
         else:
             mark_landing(engine, url, sent=None)
     tell_left(engine, left)
 
 
-def merged_by_tick(engine: Engine, repo: str, url: str) -> list[str]:
-    """Logs a merge of the tick. Gives the PRs it leaves in need of a conflict fix, for `tell_left`."""
+def merged_by_tick(engine: Engine, repo: str, url: str, tip: str) -> list[str]:
+    """Logs a merge of the tick, with tip as proven.PROVEN or proven.WAITED, or blank where that wasn't saved. Gives the PRs it leaves in need of a conflict fix, for `tell_left`."""
     from .features import merge_clash  # here, as features load this module
 
     key = next((r.key for r in engine.store.all() if r.repo == repo and r.pr == url and not (r.on_a_pr or r.independent)), key_of(engine, url))
     left = merge_clash.left_by(engine, url)
-    engine.store.note(repo, key, "merged_by_tick", pr=url, needs_fix=left)
+    engine.store.note(repo, key, "merged_by_tick", pr=url, needs_fix=left, tip=tip)
     note_landing(engine, url, None)
     return left
 
@@ -1447,7 +1462,7 @@ def forget_updates(engine: Engine) -> None:
     engine.store.write(UPDATES_CHECKED, checked)
 
 
-def finish_merges(engine: Engine, cfg: dict[str, Any]) -> None:
+def finish_merges(engine: Engine, cfg: dict[str, Any], between: Callable[[], None] = lambda: None) -> None:
     """Moves on each merge that waits for checks. You're told of any that ends unmerged, and the run behind a go that ended gets its answer."""
     for url, notice in list(engine.store.read(DROPPED).items()):
         if not notice["told"]:
@@ -1455,7 +1470,9 @@ def finish_merges(engine: Engine, cfg: dict[str, Any]) -> None:
             tell_run(engine, cfg, url, notice["run"], notice["why"])
     settle_sent(engine, cfg)
     basewatch.look(engine)
-    for url in list(engine.store.read(MERGING)):
+    for number, url in enumerate(list(engine.store.read(MERGING))):
+        if number:
+            between()
         finish_saved(engine, cfg, url)
 
 

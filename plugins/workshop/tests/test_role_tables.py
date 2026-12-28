@@ -9,7 +9,7 @@ from unittest import mock
 
 import test_cli
 import test_workstream_lead
-from workshop import followups, launch, tick, without_me, workstream_lead
+from workshop import acting_guard, followups, launch, tick, workstream_lead
 from workshop.features import plan_clash, question_guard
 
 SET = {
@@ -69,8 +69,8 @@ class Readers(unittest.TestCase):
 
     def test_the_guards_of_the_principal(self):
         self.assertEqual(list(self.both(lambda cfg: question_guard.before(mock.Mock(), cfg, {}))), [(0, "")])
-        with mock.patch.object(without_me, "drives_itself", return_value="") as drives:
-            for _ in self.both(lambda cfg: without_me.label_guard(json.dumps({"tool_input": {"command": "true"}}), cfg)):
+        with mock.patch.object(acting_guard, "drives_itself", return_value="") as drives:
+            for _ in self.both(lambda cfg: acting_guard.label_guard(json.dumps({"tool_input": {"command": "true"}}), cfg)):
                 self.assertEqual(drives.call_args.args[-1], "Boss")
 
 

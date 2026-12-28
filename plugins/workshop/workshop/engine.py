@@ -14,7 +14,7 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import DAILY, FOLLOW_UP, PREFIX, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
@@ -53,6 +53,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
         self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
+        self.tip_was: dict[str, str] = {}  # by PR URL: what hold() last found the tip of its base, as proven.PROVEN or proven.WAITED, or blank for neither
         self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: landing_reads.py
         self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
         self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
@@ -90,7 +91,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.clicked = False  # the command settles a gate on the click of the person
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
-    def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None) -> Run:
+    def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None, body_begun: str | None = None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
         if self.store.exists(repo, key) and not restart:
             raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
@@ -131,7 +132,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         queued_at = None if pr or replying or fixing or preparing or sweeping else self._queued_at(repo, key, source)
         read = work_item_copy.live(source, key) if old else None  # before anything changes, so a work item that can't be read leaves the run as it was
         source.claim(key)
-        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, check_of=check_of, start=commit, together=True, tag_cell=tag_cell, ladder=ladder or [])
+        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, body_begun=body_begun, check_of=check_of, start=commit, together=True, tag_cell=tag_cell, ladder=ladder or [])
         if old:
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
@@ -433,7 +434,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self.tools.stop_command(run.command_pid, started=run.command_started)
             run.set_command()
             run.phase = ""
-        if run.phase in ("prompted", "unsent"):  # what its agent did went with the folder, but for its commits
+        if run.phase in PROMPTED:  # what its agent did went with the folder, but for its commits
             run.phase = ""
         if changed:
             raise Stop(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule")
@@ -749,7 +750,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=str(failed))
         if run.replying:
-            run.left_drafts = run.holds_drafts  # now, as any agent can empty the file later
+            run.left_drafts, run.drafted = run.holds_drafts, run.draft if run.no_replies else ""  # now, as any agent can empty or change either file later
             run.findings_told = "owed" if run.review_findings else ""
         verdict = self._shadow(run, "handover") if not run.on_a_pr else ""  # before the post, as the handover shows its percentile
         self._post(run, "\n\n".join(part for part in (f"Draft PR ready: {run.pr}", self.handover(run), summary(self.store.events(run))) if part))

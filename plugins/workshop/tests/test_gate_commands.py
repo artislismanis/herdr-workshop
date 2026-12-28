@@ -309,7 +309,7 @@ class GateCommands(test_send_to.Sends):
         found, unmarked = fits(rows, said), re.sub(r" \(recommended\)$", "", said, flags=re.I)
         if len(found) > 1 or any(command == "approve" for command, _ in found) and fits(rows, unmarked) - found:
             return None
-        return [*found][0] if found else ("send-to tasks", said)
+        return [*found][0] if found else None
 
     def tried(self, act):
         """What it gives, or None where it refuses."""

@@ -7,10 +7,11 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -25,6 +26,10 @@ METER: Any = None  # holds calls and counts their points, set by features/github
 CALLER = "command"  # who the points of the next call go to
 REFUSED_PAUSE = 5  # seconds. A refusal for the limit can be a one-off, so it gets one more try before any wait
 GH_TRIES = 3  # a few seconds in all, as a tick holds the lock while it waits
+LIMIT = 10 * 60  # seconds, of a call that names none. Why each limit: features/call_limits.md
+LONG_LIMIT = 30 * 60
+UNNAMED: Any = object()  # as the timeout of `run`, since None means no limit
+SLOW: Callable[..., None] | None = None  # logs a slow call, set by features/call_limits.py
 GITHUB_HOST = "api.github.com"
 RESOLV = Path("/etc/resolv.conf")
 COMMAND = "~/.local/bin/workshop"  # for the hooks of an agent, whose PATH can lack that folder: docs/reference/safety.md, "What an agent is kept from"
@@ -184,18 +189,65 @@ def halt() -> None:
             _kill_group(process)
 
 
-def _run_bounded(argv: tuple[str, ...], cwd: Path | str | None, stdin: str | None, env: dict[str, str] | None, timeout: float) -> subprocess.CompletedProcess[str]:
-    """subprocess.run with a limit that also kills what the command started, as a timeout alone kills only the command."""
+@contextlib.contextmanager
+def ends_on_sigterm() -> Iterator[None]:
+    """SIGTERM kills each command `run` waits on, then ends this process as it would by itself: features/call_limits.md."""
+
+    def end(number: int, frame: object) -> None:
+        for process in LIVE.copy():  # no LIVE_LOCK, as this thread can hold it already
+            _kill_group(process)
+        signal.signal(number, signal.SIG_DFL)
+        signal.raise_signal(number)
+
+    before = signal.signal(signal.SIGTERM, end)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def _run_bounded(argv: tuple[str, ...], cwd: Path | str | None, stdin: str | None, env: dict[str, str] | None, timeout: float, plain_io: bool = False) -> subprocess.CompletedProcess[str]:
+    """subprocess.run with a limit that also kills what the command started, as a timeout alone kills only the command.
+
+    `plain_io` reads as subprocess.run does: a command with no text to read gets the input of this process, and a bad byte of its output is an error. Without it, the input is empty and a bad byte is replaced.
+    """
     # Output goes to files, as a pipe would be held open by whatever the command leaves running, which would keep us waiting past the limit.
-    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out, tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err, tempfile.TemporaryFile("w+", encoding="utf-8") as given:
+    encoding, errors = (None, "strict") if plain_io else ("utf-8", "replace")  # None is that of the locale
+    with tempfile.TemporaryFile("w+", encoding=encoding, errors=errors) as out, tempfile.TemporaryFile("w+", encoding=encoding, errors=errors) as err, tempfile.TemporaryFile("w+", encoding=encoding) as given:
         given.write(stdin or "")
         given.seek(0)
-        process = subprocess.Popen(argv, cwd=cwd, stdin=given, stdout=out, stderr=err, env=env, start_new_session=True)
+        process = subprocess.Popen(argv, cwd=cwd, stdin=None if plain_io and stdin is None else given, stdout=out, stderr=err, env=env, start_new_session=True)
         with own_group(process):
             process.wait(timeout=timeout)
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(argv, process.returncode, out.read(), err.read())
+
+
+def _note_slow(argv: Sequence[str], seconds: float, limit: float, hit: bool) -> None:
+    """Two words of the command at most, as later ones can hold the text of a comment or of a command from the config."""
+    command, seconds = " ".join(argv[:2]), round(seconds, 1)
+    if SLOW is None:
+        print(f"workshop: a slow call: {command} took {seconds:g} of its {limit:g} seconds{', and was ended' if hit else ''}", file=sys.stderr)
+        return
+    try:
+        SLOW(command=command, seconds=seconds, limit=limit, hit=hit)
+    except (OSError, ValueError, ImportError, SyntaxError, ToolError) as unsaved:
+        print(f"workshop: the line on a slow call to {command} isn't logged: {type(unsaved).__name__}: {unsaved}", file=sys.stderr)
+
+
+def bounded(argv: tuple[str, ...], cwd: Path | str | None, stdin: str | None, env: dict[str, str] | None, timeout: float, plain_io: bool = True) -> subprocess.CompletedProcess[str]:
+    """One start of a command, ended at its limit. A slow one is logged."""
+    started, hit = time.monotonic(), False
+    try:
+        return _run_bounded(argv, cwd, stdin, env, timeout, plain_io)
+    except subprocess.TimeoutExpired:
+        hit = True
+        raise ToolError(f"{argv[0]} {argv[1] if len(argv) > 1 else ''} ran past {timeout:g} seconds") from None
+    finally:
+        seconds = time.monotonic() - started
+        if hit or seconds > timeout / 2:
+            _note_slow(argv, seconds, timeout, hit)
 
 
 SOCKET = ""  # the config's herdr_socket, set once at start
@@ -211,20 +263,20 @@ def herdr_run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess
     return subprocess.run(argv, **kwargs, env={**os.environ, "HERDR_SOCKET_PATH": herdr_socket()})
 
 
-def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env: dict[str, str] | None = None, timeout: float | None = None) -> str:
+def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env: dict[str, str] | None = None, timeout: float | None = UNNAMED, plain_io: bool = False) -> str:
+    """`timeout` is in seconds, and LIMIT where none is named. None is no limit, for a call that waits for a person or for its turn. A call that names no limit has `plain_io`: see `_run_bounded`."""
+    if timeout is UNNAMED:
+        timeout, plain_io = LIMIT, True
     if argv[0] == "herdr":
         env = {**(os.environ if env is None else env), "HERDR_SOCKET_PATH": herdr_socket()}
     meter = METER if argv[0] == "gh" else None
     if meter:
         meter.hold(argv)
     for tried in range(1, GH_TRIES + 1):
-        try:
-            if timeout is None:
-                done = subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
-            else:
-                done = _run_bounded(argv, cwd, stdin, env, timeout)
-        except subprocess.TimeoutExpired:
-            raise ToolError(f"{argv[0]} {argv[1] if len(argv) > 1 else ''} ran past {timeout:g} seconds") from None
+        if timeout is None:
+            done = subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
+        else:
+            done = bounded(argv, cwd, stdin, env, timeout, plain_io)
         offline = done.returncode != 0 and argv[0] == "gh" and bool(OFFLINE.search(done.stderr))
         refused = done.returncode != 0 and argv[0] == "gh" and bool(RATE_LIMIT.search(done.stderr))
         if not (offline or refused) or tried == (2 if refused else GH_TRIES):
@@ -244,5 +296,5 @@ def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env
     return done.stdout
 
 
-def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = None) -> Any:
-    return json.loads(run(*argv, cwd=cwd, env=env, timeout=timeout))
+def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = UNNAMED, plain_io: bool = False) -> Any:
+    return json.loads(run(*argv, cwd=cwd, env=env, timeout=timeout, plain_io=plain_io))

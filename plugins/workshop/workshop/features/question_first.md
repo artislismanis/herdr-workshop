@@ -29,6 +29,8 @@ It comes in this order:
 
 All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't.
 
+A gate box can add [two lines of its own](question_guard.md#the-pick-in-a-gate-box). Those two are free of the 60 words. The board and `workshop needs-you` have neither.
+
 Where the text is too long, these give way in this order:
 
 - The question, down to 20 words. Anyone can write the title in it, and a long one must hide no fact.

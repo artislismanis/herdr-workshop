@@ -49,6 +49,12 @@ Some stops get no rule, as a second try is unsafe or would fail:
 
 The restart after `time limit`, `process died` or `no report` can fail, as when herdr can't open a pane. The run then stops with the words of the first stop. That restart doesn't count as the one try of the rule, nor in `workshop stats`. Workshop also forgets the restart if the run stops, such as for changed hooks. It then never takes your next retry for that restart.
 
+A process kill can end a tick while it starts an agent. Workshop saves the name and pane of the agent before each new start. The next tick can then find that agent. For a `fresh` step, it closes an idle one and starts another. An idle agent of the run can get the prompt instead. An agent at the folder-trust prompt is closed and replaced.
+
+Where the next tick would replace an agent at work, it waits instead. It logs `unanswered` and leaves that agent open. An agent at a permission prompt counts as at work here. The `prompt_minutes` stop does not cover this wait. If `unanswered` keeps coming, look in the pane of that agent.
+
+A [read-only step](#changes-left-by-a-read-only-step) differs once workshop sends its prompt.
+
 Workshop talks to one herdr server, `~/.config/herdr/herdr.sock` unless the top-level `herdr_socket` names another: the path `herdr session list` prints for a named session. It is never taken from the `HERDR_SOCKET_PATH` of whoever runs the command, as herdr runs `workshop advance` for every server on the machine, and a throwaway one made live agents look gone. Every herdr call uses it, including doctor's `herdr server` check, which warns when your shell is in another server. Change it only with no run in progress: the new server doesn't know their agents, so they read as gone.
 
 Two more bounds stop a run for you. An agent at a prompt in its pane stops the run after `prompt_minutes`, 10 by default. A [limit menu](safety.md#limits) is waited out first. herdr reads that off the screen too, so a pane that still moves starts the count again. A step still going at twice its time limit stops at that deadline. A wait for a usage limit doesn't count, and a rule's restart keeps the deadline. Time in line for a [full test suite](commands.md#this-machine) doesn't count either, for the time limit of the step or this deadline. herdr's `unknown` never counts as done, as only the report proves a step finished. Each stop says what herdr last said and for how long. None quotes the pane, as it can show a denied command. `stall_minutes`, 45 by default, sets a mark and no stop: a build agent that herdr says is working, with no new commit for that long, shows `stalled` on the board and logs one `stalled` event until it commits or reports. Read-only steps never commit, so they get no mark.
@@ -90,15 +96,19 @@ A Claude session that workshop can't read counts as the Principal. So does `! wo
 
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 
+Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
+
 ### Saved looks
 
 A timed tick asks the Operator before it takes the lock. It saves what it finds in `looks.json` before it waits. It saves looks at questions, stops and standing decisions. It saves those for reconcile, follow-ups and each feature file too. A tick that gets no lock then loses nothing. The next tick to get one applies them.
+
+A tick that [ends in a pause](commands.md#when-a-pause-ends-the-tick) counts as one that got no lock. The looks it didn't apply stay in the file.
 
 - A saved look isn't asked for again. While a feature file has a saved look, its `consult` doesn't run.
 - A look at a question or stop is dropped where its run has moved on. A question asked again in the same words gets a new look.
 - Each look leaves the file before it's applied. If a tick is killed while applying one, that look is lost. It can't apply twice.
 - With the Operator off, its saved looks are dropped, rulings on plan clashes too. A file that can't be read, or has another format, is dropped too and logged.
-- The log of events gets `looks_saved` when a tick ends with no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
+- The log of events gets `looks_saved` when a tick gets no lock. It gets `looks_used` when a later tick applies saved looks. Add up the count on each by week to see the reads saved.
 
 ### Chores the Operator does alone
 

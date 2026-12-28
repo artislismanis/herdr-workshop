@@ -83,7 +83,7 @@ While one saved file is in an older format, workshop writes nothing in the state
 
 The tick has one way out more. An install that is cut off before its check can leave the new version on old files. The tick then puts the version from before back.
 
-Workshop also refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` keeps that error on screen until you press a key.
+Workshop also refuses a file whose `format` it does not know. The error gives the path and says to run `workshop update`. `workshop board` stays open and gives that error on [one line](board.md#reading-the-files). A narrow board cuts the line short, and [`board-errors.json`](../../plugins/workshop/workshop/features/board_errors.md) keeps the whole error.
 
 One such file stops each command that reads, starts, merges or changes a run. Some things still run:
 

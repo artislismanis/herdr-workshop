@@ -48,6 +48,8 @@ def told_of(engine: Engine, event: dict[str, Any]) -> str:
         said = f"{event['repo']}: the base is red after the merge of {event['pr']}: {', '.join(event['checks'])}"
     elif kind == "write_gave_up":
         said = f"{ref}: workshop gave up on a {event['write']} for its work item: {quoted(event['reason'])}"
+    elif kind == "board_error":
+        said = f"The board saved a new error in {event['file']}: {quoted(event['error'])}"
     elif kind == "decided" and event["via"] != "chat":  # the Principal sent an answer given in the chat
         said = f"{ref}: the person answered {quoted(event['ask'])} with {quoted(event['choice'])}"
     else:

@@ -83,7 +83,7 @@ class MovedStop(unittest.TestCase):
     def through(self, *argv):
         """`Tools.workshop` as it is, with its process stood in for by `main` under the same environment."""
 
-        def ran(program, *args, env):
+        def ran(program, *args, env, timeout):
             with mock.patch.dict(os.environ, env, clear=True):
                 code, out, err = self.run_main(*args)
             if code:

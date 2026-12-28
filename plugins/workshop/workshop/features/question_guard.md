@@ -8,7 +8,7 @@ A run is live while its state is `working`. A `held` or `finished` run doesn't c
 
 ### One box opens while a run is live
 
-A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. Each question in it must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
+A box for [a work item or a gate](without_me.md#queueing-on-your-click-in-the-principal-chat) opens at any time. So does a box for a [suggestion from a comment](other_comments.md), with the options `Add suggestion <n>` and `Leave suggestion <n>`. Each question in a box must be about one of those. The hook checks that the box holds [the short text](question_first.md#the-short-text) and its options, and nothing else. Where it doesn't, the refusal gives the right text.
 
 The first line has the `<repo>/<key>` and a reference in brackets. The reference changes with the stop and with any word of its card. A box with an old one is refused. A box for the queue can add one `Changes:` line within the 60 words. The first line of the refusal says how many words are left for it.
 
@@ -18,6 +18,8 @@ The hook checks the rest of each question too:
 - The options come in the order workshop gives. `Not now` can come last.
 - An option has a label and a description, and no `preview`.
 - Only the option workshop recommends can end in `(Recommended)`.
+
+A gate box can have [two lines of its own](#the-pick-in-a-gate-box) too.
 
 The list can hold [a question on whether to queue a work item](gate_pick.md#the-facts-in-the-question-on-the-queue). A box for that work item has the same text. If the title, size or risk has changed since, workshop reads the facts again for the box. The click is tied to those three alone.
 
@@ -35,6 +37,25 @@ block_questions = false
 ```
 
 The checks on a box for a work item or a gate stay on.
+
+### The pick in a gate box
+
+Each question of a gate box says to type `Send back:` and then the change.
+
+Where no option of a question shows `Recommendation:`, the session must add its own pick. The hook refuses the box without this last line:
+
+```text
+Claude's pick, not checked by workshop: <label>, as <reason>
+```
+
+The pick is advice alone. It changes no option, no command and no click. No option can end in `(Recommended)` beside it. Where an option shows a recommendation, the hook refuses a pick.
+
+The hook also refuses the box where:
+
+- The label isn't an option of that question or `Not now`.
+- The reason is over 30 words, blank or still `<reason>`.
+- The reason has a token, `(Recommended)` or a link: `://`, `www.` or `](`.
+- The pick is split over two lines, or has a character that no screen draws.
 
 ### In your other sessions
 
