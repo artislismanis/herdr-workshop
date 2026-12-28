@@ -46,10 +46,10 @@ class PrincipalTokenNotInherited(unittest.TestCase):
             popen.return_value.pid = 1
             Tools().start_command("true", work, work / "o", work / "f")
         self.assertEqual(popen.call_args_list[0].args[0][-1], "-u GH_TOKEN -u GITHUB_TOKEN")
-        with mock.patch("workshop.tools.subprocess.run") as ran:
+        with mock.patch("workshop.shell._run_bounded") as ran:
             ran.return_value.stdout = ran.return_value.stderr = ""
             Tools().ci_status("true", work, "b")
-        self.assertNotIn("GITHUB_TOKEN", ran.call_args.kwargs["env"])
+        self.assertNotIn("GITHUB_TOKEN", ran.call_args.args[3])  # the environment
 
     def test_a_claude_call_with_no_token_of_its_own_gets_no_principal_token(self):
         with mock.patch("workshop.tools.subprocess.run") as ran:

@@ -21,6 +21,7 @@ Writing the code was never the whole job. Someone has to plan it, test it, doubt
 5. **You merge it, or say what to change.**
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 130, "rankSpacing": 70}}}%%
 flowchart TD
     pick(["You pick a work item"]):::you
     subgraph work["Workshop"]
@@ -48,7 +49,7 @@ flowchart TD
     ci -->|fail| build
     ci -->|pass| merge
     merge -->|a change| build
-    work <-.->|at any step| stuck
+    stuck <-.->|at any step| work
     classDef you stroke-width:4px
 ```
 

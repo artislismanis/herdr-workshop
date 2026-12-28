@@ -1462,7 +1462,7 @@ def forget_updates(engine: Engine) -> None:
     engine.store.write(UPDATES_CHECKED, checked)
 
 
-def finish_merges(engine: Engine, cfg: dict[str, Any]) -> None:
+def finish_merges(engine: Engine, cfg: dict[str, Any], between: Callable[[], None] = lambda: None) -> None:
     """Moves on each merge that waits for checks. You're told of any that ends unmerged, and the run behind a go that ended gets its answer."""
     for url, notice in list(engine.store.read(DROPPED).items()):
         if not notice["told"]:
@@ -1470,7 +1470,9 @@ def finish_merges(engine: Engine, cfg: dict[str, Any]) -> None:
             tell_run(engine, cfg, url, notice["run"], notice["why"])
     settle_sent(engine, cfg)
     basewatch.look(engine)
-    for url in list(engine.store.read(MERGING)):
+    for number, url in enumerate(list(engine.store.read(MERGING))):
+        if number:
+            between()
         finish_saved(engine, cfg, url)
 
 

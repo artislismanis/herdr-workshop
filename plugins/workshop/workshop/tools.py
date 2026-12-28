@@ -31,16 +31,15 @@ from urllib.parse import quote
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
-from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
+from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, Limited, ToolError, Unanswered, Unread, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
-PRINCIPAL_TAB = "Principal"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
@@ -1361,7 +1360,7 @@ class Tools:
 
     def _wt_switch(self, repo: Path, *args: str) -> Path:
         env = {**os.environ, "WORKTRUNK_WORKTREE_PATH": WORKTREE_PATH}  # it beats a worktree-path in the person's own worktrunk config
-        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env)["path"])
+        return Path(run_json("wt", "switch", *args, "--no-cd", "--yes", "--format=json", cwd=repo, env=env, timeout=LONG_LIMIT, plain_io=True)["path"])
 
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
@@ -1489,12 +1488,12 @@ class Tools:
 
     def open_link(self, url: str) -> str:
         """What the opener said, as in WSL it can only pass the link on."""
-        return run("xdg-open", url).strip()
+        return run("xdg-open", url, timeout=None).strip()  # no limit: it can stay open as long as the browser does
 
     def workshop(self, *args: str) -> str:
         # The command, not the engine, so the board takes the same lock as everything else.
         stop = HANDED_STOP.get()
-        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}))
+        return run(f"{Path.home()}/.local/bin/workshop", *args, env=os.environ | {"WORKSHOP_VIA": "board"} | ({STOP_ENV: stop} if stop else {}), timeout=None)  # no limit: it waits its turn for the lock
 
     def open_edit(self, key: str) -> None:
         """The diff to a protected file and its yes, in a pane beside the board. The shell stays, so you can read what became of it."""
@@ -2048,7 +2047,7 @@ class Tools:
 
     def remove_worktree(self, repo: Path, work: Path, keep_branch: bool = False) -> None:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
-        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work))
+        run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
     def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
         """What runs in a folder, less the shell of each pane and the Claude agent in front of it. What those started counts."""
@@ -3003,7 +3002,7 @@ class Tools:
         return self.current_branch(work) == branch
 
     def push(self, work: Path, branch: str) -> None:
-        run("git", "push", "-u", "origin", branch, cwd=work)
+        run("git", "push", "-u", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def remote_tip(self, work: Path, branch: str) -> str:
         """The branch's commit on origin, or "" where origin has no such branch."""
@@ -3101,7 +3100,7 @@ class Tools:
             raise Conflict(f"moving onto {base} hit a conflict")
 
     def force_push(self, work: Path, branch: str, lease: str = "") -> None:
-        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work)
+        run("git", "push", f"--force-with-lease={branch}:{lease}" if lease else "--force-with-lease", "origin", branch, cwd=work, timeout=LONG_LIMIT, plain_io=True)
 
     def retarget(self, work: Path, pr: str, base: str) -> None:
         run("gh", "pr", "edit", pr, "--base", base, cwd=work)
@@ -3148,11 +3147,11 @@ class Tools:
         return pr | found["data"]["repository"]["pullRequest"] | {"checks": _checks(pr)}
 
     def ci_status(self, command: str, work: Path, branch: str) -> str:
-        done = subprocess.run(["sh", "-c", command], cwd=work, env=clean_env({"BRANCH": branch}), capture_output=True, text=True)
+        done = bounded(("sh", "-c", command), work, None, clean_env({"BRANCH": branch}), LONG_LIMIT)
         return (done.stdout + done.stderr).strip()
 
     def start_ci(self, command: str, work: Path, branch: str) -> None:
-        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}))
+        run("sh", "-c", command, cwd=work, env=clean_env({"BRANCH": branch}), timeout=LONG_LIMIT, plain_io=True)
 
     def mark_ready(self, work: Path | None, pr: str) -> None:
         """work may be None where pr is a URL, which names its repo."""

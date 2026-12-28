@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, cast
 
@@ -25,7 +25,7 @@ from .pipeline import RISKS, PipelineError, config, config_path, load, role_sett
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
 from .shell import ToolError
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
-from .store import SIZING, Run, Store
+from .store import SIZING, Run, Store, UnknownFormat
 from .throttle import hours_of
 from .tools import Tools
 
@@ -821,6 +821,8 @@ class Turn:
         self.place: Path | None = None
         self.mine: Any = None
         self.since = self.held = self.waited = 0.0  # when it got the lock, then the seconds it had it and waited for it, over every take
+        self.longest, self.pauses = 0.0, 0  # the longest it had the lock in one go, and how often it let go to take it again
+        self.away: Callable[[], AbstractContextManager[None]] = nullcontext  # goes around each pause
 
     def take(self, patience: float = 0, say: Callable[[str], None] | None = None, saving: bool = False, waiting: Callable[[], None] | None = None) -> bool:
         """Without patience it never goes ahead of one waiting. With it, it waits its turn, and says who holds the lock once. Where the code on disk changed since this started, it lets go and says no: a tick or an update ran meanwhile, and the next run picks the work up with the new code. A save of an act already done (`saving`) runs whatever the code. `waiting` is called at each look that finds the lock taken."""
@@ -854,7 +856,17 @@ class Turn:
                 (self.root / HOLDER).unlink(missing_ok=True)
             self.lock.close()  # the flock goes with it
             self.lock = None
-            self.held += time.monotonic() - self.since
+            stretch = time.monotonic() - self.since
+            self.held, self.longest = self.held + stretch, max(self.longest, stretch)
+
+    def pause(self) -> None:
+        """Lets go, for the holder to take the lock again."""
+        self.release()
+        self.pauses += 1
+
+    def wanted(self, seconds: float) -> bool:
+        """Whether the holder has had the lock that long in one go and another waits in line."""
+        return time.monotonic() - self.since >= seconds and not self._first()
 
     def _join(self) -> None:
         queue = self.root / QUEUE
@@ -920,7 +932,10 @@ def busy(root: Path) -> str:
 
 def locked(root: Path, work: Callable[[], None], patience: float = 0, what: str = "", say: Callable[[str], None] | None = None, saving: bool = False) -> bool:
     turn = Turn(root, what)
-    if not turn.take(patience, say, saving):
+    taken = turn.take(patience, say, saving)
+    if what and patience >= PATIENCE:  # a command, as against the tick and its install
+        log_wait(root, what, turn.waited)
+    if not taken:
         return False
     HOLDING.append(turn)
     try:
@@ -937,12 +952,21 @@ def unlocked() -> Iterator[None]:
         yield
         return
     turn = HOLDING[-1]
-    turn.release()
+    with turn.away():
+        turn.pause()
+        try:
+            yield
+        finally:
+            if not turn.take(PATIENCE, saving=True):
+                raise ToolError(f"{done()} {busy(turn.root)}")
+
+def log_wait(root: Path, what: str, seconds: float) -> None:
+    """A log that can't be written stops no command."""
     try:
-        yield
-    finally:
-        if not turn.take(PATIENCE, saving=True):
-            raise ToolError(f"{done()} {busy(turn.root)}")
+        store = Store(root, make=False)
+        store.note("workshop", "lock", "lock_waited", command=what, seconds=round(seconds, 1))
+    except (OSError, UnknownFormat) as failed:
+        print(f"workshop: can't log how long {what} waited for the lock: {type(failed).__name__}: {failed}", file=sys.stderr)
 
 def waited(root: Path, work: Callable[[], None], what: str = "", saving: bool = False) -> None:
     """For what a person asks for, which no later tick would pick up, so it waits its turn rather than give up. `saving` is for the record of an act already done, which must run whatever the code."""

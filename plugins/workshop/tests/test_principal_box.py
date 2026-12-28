@@ -799,6 +799,9 @@ class Gates(Box):
             self.assertEqual(self.settle("send-to", "1", "plan", "split it")[0], [("reject", "split it")])
 
     def test_a_saved_click_with_an_old_command_asks_for_a_new_one(self):
+        """A refused command logs its wait for the lock in `lock_waited`, and nothing else."""
+        history = self.store.history
+        self.store.history = lambda: [e for e in history() if e["type"] != "lock_waited"]
         self.gate()
         box = self.told("r/1", "Go")
         for old in ("reject", "reject --to plan", "answer"):

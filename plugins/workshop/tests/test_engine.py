@@ -575,7 +575,7 @@ class Recovers(Case):
     def test_gh_retries_a_connection_error_but_not_an_answer_from_github(self):
         failed = lambda words: subprocess.CompletedProcess([], 1, "", words)  # noqa: E731
         for words, kind, calls in (("error connecting to api.github.com", Offline, 3), ("HTTP 404: Not Found", ToolError, 1), ("read: connection reset by peer", ToolError, 1)):
-            with self.subTest(words), mock.patch("workshop.shell.subprocess.run", return_value=failed(words)) as ran, mock.patch("workshop.shell.time.sleep") as slept:
+            with self.subTest(words), mock.patch("workshop.shell._run_bounded", return_value=failed(words)) as ran, mock.patch("workshop.shell.time.sleep") as slept:
                 with self.assertRaises(ToolError) as raised:
                     Tools().find_pr(self.root, "workshop/de-1")
                 self.assertEqual((type(raised.exception), ran.call_count, slept.call_count), (kind, calls, calls - 1))
