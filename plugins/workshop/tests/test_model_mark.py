@@ -22,7 +22,7 @@ class ModelMark(fakes.Case):
     def rounds(self, *models, step="build", day=0.0):
         self.day = day
         for model in models:
-            self.tools.spent = lambda work, since, until, model=model: {"turns": 1, "model": model, "minutes": 1.0, "tokens_in": 1, "tokens_out": 1, "usd": 0.1}
+            self.tools.spent = lambda work, since, until, billed, model=model: {"turns": 1, "model": model, "minutes": 1.0, "tokens_in": 1, "tokens_out": 1, "usd": 0.1}
             self.engine._log_spent(self.run_, {"id": step})
 
     def marks(self):

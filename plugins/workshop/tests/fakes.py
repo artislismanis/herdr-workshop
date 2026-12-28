@@ -813,7 +813,7 @@ class FakeTools:
         self.hidden_public = public
         return list(self.hidden_calls), list(self.hidden_refused)
 
-    def spent(self, work, since, until):
+    def spent(self, work, since, until, billed=()):
         return {"turns": 3, "model": "claude-sonnet-5-5", "tokens_in": 1000, "tokens_out": 50, "minutes": 1.5, "usd": 0.25, "peak_context": 600}
 
     def close_pane(self, pane):
