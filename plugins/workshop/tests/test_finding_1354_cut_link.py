@@ -1,4 +1,4 @@
-"""A cut line links to a place that holds the whole text: features/question_guard.md."""
+"""A long release step is whole, with no link that lacks it: features/question_guard.md."""
 
 import isolation  # noqa: F401
 import sys
@@ -15,8 +15,7 @@ class CutLink(test_gate_background.Background):
     def test_a_long_step_the_pr_never_had_does_not_link_to_the_pr(self):
         found = self.steps("## Release steps\n\n- Upload it.\n", "- Upload it.\n- " + "z" * 400, pr=test_asks.PR)
         [long] = [line for line in found if "zzz" in line]
-        self.assertIn("The whole text: ", long)
-        self.assertFalse(long.endswith(test_asks.PR), long)
+        self.assertEqual(long, "Release step 2: " + "z" * 400)
 
 
 if __name__ == "__main__":

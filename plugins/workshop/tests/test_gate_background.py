@@ -15,7 +15,7 @@ import test_principal_box  # noqa: E402
 from workshop import stopcards  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks  # noqa: E402
-from workshop.gate_background import LONGEST, grouped, step_text  # noqa: E402
+from workshop.gate_background import grouped, step_text  # noqa: E402
 from workshop.merging import open_decision  # noqa: E402
 
 RELEASE = [{"id": "build", "kind": "agent"}, {"id": "release", "kind": "gate", "report": "release", "go": "They're done"}]
@@ -50,10 +50,7 @@ class Background(test_principal_box.Box):
 
     def boxes(self):
         """A box for each question, made from the text of the refusal alone."""
-        why = self.ask(("r/1", [("Go", "")]))
-        self.assertTrue(why.startswith("Refused: the box must say"), why)
-        parts = re.split(r"\n(?=r/1: Fix it\n)", why)[1:]
-        return [(f"Question {n}\n{part}", [(label, "") for label in re.findall("^- `(.+?)`", part, re.M)]) for n, part in enumerate(parts)]
+        return self.all_told("r/1", "Go")
 
 
 class Release(Background):
@@ -129,25 +126,27 @@ class Release(Background):
             path.unlink()
             path.mkdir()
 
-        for name, lead in (("build.md", "Release steps: "), ("release.md", "Release steps that the gate waits on: "), ("work-item.md", "What it does: ")):
-            for break_it, why in ((missing, "is missing"), (empty, "is empty"), (folder, "can't be read")):
+        for name in ("build.md", "release.md", "work-item.md"):
+            for break_it in (missing, empty, folder):
                 if (name, break_it) == ("release.md", folder):
                     continue  # the card itself is made from it
-                with self.subTest(name, why=why):
+                with self.subTest(name, how=break_it.__name__):
                     self.gate(build_md="## Release steps\n\n- Upload it.\n", release_md="# Release steps\n\n- Tell the team.\n", work_item_md="# 1: T\n\nIt helps.\n")
                     whole = self.only()
                     break_it(self.folder / name)
                     one = self.only()
-                    [line] = [line for line in one["background"] if "not known" in line]
-                    self.assertTrue(line.startswith(f"{lead}not known, as {self.folder / name} {why}"), line)
-                    self.assertEqual(len(one["background"]), len(whole["background"]))
+                    lost = {"build.md": ["Release step 1: Upload it.", "Release step 2: Tell the team."], "release.md": ["Release step 2: Tell the team."], "work-item.md": ["What it does: It helps."]}[name]
+                    kept = [line for line in whole["background"] if line not in lost] + ["Release step 1: Tell the team."] * (name == "build.md")
+                    note = [f"Release steps: workshop can't read them in {self.folder / name}."] * (name != "work-item.md")
+                    self.assertEqual(sorted(one["background"]), sorted([*kept, *note]))
                     self.assertEqual(one["options"], whole["options"])
+                    self.assertNotRegex(str(one), "not known|Errno")
                     (self.folder / name).rmdir() if break_it is folder else None
 
     def test_a_pick_says_what_it_causes_after_the_merge(self):
         self.gate()
-        self.assertEqual(self.lines("Picking"), ["Picking option 1, `They're done`: the run ends, as you say each step is done.", "Picking option 2, `Waiting on data`: the gate goes off your list and the run stays open."])
-        self.assertNotIn(stopcards.GO_ON, str(self.only()["options"]))
+        self.assertEqual([one["text"] for one in self.only()["options"]], ["They're done: closes the run, a step left out stays undone", "Waiting on data: leaves your list, the run stays open"])
+        self.assertEqual(self.lines("Picking"), [])
 
     def test_a_line_of_a_report_is_never_the_advice_or_an_option(self):
         self.gate()
@@ -157,22 +156,22 @@ class Release(Background):
         one = self.only()
         self.assertEqual([one[key] for key in ("recommendation", "options", "why_now")], [plain[key] for key in ("recommendation", "options", "why_now")])
 
-    def test_text_of_a_report_is_cleaned_hidden_and_cut(self):
+    def test_text_of_a_report_is_cleaned_and_hidden_and_no_step_is_cut(self):
         split = f"{TOKEN[:9]}\u200b{TOKEN[9:]}"
         for pr in ("", test_asks.PR):
             with self.subTest(pr=pr):
                 found = self.steps(f"## Release steps\n\n- Set\x07 a\u200b b\u3164 to {split}.\n- {'x' * 400} 1\n- {'x' * 400} 2\n", pr=pr)
                 self.assertEqual(found[0], "Release step 1: Set a b to <hidden secret>.")
-                self.assertEqual(found[1], f"{('Release step 2: ' + 'x' * 400)[:LONGEST]}… The whole text: {pr or self.folder / 'build.md'}")
+                self.assertEqual(found[1:3], [f"Release step {n}: {'x' * 400} {n - 1}" for n in (2, 3)])
                 self.assertEqual(len(found), 4)
 
     def test_a_path_with_spaces_is_whole_and_still_opens_the_box(self):
-        self.gate(build_md=f"## Release steps\n\n- {'x' * 400}\n")
+        self.gate(release_md="# Release steps\n\n- Tell the team.\n")
         spaced = self.tmp / "a  b"
         self.folder.rename(spaced)
         with mock.patch("workshop.store.Store.files", return_value=spaced):
             [box] = self.boxes()
-            self.assertIn(f"The whole text: {spaced / 'build.md'}\n", box[0])
+            self.assertIn(f"workshop can't read them in {spaced / 'build.md'}.\n", box[0])
             self.assertEqual(self.ask(box), "")
 
     def test_a_step_that_changes_after_the_click_asks_again(self):
@@ -202,42 +201,42 @@ class EachGate(Background):
         self.file("pr.md", "1 Title\n\nIt reads the outcome.\n\nCloses #1.\n")
         self.assertEqual(self.lines("What"), ["What it does: It reads the outcome."])
         self.file("pr.md", "1 Title\n")
-        self.assertIn("has no text below its title", self.lines("What")[0])
+        self.assertEqual(self.lines("What"), ["What it does: It helps you."])
 
-    def test_a_cut_line_links_the_pr_only_for_the_text_of_the_pr(self):
-        long = f"# T\n\n{'x' * 400}\n"
-        self.gate(self.PLAN, reason="Go?", pr=test_asks.PR, work_item_md=long)
-        self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {self.folder / 'work-item.md'}"))
-        self.file("pr.md", long)
-        self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {test_asks.PR}"))
-        steps = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
-        with mock.patch.object(Engine, "_proposals", return_value=[{"action": "create"}]), mock.patch.object(Engine, "proposal", return_value=f"What: {'x' * 400}"):
-            self.gate(steps, reason="1 of 1: Create it?", pr=test_asks.PR)
-            self.assertTrue(self.lines("What")[0].endswith(f"… The whole text: {self.folder / 'proposals.json'}"))
+    def test_a_long_text_on_the_change_is_cut_at_a_word_and_whole_in_the_story(self):
+        words = " ".join(f"word{n}" for n in range(90))
+        self.gate(self.PLAN, reason="Go?", work_item_md=f"# T\n\n{words}\n")
+        [line] = self.lines("What")
+        self.assertRegex(line, r" word\d+…$")
+        self.assertTrue(f"What it does: {words}".startswith(line[:-1]))
+        [one] = asks.listing(Engine(mock.Mock(), self.store, {}, mock.Mock(), budget_for=lambda run: 0.0), {"repos": {"r": {}}})
+        self.assertIn(f"What it does: {words}", one.shorts[0].whole)
 
     def test_a_proposal_says_its_own_what(self):
         steps = [{"id": "sweep", "kind": "agent"}, {"id": "decide", "kind": "gate", "report": "sweep", "proposals": True}]
         with mock.patch.object(Engine, "_proposals", return_value=[{"action": "create"}]), mock.patch.object(Engine, "proposal", side_effect=lambda _: self.said):
-            for self.said, wanted in (("What: It files one.\nWhy: It recurs.", "It files one."), ("Why: It recurs.", "1 of 1: Create it?")):
+            for self.said, wanted in (("What: It files one.\nWhy: It recurs.", ["What: It files one."]), ("Why: It recurs.", [])):
                 self.gate(steps, reason="1 of 1: Create it?", work_item_md="# s\n\nOpen work items:\n")
-                self.assertEqual(self.lines("What"), [f"What it does: {wanted}"])
-            self.assertEqual([line.partition(": ")[2] for line in self.lines("Picking")], ["workshop does it once each proposal has an answer.", "it is left undone and noted as declined."])
+                one = self.only()
+                self.assertEqual((one["ask"], one["place"], one["why_now"], one["background"]), ("Create it?", "1 of 1", ["It recurs."], wanted))
+            self.assertEqual([option["text"] for option in one["options"]], ["Create it: files the work item, adds to the pile, once each proposal has an answer", "Skip it: it stays undone, noted as declined"])
 
     def test_each_pick_says_what_it_causes(self):
         gate = {"id": "approve", "kind": "gate", "report": "plan"}
         for steps, step, wanted in (
-            (self.PLAN, 1, ["the run goes on to `build`."]),
-            ([self.PLAN[0], gate], 1, ["the run comes to its end."]),
-            ([self.PLAN[0], gate | {"rules": True}], 1, ["the change gets past the rule it hit and the run goes on."]),
-            ([{"id": "ci", "kind": "ci"}], 0, ["workshop pushes the fix to the PR."]),
+            (self.PLAN, 1, "the run goes on to `build`"),
+            ([self.PLAN[0], gate], 1, "the run comes to its end"),
+            ([self.PLAN[0], gate | {"rules": True}], 1, "the change gets past the rule it hit and the run goes on"),
+            ([{"id": "ci", "kind": "ci"}], 0, "the fix reaches the PR"),
         ):
             with self.subTest(wanted):
                 self.gate(steps, step, "Go?")
-                self.assertEqual([line.partition("`: ")[2] for line in self.lines("Picking")], wanted)
-                self.assertEqual(len(self.lines("What it does: ")), 1)
-        for route, back in (({"REJECTED": {"goto": "plan"}}, "the run goes back to `plan` with your answer."), ({}, "the run stops, with your answer as the reason.")):
+                [option] = self.only()["options"]
+                self.assertIn(wanted, option["text"])
+        for route, back in (({"REJECTED": {"goto": "plan"}}, "the run goes back to `plan` with your answer"), ({}, "the run stops, with your answer as the reason")):
             self.gate([self.PLAN[0], gate | {"then": route}, self.PLAN[2]], reason=f"plan asks: {test_principal_box.TWO}")
-            self.assertEqual([line.partition("`: ")[2] for line in self.lines("Picking")], [back, back, "the run goes on to `build`."])
+            for option, wanted in zip(self.only()["options"], (back, back, "the run goes on to `build`"), strict=True):
+                self.assertIn(wanted, option["text"])
 
     def test_a_stop_that_is_no_gate_has_no_background(self):
         self.stop("1")

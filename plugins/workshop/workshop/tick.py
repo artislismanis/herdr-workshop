@@ -17,7 +17,7 @@ from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS,
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
-from .launch import PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
+from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
@@ -730,16 +730,17 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
         consulted = consult_operator(engine, cfg)
         check_chat(engine, cfg, root)
-        started, waited = time.monotonic(), []
+        waited, turns = [], []
 
         def turn() -> None:
+            turns.append(HOLDING[-1])
             if waited:
                 engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
             tick(engine, cfg, consulted, batch)
             workstream_lead.collect(engine)
 
         if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-            print(f"Held the lock for {time.monotonic() - started:.1f}s")
+            print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
         poll(cfg, engine.store)
         sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
         score(engine, cfg, root)  # this late, as its model calls delay only the install

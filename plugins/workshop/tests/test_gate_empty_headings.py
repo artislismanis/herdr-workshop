@@ -65,6 +65,42 @@ class EmptyHeadings(unittest.TestCase):
     def test_a_heading_only_the_list_has_a_step_under_is_still_listed(self):
         self.assertEqual(brief("## Release steps\n### On prod\nNone.\n", "### On prod\n- Refresh it."), ["Release steps: the report of the build says only `None.`.", *numbered("On prod", "Refresh it.")])
 
+    def test_a_heading_over_none_in_the_build_and_repeats_in_the_list_is_left_out(self):
+        self.assertEqual(brief("## Release steps\n- Restart it.\n### On preprod\nNone.\n", "### On preprod\n- Restart it."), numbered("Restart it."))
+
+    def test_a_heading_only_the_list_has_over_repeats_is_left_out(self):
+        self.assertEqual(brief("## Release steps\n- Restart it.\n", "### On prod\n- Restart it."), numbered("Restart it."))
+
+    def test_a_heading_over_a_new_step_stays_past_a_subheading_listed_already(self):
+        self.assertEqual(
+            brief("## Release steps\n#### Web\n- Restart it.\n", "### On prod\n#### Web\n- Refresh it."),
+            numbered("Web", "Restart it.", "On prod", "Refresh it."),
+        )
+
+    def test_text_under_a_heading_of_the_list_is_kept(self):
+        self.assertEqual(brief("## Release steps\n- Restart it.\n", "### On prod\n  At night.\n- Restart it."), numbered("Restart it.", "On prod At night."))
+
+    def test_each_numbered_heading_of_the_list_has_a_listed_step_under_it(self):
+        build = "## Release steps\n### Known\n- Again.\n#### Empty\nNone.\n"
+        for seed in range(300):
+            pick = random.Random(seed)
+            parts = [(pick.randint(3, 5), pick.choice(("Known", "Empty", f"Part {n}")), pick.choice(("new", "again", "note", "none"))) for n in range(pick.randint(1, 8))]
+            lines, wanted = [], []
+            for number, (level, name, kind) in enumerate(parts):
+                body = {"new": [f"- Run {number}."], "again": ["- Again."], "note": [f"  Note {number}."], "none": []}[kind]
+                lines += [f"{'#' * level} {name}", *body]
+                below = [kind]
+                for deeper, _, other in parts[number + 1 :]:
+                    if deeper <= level:
+                        break
+                    below.append(other)
+                if kind == "note":
+                    wanted.append(f"{name} Note {number}.")
+                elif set(below) & {"new", "note"}:
+                    wanted += [name] * (name != "Known") + [f"Run {number}."] * (kind == "new")
+            with self.subTest(seed=seed, release=lines):
+                self.assertEqual(brief(build, "\n".join(lines)), numbered("Known", "Again.", *wanted))
+
     def test_only_headings_with_a_real_step_below_are_numbered(self):
         for seed in range(300):
             pick = random.Random(seed)

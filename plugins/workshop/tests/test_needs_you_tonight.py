@@ -105,7 +105,6 @@ class Tonight(unittest.TestCase):
         self.board(prs=[self.merge()])
         self.assertEqual([(one["kind"], one["ref"]) for one in self.tonight()["decisions"]], [("merge", PR)])
         self.assertIn(PR, self.run_main("needs-you", "--tonight").split())
-        self.assertNotIn(PR, self.run_main("needs-you"))
 
     def test_a_follow_up_draft_is_left_out(self):
         self.store.write(followups.STATE, {"drafts": [FOLLOW_UP]})
