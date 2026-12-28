@@ -8,7 +8,7 @@ import unittest
 import test_early_pr as early
 from fakes import old_order
 from workshop.engine_base import pr_text
-from workshop.pr_folds import MOST_WORDS, words_on_top
+from workshop.pr_folds import LABELS, MOST_WORDS, _has_steps, _not_passed, faults, summary, words_on_top
 
 TOLD = "Workshop counted your PR description"
 COUNT = re.compile(r"first fold has (\d+) words, and the limit is (\d+)")
@@ -21,6 +21,22 @@ def described(words, failed=False, extra=""):
     rest = f"\n## Testing\n\n{rows}\n## How to revert\n\nRevert the squash commit.\n{extra}"
     more = words - words_on_top(top.format(""))
     return f"DE-1 Move the facts\n\n{top.format(' word' * more)}{rest}"
+
+
+def old_faults(text):
+    """`faults` with the limit checked in its own body. The one in `pr_folds` must refuse the same texts."""
+    found = summary(text)
+    named = [label for label, _ in found]
+    problems = [f"The description has no `**{label}:**` line in a summary on top." for label in LABELS if label not in named]
+    problems += [f"The `**{label}:**` line on top is empty." for label, said in found if not said]
+    if not problems and named != list(LABELS):
+        problems.append(f"The summary must have these lines once each, in this order: {', '.join(f'`**{label}:**`' for label in LABELS)}.")
+    left = [why for why, true in (("a criterion that is not a pass", _not_passed(text.splitlines())), ("a release step", _has_steps(text))) if true]
+    if left and re.match(r"\W*(nothing|none)\b", dict(found).get(LABELS[-1], ""), re.IGNORECASE):
+        problems.append(f"`{LABELS[-1]}` says there is nothing, but the description has {' and '.join(left)}.")
+    if (count := words_on_top(text)) > MOST_WORDS:
+        problems.append(f"The part above the first fold has {count} words, and the limit is {MOST_WORDS}. That counts the lines workshop adds for criteria that are not a pass. It also counts a section that can't fold, as it leaves a code block open or has a `<details>` line of its own.")
+    return problems
 
 
 class Words(early.Early):
@@ -125,6 +141,14 @@ class Generated(Words):
             path.write_text(self.made(random_), encoding="utf-8", newline="")
             told, refused = self.engine._long_told(self.run_, step), pr_text(path, "DE-1", [])[2]
             self.assertEqual(COUNT.findall(told), COUNT.findall(refused), path.read_text(encoding="utf-8"))
+
+    def test_the_same_texts_are_refused_as_with_the_limit_checked_in_faults(self):
+        random_, counts = random.Random(1512), set()
+        for _ in range(1000):
+            body = "\n".join(self.made(random_).strip().splitlines()[1:]).strip()
+            counts.add(words_on_top(body))
+            self.assertEqual(faults(body), old_faults(body), body)
+        self.assertLessEqual({MOST_WORDS - 1, MOST_WORDS, MOST_WORDS + 1}, counts)
 
     def test_each_round_is_told_at_most_once(self):
         random_ = random.Random(1512)
