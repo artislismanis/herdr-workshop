@@ -11,11 +11,25 @@ Type the action and the item in the Principal chat, and that is your go. A hook 
 | `merge #12` | Merge PR 12, or the one open PR of work item 12, by [the rules below](#a-merge-you-type) |
 | `no #12`, `please don't merge #12` or `wait with #12 and #13` | Nothing. [It takes back](#taking-a-go-back) each unused go for those items, a click too |
 
-- Capitals don't matter. `yes`, `ok`, `please` and `thanks` can stand beside a go.
-- One message can hold several goes. Put each on its own line, or put a comma or `and` between them.
-- A message with any other words saves nothing, whatever they are. That takes in a question, a bare `yes`, a number such as `3` and `merge #12 once CI is green`.
-- Two goes for one item in one message save nothing. Nor does a message with both a go and [a word of refusal or delay](#taking-a-go-back). One option of a gate alone can hold such a word.
+- Capitals don't matter. `yes`, `ok`, `please` and `thanks` can stand before a go on the same line. They can follow `queue`, `approve` or `merge` too.
+- One message can hold several goes. Put each on its own line. `queue`, `approve` and `merge` can share one, with a comma or `and` between them.
+- Workshop saves all the goes of a message or none. Each line that isn't blank has to be a go that counts. [Each line has to count](#each-line-has-to-count) has the forms that fail.
+- `yes` alone, a question and `merge #12 once CI is green` save nothing.
 - The hook never stops or changes your message. It calls GitHub only where the message holds a go.
+
+### Each line has to count
+
+One line that is no go stops every go in the message. The reply says so where another line is one. `merge #12` with `#13 has to go in first` under it merges nothing. Workshop checks each line before it saves anything. Type the goes again in a message of their own. Each of these stops them all:
+
+- Other words, on any line and about any item. A line of `yes` or `thanks` alone counts as other words.
+- An option that the gate doesn't have, or an item with no gate.
+- An item that workshop can't find, or one that is closed.
+- Two goes for one gate, such as `approve #12` with `send back #12: split it`.
+- A go with [a word of refusal or delay](#taking-a-go-back) beside it.
+
+A change after `send back` runs to the end. Over several lines, it can have no other go above it or in it.
+
+Plain talk gets no reply, such as `#12 is broken` with no gate on 12.
 
 ### Taking a go back
 

@@ -117,9 +117,37 @@ class Words(Typed):
 
     def test_a_message_with_any_other_words_saves_nothing_and_asks_github_nothing(self):
         self.gate()
-        for text in ("yes", "3", "3 yes", "should I queue #7?", "queue #7?", "queue #7 once CI is green", "I said:\nqueue #7", "> queue #7", '"queue #7"', "`queue #7`", "queue #7 and tell me why", "queue 7", "#7 is broken", "src/x.py is broken", "#1?", "start #7", "retry #1", ""):
+        for text in ("yes", "3", "3 yes", "should I queue #7?", "queue #7?", "queue #7 once CI is green", "> queue #7", '"queue #7"', "`queue #7`", "queue 7", "#7 is broken", "#7 is broken\nr/8 is too\nthanks", "src/x.py is broken", "#1?", "start #7", "retry #1", ""):
             with self.subTest(text):
                 self.assertEqual((self.type(text), self.asked, self.files()), ("", [], []))
+        for text in ("I said:\nqueue #7", "queue #7 and tell me why", "yes\nqueue #7", "queue #7\n\n#1?", "#1 accept it\nonce r#8 is in"):  # with a go in it, the reply says so
+            with self.subTest(text):
+                self.assertIn("the message holds other words too", self.type(text))
+                self.assertEqual((self.asked, self.files()), ([], []))
+
+    def test_a_message_saves_each_of_its_goes_or_none(self):
+        """A line of talk before, between or after the goes, for each kind of go. 7 is open, 8 is too, 1 waits at a gate and 99 is unknown."""
+        self.gate()
+        self.numbers["o/r", "8"] = OPEN
+        talk = [f"{item} {words}" for item in ("#7", "#8", "#1", "#99", "r/7", "x#7") for words in ("needs a green CI first", "once CI is green")]
+        for goes in (["queue #7"], ["approve #1"], ["#1 accept it"], ["send back #1: split it"], ["queue #7", "approve #1"], ["queue #7", "queue #8"]):
+            for line in talk:
+                for at in range(len(goes) + 1):
+                    text = "\n".join([*goes[:at], line, *goes[at:]])
+                    if text.startswith("send back"):  # the line is part of the change
+                        continue
+                    with self.subTest(text):
+                        said = self.type(text)
+                        self.assertIn("No go of the message was saved", said)
+                        self.assertNotIn("Run `", said)
+                        self.assertEqual(self.files(), [])
+        for text in ("queue #7\nqueue #99", "queue #99\nqueue #7", "queue #7\napprove #8", "queue #7, approve #1\nsend back #1: split it", "queue #7\nsend back #1: split it\n#7 needs CI first", "queue #7\nsend back #1: split it\n\nplease don't queue #7"):
+            with self.subTest(text):
+                said = self.type(text)
+                self.assertRegex(said, "No go (of the message )?was saved")
+                self.assertEqual((said.count("Run `"), self.files()), (0, []))
+        said = self.type("queue #7\n\nqueue #8, please\nsend back #1: split it")
+        self.assertEqual((said.count("Run `"), len(self.files())), (3, 3))
 
     def test_one_message_can_hold_several_goes(self):
         self.gate()
@@ -280,8 +308,7 @@ class Ends(Typed):
                 self.assertIn("No go was saved", said)
                 self.assertNotIn("Run `", said)
                 self.assertEqual(self.files(), [])
-        for text in ("queue #7 once r/no-cache is in", "#1 accept it\nonce r#8 is in"):
-            self.assertEqual((self.type(text), self.files()), ("", []), text)
+        self.assertEqual((self.type("queue #7 once r/no-cache is in"), self.files()), ("", []))
 
     def test_a_go_counts_again_only_where_the_command_failed(self):
         self.type("queue #7")
@@ -316,6 +343,14 @@ class Ends(Typed):
         with mock.patch("workshop.store.write_json", side_effect=PermissionError("read-only")):
             self.assertIn("can't be written: read-only", self.type("queue #7"))
         self.refuses()
+        self.numbers["o/r", "8"], keep = OPEN, typed_go.keep
+        with mock.patch.object(typed_go, "keep", side_effect=lambda *rest: keep(*rest) if rest[-1]["ref"] == "r/7" else self.fail_to_write()):
+            said = self.type("queue #7\nqueue #8").splitlines()
+        self.assertEqual((self.line(said[0]), len(said)), (["queue", "r/7"], 2))
+        self.assertIn("Nothing was saved for r/8, as the go can't be written", said[1])  # the reply says which go counts
+
+    def fail_to_write(self):
+        raise PermissionError("read-only")
 
     def test_a_click_of_an_older_version_is_still_a_click(self):
         self.gate()
@@ -484,6 +519,18 @@ class Merged(test_without_me.Landing):
             with self.subTest(text):
                 self.assertNotIn("is saved", self.type(text))
                 self.refuses()
+
+    def test_a_merge_beside_a_line_of_talk_is_never_saved(self):
+        """10 is open, 99 is unknown and no run waits at a gate."""
+        self.prs["10"] = PULL | {"url": "https://github.com/o/r/pull/10"}
+        self.tools.closes = lambda url: {}
+        for item in ("#9", "#10", "#99", "repo/9", "repo/DE-1"):
+            for words in ("needs a green CI first", "only once #8 is in", "has to go in first"):
+                for goes in (["merge #9"], ["merge #9", "merge #10"]):
+                    for at in range(len(goes) + 1):
+                        with self.subTest(text := "\n".join([*goes[:at], f"{item} {words}", *goes[at:]])):
+                            self.assertIn("No go of the message was saved", self.type(text))
+                            self.refuses()
 
     def test_a_go_lifts_an_earlier_cancel_and_a_later_cancel_ends_it(self):
         self.engine.store.write(CANCELLED, {URL: "you cancelled it"})

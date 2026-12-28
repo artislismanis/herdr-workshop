@@ -59,14 +59,10 @@ class Go(NamedTuple):
 
 
 class Message(NamedTuple):
-    goes: list[Go]  # each one to save
+    goes: list[Go]  # each one it can hold, where the gate decides on an option
     backs: list[Go]  # each item whose unused go it takes back
-    lost: str  # why a go in it isn't saved, where the person should hear of it
+    lost: str  # why none of them is saved, or empty where each line is one
     order: bool  # whether it is goes or a no and nothing else, which a later line of a change can't be
-
-
-class Remark(ToolError):
-    """The words name an item but no decision that waits, so they are talk and the hook says nothing."""
 
 
 # The words
@@ -77,13 +73,15 @@ def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
 
 
 def read(text: str) -> Message:
-    """Decides what a message means, so no caller judges its words. It gives goes only where it holds goes and nothing else. A change after `send back` runs to the end."""
-    goes, other = [], []
+    """Decides what a message means, so no caller judges its words. Its goes count only where each line that isn't blank is one. A change after `send back` runs to the end."""
+    goes, other, lost = [], [], ""
     lines = PASTE.sub("\n\n", text).strip().split("\n")
     for at, line in enumerate(lines):
         if found := BACK.fullmatch(line := line.lstrip()):
             rest = lines[at + 1 :]
             goes.append(go_from("send back", found, "\n".join([line, *rest]), "\n".join([found["words"], *rest])))
+            if len(goes) > 1 and any(map(str.strip, rest)):
+                lost = "No go was saved, as a change over several lines runs to the end of the message. Ask the person to send that change in another message."
             lines = [*lines[:at], line[: found.start("words")]]
             break
         if found := OPTION.fullmatch(line := line.rstrip()):
@@ -92,19 +90,23 @@ def read(text: str) -> Message:
             else:
                 goes.append(go_from("option", found, line, found["words"]))
             continue
+        before = len(goes)
         for clause in [line] if GO.fullmatch(line) else filter(None, map(str.strip, CLAUSE.split(line))):
             if found := GO.fullmatch(clause):
                 goes.append(go_from(found["act"].lower(), found, clause))
             elif not ONLY_EASY.fullmatch(clause):
                 other.append(clause)
+        if line and len(goes) == before:  # a line of easy words alone is no go
+            other.append(line)
     goes = list(dict.fromkeys(goes))
     backs = named_in("\n".join(lines)) if any(map(refuses, [*other, *(one.words for one in goes if one.act == "option")])) else []
-    lost = ""
-    if goes and not other and PASTED in text:
+    if PASTED in text:
         lost = "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."
-    elif goes and backs and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
+    elif backs and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
         lost = "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."
-    return Message([] if other or lost else goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
+    elif other:
+        lost = "No go was saved, as the message holds other words too. If the person gave a go in it, ask them to type it in a message of its own."
+    return Message(goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
 
 
 def refuses(words: str) -> bool:
@@ -167,11 +169,14 @@ def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     return question_guard.work_item_facts(engine, cfg, ref) | {"kind": "work_item", "ref": ref, "stop": "", "card": "", "command": "queue", "words": ""}
 
 
+def gates(engine: Engine, one: Go) -> list[Run]:
+    return [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
+
+
 def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     """The words are matched before any call to GitHub, as talk of an item can look like an option."""
-    runs = [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
-    if not runs:
-        raise (Remark if one.act == "option" else ToolError)(f"no run of {one.item} waits at a gate")
+    if not (runs := gates(engine, one)):
+        raise ToolError(f"no run of {one.item} waits at a gate")
     if one.act == "option":
         for run in runs:
             settles(engine, run, one)
@@ -247,30 +252,36 @@ def to_save(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
 
 
 def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[str]:
-    """Saves each go of a message, takes back what it says no to, and says what it did."""
+    """Saves the goes of a message, takes back what it says no to, and says what it did. It saves none before each line has turned out to be a go that counts."""
     text = str(event.get("prompt") or "").strip()
     message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
     said = [taken_back(engine, one) for one in message.backs if one.said or one.repo.casefold() in repos]  # else words such as `and/or`
+    if not any(one.act != "option" or gates(engine, one) for one in message.goes):  # talk of an item, or no item at all
+        return said
     if message.lost:
         return [*said, message.lost]
     found: dict[str, dict[str, Any]] = {}
+    wrong = []
     for one in message.goes:
         try:
             click = to_save(engine, cfg, one) | {"said": hide(one.said)}
-        except Remark:
-            continue
         except STOPS as why:
-            said.append(f"Nothing was saved for `{hide(one.said)}`: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
+            wrong.append(f"Nothing was saved for `{hide(one.said)}`: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
             continue
         file = question_guard.file_of(click["kind"], click["ref"])
-        found[file] = {} if file in found else click
-        if not found[file]:
-            said.append(f"Nothing was saved for {click['ref']}, as the message holds two goes for it.")
-    try:
-        said += [keep(engine, event, text, file, click) for file, click in found.items() if click]
-    except OSError as failed:
-        said.append(f"Nothing was saved, as the go can't be written: {failed}. Open the question box instead.")
+        if file in found:
+            wrong.append(f"Nothing was saved for {click['ref']}, as the message holds two goes for it.")
+        found[file] = click
+    if wrong:
+        if len(message.goes) > 1:
+            wrong.append("No go of the message was saved, as each line has to be a go that counts. Ask the person to type the goes in a message of their own.")
+        return [*said, *wrong]
+    for file, click in found.items():
+        try:
+            said.append(keep(engine, event, text, file, click))
+        except OSError as failed:
+            said.append(f"Nothing was saved for {click['ref']}, as the go can't be written: {failed}. Open the question box instead.")
     return said
 
 
