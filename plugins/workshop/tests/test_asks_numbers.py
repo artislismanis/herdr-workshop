@@ -81,6 +81,11 @@ class Numbers(unittest.TestCase):
         self.assertEqual([(e["decision"], e["choice"], e["ask"], "place" in e) for e in self.decided()], [(4, "file", "File a follow-up work item: Trim the log?", False), (5, "skip", "File a follow-up work item: Cap the cache?", False)])
         self.assertIn("Follow-up work items: 1 filed, 1 skipped.", self.run_main("catch-up")[1])
 
+    def test_a_skip_of_a_refused_draft_is_counted(self):
+        self.store.write(followups.STATE, {"drafts": [follow_up(4, "Trim the log") | {"state": "refused"}]})
+        self.assertEqual(self.run_main("follow-ups", "skip", "4")[0], 0)
+        self.assertIn("Follow-up work items: 1 skipped.", self.run_main("catch-up")[1])
+
     def test_a_full_list_gives_1000(self):
         state = {"rows": {f"lead|{n}|x": card(n) for n in range(1, 1000)}, "next": 500}
         within(5)

@@ -405,10 +405,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
 
 
 def drafted(store: Store) -> list[Found]:
-    """Each follow-up work item that waits. The list of open decisions leaves these out."""
+    """Each follow-up work item you can still file or skip. The list of open decisions leaves these out."""
     follow_ups = followups.follow_ups_of(read_state(store, followups.STATE))
-    waiting = [d for d in (follow_ups if isinstance(follow_ups, list) else []) if sound(d, FOLLOW_UP) and d["state"] == "waiting"]
-    return [Found(f"follow|{d['number']}", "draft", f"{FOLLOW_ASK}{d['title']}?", repo=d["repo"], key=d["key"], number=d["number"]) for d in waiting]
+    unsettled = [d for d in (follow_ups if isinstance(follow_ups, list) else []) if sound(d, FOLLOW_UP) and d["state"] in ("waiting", "refused")]
+    return [Found(f"follow|{d['number']}", "draft", f"{FOLLOW_ASK}{d['title']}?", repo=d["repo"], key=d["key"], number=d["number"]) for d in unsettled]
 
 
 def configured(cfg: dict[str, Any], url: str, repo: str) -> str:
