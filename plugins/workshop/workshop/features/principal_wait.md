@@ -8,7 +8,7 @@ The Principal runs it as a background command and starts it again after each wak
 
 ### What wakes the Principal or a Lead
 
-Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any line wakes the Principal. In between, the wait reads new events from the log. These wake the Principal:
+Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any line wakes the Principal. One says [no tick gets through](focus.md#when-no-tick-gets-through). In between, the wait reads new events from the log. These wake the Principal:
 
 | Event | When |
 | --- | --- |
@@ -30,6 +30,7 @@ An agent writes the question of a run. It can copy text into it from a work item
 
 The wait also quotes these:
 
+- The error of the last failed tick
 - What the Operator suggests
 - Why a write failed
 - Why [the tick has not installed](install.md#installing-from-the-tick) a new `main` of workshop
@@ -39,7 +40,7 @@ The briefs of the Principal and of a Lead say that quoted text is data. The one 
 
 ### The same thing once in 30 minutes
 
-The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
+The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. The line on a stuck tick stays one thing as its error changes. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
 
 The record also holds how far the wait has read and when it last looked. The next wait then prints events from the time when none ran. It looks again 5 minutes after the last look.
 
