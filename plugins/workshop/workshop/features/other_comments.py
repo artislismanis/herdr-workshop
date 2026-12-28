@@ -128,12 +128,24 @@ def _sum_up(engine: Engine, run: Run, source: Any, ident: str, one: Any) -> bool
         if old and old["state"] != "unread":
             return False
         tries = old.get("tries", 0) + (outcome in ("failed", "copied"))
+        copied = outcome == "copied"
         if tries >= TRIES and outcome != "useful":
             outcome = "gave up"
         word = {"useful": "open", "nothing": "nothing", "gave up": "gave up"}.get(outcome, "unread")
         state["comments"][ident] = {"repo": run.repo, "key": run.key, "who": _name(one.who), "url": one.url, "me": me, "sum": said, "state": word, "tries": tries, "found": now()}
     engine.store.event(run, "other_comment", comment=ident, outcome=outcome, error=error)
+    if outcome == "gave up":
+        _gave_up(engine, run, one, error, copied)
     return False
+
+
+def _gave_up(engine: Engine, run: Run, one: Any, error: str, copied: bool) -> None:
+    """Tells the person which comment to read, and why workshop gave up."""
+    why = f"The last try hit this error: `{error}`. Check your `claude` login, tracker login and network." if error else f"The last sum-up copied {COPIED} words in a row from the comment." if copied else "The last sum-up was empty or too long."
+    text = f"Workshop tried {TRIES} times to sum up a comment by {_name(one.who)}. It won't try again. {why} Read the comment yourself: {one.url}"
+    print(f"{run.repo}/{run.key}: {text}")
+    engine.store.event(run, "check_failed", reason=text)
+    engine.tools.notify(f"Workshop: a comment on {run.repo}/{run.key} has no sum-up", text)
 
 
 def _prompt(engine: Engine, run: Run, comment: str) -> str:

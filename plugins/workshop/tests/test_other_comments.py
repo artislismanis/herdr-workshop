@@ -177,6 +177,35 @@ class Read(Case):
         self.assertEqual((len(self.tools.calls), self.outcomes()), (3, ["failed", "failed", "gave up"]))
         self.assertNotIn("Zebrawood", self.logged() + out.getvalue())
 
+    def test_you_hear_once_of_each_comment_workshop_gives_up_on_and_why(self):
+        ten = "one two three four five six seven eight nine ten"
+        ways = {
+            "hit this error: `ToolError`. Check your `claude` login": (ToolError("claude failed: Zebrawood"), ""),
+            "copied 10 words in a row": (None, ten),
+            "was empty or too long": (None, "word " * 36),
+        }
+        for why, (self.tools.fails, reply) in ways.items():
+            with self.subTest(why=why):
+                self.store.write(other_comments.STATE, {})
+                self.store.root.joinpath("events.jsonl").unlink(missing_ok=True)
+                self.hub.comments = [self.stranger(f"Zebrawood {ten}", "C1"), self.stranger(f"Zebrawood {ten}", "C2", "bo")]
+                self.tools.notes, self.tools.bodies, self.tools.replies = [], [], [reply] * 6
+                with redirect_stdout(io.StringIO()) as out:
+                    for _ in range(2):
+                        self.tick()
+                    self.assertEqual(self.tools.notes, [])
+                    for _ in range(3):
+                        self.tick()
+                self.assertEqual(self.tools.notes, ["Workshop: a comment on r/7 has no sum-up"] * 2)
+                reasons = [event["reason"] for event in self.store.history() if event["type"] == "check_failed"]
+                self.assertEqual(self.tools.bodies, reasons)
+                for text, who, link in zip(reasons, ("ann", "bo"), ("https://x.test/C1", "https://x.test/C2"), strict=True):
+                    self.assertIn(why, text)
+                    self.assertIn(f"tried 3 times to sum up a comment by {who}. It won't try again.", text)
+                    self.assertIn(link, text)
+                    self.assertIn(text, out.getvalue())
+                self.assertNotIn("Zebrawood", self.logged() + out.getvalue() + "".join(self.tools.bodies))
+
     def test_a_usage_limit_counts_as_no_try(self):
         self.tools.fails = UsageLimit("claude failed: limit", self.now + 60)
         for _ in range(5):

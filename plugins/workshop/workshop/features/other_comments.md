@@ -14,9 +14,17 @@ A sum-up has three sentences and 35 words at most. A longer reply is a failed re
 
 Workshop cleans a sum-up once, before it saves it. It takes out tokens and hidden characters. Then it cuts a text over 300 characters and ends it with `…`.
 
-Workshop tries a comment three times in all, then leaves it alone. It goes on to the other comments after each try. An error in a try can repeat the comment, so workshop logs its type alone.
-
 A comment that was read is not read again, even after an edit. Workshop reads ten comments an hour at most, over all repos. The rest wait, and so do all of them while usage limits hold new work.
+
+## You get a notice when workshop gives up on a comment
+
+Workshop tries a comment three times in all, then leaves it alone. It goes on to the other comments after each try. An outage of three ticks uses up all three tries. Workshop can then give up on several comments at once.
+
+You get one notice for each such comment. It gives the writer, the link and what went wrong on the last try. That text is also in the log, under `check_failed`.
+
+Follow the link and read the comment. If it holds a good idea, write your own [`workshop note`](note.md). The builder follows your note over a review finding.
+
+The words of an error can repeat the comment. The notice and the log give only the type of the error, such as `ToolError`.
 
 ## Useful sum-ups wait on your list
 

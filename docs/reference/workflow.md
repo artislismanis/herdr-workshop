@@ -83,7 +83,7 @@ Anything that needs you says what you do next. The Principal asks you only for [
 | `respond` | Your PR has comments or changes requested | `a` has an agent draft the fixes and replies |
 | `review` | Someone's PR needs your review | `a` starts the AI review |
 
-A comment from someone off the `steers` list can reach you too, as a [suggestion](../../plugins/workshop/workshop/features/other_comments.md) on `workshop needs-you`. No run and no merge waits for it.
+A comment from someone off the `steers` list can reach you too, as a [suggestion](../../plugins/workshop/workshop/features/other_comments.md) on `workshop needs-you`. No run and no merge waits for it. You get a notice for each comment that workshop [gives up on](../../plugins/workshop/workshop/features/other_comments.md#you-get-a-notice-when-workshop-gives-up-on-a-comment).
 
 On the board, each row under Needs you starts with the number of its decision. A finished work item that workshop merges goes under Merging by itself. A run on hold goes under On hold. See [the groups on the board](board.md#groups-and-tabs).
 
