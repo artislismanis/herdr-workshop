@@ -306,7 +306,8 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
     reading = reading_lines(engine, run)
     if problems:
         title = next((item["Ask"] for item in decisions(source)[1] if "Ask" in item), run.reason.splitlines()[0])
-        return [Ask(named(run), title, (*fits, f"{UNPARSED}, so read the full report." if report else f"{UNPARSED}.", *reading), tuple(options), typed, command)]
+        said = [f"Why now: {line}" for line in report_lines(engine, run)]
+        return [Ask(named(run), title, (*fits, f"{UNPARSED}, so read the full report." if report else f"{UNPARSED}.", *said, *reading), tuple(options), typed, command)]
     from .features import gate_pick  # here, as `workshop update` loads no feature file
 
     fix = fix_step(run) if stops.fits(engine, run, "send-to") else ""

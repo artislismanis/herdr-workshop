@@ -51,7 +51,7 @@ An option has the `(recommended)` mark only with a reason. A sweep proposal gets
 
 A card says why its run stopped, where workshop saved that:
 
-- A reason can name a report of the run. You then get the first two lines of its `## Needs you` part. With no such part, the card says so.
+- A reason can name a report of the run. You then get the first two lines of its `## Needs you` part. With no such part, the card says so. A decision card that parses gives its own `Why now` lines and no report lines.
 - The second and third lines of the reason follow. With no report and a reason of one line, the card adds nothing.
 - Advice from the Operator starts `The Operator:`. It shows on a stop and on a question from an agent. You never get advice saved for an earlier one.
 
