@@ -68,7 +68,7 @@ The noted id and the saved click are files in `agent-settings/goes/` in the stat
 
 ### Queueing from a talk or the board
 
-The `queue` list also limits the `QUEUE:` line of a talk, whoever moves the run on. The agent writes that line, and nothing proves you said yes. A work item the list leaves out stays `designed`, and a notice says why. Press `Q` on its Backlog row to queue it. A folder of Markdown work items has no `designed` stage, so `Q` does nothing there. Run `workshop queue <repo>/<key>` instead. The list doesn't limit `QUEUE: hold`, `QUEUE: out` or moving a queued work item.
+The `queue` list also limits the `QUEUE:` line of a talk, whoever moves the run on. The agent writes that line, and nothing proves you said yes. A work item the list leaves out stays `designed`, and a notice says why. Press `Q` on its Backlog row to queue it. A folder of Markdown work items has no `designed` column, so `Q` does nothing there. Run `workshop queue <repo>/<key>` instead. The list doesn't limit `QUEUE: hold`, `QUEUE: out` or moving a queued work item.
 
 A talk, `workshop queue` and `Q` also take the work items split off at sign-off. They skip split work items that are closed or already in delivery. `workshop queue` on a queued work item takes the split work items left out of the queue.
 
