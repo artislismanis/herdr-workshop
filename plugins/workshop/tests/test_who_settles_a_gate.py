@@ -75,8 +75,42 @@ class Table(unittest.TestCase):
         self.merged("main", f"## Release steps\n\n{settles.STEPS}")
         self.engine.land(run)
 
+    def changed(self, act, *changes):
+        """Each change comes after a refusal, as the Principal reads why and then lifts it."""
+        act()
+        for change in changes:
+            with self.assertRaises(ToolError):
+                self.prove("a", "b")
+            change()
+
+    def rated(self, risk):
+        return lambda: setattr(self, "risk", risk)
+
+    def rewritten(self):
+        for name in ("build.md", "release.md"):
+            self.write(self.saved(), name, f"## Release steps\n\n{settles.STEPS}\n")
+
+    def reopened(self):
+        run = self.opened("high")
+        self.risk = "low"
+        self.engine._wait(run, run.reason, "gate")
+        self.engine.save(run)
+
+    def lowered_before_any_try(self):
+        self.opened("high")
+        self.risk = "low"
+
     def test_each_no_keeps_the_gate_from_the_principal_on_every_path(self):
         rows = {
+            "a high label lowered": (lambda: self.changed(lambda: self.opened("high"), self.rated("low")), "its risk is high"),
+            "a high label lowered before any try": (self.lowered_before_any_try, "its risk is high"),
+            "a high label lowered and the gate opened again": (self.reopened, "its risk is high"),
+            "a label added": (lambda: self.changed(lambda: self.opened(""), self.rated("low")), "no risk label"),
+            "a rise to medium taken back": (lambda: self.changed(self.risen, self.rated("low")), "its risk has risen to medium"),
+            "a rise to high taken back": (lambda: (self.opened(), self.rated("high")(), self.changed(lambda: None, self.rated("low"))), "its risk is high"),
+            "a label taken off and put back": (lambda: (self.opened(), self.rated("")(), self.changed(lambda: None, self.rated("low"))), "no risk label"),
+            "the words By you: cut": (lambda: self.changed(lambda: self.opened(steps="- By you: sign it."), self.rewritten), "By you:"),
+            "the missing list written": (lambda: self.changed(self.unread, self.rewritten), "can't read its list"),
             "on hold": (self.held, "on hold: wait for ann"),
             "a no and a retry": (lambda: self.refused(self.opened()), "said no"),
             "a no and a retry at the checks": (lambda: self.refused(self.at_checks()), "said no"),
@@ -119,8 +153,17 @@ class Table(unittest.TestCase):
         self.held()
         hold.hold(self.engine, ["hold", "off", "r/7"])
         self.assertTrue(self.saved().for_principal)
+        [(_, said)] = principal_wait.logged(self.engine, self.events("hold_ended"), "")
+        self.assertIn("r/7 waits at a gate you can settle", said)
         self.prove("a", "b")
         self.assertEqual(self.saved().how, "merged")
+
+    def test_the_end_of_a_hold_at_a_gate_of_the_person_says_it_waits_for_the_person(self):
+        self.opened("high")
+        for argv in (["hold", "r/7", "wait"], ["hold", "off", "r/7"]):
+            hold.hold(self.engine, argv)
+        [(_, said)] = principal_wait.logged(self.engine, self.events("hold_ended"), "")
+        self.assertIn("r/7 waits for the person", said)
 
 
 class Dropped(unittest.TestCase):
@@ -139,18 +182,32 @@ class Dropped(unittest.TestCase):
         self.engine.drop(run, "Not worth it.")
         self.assert_over()
 
-    def test_a_drop_in_preprod_opens_no_gate_and_no_wait_for_data_in_prod(self):
-        for steps in (MEASURE, "- Refresh the data.", f"- Refresh the data.\n{MEASURE}"):
+    def dropped_in_preprod(self, steps):
+        self.setUp()
+        self.merged("dev", f"## After merge\n\n- x\n\n## Release steps\n\n{steps}")
+        run = self.engine.land(self.delivered())
+        self.assertEqual(run.current["id"], "after-merge")
+        run.stands = "stop"
+        self.engine.drop(run)
+        self.tools.reaches = True
+        self.engine.clock = lambda: 1000.0 + 2 * PROD_CHECK
+
+    def test_a_drop_in_preprod_starts_no_wait_for_data_in_prod(self):
+        self.dropped_in_preprod(MEASURE)
+        self.assert_over()
+
+    def test_a_drop_in_preprod_still_opens_the_gate_in_prod_for_its_steps_by_hand_alone(self):
+        for steps in ("- Refresh the data.", f"- Refresh the data.\n{MEASURE}"):
             with self.subTest(steps):
-                self.setUp()
-                self.merged("dev", f"## After merge\n\n- x\n\n## Release steps\n\n{steps}")
-                run = self.engine.land(self.delivered())
-                self.assertEqual(run.current["id"], "after-merge")
-                run.stands = "stop"
-                self.engine.drop(run)
-                self.tools.reaches = True
-                self.engine.clock = lambda: 1000.0 + 2 * PROD_CHECK
-                self.assert_over()
+                self.dropped_in_preprod(steps)
+                self.engine.land(self.saved())
+                run = self.saved()
+                self.assertEqual((run.stands, run.current["id"], "measures" in run.current), ("wait", "release", False))
+                listed = (self.engine.store.files(run) / "release.md").read_text(encoding="utf-8")
+                self.assertIn("Refresh the data.", listed)
+                self.assertNotIn("Measure:", listed)
+                self.engine.approve(run)
+                self.assertEqual((self.saved().how, self.saved().label), ("merged", "in prod"))
 
 
 if __name__ == "__main__":

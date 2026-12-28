@@ -13,6 +13,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | Event | When |
 | --- | --- |
 | `held`, with a `held_as` of `wait` | A run waits for the person, and still does. For a gate the Principal can [settle](release_steps.md), the line says that instead |
+| `hold_ended` | `workshop hold off` ended the hold on a run at a gate. The line is the same as for `held` |
 | `data_in` | The data of each `Measure:` step is in |
 | `operator_left` | The Operator left a stop to the person, and the run is still stopped |
 | `base_red` | A merge left its base red |

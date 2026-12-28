@@ -220,7 +220,7 @@ class Run:
     github_until: float = 0.0  # set while a step waits for GitHub's hourly limit: features/github_limit.md
     data_wait: str = ""  # the `WAITS:` line of a check after the merge that said `LATER`: what it waits for, then `|` and how far it is
     measure_ready: bool = False  # the data of each measure step is in, so no look is due: features/release_steps.md
-    gate_read: dict[str, Any] = field(default_factory=dict)  # what workshop last read of the steps and the risk of a gate after the merge, for `gate_no`: features/release_steps.md
+    gate_read: dict[str, Any] = field(default_factory=dict)  # the strictest reading of the steps and the risk of a gate after the merge, for `gate_no`: features/release_steps.md
     unlinked: str = ""  # a part of a split whose issue exists and whose links aren't made yet
     head_owed: str = ""  # the PR's head at a retry the limit held, until it's carried out
     ci_owed: bool = False  # a push is out and its ci command waits for that limit
@@ -545,7 +545,7 @@ class Run:
         if read["high"]:
             return f"its risk is high: {read['high']}"
         if read["risk"] not in ("low", "medium"):
-            return "it has no risk label"
+            return "workshop read it with no risk label"
         return "its risk has risen to medium" if (read["opened"], read["risk"]) == ("low", "medium") else ""
 
     @property

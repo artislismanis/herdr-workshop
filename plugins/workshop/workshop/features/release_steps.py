@@ -21,6 +21,7 @@ MARKS = re.compile(r"[*_`~]")
 STARTS = {"before": re.compile(r"before\s+the\s+merge(?![a-z])", re.I), "you": re.compile(r"by\s+you\s*:", re.I), "measure": re.compile(r"measure\s*:", re.I)}
 LABEL = re.compile(r"(?<![a-z])(aim|ready)\s*:", re.I)
 CHECKBOX = re.compile(r"^\s*[-*] \[ \] after (?:the )?merge\W*", re.IGNORECASE)
+RATED = ("low", "medium", "", "high")  # each risk a gate can read, the strictest last. The blank is no label
 
 
 def start(line: str) -> str:
@@ -134,13 +135,17 @@ def _look(engine: Engine, run: Run) -> list[str]:
     except STOPS as failed:
         engine.store.event(run, "check_failed", reason=f"who settles the gate: {failed}")
         found["unread"] = "workshop can't read its risk or its list of steps"
-    run.gate_read = found | {"opened": run.gate_read.get("opened", found["risk"])}
+    seen = run.gate_read
+    if seen:  # the strictest of each stays, as the Principal can change a label or a file: "A gate keeps its strictest reading" in release_steps.md
+        found |= {name: seen[name] or found[name] for name in ("unread", "by_you", "high")} | {"risk": max(seen["risk"], found["risk"], key=RATED.index)}
+    run.gate_read = found | {"opened": seen.get("opened", found["risk"])}
     return steps
 
 
 def opens(engine: Engine, run: Run) -> None:
-    """Reads a gate after the merge as it opens. Any other wait has nothing to read."""
-    run.gate_read = {}
+    """Reads a gate after the merge as it opens. Any other wait has nothing to read. A gate that opens again keeps what it read before."""
+    if run.gate_read.get("step") != (run.current or {}).get("id"):
+        run.gate_read = {}
     if run.current and run.current["id"] in DATA_GATES and not run.current.get("trouble"):
         _look(engine, run)
 

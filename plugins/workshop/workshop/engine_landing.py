@@ -173,11 +173,10 @@ class Landing:
             self._reach(run, "preprod")
             self._move(run, "preprod")
             self.save(run)
-        dropped = self._dropped(run)  # it starts no later step, and what it kept is yours until `workshop tidy`
-        if run.worktree and not dropped:
+        if run.worktree and not self._dropped(run):  # what a drop kept is yours until `workshop tidy`
             # The checkout for the checks after the merge never held the PR's commits. wt still keeps it if it holds work.
             self._tidy(run, "" if run.branch.endswith(AFTER_BRANCH) else pr["headRefOid"])
-        if not dropped and self._check_after_merge(run, pr):
+        if self._check_after_merge(run, pr):
             return
         if place == "preprod":
             run.prod_checked = self.clock()
@@ -187,7 +186,7 @@ class Landing:
         if place:
             self._reach(run, "prod")
         self.save(run)
-        if place and not dropped and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
+        if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
             edited = self._edited(run)  # after that read, or an edit in between would pass as read with a yes: features/release_steps.md
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
@@ -205,10 +204,10 @@ class Landing:
         return ""
 
     def _release_gate(self, run: Run, lines: list[str], reason: str, trouble: str = "", edited: str = "") -> bool:
-        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left. `trouble` says what went wrong before the gate, which `Run.gate_no` reads. With `edited`, every step is in the gate."""
+        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left. `trouble` says what went wrong before the gate, which `Run.gate_no` reads. With `edited`, every step is in the gate. A drop ends the `Measure:` steps alone."""
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
-        gate, measures = release_steps.gate(lines), release_steps.measures(lines)
+        gate, measures = release_steps.gate(lines), [] if self._dropped(run) else release_steps.measures(lines)
         if edited:
             trouble = "someone who doesn't steer changed its work item"
             gate, measures = [f"The work item changed after your yes: {edited} A yes given now changes nothing here, so read each step before you do it.", *lines], []

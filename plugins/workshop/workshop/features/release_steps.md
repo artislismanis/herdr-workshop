@@ -20,7 +20,7 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 - Workshop writes each proof on the work item. It also writes it in the event log and [the decision log](audit.md).
 - The board lists the gate under With people, and you get no notice.
 - You keep the gate at high risk or with no risk label. You keep it for a `By you:` step or an unreadable list. A lower label changes nothing for a run prepared or started at high risk.
-- Workshop reads the risk again as the command runs. Where the risk has risen, the gate goes back to you.
+- Workshop reads the risk and the steps again as the command runs. A stricter reading gives the gate back to you.
 - The first answer holds, whether you or the Principal gave it.
 
 ## You also keep the gate in these cases
@@ -33,7 +33,24 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 
 `Run.gate_no` in `store.py` decides who settles the gate. `workshop prove`, the board, `workshop status` and `workshop wait` ask it. Of these, `workshop prove` alone reads the risk and the steps again first.
 
-A run you drop after the merge starts no later step, `Measure:` steps included.
+## A gate keeps its strictest reading
+
+Workshop reads the risk and the steps as a gate opens. The Principal can change a label or a list of steps later. Neither change lets the Principal settle your gate.
+
+The run keeps these in `gate_read`:
+
+- The highest risk
+- A missing risk label
+- Any `By you:` step
+- A risk or a list of steps workshop couldn't read
+
+A later reading can add to these and never takes one away. Once one of them keeps the gate for you, only your click settles it.
+
+## A drop in preprod keeps your steps by hand
+
+Drop a run in preprod, and its checks and `Measure:` steps end. Your steps by hand still wait at the `release` gate in prod. A [live check](../../../../docs/how-to/deploy.md#deploy) among the steps still runs first.
+
+A drop at the `release` gate itself ends the run.
 
 ## An edit after your yes
 

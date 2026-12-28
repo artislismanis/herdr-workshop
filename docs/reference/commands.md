@@ -155,7 +155,7 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 `approve`, `send-to`, `answer`, `retry`, `override` and `merge-listed` check the stop again under the lock. So does `decide`. If the run has moved, they send nothing and say so. [An answer lands on one stop](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) says what counts as moved and what the board checks.
 
-`workshop prove` and `workshop figure` are for the Principal alone. See [the start of a release step](../../plugins/workshop/workshop/features/release_steps.md).
+Only the Principal can run `workshop prove` and `workshop figure`. See [the start of a release step](../../plugins/workshop/workshop/features/release_steps.md).
 
 `workshop approve`: At the gate of an [analysis report](pipelines.md#analysis-work-items), places replace where it goes, split by `;`. At the gate of a plan, you can add the words of [the option the plan is built on](../../plugins/workshop/workshop/features/gate_pick.md#your-pick-goes-to-the-next-agents). The label of an option that says yes, such as `Start building`, works as a bare `approve`. At a `release` gate you can also give `Waiting on data`. The same goes for checks left after the merge. The run then moves to With people until you approve it. Any other words approve nothing. [How typed words pick an option](#how-typed-words-pick-an-option) has the rule for each way to answer.
 

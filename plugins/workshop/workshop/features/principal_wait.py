@@ -37,7 +37,7 @@ def quoted(text: str) -> str:
 def told_of(engine: Engine, event: dict[str, Any], lead: bool = False) -> str:
     """What to tell of an event, or nothing. Any event not named here is quiet. A Lead hears nothing of what only the Principal can do."""
     ref, kind = f"{event['repo']}/{event['key']}", event.get("held_as", event["type"])
-    if kind == "wait" and still(engine, event, "wait"):
+    if kind in ("wait", "hold_ended") and still(engine, event, "wait"):
         if not for_principal(engine, event):
             said = f"{ref} waits for the person: {quoted(event['reason'])}"
         elif lead:
