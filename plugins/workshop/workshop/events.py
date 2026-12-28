@@ -80,7 +80,7 @@ EVENTS = {
     "board_ask": Event(
         "2026-12-21",
         "What you did about a run's question on the board. It is logged under the run, and holds no text: not the question, an option or your words.",
-        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab`, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
+        {"what": Field("`shown` when Needs you first listed it in a session, `peeked` when you opened its detail full width, clicked its row on a wide window to pick it, or left its card with esc or `tab` or passed it in a walk, `snoozed` when you put it aside with `z`, or `answered` for each card you answered. `Send it back` and `Drop it` log once their second card sends, with the `chose` and `options` of the first", mark=NAME)},
         {
             "waited": Field("on `answered`, the seconds from the run's stop to the answer, null where no stop was logged", mark=NUMBER),
             "took": Field("on `answered`, the seconds from the card opening to the answer", mark=NUMBER),
@@ -89,6 +89,7 @@ EVENTS = {
             "reports": Field("on `answered`, the reports you opened from the run or its card since its stop, counted on the first card of a series", mark=NUMBER),
             "diffs": Field("on `answered`, the times you pressed `g` on the run or `o` on its PR link, or used the diff link on its card, since its stop", mark=NUMBER),
             "work_items": Field("on `answered`, the times you pressed `o` on its work item link since its stop", mark=NUMBER),
+            "walk": Field("on `answered`, true where the answer came from a walk, which `D` starts", "2026-12-28", mark=NUMBER),
         },
     ),
     "board_session": Event(
