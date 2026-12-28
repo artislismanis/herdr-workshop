@@ -46,7 +46,7 @@ class Run:
     pipeline: dict[str, Any]  # copied in, so editing the file can't change a run in flight
     commands: dict[str, Any] = field(default_factory=dict)  # the repo's, by step id, and preflight and touched
     step: int = 0
-    phase: str = ""  # "" before a step starts, "prompted" while an agent or command works on it, "unsent" where a read-only step's prompt failed to go
+    phase: str = ""  # "" before a step starts, "prompted" while an agent or command works on it, "unsent" where a read-only step's prompt failed to go, or where a look-alike name stopped any step at work
     state: str = "working"  # working, held or finished
     stands: InitVar[str] = ""  # `state` and `held_as` in one word, as the property of this name has them
     held_as: str = ""  # what stopped it: `wait` for a person, as planned, or `stop`
@@ -156,6 +156,8 @@ class Run:
     began_level: bool = False  # the checkout of a reply or fix was clean and at GitHub's head when it began, so `start` was on GitHub and the fixes of a reply may go out early
     push_waits: str = ""  # why a reply's fixes weren't pushed when it ended
     left_drafts: bool = False  # a reply run ended with an answer or PR text for your go, held here as an agent can write in the run folder
+    drafted: str = ""  # `draft` as a reply run ended with no reply for you: features/late_findings.md
+    body_begun: str | None = None  # the PR description as a reply run began
     left_unpushed: int = 0  # commits a reply or conflict run ended with that weren't on origin, or -1 where git couldn't count them
     kept_branch: str = ""  # why a drop left the branch
     resolving: bool = False  # a fix for your PR's conflict with its base, rather than for its CI
@@ -443,13 +445,31 @@ class Run:
         return not self.holds_drafts
 
     @property
+    def draft(self) -> str:
+        """The PR text in its folder, or blank where there's none that can be sent."""
+        from .engine_base import PR_BODY  # here, as engine_base imports this module
+
+        try:
+            text = read_agent_file(Path(self.folder) / PR_BODY) or ""
+        except (OSError, ValueError):
+            return ""
+        return text if text.strip() else ""
+
+    @property
+    def no_replies(self) -> bool:
+        """Whether its list of replies is there and empty."""
+        try:
+            return json.loads(read_agent_file(Path(self.folder) / "replies.json") or "null") == []
+        except (OSError, ValueError, RecursionError):
+            return False
+
+    @property
     def holds_drafts(self) -> bool:
         """Whether its folder holds an answer or PR text, or can't say."""
         from .engine_base import PR_BODY  # here, as engine_base imports this module
 
         try:
-            replies = read_agent_file(Path(self.folder) / "replies.json")
-            return replies is None or json.loads(replies) != [] or read_agent_file(Path(self.folder) / PR_BODY) is not None
+            return not self.no_replies or read_agent_file(Path(self.folder) / PR_BODY) is not None
         except Exception:  # whatever stops the read, as one run must not stop the board or the tick
             return True
 

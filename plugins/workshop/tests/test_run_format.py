@@ -153,6 +153,12 @@ class Commands(Case):
         with cli_patch("show_doctor", return_value=0):
             self.assertEqual([self.main(command)[0] for command in ("doctor", "help", "events")], [0, 0, 0])
 
+    def test_a_board_that_ends_on_a_newer_file_waits_for_a_key(self):
+        with cli_patch("show", side_effect=UnknownFormat("x is newer")), cli_patch("pick") as pick:
+            said = self.main("board")
+        self.assertEqual(said, (1, "", "workshop: x is newer\nPress any key to close this.\n"))
+        pick.assert_called_once_with()
+
     def acts(self, *argv):
         """What the command starts or merges, with the network left out."""
         with cli_patch("begin") as begin, cli_patch("merge") as merge, cli_patch("finish_merges") as finish, mock.patch.object(tick, "name_check", return_value=False), mock.patch.object(tick, "read_limits"), mock.patch.object(tick, "poll"), mock.patch.object(tick, "sync_checkouts"):
@@ -225,9 +231,12 @@ class BoardPane(Case):
         self.screen, inside = pty.openpty()
         self.addCleanup(os.close, self.screen)
         self.addCleanup(os.close, inside)
-        termios.tcsetwinsize(inside, (40, 160))
+        termios.tcsetwinsize(inside, (40, 300))
         self.inside, self.before, self.text = inside, termios.tcgetattr(inside), ""
-        self.board = subprocess.Popen([sys.executable, "-m", "workshop", "board"], cwd=Path(__file__).resolve().parents[1], env=os.environ | self.env | {"TERM": "xterm-256color"}, stdin=inside, stdout=inside, stderr=inside, start_new_session=True)
+        env = os.environ | self.env | {"TERM": "xterm-256color"}
+        for name in ("COLUMNS", "LINES"):  # GNU readline sets them in pytest, and curses takes them over the real size
+            env.pop(name, None)
+        self.board = subprocess.Popen([sys.executable, "-m", "workshop", "board"], cwd=Path(__file__).resolve().parents[1], env=env, stdin=inside, stdout=inside, stderr=inside, start_new_session=True)
         self.addCleanup(self.board.wait)
         self.addCleanup(self.board.kill)
 
@@ -238,28 +247,25 @@ class BoardPane(Case):
             if select.select([self.screen], [], [], 0.2)[0]:
                 self.text += os.read(self.screen, 65536).decode(errors="replace")
 
-    def closes_on_a_key(self, path):
-        self.wait_for("Press any key to close this.")
-        self.assertIn(self.error(path), self.text)
-        self.assertNotIn("Traceback", self.text)
+    def stays_open_until_q(self, path):
+        self.wait_for(f"UnknownFormat: {path}")
         with self.assertRaises(subprocess.TimeoutExpired):
             self.board.wait(1)
-        os.write(self.screen, b"x")
-        self.assertEqual(self.board.wait(10), 1)
+        self.assertNotIn("Traceback", self.text)
+        os.write(self.screen, b"q")
+        self.assertEqual(self.board.wait(10), 0)
         self.assertEqual(termios.tcgetattr(self.inside), self.before)
 
-    def test_it_says_why_it_will_not_open_until_a_key(self):
+    def test_it_opens_on_a_newer_file_and_says_why(self):
         path = self.rewrite(format=FORMAT + 1)
         self.open()
-        self.closes_on_a_key(path)
+        self.stays_open_until_q(path)
 
-    def test_an_open_one_closes_when_a_file_turns_newer(self):
+    def test_an_open_one_stays_open_when_a_file_turns_newer(self):
         self.rewrite("KEY-1")
         self.open()
         self.wait_for("KEY-1")
-        path = self.rewrite("KEY-1", format=FORMAT + 1)
-        self.closes_on_a_key(path)
-        self.assertIn("\x1b[?1049l", self.text)  # back from the full screen
+        self.stays_open_until_q(self.rewrite("KEY-1", format=FORMAT + 1))
 
 
 if __name__ == "__main__":

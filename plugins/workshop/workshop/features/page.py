@@ -169,7 +169,7 @@ def step(engine: Engine, cfg: dict[str, Any], one: asks.Found) -> str:
         return f"{send(words.format(one.number))} {IF_REFUSED} {one.to_do}"
     steps = by_hand(engine, one)
     gate = one.kind in ("stop", "gate") and bool(one.run) and at_gate(one.run)
-    if one.kind == "queue" or gate and not steps and fits_box(one):
+    if one.kind in ("queue", "suggestion") or gate and not steps and fits_box(one):
         return BOX.format(one.number)
     if one.kind == "merge" and one.head and may_merge(cfg, one):
         return f"{send(f'Merge {one.number}')} {IF_REFUSED}"
@@ -234,7 +234,7 @@ def needs_you(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], 
             f"Ask: {ask}" if head else "",
             f"Do: {step(engine, cfg, one)}",
             f"PR: {links}" if links else "",
-            *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind == "queue"),
+            *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind in ("queue", "suggestion")),
             f"Holds up: {holds}" if holds else "",
             *(advice(part) for part in one.shorts if part.reason),
             *asks.advice_of(one, at)[:1],

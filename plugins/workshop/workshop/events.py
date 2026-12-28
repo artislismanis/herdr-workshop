@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import features
+from .shell import ToolError
 
 
 @dataclass(frozen=True)
@@ -222,7 +223,7 @@ EVENTS = {
     "unanswered": Event("2026-12-17", "herdr gave no answer about an agent or its pane, which is not a death, so the step stays where it was for the next tick.", {"step": STEP, "reason": REASON}),
     "overridden": Event("2026-10-31", "A step was taken as good enough by hand: the one the run stopped at, or one that `send-to` went past.", {"step": STEP, "note": NOTE}, {**BY, "passed_by": Field("`person` where a person passed it, or `principal` for anyone else. `by` is for the words of the note", "2026-12-27", mark=NAME)}),
     "posted": Event("2026-11-01", "A review was posted to its PR.", optional=ENDED),
-    "pr_body_updated": Event("2026-12-06", "A new PR description a reply run drafted went out on your go, before its replies."),
+    "pr_body_updated": Event("2026-12-06", "A new PR description a reply run drafted went out, on your go or by the tick.", optional={"sent_by": Field("`go` or `tick`", "2026-12-28", mark=NAME)}),
     "premise_checked": Event("2026-12-13", "A diagnostic run after two fixes failed on one premise was checked, before any third fix.", {"step": STEP, "supported": Field("whether the fix went ahead", mark=NUMBER), "reason": Field("why, from the judge or workshop's own check")}),
     "premise_compared": Event("2026-12-13", "The premises of a step's last two failed fixes were compared.", {"step": STEP, "same": Field("whether they match, so a diagnostic comes first", mark=NUMBER)}),
     "placed": Event("2026-12-19", "You approved an analysis report, which settled where it goes.", {"places": Field("the places, one text each, empty for the work item alone"), "changed": Field("true where your go named other places than the report proposed", mark=NUMBER)}),
@@ -237,6 +238,7 @@ EVENTS = {
             "undo": Field("the commands that revert what it pushed, newest first, empty if the branch's old head isn't known", "2026-11-30"),
         },
     ),
+    "review_waits": Event("2026-12-28", "A second AI review is due and a finished reply run still waits, so none starts. Logged once for each reason.", {"reason": REASON}),
     "quarantined": Event("2026-12-13", "A work item failed `quarantine_after` runs in a row, so it was labelled to keep it from being run again.", {"runs": Field("how many failed in a row", mark=NUMBER), "reasons": Field("a list of why each one stopped, oldest first")}),
     "profiled": Event(
         "2026-12-15",
@@ -344,7 +346,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, `other-comments` for a sum-up, or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),
@@ -399,9 +401,19 @@ def table() -> dict[str, Event]:
     return EVENTS | features.gather("EVENTS", EVENTS, "events.py")
 
 
+def _with(kind: str) -> dict[str, Event]:
+    """The table that has a feature's event. An install under an open board leaves files that won't import into it, so what it loaded then counts: features/board_errors.md."""
+    try:
+        return table()
+    except ToolError:
+        if kind not in (found := features.loaded("EVENTS")):
+            raise
+        return found
+
+
 def check(kind: str, given: Collection[str]) -> None:
     """Whether a field is there, not what it holds: an empty reason or an unknown price is a value too."""
-    known = EVENTS if kind in EVENTS else table()  # not a scan for each old event, so a broken feature file stops none
+    known = EVENTS if kind in EVENTS else _with(kind)  # not a scan for each old event, so a broken feature file stops none
     if kind not in known:
         raise Refused(f"{kind!r} isn't an event: add it to a file in workshop/features/")
     if missing := [name for name in known[kind].required if name not in given]:

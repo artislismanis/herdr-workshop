@@ -1,4 +1,4 @@
-"""Puts what a second AI review found, and what a reply run did about it, on the PR in one comment: late_findings.md."""
+"""Puts what a second AI review found, and what a reply run did about it, on the PR in one comment. Posts the PR text that run drafted, where the tick may: late_findings.md."""
 
 import json
 import re
@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ..engine import STOPS, Engine
-from ..engine_base import LATE_FINDINGS
+from ..engine_base import LATE_FINDINGS, PR_BODY
 from ..engine_steps import SECURITY_NOTE
 from ..followups import private_in
+from ..merging import review_due, worked_since
+from ..pr_folds import fold_new
 from ..review import finding_blocks, findings, read_agent_file
 from ..said import PERSON, PRINCIPAL
 from ..store import Run
@@ -17,6 +19,7 @@ from ..without_me import merge_check
 
 WHO = {PERSON: "The person", PRINCIPAL: "The Principal"}
 MOST = 300  # characters of a summary or a reason, as each is one sentence
+NAMES_NOBODY = re.compile(r"(?<![\w~])~/|@(?=v?\d+(?:\.\d+){1,2}(?![\w-]|\.\w))")  # four numbers are an IP address: late_findings.md
 
 
 def answers(path: Path) -> dict[str, dict[str, Any]]:
@@ -93,6 +96,81 @@ def look(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
     if run.findings_told == "up" and not run.findings_open and not merge_check(engine, cfg, run.repo, run.pr)[0]:
         run.findings_told = "settled"
         engine.save(run)
+
+
+def plain(text: str) -> str:
+    """A description less what GitHub or an editor changes in it unasked: line endings and blank space at its end."""
+    return text.replace("\r\n", "\n").rstrip()
+
+
+def waits_here(engine: Engine, reply: Run, head: str, merges: bool) -> str:
+    """What this machine alone can tell keeps a finished reply run's drafted PR text from the tick, or nothing."""
+    if reply.owes_comment:
+        return "the comment on its findings isn't on the PR yet"
+    waits = {
+        "a reply waits for your go, or `replies.json` can't be read": not reply.no_replies,
+        "a finding has no fix": reply.review_findings and reply.findings_told != "settled",
+        "a fix in it isn't pushed": reply.left_unpushed or reply.push_waits or worked_since(engine, reply),
+    }
+    if any(waits.values()):
+        return ", and ".join(why for why, holds in waits.items() if holds)
+    if not reply.drafted:
+        return "it ended with a reply for you, or workshop kept no copy of its drafted description"
+    if reply.body_begun is None:
+        return "workshop has no copy of the description from when the run began"
+    if reply.draft != reply.drafted:
+        return "its drafted description is gone, can't be read or changed after the run ended"
+    if head not in reply.pushed_commits:
+        return "it pushed no fix"
+    return "" if merges else "the tick leaves this PR, so it couldn't merge it after the review"
+
+
+def post_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, head: str) -> str:
+    """Puts that text on the PR, where a review of the head would then be due. Gives why it didn't, or nothing once the text is up."""
+    from . import protected_edit  # here, as feature files are imported late
+
+    if not review_due(engine, cfg, delivery, head, reply.key):
+        return "the tick couldn't merge the PR after the review"
+    draft, begun = reply.drafted, reply.body_begun or ""
+    try:
+        current = plain(engine.tools.pr_state(delivery.pr, fresh=True).get("body") or "")
+        text = protected_edit.added_to(engine, reply, draft)
+        sent = engine._scrub(reply, text)
+        if current != plain(sent):  # a kill can come between the post and the save
+            listed = fold_new(begun, protected_edit.added_to(engine, reply, begun))  # as workshop lists files on an open PR
+            if current not in (plain(begun), plain(engine._scrub(reply, listed))):
+                return "someone changed the description after the run began"
+            if private := private_in([NAMES_NOBODY.sub(" ", sent)]):
+                return f"its drafted description looks to hold {private}"
+            engine.tools.edit_pr_body(Path(reply.worktree or reply.repo_path), delivery.pr, text)
+    except STOPS as failed:
+        return f"posting its drafted description failed: {failed}"
+    engine.store.event(reply, "pr_body_updated", sent_by="tick")
+    reply.left_drafts = False
+    engine.save(reply)
+    engine._keep_earlier(engine.store.files(reply) / PR_BODY)  # last, so a kill leaves it for the next tick to find sent
+    return ""
+
+
+def waiting_line(reply: Run, head: str, why: str) -> str:
+    return why and f"the second AI review of {head[:7]} waits for {reply.key}: {why}"
+
+
+def already_said(engine: Engine, reply: Run, head: str) -> bool:
+    """Whether the log has this wait already, so a tick needn't ask GitHub whether the review is still due."""
+    from ..tick import HOOKS, read_state  # here, as tick.py imports this file
+
+    why = waits_here(engine, reply, head, True)
+    return bool(why) and read_state(engine.store, HOOKS).get(f"review_waits {reply.repo}/{reply.key}") == waiting_line(reply, head, why)
+
+
+def send_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, head: str, merges: bool) -> bool:
+    """Posts the PR text that a finished reply run drafted, where the tick may, and says whether the run waits no longer. Where it does, the log says why once."""
+    from ..tick import on_change  # here, as tick.py imports this file
+
+    said = waiting_line(reply, head, waits_here(engine, reply, head, merges) or post_draft(engine, cfg, delivery, reply, head))
+    on_change(engine, f"review_waits {reply.repo}/{reply.key}", said, lambda: engine.store.note(reply.repo, reply.key, "review_waits", reason=said))
+    return not said
 
 
 def tick_reviews(engine: Engine, cfg: dict[str, Any]) -> None:

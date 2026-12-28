@@ -11,7 +11,7 @@ from ..engine import STOPS, Engine
 from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
 from ..launch import MOVED, STARTED, acts_of, bad_config, code_commit, config, repo_of
-from ..merging import delivered, delivers, finish_saved, landing_on, settle_sent, sole
+from ..merging import LANDING_LOCK, delivered, delivers, finish_saved, landing_on, settle_sent, sole
 from ..shell import ToolError
 from ..store import Run, read_state, stamp
 from ..tick import hooked, log_change
@@ -109,7 +109,16 @@ def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:
 
 def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
     """A tick holds the lock for long, so it picks the PR of a run that ended and starts a waiting merge itself between two runs."""
-    if landing_on(cfg) and ((ready := due(engine, cfg)) or asked(engine)):
+    if not landing_on(cfg):
+        return
+    with sole(engine, LANDING_LOCK) as free:  # let go before the pick, which else finds it taken: land_soon.md, "As a run ends"
+        pass
+    if not free:  # before due() and asked(), as both can call GitHub
+        return
+    ready, request = due(engine, cfg), read_state(engine.store, LOOK)
+    tried, at = engine.soon.get("tried", (None, 0))
+    if ready or (request != tried or engine.clock() - at >= EVERY) and asked(engine):
+        engine.soon["tried"] = request, engine.clock()
         kept = dict(engine.holds), dict(engine.verdicts), dict(engine.next_up)  # the tick writes its own at its end
         try_pairs(engine, cfg)
         act(engine, cfg, ready)

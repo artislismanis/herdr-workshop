@@ -16,11 +16,12 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | `operator_left` | The Operator left a stop to the person, and the run is still stopped |
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
+| `board_error` | The board [saved a new error](board_errors.md) |
 | `decided` | The person answered on the board or in a terminal, not through a chat |
 
 No other event does. A merge, a finish, a send-back and a retry are such events. A plain stop wakes the Principal through the `stopped` check, once that is due.
 
-A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` comes from no work item, so it never wakes this Lead.
+A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` and `board_error` come from no work item, so they never wake this Lead.
 
 A failed read is the exception. It wakes a Lead where that check can name any work item.
 
@@ -32,6 +33,7 @@ The wait also quotes these:
 
 - The error of the last failed tick
 - What the Operator suggests
+- The error that the board saved
 - Why a write failed
 - Why [the tick has not installed](install.md#installing-from-the-tick) a new `main` of workshop
 - The question the person answered and the answer
