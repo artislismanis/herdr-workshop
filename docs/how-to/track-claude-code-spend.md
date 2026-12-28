@@ -159,6 +159,8 @@ Each tick also sends workshop's events to the same place, under the service name
 1. [Replace the compose file and recreate the containers](#change-the-set-up). Loki drops old records without this, and still answers that it took them.
 2. On each machine with a workshop, run `workshop send-past` once.
 
+Each machine also logs [the spend of each day](../../plugins/workshop/workshop/features/spend_day.md). Run `workshop fill-spend` once on each to fill in past days.
+
 ## Behind HTTPS with a private CA
 
 Put the collector behind a reverse proxy that serves HTTPS on a certificate from your own CA. On each machine, make the endpoint `https://` and add the root certificate of that CA, in PEM, to the same `env` block:
