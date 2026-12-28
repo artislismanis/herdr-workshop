@@ -341,11 +341,6 @@ def typed_after(path: Path, start: int) -> list[str]:
     return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
 
 
-def waited(path: Path) -> list[str]:
-    """Each message that waited for a turn to end, whoever sent it."""
-    return [said for entry in entries(path, ('"queue-operation"',)) if entry.get("operation") == "enqueue" and (said := plain(entry.get("content")).strip())]
-
-
 def _queued(entry: dict[str, Any], held: list[tuple[str, float]]) -> None:
     """Keeps `held` as the messages typed during a turn that Claude Code has yet to take in. A queue line has no origin, and a task's notice starts with `<`.
 

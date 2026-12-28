@@ -521,6 +521,12 @@ def unproven(engine: Engine, click: dict[str, Any]) -> str:
     return typed_go.unproven(engine, click)
 
 
+def doubt(engine: Engine, kind: str, ref: str) -> str:
+    """What to say of a typed go that nothing proves, or nothing."""
+    why = unproven(engine, go) if (go := kept(engine, kind, ref)) else ""
+    return f"The typed go there does not count, as {why}. " if why else ""
+
+
 def take_back(engine: Engine, kind: str, ref: str) -> bool:
     """Whether there was a go that still counted. One in use goes too, so an act that fails brings none back."""
     path, click = Path(engine.store.root) / file_of(kind, ref), {}
@@ -591,8 +597,7 @@ def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: s
     ref = asks.name(run)
     box = to_the_box(ref)
     if not (click := saved(engine, "gate", ref)):
-        why = unproven(engine, typed) if (typed := kept(engine, "gate", ref)) else ""
-        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it, or their typed go in the Principal chat. {f'The typed go there does not count, as {why}. ' * bool(why)}{box}")
+        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it, or their typed go in the Principal chat. {doubt(engine, 'gate', ref)}{box}")
     if click["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
         raise ToolError(f"The click on {ref} holds a command that workshop has dropped, so that click doesn't count. {box}")
     if not gate_facts(engine, cfg, run, gate_row(engine, run)).items() <= click.items():

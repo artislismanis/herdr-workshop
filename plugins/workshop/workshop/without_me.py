@@ -76,14 +76,19 @@ def landing(engine: Engine, url: str) -> list[str]:
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
 
-def cell_or_none(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
-    """The cell of a PR, or nothing where it has none or GitHub's answer rates no work item of it."""
+def cell_or_unread(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
+    """The cell of a PR, nothing where it has none, or `unread` where its work items can't be told, as with a PR from someone with no part in the repo."""
     try:
         return pr_cell(engine, cfg, name, url)[1]
     except ToolError as failed:
         if passes(failed):
             raise
-        return ""
+        return "unread"
+
+
+def title_of(engine: Engine, url: str) -> str:
+    slug, _, number = pr_key(url).partition("#")
+    return engine.tools.numbered(slug, number).get("title", "")
 
 
 def same_code(engine: Engine, cfg: dict[str, Any], name: str, url: str, was: str, head: str) -> bool:
@@ -100,7 +105,7 @@ def same_code(engine: Engine, cfg: dict[str, Any], name: str, url: str, was: str
 def typed_go(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str = "") -> bool:
     """Whether the person's typed go covers this PR as it is now: features/typed_go.md."""
     go = engine.typed.get(pr_key(url))
-    return bool(go) and go["cell"] == cell_or_none(engine, cfg, name, url) and same_code(engine, cfg, name, url, go["head"], head or engine.tools.checks(url)[0])
+    return bool(go) and (go.get("title"), go["cell"]) == (title_of(engine, url), cell_or_unread(engine, cfg, name, url)) and same_code(engine, cfg, name, url, go["head"], head or engine.tools.checks(url)[0])
 
 
 def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads: Mapping[str, str] | None = None, keys: bool = True, log: bool = False) -> tuple[str, list[str]]:

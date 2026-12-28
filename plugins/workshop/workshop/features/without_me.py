@@ -72,7 +72,7 @@ def queue(engine: Engine, cfg: dict[str, Any], work_item: str) -> str:
         clicks = {one: click for one in unqueued if (click := question_guard.work_item_click(engine, cfg, name, one))}
     left = tuple(one for one in unqueued if one not in clicks)
     if left and (why := queue_refusal(engine, cfg, name, key, keys=left)):
-        raise ToolError(why)
+        raise ToolError("".join([*(question_guard.doubt(engine, "work_item", f"{name}/{one}") for one in left), why]))
     with question_guard.using(engine, list(clicks.values())):
         engine.put_in_queue(source, taken, new)
     gate_pick.close_queue(engine, *(f"{name}/{one}" for one in taken))

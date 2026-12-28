@@ -1,6 +1,7 @@
 """Words typed in the Principal chat that name an action and an item are the go for it. features/typed_go.md."""
 
 import isolation  # noqa: F401
+import contextlib
 import io
 import json
 import random
@@ -140,6 +141,8 @@ class Words(Typed):
             self.assertIn("Nothing was saved", self.type(text), text)
         self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Which?\nWhy now: Two fit.\nOption 1: Do X\nOption 2: do x\nRecommendation: 1, it fits.\n")
         self.assertIn("more than one option", self.type("#1 do X"))
+        self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Which?\nWhy now: Two fit.\nOption 1: Split it\nOption 2: Do not split it\nRecommendation: 1, it fits.\n")
+        self.assertEqual(self.line(self.type("#1 do not split it"))[-1], "Do not split it")  # an option with a word of refusal is still that option
         self.stop("1", stands="wait", step=1, reason=f"plan asks: {boxes.TWO}{boxes.TWO.replace('table?', 'name?')}")
         self.assertIn("Nothing was saved", self.type("#1 Add a table"))
 
@@ -196,20 +199,19 @@ class Proof(Typed):
             self.assertIn("Open a question box", err)
             self.chat.write_text("", encoding="utf-8")
 
-    def test_a_message_typed_in_mid_turn_counts_alone_or_joined_to_another(self):
+    def test_a_message_typed_in_mid_turn_counts_alone_and_never_joined_to_another(self):
         def waits(*texts):
             return [{"type": "queue-operation", "operation": "enqueue", "content": one} for one in texts]
 
-        for wrote in ([mid_turn("queue #7")], [mid_turn("queue #7\nqueue #8")], [*waits("queue #7", "how is CI?"), mid_turn("how is CI?\nqueue #7")]):
+        for wrote in ([user("how is CI?"), *waits("queue #7", "how is CI?"), mid_turn("how is CI?\nqueue #7")], [*waits("queue #7", "queue #8"), mid_turn("queue #7\nqueue #8")]):
             self.turn += 1
             self.heard("queue #7")
             self.write(*wrote)
-            self.assertEqual(self.queue(), "Queued r/7.", wrote)
-            self.source.held.remove("ai")
+            self.assertIn("type it again by itself", self.refuses())
         self.turn += 1
         self.heard("queue #7")
-        self.write(*waits("how is CI?\nqueue #7"), mid_turn("how is CI?\nqueue #7"))
-        self.refuses()
+        self.write(*waits("queue #7"), mid_turn("queue #7"))
+        self.assertEqual(self.queue(), "Queued r/7.")
 
     def test_the_principal_cant_write_a_go_or_its_proof_or_run_the_hook(self):
         homes = []
@@ -249,18 +251,24 @@ class Ends(Typed):
 
     def test_a_no_takes_back_each_unused_go_and_says_where_one_was_used(self):
         self.gate()
-        for no in ("no #7", "Not now #7", "don't merge #7", "do not queue r/7, it is late", "#7 no"):
+        nos = ("no #7", "Not now #7", "don't merge #7", "do not queue r/7, it is late", "#7 no", "#7 not now, thanks", "Wait with r#7 and/or #8", "hold on.\nIs #7 ready?", "I can\u2019t see why #7 is late", "cancel https://github.com/o/r/issues/7")
+        for no in nos:
             self.type("queue #7")
             self.assertIn("Taken back: the go for `workshop queue r/7`", self.type(no), no)
             self.refuses()
         self.click(self.box(), "Accept it")
         self.assertIn("workshop approve r/1", self.type("no #1"))
-        self.assertEqual([(e["key"], e["source"]) for e in self.ended("taken back")], [("7", "typed")] * 5 + [("1", "click")])
+        self.assertEqual([(e["key"], e["source"]) for e in self.ended("taken back")], [("7", "typed")] * len(nos) + [("1", "click")])
         self.type("queue #7")
         self.queue()
         self.assertIn("was used at", self.type("no #7"))
         self.assertIn("No go was saved", self.type("no #7, queue #8"))
         self.assertEqual((self.files(), self.asked[-1]), ([], ("o/r", "7")))
+        self.type("queue #7")
+        self.assertEqual(self.line(self.type("send back #1: rename it\nand do not touch #7")), ["send-to", "r/1", "rename it\nand do not touch #7"])
+        self.assertIn("another message", self.type("send back #1: rename it\nplease don't queue #7"))
+        self.source.held.remove("ai")
+        self.assertEqual(self.queue(), "Queued r/7.")
 
     def test_a_go_counts_again_only_where_the_command_failed(self):
         self.type("queue #7")
@@ -472,14 +480,53 @@ class Merged(test_without_me.Landing):
         self.go()
         self.assertEqual((self.merged, self.engine.store.read(CANCELLED)), ([False], {}))
 
-    def test_a_go_leaves_a_merge_that_waits_on_m_as_it_is(self):
-        self.tools.pr["isDraft"], self.tools.mark_ready = True, lambda *_: None
+    def held(self):
+        """The two holds that a full go of the person passes."""
+        decision = mock.Mock(ref="", url="", ask="Merge #9?", why_now=[], holds_up="", options=[])
+        return mock.patch.object(asks, "holding", return_value=[decision]), mock.patch("workshop.merging.passed_by_hand", return_value=[self.run_])
+
+    def test_a_go_on_a_saved_merge_keeps_every_hold_however_the_merge_began(self):
+        lower = "https://github.com/o/r/pull/8"
+        began = {"M": {}, "a finished run": {"run": "repo/DE-1"}, "the Principal": {"no_go": True}, "a conflict fix": {"fixing": "conflict-9", "fixed": "a1"}}
+        self.prs["8"] = PULL | {"url": lower}
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-high"]}
+        for stacked in (False, True):
+            if stacked:
+                self.stack(lower)
+            for what, entry in began.items():
+                for hold in (*self.held(), None):
+                    with self.subTest(what, stacked=stacked, hold=hold and hold.attribute):
+                        self.engine.store.write(MERGING, {URL: test_without_me.WAITS | {"ready": True, "since": -9e5} | entry})
+                        self.type("merge #8, merge #9" if stacked else "merge #9")
+                        if hold:
+                            with hold, contextlib.suppress(ToolError):
+                                self.go()
+                            self.assertTrue(all(one["no_go"] for one in self.engine.store.read(MERGING).values()))
+                        else:
+                            self.go()
+                        self.landed(not hold)
+
+    def test_a_go_for_a_layer_below_leaves_the_saved_merge_above_as_it_was(self):
+        lower = "https://github.com/o/r/pull/8"
+        self.stack(lower)
+        self.prs["8"] = PULL | {"url": lower}
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-high"]}
+        entry = test_without_me.WAITS | {"ready": True, "since": -9e5, "fixing": "conflict-9", "fixed": "a1"}
+        for hold in self.held():
+            self.engine.store.write(MERGING, {URL: entry})
+            self.type("merge #8", test_without_me.BOTH)
+            with hold, contextlib.suppress(ToolError):
+                self.go(test_without_me.BOTH, act=("merge",))
+            self.assertEqual({key: value for key, value in self.engine.store.read(MERGING)[URL].items() if key != "aside"}, entry)
+            self.landed(False)
+
+    def test_m_pressed_after_a_typed_go_is_a_full_go(self):
+        self.waits()
         self.go(person=True)
-        was = self.engine.store.read(MERGING)
-        self.tools.pr["isDraft"] = False
-        self.type()
-        self.go()
-        self.assertEqual(self.engine.store.read(MERGING), was)
+        self.engine.person = False
+        with self.held()[0]:
+            self.ticks()
+        self.assertEqual(self.merged, [True])
 
     def test_a_number_is_a_pr_or_a_work_item_with_one_open_pr(self):
         second = PULL | {"url": "https://github.com/o/r/pull/10"}
@@ -487,6 +534,11 @@ class Merged(test_without_me.Landing):
         self.closing |= {"12": [URL], "13": [URL, second["url"]]}
         for text in ("merge #12", "merge repo/DE-1", "MERGE repo#9"):
             self.assertIn(f"workshop merge {URL}", self.type(text))
+        self.tools.closes = mock.Mock(side_effect=ToolError("its author has no part in the repo."))
+        self.closing["15"], self.prs["15"] = [second["url"]], OPEN
+        self.assertRegex(self.type("merge #15"), "Nothing was saved.*no part in the repo.*types its own number")
+        self.assertIn(f"workshop merge {second['url']}", self.type("merge #10"))
+        self.assertEqual(question_guard.kept(self.engine, "merge", "o/r#10")["rated"], "unread")  # never as a PR with no rating
         for text, why in (("merge repo#11", "is closed"), ("merge #13", "has 2 open PRs"), ("merge #14", "has 0 open PRs"), ("merge #9?", "^$"), ("merge #9 once CI is green", "^$")):
             self.assertRegex(self.type(text), why)
 
@@ -496,13 +548,13 @@ class Hub(test_land_calls.GitHub):
 
     def __init__(self):
         super().__init__()
-        self.open, self.linked, self.shut = {("o/r", "7"), ("o/s", "8"), ("o/r", "30"), ("o/s", "30")}, {}, ()
+        self.open, self.linked, self.shut, self.author = {("o/r", "7"), ("o/s", "8"), ("o/r", "30"), ("o/s", "30")}, {}, (), "OWNER"
         for pr in self.prs.values():
             pr["draft"] = False
 
     def graphql(self, argv):
         if "closingIssuesReferences" in " ".join(argv):
-            return {"resource": {"authorAssociation": "OWNER", "baseRepository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": 0, "nodes": []}}}
+            return {"resource": {"authorAssociation": self.author, "baseRepository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": 0, "nodes": []}}}
         return super().graphql(argv)
 
     def api(self, path):
@@ -563,6 +615,13 @@ class Whole(Typed):
                     self.store.write(name, {})
         self.hub.prs["9"]["state"] = "MERGED"
         self.assertIn("is closed", self.type("merge r#9"))
+
+    def test_a_pr_of_a_stranger_merges_by_its_own_number_alone(self):
+        self.hub.linked, self.hub.author = {"7": ["9"]}, "NONE"
+        self.assertIn("its author has no part in the repo", self.type("merge #7"))
+        self.assertEqual(self.files(), [])
+        code, out, err = self.run_main(*self.line(self.type("merge #9")))
+        self.assertEqual((code, self.hub.merged), (0, [URL]), out + err)
 
     def test_what_a_go_covers_and_what_ends_it_hold_through_the_command_line(self):
         pr = self.hub.prs["9"]

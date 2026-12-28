@@ -321,6 +321,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if sha and not names(sha, head) and not (pending and names(sha, pending["approved"])):
         raise head_moved(engine, repo, url, sha, head)
     heads = (tick or {}) | {url: head}
+    if pending and (own := not engine.person and pr_key(url) in engine.typed):
+        pending = pending | {"no_go": True}  # however the merge began: features/typed_go.md, "A merge you type"
     admin = skips_review(engine, cfg, repo, url, pending, heads)
     from .features import second_check
 
@@ -328,7 +330,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if alone(engine, pending) and (why := second_check.refusal(engine, cfg, repo, url, head, checked)):
         raise ToolError(why)
     pr, usual = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main")
-    if pending and (engine.person and not bound or engine.typed and alone(engine, pending) and engine.typed != pending.get("typed")):
+    if pending and (engine.person and not bound or own and engine.typed != pending.get("typed")):
         pending = take_over(engine, url, pending, head, bound or target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
     go = {} if tick else pending or {"target": bound or target_of(engine, url, pr["baseRefName"], usual)}
     ready = bool(pending and pending.get("ready"))
@@ -1201,7 +1203,7 @@ def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str
     branch = gap["branch"]
 
     def fixes() -> bool:
-        return cfg is not None and not engine.typed and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url, keys=False)  # a merge with no go was held for those already
+        return cfg is not None and (engine.person or not engine.typed) and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url, keys=False)  # a merge with no go was held for those already
 
     conflict = f"{url} conflicts with {branch}: run workshop fix-conflict {url}; where watch is on, the next tick starts it itself."
     if gap["mergeable"] == "CONFLICTING":
@@ -1257,7 +1259,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
 
 def go_of(engine: Engine, pending: dict[str, Any] | None) -> dict[str, Any]:
     """Marks a saved merge no person gave a go for, so the tick holds it to what the repo allows again before it merges. The target of a go stays too."""
-    return ({"no_go": True} if alone(engine, pending) else {}) | ({"typed": engine.typed} if engine.typed else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
+    return ({"no_go": True} | ({"typed": engine.typed} if engine.typed else {}) if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target") if (pending or {}).get(mark)}
 
 
 def target_of(engine: Engine, url: str, branch: str, usual: str) -> dict[str, Any]:
@@ -1283,9 +1285,10 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
     taken = pending | {"target": target}
     if seen and pending.get("fixed"):
         taken = {mark: value for mark, value in taken.items() if mark not in ("fixing", "fixed")} | {"approved": head}
-    if engine.typed:  # the merge keeps every hold of a merge with no go
+    if not engine.person:
         taken["typed"] = engine.typed
     elif pending.get("no_go"):
+        taken.pop("typed", None)
         taken["no_go"] = False
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
         taken["branch"] = target["base"]
