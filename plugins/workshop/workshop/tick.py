@@ -4,7 +4,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any
 
@@ -723,17 +723,21 @@ def keep_tick(engine: Engine, failed: Exception | None = None) -> None:
     except (OSError, ImportError, SyntaxError, ToolError) as unsaved:
         print(f"workshop: can't save how the tick ended: {type(unsaved).__name__}: {unsaved}")
 
-def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
-    """One tick, from the timer or `workshop tick`, with how it ended saved."""
-    try:
-        got_through = whole_tick(engine, cfg, root)
-    except Exception as failed:
-        keep_tick(engine, failed)
-        raise
-    if got_through:
-        keep_tick(engine)
+def keeps_health(run_tick: Callable[[Engine, dict[str, Any], Path], bool]) -> Callable[[Engine, dict[str, Any], Path], None]:
+    """Saves how a tick ended. A tick that returns `False` saves nothing."""
+    @wraps(run_tick)
+    def saving(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
+        try:
+            got_through = run_tick(engine, cfg, root)
+        except Exception as failed:
+            keep_tick(engine, failed)
+            raise
+        if got_through:
+            keep_tick(engine)
+    return saving
 
-def whole_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> bool:
+@keeps_health
+def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> bool:
     """Reads that change nothing run outside the lock, so what you ask for meanwhile waits less. The board polls after, even when the workshop is full. Nothing runs while a host doesn't resolve. False where nothing moved for that, or for want of the lock."""
     # Outside the lock, as a lookup has no timeout of its own.
     if name_check(engine, cfg):
