@@ -75,6 +75,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `qa_minutes` | How long `qa` may take | the limit of the step, else `45` |
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |
+| `key_files` | Paths and patterns of [key files](../../plugins/workshop/workshop/features/key_files.md). A PR that changes one waits for you, not the Principal. Files that set rules or change checks always count | `[]` |
 | `second_check` | A [fresh agent checks the PR](../../plugins/workshop/workshop/features/second_check.md) at each risk you list. It takes `medium` and `high` | `[]`, no check |
 | `decisions` | `true` keeps a [glossary and ADRs](glossary-and-adrs.md) | `false` |
 | `watch` | `true` [fixes clashes and red CI](../how-to/review-a-pr.md#keeping-a-pr-green) on the PRs it opened. It starts replies to new comments too | `false` |

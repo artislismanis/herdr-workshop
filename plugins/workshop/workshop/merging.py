@@ -31,7 +31,7 @@ from .pipeline import RISKS, SIZES
 from .shell import GH_TRIES, Offline, ToolError, passes
 from .sources import ReplySource
 from .store import Run, Store, read_state, utc
-from .tools import owner_repo, sets_checks
+from .tools import owner_repo
 from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
@@ -307,13 +307,14 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     pending = held if held and (updated or head == held["from"]) else None  # else someone pushed, so this is a new go
     if sha and not names(sha, head) and not (pending and names(sha, pending["approved"])):
         raise head_moved(engine, repo, url, sha, head)
-    admin = skips_review(engine, cfg, repo, url, pending)
+    heads = (tick or {}) | {url: head}
+    admin = skips_review(engine, cfg, repo, url, pending, heads)
     from .features import second_check
 
     checked = (pending.get("fixed") or pending["approved"]) if pending else ""  # a clean update keeps the check of this one
     if alone(engine, pending) and (why := second_check.refusal(engine, cfg, repo, url, head, checked)):
         raise ToolError(why)
-    pr, usual, heads = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main"), (tick or {}) | {url: head}
+    pr, usual = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main")
     if engine.person and pending and not bound:
         pending = take_over(engine, url, pending, head, target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
     go = {} if tick else pending or {"target": bound or target_of(engine, url, pr["baseRefName"], usual)}
@@ -757,12 +758,13 @@ def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]
     return "", ""
 
 
-def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False) -> tuple[str, str]:
+def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False, keys: bool = True) -> tuple[str, str]:
     """Every condition of a merge the tick starts, draft or not: features/land.md. Gives a kind and why, or two blanks.
 
     "wait" clears by itself, and so does "held", which gives up the turn of the repo. "leave" is the Principal's, and nothing is said of it. "refuse" is told as a failed merge.
     head is the commit to merge, and reviewed the one an update started from. layers is the whole stack the caller holds to this, without which a PR in one is left.
     With ahead, a PR outside a stack that waits for the running checks on its base alone gets "ahead" rather than "wait".
+    Without keys, a key file doesn't count, as the reviews of such a PR still run.
     """
     engine.tools.cool()  # a merge turns on what is true now
     url = own_link(engine, cfg, url)
@@ -795,15 +797,14 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
             return "held", f"{other.key} has a commit or edit in its checkout that isn't on the PR"
     if why := open_decision(engine, cfg, run, url, reviewed, past):
         return "held", why
-    why, cells = merge_check(engine, cfg, name, url)
+    why, cells = merge_check(engine, cfg, name, url, keys=False)  # the key files are read once its checks and reviews pass
     if why:
         return "leave", why
     if "dependabot" in engine.tools.author(url):
         return "leave", DEPENDABOT
     gap = engine.tools.against_base(url, head)
-    files = gap.get("files")
-    if files is None or gap["mergeable"] == "CONFLICTING" or any(sets_checks(path) or path.startswith(".github/") for path in files):
-        return "leave", "it changes CI, conflicts or its files can't be read in full"
+    if gap["mergeable"] == "CONFLICTING":
+        return "leave", "it conflicts"
     if stack and gap["behind"]:  # an update would make a head no review has read
         return "leave", f"it is behind {gap['branch']}"
     if landing_reads.release_steps(engine, run, pr):
@@ -828,6 +829,10 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "wait", "its head moved"
     if ci_state(checks) != "passed":
         return "wait", UNPASSED
+    from .features import key_files  # here, as features load this module
+
+    if keys and (why := key_files.held(engine, cfg, name, url, head, log=True)):  # before the base is waited for, as that can update the branch
+        return "leave", why
     if stack and basewatch.catch_up(engine, name, url, head, checks, gap):  # GitHub's compare can be late to say it is behind
         return "wait", f"a merge into {gap['branch']} isn't in it yet"
     usual = cfg["repos"][name].get("base", "main")
@@ -883,7 +888,8 @@ def base_to_blame(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[s
         return "wait", why, broke
     if not engine.tools.against_base(url, head)["behind"] and engine.tools.commit_sha(owner_repo(url), base) != took:
         return "wait", f"GitHub doesn't show what {base} has since", broke
-    return *last_rules(engine, cfg, url, merge_check(engine, cfg, name, url)[1], [], [url]), broke
+    why, cells = merge_check(engine, cfg, name, url, {url: head})  # no update for a PR that now waits for a person
+    return *(("leave", why) if why else last_rules(engine, cfg, url, cells, [], [url])), broke
 
 
 def run_again(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], head: str, checks: list[dict[str, str]]) -> None:
@@ -947,7 +953,7 @@ def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) ->
     if hold(engine, cfg, url, head, layers=layers) != ("wait", DUE):
         return False
     landing_reads.acting(engine)
-    return all(hold(engine, cfg, layer, engine.tools.checks(layer)[0], layers=layers)[0] not in ("leave", "refuse") for layer in layers if layer != url)
+    return all(hold(engine, cfg, layer, engine.tools.checks(layer)[0], layers=layers, keys=False)[0] not in ("leave", "refuse") for layer in layers if layer != url)
 
 
 def note_landing(engine: Engine, url: str, head: str | None, **waits: Any) -> None:

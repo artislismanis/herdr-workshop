@@ -21,7 +21,7 @@ T = TypeVar("T")
 ONCE = ("open_stack", "closes")
 NO_STACK = {"in_stack": False, "open_below": []}
 RULES = ("required_checks", "review_asked", "strict")
-SAVED = (*NO_STACK, *RULES, "pr_state", "checks", "author", "against_base", "behind", "files_between", "tested_base", "commit_sha", "commit_checks", "blockers", "open_threads", "timeline", "head_branch")
+SAVED = (*NO_STACK, *RULES, "pr_state", "checks", "author", "against_base", "behind", "files_between", "tested_base", "commit_sha", "commit_checks", "blockers", "open_threads", "timeline", "head_branch", "key_changes")
 
 
 class Changed(Exception):

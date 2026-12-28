@@ -81,15 +81,18 @@ def landing(engine: Engine, url: str) -> list[str]:
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
 
-def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, list[str]]:
-    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it."""
+def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads: Mapping[str, str] | None = None, keys: bool = True, log: bool = False) -> tuple[str, list[str]]:
+    """Why this PR can't merge without a person, or nothing where the repo allows it, and the cell of each PR that would land with it.
+
+    heads has the commit that would merge of each PR read already. Without keys, key files are left for the caller to look at. log is as in key_files.held().
+    """
     if not (listed := allowed(cfg, name, "merge")):
         return f"repos.{name}.without_me allows no merge", []
     if "merge" not in acts_of(cfg):
         return "`[operator] act` leaves out merge", []
     cells = []
     reading = [run for run in engine.store.all() if run.repo == name and run.branch and run.opens_early and (run.stands != "finished" or run.over and run.current)]
-    for layer in landing(engine, url):
+    for layer in (layers := landing(engine, url)):
         branch = engine.tools.head_branch(layer) if reading else ""  # not `run.pr`, which a restart clears. A failed read raises, so nothing merges
         if going := next((run.key for run in reading if run.branch == branch), ""):
             return f"{going} opened {layer} before its reviews and hasn't finished", []
@@ -99,6 +102,11 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
         if cell not in listed:
             return f"{what} is {cell}, which repos.{name}.without_me.merge leaves out", []
         cells.append(cell)
+    from .features import key_files  # here, as features load this module
+
+    for layer in layers if keys else []:  # after every cell, so one that leaves the PR to a person costs no read
+        if why := key_files.held(engine, cfg, name, layer, (heads or {}).get(layer) or engine.tools.checks(layer)[0], log):
+            return f"{layer} holds its stack: {why}" if len(layers) > 1 else why, cells
     return "", cells
 
 
@@ -138,11 +146,11 @@ def alone(engine: Engine, pending: dict[str, Any] | None) -> bool:
     return not engine.person and not (pending and not pending.get("no_go") and not pending.get("fixed"))
 
 
-def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None) -> bool:
+def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pending: dict[str, Any] | None, heads: Mapping[str, str] | None = None) -> bool:
     """Whether the merge uses the admin override. Raises where it needs a person and has none."""
     if not alone(engine, pending):
         return cfg["repos"][name].get("merge") == "admin"
-    why, cells = merge_check(engine, cfg, name, url)
+    why, cells = merge_check(engine, cfg, name, url, heads, log=True)
     if why:
         raise ToolError(f"{url} waits for you: {why}. Press M on the board, or run workshop merge in your own terminal.")
     return set(cells) <= set(allowed(cfg, name, "admin"))
