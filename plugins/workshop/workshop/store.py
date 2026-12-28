@@ -623,17 +623,28 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return found
 
 
+def by_run(events: list[dict[str, Any]]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Each run's events, in the order given."""
+    found: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for event in events:
+        if isinstance(event, dict) and "repo" in event and "key" in event:
+            found.setdefault((event["repo"], event["key"]), []).append(event)
+    return found
+
+
 class Log:
-    """A jsonl log read once, then only what was appended. A shorter, replaced or rewritten file is read again whole. A line still being written waits for its end."""
+    """A jsonl log read once, then only what was appended. A shorter, replaced or rewritten file is read again whole. A line still being written waits for its end. A list or index once given out never changes: docs/reference/board.md."""
 
     HEAD = 64  # bytes of the start kept to tell a rewrite that kept its size
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.restarts = 0  # how often it has started over, so a caller can tell that from a log that grew
         self.reset()
 
     def reset(self) -> None:
         self.offset, self.file, self.head = 0, None, b""
+        self.restarts += 1
         self.events: list[dict[str, Any]] = []
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
@@ -651,6 +662,7 @@ class Log:
             self.reset()
             return self.events
         base, start = self.offset, 0
+        added = []
         while start < len(data):
             end = data.find(b"\n", start)
             line = data[start : end if end >= 0 else len(data)]
@@ -661,26 +673,31 @@ class Log:
                     break  # a line still being written is read again once it ends
                 event = None  # a complete line that isn't JSON is skipped, as read_jsonl does
             if event is not None:
-                self.events.append(event)
-                if isinstance(event, dict) and "repo" in event and "key" in event:
-                    self.by_run.setdefault((event["repo"], event["key"]), []).append(event)
+                added.append(event)
             start = end + 1 if end >= 0 else len(data)
+        if added:
+            self.events = self.events + added
+            self.by_run = self.by_run | {run: self.by_run.get(run, []) + more for run, more in by_run(added).items()}
         self.offset = base + start
         if base < self.HEAD:
             self.head = (self.head + data[:start])[: self.HEAD]
         return self.events
 
 
-def write_whole(path: Path, text: str) -> None:
+def write_whole(path: Path, text: str) -> int:
+    """Gives the time of the file it wrote, as a look at the path can find a later write."""
     # Renamed into place, so a crash or a reader never sees half a file.
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
+        out.flush()
+        written = os.fstat(fd).st_mtime_ns
     os.replace(tmp, path)
+    return written
 
 
-def write_json(path: Path, data: dict[str, Any]) -> None:
-    write_whole(path, json.dumps(data, indent=2))
+def write_json(path: Path, data: dict[str, Any]) -> int:
+    return write_whole(path, json.dumps(data, indent=2))
 
 
 class Store:
@@ -733,9 +750,9 @@ class Store:
     def state_path(self, name: str) -> Path:
         return self.root / name
 
-    def write(self, name: str, data: dict[str, Any]) -> None:
+    def write(self, name: str, data: dict[str, Any]) -> int:
         self.check_moved()
-        write_json(self.state_path(name), data)
+        return write_json(self.state_path(name), data)
 
     def read(self, name: str) -> dict[str, Any]:
         path = self.state_path(name)
@@ -745,8 +762,19 @@ class Store:
     def load(self, repo: str, key: str) -> Run:
         return self._run(self.path(repo, key))
 
-    def all(self) -> list[Run]:
-        return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
+    def all(self, kept: dict[str, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
+        """`kept` is for a caller that stays open. It holds what each file gave, so only a changed one is parsed again."""
+        if kept is None:
+            return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
+        found = {}
+        with os.scandir(self.root / "runs") as files:
+            for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
+                info = file.stat()  # before the read, so a save in between is parsed again next time
+                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+                found[file.path] = kept[file.path] if file.path in kept and kept[file.path][0] == mark else (mark, self._run(Path(file.path)))
+        kept.clear()
+        kept.update(found)
+        return [run for _, run in found.values()]
 
     def readable(self) -> list[Run]:
         """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""
@@ -826,16 +854,16 @@ class Store:
         """The size chosen at prepare, from the log, as a work item's label can be changed by others."""
         return self._chosen(repo, key, "sized", "size")
 
-    def rated(self, repo: str, key: str) -> str:
-        """The risk chosen at prepare, from the log, as the size is."""
-        return self._chosen(repo, key, "rated", "risk")
+    def rated(self, repo: str, key: str, events: list[dict[str, Any]] | None = None) -> str:
+        """The risk chosen at prepare, from the log, as the size is. `events` is the log, for a caller that holds it."""
+        return self._chosen(repo, key, "rated", "risk", events)
 
     def judged(self, repo: str, key: str) -> bool:
         """Whether you chose both the size and the risk at prepare. A label or a default is no one's judgement."""
         return self._chosen(repo, key, "sized", "by") == self._chosen(repo, key, "rated", "by") == "you"
 
-    def _chosen(self, repo: str, key: str, kind: str, field: str) -> str:
-        return next((e[field] for e in reversed(self.history()) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
+    def _chosen(self, repo: str, key: str, kind: str, field: str, events: list[dict[str, Any]] | None = None) -> str:
+        return next((e[field] for e in reversed(self.history() if events is None else events) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
 
     def history(self) -> list[dict[str, Any]]:
         return read_jsonl(self.root / "events.jsonl")

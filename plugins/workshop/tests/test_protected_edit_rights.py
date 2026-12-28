@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fakes import SUMMARY  # noqa: E402
 from test_protected_edit import GOOD, SETTINGS, Edits, added, diff, edit, typing  # noqa: E402
 from workshop.boardview import edit_card  # noqa: E402
 from workshop.edit_rights import NONE  # noqa: E402
@@ -215,16 +216,19 @@ class PrText(Edits):
     def section(self, *lines):
         return "\n".join(["## Protected files", "", *lines, ""])
 
+    def fold(self, *lines):
+        return f"<details><summary>Protected files: {len(lines)}</summary>\n\n{self.section(*lines)}\n</details>"
+
     def approved(self, text=GOOD):
         self.ask(text)
         self.assertEqual(self.yes()[0], 0)
 
-    def drafted(self, body="What it does."):
+    def drafted(self, body=""):
         """The run goes on from its build, through `pr-text`, to the PR."""
         run = self.now_run()
         run = self.finish_agent(run, run.agent, "build")
         self.prompt = (self.kept() / "prompt-pr-text-1.md").read_text()
-        (self.kept() / "pr.md").write_text(f"DE-1 A title\n\n{body.rstrip()}\n\n## How to revert\n\nRevert.\n")
+        (self.kept() / "pr.md").write_text(f"DE-1 A title\n\n{SUMMARY}\n{body}\n## How to revert\n\nRevert.\n")
         run = self.finish_agent(run, run.step_agent or run.agent, "pr-text", "VERDICT: READY\n")
         self.assertTrue(run.pr, run.reason)
         self.assertEqual(self.events("sent_to"), [])
@@ -242,18 +246,18 @@ class PrText(Edits):
         return run
 
     def test_a_line_the_agent_left_out_is_added_and_one_it_has_is_there_once(self):
-        for body in ("What it does.", f"What it does.\n\n{self.section(self.LINE)}", f"What it does.\n\n{self.section(f'- `{SETTINGS}`: other words')}"):
+        for body in ("", self.section(self.LINE), self.section(f"- `{SETTINGS}`: other words")):
             with self.subTest(body):
                 self.setUp()
                 self.approved()
                 self.drafted(body)
                 self.assertIn(self.LINE, self.prompt)
-                self.assertEqual(self.tools.created_with[1].strip(), f"What it does.\n\n{self.section(self.LINE)}\n## How to revert\n\nRevert.")
+                self.assertEqual(self.tools.created_with[1].strip(), f"{SUMMARY}\n{self.fold(self.LINE)}\n\n<details><summary>How to revert: Revert.</summary>\n\n## How to revert\n\nRevert.\n</details>")
 
     def test_one_changed_back_is_not_named_and_no_yes_gives_no_section(self):
         self.approved()
         self.tools.diff = [("src/app.py", 1, 0)]
-        self.drafted(f"What it does.\n\n{self.section(self.LINE)}")
+        self.drafted(self.section(self.LINE))
         self.assertNotIn("rotected", self.tools.created_with[1])
         self.setUp()
         self.drafted()
@@ -275,7 +279,7 @@ class PrText(Edits):
                 run = self.fix(fixing=True, resolving=resolving)
                 self.tools.unpushed = lambda *_: 1
                 self.engine._push_ci(run)
-                self.assertEqual(self.tools.pr["body"], f"Ours.\n\n{self.section(f'- `{MCP}`: the server moved')}\n## How to revert\n\nRevert.\n".replace("\n", "\r\n"))
+                self.assertEqual(self.tools.pr["body"], f"Ours.\n\n{self.fold(f'- `{MCP}`: the server moved')}\n\n## How to revert\n\nRevert.\n".replace("\n", "\r\n"))
                 self.assertEqual(self.engine.store.read(protected_edit.LISTED), {})
 
     def test_a_fix_cut_off_after_its_push_adds_its_own_on_the_next_try(self):

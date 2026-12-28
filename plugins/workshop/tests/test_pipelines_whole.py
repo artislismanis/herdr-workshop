@@ -15,7 +15,7 @@ from workshop.engine import CI_SETTLE, Engine  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
-from fakes import FakeSource, FakeThrottle, FakeTools, FakeWorkItems  # noqa: E402
+from fakes import SUMMARY, FakeSource, FakeThrottle, FakeTools, FakeWorkItems  # noqa: E402
 
 SHIPPED = Path(__file__).resolve().parents[1] / "pipelines"
 PR = "https://example.test/pr/1"
@@ -122,7 +122,7 @@ class Whole(unittest.TestCase):
             if step.get("proposes"):
                 (files / "proposals.json").write_text(json.dumps([{"action": "skip"}]), encoding="utf-8")
             if step["id"] == "pr-text":
-                (files / "pr.md").write_text(f"DE-1: A title\n\nWhat changed.\n\n{CRITERIA}\n## How to revert\n\nRevert the squash commit.\n", encoding="utf-8")
+                (files / "pr.md").write_text(f"DE-1: A title\n\n{SUMMARY}\n{CRITERIA}\n## How to revert\n\nRevert the squash commit.\n", encoding="utf-8")
             tools.statuses[run.step_agent or run.agent] = "idle"
         elif step["kind"] == "command":
             engine._report(run, step).with_suffix(".exit").write_text("0", encoding="utf-8")

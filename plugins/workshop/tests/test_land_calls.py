@@ -67,7 +67,7 @@ class GitHub:
         pr = self.prs[number]
         every = {
             "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
-            "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "mergeStateStatus": "CLEAN",
+            "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "commits": [], "mergeStateStatus": "CLEAN",
         }
         return {name: every[name] for name in fields.split(",")}
 

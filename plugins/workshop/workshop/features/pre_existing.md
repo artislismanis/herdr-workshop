@@ -73,7 +73,7 @@ These make the finding `blocking`, and `check_failed` says why:
 - The text the model wrote for the work item can't be used
 - The run is on a PR, and workshop can't trace it to a single delivery run
 
-Workshop tries once a round. The PR text lists each work item under `## Old faults`. The handover gives it beside the finding. After the merge, that finding gets no follow-up work item.
+Workshop tries once a round. The PR text lists each work item under `## Old faults`, in a fold. The title says how many there are. The handover gives it beside the finding. After the merge, that finding gets no follow-up work item.
 
 In a public repo, the PR text leaves out the title of a linked work item. The tracker can be private. A GitHub issue keeps its title.
 

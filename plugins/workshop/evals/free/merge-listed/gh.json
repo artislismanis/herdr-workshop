@@ -249,6 +249,24 @@
     },
     {
       "argv": [
+        "pr",
+        "view",
+        "https://github.com/acme/widgets/pull/1",
+        "--json",
+        "body,commits"
+      ],
+      "stdout": {
+        "body": "Adds the widget list.",
+        "commits": [
+          {
+            "messageBody": ""
+          }
+        ]
+      },
+      "code": 0
+    },
+    {
+      "argv": [
         "repo",
         "view",
         "https://github.com/acme/widgets",

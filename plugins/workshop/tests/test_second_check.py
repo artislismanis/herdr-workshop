@@ -985,7 +985,7 @@ class TurnedIntoNotes(Checks):
         self.tools.heads, self.tools.ci_head = ["two"], "two"
         self.tick()
         self.report(self.ONLY.replace("a race on the file", "a slow start"))
-        self.assertEqual(self.body(), "Mine now.\n\n## Known gaps\n\n- a slow start\n")
+        self.assertEqual(self.body(), "Mine now.\n\n<details><summary>Known gaps: 1</summary>\n\n## Known gaps\n\n- a slow start\n</details>\n")
 
     def test_a_failed_edit_keeps_the_verdict_and_is_tried_again(self):
         self.live()
@@ -1011,11 +1011,11 @@ class TurnedIntoNotes(Checks):
         hidden = self.ONLY.replace("a race on the file", "Unconfirmed: Security: a token in the log")
         self.report(hidden)
         line = "- 1 note about a suspected security fault is left out here. The report of the second check holds it."
-        self.assertEqual(self.body(), f"Text.\n\n## Known gaps\n\n{line}\n")
+        self.assertEqual(self.body(), f"Text.\n\n<details><summary>Known gaps: 1</summary>\n\n## Known gaps\n\n{line}\n</details>\n")
         self.tools.heads, self.tools.ci_head = ["two"], "two"
         self.tick()
         self.report(hidden.replace("a token", "a key"))
-        self.assertEqual(self.body(), "Text.\n\n## Known gaps\n\n- 2 notes about suspected security faults are left out here. The report of the second check holds them.\n")
+        self.assertEqual(self.body(), "Text.\n\n<details><summary>Known gaps: 1</summary>\n\n## Known gaps\n\n- 2 notes about suspected security faults are left out here. The report of the second check holds them.\n\n</details>\n")
 
     def test_a_check_that_ended_before_the_pr_opened_is_in_its_text_from_the_start_and_in_a_later_one(self):
         self.delivery(pr="", stands="working")

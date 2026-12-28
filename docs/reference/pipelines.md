@@ -129,7 +129,7 @@ step.build = { model = "sonnet", effort = "high" }
 
 Every run folder holds a `where.md`, which only workshop writes. It lists the pipeline's steps in order, says which step the run is at and whether it is not started, working, waiting, held or finished, names the last step's result, and says where each result of the current step goes next, with the rounds a send-back has used. A fresh agent reads it to tell what runs next, and every step's prompt points to it. Workshop rewrites it on each save where its text has changed, so a hand edit doesn't last. A failed write is logged as a `check_failed` event and the run carries on. The board leaves it out of a run's reports. A run that has never saved since this was added has none.
 
-`pr-text` writes the PR title and description to `pr.md` in the run folder. A fresh agent fills the repo's PR template from the work item, the builder's report and the review. It uses your own prose style skill, or the repo's where you have none. `open-pr` checks that the title starts with the work item key and that every `##` heading of the template is there. It sends the text back once with what's missing, and stops the run if it's still wrong. The commit takes the same title, and a later round rewrites the open PR's text. When a design splits a work item, the work item takes the name of PR 1, the only PR it builds.
+`pr-text` writes the PR title and description to `pr.md` in the run folder. A fresh agent fills the repo's PR template from the work item, the builder's report and the review. It uses your own prose style skill, or the repo's where you have none. `open-pr` checks that the title starts with the work item key and that every `##` heading of the template is there. It sends the text back once with what's missing, and stops the run if it's still wrong. The commit takes the same title. A later round rewrites the text of the open PR and keeps your edits. [The PR description](#the-pr-description) says what the text looks like. When a design splits a work item, the work item takes the name of PR 1, the only PR it builds.
 
 A `command` step runs what the repo sets for that step id under `[repos.<name>.commands]`, with no agent and no tokens. Its output is the report, and a failed `qa` goes back to `build`. If `build` then leaves the files as `qa` failed on them, the run stops before `qa` runs again. Fix the cause, then `retry`. A command is a string, or a list of them: each item runs in its own shell from the worktree root, a failure doesn't stop the ones after it, and the step fails at the end, naming each item that failed. A repo without the command skips the step, shown as `SKIPPED`, and `ai-review` runs the repo's checks itself. With [`touched`](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches) set, `qa` runs its own commands, then tests picked for the change. CI runs the full suite. Commands run as you, with your access, so only set them on repos you trust. A `ci` command starts CI on a draft, for a repo whose CI skips drafts, such as `az pipelines run --id 12 --branch "$BRANCH"`, and is one string, not a list. The `ci` step runs it after each push, so the draft reaches you with green checks. A `ci_by_hand` command runs only on `workshop ci`, so a draft stays quiet until you want CI. A `ci_status` command prints the CI runs for `$BRANCH` that GitHub doesn't show, such as Azure runs started by hand, and `workshop pr-context` adds its output. A repo with no checks at all goes on after 10 minutes. With `touched` set, the run stops instead. Where a round of rework moves the branch onto the base, `open-pr` replaces the branch on GitHub. It does that only while the branch still holds the commit workshop pushed last, or one this worktree has been on, such as an agent's own push. A push by anyone else stops the run.
 
@@ -269,3 +269,38 @@ The prompt cache follows from the step. A `fresh` step that isn't `interactive` 
 The first step that isn't `fresh` sets the model your-review talks to, such as `tasks` in `delivery`. A pipeline whose steps are all fresh gets the `tasks` step's settings for it. When an agent comes back on the wrong model, look at `.claude/settings.local.json` in the run's worktree: workshop writes each agent's model, effort, advisor and cache there, and that's what a resume reads.
 
 `workshop doctor` warns when your own Claude settings, or a repo's `.claude/settings.json`, set `opusplan`, which is Sonnet outside plan mode, or `defaultMode: plan`, which stops an agent at its plan. It also warns when a repo's settings run a file in the checkout, from a hook, `statusLine`, `fileSuggestion`, `apiKeyHelper` or another credential or header helper: Claude Code runs these past the deny list, and an agent can edit the file to write workshop's config or state. A command that runs the checkout's code without naming a file, such as `npm run lint`, isn't flagged. It probes each model the pipelines name with one short call, which spends a few tokens, and names the steps where one isn't available or another model answers. It warns of each step that names an `advisor`. It also warns of an `advisorModel` in your settings or the repo's. Agents inherit it. It doesn't probe advisor models.
+
+## The PR description
+
+`pr-text` writes a summary and plain `##` sections. `open-pr` checks the text, folds the sections and sends it. The four lines on top are `What`, `Why`, `Context` and `Check before you merge`, in that order.
+
+- `open-pr` sends the text back once where a summary line is missing or empty. It does the same past 100 words above the first fold. Release steps and steps after the merge don't count.
+- Workshop adds a line on top for each criterion that is `fail` or `unverified`. Past three, the last line gives the number of the rest. These lines count towards the 100 words.
+- Workshop finds the criteria in a section by a table with the columns `Criterion`, `Status` and `Evidence`. It skips each table there with no `Criterion` or no `Status` column. The title of that fold counts the same rows. A `|---|` line below the second line of a table starts no new one.
+- `open-pr` also sends back `Nothing` under `Check before you merge` where there is a release step or such a criterion. [The `release` gate](../how-to/deploy.md#deploy) decides what a release step is.
+- `## Release steps` and `## After merge` stay in the open. Each other section gets a fold, in the order of the text. The title of the fold gives a count or the first line.
+- A section stays open where it leaves a code block open. So does one with a `<details>` tag outside code.
+- A `###` heading above the first `##` starts a section too, as some templates have small headings alone. Any other `###` heading is part of the section above it.
+- `open-pr` also sends back a small heading of the template in the wrong section. It is wrong where neither `build.md` nor the template has it there. A small heading the template doesn't have never sends a text back.
+
+The headings stay inside the folds, so workshop reads a folded text as it reads a plain one. A pipeline with no `pr-text` step sends the report of the builder as it is.
+
+## Your edits to a PR description
+
+A later round of `open-pr` keeps each line you added or changed on GitHub. Workshop finds your edits by [the copy of what it sent last](run-files.md#run-files). With no copy it can read, it replaces the whole text and logs a `check_failed` event.
+
+- A line you took out stays out while the new text has the same words. Where the words differ, the new line goes in.
+- Where you and the new text both changed a line of plain words, yours stays.
+- If you and the new text change the same list item, table row or code block, the PR gets both versions. That also holds for any line under `## Release steps` or `## After merge`.
+- If you reword or remove [the line for a protected file](../../plugins/workshop/workshop/features/protected_edit.md#the-pr-text-names-each-file-a-yes-changed), workshop puts its own back. It does the same for an old fault.
+- Workshop removes the marks of a fold with no end. It also removes them where a section workshop wrote is in a fold below another section.
+
+Your text can hide what's below it, such as with an open HTML comment. Where an edit of yours stays, each round of `open-pr` repeats two things on top. They are a fold of protected files and the release steps.
+
+- Workshop writes these lines afresh each round. If you edit one, yours moves below them.
+- A small heading among the steps is bold there and not a heading.
+- A round that finds no edit of yours takes the copies off the top.
+- A push adds a new file under `## Protected files` only. The next round puts it on top too.
+
+A PR from before the folds has no such copy, so its next round of `open-pr` replaces the whole text. Until then it keeps its text. Workshop adds each new line to the section that is there. Only a new section gets a fold.
+

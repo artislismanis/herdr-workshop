@@ -501,17 +501,21 @@ def landing_on(cfg: dict[str, Any]) -> bool:
     return {"merge-finished", "merge"} <= acts_of(cfg)
 
 
-def saved_landing(store: Store, cfg: dict[str, Any], read: Callable[[str], dict[str, Any]] | None = None) -> Landing:
-    """What the board sorts finished drafts by, from the files alone. `read` takes the place of a read that counts a broken file as empty."""
+def saved_landing(store: Store, cfg: dict[str, Any], read: Callable[[str], dict[str, Any]] | None = None, logged: dict[tuple[str, str], list[dict[str, Any]]] | None = None) -> Landing:
+    """What the board sorts finished drafts by, from the files alone. `read` takes the place of a read that counts a broken file as empty. `logged` is the log by run, for a caller that holds it."""
     repos = {name for name in cfg.get("repos", {}) if landing_on(cfg) and allowed(cfg, name, "merge")}
 
-    @cache
-    def latest() -> dict[tuple[str, str, str], dict[str, Any]]:
-        return {(e["type"], e["repo"], e["key"]): e for e in store.history() if e["type"] in ("sized", "rated", "profiled")}
+    def latest(events: Iterable[dict[str, Any]]) -> dict[tuple[str, str, str], dict[str, Any]]:
+        return {(e["type"], e["repo"], e["key"]): e for e in events if e["type"] in ("sized", "rated", "profiled")}
+
+    whole = cache(lambda: latest(store.history()))
+
+    def rating(run: Run) -> str:
+        return saved_cell(whole() if logged is None else latest(e for key in (run.key, f"prep-{run.key}") for e in logged.get((run.repo, key), [])), run)
 
     def allows(run: Run) -> bool:
         ticked = landing.verdicts.get("cells", {}).get(run.pr)  # rated from the labels as the last tick read them
-        return run.repo in repos and (saved_cell(latest(), run) if ticked is None else ticked) in allowed(cfg, run.repo, "merge")
+        return run.repo in repos and (rating(run) if ticked is None else ticked) in allowed(cfg, run.repo, "merge")
 
     landing = Landing(*((read or partial(read_state, store))(file) for file in (MERGING, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS)), repos, allows)
     return landing

@@ -22,7 +22,7 @@ LONG = "word " * 30
 class Prompts(unittest.TestCase):
     def test_no_prompt_asks_for_the_old_five_lines(self):
         for path in sorted((Path(__file__).resolve().parents[1] / "workshop" / "prompts").glob("*.md")):
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8").replace("**What:**", "")  # the first line of a PR summary
             for old in ("What:", "Background:", "Bottom line:"):
                 self.assertNotIn(old, text, f"{path.name} still asks for {old}")
 

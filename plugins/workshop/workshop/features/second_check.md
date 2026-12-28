@@ -85,10 +85,10 @@ Workshop drops a record once its PR merges and its text has every note. A closed
 
 Workshop also keeps each `not safe` by commit. A new PR number can't get that commit past the Principal. The `not safe` stays until a later check of that commit says `safe`.
 
-The record also holds each finding workshop turned into a note. Workshop adds them to the PR text under `## Known gaps`, once each. It only counts the security ones there. It leaves the rest of the text alone.
+The record also holds each finding workshop turned into a note. Workshop adds them to the PR text under `## Known gaps`, once each. It only counts the security ones there. That section is in a fold, with the number of its lines in the title. Workshop leaves the rest of the text alone.
 
 - A PR that isn't open yet gets them as it opens.
-- When workshop writes the PR text again, it adds them again. A note you take out stays out until then.
+- A note you take out of the PR text stays out. Where workshop has [no copy of what it sent](../../../../docs/reference/pipelines.md#your-edits-to-a-pr-description), its next text has the note again.
 - A finding the checker filed as a `note` stays in its report alone. One that goes against your answer is such a note.
 - Where the edit fails, the verdict still counts. The next tick tries again.
 
