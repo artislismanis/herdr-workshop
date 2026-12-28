@@ -207,11 +207,12 @@ SETUP_CHECK_STARTS = ("coverage:", "mypy", "pylint", "testenv")
 CHECK_FOLDERS = (".github/workflows/", ".circleci/")
 WORK_ITEM_PHRASES = ("gh issue close", "gh issue comment", "gh pr comment", "gh pr close")  # what `[operator] act = ["work_items"]` lifts, for the Principal alone
 WORK_ITEM_KEEPS = ("Bash(gh pr close*-d*)", "Bash(gh pr close*--delete-branch*)", "Bash(gh * comment *--delete-last*)", "Bash(gh * comment *--edit-last*)")  # flags that delete or rewrite, kept refused when `work_items` lifts the four
-# A merge by the Principal goes through `workshop merge`, which holds it to `without_me`. The last two words are how that command knows a person. features/without_me.md
+SENDER_RULES = ("Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)")  # the marks that tell a person's command, refused to the Principal and each Lead: features/without_me.md
+# A merge by the Principal goes through `workshop merge`, which holds it to `without_me`. features/without_me.md
 PRINCIPAL_MERGES = (
     *(f"Bash({wrap}gh {form}{end})" for wrap in WORKSHOP_WRAPS for form in (f"{before}{noun}{between} merge" for noun in ("pr", "stack") for before in ("", "-* ") for between in ("", " -*")) for end in ("", " *", *(() if not wrap.startswith(("env ", *SHELLS)) else ("'*", '"*') if "*" in form else ("*",)))),
     *(f"Bash({wrap}gh api {form}*)" for wrap in WORKSHOP_WRAPS[1:] for form in ("*/merge", "graphql")),
-    "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
+    "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), *SENDER_RULES,
 )
 HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
 WORKTREE_PATH = "~/.herdr/worktrees/{{ repo }}/{{ branch | sanitize }}"  # a template of wt. session_token.py knows a run worktree by this folder
@@ -983,6 +984,7 @@ def read_only_rules() -> list[str]:
     """What a Lead is refused. It may still start a run, start and prompt a build agent, and wait for what needs it."""
     return [
         *acting_rules(("start", "wait"), BUILD_DRIVES),
+        *SENDER_RULES,
         *(f"Bash({wrap}{command}*)" for command in ("workshop follow-up ", "workshop tick", "workshop advance", *(f"workshop {name}" for name in ("ci", "size", "sample", "refresh", "doctor", "lead", "pr-context", "open-board", "session-token", "stats* --share")), "herdr agent send-keys", "herdr terminal session control") for wrap in WORKSHOP_WRAPS),
         *no_write_rules(),
         *(f"Bash(gh{middle}*)" for middle in ("* --show-token", *(m for flag in ("-t", "-at", "-aa", "-ah") for m in (f" auth* {flag}", f" {flag}", f" -* {flag}* auth", f" -* auth* {flag}")), "* auth* git-credential")),  # each prints the token, and gh takes a flag before `auth` too

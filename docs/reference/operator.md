@@ -93,13 +93,14 @@ Only you clear a stop for files a read-only step changed. Look at the files, the
 At that stop, workshop refuses these commands from the Principal or a workstream Lead and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer. For a Lead, its own settings refuse `note`, which clears no such stop.
 
 A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
+
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 
 Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
 
 ### A stop for spend
 
-Only you clear a [stop for spend](cost-and-trust.md#cost). Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too.
+A [stop for spend](cost-and-trust.md#cost) is yours to clear. Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too. An agent can still [clear it on purpose](safety.md#checks-where-the-act-happens).
 
 ### Saved looks
 
@@ -180,6 +181,7 @@ It keeps [a wait](../../plugins/workshop/workshop/features/principal_wait.md) of
 
 - It runs on Opus with the connectors of the Principal and a deny list of its own. `[principal] allow` lifts nothing on it, but `[agents] allow` does. A write tool on one of those connectors isn't refused.
 - It is refused `follow-up`, `reset-auto` and every `workshop` command that acts for you, but `start` and `wait`. It is refused `tick` and `advance` too. So are `ci`, `size`, `sample`, `refresh`, `doctor`, `lead`, `pr-context`, `open-board`, `session-token` and `stats --share`. After your go it may run the plain forms of `herdr agent start` and `herdr agent prompt`, which can type into any agent. A flag such as `--session` is still refused on both. Other ways to type into a `herdr` pane are refused, with or without a flag. Only its brief makes it wait for your go. Wide process kills are refused too.
+- It is refused each Bash command that holds `WORKSHOP_VIA` or `CLAUDECODE`, as the Principal is. The board marks your commands with `WORKSHOP_VIA`. [Claude Code marks its own with `CLAUDECODE`](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours). A `grep` for either word is refused too.
 - It is refused `git push`, the `gh` writes a run agent is refused and writes to issues. `GH_READ_ONLY` in `plugins/workshop/workshop/tools.py` lists more, and `GH_NOUNS` there lists the ones refused whole. `gh auth status` runs, but not with `--show-token`, `-t` or a group of flags such as `-at`. `gh auth git-credential` is refused, and so is `gh api` with a flag before `api`. A `-R` or `--repo` flag doesn't get round a refusal. All of `gh` is refused behind `env`, `sh -c`, `bash -c`, `bash -lc`, `zsh -c`, `workshop suite` and a full path, reads too. A `gh` alias you already have still gets past. So does a script.
 - It is refused Bash writes and `Edit` anywhere in workshop's state and config folders. A script, `python3 -c` or a write in `~/.herdr/worktrees` still gets past.
 - Its spend is logged as `spent` on the workstream's first work item, under `lead`. Its `minutes` add up the gaps between turns in each session, subagents included. A gap over 15 minutes is left out. A turn on a model with no price leaves `usd` empty. It counts toward the cap at the dearest rate. The cap, `on ... <usd>` (a number over 0, default 5), counts only that spend, and a new claim of the work item doesn't reset it. A refused start says what was spent and the cap, and raising the cap lets it start. The cap blocks starts only: an open session can pass it. Its spend is shown with the work item's but isn't in the run's `max_usd`, and it isn't in the Operator's or reconcile's `daily_usd`.

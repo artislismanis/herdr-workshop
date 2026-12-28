@@ -65,7 +65,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.auto_approve_for = auto_approve_for  # the sources your own config.toml switches on for the run's repo
         self.publishers = publishers or {}  # where an approved analysis report can go besides its work item, by name
         self.keeps_adrs = keeps_adrs  # the repo's `decisions` key: a glossary and ADRs, not workflow.md's standing decisions
-        self.budget_for = budget_for  # dollars a run may spend before it stops for you, 0 for no limit
+        self.budget_for = budget_for  # a run's first budget in dollars, 0 for none. It stops for you at twice that
         self.quarantine_after = quarantine_after  # failed runs in a row before a work item is quarantined, 0 for never
         self.budget_stops = budget_stops  # false when the budget only warns
         self.qa_minutes_for = qa_minutes_for  # the repo's time limit for qa, 0 for the step's own
