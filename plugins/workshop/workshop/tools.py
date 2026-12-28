@@ -301,7 +301,8 @@ def _only_bumps(compared: dict[str, Any]) -> bool:
                 continue
             actions: dict[str, list[str | None]] = {"-": [], "+": []}
             for line in block:
-                actions[line[0]].append(found[1] if (found := USES_LINE.fullmatch(line[1:])) else None)
+                one = len(line.splitlines()) == 1  # YAML ends a line at more than "\n": features/key_files.md, "Dependabot"
+                actions[line[0]].append(found[1] if one and (found := USES_LINE.fullmatch(line[1:])) else None)
             if None in actions["-"] or actions["-"] != actions["+"]:
                 return False
     return True

@@ -110,8 +110,8 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads:
     return "", cells
 
 
-def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
-    return merge_check(engine, cfg, name, url)[0]
+def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, keys: bool = True) -> str:
+    return merge_check(engine, cfg, name, url, keys=keys)[0]
 
 
 def not_ready(engine: Engine, url: str, admin: bool, drafts: bool = False) -> str:
@@ -158,6 +158,7 @@ def skips_review(engine: Engine, cfg: dict[str, Any], name: str, url: str, pendi
 
 DUE, RUNNING = "its second AI review is due", "its second AI review is running"
 NO_VERDICT = "no verdict came from its second AI review of this commit"
+ASKS_CHANGES = "a second AI review of this commit asks for changes"
 GAVE_NONE, NOT_ENDED = "its second AI review gave no verdict", "its second AI review hasn't ended"
 SOMEONE_ELSE, NONE_PASSED = "someone else pushed to it, and no AI review passed on that commit", "no AI review passed on this commit"
 UNREVIEWED = (SOMEONE_ELSE, NONE_PASSED, NO_VERDICT, GAVE_NONE)  # left to the person, as no AI review counts at the head
@@ -180,7 +181,7 @@ def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: 
     history = [e for e in engine.store.history() if e["repo"] == name]
     said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
     if said[-1:] == ["CHANGES_NEEDED"]:
-        return "a second AI review of this commit asks for changes"
+        return ASKS_CHANGES
     runs = [r for r in engine.store.all() if r.repo == name and r.pr == url]
     by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits

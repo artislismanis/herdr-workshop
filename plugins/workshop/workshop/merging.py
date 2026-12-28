@@ -23,7 +23,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -32,7 +32,7 @@ from .shell import GH_TRIES, Offline, ToolError, passes
 from .sources import ReplySource
 from .store import Run, Store, read_state, utc
 from .tools import owner_repo
-from .without_me import DUE, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
+from .without_me import ASKS_CHANGES, DUE, NOT_ENDED, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 UNPASSED = "its checks haven't passed"
@@ -659,15 +659,22 @@ def open_decision(engine: Engine, cfg: dict[str, Any], run: Run, url: str, revie
 
 
 def hold_stack(engine: Engine, cfg: dict[str, Any], heads: dict[str, str], reviewed: str = "", ahead: bool = False) -> tuple[str, str]:
-    """hold() of each layer, foot first, or of the one PR. A refusal is given only where no layer waits, as a wait is told to nobody."""
-    layers, refused = list(heads), []
+    """hold() of each layer, foot first, or of the one PR. A refusal is given only where no layer waits, as a wait is told to nobody. A key file comes after both, as you are then asked to merge: features/key_files.md."""
+    layers, refused, keyed = list(heads), [], []
     for layer, head in heads.items():
         kind, why = hold(engine, cfg, layer, head, reviewed, layers, ahead)
-        if kind:
-            refused.append((kind, in_its_stack(layers, layer, why)))
-            if kind != "refuse":
-                return refused[-1]
-    return refused[0] if refused else ("", "")
+        if not kind:
+            continue
+        found = kind, in_its_stack(layers, layer, why)
+        if kind == "leave" and KEY_HELD in why:
+            keyed.append(found)
+        elif kind == "refuse":
+            refused.append(found)
+        else:
+            return found
+    if keyed and refused:
+        return "leave", refused[0][1]
+    return next(iter(keyed + refused), ("", ""))
 
 
 def in_its_stack(layers: list[str], layer: str, why: str) -> str:
@@ -800,17 +807,23 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     why, cells = merge_check(engine, cfg, name, url, keys=False)  # the key files are read once its checks and reviews pass
     if why:
         return "leave", why
+    from .features import key_files, second_check  # here, as features load this module
+
+    files = cache(lambda: key_files.matched(cfg, name, engine.tools.key_changes(url, head)) if keys else [])
+    also = []  # why the Principal would get it, were there no key file
     if "dependabot" in engine.tools.author(url):
-        return "leave", DEPENDABOT
+        also.append(DEPENDABOT)
+        if files() == []:
+            return "leave", DEPENDABOT
     gap = engine.tools.against_base(url, head)
     if gap["mergeable"] == "CONFLICTING":
         return "leave", "it conflicts"
     if stack and gap["behind"]:  # an update would make a head no review has read
         return "leave", f"it is behind {gap['branch']}"
     if landing_reads.release_steps(engine, run, pr):
-        return "leave", "it has release steps"
-    from .features import second_check
-
+        also.append("it has release steps")
+        if files() == []:
+            return "leave", also[-1]
     if checked := second_check.covers_cell(cfg, name, cells[-1]):
         if not run.check_due:  # the labels can give a risk the run didn't start with, and then nothing else would check it
             run.check_due = True
@@ -822,17 +835,22 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
             kind, said = last_rules(engine, cfg, url, cells, stack, layers)
             if kind == "refuse":  # a failed merge marks the head as tried, which gets no review: features/land.md
                 return "leave", said
-            return (kind, said) if kind else ("wait", why)
-        return "wait" if why == RUNNING else "leave", why
+            return (kind, said) if kind and not (kind == "leave" and files() != []) else ("wait", why)
+        if why == RUNNING or why in (ASKS_CHANGES, NOT_ENDED) or files() == []:
+            return "wait" if why == RUNNING else "leave", why
+        also.append(why)
     seen, checks = engine.tools.checks(url)
     if seen != head:
         return "wait", "its head moved"
     if ci_state(checks) != "passed":
         return "wait", UNPASSED
-    from .features import key_files  # here, as features load this module
-
-    if keys and (why := key_files.held(engine, cfg, name, url, head, log=True)):  # before the base is waited for, as that can update the branch
-        return "leave", why
+    if files() != []:  # before the base is waited for, as that can update the branch
+        kind, said = last_rules(engine, cfg, url, cells, stack, layers)
+        if kind not in ("", "leave"):  # a refusal would end a go you never gave
+            return "leave" if kind == "refuse" else kind, said
+        key_files.log_held(engine, name, url, files())
+        whys, reason = ", ".join([*also, *([said] if said else [])]), key_files.reason(files())
+        return "leave", f"{whys} and {reason}" if whys else reason
     if stack and basewatch.catch_up(engine, name, url, head, checks, gap):  # GitHub's compare can be late to say it is behind
         return "wait", f"a merge into {gap['branch']} isn't in it yet"
     usual = cfg["repos"][name].get("base", "main")
@@ -1157,7 +1175,7 @@ def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str
     branch = gap["branch"]
 
     def fixes() -> bool:
-        return cfg is not None and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url)
+        return cfg is not None and {"fix", "merge"} <= acts_of(cfg) and not merge_refusal(engine, cfg, repo, url, keys=False)  # a merge with no go was held for those already
 
     conflict = f"{url} conflicts with {branch}: run workshop fix-conflict {url}; where watch is on, the next tick starts it itself."
     if gap["mergeable"] == "CONFLICTING":
@@ -1588,7 +1606,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         give_up(engine, cfg, url, pending, elsewhere)
     elif pending.get("fixing") and "merge" not in acts_of(cfg):
         give_up(engine, cfg, url, pending, "Your go ended, as `[operator] act` leaves out merge.")
-    elif pending.get("fixing") and (held := merge_refusal(engine, cfg, name, url) or security_hold(engine, name, url)):
+    elif pending.get("fixing") and (held := merge_refusal(engine, cfg, name, url, keys=bool(pending["fixed"])) or security_hold(engine, name, url)):
         give_up(engine, cfg, url, pending, f"Your go ended, as the conflict fix is code you haven't seen: {held}.")
     elif back := went_back(engine, pr, url, listed, pending.get("fixing", ""), draft):
         give_up(engine, cfg, url, pending, back.replace("Your go ended", "The tick left it") if tick else back)

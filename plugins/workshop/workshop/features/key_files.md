@@ -18,9 +18,20 @@ Workshop checks both names of a renamed file, and each deleted file. In a stack 
 
 ### What you see
 
-The tick waits while a check or a needed review runs. Then [`workshop needs-you`](asks.md) lists the merge and names up to five of the files. Where another rule leaves the PR to the Principal first, the list doesn't name them. The tick leaves the PR a draft and doesn't update its branch. The next PR in line can merge.
+The tick waits while a check or a needed review runs. Then [`workshop needs-you`](asks.md) lists the merge and names up to five of the files. It also gives any [other rule that stops the tick](land.md#what-waits-and-what-is-left-to-the-principal), such as release steps. The tick leaves the PR a draft and doesn't update its branch. The next PR in line can merge.
 
-A waiting merge of the tick or the Principal reads the files again. It does so right before the merge. A conflict fix ends your earlier go on such a PR, so press `M` again.
+A held draft has no merge entry in these cases. In a GitHub stack, one such layer is enough:
+
+- Someone still asks for changes, or the second AI review does.
+- A thread is open.
+- An approval is missing, and `admin` in [`without_me`](without_me.md) doesn't skip it.
+- It conflicts with its base, or is behind it in a stack.
+- A check has failed.
+- The `merge` list in `without_me` leaves out its size or risk.
+
+A waiting merge of the tick or the Principal reads the files again. It does so right before the merge.
+
+With `fix` and `merge` in `[operator] act`, your `M` [starts a conflict fix](without_me.md#a-conflict-fix-cancels-your-m-unless-the-table-allows-the-merge). That list must have the size and risk of the PR too. You haven't seen the new code, so press `M` again after the push.
 
 ### Dependabot
 
@@ -28,7 +39,7 @@ A version bump of a GitHub action is no key file change. All of these must hold:
 
 - Dependabot opened the PR.
 - Each commit has `dependabot[bot]` as its author, with a signature from GitHub that checks out.
-- Each changed line is a `uses:` line, and the action before the `@` stays the same. The comment after the version can change.
+- Each changed line is a `uses:` line, and the action before the `@` stays the same. The comment after the version can change. A line with a hidden line break fails this, as YAML reads two lines there.
 - No file is new, renamed or gone.
 - GitHub gives the diff of each file and lists each commit.
 

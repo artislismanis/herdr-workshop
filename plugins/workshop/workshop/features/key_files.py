@@ -62,11 +62,18 @@ def held(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str,
     files = matched(cfg, name, engine.tools.key_changes(url, head))
     if files == []:
         return ""
-    if log and not any(e["type"] == "key_files_held" and pr_key(e["pr"]) == pr_key(url) for e in engine.store.history()):
-        from ..merging import key_of  # here, as merging loads this module's caller
-
-        engine.store.note(name, key_of(engine, url), "key_files_held", pr=url, files=files or [])
+    if log:
+        log_held(engine, name, url, files)
     return reason(files)
+
+
+def log_held(engine: Engine, name: str, url: str, files: list[str] | None) -> None:
+    """Puts the first hold of the PR in the log, and no later one."""
+    if any(e["type"] == "key_files_held" and pr_key(e["pr"]) == pr_key(url) for e in engine.store.history()):
+        return
+    from ..merging import key_of  # here, as merging loads this module's caller
+
+    engine.store.note(name, key_of(engine, url), "key_files_held", pr=url, files=files or [])
 
 
 EVENTS = {
