@@ -25,7 +25,7 @@ from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
 from .review import finding_blocks, needs_you
 from .scoring import score
-from .shell import ToolError, dns_failure, hosts, limited_by
+from .shell import ToolError, dns_failure, ends_on_sigterm, hosts, limited_by
 from .sources import failures, for_key, left_queue, make_source, needs_labels
 from .store import HERDR, SNAPSHOT, TICK_HEALTH, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
@@ -768,7 +768,7 @@ def keeps_health(engine: Engine) -> Iterator[list[bool]]:
 
 def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Reads that change nothing run outside the lock, so what you ask for meanwhile waits less. The board polls after, even when the workshop is full. Nothing runs while a host doesn't resolve."""
-    with keeps_health(engine) as got_through:
+    with ends_on_sigterm(), keeps_health(engine) as got_through:
         # Outside the lock, as a lookup has no timeout of its own.
         if name_check(engine, cfg):
             return

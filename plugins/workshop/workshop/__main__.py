@@ -563,6 +563,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         off_list_for=lambda run, keys: off_list(engine, cfg, run.repo, keys, it=run.key.removeprefix("prep-")),
         note_rounds=cfg.get("design_note", {}).get("rounds", 2) if scans else 2,
     )
+    if scans and command != "doctor":
+        from .features import call_limits  # here, as `workshop update` loads no feature file
+
+        call_limits.start(engine.store)
     engine.acts = acts_of(cfg)
     engine.person = by_person(command, via, os.environ)
     set_room(engine, cfg)

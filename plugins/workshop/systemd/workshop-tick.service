@@ -5,3 +5,4 @@ Description=Workshop: move runs on and start the next ready work item
 Type=oneshot
 ExecStart=%h/.local/bin/workshop tick
 KillMode=process
+TimeoutStartSec=90min
