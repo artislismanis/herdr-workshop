@@ -81,6 +81,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `watch_days` | For how long it watches each PR, in days | `7` |
 | `bots` | Bots whose PR comments get a reply | `[]` |
 | `steers` | The logins [whose comments steer](safety.md#whose-comments-steer-a-build) a build, replies and ratings. On Jira add account IDs | `[]`: a build reads the login workshop runs as |
+| `other_comments` | `suggest` [sums up each work item comment](safety.md#whose-comments-steer-a-build) from someone off `steers`, for your yes. `ignore` reads none | `suggest` |
 | `analysis_mcp` | Connectors for the `investigate` step of an [analysis](pipelines.md#analysis-work-items) | `[]` |
 | `analysis_deny.<connector>` | The write tools of that connector, which the step never gets | none |
 | `analysis_deny_commands` | Commands the step never runs | `[]` |
@@ -374,8 +375,9 @@ Sets up the [Operator](operator.md), which looks at runs that stop for you.
 |---|---|---|
 | `enabled` | `false` turns the Operator off | `true` |
 | `model` | The model of the Operator | `"claude-opus-5-5"` |
-| `daily_usd` | What its looks may cost in a day, bar those at stops | `5` |
+| `daily_usd` | What its looks may cost in a day. Stops and follow-up work items have their own caps | `5` |
 | `stops_usd` | What its looks at stops may cost in a day | `5` |
+| `follow_ups_usd` | What [follow-up work items](operator.md#follow-up-work-items) may cost in a day. They come from `security` findings and `pre-existing` findings of `ai-review`. `0` makes none | `2` |
 | `act` | [Chores done alone](operator.md#chores-the-operator-does-alone): `fix`, `merge`, `resume`, `work_items`, `merge-finished` and `install` | `[]` |
 
 ## `[principal]`

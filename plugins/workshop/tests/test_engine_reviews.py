@@ -1780,7 +1780,7 @@ class YourReview(Case):
         (self.kept() / "rework.md").write_text("Rename x to y.", encoding="utf-8")
         with mock.patch.object(self.tools, "spent", wraps=self.tools.spent) as spent:
             run = self.engine.rework(run)
-        self.assertIn(mock.call(Path(run.worktree), handed, handed + 600), spent.call_args_list)
+        self.assertIn(mock.call(Path(run.worktree), handed, handed + 600, set()), spent.call_args_list)
         self.assertEqual(len(self.your_review_rounds(run)), 1)
 
     def test_your_talk_in_your_review_is_costed_once_when_the_pr_leaves_draft(self):

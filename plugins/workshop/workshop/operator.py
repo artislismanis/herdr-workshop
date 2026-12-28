@@ -23,6 +23,7 @@ SAID = "operator.json"  # the question the Operator looked at, and what it said
 MODEL = "claude-opus-5-5"
 DAILY_USD = 5.0
 STOPS_USD = 5.0  # looks at stops have their own, so drafts and questions never use it up
+FOLLOW_UPS_USD = 2.0
 AGAIN = "The Operator retried {step} once, and it stopped again for the same reason."
 AGAIN_UNSORTED = "The Operator retried {step} once, and it stopped again."
 GUIDANCE = 20_000  # characters of each of the repo's AGENTS.md and CLAUDE.md, enough for its rules

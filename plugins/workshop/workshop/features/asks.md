@@ -10,6 +10,7 @@ The list holds these:
 - Your own PR that the tick marked ready, then left to the Principal
 - Your own PR whose merge you cancelled
 - A question from the Principal
+- [A suggestion from a comment](other_comments.md), for you to take or leave
 - [Whether to queue a work item](gate_pick.md#a-work-item-that-is-being-planned), once a pick settles its design
 - A red base, someone else's PR to review, and a PR of yours to fix, respond to or take out of draft
 
@@ -44,6 +45,7 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 | A merge | `yes` or `1`. If the list lacks the head commit, `decide` merges nothing. Give `1` where there is no recommendation. There are four such cases: a cancelled merge, a dropped go, a PR its second check holds and a ready PR the tick left to the Principal. `why_now` gives the reason |
 | A question from the Principal | `yes`, a number, `talk` or your own words |
 | Whether to queue a work item | `yes` or `1` queues the work item. `no` or `2` leaves it at `designed` |
+| A suggestion from a comment | `yes` or `1` adds it, and a Claude session needs [your click](other_comments.md#only-your-yes-adds-a-sum-up). `no` or `2` leaves it out |
 | A `red`, `review`, `fix`, `respond` or `ready` entry | None. `decide` sends nothing and names the key or command to use |
 
 A card at a gate can name the option [the plan is built on](gate_pick.md). Each label then says what its pick does.
