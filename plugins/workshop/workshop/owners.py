@@ -124,6 +124,8 @@ def _of_run(saved: Saved, run: Run) -> tuple[str, str]:
         return PERSON, "A draft waits for your review."
     if at_gate(run):
         return PERSON, "Only your click settles a gate."
+    if run.analysing and run.stands == "wait" and run.current is None:
+        return PERSON, "Publishing a page takes your go."
     if run.edit_digest:
         return PERSON, "Only you say yes to a protected edit."
     if (saved.engine.store.files(run) / MERGES).exists():

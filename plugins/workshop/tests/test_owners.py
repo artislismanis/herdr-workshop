@@ -59,7 +59,7 @@ class Owned(unittest.TestCase):
 
     def save(self, key="1", stands="stop", step=2, **fields):
         fields.setdefault("reason", "The verify step failed.")
-        run = Run("r", key, "/x", "main", PIPELINE, stands=stands, step=step, **fields)
+        run = Run("r", key, "/x", "main", fields.pop("pipeline", PIPELINE), stands=stands, step=step, **fields)
         self.store.save(run)
         return run
 
@@ -114,7 +114,7 @@ class Owned(unittest.TestCase):
             "a prompt in a pane": (lambda: self.save(reason="Agent build-1 is waiting for an answer in its pane. Look.", reason_code="question"), yours),
             "a talk": (lambda: self.save(stands="working", your_turn=True, reason=""), yours),
             "a draft review": (lambda: self.save(stands="finished", step=3, pr=PR, reason=""), yours),
-            "a page to publish": (lambda: self.save(stands="wait", step=3, reason="Publish `artifact` from the Principal?", reason_code="gate"), yours),
+            "a page to publish": (lambda: self.save(stands="wait", step=3, reason="Publish `artifact` from the Principal?", reason_code="gate", pipeline=PIPELINE | {"name": "analysis"}), yours),
             "a red base": (lambda: self.store.write("base-merges.json", {PR: {"repo": "r", "slug": "o/r", "branch": "main", "commit": "c1", "at": 1.0, "red": ["ci"], "red_at": 1.0, "done": True}}), yours),
             "changes requested": (lambda: self.pr(state="changes requested"), yours),
             "a PR of someone else": (lambda: self.pr(mine=False, state="needs review"), yours),
@@ -155,6 +155,7 @@ class Owned(unittest.TestCase):
         )]
         cases += [({"reason": CAPPED, "reason_code": "rounds", "risk": risk}, owner) for risk, owner in (("", "person"), ("high", "person"), ("medium", "principal"), ("low", "principal"))]
         cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "principal")]
+        cases += [({"stands": "wait", "step": 3, "reason": "Publish `artifact` from the Principal?", "reason_code": code, "pipeline": PIPELINE | {"name": "analysis"}}, "person") for code in [*reason_codes.CODES, "", "made-up"]]
         for fields, owner in cases:
             with self.subTest(**fields):
                 self.fresh()
