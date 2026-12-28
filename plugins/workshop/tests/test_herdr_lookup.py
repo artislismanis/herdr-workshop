@@ -300,6 +300,7 @@ class Ticks(unittest.TestCase):
         engine.advance.side_effect = advance
         engine.store = store
         engine.store.all = lambda: runs
+        engine.store.exists = lambda repo, key: True
         engine.store.load = lambda repo, key: next(r for r in runs if (r.repo, r.key) == (repo, key))
         with mock.patch.object(tools, "herdr_run", side_effect=subprocess.TimeoutExpired("herdr", 10)) as herdr, mock.patch.object(tools.time, "sleep"):
             tick.advance_all(engine)

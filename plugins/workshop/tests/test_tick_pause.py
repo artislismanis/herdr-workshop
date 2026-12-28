@@ -97,6 +97,7 @@ class Ticks(Case):
 
         def turn(run):
             self.slow(f"walk {run.key}", seconds, lambda: self.command(act=act) if run.key in asks else None)
+            self.store.save(run)
             return run
 
         self.patch(mock.patch.object(self.engine, "end_if_merged", turn))
@@ -510,10 +511,15 @@ class AnyOrder(Ticks):
 
         def advance(run):
             step(f"walk {run.key}")
+            self.store.save(run)
             return run
 
+        def land(run):
+            step(f"land {run.key}")
+            self.store.save(run)
+
         self.patch(mock.patch.object(self.engine, "end_if_merged", advance))
-        self.patch(mock.patch.object(self.engine, "land", lambda run: step(f"land {run.key}")))
+        self.patch(mock.patch.object(self.engine, "land", land))
         self.patch(mock.patch.object(merging, "_finish_or_end", lambda engine, cfg, url, pending: step(f"merge {url}")))
         for name in ("resume_answers", "check_approvals", "forget_updates", "restack_all", "start_reviews"):
             self.patch(mock.patch.object(tick, name, lambda *a, name=name: step(name)))
@@ -600,7 +606,7 @@ class AnyOrder(Ticks):
 
             def begin(engine, cfg, name, key, **_):
                 self.runs(key, stands="working")
-                self.slow(f"begin {key}", then=self.command)
+                self.slow(f"begin {key}", then=lambda: self.command(act=take))
                 return self.store.load(name, key)
 
             self.patch(mock.patch.object(tick, "begin", begin))
