@@ -93,7 +93,7 @@ Each panel answers one question.
 - **Spend by step** (`step`): which step costs most. The top five steps, and the rest as `other`.
 - **Spend by size and risk** (`size` and `risk`, split from `cell`): what a work item costs. One row for each size and risk, with the highest spend per work item first. [Work items in the spend panels](#work-items-in-the-spend-panels) says which work items count.
 - **Spend outside a size and risk**: what the rest costs. One row for each gap name but `no host`, and one for `PR run`. Each has its spend and share of the total.
-- **Lead spend per merged work item**: what the Principal and the Leads add to each work item. It divides all spend under `principal` and `lead` by the number of work items merged in the range.
+- **Chat cost per merged work item**: what the Principal and the Leads add to each work item. It divides all spend under `principal` and `lead` by the number of work items merged in the range.
 - **Spend by round** (`round`): how much rework costs. Rounds 4 and above sum into `4+`.
 - **Spend by work item and step** (`work_item` and `step`): which work items cost most. A table of the top 20 work items, one row for each work item and one column for each step.
 - **Cache writes by step: 5-minute vs 1-hour**: how each step writes the cache. A table of the top ten steps.
@@ -150,7 +150,7 @@ The `Middle work item` column is the median spend. One dear work item can sway a
 - A work item that changed size or risk counts once in both rows.
 - **Spend outside a size and risk** has the cost of one-shot calls too. Add its total to that of **Spend by size and risk** to get **Spend**.
 - Loki gives an error past 20,000 work items. To fix it, raise `max_query_series` in `telemetry/compose.yaml`, then [recreate the containers](#change-the-set-up). Keep the `topk` in **Spend by size and risk** higher than the new value.
-- **Lead spend per merged work item** needs [the events of workshop](#workshops-events), and is blank where no work item merged. Each event has the `host` of the machine that runs workshop. Pick All or that machine.
+- **Chat cost per merged work item** needs [the events of workshop](#workshops-events), and is blank where no work item merged. Each event has the `host` of the machine that runs workshop. Pick All or that machine.
 
 ## Workshop's events
 

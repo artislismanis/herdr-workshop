@@ -135,7 +135,7 @@ class Dashboard(unittest.TestCase):
 
     def test_lead_spend_is_over_distinct_merged_work_items(self):
         panel = panels()[15]
-        self.assertEqual((panel["title"], panel["type"]), ("Lead spend per merged work item", "stat"))
+        self.assertEqual((panel["title"], panel["type"]), ("Chat cost per merged work item", "stat"))
         spend, work_items = queries(panel)[0].split(" / ")
         self.assertIn('| role=~"principal|lead" | unwrap cost_usd', spend)
         self.assertTrue(work_items.startswith('count(count by (repo, work_item) (count_over_time({service_name="workshop"} | type="merged"'), work_items)

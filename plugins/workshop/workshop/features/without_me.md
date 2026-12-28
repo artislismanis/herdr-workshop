@@ -138,7 +138,7 @@ These four holds stop the tick and the Principal alike:
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
 
-[Landing from the tick](land.md#shared-holds) says how each one behaves.
+The page on [merges by the tick](land.md#shared-holds) says how each one behaves.
 
 ### A PR with no run
 

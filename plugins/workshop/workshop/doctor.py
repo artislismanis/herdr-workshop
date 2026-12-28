@@ -1133,7 +1133,7 @@ def quarantined(cfg: dict[str, Any], runs: Path) -> Result:
         unsure = ""
         try:
             source = make_source(name, cfg["repos"][name], cfg.get("jira", {}))
-            label = getattr(owner(source, key)[0], "label", "")  # a folder of intent files has none, so its quarantine stands as logged
+            label = getattr(owner(source, key)[0], "label", "")  # a folder of Markdown work items has none, so its quarantine stands as logged
             if label and label_for(label) not in source.labels(key):
                 continue
         except STOPS as failed:

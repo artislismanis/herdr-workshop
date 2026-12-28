@@ -676,7 +676,7 @@
     },
     {
       "id": 15,
-      "title": "Lead spend per merged work item",
+      "title": "Chat cost per merged work item",
       "type": "stat",
       "datasource": {
         "type": "loki",

@@ -556,7 +556,7 @@ def find_work_item(engine: Engine, cfg: dict[str, Any], work_item: str, create: 
     if several or not WORK_ITEM_KEY.fullmatch(key):
         work_items = make_source(name, cfg["repos"][name], cfg.get("jira", {}))
         found = listed_key(work_items, key) if isinstance(work_items, MultiSource) else ""
-        # An intent file's key is its name, and creating it again would write over it.
+        # The key of a Markdown work item is its name, and creating it again would write over it.
         if found:
             key = found
         elif not (isinstance(work_items, MarkdownSource) and work_items.has(key)):
@@ -574,7 +574,7 @@ def listed_key(work_items: MultiSource, typed: str) -> str:
     if colon and prefix in work_items.tables and bare and not bare[0].isspace():
         source = work_items.child(prefix)
         if isinstance(source, MarkdownSource) and not source.has(bare):
-            raise KeyError(f"no intent file named {bare} in {source.folder}")
+            raise KeyError(f"no Markdown work item named {bare} in {source.folder}")
         return typed
     if WORK_ITEM_KEY.fullmatch(typed):
         raise KeyError(f"say which source {typed} is in, as {' or '.join(f'{p}:{typed}' for p in work_items.tables)}")
