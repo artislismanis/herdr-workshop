@@ -25,7 +25,7 @@ from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
-from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
 from .pr_folds import SENT
@@ -38,7 +38,7 @@ from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
-from .store import FOCUS, HERDR, SIZING, Log, Run
+from .store import FOCUS, HERDR, SIZING, Run
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
@@ -206,7 +206,7 @@ class Board:
         self.events: list[dict[str, Any]] = []
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.last: dict[tuple[str, str], str] = {}
-        self.log, self.restarts = Log(self.store.root / "events.jsonl"), 0
+        self.log, self.restarts = self.store.log, 0  # the one `Store.history` reads, so the log is kept once
         self.parsed: dict[str, tuple[tuple[int, int, int], Run]] = {}  # what each run file gave, for `Store.all`
         self.reading = threading.Lock()  # one read at a time, as they share the log and the parsed runs
         self.aside: Aside | None = None  # the read at work beside the keys
@@ -315,8 +315,9 @@ class Board:
         """Reads what changed and works out the numbered list. It can run beside the keys, so it changes nothing that shows."""
         with self.reading:
             started = time.perf_counter()
-            events = self.log.read()
-            by_run, restarts = self.log.by_run, self.log.restarts
+            with self.log.reading:  # `Store.history` reads this log in other threads
+                events = self.log.read()
+                by_run, restarts = self.log.by_run, self.log.restarts
             fields: dict[str, Any] = {}
             standing = None
             if was.put_off or self.moves_the_list(was, stamp, events, restarts):
@@ -562,7 +563,7 @@ class Board:
                 report = hidden.command_file(files, run.phase, "log") if run.phase.startswith("proof-") else files / files_name(step)
                 lines = [line for line in report.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
                 return pulse("command", now, report.stat().st_mtime, tuple(clean(line) for line in lines[-3:]), width=width - 8)
-            if step["kind"] == "ci":
+            if step["kind"] == "ci" or run.phase == BESIDE:
                 return pulse("ci", now, checks=tuple(json.loads((files / CI_LIVE).read_text(encoding="utf-8"))["checks"]))
             if step["kind"] == "copilot":
                 return pulse("copilot", now, run.started_at)

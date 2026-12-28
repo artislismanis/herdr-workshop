@@ -166,7 +166,7 @@ class Table(Case):
     def disputing(self, said):
         """A run with a security step too, whose builder has answered ai-review's blocking finding with these disputes."""
         pipeline = to_draft("proof")
-        pipeline["steps"].insert(-1, {"id": "security", "kind": "agent", "prompt": "security.md"})
+        pipeline["steps"].append({"id": "security", "kind": "agent", "prompt": "security.md"})
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build", built())
@@ -376,6 +376,13 @@ class Bugs(Proving):
         run = self.finish_agent(run, run.step_agent, "build", built())
         self.assertIn("no `## Regression test`", self.goes_back(run))
 
+    def back_to_build(self, run):
+        """The findings wait for the checks to settle, then go to the builder."""
+        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nVERDICT: CHANGES_NEEDED\n")
+        self.assertEqual(run.current["id"], "ai-review")
+        self.now += CI_SETTLE + 1
+        return self.engine.advance(run)
+
     def test_a_solo_run_proves_its_bug_and_fixes_it_in_the_one_agent(self):
         with mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": str(self.root / "none")}):
             pipeline = load("delivery-solo")
@@ -389,7 +396,7 @@ class Bugs(Proving):
         self.assertEqual(run.current["id"], "ai-review")
         self.assertEqual([(e["bug"], e["skipped"], e["base"], e["head"]) for e in self.events(run, "proof")], [(True, False, "1", "0")])
         self.assertEqual(self.file("departures.md"), said.lstrip())
-        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nVERDICT: CHANGES_NEEDED\n")
+        run = self.back_to_build(run)
         self.assertEqual((run.current["id"], self.tools.prompts[-1][0]), ("build", "ws-fd420d-de-1"))
 
     def test_a_solo_run_gives_each_step_its_own_kind_of_token_in_either_order(self):
@@ -403,7 +410,7 @@ class Bugs(Proving):
         run = self.finish_agent(run, "ws-fd420d-de-1", "build", built())
         run = self.ran(self.ran(run, "base", 1), "head", 0)
         self.assertEqual((run.current["id"], self.tools.kinds[-1], json.loads(self.tools.local)["env"]), ("ai-review", ("start", True), {"GH_TOKEN": "read"}))
-        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nVERDICT: CHANGES_NEEDED\n")
+        run = self.back_to_build(run)
         self.assertEqual((run.current["id"], self.tools.kinds[-1], self.tools.started.count("ws-fd420d-de-1")), ("build", ("start", False), 2))  # the reviewer left the other kind's token in the file
         self.assertEqual(self.tools.local, self.engine.store.read("local-settings.json")[run.worktree]["wrote"])
         self.assertEqual(json.loads(self.tools.local)["env"], {"GH_TOKEN": "build"})
@@ -431,7 +438,7 @@ class Bugs(Proving):
         self.assertEqual(run.current["id"], "ai-review")
         self.assertIn("work-item.md` changed", (self.kept() / "prompt-ai-review-1.md").read_text(encoding="utf-8"))
         self.assertTrue(self.engine.store.load("repo", "DE-1").work_item_changed)  # the agent that read the old brief hasn't been told
-        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nVERDICT: CHANGES_NEEDED\n")
+        run = self.back_to_build(run)
         self.assertEqual(run.current["id"], "build")
         self.assertIn("work-item.md` changed", (self.kept() / "prompt-build-2.md").read_text(encoding="utf-8"))
         self.assertFalse(self.engine.store.load("repo", "DE-1").work_item_changed)
@@ -639,7 +646,7 @@ class Interrupted(Proving):
                     self.assertIn(words, run.reason)
 
     def test_a_stop_during_the_base_run_puts_the_files_back_and_a_pass_moves_on_with_them(self):
-        def fails(pid):
+        def fails(pid, started=""):
             raise OSError("not allowed")
 
         run = self.to_proof()
@@ -649,6 +656,29 @@ class Interrupted(Proving):
         del self.tools.stop_command
         run = self.engine.accept(run)
         self.assertEqual((run.current["id"], run.proof_laid, self.tools.laid[-1], self.tools.stopped), ("ai-review", False, "head-tree", [4242]))
+        self.assertEqual(self.tools.stopped_started, ["began-1"])  # by the restore
+
+    def test_a_test_past_its_limit_is_looked_for_and_stopped_by_its_start_time(self):
+        run = self.past_the_limit(self.to_proof())
+        self.assertEqual((self.tools.running_started[0], self.tools.stopped_started), ((4242, "began-1"), ["began-1"]))
+
+    def test_a_stop_just_after_the_test_began_ends_it_by_its_start_time(self):
+        logged = self.engine.store.event
+
+        def fails(run, kind, **fields):
+            if run.phase == "proof-base":
+                raise OSError("disk full")
+            logged(run, kind, **fields)
+
+        self.engine.store.event = fails
+        run = self.to_proof()
+        self.assertEqual((run.stands, run.command_pid, run.command_started, self.tools.stopped_started), ("stop", 0, "", ["began-1"]))
+
+    def test_a_checkout_that_goes_mid_test_stops_it_by_its_start_time(self):
+        run = self.to_proof()
+        shutil.rmtree(run.worktree)
+        self.engine.advance(run)
+        self.assertEqual(self.tools.stopped_started[:1], ["began-1"])
 
     def test_an_error_mid_proof_puts_the_files_back_before_stopping(self):
         def fails(*args, **kwargs):
@@ -666,8 +696,9 @@ class Interrupted(Proving):
         self.assertIn("git checkout head-tree -- .", run.reason)
         with self.assertRaises(Stop):
             self.engine._commit(run, self.tools.work, "DE-1")
+        commits = list(self.tools.commits)
         run = self.engine.accept(run)
-        self.assertEqual((run.stands, self.tools.commits), ("stop", []))
+        self.assertEqual((run.stands, self.tools.commits), ("stop", commits))
         self.assertIn("Putting the change's files back", run.reason)
         self.tools.lay_fails = False
         run = self.engine.retry(run)

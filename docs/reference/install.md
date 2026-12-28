@@ -65,7 +65,7 @@ Workshop puts its worktrees under `~/.herdr/worktrees`, whatever your own worktr
 | hunk | Reviews can't open in a pane. Read the PR on GitHub |
 | plannotator | You can't comment on a plan or a report in a pane beside its agent |
 | The timer for `workshop tick` | A queued work item starts only when you run `workshop tick` |
-| `gitleaks` | The `security` step skips it |
+| `gitleaks` | The `security` step skips it, and so does [the check before the push of an early PR](pipelines.md#gitleaks-reads-the-commits-before-each-push) |
 | `uvx` | The `security` step skips the scanners `zizmor` and `ruff`, which `uvx` runs |
 | The scripts `hunk-pr-notes` and `hunk-pr-push` | hunk doesn't show the threads of a PR, and can't post your review |
 | The worktrunk hook `sync-default-branch` | A run can start from an old copy of the base. Pull the base first |
@@ -110,6 +110,7 @@ With `$CLAUDE_CONFIG_DIR` set, each path under `~/.claude` moves there. `~/.clau
 | `~/.claude/skills/use-workshop/SKILL.md` | A skill for working with the runs of workshop. It reads state through `--json`. It sorts the commands into those that read and those that act for you. It brings a decision to you as one question | Refreshed |
 | `~/.claude/skills/hunk-review/SKILL.md` | The skill that comes with hunk, so it matches the installed binary. Needs hunk | Refreshed |
 | `~/.claude/skills/herdr/SKILL.md` | The agent skill that `herdr --skill` prints, so it matches the installed binary. Needs herdr | Refreshed |
+| `~/.claude/settings.json` | Two hooks on the question box, so [your click settles a gate](../../plugins/workshop/workshop/features/without_me.md#settling-a-gate-on-your-click) from any Claude session. Your other settings and hooks stay. A session that is open already needs a restart. A file that isn't valid JSON is left alone. Needs herdr | Added if missing |
 | `~/.claude.json`, `diffSidebarOpen` | Set to `false`, as you review in hunk. The diff panel of Claude Code would open over the agent | Left alone once the key is there, whatever its value |
 | `~/.claude.json`, trust for `~/.local/state/workshop/runs` | Marks the folder as trusted. Each run gives its agent a folder in there. Claude Code asks you to trust an added folder. That question would stop a run that nobody watches. With `$XDG_STATE_HOME` set, the folder is under that | Left alone once trusted |
 | The herdr integration for Claude | `herdr integration install claude`. It adds a hook, so herdr can resume Claude sessions after a server restart. Needs herdr | Installed if missing or not current |

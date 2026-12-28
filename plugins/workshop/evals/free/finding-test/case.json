@@ -1,5 +1,5 @@
 {
-  "about": "A review's blocking finding with a test: red at the code it read, green once the rework lands it, then re-reviewed and the draft PR opened.",
+  "about": "A review's blocking finding with a test: red at the code it read, green once the rework lands it, then re-reviewed, on the one draft PR opened before the reviews.",
   "actions": [
     {
       "start": "DE-1",
@@ -51,14 +51,15 @@
               "tasks READY",
               "build",
               "qa SKIPPED",
+              "open-pr",
               "proof PASS",
               "ai-review CHANGES_NEEDED",
               "build",
               "qa PASS",
+              "open-pr",
               "proof PASS",
               "ai-review PASS",
               "pr-text READY",
-              "open-pr",
               "ci PASS",
               "copilot PASS"
             ],

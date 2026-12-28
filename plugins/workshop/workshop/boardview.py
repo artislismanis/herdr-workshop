@@ -743,7 +743,7 @@ class Landing:
         """Why a PR that has left draft gets no merge until you give a go, or nothing. One the tick never marked ready is with people."""
         why = self.refused(url) if self.marks.get(url, {}).get("ready") else ""
         if entry := self.entry(url):
-            return why if entry.get("tick") else ""
+            return why if entry.get("tick") else self.refused(url) if entry.get("aside") else ""
         if url in self.dropped:
             return self.dropped[url]["why"]
         return "" if url in self.merged else self.cancelled.get(url, "") or why
@@ -756,9 +756,10 @@ class Landing:
         if work_item and (entry is None or entry.get("tick") or entry.get("no_go")) and not self.allows(work_item):  # no go of yours covers it
             return ""
         if entry:
-            if entry.get("tick") and self.refused(url):
+            judged = entry.get("tick") or entry.get("aside")  # else the verdict isn't on this merge
+            if judged and self.refused(url):
                 return ""
-            if later and entry.get("tick"):
+            if later and judged:
                 return later
             if entry.get("fixing") and not entry.get("fixed"):
                 return f"{entry['fixing']} is at work on it"

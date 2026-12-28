@@ -361,7 +361,7 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
 def write(engine: Engine, cfg: dict[str, Any]) -> Path:
     """Writes the page whole, and takes off each line whose work item has ended."""
     path = engine.store.root / PAGE
-    with locked(engine), engine.store.log_kept():
+    with locked(engine):
         try:
             state, unread = saved(engine), ""
         except ToolError as failed:

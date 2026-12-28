@@ -88,7 +88,7 @@ To turn it on for half the runs, save this as `~/.config/workshop/pipelines/deli
 
 ```toml
 work_item_stage = "Plan and Design"
-steps = ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"]
+steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci", "copilot"]
 
 [step.ai-review]
 trial = { prompt = "ai-review-light.md", again = "ai-re-review-light.md", share = 50 }

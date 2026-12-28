@@ -12,7 +12,7 @@ from ..engine_base import HELD_CHECK, RETRY_AFTER, STOPS, delivers, files_of, pl
 from ..events import ID, NAME, Event, Field, said_no
 from ..pipeline import contract_text, role_settings, workflow_files
 from ..review import section, verdicts
-from ..said import PERSON, said_by
+from ..said import said_by
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit
@@ -300,8 +300,8 @@ def decided(engine: Any, run: Run) -> str:
         return f"{against}, whose plan you approved or have been asked to"
     log = [e for e in engine.store.history() if e["repo"] == run.repo]
     ours = {run.key, f"prep-{run.key}"} | {e["key"] for e in log if e["type"] == "part_filed" and e["part"] == run.key}  # the talk that split it off planned it
-    if given := [e.get("by") for e in answers.not_principals(engine.store) if e["repo"] == run.repo and e["key"] in ours and e["answer"] != e["act"]]:
-        return f"{against}, where {'you gave an answer or a note' if PERSON in given else 'an answer or a note was given'}"
+    if given := [e for e in answers.not_principals(engine.store) if e["repo"] == run.repo and e["key"] in ours and e["answer"] != e["act"]]:
+        return f"{against}, where {'you gave an answer or a note' if any(map(answers.from_person, given)) else 'an answer or a note was given'}"
     for e in log:
         if e["key"] in ours and decides(e):
             return f"{against}, where the log has `{e['what'] if e['type'] == 'intervened' else e['type']}`, which can hold a decision of yours"
@@ -315,7 +315,7 @@ def pass_on(engine: Any, run: Run, other: Run, clash: dict[str, Any]) -> None:
     """Leaves the other run a note of the rule it has to follow, once."""
     if any(clash["id"] in one["text"] for one in other.guidance):
         return
-    if other.pr:
+    if other.pr_settled:
         raise ToolError("its PR is open")
     rule = clash["ruling"]
     text = f"The Principal weighed a clash between this plan and the plan of {run.key}. The rule of {run.key} holds: {clash['ours']} It replaces this rule: {clash['theirs']} Why: {rule['why']} (clash {clash['id']})"
@@ -498,6 +498,8 @@ def consult(engine: Any, cfg: dict[str, Any]) -> list[dict[str, Any]]:
 def settle(engine: Any, looks: list[dict[str, Any]]) -> None:
     """Saves each ruling before anything acts on it, so a kill in between loses none."""
     for found in looks:
+        if not engine.store.exists(found["repo"], found["key"]):  # one gone run leaves the rest
+            continue
         run = engine.store.load(found["repo"], found["key"])
         if not waits(run) or operator.set_aside(engine, run):
             continue

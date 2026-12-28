@@ -113,8 +113,8 @@ class Landing:
         """Ends one run in whatever state it is. A failure is logged, and the next tick tries again."""
         try:
             if run.command_pid:
-                self.tools.stop_command(run.command_pid)
-                run.command_pid = 0
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+                run.set_command()
             self._restore_proof(run)  # a delivery's checkout outlives its fix
             self._let_go(run, keep=False)
             self._end_wait(run)
@@ -122,7 +122,8 @@ class Landing:
                 self.tools.notify(f"Workshop: {run.key} {how}", f"{run.pr} {left}")
             run.reason, run.phase = "", ""
             self._end_github_wait(run)
-            run.blocked_at, run.command_pid, run.preflighting = 0.0, 0, False
+            run.blocked_at, run.preflighting = 0.0, False
+            run.set_command()
             self.store.event(run, "ended", state=how, **run.conclude(how))
             self.save(run)
             self._release(run)

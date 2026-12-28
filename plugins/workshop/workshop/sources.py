@@ -319,9 +319,13 @@ class GitHubSource:
     def ready_now(self) -> list[str]:
         return self._labelled(stored=False)
 
-    def _labelled(self, *, stored: bool) -> list[str]:
-        only = f"&labels={urllib.parse.quote(self.label, safe='')}"
-        return sorted((str(i["number"]) for i in self._open(NUMBERS, only, stored=stored)), key=int)
+    def taken(self) -> list[str]:
+        """The open work items that have the claimed label, all of them."""
+        return self._labelled(f"{self.label}-claimed", stored=True, every=True)
+
+    def _labelled(self, label: str = "", *, stored: bool, every: bool = False) -> list[str]:
+        only = f"&labels={urllib.parse.quote(label or self.label, safe='')}"
+        return sorted((str(i["number"]) for i in self._open(NUMBERS, only, stored=stored, every=every)), key=int)
 
     def _open(self, shape: Any, only: str = "", *, stored: bool, every: bool = False) -> list[dict[str, Any]]:
         """The open issues, the newest 200 at most unless `every` is set. GitHub lists PRs among them, so a page of 100 can hold fewer."""
@@ -1862,10 +1866,12 @@ class MultiSource:
     def key(self, prefix: str, bare: str) -> str:
         return f"{prefix}:{bare}"
 
-    def _each(self, read: Callable[[EditableSource], list[T]]) -> list[tuple[str, T]]:
+    def _each(self, read: Callable[[EditableSource], list[T]], provider: str = "") -> list[tuple[str, T]]:
         """What every source has, with its prefix. One that fails is noted in failed, and the others are still read."""
         self.failed, found = {}, []
-        for prefix in self.tables:
+        for prefix, table in self.tables.items():
+            if provider and table["source"] != provider:
+                continue
             try:
                 source = self.child(prefix)
                 if gone := folder_gone(source):
@@ -1883,6 +1889,10 @@ class MultiSource:
 
     def held(self) -> list[str]:
         return [self.key(prefix, bare) for prefix, bare in self._each(lambda source: source.held() if hasattr(source, "held") else [])]
+
+    def taken(self) -> list[str]:
+        """The taken work items of the GitHub sources alone."""
+        return [self.key(prefix, bare) for prefix, bare in self._each(lambda source: source.taken(), "github")]  # type: ignore[attr-defined]
 
     def backlog(self, *, stored: bool = True, every: bool = False) -> list[Item]:
         return [Item(self.key(prefix, i.key), i.title, i.labels, i.queued, i.url) for prefix, i in self._each(lambda source: _backlog(source, stored=stored, every=every))]

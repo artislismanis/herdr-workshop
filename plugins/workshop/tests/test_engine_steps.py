@@ -203,6 +203,7 @@ class Commands(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertTrue(run.reason.startswith("login: preflight didn't finish in 2 minutes"))
         self.assertEqual((self.tools.stopped, self.tools.commands, run.phase, run.preflighting), ([4242], ["login"], "", False))
+        self.assertEqual((self.tools.stopped_started, run.command_started), (["began-1"], ""))
 
     def test_a_qa_whose_process_died_twice_stops_at_the_next_tick(self):
         run = self.at_qa({"qa": "x"})
@@ -215,9 +216,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(rules.match(run.reason, run.reason_code), rules.DIED)
         self.assertTrue(operator.stopped(run))
         self.assertFalse([e for e in self.engine.store.events(run) if e.get("verdict") == "FAILED"])
+        self.assertEqual((set(self.tools.running_started), self.tools.stopped_started), ({(4242, "began-1")}, ["began-1"]))
         self.tools.dead = set()
         run = self.engine.retry(run)
         self.assertEqual((run.stands, run.phase, self.tools.commands), ("working", "prompted", ["x", "x"]))
+        self.assertEqual(run.command_started, "began-2")
 
     def test_a_qa_that_died_past_its_limit_says_it_died(self):
         run = self.at_qa({"qa": "x"})
@@ -228,7 +231,7 @@ class Commands(unittest.TestCase):
     def test_a_qa_that_ends_with_its_exit_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "x"})
         file = self.engine.store.files(run) / "qa.exit"
-        self.tools.running = lambda pid: file.write_text("0\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         self.assertEqual(self.engine.advance(run).current["id"], "after")
 
     def test_a_qa_that_died_after_changing_files_waits_for_you(self):
@@ -267,14 +270,14 @@ class Commands(unittest.TestCase):
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
         file = self.engine.store.files(run) / "qa.preflight"
-        self.tools.running = lambda pid: file.write_text("0\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         run = self.engine.advance(run)
         self.assertEqual((run.stands, self.tools.commands), ("working", ["login", "make test"]))
 
     def test_a_preflight_that_ended_with_a_failing_file_is_a_login(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
         file = self.engine.store.files(run) / "qa.preflight"
-        self.tools.running = lambda pid: file.write_text("1\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("1\n", encoding="utf-8") and False
         self.assertTrue(self.engine.advance(run).reason.startswith("login: preflight failed"))
 
     def test_preflight_goes_only_before_a_qa_that_runs(self):
@@ -419,7 +422,7 @@ class RealCommand(unittest.TestCase):
         self.assertEqual((self.read("qa.exit").strip(), "Failed" in self.read("qa.md")), ("0", False))
 
     def test_a_command_past_its_limit_wakes_workshop(self):
-        pid = self.start("sleep 30", limit=0.1)
+        pid, _ = self.start("sleep 30", limit=0.1)
         self.addCleanup(Tools().stop_command, pid, 0)
         self.until(lambda: self.read("woke"))
         self.assertEqual(self.read("qa.exit"), "")
@@ -430,14 +433,14 @@ class RealCommand(unittest.TestCase):
         self.assertEqual(self.read("woke"), "x\n")
 
     def test_stopping_ends_the_whole_tree_and_keeps_the_output(self):
-        pid = self.start("echo so far; sh -c 'sleep 30 & wait'")
+        pid, _ = self.start("echo so far; sh -c 'sleep 30 & wait'")
         self.until(lambda: self.read("qa.md"))
         Tools().stop_command(pid, 5)
         self.until(lambda: self.gone(pid))
         self.assertEqual(self.read("qa.md"), "so far\n")
 
     def test_a_command_that_ignores_the_stop_is_killed_after_the_grace(self):
-        pid = self.start("trap '' TERM; echo ready; sleep 30")
+        pid, _ = self.start("trap '' TERM; echo ready; sleep 30")
         self.until(lambda: self.read("qa.md"))
         Tools().stop_command(pid, 0.3)
         self.until(lambda: self.gone(pid))
@@ -471,11 +474,12 @@ class PrText(Case):
         (self.kept() / "pr.md").write_text(text, encoding="utf-8")
         return self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
 
-    def test_the_pr_and_commit_take_the_title_and_text_it_wrote(self):
+    def test_the_pr_takes_the_title_and_text_it_wrote(self):
         run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.stands, "finished")
-        self.assertEqual(self.tools.commits, ["DE-1 Move the facts"])
-        self.assertEqual(self.tools.created_with[1], f"{SUMMARY}\n<details><summary>Description: Why.</summary>\n\n## Description\n\nWhy.\n\n</details>\n\n<details><summary>Related Issue: DE-1</summary>\n\n## Related Issue\n\nDE-1\n\n</details>\n\n<details><summary>How to revert: Revert the squash commit.</summary>\n\n## How to revert\n\nRevert the squash commit.\n</details>")
+        self.assertEqual(self.tools.commits, ["DE-1: Title"])
+        self.assertEqual(self.tools.edited_with[0], "DE-1 Move the facts")
+        self.assertEqual(self.tools.edited_with[1], f"{SUMMARY}\n<details><summary>Description: Why.</summary>\n\n## Description\n\nWhy.\n\n</details>\n\n<details><summary>Related Issue: DE-1</summary>\n\n## Related Issue\n\nDE-1\n\n</details>\n\n<details><summary>How to revert: Revert the squash commit.</summary>\n\n## How to revert\n\nRevert the squash commit.\n</details>")
 
     def test_a_heading_left_out_goes_back_once_with_what_is_missing(self):
         run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## How to revert\n\nRevert the squash commit.")
@@ -501,41 +505,41 @@ class PrText(Case):
         self.built = self.BUILT
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(self.ROW, self.tools.created_with[1])
-        self.assertIn("## How to revert", self.tools.created_with[1])
+        self.assertIn(self.ROW, self.tools.edited_with[1])
+        self.assertIn("## How to revert", self.tools.edited_with[1])
 
     DEPARTURES = "## Departures\n\n- S3: a second parser, because the first can't stream.\n"
 
     def test_a_departures_section_left_out_or_reworded_goes_back(self):
         self.built = f"{self.BUILT}\n{self.DEPARTURES}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n## Departures\n\n- S3: a second parser.")
-        self.assertEqual((run.current["id"], self.tools.created), ("pr-text", 0))
+        self.assertEqual((run.current["id"], hasattr(self.tools, "edited")), ("pr-text", False))
         self.assertIn("missing this line of `## Departures`: - S3: a second parser, because the first can't stream.", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
     def test_a_departures_section_carried_word_for_word_reaches_the_pr(self):
         self.built = f"{self.BUILT}\n{self.DEPARTURES}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n{self.DEPARTURES}")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(self.DEPARTURES.strip(), self.tools.created_with[1])
+        self.assertIn(self.DEPARTURES.strip(), self.tools.edited_with[1])
 
     def test_a_departure_from_the_plan_reaches_the_pr(self):
         said = "## Departures\n\n- The plan said to keep a second list.\n  I filtered the first one instead:\n  - a second list can drift from it.\n"
         self.built = f"{self.BUILT}\n{said}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n{said}")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(said.strip(), self.tools.created_with[1])
+        self.assertIn(said.strip(), self.tools.edited_with[1])
 
     def test_a_missing_row_and_how_to_revert_go_back(self):
         self.built = self.BUILT
         run = self.written(self.TEXT)
-        self.assertEqual((run.stands, run.current["id"], self.tools.created), ("working", "pr-text", 0))
+        self.assertEqual((run.stands, run.current["id"], hasattr(self.tools, "edited")), ("working", "pr-text", False))
         problems = (self.kept() / "open-pr.md").read_text(encoding="utf-8")
         self.assertIn(f"missing this row of the acceptance criteria table: {self.ROW}", problems)
         self.assertIn("no `## How to revert` section", problems)
 
     def test_how_to_revert_is_needed_where_the_builder_left_it_out(self):
         run = self.written(self.TEXT)
-        self.assertEqual((run.current["id"], self.tools.created), ("pr-text", 0))
+        self.assertEqual((run.current["id"], hasattr(self.tools, "edited")), ("pr-text", False))
         self.assertIn("no `## How to revert` section", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
 class Standards(Case):
@@ -673,24 +677,21 @@ class StandardsEdits(unittest.TestCase):
 class TableAsPrBody(Case):
     def test_a_run_without_pr_text_opens_its_pr_with_the_builders_table(self):
         row = "| Keeps the lines | pass | `test_keeps` |"
-        run = self.to_verify()
-        (self.kept() / "build.md").write_text(f"## Acceptance criteria\n\n| Criterion | Status | Evidence |\n|---|---|---|\n{row}\n", encoding="utf-8")
-        self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
+        self.finish_agent(run, run.step_agent, "build", f"## Acceptance criteria\n\n| Criterion | Status | Evidence |\n|---|---|---|\n{row}\n")
         self.assertIn(row, self.tools.created_with[1])
 
 class RefusedCommit(Case):
     def test_a_refused_commit_goes_back_to_the_builder_with_the_checks_output(self):
-        run = self.to_verify()
         self.tools.commit_all = mock.Mock(side_effect=[CommitRefused("git commit failed:\nvale: 3 errors in docs/a.md"), None])
-        run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
+        run = self.to_verify()
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"))
         self.assertIn("vale: 3 errors in docs/a.md", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
         self.assertIn("The repo's commit checks refused the commit", self.tools.prompts[-1][1])
 
     def test_a_commit_that_fails_for_another_reason_still_stops(self):
         self.tools.commit_fails = True
-        run = self.finish_agent(self.to_verify(), "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
-        self.assertEqual(run.stands, "stop")
+        self.assertEqual(self.to_verify().stands, "stop")
 
 class Throttled(Case):
     def test_a_held_step_starts_nothing_then_carries_on(self):

@@ -1,4 +1,7 @@
 import isolation  # noqa: F401
+import os
+import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -8,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.covering import MOST, commands  # noqa: E402
+from workshop.covering import MOST, _near, commands  # noqa: E402
 from workshop.engine import Engine, Stop  # noqa: E402
 from workshop.engine_base import FULL_SUITE  # noqa: E402
 from workshop.launch import bad_commands  # noqa: E402
@@ -63,7 +66,47 @@ class Files(unittest.TestCase):
         self.assertEqual(len(ran.split()) - 1, MOST + 1)  # a changed one is on top of the cap
         self.assertTrue(ran.startswith("pytest py/test_edited.py py/test_engine.py "))
         self.assertIn(f"{MOST} of the {MOST + 6} that cover changed code", said)
-        self.assertIn(f"Left to CI: py/test_n{MOST - 1:02}.py", said)
+        self.assertIn(f"Left to CI: 6, closest first: py/test_n{MOST - 1:02}.py", said)
+
+    def test_the_note_counts_every_file_left_and_names_the_closest_ten(self):
+        for number in range(MOST + 25):
+            self.write(f"py/test_n{number:02}.py", "import engine\n")
+        said = self.picked("app/engine.py")[0]
+        self.assertTrue(said.endswith(f"Left to CI: 25, closest first: {', '.join(f'py/test_n{number:02}.py' for number in range(MOST, MOST + 10))}"), said)
+
+    def test_the_same_files_run_in_the_same_order_and_ten_left_are_named_at_most(self):
+        def before(found, changed):  # which files ran before the note was cut short
+            tests = sorted({path for paths in found.values() for path in paths})
+            edited = [path for path in tests if path in changed]
+            near = _near(self.work, [path for path in tests if path not in edited], [path for path in changed if path not in tests])
+            return [*edited, *near[:MOST]], near[MOST:]
+
+        pool = [f"{folder}/test_{stem}{number:02}.py" for folder in ("py", "py/deep") for stem in ("engine_", "other_") for number in range(30)]
+        for path in pool:
+            self.write(path)
+        for seed in range(100):
+            pick = random.Random(seed)
+            found = {"py/*.py": sorted(pick.sample(pool, pick.randrange(len(pool))))}
+            for path in found["py/*.py"]:
+                self.write(path, "import engine\n" * pick.randrange(3))
+            changed = ["app/engine.py", *pick.sample(pool, pick.randrange(4))]
+            ran, left = before(found, changed)
+            said, *got = commands(self.work, {"py/*.py": "run {files}"}, found, changed)
+            with self.subTest(seed=seed):
+                self.assertEqual([item.split()[1:] for item in got if not item.startswith("#")], [ran] if ran else [])
+                self.assertEqual(re.findall(r"py/\S+?\.py", said), left[:10])
+
+    def test_qa_starts_on_a_change_that_2000_test_files_cover(self):
+        for number in range(2000):
+            self.write(f"py/test_engine_covered_by_many_files_{number:04}.py")
+        got = self.picked("app/engine.py", touched={"py/test_*.py": "echo ran {files}"})
+        report, finished = self.work / "qa.md", self.work / "qa.exit"
+        started, popen = [], subprocess.Popen
+        with mock.patch("subprocess.Popen", lambda *args, **options: started.append(popen(*args, **options)) or started[-1]):
+            Tools().start_command(["true", *got], self.work, report, finished)
+        started[0].wait()
+        self.assertEqual(finished.read_text(encoding="utf-8").strip(), "0")
+        self.assertIn("\nran py/test_engine_covered_by_many_files_0000.py ", report.read_text(encoding="utf-8"))
 
     def test_no_test_for_the_change_is_said(self):
         self.write("tests/a.bats")

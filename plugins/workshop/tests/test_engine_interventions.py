@@ -130,14 +130,13 @@ class Resume(Case):
     def test_a_failed_commit_stops_and_resume_finishes_without_rerunning_agents(self):
         self.tools.commit_fails = True
         run = self.to_verify()
-        run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertEqual(run.stands, "stop")
         self.assertIn("empty ident name", run.reason)
         prompts = len(self.tools.prompts)
         self.tools.commit_fails = False
         run = self.engine.resume(run)
-        self.assertEqual(run.stands, "finished")
-        self.assertEqual(len([p for p in self.tools.prompts if "your-review" not in p[1]]), prompts)
+        self.assertEqual((run.stands, run.current["id"]), ("working", "ai-review"))
+        self.assertEqual(len(self.tools.prompts), prompts + 1)  # the review alone
 
     def test_a_resume_moves_the_work_item_back_from_blocked(self):
         self.tools.commit_fails = True
@@ -604,6 +603,12 @@ class PlanningAgain(Case):
         self.assertTrue((self.kept() / "stale-1.tasks.md").exists())
         self.assertFalse((self.kept() / "context.md").exists())
         self.assertEqual(acted(self.engine), [("rethink", "build")])
+
+    def test_rethink_stops_a_command_still_saved_by_its_start_time(self):
+        run = self.planned()
+        run.set_command(4242, "began")  # as a stop that failed leaves it
+        again = self.engine.rethink(run)
+        self.assertEqual((self.tools.stopped_started, again.command_pid, again.command_started), (["began"], 0, ""))
 
     def test_rethink_stops_on_a_tag_before_anything_changes(self):
         run = self.planned()

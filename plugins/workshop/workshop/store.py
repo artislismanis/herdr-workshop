@@ -3,8 +3,10 @@
 import contextlib
 import json
 import os
+import pickle
 import sys
 import tempfile
+import threading
 from dataclasses import InitVar, asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +14,7 @@ from typing import Any, Callable, Iterator
 
 from . import old_names
 from .events import STOPS, check, logged_as
-from .pipeline import moves_branch, read_together
+from .pipeline import moves_branch, read_together, reviewed_at
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
 from .review import read_agent_file
 from .shell import ToolError
@@ -64,6 +66,7 @@ class Run:
     step_pane: str = ""
     step_agent: str = ""
     command_pid: int = 0
+    command_started: str = ""  # when command_pid began, as /proc says, which tells it from a later process with its number
     preflighting: bool = False  # the command running is preflight, which goes before qa
     qa_tree: str = ""  # the worktree as it was before qa, which has to leave it that way
     qa_failed_tree: str = ""  # the files qa last failed on, as a fix that changes none would fail the same way
@@ -163,6 +166,12 @@ class Run:
     fix_read: bool = False  # both reviewers have read this conflict fix, so the run skips its steps
     below: str = ""  # the work item whose open PR this branch sits on, until that PR merges
     below_head: str = ""  # the commit of that PR this branch last moved onto
+    checks_at: float = 0.0  # when the push for an early PR went out, which its reviews' wait for the checks counts from
+    checks_started: str = ""  # the commit whose checks the repo's `ci` command started, on an early PR
+    text_up: str = ""  # on an early PR, its URL and a digest of the final text that went up once the reviews were over, with what it was checked against
+    leaks_told: list[str] = field(default_factory=list)  # the secrets that the last stop before an early push named
+    leaks_accepted: list[str] = field(default_factory=list)  # those a retry went ahead with after that stop, which each push passes
+    leaks_noticed: bool = False  # the last scan that worked found a secret in a tick's move, which no stop has named
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
@@ -504,8 +513,31 @@ class Run:
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
 
+    def set_command(self, pid: int = 0, started: str = "") -> None:
+        """Saves the command now running, or none. Both are set as one, so no start time outlives its number."""
+        self.command_pid, self.command_started = pid, started
+
     def index_of(self, step_id: str) -> int:
         return [s["id"] for s in self.pipeline["steps"]].index(step_id)
+
+    @property
+    def opens_early(self) -> bool:
+        """Its PR opens before its reviews."""
+        return not self.on_a_pr and reviewed_at(self.pipeline.get("steps", [])) >= 0
+
+    @property
+    def pr_settled(self) -> bool:
+        """It has a PR whose reviews have been over once, so other runs no longer wait for it."""
+        return bool(self.pr) and bool(self.text_up or not self.opens_early)
+
+    def ci_beside(self, step: dict[str, Any]) -> dict[str, Any] | None:
+        """The `ci` step whose checks run beside this review, where both send work back to one step."""
+        steps = self.pipeline["steps"]
+        if not (self.pr and self.opens_early) or step["id"] not in ("ai-review", "security") or moves_branch(step):
+            return None
+        ci = next((one for one in steps if one["kind"] == "ci" and not moves_branch(one)), None)
+        backs = [one.get("then", {}).get(verdict, {}).get("goto") for one, verdict in ((step, "CHANGES_NEEDED"), (ci or {}, "FAILED"))]
+        return ci if backs[0] and backs[0] == backs[1] else None
 
     def reviewers(self) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """The two reviewers this run sends back as one, where it does."""
@@ -640,6 +672,7 @@ class Log:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.reading = threading.RLock()  # the board reads in a thread beside its keys
         self.restarts = 0  # how often it has started over, so a caller can tell that from a log that grew
         self.reset()
 
@@ -650,6 +683,10 @@ class Log:
         self.by_run: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     def read(self) -> list[dict[str, Any]]:
+        with self.reading:
+            return self._read()
+
+    def _read(self) -> list[dict[str, Any]]:
         try:
             with self.path.open("rb") as log:
                 info = os.fstat(log.fileno())
@@ -701,10 +738,23 @@ def write_json(path: Path, data: dict[str, Any]) -> int:
     return write_whole(path, json.dumps(data, indent=2))
 
 
+Mark = tuple[int, int, int]  # the change time, size and file number of a run file
+
+
+def _current(kept: dict[str, tuple[Mark, Any]], path: str, info: os.stat_result, read: Callable[[Path], Any]) -> tuple[Mark, Any]:
+    """What `kept` has for a run file, read again once the file has changed. `info` is from before the read, so a save in between is read next time."""
+    mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+    found = kept.get(path)
+    return found if found and found[0] == mark else (mark, read(Path(path)))
+
+
 class Store:
     def __init__(self, root: Path, make: bool = True) -> None:
         """With `make` off it leaves a missing folder missing, for the doctor, which writes nothing."""
         self.root, self.moved = root, False
+        self.kept: dict[str, tuple[Mark, bytes]] = {}  # each run as last parsed
+        self.reading = threading.RLock()  # for `kept`, as two threads can read one store
+        self.log = Log(root / "events.jsonl")
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
         if make and not next(old_names.unmoved(root, FORMAT), ""):
             (root / "runs").mkdir(parents=True, exist_ok=True)
@@ -744,7 +794,9 @@ class Store:
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
-        write_json(path, {"format": FORMAT} | run.saved())
+        with self.reading:  # or a read under way could keep the old file again
+            write_json(path, {"format": FORMAT} | run.saved())
+            self.kept.pop(str(path), None)  # the new file can have the mark of the old one
         if (run.over or run.merged_by) and (known := self.read(LABELS)).pop(f"{run.repo}/{run.key}", None):
             self.write(LABELS, known)
 
@@ -759,23 +811,33 @@ class Store:
         path = self.state_path(name)
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
-
     def load(self, repo: str, key: str) -> Run:
-        return self._run(self.path(repo, key))
+        path = self.path(repo, key)
+        with self.reading:
+            self.kept[str(path)] = found = _current(self.kept, str(path), path.stat(), self._packed)
+        return pickle.loads(found[1])
 
-    def all(self, kept: dict[str, tuple[tuple[int, int, int], Run]] | None = None) -> list[Run]:
-        """`kept` is for a caller that stays open. It holds what each file gave, so only a changed one is parsed again."""
-        if kept is None:
-            return [self._run(p) for p in sorted((self.root / "runs").glob("*.json"))]
+    def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
+        """Each run is the caller's own copy. With `kept`, unchanged runs are the same objects as last time, which costs a caller that only reads them no copy."""
+        if kept is not None:
+            return self._changed(kept, self._run)
+        if not (self.root / "runs").is_dir():  # the doctor's store makes no folder
+            return []
+        with self.reading:
+            return [pickle.loads(packed) for packed in self._changed(self.kept, self._packed)]
+
+    def _changed(self, kept: dict[str, tuple[Mark, Any]], read: Callable[[Path], Any]) -> list[Any]:
+        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again."""
         found = {}
         with os.scandir(self.root / "runs") as files:
             for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
-                info = file.stat()  # before the read, so a save in between is parsed again next time
-                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
-                found[file.path] = kept[file.path] if file.path in kept and kept[file.path][0] == mark else (mark, self._run(Path(file.path)))
+                found[file.path] = _current(kept, file.path, file.stat(), read)
         kept.clear()
         kept.update(found)
-        return [run for _, run in found.values()]
+        return [value for _, value in found.values()]
+
+    def _packed(self, path: Path) -> bytes:
+        return pickle.dumps(self._run(path))  # a copy from these costs less than a parse: docs/reference/run-files.md, What Store keeps
 
     def readable(self) -> list[Run]:
         """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""
@@ -867,22 +929,13 @@ class Store:
         return next((e[field] for e in reversed(self.history() if events is None else events) if e["type"] == kind and e["repo"] == repo and e["key"] == f"prep-{key}"), "")
 
     def history(self) -> list[dict[str, Any]]:
-        return read_jsonl(self.root / "events.jsonl")
-
-    @contextlib.contextmanager
-    def log_kept(self) -> Iterator[None]:
-        """Each `history` inside reads the new lines alone, for work that asks for the log many times."""
-        if "history" in vars(self):  # kept already, further out
-            yield
-            return
-        self.history = Log(self.root / "events.jsonl").read  # type: ignore[method-assign]
-        try:
-            yield
-        finally:
-            del self.history
+        """A new list each time, of events that every call shares, so never change one."""
+        return list(self.log.read())
 
     def events(self, run: Run) -> list[dict[str, Any]]:
-        return [e for e in self.history() if e["repo"] == run.repo and e["key"] == run.key]
+        with self.log.reading:  # so no other read starts the log over between these two lines
+            self.log.read()
+            return list(self.log.by_run.get((run.repo, run.key), ()))
 
 
 def read_state(store: Store, file: str) -> dict[str, Any]:

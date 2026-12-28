@@ -13,7 +13,7 @@ from ..reason_codes import ON_HOLD
 from ..said import FROM_PRINCIPAL, PICK, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
 from ..shell import ToolError
 from ..store import Run
-from . import Command, hidden_check
+from . import Command, hidden_check, question_guard
 
 USAGE = "note <[repo/]key> <text> [--stop] [--no-done-line | --done-line <n> <new line>]"
 PLANNER = "tasks"
@@ -123,8 +123,9 @@ def _end_work(engine: Engine, run: Run) -> str:
     wrong = ""
     try:
         if run.command_pid:
-            engine.tools.stop_command(run.command_pid)
-        run.command_pid, run.preflighting = 0, False
+            engine.tools.stop_command(run.command_pid, started=run.command_started)
+        run.set_command()
+        run.preflighting = False
         engine._restore_proof(run)
         engine._take_out_hidden(run)
     except STOPS as failed:
@@ -231,6 +232,8 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     writer = run.pipeline["steps"][run.index_of(hidden.STEP)] if hidden.in_pipeline(run.pipeline) else None
     rewrite = bool(plan and writer and run.step >= run.index_of(hidden.STEP))
     moves = rewrite and at != hidden.STEP
+    if moves and by != PICK and question_guard.needs_click(engine, run):
+        raise ToolError(f"{name} waits at a gate, and this note would take it off. Nothing is sent yet. Leave it from your own terminal, or settle the gate first. {question_guard.to_the_box(name)}")
     before, wrong = _stopped_for(run), ""
     if rewrite:
         hidden_check.forget(run)

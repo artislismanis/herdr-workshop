@@ -10,11 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "walk" / "fixture"))
 
 import where as walk  # noqa: E402  # the walk fixture's
-from workshop import where  # noqa: E402
+from workshop import profiles, where  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.pipeline import contract_text, load, prompt_text, shipped  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
-from fakes import FakeSource, FakeThrottle, FakeTools, OnAPr  # noqa: E402
+from fakes import FakeSource, FakeThrottle, FakeTools, OnAPr, old_order  # noqa: E402
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
 
@@ -92,7 +92,7 @@ class Written(unittest.TestCase):
         run = self.engine.advance(run)
         text = read(self.engine, run)
         self.assertIn("Now: `build`, working.\nSent back by ai-review, round 1 of 2.\n", text)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`.", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`.", text)
         self.assertIn("Not run yet: `pr-text`,", text)
         self.assertIn("Last result: `ai-review` CHANGES_NEEDED.", text)
         self.assertNotIn("Nothing has been built", text)
@@ -291,8 +291,32 @@ class Routes(unittest.TestCase):
         self.engine._follow(run, steps[0], steps[0]["then"]["LATER"], "LATER", "")
         self.assertIn("stops the run, and a person decides, as all 1 tries are used", where.text(run, self.root))
 
-    def test_opening_the_pr_says_where_a_refusal_goes(self):
-        text = where.text(Run(repo="r", key="1", repo_path="/", base="main", pipeline=load("delivery"), step=load("delivery")["steps"].index(next(s for s in load("delivery")["steps"] if s["id"] == "open-pr"))), self.root)
+    def at_step(self, pipeline, step, **fields):
+        run = Run(repo="r", key="1", repo_path="/", base="main", pipeline=pipeline, **fields)
+        run.step = run.index_of(step)
+        return where.text(run, self.root)
+
+    def test_an_early_pr_goes_on_to_proof_and_can_have_no_text_refused(self):
+        text = self.at_step(load("delivery"), "open-pr")
+        self.assertIn("- the PR opens: goes on to proof", text)
+        self.assertNotIn("the PR text is refused", text)
+        self.assertIn("- a commit check refuses the work: goes back to build (0 of 2 used)", text)
+
+    def test_a_review_beside_the_checks_says_what_a_red_one_does(self):
+        both = load("delivery")
+        at = [s["id"] for s in both["steps"]].index("ai-review") + 1
+        both = both | {"steps": [*both["steps"][:at], next(s for s in profiles.build("M-medium", profiles.shipped()["M-medium"])["steps"] if s["id"] == "security"), *both["steps"][at:]]}
+        for pipeline, step in ((load("delivery"), "ai-review"), (both, "security")):
+            with self.subTest(step=step):
+                text = self.at_step(pipeline, step, pr="https://example.test/pr/1")
+                self.assertRegex(text, r"- PASS: goes on to pr-text\. Where a check on GitHub has failed, it goes back to build \(0 of 2 used\)")
+                self.assertRegex(text, r"- CHANGES_NEEDED: goes back to build .*, once the checks on GitHub end, and with any that failed")
+
+    def test_ci_says_the_final_text_can_still_be_refused(self):
+        self.assertIn("- the PR text is refused, before this step starts: goes back to pr-text once", self.at_step(load("delivery"), "ci", pr="https://example.test/pr/1"))
+
+    def test_a_pr_opened_after_the_reviews_says_where_a_refusal_goes(self):
+        text = self.at_step(old_order(load("delivery")), "open-pr")
         self.assertIn("- the PR opens: goes on to ci", text)
         self.assertIn("- the PR text is refused: goes back to pr-text (0 of 1 used)", text)
         self.assertIn("- a commit check refuses the work: goes back to build (0 of 2 used)", text)
@@ -481,7 +505,7 @@ class Recorded(unittest.TestCase):
     def test_an_old_run_keeps_its_earlier_steps_after_a_pass(self):
         run = self.ended_with(self.old("ai-review"), "PASS")
         text = read(self.engine, run)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", text)
         self.assertNotIn("Not run yet: `tasks`", text)
         self.assertNotIn("Nothing has been built", text)
 
@@ -489,31 +513,31 @@ class Recorded(unittest.TestCase):
         run = self.ended_with(self.old("ai-review"), "CHANGES_NEEDED")
         text = read(self.engine, run)
         self.assertIn("Sent back by ai-review, round 1 of 2.", text)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", text)
         self.assertNotIn("Nothing has been built", text)
 
     def test_an_old_run_keeps_its_earlier_steps_after_a_pass_by_hand(self):
         run = self.old("ai-review")
         run.stands, run.reason = "stop", "stuck"
         run = self.by_hand(run)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", read(self.engine, run))
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", read(self.engine, run))
 
     def test_an_old_run_in_a_rework_round_counts_the_steps_up_to_the_sender(self):
         run = self.old("build", loops={"ai-review": 1, "ai-review#": 3, "qa": 0})
         run = self.ended_with(run, "DONE")
         text = read(self.engine, run)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", text)
         self.assertNotIn("Not run yet: `tasks`", text)
 
     def test_an_old_run_in_a_rework_round_is_described_at_its_first_save_before_any_step_ends(self):
         run = self.old("build", loops={"ai-review": 1})
         text = read(self.engine, run)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", text)
         self.assertNotIn("Not run yet: `qa`", text)
         run.phase = ""
         self.engine.save(run)
         text = read(self.engine, run)
-        self.assertIn("Already run: `tasks`, `build`, `qa`, `proof`, `ai-review`", text)
+        self.assertIn("Already run: `tasks`, `build`, `qa`, `open-pr`, `proof`, `ai-review`", text)
         self.assertNotIn("Nothing has been built", text)
 
     def test_an_old_run_keeps_the_steps_between_two_restacks(self):

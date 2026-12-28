@@ -79,7 +79,7 @@ A run has moved once it stops again, even with the same words. A new step or rea
 
 ## A gate in the Principal chat
 
-The Principal settles a gate only after [your click in a question box](without_me.md#settling-a-gate-on-your-click). There `decide` refuses a gate with no click, or with another choice than the one you picked.
+A Claude session settles a gate after [your click in a question box](without_me.md#settling-a-gate-on-your-click). That takes in the Principal. There `decide` refuses a gate with no click. It also refuses another choice than your pick.
 
 ## A question from the Principal
 

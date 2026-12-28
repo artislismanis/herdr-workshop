@@ -36,7 +36,11 @@ block_questions = false
 
 The checks on a box for a work item or a gate stay on.
 
-The Principal alone has this hook. The agents of a run keep their dialogs. So do talks, Leads and your own sessions.
+### In your other sessions
+
+The Principal has this hook in its own settings. [`install.sh`](../../../../docs/reference/install.md) adds it to `~/.claude/settings.json`, so your other sessions have it too. A live run refuses no box there.
+
+The hook checks a box for a gate there and [saves your click](without_me.md#settling-a-gate-on-your-click). A question that names a gate first must hold the text workshop gives. Other boxes open as they are. In the agents of a run, in talks and in Leads the hook does nothing.
 
 ### The risk at a gate
 
