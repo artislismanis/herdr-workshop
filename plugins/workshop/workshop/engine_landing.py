@@ -190,8 +190,10 @@ class Landing:
             edited = self._edited(run)  # after that read, or an edit in between would pass as read with a yes: features/release_steps.md
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
-            trouble = "its live check did not start" if steps != found[0] else ""
-            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand.", trouble, edited):
+            trouble, reason = "its live check did not start" if steps != found[0] else "", "It's in prod, and it has release steps to do by hand."
+            if any(s["id"] == LIVE_CHECK_STEP["id"] for s in run.pipeline["steps"]):  # no pass gets here: features/release_steps.md
+                trouble, reason = "its live check did not pass", "It's in prod, and its live check didn't pass. It has release steps to do by hand."
+            if self._release_gate(run, steps, reason, trouble, edited):
                 return
         self._end_merged(run)
 
