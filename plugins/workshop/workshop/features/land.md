@@ -252,7 +252,9 @@ GitHub can answer a merge with an error though the PR merged. Workshop reads the
 
 `merge-listed` deletes the list once the run has the answer. It keeps a list that the run writes in the meantime.
 
-Where the answer fails, the list stays until the run next stops or asks. Until then, run `workshop merge-listed <[repo/]key>` again. It asks you by name about each unmerged PR. Where all of them merged, it answers the run.
+Where the answer fails, the list stays until the run next stops or asks. If the run waits for that answer, use `workshop merge-listed <[repo/]key>` again.
+
+The command sends that answer with the saved reason for each unmerged PR. It merges nothing and asks you nothing. Once the run is back at work, the command is a new go.
 
 When a run asks, workshop saves the commit of each listed PR. Your go merges that commit once. A cancel, a push or a failed merge ends the go. Workshop then drops the saved commit. To merge the PR, give a new go that names it.
 
@@ -260,7 +262,7 @@ A list also stays while a PR on it waits for checks. Workshop keeps the saved co
 
 Your yes on a card counts only for the PRs named on it. One already waiting on a go from this list keeps its commit and target. Where a commit on the card has changed, workshop refuses your yes.
 
-`workshop merge-listed` by hand is a new go for each open PR on the list. That includes a waiting PR, where the list has the commit that waits. A merged PR on the list changes nothing for the others.
+Unless the run waits for a failed answer, `workshop merge-listed` by hand is a new go for each open PR on the list. That includes a waiting PR, where the list has the commit that waits. A merged PR on the list changes nothing for the others.
 
 A card leaves out merged PRs that workshop knows of, and PRs with no saved commit. A blocked report saves no commit, nor does a question while GitHub is offline. `workshop merge-listed` by hand then asks about such a PR by name.
 

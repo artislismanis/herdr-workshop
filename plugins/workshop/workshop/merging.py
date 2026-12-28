@@ -1330,6 +1330,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     One being brought up to date is waited for, and the agent is answered once none is. ready is the one whose checks the tick has seen pass.
     old_go says no command gave this, as an earlier go is carried on. That finishes the merge of ready and starts none. Without it, this is a new go for each PR listed, for the target each has before any merges.
     named is for a yes on a card: each PR it named, as named_at() words it. The go is for those alone, and with none of them it's refused.
+    A run that is owed its answer gets that alone, whoever sends the command.
     """
     folder = engine.store.files(run)
     if not (urls := listed_prs(folder, engine.store.all())):
@@ -1343,13 +1344,14 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     waiting: list[str] = []
     unread: list[str] = []
     unnamed: set[str] = set()  # what your card leaves out, so your yes gives these nothing: features/land.md
-    old_go = old_go or bool(ready)
+    if named is not None:
+        at = {named_at(url, heads[url]): url for url in urls if heads.get(url)}
+        if not named or not at.keys() >= set(named):
+            raise ToolError("The PRs listed changed since that card opened, so nothing was merged. Open it again.")
+        unnamed = set(urls) - {at[pr] for pr in named} | running_goes(engine.store, run)  # one that waits had its yes on this card already
+    owed = not (folder / MERGES).stat().st_mtime_ns and run.stands in ("wait", "stop") and (run.current or {}).get("kind") == "agent"  # each PR has its result, and only the answer failed: features/land.md
+    old_go = old_go or bool(ready) or owed
     if not old_go:
-        if named is not None:
-            at = {named_at(url, heads[url]): url for url in urls if heads.get(url)}
-            if not named or not at.keys() >= set(named):
-                raise ToolError("The PRs listed changed since that card opened, so nothing was merged. Open it again.")
-            unnamed = set(urls) - {at[pr] for pr in named} | running_goes(engine.store, run)  # one that waits had its yes on this card already
         engine._log_answer(run, "approved")
         try:
             end_ticks(engine, {url: heads.get(url, "") for url in urls if url not in unnamed})
@@ -1361,7 +1363,9 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
             before = stopped | {url: why for url, (_, why) in moved.items()}
             stopped, moved = {}, {}
             heads = {key: value for key, value in heads.items() if key not in ("held", "moved")}
-        heads = {"go": "given"} | heads
+        merged = engine.store.read(MERGED_PRS)
+        if "go" not in heads or any(heads.get(url) and url not in unnamed and url not in merged for url in urls):  # a go that gives no PR anything leaves an older one its place
+            heads = heads | {"go": "given"}
         (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
         for url in urls:
             if url in unnamed:
