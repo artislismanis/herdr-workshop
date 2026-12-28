@@ -112,6 +112,7 @@ class Steps:
             suffix = f"-{step['id'][:12]}-{hashlib.sha256(step['id'].encode()).hexdigest()[:4]}-{attempt}"
         run.step_agent = run.agent[: AGENT_NAME - len(suffix)] + suffix
         run.step_pane = "" if run.solo else self.tools.split(run.pane, Path(run.worktree))
+        self.save(run)  # a tick can die in the start: docs/reference/operator.md, "What it keeps, and what it proposes"
         self._start_agent(run, run.step_agent, run.step_pane or run.pane, step)
 
     def _fresh_agent(self, run: Run, step: dict[str, Any]) -> None:
@@ -259,12 +260,16 @@ class Steps:
         self._pane_kept(run)
         old, run.pane = run.pane, self.tools.split(run.pane, Path(run.worktree))  # the new pane first, as the last pane closing takes the workspace
         self.tools.close_pane(old)
+        self.save(run)  # not before the close, or a tick that dies there leaves the old agent in a pane the run has forgotten
         self._start_agent(run, agent, run.pane, step, handover)
 
-    def _guard_pane(self, run: Run, pane: str) -> None:
-        """A replacement never starts on top of an agent still at work. The run is left as it was, as that agent may yet write its report."""
-        if pane and self.tools.pane_agent_active(pane):
-            raise Unanswered(f"Pane {pane} still holds an agent at work, so none was started there.")
+    def _guard_pane(self, run: Run, pane: str, agent: str = "") -> None:
+        """A replacement never starts on top of an agent still at work. The run is left as it was, as that agent may yet write its report. `agent` is the run's agent in that pane: one at the folder-trust prompt has had no prompt, so it's replaced."""
+        if not pane or not self.tools.pane_agent_active(pane):
+            return
+        if agent and self.tools.agent_status(agent) == "blocked" and on_screen(self.tools.screen(pane)) == TRUST:
+            return
+        raise Unanswered(f"Pane {pane} still holds an agent at work, so none was started there.")
 
     def _mark(self, run: Run, agent: str) -> str:
         """What tells this attempt's processes from all others, as each attempt's agent has its own name."""
@@ -991,12 +996,12 @@ class Steps:
         # Before anything is moved or deleted, so a start held for a busy pane leaves the step as it was.
         gone, status = False, ""
         if step.get("fresh"):
-            self._guard_pane(run, run.step_pane)  # its pane is closed next
+            self._guard_pane(run, run.step_pane or (run.pane if run.solo and run.step_agent else ""), run.step_agent)  # its pane is closed next
         else:
             status = "gone" if closed else self.tools.agent_status(run.agent)
             gone = status == "gone"
-            if gone:
-                self._guard_pane(run, run.pane)
+            if gone or self._replaces(run, step, status):
+                self._guard_pane(run, run.pane, run.agent)
         self._restore_settings(run)  # first, as it takes out any hooks an agent put in the local settings
         self._guard_hooks(run)
         if ladder.stops(self, run, step):
@@ -1053,10 +1058,9 @@ class Steps:
             agent = run.agent
             if gone:
                 self._pane_kept(run)
+                self.save(run)
                 self._start_agent(run, agent, run.pane, step)
             elif self._replaces(run, step, status):
-                if run.agent_kind != self.tools.kind(bool(step.get("read_only"))):
-                    self._guard_pane(run, run.pane)  # a blocked pane at the trust prompt is replaced as it is
                 self._replace_agent(run, agent, step)
             elif hidden.in_pipeline(run.pipeline):
                 self._keep_lead(run, handover=False)  # their writer's launch left the local settings without the rule a resume needs
