@@ -18,7 +18,7 @@ Write your report to `{out}`:
 
 - For each check: the check, the command you ran, the output that decides it, and which of the three it is.
 - The branch of any fix you pushed. Workshop adds its draft PR's link.
-- A `## Needs you` section with what only a person can do, or nothing under it.
+- A `## Needs you` section with what only a person can do, one bullet for each such check, or nothing under it.
 - A `## Handover` section: two to four short bullets.
 - Where the verdict is `LATER`, one line on its own in this form: `WAITS: <what the checks wait for> | <how far it is>`. Keep the first part to a few words. Add the second part only where a check counts something. Otherwise leave out the `|`. Such as `WAITS: 10 runs that say LATER | 3 of 10 runs`.
 - Where the verdict is `FAILED`, one line on its own in this form: `FOUND: <what is wrong>`, in a few words.

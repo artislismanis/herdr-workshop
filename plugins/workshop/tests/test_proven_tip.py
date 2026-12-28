@@ -38,13 +38,13 @@ class Hub:
         self.asked, self.required, self.fails = [], ["ci"], None
         self.named, self.merged, self.merge_commit = True, True, None  # no merge_commit is the commit asked about
         self.trees = ["t1", "t1"]  # of the commit, and of the last commit of the PR
-        self.checks = {"ci": "SUCCESS", "lint": "SUCCESS"}
+        self.checks, self.second = {"ci": "SUCCESS", "lint": "SUCCESS"}, {}  # second is another result of a check
         self.event, self.listed = "pull_request", [3]
         self.prs_cut = self.checks_cut = self.tip_cut = self.runs_cut = False
         self.bend = lambda answer: answer
 
     def rollup(self, states, cut):
-        nodes = [{"__typename": "CheckRun", "name": name, "status": "COMPLETED" if state in (*FAILED_CHECKS, *PASSED_CHECKS) else state, "conclusion": state if state in (*FAILED_CHECKS, *PASSED_CHECKS) else None, "detailsUrl": RUN} for name, state in states.items()]
+        nodes = [{"__typename": "CheckRun", "name": name, "status": "COMPLETED" if state in (*FAILED_CHECKS, *PASSED_CHECKS) else state, "conclusion": state if state in (*FAILED_CHECKS, *PASSED_CHECKS) else None, "detailsUrl": RUN} for name, state in states]
         return {"contexts": {"pageInfo": {"hasNextPage": cut}, "nodes": nodes}}
 
     def json(self, *argv, **_):
@@ -55,7 +55,7 @@ class Hub:
             return self.bend({"total_count": len(runs) + self.runs_cut, "workflow_runs": runs})
         sha = dict(pair.split("=", 1) for pair in argv[4::2])["sha"]
         self.asked.append(sha)
-        head = {"oid": "h3", "tree": {"oid": self.trees[1]}, "statusCheckRollup": self.rollup(self.checks, self.checks_cut)}
+        head = {"oid": "h3", "tree": {"oid": self.trees[1]}, "statusCheckRollup": self.rollup([*self.checks.items(), *self.second.items()], self.checks_cut)}
         pr = {"number": 3, "url": "https://github.com/o/r/pull/3", "merged": self.merged, "mergeCommit": {"oid": self.merge_commit or sha}, "commits": {"nodes": [{"commit": head}]}}
         commit = {"tree": {"oid": self.trees[0]}, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": self.tip_cut}}}, "associatedPullRequests": {"pageInfo": {"hasNextPage": self.prs_cut}, "nodes": [pr] if self.named else []}}
         return self.bend({"data": {"repository": {"object": commit}}})
@@ -85,21 +85,29 @@ def set_to(**values):
     return lambda hub: vars(hub).update(values)
 
 
+def beside_a_running_check(change):
+    """The change, with a check the rules don't name still running."""
+    return lambda hub: (change(hub), hub.checks.update(lint="IN_PROGRESS"))
+
+
 NOT_PROVEN = {
     "a commit with no PR": set_to(named=False),
     "a PR that isn't merged": set_to(merged=False),
     "a merge commit GitHub doesn't name": set_to(merge_commit="other"),
     "a tree that differs": set_to(trees=["t1", "t2"]),
     "a required check that failed": states(ci="FAILURE"),
-    "a required check that still runs": states(ci="IN_PROGRESS"),
-    "a required check that was skipped": states(ci="SKIPPED"),
-    "a required check that is missing": lambda hub: hub.checks.pop("ci"),
-    "a required check from a push run": set_to(event="push"),
-    "a required check from a run of another PR": set_to(listed=[4]),
+    "a required check that still runs": beside_a_running_check(states(ci="IN_PROGRESS")),
+    "a required check that was skipped": beside_a_running_check(states(ci="SKIPPED")),
+    "a required check that is missing": beside_a_running_check(lambda hub: hub.checks.pop("ci")),
+    "a required check from a push run": beside_a_running_check(set_to(event="push")),
+    "a required check from a run of another PR": beside_a_running_check(set_to(listed=[4])),
+    "a required check that passed once and still runs": set_to(second={"ci": "IN_PROGRESS"}),
     "a ruleset that names no check": set_to(required=[]),
+    "a ruleset that names no check, and a check that still runs": beside_a_running_check(set_to(required=[])),
     "a ruleset that can't be read": set_to(required=ToolError("HTTP 403")),
     "a check outside the ruleset that failed": states(lint="FAILURE"),
-    "a check outside the ruleset that still runs": states(lint="IN_PROGRESS"),
+    "a check outside the ruleset that was cancelled, beside one that still runs": states(lint="CANCELLED", nightly="IN_PROGRESS"),
+    **{f"a check outside the ruleset in the state {state!r}": states(lint=state) for state in ("STALE", "COMPLETED", "", 7, "NEW_STATE")},
     "PRs cut short": set_to(prs_cut=True),
     "checks of the PR cut short": set_to(checks_cut=True),
     "checks of the commit cut short": set_to(tip_cut=True),
@@ -173,6 +181,11 @@ class Merge(test_land.Lands):
                 self.tip = tip
                 self.assertEqual(self.tick(), [(URL, "a1")])
                 self.assertEqual([event["tip"] for event in self.logged("merged_by_tick")], ["proven"])
+
+    def test_the_next_merge_starts_while_a_check_the_rules_dont_name_runs_on_the_pr(self):
+        self.hub.checks["lint"] = "IN_PROGRESS"
+        self.assertEqual(self.tick(), [(URL, "a1")])
+        self.assertEqual([event["tip"] for event in self.logged("merged_by_tick")], ["proven"])
 
     def test_a_tip_whose_checks_passed_merges_with_no_read_of_the_proof(self):
         self.tip = GREEN
@@ -374,6 +387,12 @@ class Install(test_tick_install.Ticking):
                 self.assertIn(updates.HOW["proven"], self.tick())
                 self.assertEqual((self.head(self.clone), self.hub.asked), (new, [new]))
 
+    def test_the_tick_installs_while_a_check_the_rules_dont_name_runs_on_the_pr(self):
+        self.hub.checks["lint"] = "IN_PROGRESS"
+        new = self.merge()
+        self.assertIn(updates.HOW["proven"], self.tick())
+        self.assertEqual(self.head(self.clone), new)
+
     def test_the_tick_says_it_waited_and_reads_no_proof_where_the_checks_passed(self):
         self.fake.commit_checks.return_value = GREEN
         self.merge()
@@ -542,6 +561,34 @@ class Unit(unittest.TestCase):
             change(hub)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(proven.of_tip(tools, "o/r", "main", "abc"), said)
+
+    def test_a_check_the_rules_dont_name_counts_as_running_in_each_state_before_its_end(self):
+        hub = wire(self, tools := mock.Mock())
+        for state in ("REQUESTED", "QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "EXPECTED"):
+            with self.subTest(state):
+                hub.checks["lint"] = state
+                self.assertEqual(proven.of_tip(tools, "o/r", "main", "abc"), proven.PROVEN)
+
+    def test_no_commit_is_proven_over_a_failed_check_or_short_of_a_named_one(self):
+        rand, proofs = random.Random(1588), 0
+        ran = {"1": {"event": "pull_request", "pull_requests": [{"number": 3}]}, "2": {"event": "push"}, "3": {"event": "pull_request", "pull_requests": [{"number": 4}]}}
+        for trial in range(3000):
+            found = [{"name": rand.choice(("ci", "test", "eval")), "state": rand.choice((*STATES, *("SUCCESS",) * 20, "STALE", "")), "link": f"https://github.com/o/r/actions/runs/{rand.choice('1123')}/job/1"} for _ in range(rand.randrange(5))]
+            required = rand.sample(("ci", "test"), rand.randrange(3))
+            tools = mock.Mock()
+            tools.merged_as.return_value = {"number": 3, "url": "u", "tree": "t", "head": "h", "head_tree": "t", "checks": found}
+            tools.required_checks.return_value, tools.runs_on.return_value = required, ran
+            if proven.of_tip(tools, "o/r", "main", "abc") != proven.PROVEN:
+                continue
+            proofs += 1
+            with self.subTest(trial=trial, found=found, required=required):
+                self.assertEqual([check for check in found if check["state"] in FAILED_CHECKS], [])
+                self.assertTrue(required)
+                for name in required:
+                    named = [check for check in found if check["name"] == name]
+                    self.assertEqual({check["state"] for check in named}, {"SUCCESS"})
+                    self.assertTrue(any("/runs/1/" in check["link"] for check in named))
+        self.assertGreater(proofs, 100)
 
 
 if __name__ == "__main__":

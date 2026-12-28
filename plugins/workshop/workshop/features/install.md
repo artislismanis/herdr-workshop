@@ -23,11 +23,13 @@ A commit is proven where all of these hold:
 
 - GitHub lists a merged PR for it, and names it as the merge commit.
 - It has the same tree as the last commit of the PR.
-- Each check on that last commit passed.
+- Each check on that last commit passed or still runs. Failed, cancelled and unknown states are neither.
 - The rules of the base name at least one check.
 - The checks they name are each `SUCCESS` there, in an Actions run of the `pull_request` event.
 
-A red check on a proven commit still stops the install and the merge. A cancelled one does not. Where GitHub cuts a list short, nothing is proven. After a read that fails, the next tick asks again.
+Only a check the rules don't name can still be running. A named check can have more than one result, and each must be `SUCCESS`.
+
+A red check on a proven commit still stops the install and the merge. A cancelled one on that commit does not. Where GitHub cuts a list short, nothing is proven. After a read that fails, the next tick asks again.
 
 The checks of the PR ran on a merge with the base as it was then. Equal trees can't show that the base was the same.
 

@@ -412,7 +412,7 @@ class Keys(GitHub, test_land.Lands):
             self.engine.store.note("repo", "DE-1", "overridden", step="ai-review", note="fine")
 
         for said, change in (
-            ("it has release steps", lambda: self.tools.pr.update(body="## Release steps\n\n- Refresh it.\n")),
+            ("a step has to be done first: Before the merge: refresh it.", lambda: self.tools.pr.update(body="## Release steps\n\n- Before the merge: refresh it.\n")),
             ("its ai-review was passed by hand", by_hand),
             ("someone else pushed to it, and no AI review passed on that commit", lambda: self.change(pushed="a0")),
             ("it was put back to draft", lambda: setattr(self.tools, "timeline", lambda url: [{"event": "convert_to_draft"}])),

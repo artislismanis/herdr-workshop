@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import short, where
+from ..blocking import queue_of
 from ..boardview import data_line, name, number_of, title_in
 from ..launch import acts_of
 from ..engine import Engine
@@ -250,16 +251,9 @@ def advice(part: short.Short) -> str:
 
 def start_order(engine: Engine, cfg: dict[str, Any]) -> list[str]:
     """Each queued work item with no run, in the order a tick starts them, from the files alone."""
-    from ..tick import priority_split  # here, as the tick loads each feature file
-
-    saved_backlog = read_state(engine.store, SNAPSHOT).get("repos", {})
     waiting = [(repo, item["key"]) for repo, item in tonight.in_queue(engine, cfg)]
-    first, rest = [], []
-    for repo in cfg["repos"]:
-        ahead, behind = priority_split(saved_backlog, repo, engine.in_order(repo, [key for held, key in waiting if held == repo]))
-        first += [f"{repo}/{key}" for key in ahead]
-        rest += [f"{repo}/{key}" for key in behind]
-    return first + rest
+    placed = sorted(waiting, key=lambda one: engine.queue_place(*one))
+    return queue_of(engine, cfg).order([f"{repo}/{key}" for repo, key in placed])
 
 
 def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], queue: list[str], cant: Callable[[str, object], None]) -> list[str]:
@@ -320,8 +314,7 @@ def at_work(runs: list[Run], work_items: dict[str, str], label: Callable[[str], 
     return found
 
 
-def next_up(engine: Engine, label: Callable[[str], str], queue: list[str], cannot: dict[str, str]) -> list[str]:
-    skipped = read_state(engine.store, "skipped.json")
+def next_up(label: Callable[[str], str], queue: list[str], skipped: dict[str, str], cannot: dict[str, str]) -> list[str]:
     found = []
     for ref in queue[:NEXT_SHOWN]:
         why = skipped.get(ref) or cannot.get(ref, "")
@@ -343,7 +336,7 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
         "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
         "done": done(engine, runs, work_items, label, at),
         "now": at_work(runs, work_items, label, at),
-        "next": next_up(engine, label, queue, cannot),
+        "next": next_up(label, queue, queue_of(engine, cfg, runs=runs).reasons(read_state(engine.store, "skipped.json")), cannot),
     }
     text = ["# Now and next", "", f"Written {datetime.fromtimestamp(at).astimezone():%Y-%m-%d %H:%M %Z}."]
     if unread:

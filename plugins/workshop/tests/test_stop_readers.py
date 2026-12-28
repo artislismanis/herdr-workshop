@@ -31,7 +31,7 @@ OLD_RULES = {
 }
 NEW_RULES = {"process died": r"qa process died without an exit code\. ", "no report": r"\S+ finished without writing \S+\.\Z"}
 OLD_PERSON = ("Rejected at", "trust prompt", "is waiting for an answer in its pane", "someone else has pushed", "it has commits that aren't merged", "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", "The AI review needs your call", "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", "the diff rules", "preflight failed", "preflight didn't finish", "preflight process died", "changed files, which would land in the PR", "which git reads in place of the branch on origin")
-NEW_PERSON = ("is read-only but changed files",)
+NEW_PERSON = ("is read-only but changed files", "an aim was missed")
 RAW = [("open-pr failed: gh pr failed: HTTP 502: Bad Gateway", "broken"), ("tasks finished without writing tasks.md, as its last turn ended on a passing API error: x", "report"), ("build was cut off by a passing API error with its report begun, so build.md can be half done: x", "report"), ("build was cut off by an API error with its report begun, so build.md can be half done: x", "report"), ("qa process died without an exit code. See qa.md.", "broken"), ("tasks finished without writing tasks.md.", "report")]
 
 
