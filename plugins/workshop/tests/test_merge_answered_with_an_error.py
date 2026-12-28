@@ -1,0 +1,225 @@
+"""You and the agent hear what GitHub did with a PR, also after an error from it: features/land.md."""
+
+import isolation  # noqa: F401
+import contextlib
+import itertools
+import random
+import unittest
+from unittest import mock
+
+import test_merge_wait
+from test_merge_wait import URL, check, ours
+from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_HEADS, MERGED_PRS, MERGES, MERGING, drop_merge
+from workshop.merging import cancel, merge, merge_listed
+from workshop.shell import Offline, ToolError
+
+ERROR, TOLD, LISTS = "gh pr merge failed: HTTP 502", f"Approved and merged: {URL}.", [MERGES, MERGE_HEADS]
+
+
+class Answered(test_merge_wait.Waits):
+    def setUp(self):
+        super().setUp()
+        self.tools.pr["isDraft"] = False
+        self.tools.approve, self.answers, self.broken = lambda url, body: None, [], 0
+
+    def landed_then_502(self, url, admin, sha):
+        self.land(url, admin, sha)
+        raise ToolError(ERROR)
+
+    def answer(self, run, text, **kwargs):
+        if self.broken:
+            self.broken -= 1
+            raise OSError("no answer")
+        self.answers.append(text)
+
+    def listing(self, *urls):
+        run = self.engine.start("repo", "DE-0", self.root, "main", test_merge_wait.to_draft(), self.source)
+        folder = self.engine.store.files(run)
+        (folder / MERGES).write_text("".join(f"{url}\n" for url in urls or [URL]), encoding="utf-8")
+        (folder / MERGE_HEADS).write_text(str({url: "a1" for url in urls or [URL]}).replace("'", '"'), encoding="utf-8")
+        self.engine.answer = self.answer
+        return run
+
+    def press(self, run, person=True):
+        self.engine.person = person
+        return merge_listed(self.engine, self.cfg, run)
+
+    def left(self, run):
+        return [name for name in LISTS if (self.engine.store.files(run) / name).exists()]
+
+    def held(self):
+        return [(e["pr"], e["why"]) for e in self.engine.store.history() if e["type"] == "merge_held"]
+
+    def test_your_go_records_a_merge_that_landed(self):
+        self.tools.merge, self.engine.land = self.landed_then_502, mock.Mock()
+        self.engine.store.save(ours("9", "finished", pr=URL))
+        self.assertIn(f"Merged {URL}", self.go())
+        self.assertEqual((self.engine.store.read(MERGED_PRS), URL in self.engine.store.read(BASES), self.engine.land.call_args.args[0].key), ({URL: "a1"}, True, "9"))
+
+    def test_a_waiting_merge_of_your_go_that_landed_is_recorded(self):
+        self.tools.merge, self.tools.pr["isDraft"] = self.landed_then_502, True
+        self.go()
+        self.tick(CI_SETTLE)
+        self.assertEqual((self.engine.store.read(MERGED_PRS), self.notice(), self.saved()), ({URL: "a1"}, "", None))
+
+    def test_the_first_error_is_raised_where_the_read_fails_or_the_pr_is_open(self):
+        read = self.tools.pr_state
+        for tick, after in itertools.product((None, {URL: "a1"}), (Offline("offline"), {}, {"state": "OPEN"})):
+
+            def refused(url, admin, sha):
+                self.tools.pr_state = mock.Mock(side_effect=[after])  # one read, and no more
+                raise ToolError(ERROR)
+
+            self.tools.merge, self.tools.pr_state = refused, read
+            with self.subTest(tick=bool(tick), after=after), mock.patch("workshop.merging.hold_stack", return_value=("", "")):
+                with self.assertRaisesRegex(ToolError, ERROR):
+                    merge(self.engine, self.cfg, URL, tick=tick)
+                if tick:  # kept for settle_sent() only where nobody knows whether it merged
+                    self.assertEqual(bool(self.engine.store.read(LANDING)[URL].get("sent")), after != {"state": "OPEN"})
+
+    def test_a_failed_answer_or_a_kill_keeps_the_list_and_nothing_merges_twice(self):
+        run, self.tools.merge = self.listing(), self.landed_then_502
+        for fault in (OSError, KeyboardInterrupt):
+            self.engine.answer = mock.Mock(side_effect=fault)
+            with self.assertRaises(fault):
+                self.press(run)
+            self.assertEqual(self.left(run), LISTS)
+        self.engine.answer = self.answer
+        self.press(run)
+        self.assertEqual((self.merged, self.answers, self.left(run), self.held()), (["a1"], [TOLD], [], []))
+
+    def test_an_answer_the_tick_cannot_give_keeps_the_list_with_one_message(self):
+        self.tools.pr["isDraft"] = True
+        run = self.listing()
+        self.press(run)
+        self.tools.notes, self.broken = [], 1
+        self.tick(CI_SETTLE)
+        self.tick()
+        self.assertEqual((len(self.tools.notes), self.left(run)), (1, LISTS))
+        self.press(run)
+        self.assertEqual(self.answers, [TOLD])
+
+    def test_a_list_the_run_writes_once_answered_stays_with_the_same_text(self):
+        run = self.listing()
+
+        def answer(run, text, **kwargs):
+            for path in (self.engine.store.files(run) / name for name in LISTS):
+                path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+
+        self.engine.answer = answer
+        self.press(run)
+        self.assertEqual(self.left(run), LISTS)
+
+    def test_a_failed_listed_merge_has_one_event_and_is_told_as_merged_once_it_has(self):
+        run, self.broken, self.tools.merge = self.listing(), 2, mock.Mock(side_effect=ToolError(ERROR))
+        with self.assertRaises(OSError):
+            self.press(run)
+        with mock.patch.object(self.tools, "pr_state", side_effect=Offline("offline")), self.assertRaises(OSError):
+            self.press(run, person=False)
+        self.assertEqual(self.held(), [(URL, ERROR)])
+        self.tools.pr["state"] = "MERGED"
+        self.press(run, person=False)
+        self.assertEqual(self.answers, [TOLD])
+
+    def test_a_moved_head_is_logged_once_and_only_when_it_ends(self):
+        run, self.tools.ci_head = self.listing(), "b2"
+        self.press(run)
+        self.assertEqual(self.held(), [])
+        self.tools.ci_head, self.broken = "c3", 1
+        with self.assertRaises(OSError):
+            self.press(run)
+        self.press(run, person=False)
+        self.assertEqual(([url for url, _ in self.held()], self.answers[0].count(URL)), ([URL], 1))
+
+    def test_a_waiting_merge_whose_listing_run_is_over_ends_once(self):
+        cases = (("over", {}, "a1", 1, URL), ("file gone", {}, "a1", 1, URL), ("pushed to", {}, "b2", 1, ""), ("merged", {"state": "MERGED"}, "a1", 0, ""), ("closed", {"state": "CLOSED"}, "a1", 1, ""))
+        for name, pr, head, told, drafted in cases:
+            with self.subTest(name):
+                self.setUp()
+                self.tools.pr["isDraft"] = True
+                run = self.listing()
+                self.press(run)
+                if name == "file gone":
+                    self.engine.store.path("repo", run.key).unlink()
+                else:
+                    run = self.engine.store.find(run.key)
+                    run.left_as = "dropped"
+                    self.engine.save(run)
+                self.tools.pr, self.tools.ci_head = self.tools.pr | pr, head
+                self.tools.notes, self.tools.drafted = [], ""
+                self.tick(CI_SETTLE)
+                self.tick()
+                self.assertEqual((self.saved(), self.answers, len(self.held()), len(self.engine.store.read(DROPPED)), len(self.tools.notes), self.tools.drafted), (None, [], told, told, told, drafted))
+
+    def several(self, random_, fates):
+        urls = [f"https://github.com/o/r/pull/{n}" for n in range(9, 9 + random_.randint(1, 3))]
+        fate = {url: random_.choice(fates) for url in urls}
+        draft = {url: fate[url] in ("waits", "cancel", "give_up", "drop") for url in urls}
+        state, ci, calls = dict.fromkeys(urls, "OPEN"), {url: [check("ci", "SUCCESS")] for url in urls}, []
+        mock.patch("workshop.basewatch.catch_up", return_value=None).start()  # or one merge has the next wait
+        self.addCleanup(mock.patch.stopall)
+        self.tools.pr_state = lambda url, fresh=False: {"state": state[url], "isDraft": draft[url], "baseRefName": "main", "reviewDecision": ""}
+        self.tools.checks = lambda url: ("b2" if fate[url] == "moved" else "a1", ci[url])
+        self.tools.mark_ready = lambda work, url: draft.update({url: False})
+        self.tools.mark_draft = lambda work, url: draft.update({url: True})
+
+        def land(url, admin, sha):
+            calls.append(url)
+            if fate[url] != "refused":
+                state[url] = "MERGED"
+            if fate[url] in ("refused", "502"):
+                raise ToolError(ERROR)
+
+        self.tools.merge = land
+        return urls, fate, ci, calls
+
+    def test_a_second_run_after_a_failed_answer_merges_nothing_twice(self):
+        random_ = random.Random(1527)
+        for case in range(30):
+            with self.subTest(case=case):
+                self.setUp()
+                urls, fate, _, calls = self.several(random_, ("lands", "502", "refused"))
+                run = self.listing(*urls)
+                self.broken = failures = random_.randint(1, 3)
+                for _ in range(failures):
+                    with self.assertRaises(OSError):
+                        self.press(run)
+                self.press(run)
+                landed = [url for url in urls if fate[url] != "refused"]
+                self.assertEqual([calls.count(url) for url in landed], [1] * len(landed))
+                self.assertTrue(self.answers[0].startswith(f"Approved and merged: {', '.join(landed) or 'none'}."), self.answers)
+
+    def test_each_pr_told_as_not_merged_has_one_event(self):
+        random_ = random.Random(1527)
+        for case in range(60):
+            with self.subTest(case=case):
+                self.setUp()
+                urls, fate, ci, _ = self.several(random_, ("lands", "refused", "moved", "waits", "cancel", "give_up", "drop"))
+                run = self.listing(*urls)
+                self.broken = random_.randint(0, 1)
+                with contextlib.suppress(OSError):
+                    self.press(run)
+                    if not self.answers and (self.engine.store.files(run) / "ask.md").exists():
+                        self.press(run, person=False)  # asked again about a moved head, which ends it now
+                for url in random_.sample(urls, len(urls)):
+                    if url not in self.engine.store.read(MERGING):
+                        continue
+                    if fate[url] == "cancel":
+                        cancel(self.engine, self.cfg, url)
+                    elif fate[url] == "drop":
+                        drop_merge(self.engine.store, url, "its run went back to work", "repo", "9")
+                    elif fate[url] == "give_up":
+                        ci[url] = [check("ci", "FAILURE")]
+                self.tick(CI_SETTLE)
+                self.tick()
+                if not self.answers:  # its answer failed, or it waits on a moved head
+                    self.broken = 0
+                    self.press(run, person=False)
+                unmerged = sorted(url for url in urls if fate[url] not in ("lands", "waits"))
+                self.assertEqual(sorted(url for url, _ in self.held()), unmerged, fate)
+                told = self.answers[-1].partition("Not merged: ")[2]
+                self.assertEqual(sorted(url for url in urls if f"{url}: " in told), unmerged, fate)
+
+
+if __name__ == "__main__":
+    unittest.main()

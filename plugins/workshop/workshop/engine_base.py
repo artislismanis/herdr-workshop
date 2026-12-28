@@ -100,9 +100,14 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
         except KeyError:  # the run is gone, so there's nothing for it to merge
             return entry
         if url in listed_prs(folder, store.all()):
-            heads = merge_heads(folder)
-            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+            hold_listed(folder, url, why)
     return entry
+
+
+def hold_listed(folder: Path, url: str, why: str) -> None:
+    """Records why a listed PR isn't merged, so merge_listed() leaves it."""
+    heads = merge_heads(folder)
+    (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md
