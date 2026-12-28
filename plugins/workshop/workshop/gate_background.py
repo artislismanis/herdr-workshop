@@ -134,10 +134,10 @@ def stepped(groups: list[list[str]], counts: Callable[[list[str]], object] = ste
     return [groups[number] for number in sorted(kept)]
 
 
-def steps_in(text: str) -> tuple[list[str], bool]:
+def steps_in(text: str, heading: str = STEPS) -> tuple[list[str], bool]:
     """The lines of the steps, and whether a key with no end hides some of them."""
     # the bare `#` stops a heading of one section taking the steps of the next: features/question_guard.md
-    found = "\n#\n".join("\n".join(part) for part in sections(text, STEPS, blanks=True) if part).expandtabs(4)  # as `plain` turns a tab into one space
+    found = "\n#\n".join("\n".join(part) for part in sections(text, heading, blanks=True) if part).expandtabs(4)  # as `plain` turns a tab into one space
     return [line for line in shown(found).splitlines() if not STOCK.match(line)], open_key(found)
 
 
@@ -146,7 +146,10 @@ def release_steps(run: Run, folder: Path) -> list[str]:
     path, waits = folder / "build.md", folder / "release.md"
     built, listed = read(path), read(waits)
     unread = [str(file) for file, text in ((path, built), (waits, listed)) if not text.strip()]
-    (ours, ours_open), (theirs, theirs_open) = steps_in(built), steps_in(listed)
+    from .features.release_steps import gate  # here, as that file imports this one
+
+    (every, ours_open), (theirs, theirs_open) = steps_in(built), steps_in(listed)
+    ours, theirs = gate(every), gate(theirs)  # a step before the merge or a `Measure:` one is none to do at a gate
     known, still = {line.strip() for line in ours}, {line.strip() for line in theirs}
     passed = VERDICT.findall(read(folder / "live-check.md"))[-1:] == ["PASS"]
     left, ran = [], False
@@ -168,7 +171,7 @@ def release_steps(run: Run, folder: Path) -> list[str]:
 
     # a heading needs a new step under it, not only a step: features/question_guard.md
     more = [said for group in stepped(grouped(theirs, known), lambda group: step_body(group) and new(group)) if (said := new(group))]
-    if mine or not built.strip():
+    if mine or not built.strip() or ours != every:
         note = ""
     elif ran:
         note = "the report of the build lists a live check alone, and it passed"

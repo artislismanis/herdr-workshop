@@ -175,7 +175,7 @@ These are left to the Principal, also without a notice:
 
 - A [stack on GitHub](#a-stack-on-github) with a layer on this list.
 - A Dependabot PR.
-- A PR with release steps.
+- A PR with a release step that starts [`Before the merge`](release_steps.md). Other release steps let the tick merge.
 - A PR that conflicts.
 - A PR whose `ai-review` you passed by hand, or went past with [`send-to`](../../../../docs/how-to/send-work-back.md#sending-a-stopped-run-on).
 - A PR someone else pushed to, with no review of that commit.
