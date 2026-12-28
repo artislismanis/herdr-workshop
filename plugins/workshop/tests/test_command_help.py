@@ -132,11 +132,20 @@ class Help(unittest.TestCase):
 
     def test_a_text_claims_no_more_than_the_code_holds_to(self):
         for name, claim in (
-            ("ask", "A finished run isn't held"), ("merge-listed", "can first merge the base into that commit"), ("merge-cancel", "starts no merge of that PR"), ("merge-after", "`workshop merge` of a PR above merges this one too"),
+            ("ask", "A finished run isn't held"), ("merge-listed", "can first merge the base into that commit"), ("merge-cancel", "starts no merge of that PR"), ("start", "stop a new run that builds"),
             ("talk", "or the tick still can"), ("decisions", "Later runs that read the file"), ("lead", "or opens one where there is none"), ("page", "takes off lines whose work item has ended"), ("override", "Most often the step after it"),
         ):
             with self.subTest(name):
                 self.assertIn(claim, self.said(name))
+
+    def test_a_text_says_what_its_own_command_does_and_no_other(self):
+        for name in ACTS:
+            with self.subTest(name):
+                does = self.said(name).split("\n", 1)[1].partition("\nUndo: ")[0]
+                self.assertEqual([other for other in re.findall(r"`workshop ([\w-]+)", does) if other in ACTS and other != name], [])
+        for name, other in (("override", "send-to"), ("approve", "send-to"), ("drop", "start"), ("answer", "note")):
+            with self.subTest(name, undo=other):
+                self.assertEqual(re.findall(rf"`workshop {other}[^`]*`", self.said(name)), [f"`workshop {other} --help`"])
 
     def test_an_undo_that_stops_a_run_works_once_the_plan_has_done_lines(self):
         for name in ACTS:
