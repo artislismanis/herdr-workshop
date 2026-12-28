@@ -67,8 +67,8 @@ class Proof:
             # Back to the change's files before anyone is asked, as a pass or a drop would leave them as they are.
             try:
                 if run.command_pid:
-                    self.tools.stop_command(run.command_pid)
-                    run.command_pid = 0
+                    self.tools.stop_command(run.command_pid, started=run.command_started)
+                    run.set_command()
                 run.phase = ""
                 self._restore_proof(run, ended=True)
                 self._take_out_hidden(run)
@@ -82,8 +82,8 @@ class Proof:
         if not run.proof_laid or not run.worktree or not Path(run.worktree).is_dir():
             return
         if run.command_pid:  # a test that couldn't be stopped mustn't run on while its files are swapped
-            self.tools.stop_command(run.command_pid)
-            run.command_pid = 0
+            self.tools.stop_command(run.command_pid, started=run.command_started)
+            run.set_command()
         work, ended = Path(run.worktree), ended or run.phase.startswith("proof-")
         self.tools.lay_tree(work, run.proof_base, run.proof_tree)
         if ended and run.current and run.current["kind"] == "agent" and self._owned(run) and (now := self.tools.proof_snapshot(work)) != run.proof_tree:
@@ -258,7 +258,7 @@ class Proof:
         finished.unlink(missing_ok=True)
         # No bytecode, as a file swapped within a second can keep its size, and Python would run the old one.
         env = {"TEST": test, "PYTHONDONTWRITEBYTECODE": "1"}
-        run.command_pid = self.tools.start_command(run.commands["test"], Path(run.worktree), log, finished, "workshop advance", limit=self._proof_limit(run, step), env=env)
+        run.set_command(*self.tools.start_command(run.commands["test"], Path(run.worktree), log, finished, "workshop advance", limit=self._proof_limit(run, step), env=env))
         run.phase, run.started_at = phase, self.clock()
         self.save(run)  # or a tick that died now would lose the test's pid, and the next would swap files under it
 
@@ -272,17 +272,18 @@ class Proof:
         finished = hidden.command_file(files, run.phase, "exit")
         work = Path(run.worktree)
         # Asked before the file is read, as the command can end in between.
-        alive = bool(run.command_pid and self.tools.running(run.command_pid))
+        alive = bool(run.command_pid and self.tools.running(run.command_pid, run.command_started))
         result = _exit_result(finished)
         if not result and alive:
             if self.clock() - run.started_at <= self._proof_limit(run, step):
                 return ""
             ended = finished.exists()  # looked at before the stop, which can leave a code of its own
-            self.tools.stop_command(run.command_pid)
+            self.tools.stop_command(run.command_pid, started=run.command_started)
             if not ended:
                 finished.write_text("timeout\n", encoding="utf-8")
                 result = "timeout"
-        run.command_pid, run.phase = 0, ""
+        run.set_command()
+        run.phase = ""
         # Looked for before the restore writes over them. The raise below restores, as every stop here does.
         edited = self.tools.kept_edits(work, run.proof_base, run.proof_tree) if run.proof_laid else []
         lost = ""

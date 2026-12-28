@@ -64,6 +64,7 @@ class Run:
     step_pane: str = ""
     step_agent: str = ""
     command_pid: int = 0
+    command_started: str = ""  # when command_pid began, as /proc says, which tells it from a later process with its number
     preflighting: bool = False  # the command running is preflight, which goes before qa
     qa_tree: str = ""  # the worktree as it was before qa, which has to leave it that way
     qa_failed_tree: str = ""  # the files qa last failed on, as a fix that changes none would fail the same way
@@ -509,6 +510,10 @@ class Run:
 
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
+
+    def set_command(self, pid: int = 0, started: str = "") -> None:
+        """Saves the command now running, or none. Both are set as one, so no start time outlives its number."""
+        self.command_pid, self.command_started = pid, started
 
     def index_of(self, step_id: str) -> int:
         return [s["id"] for s in self.pipeline["steps"]].index(step_id)

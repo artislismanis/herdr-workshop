@@ -70,7 +70,12 @@ def started(pid: int) -> str:
         return ""
 
 
-SESSION = {"pid": int, "procStart": str, "sessionId": str, "cwd": str}  # what in_use reads of a session record
+def another(pid: int, begun: str) -> bool:
+    """Whether the number is now that of a process that began at another time. A start time that can't be read never says so, as the children of an ended process are still its command."""
+    return bool(begun) and started(pid) not in ("", begun)
+
+
+SESSION ={"pid": int, "procStart": str, "sessionId": str, "cwd": str}  # what in_use reads of a session record
 
 
 def running() -> Iterator[dict[str, Any]]:

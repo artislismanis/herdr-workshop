@@ -774,7 +774,7 @@ class Steps:
             if qa and (preflight := run.commands.get("preflight")):
                 checked.unlink(missing_ok=True)
                 # Its output is the step's report, so a stop shows it wherever a failed qa would.
-                run.command_pid = self.tools.start_command(preflight, Path(run.worktree), report, checked, "workshop advance", limit=PREFLIGHT_SECONDS)
+                run.set_command(*self.tools.start_command(preflight, Path(run.worktree), report, checked, "workshop advance", limit=PREFLIGHT_SECONDS))
                 run.phase, run.preflighting, run.started_at = "prompted", True, self.clock()
                 return
             self._start_step_command(run, step, report, finished)
@@ -790,14 +790,16 @@ class Steps:
             died = hung or gone or since is not None and self.clock() - since > self._time_limit(run, step)
             if died:
                 if not hung:  # else it is stopped already
-                    self.tools.stop_command(run.command_pid)
-                run.phase, run.command_pid = "", 0
+                    self.tools.stop_command(run.command_pid, started=run.command_started)
+                run.phase = ""
+                run.set_command()
                 if qa:
                     self._log_qa_tests(run, since, finished)
                 what = "process died without an exit code" if gone and not hung else "ran past its time limit"
                 raise Stop(f"{step['id']} {what}{self._also_changed(run, step, report)}. See {report}.", "broken")
             return
-        run.phase, run.command_pid = "", 0
+        run.phase = ""
+        run.set_command()
         if qa:
             self._log_qa_tests(run, self._line_taken(run, report), finished)
         if run.reviewing and self.tools.tracked_changes(Path(run.worktree)):
@@ -822,7 +824,7 @@ class Steps:
 
     def _gone(self, run: Run) -> bool:
         """A pid of 0 reads as alive to `running`, so it never counts as gone."""
-        return bool(run.command_pid) and not self.tools.running(run.command_pid)
+        return bool(run.command_pid) and not self.tools.running(run.command_pid, run.command_started)
 
     def _also_changed(self, run: Run, step: dict[str, Any], report: Path) -> str:
         """Listed at the stop, as a retry takes the files as they then are for qa's starting point."""
@@ -887,7 +889,7 @@ class Steps:
             report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a qa with no line
             line = {"line": report.with_suffix(".line")}
         # No agent event will wake the run.
-        run.command_pid = self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line)
+        run.set_command(*self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line))
         run.phase, run.started_at = "prompted", self.clock()
         self.store.event(run, "step", step=step["id"], state="running")
 
@@ -907,9 +909,10 @@ class Steps:
         if not done and not gone and self.clock() - run.started_at <= PREFLIGHT_SECONDS:
             return
         if not done:
-            self.tools.stop_command(run.command_pid)
+            self.tools.stop_command(run.command_pid, started=run.command_started)
         # Cleared either way, so a resume can't take the main agent's life for a command's.
-        run.phase, run.preflighting, run.command_pid = "", False, 0
+        run.phase, run.preflighting = "", False
+        run.set_command()
         if done and checked.read_text(encoding="utf-8").strip() == "0":
             self._stop_look_alikes(run)
             self._start_step_command(run, step, report, finished)
