@@ -17,6 +17,8 @@ At a count of three, the step the work went to waits. A new agent starts to read
 
 The reader gets the work item, plan, diff, answers and notes. It also gets each report of a step that found faults, sent back or not. Workshop lists for it each report that is lost or won't open.
 
+For a lost report, workshop gives the file name it last had in the run folder. Any step can rename a report. Workshop notes the file names each time the run changes.
+
 It can change nothing. It runs with no pane, in a checkout of its own. It takes the model, effort and time limit of `ai-review`.
 
 Its report is `fresh-read.md` in the run folder, and `workshop explain` gives the path. The report ends with one line of advice: go on, change the design or drop. The cost of a read that answers counts to the budget.

@@ -1,6 +1,6 @@
 """At its third send-back, a delivery with a plan waits while a new agent reads it all: fresh_read.md."""
 
-import os
+import contextlib
 import re
 import uuid
 from pathlib import Path
@@ -17,7 +17,7 @@ from ..review import read_agent_file, stat_of
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit, claude_reply, launch_profile, reviewer_settings
-from .design_note import _reports
+from .design_note import FINDING_TESTS_REPORT, _reports
 
 AT = 3  # the send-back that starts the read
 STEP = "fresh-read"
@@ -31,14 +31,22 @@ LEFT_OUT = "[Left out, as it quotes a hidden test.]"
 def found(engine: Engine, run: Run, by: list[str]) -> None:
     """Saves the write time and last name of each report by a step that found faults, so the reader hears of one that goes. `by` found some this round, sent back or not."""
     read = run.fresh_read
-    if "state" in read:  # a run gets one read
+    if read.get("state", "due") != "due":  # a run gets one read
         return
     for name in dict.fromkeys([*read.get("reports", {}), *by]):
         saved = read.setdefault("reports", {}).setdefault(name, {})
         report = engine._report(run, next((s for s in run.pipeline["steps"] if s["id"] == name), {"id": name}))
-        if name in by and not os.path.lexists(report):
+        there = {str(stat_of(path).st_mtime_ns): path.name for path in _reports(engine, run, name)}
+        if name in by and not {report.name, FINDING_TESTS_REPORT} & set(there.values()):
             saved[f"round {run.rounds}"] = ""
-        saved |= {str(stat_of(path).st_mtime_ns): path.name for path in _reports(engine, run, name)}
+        saved |= there
+
+
+def saving(engine: Engine, run: Run) -> None:
+    """Brings the record of reports level with the run folder. Each save calls it, as any step can rename a report: fresh_read.md, "What it reads"."""
+    if run.fresh_read.get("reports"):
+        with contextlib.suppress(OSError):  # a file went as it was read, and the save must still finish
+            found(engine, run, [])
 
 
 def sent_back(engine: Engine, run: Run, by: list[str]) -> None:
@@ -118,7 +126,7 @@ def _launch(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model:
         diff=inputs / "diff.patch",
         said=", ".join(f"`{given[name]}`" for name in ("answers.md", "feedback.md") if name in given) or "nothing",
         reports="\n".join(f"- `{path}`" for path in reports) or "- none",
-        missing="These reports are missing, so judge without them:\n" + "\n".join(f"- {one}" for one in missing) if missing else "",
+        missing="These reports are missing, so judge without them. A file above with the same name is from another round.\n\n" + "\n".join(f"- {one}" for one in missing) if missing else "",
     )
     (folder / "prompt.md").write_text(prompt, encoding="utf-8")
     alone = {"id": STEP, "read_only": True, "tools": CHECK_TOOLS}
@@ -262,7 +270,6 @@ def may_drop(engine: Engine, run: Run) -> None:
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    found(engine, run, [])  # a step that starts again has renamed its last report
     read = run.fresh_read
     if step["id"] != "tasks" or read.get("choice") != REDESIGN or not read.get("report"):
         return ""

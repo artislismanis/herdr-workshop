@@ -355,6 +355,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.blocked_at = 0.0
         if not self.holdable(run):
             run.hold_reason = ""  # features/hold.md
+        if run.fresh_read:
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+            fresh_read.saving(self, run)
         self.store.save(run)
         try:
             where.write(self.store.files(run), run)  # a convenience copy: the state file above is the record

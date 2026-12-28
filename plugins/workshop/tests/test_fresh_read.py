@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop import __main__ as cli  # noqa: E402
 from workshop import boardview, hidden, operator, profiles, quarantine, rules, stops  # noqa: E402
+from workshop.boardview import latest_name  # noqa: E402
 from workshop.features import asks, fresh_read, plan_clash, principal_wait  # noqa: E402
 from workshop.launch import locked  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -38,7 +40,7 @@ class Reading(Case):
         super().setUp()
         self.guesses = itertools.count(1)
 
-    def begin(self, security=False, restart=False):
+    def begin(self, security=False, restart=False, commands=None, built=True):
         pipeline = to_draft()
         if security:
             cell = profiles.build("M-medium", profiles.shipped()["M-medium"])
@@ -47,8 +49,9 @@ class Reading(Case):
             for rule in step.get("then", {}).values():
                 rule["max"] = 99
         self.tools.replies = ["DIFFERENT | another theory"] * 200
-        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, restart=restart)
-        return self.build(self.plan(run))
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands=commands, restart=restart)
+        run = self.plan(run)
+        return self.build(run) if built else run
 
     def plan(self, run):
         (self.kept() / "tasks.md").unlink(missing_ok=True)
@@ -266,6 +269,62 @@ class TheReader(Reading):
         self.sent(3, run)
         self.assertEqual(self.load().fresh_read["count"], 3)
         self.assertIn("- report 1 of `ai-review`, last seen as `ai-review-1.md`\n", self.reader_prompt())
+
+    def rounds_of(self, senders, cut=None):
+        """One round for each sender. `cut` is a moment and a file: that report goes once the run has moved on so many times. Gives the files there at each moment."""
+        seen = []
+
+        def moved_on(run):
+            seen.append({path.name: path.read_text(encoding="utf-8") for path in self.kept().glob("*.md") if latest_name(path.name) in ("qa.md", "ai-review.md")})
+            if cut and cut[0] == len(seen):
+                (self.kept() / cut[1]).unlink()
+            return run
+
+        run = self.begin(commands={"qa": "make test"}, built=False)
+        for number, by in enumerate(senders):
+            run = moved_on(self.build(run))
+            (self.kept() / "qa.md").write_text(f"FAULT {number}\n" if by == "qa" else "All passed.\n", encoding="utf-8")
+            (self.kept() / "qa.exit").write_text("1\n" if by == "qa" else "0\n", encoding="utf-8")
+            run = moved_on(self.engine.advance(run))
+            if by == "ai-review":
+                run = moved_on(self.review(run, FINDING.replace("it breaks", f"FAULT {number}")))
+        return seen[:-1]  # by the last one the reader has its files
+
+    def test_a_report_is_told_by_its_last_name_whenever_it_goes(self):
+        """Each report with a fault, gone at each moment before the read. `qa` renames its last one with no agent to prompt."""
+        for senders in (["qa", "qa", "ai-review"], ["qa", "ai-review", "ai-review"], ["ai-review", "qa", "ai-review"]):
+            self.setUp()
+            for moment, files in enumerate(self.rounds_of(senders), 1):
+                for name in (name for name, text in files.items() if "FAULT" in text):
+                    with self.subTest(senders=senders, moment=moment, name=name):
+                        self.setUp()
+                        self.rounds_of(senders, (moment, name))
+                        (reader,) = self.readers()
+                        told = self.reader_prompt().partition("These reports are missing")[2]
+                        self.assertRegex(told, rf"- report \d of `{latest_name(name)[:-3]}`, last seen as `{name}`\n")
+                        self.assertEqual(told.count("\n- report "), 1)
+                        given = "".join(path.read_text(encoding="utf-8") for path in (reader["folder"] / "in").glob("*.md"))
+                        self.assertNotIn(re.search(r"FAULT \d", files[name])[0], given)
+
+    def test_a_report_set_aside_by_a_move_is_told_by_its_stale_name(self):
+        run = self.sent(2)
+        run.stands = "stop"
+        run = self.engine.send_to(run, "tasks", "Plan it again.")
+        (self.kept() / "stale-1.ai-review-1.md").unlink()
+        self.sent(1, self.build(self.plan(run)))
+        self.assertIn("- report 1 of `ai-review`, last seen as `stale-1.ai-review-1.md`\n", self.reader_prompt())
+
+    def test_a_report_that_goes_during_a_save_stops_no_save(self):
+        run = self.sent(1)
+        with mock.patch("workshop.features.fresh_read._reports", side_effect=FileNotFoundError):
+            self.engine.save(run)
+        self.assertEqual(self.load().fresh_read, run.fresh_read)
+
+    def test_a_qa_that_failed_only_on_finding_tests_has_left_a_report(self):
+        run = self.begin()
+        (self.kept() / "finding-tests.md").write_text("- F1: fails\n\nVERDICT: FAILED\n", encoding="utf-8")
+        fresh_read.found(self.engine, run, ["qa"])
+        self.assertEqual(list(run.fresh_read["reports"]["qa"].values()), ["finding-tests.md"])
 
     def test_a_round_that_left_no_report_is_named(self):
         run = self.build(self.sent(2))
