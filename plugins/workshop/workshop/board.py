@@ -19,7 +19,7 @@ from typing import Any, NamedTuple, Protocol
 from . import followups, hidden, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
@@ -539,12 +539,17 @@ class Board:
 
             return shipped.gone(self, ref, width)
         if pr := next((p for p in self.pr_items() if ("#pr", p["url"]) == ref), None):
-            return pull(pr, width, [*merging_line(self.merging.get(pr["url"]), width), *self.pull_context(pr, width)], self.linked(pr))
+            return pull(pr, width, [*self.waits_by_itself(ref, width), *merging_line(self.merging.get(pr["url"]), width), *self.pull_context(pr, width)], self.linked(pr))
         run = next((r for r in self.runs if (r.repo, r.key) == ref), None)
         if run is None:
             return []
         events = list(self.by_run.get(ref, ()))
-        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr))
+        return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr), self.waits_by_itself(ref, width))
+
+    def waits_by_itself(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
+        """The whole reason a row is on hold or merges by itself, as the row can cut it."""
+        row = self.standing().row_of(ref)
+        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.group in (MERGES_ITSELF, HELD) else []
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)

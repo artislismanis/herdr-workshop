@@ -14,7 +14,7 @@ import test_remind  # noqa: E402
 from board_fakes import joined, pr  # noqa: E402
 from test_board_regression import Standing, make  # noqa: E402
 from workshop.board import NOW, REVIEW  # noqa: E402
-from workshop.boardview import SIGNS, WHO_WIDTH, WHY_WIDTH, WORK, Item, Line, Span, cell, columns, item_row, only, rows_under, since, stale  # noqa: E402
+from workshop.boardview import SIGNS, WHO_WIDTH, WHO_MOST, WORK, Item, Line, Span, cell, columns, item_row, only, rows_under, since, stale  # noqa: E402
 from workshop.settle import SNOOZED  # noqa: E402
 
 AT = 1794214800.0
@@ -24,11 +24,11 @@ URL = "https://github.com/o/r/pull/"
 
 
 def old_row(item, sizes, width):
-    """A copy of `item_row` with no second line and no cut name, to compare against."""
+    """A copy of `item_row` with no reason and no cut name or marks, to compare against."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
     room = width - sizes[0] - who - (25 if who else 24) - len(number)
-    title = f"({item.why}) {item.marks}{item.title}" if item.why and not who else item.marks + item.title
+    title = item.marks + item.title
     told = [Span(cell(item.who, who) + " ", item.owner)] if who else []
     age = Span(f"{since(item.stamp, AT):>4} ", stale(item.stamp, AT, WORK) if item.waiting else "dim")
     return Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(cell(item.name, sizes[0]) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot])
@@ -47,7 +47,7 @@ def item(pick, letters):
 
 
 def sizes_of(items):
-    return max(columns(i.name) for i in items), min(max(columns(i.who) for i in items), WHY_WIDTH), max((len(str(i.number)) for i in items if i.number), default=0)
+    return max(columns(i.name) for i in items), min(max(columns(i.who) for i in items), WHO_MOST), max((len(str(i.number)) for i in items if i.number), default=0)
 
 
 class Rows(unittest.TestCase):
@@ -67,7 +67,7 @@ class Rows(unittest.TestCase):
         one = Item((0, ""), "", ("stopped", "yellow"), "r", "Fix tax", "", "2026-11-01T10:00:00Z", Span("●"), "Delivery", pr={"url": "u"}, number=7)
         age, seen = since(one.stamp, AT), []
         for width in range(57, 0, -1):
-            text = item_row(one, sizes_of([one]), width, AT)[0].text
+            text = item_row(one, sizes_of([one]), width, AT).text
             self.assertTrue(text.endswith("●"), (width, text))
             seen.append(("F" in text or "…" in text, age in text, "stopped" in text))
         kept = [(True, True, True), (False, True, True), (False, False, True), (False, False, False)]
@@ -79,30 +79,45 @@ class Rows(unittest.TestCase):
             found, width = [item(pick, "ab ")[0] for _ in range(pick.randint(1, 3))], pick.randint(1, 220)
             sizes = sizes_of(found)
             for one in found:
+                one.why = ""
                 old = old_row(one, sizes, width)
-                if columns(old.text) > width:
-                    continue  # the old row was too wide, so it can't stay as it was
+                who = sizes[1] if width >= WHO_WIDTH else 0
+                number = sizes[2] + 1 if sizes[2] else 0
+                if columns(old.text) > width or width - sizes[0] - who - (25 if who else 24) - number < 13:
+                    continue  # the old row was too wide, or the name gives way
+                if one.titled and columns(one.marks + one.title[:13]) > width - sizes[0] - who - (25 if who else 24) - number:
+                    continue  # the marks give way
                 with self.subTest(case=case, width=width, item=one):
-                    new = item_row(one, sizes, width, AT)
-                    self.assertEqual(new[0].spans[:4] + new[0].spans[5:], old.spans[:4] + old.spans[5:])
-                    if not one.titled:
-                        self.assertEqual([line.spans for line in new], [old.spans])
+                    self.assertEqual(item_row(one, sizes, width, AT).spans, old.spans)
 
-    def test_the_marks_stay_before_a_saved_title(self):
+    def test_a_saved_title_shows_beside_its_marks(self):
         pick = random.Random(1495)
         for case in range(3000):
-            one, width = item(pick, "xyz")[0], pick.randint(1, 220)
+            one, width = item(pick, "xyz")[0], pick.randint(57, 220)
             if not one.titled:
                 continue
-            sizes = sizes_of([one])
-            who = sizes[1] if width >= WHO_WIDTH else 0
-            marks = f"({one.why}) {one.marks}" if one.why and not who else one.marks
-            floor = min(13, len(one.title))
-            line = width - (sizes[2] + 1 if sizes[2] else 0) - 4
-            if len(marks) + floor > line:
-                continue  # no line holds them both
+            text = item_row(one, sizes_of([one]), width, AT).text
             with self.subTest(case=case, width=width, item=one):
-                self.assertIn(marks + one.title[: floor - 1], joined(item_row(one, sizes, width, AT)))
+                self.assertIn(one.title[:1], text)
+                self.assertIn(one.marks[:4], text)
+
+    def test_a_reason_never_shortens_a_title_and_the_filter_reads_all_of_it(self):
+        pick = random.Random(1556)
+        for case in range(3000):
+            one, width = item(pick, "ab ")[0], pick.randint(1, 220)
+            one.who, one.why = "", ""
+            sizes = sizes_of([one])
+            without = item_row(one, sizes, width, AT)
+            one.why = word(pick, 1, 80, "de ") + " end"
+            row = item_row(one, sizes, width, AT)
+            with self.subTest(case=case, width=width, item=one):
+                self.assertLessEqual(columns(row.text), max(width, columns(without.text)))
+                self.assertEqual(row.spans[:4], without.spans[:4])
+                if len(without.spans) > 5:
+                    title = without.spans[4].text.rstrip()
+                    self.assertEqual(row.spans[4].text.rstrip(), title)
+                for text in (one.why, one.title, one.name):
+                    self.assertTrue(only([row], text.strip())[0].pr)
 
 
 class Boards(Standing):
