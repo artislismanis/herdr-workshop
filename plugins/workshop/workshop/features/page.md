@@ -6,7 +6,7 @@
 
 | Part | Name in `page add` | What it holds |
 |---|---|---|
-| Needs you | `needs-you` | Each [open decision](asks.md) but the drafts of follow-ups, with what to do and where |
+| Needs you | `needs-you` | Each [open decision](asks.md), with what to do and where |
 | Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Those with a run come first. The queue follows |
 | Done today | `done` | Each merge and each finished analysis since midnight, local time |
 | Now | `now` | The runs under way, each with its step |
