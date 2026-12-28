@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterator
 
 from . import old_names
 from .events import STOPS, check, logged_as
-from .pipeline import moves_branch, read_together
+from .pipeline import moves_branch, read_together, reviewed_at
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
 from .review import read_agent_file
 from .shell import ToolError
@@ -66,6 +66,7 @@ class Run:
     step_pane: str = ""
     step_agent: str = ""
     command_pid: int = 0
+    command_started: str = ""  # when command_pid began, as /proc says, which tells it from a later process with its number
     preflighting: bool = False  # the command running is preflight, which goes before qa
     qa_tree: str = ""  # the worktree as it was before qa, which has to leave it that way
     qa_failed_tree: str = ""  # the files qa last failed on, as a fix that changes none would fail the same way
@@ -165,6 +166,12 @@ class Run:
     fix_read: bool = False  # both reviewers have read this conflict fix, so the run skips its steps
     below: str = ""  # the work item whose open PR this branch sits on, until that PR merges
     below_head: str = ""  # the commit of that PR this branch last moved onto
+    checks_at: float = 0.0  # when the push for an early PR went out, which its reviews' wait for the checks counts from
+    checks_started: str = ""  # the commit whose checks the repo's `ci` command started, on an early PR
+    text_up: str = ""  # on an early PR, its URL and a digest of the final text that went up once the reviews were over, with what it was checked against
+    leaks_told: list[str] = field(default_factory=list)  # the secrets that the last stop before an early push named
+    leaks_accepted: list[str] = field(default_factory=list)  # those a retry went ahead with after that stop, which each push passes
+    leaks_noticed: bool = False  # the last scan that worked found a secret in a tick's move, which no stop has named
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
@@ -506,8 +513,31 @@ class Run:
     def end_hold(self) -> None:
         self.waits_on, self.held_since = "", 0.0
 
+    def set_command(self, pid: int = 0, started: str = "") -> None:
+        """Saves the command now running, or none. Both are set as one, so no start time outlives its number."""
+        self.command_pid, self.command_started = pid, started
+
     def index_of(self, step_id: str) -> int:
         return [s["id"] for s in self.pipeline["steps"]].index(step_id)
+
+    @property
+    def opens_early(self) -> bool:
+        """Its PR opens before its reviews."""
+        return not self.on_a_pr and reviewed_at(self.pipeline.get("steps", [])) >= 0
+
+    @property
+    def pr_settled(self) -> bool:
+        """It has a PR whose reviews have been over once, so other runs no longer wait for it."""
+        return bool(self.pr) and bool(self.text_up or not self.opens_early)
+
+    def ci_beside(self, step: dict[str, Any]) -> dict[str, Any] | None:
+        """The `ci` step whose checks run beside this review, where both send work back to one step."""
+        steps = self.pipeline["steps"]
+        if not (self.pr and self.opens_early) or step["id"] not in ("ai-review", "security") or moves_branch(step):
+            return None
+        ci = next((one for one in steps if one["kind"] == "ci" and not moves_branch(one)), None)
+        backs = [one.get("then", {}).get(verdict, {}).get("goto") for one, verdict in ((step, "CHANGES_NEEDED"), (ci or {}, "FAILED"))]
+        return ci if backs[0] and backs[0] == backs[1] else None
 
     def reviewers(self) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """The two reviewers this run sends back as one, where it does."""

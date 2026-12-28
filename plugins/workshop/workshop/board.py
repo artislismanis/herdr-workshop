@@ -25,7 +25,7 @@ from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
-from .engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .merging import saved_landing
 from .pipeline import RISKS
 from .pr_folds import SENT
@@ -561,7 +561,7 @@ class Board:
                 report = hidden.command_file(files, run.phase, "log") if run.phase.startswith("proof-") else files / files_name(step)
                 lines = [line for line in report.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
                 return pulse("command", now, report.stat().st_mtime, tuple(clean(line) for line in lines[-3:]), width=width - 8)
-            if step["kind"] == "ci":
+            if step["kind"] == "ci" or run.phase == BESIDE:
                 return pulse("ci", now, checks=tuple(json.loads((files / CI_LIVE).read_text(encoding="utf-8"))["checks"]))
             if step["kind"] == "copilot":
                 return pulse("copilot", now, run.started_at)

@@ -89,6 +89,12 @@ def read_together(steps: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str
     return None
 
 
+def reviewed_at(steps: list[dict[str, Any]]) -> int:
+    """The place of the last review or `pr-text` after the step that opens the PR, or -1 where the PR opens after them all. See docs/reference/pipelines.md."""
+    opens = next((at for at, step in enumerate(steps) if step["kind"] == "draft_pr"), len(steps))
+    return max((at for at, step in enumerate(steps) if at > opens and step["id"] in ("ai-review", "security", "pr-text") and not moves_branch(step)), default=-1)
+
+
 def whole(value: Any, least: int) -> bool:
     """A whole number of at least that. TOML's true is an int to Python, so it's ruled out by name."""
     return isinstance(value, int) and not isinstance(value, bool) and value >= least

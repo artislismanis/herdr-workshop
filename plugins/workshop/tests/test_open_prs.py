@@ -415,10 +415,10 @@ class LiveReads(test_land.Lands):
                 self.assertEqual(self.tick(), [])
 
     def test_a_push_to_a_closed_pr_stops(self):
-        self.tools.pr, self.tools.behind = {"state": "CLOSED"}, 1
+        self.tools.pr, self.tools.behind, before = {"state": "CLOSED"}, 1, self.tools.pushes
         with self.assertRaisesRegex(Stop, "won't push"):
             self.engine._push_ci(self.run_)
-        self.assertEqual(self.tools.pushes, 0)
+        self.assertEqual(self.tools.pushes, before)
 
     def test_lost_approvals_are_found_in_the_live_reviews(self):
         self.engine.store.write(APPROVALS, {test_land.URL: {"repo": "repo", "key": self.run_.key, "had": ["ana"], "at": 0.0, "lost": []}})

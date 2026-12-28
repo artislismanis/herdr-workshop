@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 AFTER_MERGE = re.compile(r"^#+\s*after (the )?merge\s*$|^\s*[-*] \[ \] after (the )?merge", re.IGNORECASE | re.MULTILINE)
 SENT = "pr-sent.json"  # the description as workshop last sent it, so a later round can tell a person's edits from its own
+TEXT_TO_COME = "Workshop writes the full description once they are over."  # in the first text of an early PR alone
 LABELS = ("What", "Why", "Context", "Check before you merge")
 LABEL = re.compile(rf"^\*\*({'|'.join(LABELS)}):\*\*\s*(.*)$")
 MOST_WORDS = 100  # above the first fold, release steps and steps after the merge apart
@@ -365,6 +366,15 @@ def _last_sent(path: Path, pr: str) -> str:
     if not isinstance(said, dict) or said.get("pr") != pr or not isinstance(said.get("body"), str):
         raise ValueError("it holds no text for this PR")
     return said["body"]
+
+
+def lost_first_text(engine: "Engine", run: "Run") -> bool:
+    """Whether the open PR has the first text and no copy of it was saved. An older description isn't the first text, so the final one replaces it."""
+    try:
+        _last_sent(_sent_path(engine, run), run.pr)
+    except (OSError, ValueError):
+        return TEXT_TO_COME in (engine.tools.pr_state(run.pr, fresh=True).get("body") or "")
+    return False
 
 
 def keep_sent(engine: "Engine", run: "Run", body: str) -> None:

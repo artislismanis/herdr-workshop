@@ -40,13 +40,14 @@ def prompted(engine: Engine, run: Run, step: dict[str, Any]) -> None:
     for name, model in names.items():
         others = [folder / other for other in names if other != name]
         try:
-            run.panel["waiting"][name] = {"model": model, "pid": _start(engine, run, step, folder / name, model, others)}
+            pid, started = _start(engine, run, step, folder / name, model, others)
+            run.panel["waiting"][name] = {"model": model, "pid": pid, "started": started}
         except STOPS as failed:
             _failed(engine, run, name, f"didn't start: {failed}")
             _stop(engine, run, name)
 
 
-def _start(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model: str, others: list[Path]) -> int:
+def _start(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model: str, others: list[Path]) -> tuple[int, str]:
     work, inputs, files = folder / "checkout", folder / "in", engine.store.files(run)
     inputs.mkdir(parents=True)
     for pattern in INPUTS:
@@ -102,8 +103,8 @@ def _stop(engine: Engine, run: Run, name: str) -> None:
     """Stops a reviewer that's still at work and removes its checkout."""
     folder = Path(run.panel["folder"]) / name
     one = run.panel["waiting"].get(name)
-    if one and not (folder / "exit").exists() and engine.tools.running(one["pid"]):
-        engine.tools.stop_command(one["pid"])
+    if one and not (folder / "exit").exists() and engine.tools.running(one["pid"], one.get("started", "")):
+        engine.tools.stop_command(one["pid"], started=one.get("started", ""))
     reviewer_settings(folder).unlink(missing_ok=True)  # it holds the token
     _remove(engine, run, folder / "checkout")
 
@@ -148,10 +149,10 @@ def _collect(engine: Engine, run: Run) -> None:
         folder = Path(panel["folder"]) / name
         ended = (folder / "exit").exists()
         late = _read(folder / "exit").strip() == "124" or not ended and engine.clock() - panel["started"] >= panel["limit"]  # 124 is what `timeout` leaves
-        if not (ended or late) and engine.tools.running(one["pid"]):
+        if not (ended or late) and engine.tools.running(one["pid"], one.get("started", "")):
             continue
         if late and ended:
-            engine.tools.stop_command(one["pid"])
+            engine.tools.stop_command(one["pid"], started=one.get("started", ""))
         _stop(engine, run, name)
         del panel["waiting"][name]
         if late:

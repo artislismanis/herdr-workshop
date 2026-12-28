@@ -71,7 +71,7 @@ It can also be a step of its own. Set `pairs = "workshop pairs"` in the same tab
 
 ```toml
 work_item_stage = "Plan and Design"
-steps = ["tasks", "build", "pairs", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"]
+steps = ["tasks", "build", "pairs", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci", "copilot"]
 
 [step.pairs]
 stage = "Test"

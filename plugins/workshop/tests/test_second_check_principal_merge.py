@@ -43,7 +43,7 @@ class PrincipalMerges(checks.Checks):
         self.labels = ["size-s", f"risk-{risk}"]
 
     def restart(self, cell="S-medium"):
-        self.engine.start("repo", "DE-1", self.root, "main", checks.to_draft(), self.source, restart=True, cell=cell)
+        self.engine.start("repo", "DE-1", self.root, "main", checks.old_order(checks.to_draft()), self.source, restart=True, cell=cell)
         self.assertEqual((self.run_().pr, self.run_().branch), ("", BRANCH))
 
     def restart_as_analysis(self):

@@ -27,7 +27,7 @@ from workshop import features, tools  # noqa: E402
 from github_fakes import CODEQL, DEPENDABOT, OWN, github, job  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import VERDICTS  # noqa: E402
+from workshop.engine_base import BESIDE, VERDICTS  # noqa: E402
 from workshop.without_me import DUE, NO_VERDICT, RUNNING, UNREVIEWED  # noqa: E402
 from workshop.features import focus  # noqa: E402
 from workshop.launch import running  # noqa: E402
@@ -241,7 +241,7 @@ CASES = {
     ),
     "quiet": (
         [lambda w: quiet(w, 16)],
-        [lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
+        [lambda w: w.run_(step=SECURITY, phase=BESIDE, worktree="/w", started_at=ago(60)), lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
     ),
     "double": ([lambda w: (w.run_(pr=PR), w.run_("2", pr=PR))], [lambda w: (w.run_(pr=PR), w.run_("2", pr=PR, stands="finished"))]),
     "clash": (

@@ -80,7 +80,7 @@ The recommendation is the design talk. Each part's own `tasks` step still checks
 | The part | `stack = true` | No `stack = true` |
 |---|---|---|
 | Depends on nothing | Separate PR on the base | Separate PR on the base |
-| Depends on one part | Stack layer on that part's PR, once it's open | Waits for that PR to merge, then a PR on the base |
+| Depends on one part | Stack layer on that part's PR, once it's open and its reviews are over | Waits for that PR to merge, then a PR on the base |
 | Depends on several | Waits for all of them to merge, then a PR on the base | The same |
 
 - A part with several dependencies can't stack: `stack_on` takes one blocker, and a stack is a single line. Filing several blockers per part is a proposal for the build work item. Stacking it on one and merging the others in is left out, as its PR would show their changes too.
