@@ -565,12 +565,12 @@ def delivers(run: Run) -> bool:
 
 def delivered(runs: list[Run], name: str, url: str) -> Run | None:
     """The finished run that delivered the PR."""
-    return next((r for r in runs if r.repo == name and r.pr == url and r.stands == "finished" and delivers(r)), None)
+    return next((r for r in runs if r.repo == name and r.stands == "finished" and delivers(r) and pr_key(r.pr) == pr_key(url)), None)
 
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
     """Whether this run only holds the merge offer of a clean second AI review. pushed is the head the delivery pushed: past it, only a review of the commit lets the tick merge, so an older offer holds nothing."""
-    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and url in listed_prs(engine.store.files(run), engine.store.all())
+    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and pr_key(url) in map(pr_key, listed_prs(engine.store.files(run), engine.store.all()))
 
 
 def naming(repo: str, keys: Iterable[str], url: str) -> re.Pattern[str]:
@@ -780,7 +780,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "its stack changed" if layers else "it is in a stack"
     past = ""  # a stopped review that review_hold() speaks for below
     for other in engine.store.all():
-        if other.pr != url or other.key == aside:
+        if pr_key(other.pr) != pr_key(url) or other.key == aside:
             continue
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
