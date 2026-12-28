@@ -282,7 +282,7 @@ class Rules(Kinds):
         least = next(height for height in range(len(rows), 0, -1) if f'"{self.RULE}"' not in " ".join(row.text.strip() for row in board.note(60, height)))
         self.assertNotIn("Into: ", "\n".join(row.text for row in board.note(60, least)))  # each line above the options goes before the end of this one
         [one] = asks.listing(self.engine(), CFG)
-        self.assertIn(f"{self.RULE}?", "\n".join(page.needs_you(self.engine(), [one], {}, str, self.now)))
+        self.assertIn(f"{self.RULE}?", "\n".join(page.needs_you(self.engine(), CFG, [one], [], {}, str, self.now)))
         [row] = [row for row in board.standing().rows if row.group == "Needs you"]
         self.assertIn(f"{self.RULE}?", row_item(row, lambda run: "", lambda url: "").title)
 
