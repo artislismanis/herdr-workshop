@@ -126,6 +126,8 @@ def _listed(engine: Engine, run: Run) -> tuple[list[str], list[str], bool]:
 
 def _judge(engine: Engine, run: Run) -> tuple[list[str], str, str]:
     """The steps of the gate, its risk, and why it is for the person alone. The risk is empty where the reason isn't."""
+    if why := run.current.get("yours"):  # set as the gate opened, whatever its steps say
+        return [], "", why
     try:
         steps, lines, unread = _listed(engine, run)
         if unread or not steps:
@@ -210,6 +212,7 @@ def figure(engine: Engine, argv: list[str]) -> str:
     engine._post(run, "The Principal recorded these figures:\n\n" + "\n".join(f"- {one['step']}\n  Figure: {one['figure']}. {'Met' if one['met'] else 'Missed'}." for one in said))
     if missed := [f"{one['step']} Figure: {one['figure']}." for one in said if not one["met"]]:
         engine._stop_run(run, f"{FOLLOW_UP}: an aim was missed. {' '.join(missed)}", "failed")
+        run.measure_ready = False  # so a retry looks again
         engine.save(run)
     else:
         run.step, run.phase, run.measure_ready = len(run.pipeline["steps"]), "", False

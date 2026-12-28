@@ -172,6 +172,16 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "opened as a gate for the person"):
             self.prove("a", "b")
 
+    def test_steps_that_someone_who_doesnt_steer_edited_stay_with_the_person(self):
+        self.source.guard_reason = "eve changed it."
+        run = self.at_release()
+        self.assertEqual((run.for_principal, heading(run)), (False, "Needs you"))
+        self.assertIn("eve changed it.", (self.engine.store.files(run) / "release.md").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(ToolError, "someone who doesn't steer changed its work item") as refused:
+            self.prove("a", "b", "c")
+        self.assertNotIn("Rotate the key", str(refused.exception))
+        self.assertEqual(self.engine.approve(self.saved()).how, "merged")
+
     def test_a_risk_or_a_list_that_cant_be_read_leaves_the_gate_with_the_person(self):
         def unread(run):
             raise ToolError("no answer")

@@ -187,20 +187,33 @@ class Landing:
             self._reach(run, "prod")
         self.save(run)
         if place and not any(s["id"] in ("release", "measure") for s in run.pipeline["steps"]) and (found := self._release_steps(run, pr))[0]:
+            edited = self._edited(run)  # after that read, or an edit in between would pass as read with a yes: features/release_steps.md
             if (steps := self._live_check(run, pr, *found)) is None:
                 return
-            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand."):
+            yours = "its live check did not start" if steps != found[0] else ""
+            if self._release_gate(run, steps, "It's in prod, and it has release steps to do by hand.", yours, edited):
                 return
         self._end_merged(run)
 
-    def _release_gate(self, run: Run, lines: list[str], reason: str) -> bool:
-        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left."""
+    def _edited(self, run: Run) -> str:
+        """Why the work item waits for a new yes, or nothing. A guard that can't be read raises, so a later tick lands the run."""
+        try:
+            work_item_copy.covered(self.store, run, self.source_for(run))
+        except work_item_copy.NeedsYes as held:
+            return str(held)
+        return ""
+
+    def _release_gate(self, run: Run, lines: list[str], reason: str, yours: str = "", edited: str = "") -> bool:
+        """Waits on what is left of the release steps after the merge, by how each starts: features/release_steps.md. False where nothing is left. `yours` says why the gate is for the person alone. With `edited`, so is every step."""
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         gate, measures = release_steps.gate(lines), release_steps.measures(lines)
+        if edited:
+            yours = "someone who doesn't steer changed its work item"
+            gate, measures = [f"The work item changed after your yes: {edited} A yes given now changes nothing here, so read each step before you do it.", *lines], []
         if gate:
             (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *gate, ""]), encoding="utf-8")
-            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}))
+            run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}) | ({"yours": yours} if yours else {}))
             run.step = len(run.pipeline["steps"]) - 1
             self._wait(run, reason, "gate")
             self.save(run)
@@ -407,7 +420,7 @@ class Landing:
             return
         lines = left if verdict == "PASS" else [f"The live check ended as {verdict}. {report} has the runs and the spend.", check["line"], *left]
         self._tidy(run)
-        if not self._release_gate(run, lines, "The live check passed, and it has release steps to do by hand." if verdict == "PASS" else f"The live check ended as {verdict}."):
+        if not self._release_gate(run, lines, "The live check passed, and it has release steps to do by hand." if verdict == "PASS" else f"The live check ended as {verdict}.", "" if verdict == "PASS" else f"its live check ended as {verdict}"):
             self._end_merged(run)
 
     def _end_merged(self, run: Run) -> None:
