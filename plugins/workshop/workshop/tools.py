@@ -29,6 +29,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
@@ -487,11 +488,6 @@ def _names(work: Path, *args: str, env: dict[str, str] | None = None) -> list[st
     return [name for part in os.fsdecode(done.stdout).split("\0") if (name := part.lstrip("\n"))]
 
 
-def _unquoted(path: str) -> str:
-    """The path itself, where git put an odd name in its C quoting."""
-    return os.fsdecode(os.fsencode(path[1:-1]).decode("unicode_escape").encode("latin-1")) if path.startswith('"') else path
-
-
 def _strays(work: Path, tree: str, paths: list[str]) -> list[tuple[str, str]]:
     """Which of these paths differ on disk from what the tree holds there. What's on disk is written to git, so `git cat-file -p` can give it back."""
     held = {}
@@ -613,37 +609,6 @@ def _from_merge(work: Path, path: str) -> bool:
 def _branch_log(since: str, base: str) -> list[str]:
     """What `git log` takes for the files that commits after since add or change, without the base's own commits."""
     return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
-
-
-def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
-    """The path, line number and text of each added line that looks like a secret, from a git diff or log."""
-    return [(path, number, text) for path, lines, _ in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
-
-
-def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str], dict[int, str] | None]]:
-    """The lines a git diff or log adds, by number, and all it gives of the new side, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. A file git calls binary has None for all."""
-    command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
-    done = subprocess.run(command, cwd=work, capture_output=True)
-    if done.returncode != 0:
-        raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-    found: list[tuple[str, dict[int, str], dict[int, str] | None]] = []
-    parents, number, name = 0, 0, ""
-    for line in done.stdout.decode(errors="replace").split("\n"):
-        if line.startswith("diff "):
-            parents, name = 0, line.split(" ", 2)[2]  # in a file's header, up to its first hunk
-        elif hunk := re.match(r"(@{2,}) [^@]*\+(\d+)", line):
-            parents, number = len(hunk[1]) - 1, int(hunk[2])
-        elif not parents:
-            if line.startswith("+++ "):
-                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}, {}))
-            elif line.startswith("Binary files "):
-                found.append((_unquoted(name), {}, None))
-        elif line.startswith(("+", " ")) and "-" not in line[:parents]:
-            found[-1][2][number] = line[parents:]
-            if line[:parents] == "+" * parents:
-                found[-1][1][number] = line[parents:]
-            number += 1
-    return found
 
 
 def claude_settings() -> dict[str, Any]:
@@ -2769,13 +2734,11 @@ class Tools:
             run("git", "reset", "-q", "--", *(f":(literal){path}" for path in held), cwd=work)
         merging, leaked = self.merging(work), []
         for path in (path for path in staged if not self._secret(path)):
-            added = _leaks(work, "diff", "--cached", "--diff-filter=AMT", "--", f":(literal){path}")
+            added = leaked_lines(work, "diff", "--cached", "--diff-filter=AMT", "--", f":(literal){path}")
             theirs = None
             if added and merging:  # the base's lines show as added, and they're its own
-                done = subprocess.run(["git", "cat-file", "blob", f"MERGE_HEAD:{path}"], cwd=work, capture_output=True)
-                if done.returncode == 0:
-                    theirs = set(done.stdout.decode(errors="replace").split("\n"))
-                    added = [one for one in added if one[2] not in theirs]
+                theirs = lines_at(work, "MERGE_HEAD", path)
+                added = [one for one in added if one[2] not in (theirs or ())]
             if added:
                 # In a merge the base's copy goes in, as ours from before it would undo the base's changes. The file on disk keeps both.
                 run("git", "reset", "-q", *(["MERGE_HEAD"] if theirs is not None else []), "--", f":(literal){path}", cwd=work)
@@ -2849,7 +2812,7 @@ class Tools:
         """Files that look like secrets, and lines that do as path:line, added or changed by a commit after since that isn't the base's. A merge counts only what differs from both its sides."""
         commits = _branch_log(since, base)
         named = {path for path in _names(work, "log", "--name-only", "--no-renames", *commits) if self._secret(path)}
-        return sorted(named | {f"{path}:{number}" for path, number, _ in _leaks(work, "log", *commits) if not self._secret(path)})
+        return sorted(named | {f"{path}:{number}" for path, number, _ in leaked_lines(work, "log", *commits) if not self._secret(path)})
 
     def branch_secrets(self, work: Path, base: str) -> list[str]:
         """Files that look like secrets in any of the branch's own commits, as one removed later still ships in the history."""
@@ -2857,7 +2820,7 @@ class Tools:
 
     def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
         """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look. `--text` reads a file git calls binary. In a merge it doesn't, so that file is told as a find."""
-        rows = _added(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
+        rows = added_lines(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
         found, unknown = scanners.leaks([(path, lines) for path, lines, _ in rows], [whole or {} for *_, whole in rows])
         unread = [] if unknown else [f"`{scanners.safe_name(path)}` can hold one, as git gives no lines for a binary file changed in a merge" for path, _, whole in rows if whole is None]
         return [*found, *dict.fromkeys(unread)], unknown
@@ -2980,7 +2943,7 @@ class Tools:
 
     def discard(self, work: Path, paths: list[str]) -> None:
         """Puts each file back as HEAD has it, and removes those HEAD hasn't got. Each is as status gives it, so an odd name is in quotes and a rename names both. A repo inside this one stays."""
-        for path in (_unquoted(name) for found in paths for name in re.findall(r'(?:^| -> )("(?:\\.|[^"\\])*"|.+?)(?= -> |$)', found)):
+        for path in (unquoted(name) for found in paths for name in re.findall(r'(?:^| -> )("(?:\\.|[^"\\])*"|.+?)(?= -> |$)', found)):
             if subprocess.run(["git", "cat-file", "-e", f"HEAD:{path}"], cwd=work, capture_output=True).returncode == 0:
                 run("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", f":(literal){path}", cwd=work)
             else:
