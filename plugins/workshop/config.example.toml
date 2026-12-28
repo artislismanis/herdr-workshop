@@ -48,6 +48,7 @@
 # quiet = 15
 # held = 10
 # stopped = 10
+# lost = 10
 # top_item = 10
 # slow_step = 30
 # ready = 5
@@ -338,7 +339,10 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # and starts a reply to new comments. It runs base's code on your machine. Needs the tick timer on. docs/how-to/review-a-pr.md, Keeping a PR green
 # watch_days = 7              # how long each PR is watched
 # bots = ["copilot-pull-request-reviewer"]
-#                             # default: none. Bots whose PR comments count for a reply, as those of people with write access do
+#                             # default: none. Bots whose PR comments count for a reply
+# steers = ["octocat", "dependabot[bot]"]
+#                             # default: the login workshop runs as, alone. Whose comments steer a build. Set it and replies and
+#                             # ratings go by it too. On Jira add account IDs. docs/reference/safety.md, Whose comments steer a build
 # analysis_mcp = ["https://api.slite.com/mcp"]   # default: none. Connectors the investigate step of an analysis work item gets
 # analysis_deny = { "https://api.slite.com/mcp" = ["mcp__slite__create-note"] }   # each connector's write tools, by full name, which investigate never gets. [] marks one that only reads
 # analysis_deny_commands = ["Bash(gh pr merge:*)"]   # CLI writes investigate never runs. A rule matches the start of a command only
@@ -363,4 +367,4 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # max_usd = 5                     # the run's budget, which a max_usd above beats
 # ladder = ["medium", "high", "opus"]  # what a build or CI fix climbs as it comes back: workshop/features/ladder.md
 # step.build = { model = "sonnet", effort = "medium" }
-# steps = ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci"]
+# steps = ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci"]

@@ -5,6 +5,7 @@ import shlex
 from pathlib import Path, PurePosixPath
 
 MOST = 30  # test files run for changed code, on top of each changed test file
+NAMED = 10  # as one argument of a command holds only so much: docs/how-to/write-a-qa-command.md
 
 
 def commands(work: Path, touched: dict[str, str], found: dict[str, list[str]], changed: list[str]) -> list[str]:
@@ -14,7 +15,7 @@ def commands(work: Path, touched: dict[str, str], found: dict[str, list[str]], c
     near = _near(work, [path for path in tests if path not in edited], [path for path in changed if path not in tests])
     ran, left = [*edited, *near[:MOST]], near[MOST:]
     said = f"{len(edited)} changed test file{'' if len(edited) == 1 else 's'} and {len(ran) - len(edited)} of the {len(near)} that cover changed code run here. CI runs all {len(tests)}."
-    said += f" Left to CI: {', '.join(left)}" if left else ""
+    said += f" Left to CI: {len(left)}, closest first: {', '.join(left[:NAMED])}" if left else ""
     items = [_note(said)]
     for pattern, command in touched.items():
         files = [path for path in ran if path in found[pattern]]

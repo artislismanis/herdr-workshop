@@ -28,8 +28,9 @@ flowchart TD
         approve(["approve: you say yes to the plan"]):::you
         build["build: a fresh agent builds it"]
         qa["qa: your tests run"]
-        review["ai-review: another agent reviews it"]
         pr["open-pr: a draft pull request"]
+        review["ai-review: another agent reviews it"]
+        ci["ci: the checks on GitHub pass"]
     end
     merge(["You merge it, or say what to change"]):::you
     stuck(["Workshop is stuck: you answer"]):::you
@@ -39,11 +40,13 @@ flowchart TD
     tasks -->|bigger, high-risk ones| approve
     approve --> build
     build --> qa
-    qa -->|pass| review
+    qa -->|pass| pr
     qa -->|fail| build
-    review -->|pass| pr
+    pr --> review
+    review -->|pass| ci
     review -->|a fault| build
-    pr --> merge
+    ci -->|fail| build
+    ci -->|pass| merge
     merge -->|a change| build
     work <-.->|at any step| stuck
     classDef you stroke-width:4px

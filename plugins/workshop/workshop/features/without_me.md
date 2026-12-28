@@ -112,11 +112,23 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 
 - The work item has a size and a risk, from its labels or from `prepare`. The highest of each counts. The rating at the start of the run can raise them. It never fills in a missing one.
 - That size and risk are in `merge`.
+- The run has finished, where its PR [opened before the reviews](../../../../docs/reference/pipelines.md#the-draft-pr-opens-before-the-reviews). A run dropped in its reviews leaves the PR to you.
 - Nobody is still waiting for changes they requested. `admin` never skips that.
 - Someone approved the PR, if the branch rules need a review. `admin` skips this for what it lists. Where workshop can't read the branch rules, the merge waits for you.
 - Each check the base needs has passed. Where workshop can't read which ones those are, the merge waits for you too.
 
 The tick holds its own merges to [a few rules more](land.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
+
+### Shared holds
+
+These four holds stop the tick and the Principal alike:
+
+- An open gate names the work item or the PR.
+- An open question from the Principal names the work item or the PR.
+- You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
+- A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
+
+[Landing from the tick](land.md#shared-holds) says how each one behaves.
 
 ### A PR with no run
 

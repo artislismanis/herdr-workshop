@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -10,12 +11,15 @@ from typing import Any
 
 from .. import short, where
 from ..boardview import data_line, name, number_of, title_in
+from ..launch import acts_of
 from ..engine import Engine
-from ..engine_base import DATA_GATES, MERGED_PRS
+from ..engine_base import DATA_GATES, MERGED_PRS, at_gate
+from ..reason_codes import read_only_changed
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, step_file
 from ..store import SNAPSHOT, Run, read_state, stamp, write_whole
-from . import Command, asks, catch_up, gate_pick, tonight
+from ..without_me import allowed
+from . import Command, asks, catch_up, gate_pick, question_guard, tonight
 from .hide_tokens import hide
 
 PAGE, LINES, LOCK = "page.md", "page.json", "page.lock"
@@ -24,6 +28,10 @@ NEXT_SHOWN = 10
 LINE = {"number": int, "part": str, "text": str, "added": (int, float), "listed": bool}
 NO_TITLE = "title not known"
 NO_RUN = "merge"  # what `merging.key_of` logs a PR with no run under
+BOX = 'Send "Open the box for {}" in the chat, then click your answer.'
+DESK = "Needs a desk."
+WAITS = {"and", "it", "on", "only", "this", "wait", "waits"}  # what a `Holds up:` line has beside its work items when it says no more
+IF_REFUSED = "If the Principal refuses, it needs a desk."
 NOTHING = {"needs-you": "Workshop sees nothing here. It can't see each step by hand."}
 
 
@@ -98,7 +106,7 @@ def titles(engine: Engine, runs: list[Run]) -> Callable[[str], str]:
 
 
 def way(one: asks.Found) -> str:
-    """What to do about a decision, and where."""
+    """What to do about a decision at a desk."""
     if one.to_do:
         return one.to_do
     decide = f"workshop decide {one.number}"
@@ -129,20 +137,107 @@ def by_hand(engine: Engine, one: asks.Found) -> str:
     return f"Follow the steps in {path} first. " if path else ""
 
 
-def needs_you(engine: Engine, decisions: list[asks.Found], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
-    found = []
+def may_merge(cfg: dict[str, Any], one: asks.Found) -> bool:
+    """Whether config leaves the Principal any merge of this PR. The rest of that check asks GitHub."""
+    repo = asks.configured(cfg, one.url, one.repo)
+    return repo in cfg["repos"] and bool(allowed(cfg, repo, "merge")) and "merge" in acts_of(cfg)
+
+
+def fits_box(one: asks.Found) -> bool:
+    cards = question_guard.gate_cards(one)
+    return 0 < len(cards) <= 4 and all(card.options for card in cards)
+
+
+def only_yours(one: asks.Found) -> bool:
+    """A stop that no answer from the Principal clears: docs/reference/operator.md."""
+    return bool(one.run) and one.run.stands == "stop" and (bool(one.run.hooks_pending) or read_only_changed(one.run))
+
+
+def send(words: str) -> str:
+    return f'Send "{words}" in the chat.'
+
+
+def step(engine: Engine, cfg: dict[str, Any], one: asks.Found) -> str:
+    """Words to send in the chat where the Principal can take them, else what needs a desk: page.md."""
+    if one.your_key:
+        return f"{DESK} You chose {one.choice}. Press {one.your_key} on {one.ref or 'it'} on the board."
+    if one.kind in ("stop", "gate") and one.run and one.run.edit_digest:
+        return f"{DESK} Run `workshop {APPLY_EDIT} {one.ref}`."
+    if one.kind in ("fix", "respond", "ready"):
+        again = "workshop rerequest" in one.to_do
+        words = {"fix": "Fix the checks for {}", "respond": "Ask for a new review for {}" if again else "Reply to the review for {}", "ready": "Take {} out of draft"}[one.kind]
+        return f"{send(words.format(one.number))} {IF_REFUSED} {one.to_do}"
+    steps = by_hand(engine, one)
+    gate = one.kind in ("stop", "gate") and bool(one.run) and at_gate(one.run)
+    if one.kind == "queue" or gate and not steps and fits_box(one):
+        return BOX.format(one.number)
+    if one.kind == "merge" and one.head and may_merge(cfg, one):
+        return f"{send(f'Merge {one.number}')} {IF_REFUSED}"
+    if one.kind == "lead" or one.kind == "stop" and not gate and not only_yours(one) and (one.options or one.cards and one.cards[0].command):
+        picked = all(card.recommended for card in one.cards) if len(one.cards) > 1 else one.picked is not None
+        return send(f"{one.number} yes" if picked else f"What are the options for {one.number}?")
+    return f"{DESK} {steps}{way(one)}"
+
+
+def own_work_item(cfg: dict[str, Any], one: asks.Found, runs: list[Run], work_items: dict[str, str]) -> str:
+    """The work item the entry is on, or nothing where it is on a PR or a question that has none."""
+    delivered = {run.pr: work_items[name(run)] for run in runs if run.pr and not run.on_a_pr}
+    if one.kind == "lead":
+        named = (ref.rstrip(".:") for ref in asks.NAMED.findall(asks.LINK.sub("", one.holds_up)))
+        ref = next((ref for ref in named if ref.partition("/")[0] in cfg["repos"]), "")
+        return work_items.get(ref, ref)
+    if asks.LINK.fullmatch(one.ref):
+        return delivered.get(one.ref, "")
+    if one.run and one.run.on_a_pr and one.run.pr not in delivered:
+        return ""
+    return work_items.get(one.ref, one.ref)
+
+
+def waits_too(one: asks.Found, own: str, work_items: dict[str, str]) -> str:
+    """What waits beyond the work item of the entry. A question keeps its own words where they say more than the work items do."""
+    others = [ref for ref in one.holds if ref not in (own, work_items.get(one.ref, one.ref))]
+    if one.kind == "red" or one.kind == "lead" and not own:
+        return one.holds_up
+    if one.kind == "lead":
+        named = {ref: work_items.get(ref, ref) for ref in asks.named_in(one.holds_up)}
+        known = {ref for ref, work_item in named.items() if work_item in (own, *others)}
+        left = asks.NAMED.sub(lambda found: "" if found[0].rstrip(".:") in known else found[0], one.holds_up)
+        if set(re.findall(r"\w+", left.lower())) - WAITS:
+            more = [ref for ref in others if ref not in named.values()]
+            return f"{one.holds_up} Also {', '.join(more)}." if more else one.holds_up
+    return ", ".join(others)
+
+
+def saved_prs(engine: Engine) -> dict[str, dict[str, Any]]:
+    return {pr["url"]: pr for pr in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+
+
+def pr_label(prs: dict[str, dict[str, Any]], repo: str, url: str) -> str:
+    pr = prs.get(url, {})
+    return f"PR {pr.get('repo') or repo}#{number_of(url)}: {pr.get('title') or NO_TITLE}"
+
+
+def needs_you(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], runs: list[Run], work_items: dict[str, str], label: Callable[[str], str], at: float) -> list[str]:
+    found, prs = [], saved_prs(engine)
     for one in decisions:
-        names = list(dict.fromkeys(ref for ref in [one.ref, *one.names] if ref))
-        about = [work_items.get(ref, ref) for ref in [one.ref, *one.holds] if ref and not asks.LINK.fullmatch(ref)]
+        ask = "; ".join(part.long_ask or part.ask for part in one.shorts)
+        own = own_work_item(cfg, one, runs, work_items)
+        url = one.ref if asks.LINK.fullmatch(one.ref) else one.run.pr if one.run and one.run.on_a_pr else ""
+        head = label(own) if own else pr_label(prs, one.repo, url) if url else ""
+        if one.kind == "queue":
+            asked = one.ask.removeprefix("Queue ").removesuffix("?")  # the title its click is tied to: question_guard.md
+            head, ask = head if asked == one.ref else asked, "Queue it?"
+        holds = waits_too(one, own, work_items)
+        links = ", ".join(dict.fromkeys(ref for ref in [one.ref, *one.names] if asks.LINK.fullmatch(ref)))
         found += entry(
-            f"**{one.number}.** {plain('; '.join(part.long_ask or part.ask for part in one.shorts))}",
-            f"For: {', '.join(names)}" if names else "",
-            *(f"Work item {label(ref)}" for ref in dict.fromkeys(about)),
-            f"Do: {by_hand(engine, one)}{way(one)}",
+            f"**{one.number}.** {plain(head or ask)}",
+            f"Ask: {ask}" if head else "",
+            f"Do: {step(engine, cfg, one)}",
+            f"PR: {links}" if links else "",
             *(f"Background: {fact}" for fact in one.shorts[0].background if one.kind == "queue"),
-            f"Holds up: {one.holds_up}",
+            f"Holds up: {holds}" if holds else "",
             *(advice(part) for part in one.shorts if part.reason),
-            *asks.advice_of(one, at),
+            *asks.advice_of(one, at)[:1],
         )
     return found
 
@@ -185,7 +280,7 @@ def coming(engine: Engine, cfg: dict[str, Any], decisions: list[asks.Found], wor
 
 def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], work_items: dict[str, str], label: Callable[[str], str]) -> list[tuple[str, str, str]]:
     """Each merge the log or the saved PRs have, once: when, its heading and its link. GitHub's time wins, as a tick can log a merge late."""
-    prs = {pr["url"]: pr for pr in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
+    prs = saved_prs(engine)
     merged = read_state(engine.store, MERGED_PRS)
     delivered = {run.pr: name(run) for run in runs if run.pr and not run.on_a_pr}
     no_work_item = {name(run) for run in runs if run.on_a_pr}
@@ -196,8 +291,7 @@ def merged_since(engine: Engine, events: list[dict[str, Any]], runs: list[Run], 
         ref = delivered.get(url, ref)
         repo, _, key = ref.partition("/")
         if url and (key == NO_RUN or ref in no_work_item):
-            pr = prs.get(url, {})
-            return f"PR {pr.get('repo') or repo}#{number_of(url)}: {pr.get('title') or NO_TITLE}"
+            return pr_label(prs, repo, url)
         return label(work_items.get(ref, ref))
 
     return [(prs.get(one["pr"], {}).get("merged_at") or one["at"], heading(one["ref"], one["pr"]), f"Merged: {one['pr'] or 'its PR is unknown'}") for one in found.values()]
@@ -245,7 +339,7 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
         cannot[ref] = str(why)
 
     parts = {
-        "needs-you": needs_you(engine, decisions, work_items, label, at),
+        "needs-you": needs_you(engine, cfg, decisions, runs, work_items, label, at),
         "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
         "done": done(engine, runs, work_items, label, at),
         "now": at_work(runs, work_items, label, at),
@@ -267,7 +361,7 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
 def write(engine: Engine, cfg: dict[str, Any]) -> Path:
     """Writes the page whole, and takes off each line whose work item has ended."""
     path = engine.store.root / PAGE
-    with locked(engine), engine.store.log_kept():
+    with locked(engine):
         try:
             state, unread = saved(engine), ""
         except ToolError as failed:

@@ -17,7 +17,7 @@ A half report gets no round number. The next reviewer takes the highest round fo
 
 An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
 
-`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
+`work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. An [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
 These replace the copy with the live work item:
 
@@ -50,11 +50,30 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 `late-findings.json` holds what a reply agent says became of [each finding of a second AI review](../../plugins/workshop/workshop/features/late_findings.md). Each entry has the `id` of a finding, and a `commit` or a `reason`.
 
+`looks.json` sits in the state folder, not in the folder of a run. It holds [the saved looks](operator.md#saved-looks) of the Operator until a tick applies them. `looks.lock` beside it stops two ticks writing it at once.
+
 `protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. The last one not applied is `refused-edit.md`. An applied one stays as `protected-edit-<n>.md`. That copy has the text you said yes to, even if a stop made you say it twice. The SHA-256 of the copy is the `digest` in the `protected_edit_applied` event. A folder can't replace a file, nor a file a folder. In that case workshop renames the old `refused-edit.md` to `stale-<n>.refused-edit.md`.
 
 ## The decision log
 
 `audit.jsonl` in the state folder has an entry for each verdict and each yes or no. `audit.json` beside it holds the count and the last hash. [The decision log](../../plugins/workshop/workshop/features/audit.md) says what `workshop audit verify` checks.
+
+## What Store keeps
+
+`Store` in `plugins/workshop/workshop/store.py` holds in memory what it has read. That covers run files and `events.jsonl`. Each call checks the files first.
+
+It reads a run file again once the write time, size or file number changes. It also reads one again after it saves that run itself.
+
+Of the log, it reads the new lines. It reads the whole log where the file is new or shorter. It does so too where the first 64 bytes differ.
+
+Each call gives a copy of a run, as the caller can change it. A copy costs less than a fresh read. The board is the exception: it gets the same object until the file changes.
+
+Each call also gives a new list of events. All calls share the events inside, so never change an event.
+
+Two rare edits stay unseen:
+
+- Another process saves a run file with the same write time, size and file number
+- Someone edits the log in place past byte 64, and it gets no shorter
 
 ## The format number of a run
 
@@ -285,7 +304,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 |---|---|
 | `gate` | A planned step waits for your yes, or you said no at one |
 | `question` | An agent or workshop asks you something |
-| `rule` | A rule or guard on the diff, the files or the commands stopped it |
+| `rule` | A rule or guard on the diff, the files, the commands or the work item stopped it |
 | `denied` | An agent was refused a command, and asks |
 | `failed` | A test, a check or a command failed, or a step had nothing to deliver |
 | `rounds` | It was sent back as often as it may be |

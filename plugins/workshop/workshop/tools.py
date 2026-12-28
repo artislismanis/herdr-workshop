@@ -55,6 +55,7 @@ LINE_WATCH = 'while kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]; do [ -s "$5" ] &&
 USAGE_TIMEOUT = 30
 CHAT_TIMEOUT = 120
 COMPARE_TIMEOUT = 60
+WHOLE_FILE = 1_000_000  # lines of context in a diff, past any file's length
 NO_LOGIN = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
 # How git's log of HEAD words a commit it wrote here, unlike one it only moved to.
 WRITTEN = re.compile(r"(?:commit|revert|am)\b|cherry-pick: (?!fast-forward$)|(?:merge|pull)\b.*: Merge made by|(?:rebase|pull)[^(]*\((?:pick|continue|reword|edit|squash|fixup|skip)\)")
@@ -170,6 +171,7 @@ KILLS = (
 # Run by path, so the repo's command gets no PYTHONPATH of workshop's.
 HUNG = 128 + signal.SIGRTMAX  # the exit code a shell gives a suite that workshop stopped
 HOLD = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.suite import hold; sys.exit(hold(sys.argv[1:]))"
+KILL_LATER = "import sys; sys.path.insert(0, sys.argv[1]); from workshop.tools import kill_after; kill_after(int(sys.argv[2]), float(sys.argv[3]), sys.argv[4])"
 AGENT_ALLOW: list[str] = []  # phrases from [agents] allow: each lifts every deny rule that holds it, for every agent
 RESET_RULE = "Bash(*{} reset-auto*)"
 BASES: list[str] = []  # the base branch of every repo in the config, which no agent or Principal pushes to
@@ -608,25 +610,38 @@ def _from_merge(work: Path, path: str) -> bool:
     return bool(ids[0]) and ids[0] == ids[1]
 
 
+def _branch_log(since: str, base: str) -> list[str]:
+    """What `git log` takes for the files that commits after since add or change, without the base's own commits."""
+    return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
+
+
 def _leaks(work: Path, *args: str) -> list[tuple[str, int, str]]:
-    """The path, line number and text of each added line that looks like a secret, from a git diff or log. In a merge's combined diff a line counts only where no parent has it. Binary files have no lines."""
+    """The path, line number and text of each added line that looks like a secret, from a git diff or log."""
+    return [(path, number, text) for path, lines, _ in _added(work, *args) for number, text in lines.items() if leaks.kind_of(text)]
+
+
+def _added(work: Path, *args: str) -> list[tuple[str, dict[int, str], dict[int, str] | None]]:
+    """The lines a git diff or log adds, by number, and all it gives of the new side, with an entry for each file of each commit. In a merge's combined diff a line counts only where no parent has it. A file git calls binary has None for all."""
     command = ["git", "-c", "core.quotePath=true", args[0], "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", *args[1:]]
     done = subprocess.run(command, cwd=work, capture_output=True)
     if done.returncode != 0:
         raise ToolError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-    found, path, parents, number = [], "", 0, 0
+    found: list[tuple[str, dict[int, str], dict[int, str] | None]] = []
+    parents, number, name = 0, 0, ""
     for line in done.stdout.decode(errors="replace").split("\n"):
         if line.startswith("diff "):
-            parents = 0  # in a file's header, up to its first hunk
+            parents, name = 0, line.split(" ", 2)[2]  # in a file's header, up to its first hunk
         elif hunk := re.match(r"(@{2,}) [^@]*\+(\d+)", line):
             parents, number = len(hunk[1]) - 1, int(hunk[2])
         elif not parents:
             if line.startswith("+++ "):
-                path = line[4:].rstrip("\t")
-                path = _unquoted(path).removeprefix("b/")
+                found.append((_unquoted(line[4:].rstrip("\t")).removeprefix("b/"), {}, {}))
+            elif line.startswith("Binary files "):
+                found.append((_unquoted(name), {}, None))
         elif line.startswith(("+", " ")) and "-" not in line[:parents]:
-            if line[:parents] == "+" * parents and leaks.kind_of(line[parents:]):
-                found.append((path, number, line[parents:]))
+            found[-1][2][number] = line[parents:]
+            if line[:parents] == "+" * parents:
+                found[-1][1][number] = line[parents:]
             number += 1
     return found
 
@@ -1143,6 +1158,14 @@ def settings_file(path: Path, settings: dict[str, Any]) -> str:
     return shlex.quote(str(path))
 
 
+def kill_after(pid: int, grace: float, begun: str) -> None:
+    """Kills what is left of a stopped command once its grace is up, unless its number went to another process by then."""
+    time.sleep(grace)
+    if not transcripts.another(pid, begun):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)
+
+
 def reviewer_settings(folder: Path) -> Path:
     """The settings file of the panel's reviewer in this folder, where no agent may write."""
     return Path(os.path.abspath(state_root())) / "agent-settings" / f"panel-{folder.parent.name}-{folder.name}.json"
@@ -1377,7 +1400,7 @@ class Tools:
         """A commit of this tree that no branch holds, so it can be checked out."""
         return run("git", "commit-tree", tree, "-p", parent, "-m", "workshop: the change as a reviewer reads it", cwd=work).strip()
 
-    def start_reviewer(self, folder: Path, work: Path, model: str, effort: str, base: str, servers: list[str], launch: Launch, limit: float, closed: list[Path]) -> int:
+    def start_reviewer(self, folder: Path, work: Path, model: str, effort: str, base: str, servers: list[str], launch: Launch, limit: float, closed: list[Path]) -> tuple[int, str]:
         """A reviewer with no pane, in a checkout of its own. It reads folder/prompt.md and answers in folder/answer.json, then writes its exit code to folder/exit. It can't read or edit what's `closed`."""
         pushes.guard_pushes(work, (base, *BASES))
         flag = reviewer_settings(folder)
@@ -2680,8 +2703,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> int:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -2697,12 +2720,14 @@ class Tools:
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
-            pid = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env).pid
+            process = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+        pid = process.pid
+        begun = transcripts.started(pid)  # read while `process` is held: once let go, a later Popen can reap an ended command
         if limit and then:
             # A second past the limit, so the check has passed when it wakes. In its own session, as stopping the command would otherwise stop the wake part-way.
             watch = [LINE_WATCH, "sh", str(pid), str(finished), str(math.ceil(limit) + 1), then, str(line)] if line else [WATCH, "sh", str(pid), str(finished), str(math.ceil(time.time() + limit) + 1), then]
             subprocess.Popen(["sh", "-c", *watch], cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return pid
+        return pid, begun
 
     def in_line(self, work: Path, since: float, until: float) -> float:
         """The seconds between the two that commands of this worktree stood in line for a full test suite."""
@@ -2710,7 +2735,7 @@ class Tools:
 
         return suite.in_line(suite.waits(work, since), since, until)
 
-    def running(self, pid: int) -> bool:
+    def running(self, pid: int, started: str = "") -> bool:
         """Whether a command started here is still there. One that ended has written its exit code, unless it was killed."""
         try:
             os.kill(pid, 0)
@@ -2718,19 +2743,22 @@ class Tools:
             return False
         except PermissionError:
             pass
-        return True
+        return not transcripts.another(pid, started)
 
     def live_workshop(self, env: dict[str, str], *argv: str) -> str:
         """Runs workshop with another config and state, as a live check keeps its own."""
         return run(str(Path(__file__).resolve().parent.parent / "bin" / "workshop"), *argv, env=os.environ | env, timeout=600)
 
-    def stop_command(self, pid: int, grace: float = KILL_GRACE) -> None:
-        """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up."""
+    def stop_command(self, pid: int, grace: float = KILL_GRACE, started: str = "") -> None:
+        """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up. A number that went to another process is left alone."""
+        if transcripts.another(pid, started):
+            return
         try:
             os.killpg(pid, signal.SIGTERM)
         except ProcessLookupError:
             return
-        subprocess.Popen(["sh", "-c", 'sleep "$1"; kill -9 -"$2"', "sh", str(grace), str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        later = [sys.executable, "-P", "-c", KILL_LATER, str(Path(__file__).resolve().parents[1]), str(pid), str(grace), started]
+        subprocess.Popen(later, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     def commit_all(self, work: Path, message: str) -> list[str]:
         """Commits what the agents left, but for files that look like secrets. Returns their names, with the line where it's what was added that looks like one."""
@@ -2819,13 +2847,20 @@ class Tools:
 
     def secrets_committed(self, work: Path, since: str, base: str) -> list[str]:
         """Files that look like secrets, and lines that do as path:line, added or changed by a commit after since that isn't the base's. A merge counts only what differs from both its sides."""
-        commits = ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
+        commits = _branch_log(since, base)
         named = {path for path in _names(work, "log", "--name-only", "--no-renames", *commits) if self._secret(path)}
         return sorted(named | {f"{path}:{number}" for path, number, _ in _leaks(work, "log", *commits) if not self._secret(path)})
 
     def branch_secrets(self, work: Path, base: str) -> list[str]:
         """Files that look like secrets in any of the branch's own commits, as one removed later still ships in the history."""
         return self.secrets_committed(work, f"origin/{base}", base)
+
+    def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
+        """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look. `--text` reads a file git calls binary. In a merge it doesn't, so that file is told as a find."""
+        rows = _added(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
+        found, unknown = scanners.leaks([(path, lines) for path, lines, _ in rows], [whole or {} for *_, whole in rows])
+        unread = [] if unknown else [f"`{scanners.safe_name(path)}` can hold one, as git gives no lines for a binary file changed in a merge" for path, _, whole in rows if whole is None]
+        return [*found, *dict.fromkeys(unread)], unknown
 
     def rule_changes(self, work: Path, base: str) -> list[str]:
         """The files that set rules which the branch changes, deletions included."""

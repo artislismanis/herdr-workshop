@@ -1,8 +1,10 @@
-"""What the Principal is neglecting, worst first, read from the runs, the logs and GitHub. It changes nothing but the top item. See focus.md."""
+"""What the Principal is neglecting, worst first, read from the runs, the logs and GitHub. It saves the top item and a first-seen time for each lost work item. See focus.md."""
 
 import json
 import os
 import re
+import textwrap
+import time
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
@@ -11,12 +13,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from .. import transcripts, updates
+from .. import schedule, transcripts, updates
 from ..backlog import github_repo, slug_of
 from ..basewatch import BASE_RED
 from ..boardview import change_of, moved_at
 from ..engine import Engine
-from ..engine_base import STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
+from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
 from ..events import came_back
 from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_landing
@@ -25,21 +27,25 @@ from ..pipeline import whole
 from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
-from ..sources import needs_labels
-from ..store import SNAPSHOT, Run, read_jsonl, run_from, stamp
+from ..sources import failures, make_source, needs_labels, together
+from ..store import SNAPSHOT, TICK_HEALTH, Run, read_jsonl, run_from, stamp, utc
 from ..tools import owner_repo
 from ..without_me import UNREVIEWED
 from . import Command, install
 from .asks import held_up
+from .hide_tokens import hide
 from .plan_clash import merged
 
 TOP = "top.json"  # {"item": "repo/key"}. focus.json is the board's
+LOST = "lost.json"  # {"repo/key": when `lost` first saw it}
 # Minutes, but for the counts `send_backs`, `rework` and `growing`
-DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
+DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
 MOVES = ("claimed", "step", "sent_to", "overridden", "answered", "approved", "finished", "intervened")
 STEERS = ("answer", "retry", "override", "reject", "over-cap", "talk")
 BUSY = ("working", "wait")
 BROKEN = (*STOPS, TypeError, AttributeError)  # the last two are a file of the wrong shape
+STALE = 30 * 60  # seconds with no good tick, and after a boot, before `stale_tick` speaks
+ERROR_ROOM = 300  # characters of the last tick error in its line
 
 
 def check_settings(table: Any) -> str:
@@ -271,6 +277,19 @@ def built_outside(look: Look, name: str, key: str) -> bool:
     )
 
 
+def stale_tick(look: Look) -> Iterator[str]:
+    from .principal_wait import quoted  # here, as principal_wait imports this file
+
+    saved = if_written(look.engine.store.state_path(TICK_HEALTH))
+    if "good" not in saved or look.now - saved["good"] <= STALE or time.clock_gettime(time.CLOCK_BOOTTIME) <= STALE or schedule.show() == "off":
+        return
+    line = f"No tick has got through since {utc(saved['good'])}"
+    if saved.get("failed", 0) > saved["good"]:
+        said = textwrap.shorten(hide(" ".join(saved["error"].split())), ERROR_ROOM)  # hidden before the cut, which can split a token
+        line += f". The last error, at {utc(saved['failed'])}: {quoted(said)}"
+    yield line
+
+
 def top(look: Look) -> Iterator[str]:
     item, own, run, minutes = top_of(look)
     if not item:
@@ -326,6 +345,35 @@ def stopped(look: Look) -> Iterator[str | ToolError]:
             yield f'{key} has been stopped for {minutes} minutes: `workshop explain {key}`, then `workshop retry {key} "<note>"`'
 
 
+def taken(look: Look, name: str) -> tuple[list[str], str]:
+    """The taken work items of a repo, and why any of its sources couldn't be read."""
+    source: Any = make_source(name, look.cfg["repos"][name], look.cfg.get("jira", {}))
+    return source.taken(), together(failures(source))
+
+
+def lost(look: Look) -> Iterator[str | ToolError]:
+    seen = if_written(look.engine.store.state_path(LOST))
+    on_github = [name for name, repo in look.cfg["repos"].items() if any(one.get("provider", one.get("source")) == "github" for one in repo.get("sources", [repo]))]
+    reads = {name: look.pool.submit(taken, look, name) for name in on_github}
+    kept: dict[str, float] = {}
+    for name, read in reads.items():
+        try:
+            keys, why = read.result()
+        except BROKEN as failed:
+            keys, why = [], str(failed)
+        if why:
+            yield ToolError(f"{name}: {why}")
+            kept |= {item: since for item, since in seen.items() if item.partition("/")[0] == name}
+        for key in keys:
+            if look.engine.store.exists(name, key):
+                continue
+            since = kept[f"{name}/{key}"] = seen.get(f"{name}/{key}", look.now)
+            if minutes := look.past(since, "lost"):
+                yield f"{name}/{key} has been taken with no run for {minutes} minutes: `workshop start {name} {key}`"
+    if kept != seen:
+        look.engine.store.write(LOST, kept)
+
+
 def working(look: Look) -> Iterator[Run]:
     """The going runs that workshop isn't holding for a usage limit."""
     return (run for run in look.going if not run.resumes_at)
@@ -334,7 +382,7 @@ def working(look: Look) -> Iterator[Run]:
 def quiet(look: Look) -> Iterator[str | ToolError]:
     for run in working(look):
         step = step_of(run)
-        if step["kind"] != "agent" or step.get("interactive") or run.your_turn or not (run.phase and run.worktree and look.past(run.started_at, "quiet")):
+        if step["kind"] != "agent" or step.get("interactive") or run.your_turn or run.phase == BESIDE or not (run.phase and run.worktree and look.past(run.started_at, "quiet")):
             continue
         folder = transcripts.transcripts(Path(run.worktree))
         logs = list(folder.rglob("*.jsonl"))  # rglob: helpers write under subagents/
@@ -526,7 +574,7 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
-    (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"),
+    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),
@@ -588,4 +636,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     return None
 
 
-COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command, does="What it does: `--top` names the work item that comes first for the Principal. It changes no run and no order in the queue. Without it, the command only reads.\nNext: The run stays at its step.\nUndo: Run it again with the work item that was on top.")}
+COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command, does="What it does: `--top` names the work item that comes first for the Principal. It changes no run and no order in the queue. Without it, the command saves only a first-seen time for each taken work item with no run.\nNext: The run stays at its step.\nUndo: Run it again with the work item that was on top.")}

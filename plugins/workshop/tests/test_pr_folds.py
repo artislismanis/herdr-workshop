@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fakes import SUMMARY, Case, to_draft  # noqa: E402
+from fakes import SUMMARY, Case, old_order, to_draft  # noqa: E402
 from workshop.engine_base import AFTER_MERGE, pr_text  # noqa: E402
 from workshop.engine_landing import Landing, _steps_by_heading  # noqa: E402
 from workshop.features import protected_edit, second_check  # noqa: E402
@@ -538,7 +538,7 @@ class Rounds(Case):
         self.tools.edit_pr = lambda work, pr, title, body: self.sent(body)
         self.tools.edit_pr_body = lambda work, pr, body: self.sent(body)
         self.tools.pr_state = lambda url, fresh=False: {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": "", "body": self.body}
-        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", to_draft("pr-text"), self.source)
+        self.run_ = self.engine.start("repo", "DE-1", self.root, "main", old_order(to_draft("pr-text")), self.source)
 
     def sent(self, body):
         self.body, self.tools.pr = body, URL

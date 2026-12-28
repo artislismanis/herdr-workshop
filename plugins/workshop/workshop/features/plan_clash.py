@@ -315,7 +315,7 @@ def pass_on(engine: Any, run: Run, other: Run, clash: dict[str, Any]) -> None:
     """Leaves the other run a note of the rule it has to follow, once."""
     if any(clash["id"] in one["text"] for one in other.guidance):
         return
-    if other.pr:
+    if other.pr_settled:
         raise ToolError("its PR is open")
     rule = clash["ruling"]
     text = f"The Principal weighed a clash between this plan and the plan of {run.key}. The rule of {run.key} holds: {clash['ours']} It replaces this rule: {clash['theirs']} Why: {rule['why']} (clash {clash['id']})"
@@ -498,6 +498,8 @@ def consult(engine: Any, cfg: dict[str, Any]) -> list[dict[str, Any]]:
 def settle(engine: Any, looks: list[dict[str, Any]]) -> None:
     """Saves each ruling before anything acts on it, so a kill in between loses none."""
     for found in looks:
+        if not engine.store.exists(found["repo"], found["key"]):  # one gone run leaves the rest
+            continue
         run = engine.store.load(found["repo"], found["key"])
         if not waits(run) or operator.set_aside(engine, run):
             continue

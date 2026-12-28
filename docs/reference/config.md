@@ -41,6 +41,7 @@ The limits of [`workshop focus`](../../plugins/workshop/workshop/features/focus.
 | `quiet` | Minutes an agent shows nothing new | `15` |
 | `held` | Minutes a run waits on a file | `10` |
 | `stopped` | Minutes a run stands stopped | `10` |
+| `lost` | Minutes a taken work item is seen with no run | `10` |
 | `top_item` | Minutes the run of the top item stands still | `10` |
 | `slow_step` | Minutes for one step | `30` |
 | `ready` | Minutes a PR is ready to merge | `5` |
@@ -79,6 +80,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `watch` | `true` [fixes clashes and red CI](../how-to/review-a-pr.md#keeping-a-pr-green) on the PRs it opened. It starts replies to new comments too | `false` |
 | `watch_days` | For how long it watches each PR, in days | `7` |
 | `bots` | Bots whose PR comments get a reply | `[]` |
+| `steers` | The logins [whose comments steer](safety.md#whose-comments-steer-a-build) a build, replies and ratings. On Jira add account IDs | `[]`: a build reads the login workshop runs as |
 | `analysis_mcp` | Connectors for the `investigate` step of an [analysis](pipelines.md#analysis-work-items) | `[]` |
 | `analysis_deny.<connector>` | The write tools of that connector, which the step never gets | none |
 | `analysis_deny_commands` | Commands the step never runs | `[]` |

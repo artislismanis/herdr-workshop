@@ -28,7 +28,7 @@ class ExtraReviewer(unittest.TestCase):
         (bin_ / "claude").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > ../argv\n', encoding="utf-8")
         (bin_ / "claude").chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ['PATH']}"}):
-            pid = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, [])
+            pid, _ = Tools().start_reviewer(folder, folder / "checkout", "sonnet", "", "main", [], Launch([], {"env": {}}), 60, [])
             os.waitpid(pid, 0)
         argv = (folder / "argv").read_text(encoding="utf-8").split("\n")
         self.assertIn("--session-id", argv, "workshop keeps no record of this session, so its guard reads it as yours")

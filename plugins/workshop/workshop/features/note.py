@@ -120,8 +120,9 @@ def _end_work(engine: Engine, run: Run) -> str:
     wrong = ""
     try:
         if run.command_pid:
-            engine.tools.stop_command(run.command_pid)
-        run.command_pid, run.preflighting = 0, False
+            engine.tools.stop_command(run.command_pid, started=run.command_started)
+        run.set_command()
+        run.preflighting = False
         engine._restore_proof(run)
         engine._take_out_hidden(run)
     except STOPS as failed:

@@ -10,7 +10,7 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -75,10 +75,13 @@ class Interventions:
                         return acted
                     guidance[-1] = parsed[1]  # an answer goes on as a plain comment does
                 stops.reach(self, run)
-            except KeyError as refused:
-                if not isinstance(refused, stops.Refused) and not (parsed and parsed[0] == "send-to"):
+            except (KeyError, work_item_copy.NeedsYes) as refused:
+                said = str(refused.args[0])
+                if isinstance(refused, work_item_copy.NeedsYes):
+                    run, said = self.store.load(run.repo, run.key), f"{said} Nothing was done, so comment again after that."  # as saved, or a queued answer would be lost
+                elif not isinstance(refused, stops.Refused) and not (parsed and parsed[0] == "send-to"):
                     raise
-                self._post(run, str(refused.args[0]))
+                self._post(run, said)
                 run.blocked_at = max(c.at for c in comments)  # or each tick answers it again
                 self.save(run)
                 return run
@@ -335,6 +338,7 @@ class Interventions:
         self._rearm(run)
         if person:
             self._intervened(run, "retry", said=note or "retry", settles=settles)
+            self._accept_leaks(run)
             if run.fixing:  # you've looked, so its issue gets its pushes back
                 self._forget_pushes(run)
         if accept_hooks and run.hooks_pending:
@@ -358,6 +362,8 @@ class Interventions:
         step = run.current
         if step is not None:
             run.passed.pop(step["id"], None)  # a retry is a deliberate request to look again
+            if step["kind"] == "ci":
+                run.checks_started = ""
         if step is not None and step.get("proposals"):
             try:
                 self._proposals(run)
@@ -608,6 +614,7 @@ class Interventions:
         self._lose_go(run, "was resumed")
         if person:
             self._intervened(run, "resume")
+            self._accept_leaks(run)
         # A live agent may already have finished its step, so check it before prompting again.
         try:
             status = self.tools.agent_status(run.step_agent or run.agent) if run.phase == "prompted" else "gone"
@@ -866,7 +873,7 @@ class Interventions:
         fixing = stopped and what == "retry" and to == fix_step(run)
         found = [one["id"] for one in (run.current, *self._held_reviews(run, by)) if self._report(run, one).exists()] if fixing else []  # the reviews whose findings go along, as after their own verdicts
         if stopped:
-            read = work_item_copy.live(self.source_for(run), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
+            read = work_item_copy.live(work_item_copy.covered(self.store, run, self.source_for(run)), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
             if afresh:
                 self._retire_agent(run)
                 if run.current and run.current["kind"] == "agent" and run.phase == "prompted" and not run.resumes_at:  # a usage hold has logged its own
@@ -935,8 +942,9 @@ class Interventions:
                 run.reads.pop(one, None)
         if afresh:
             if run.command_pid:
-                self.tools.stop_command(run.command_pid)
-            run.command_pid, run.queued_at, run.queued_prompt, run.blocked_at = 0, 0.0, "", 0.0
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+            run.set_command()
+            run.queued_at, run.queued_prompt, run.blocked_at = 0.0, "", 0.0
             run.replan, run.your_turn, run.files_due = True, False, False
             run.hold_back("")
             run.end_hold()
@@ -1287,6 +1295,8 @@ class Interventions:
             lines.append(f"Held: {run.held} The next tick after it clears carries on.")
         elif run.phase == "prompted":
             lines.append(f"Waiting for agent {run.step_agent or run.agent}. See it in herdr workspace {run.key}.")
+        elif run.phase == BESIDE:
+            lines.append("Its findings wait for the checks on the PR, so both go back in one trip.")
         if facts["own_rework"]:
             lines.append(f"Rework started without your yes, as {facts['own_rework']}.")
         if facts["second_check_waits"]:

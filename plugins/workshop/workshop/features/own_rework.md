@@ -28,7 +28,7 @@ The card says which of these stopped the build:
 | The PR has more comments than one read holds | The same read |
 | Workshop couldn't check | A read from GitHub, the tracker or a run file failed |
 
-Comments from people with write access count. A comment from a bot doesn't. Nor does yours if it starts with your `comment_prefix`, the mark on workshop posts.
+Comments from people with write access count. Where the repo sets [`steers`](../../../../docs/reference/safety.md#whose-comments-steer-a-build), those it lists count instead. A comment from a bot doesn't. Nor does yours if it starts with your `comment_prefix`, the mark on workshop posts.
 
 Workshop checks once. A run that waits for your yes keeps waiting until you answer.
 

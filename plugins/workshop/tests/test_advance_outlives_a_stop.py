@@ -20,7 +20,7 @@ class Stopped(Home):
         lock = self.hold()
         finished = self.home / "exit"
         with mock.patch.dict(os.environ, self.env):
-            pid = Tools().start_command("true", self.home, self.home / "log", finished, then=f"{PLUGIN / 'bin' / 'workshop'} advance")
+            pid, _ = Tools().start_command("true", self.home, self.home / "log", finished, then=f"{PLUGIN / 'bin' / 'workshop'} advance")
         until(lambda: finished.exists() and self.queue() and waiting(self.root))
         self.ends(self.workshop("advance"))  # an event that counts on the one that waits
         Tools().stop_command(pid)

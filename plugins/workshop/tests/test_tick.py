@@ -1428,7 +1428,7 @@ class FailedStarts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.engine = mock.Mock(store=Store(self.root), tools=FakeTools(self.root))
+        self.engine = mock.Mock(store=Store(self.root), tools=FakeTools(self.root), clock=lambda: 1000.0)
         self.engine.store.exists = mock.Mock(return_value=False)
         self.engine.in_order.side_effect = lambda repo, keys: keys
         self.engine.throttle.hold_new.return_value = ""
@@ -1746,7 +1746,7 @@ class NameCheck(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.engine = mock.Mock(store=Store(self.root), tools=FakeTools(self.root))
+        self.engine = mock.Mock(store=Store(self.root), tools=FakeTools(self.root), clock=lambda: 1000.0)
 
     def ticks(self, *down, times=1):
         """What the ticks printed, and whether each went on to tick, poll and warm."""

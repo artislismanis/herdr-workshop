@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import functools
 import itertools
 import json
 import os
@@ -21,11 +22,12 @@ from . import etags
 from .chat import Chat
 from .engine_base import PRIORITY, STOPS
 from .prs import FAILING
-from .guard import Change, check
+from .guard import Change, check, edited, opened
 from .pipeline import RISKS, SECTIONS, SIZES, STAGES, state_root
 from .quarantine import label_for, refusal
 from .review import fenced
 from .shell import ToolError, run, run_json
+from .steers import GONE, Said, comment_parts, comment_prefix, gh_name
 from .tools import WRITERS, Tools
 from .store import stamp
 
@@ -226,6 +228,8 @@ query($owner: String!, $name: String!, $number: Int!) {
       state createdAt lastEditedAt
       author { login __typename }
       editor { login __typename }
+      someEdits: userContentEdits(first: 100) { nodes { editedAt editor { login __typename } } }
+      otherEdits: userContentEdits(last: 100) { nodes { editedAt editor { login __typename } } }
       labels(first: 100) { nodes { name } }
       blockedBy(first: 20) { nodes { number state } }
       comments(last: 100) { nodes {
@@ -244,6 +248,38 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
+# `gh issue view` names no editor of a comment, so a brief reads them here, every page.
+GITHUB_COMMENTS = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      comments(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          createdAt lastEditedAt body
+          author { login __typename }
+          editor { login __typename }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def _gh_hands(comment: dict[str, Any]) -> tuple[str, ...]:
+    """Who wrote a comment and who edited it last, in one case. A deleted editor leaves only the time of the edit."""
+    edited = (comment["editor"],) if comment["editor"] or comment["lastEditedAt"] else ()
+    return tuple(gh_name(user).casefold() for user in (comment["author"], *edited))
+
+
+def _gh_edits(issue: dict[str, Any]) -> list[tuple[str, dict[str, str] | None]]:
+    """Each edit of the title or description, with its time. GitHub gives no order for its list of edits, so the query reads both ends."""
+    listed = [(edit["editedAt"], edit["editor"]) for end in ("someEdits", "otherEdits") for edit in (issue.get(end) or {}).get("nodes") or []]
+    renames = [(item["createdAt"], item["actor"]) for item in issue["timelineItems"]["nodes"] if item["__typename"] == "RenamedTitleEvent"]
+    return [(at, who) for at, who in [(issue["lastEditedAt"], issue["editor"]), *listed, *renames] if at]
+
+
 def _gh_change(at: str | None, who: dict[str, str] | None) -> list[Change]:
     if not at or not who:
         return []
@@ -258,9 +294,18 @@ ISSUES = [NUMBERS[0] | {"title": str, "html_url": str, "labels": [{"name": str}]
 class GitHubSource:
     """Issues in the repo itself, picked up by label."""
 
-    def __init__(self, repo: Path, label: str) -> None:
-        self.repo, self.label = repo, label
+    def __init__(self, repo: Path, label: str, steers: Sequence[str] = ()) -> None:
+        self.repo, self.label, self.steers = repo, label, steers
+        self.yes = ""  # when this work item was last started with --over-cap
+        self.since = ""  # when the run that reads the work item again began. Then guard looks for later edits alone
         self.guarded: dict[str, list[str]] = {}  # each work item's labels, as guard read them. A closed one is out of the queue, so its delivery label is left out
+
+    def _me(self) -> str:
+        return etags.read("user", {"login": str}, self.repo)["login"]
+
+    def _steering(self, me: str = "") -> set[str]:
+        """The logins that steer, in one case: the list, or `me` where the repo sets none."""
+        return {name.strip().casefold() for name in self.steers or [me]}
 
     def ready(self) -> list[str]:
         """What to look at next. It can come from a saved answer, so `left_queue` or `ready_now` decides."""
@@ -269,9 +314,13 @@ class GitHubSource:
     def ready_now(self) -> list[str]:
         return self._labelled(stored=False)
 
-    def _labelled(self, *, stored: bool) -> list[str]:
-        only = f"&labels={urllib.parse.quote(self.label, safe='')}"
-        return sorted((str(i["number"]) for i in self._open(NUMBERS, only, stored=stored)), key=int)
+    def taken(self) -> list[str]:
+        """The open work items that have the claimed label, all of them."""
+        return self._labelled(f"{self.label}-claimed", stored=True, every=True)
+
+    def _labelled(self, label: str = "", *, stored: bool, every: bool = False) -> list[str]:
+        only = f"&labels={urllib.parse.quote(label or self.label, safe='')}"
+        return sorted((str(i["number"]) for i in self._open(NUMBERS, only, stored=stored, every=every)), key=int)
 
     def _open(self, shape: Any, only: str = "", *, stored: bool, every: bool = False) -> list[dict[str, Any]]:
         """The open issues, the newest 200 at most unless `every` is set. GitHub lists PRs among them, so a page of 100 can hold fewer."""
@@ -357,13 +406,37 @@ class GitHubSource:
         return [n["name"] for n in self._issue(key)["labels"]]
 
     def get(self, key: str, writers_only: bool = False) -> WorkItem:
+        """With `writers_only`, as a rating reads it: where the repo sets no `steers`, everyone with a part in the repo counts there."""
         i = run_json("gh", "issue", "view", key, "--json", "title,body,url,comments,labels", cwd=self.repo)
-        comments = [f"{c['author']['login']}: {c['body']}" for c in i["comments"] if not writers_only or c["authorAssociation"] in WRITERS]
+        if writers_only and not self.steers:
+            comments = [f"{c['author']['login']}: {c['body']}" for c in i["comments"] if c["authorAssociation"] in WRITERS]
+        elif i["comments"]:
+            me = self._me()
+            said = [Said(gh_name(c["author"]) or GONE, c["createdAt"], c["body"], _gh_hands(c)) for c in self._all_comments(key)]
+            comments = comment_parts(said, self._steering(me), me.casefold(), (comment_prefix(),))
+        else:
+            comments = []
         body = "\n\n".join([i["body"], *comments])
         return WorkItem(key, i["title"], body, i["url"], bug=any(n["name"].lower() == "bug" for n in i.get("labels", [])), description=i["body"])
 
+    def _all_comments(self, key: str) -> list[dict[str, Any]]:
+        fields = ["-F", "owner={owner}", "-F", "name={repo}", "-F", f"number={key}"]
+        found, after = [], []
+        while True:
+            answer = run_json("gh", "api", "graphql", "-f", f"query={GITHUB_COMMENTS}", *fields, *after, cwd=self.repo)
+            page = answer["data"]["repository"]["issue"]["comments"]
+            found += page["nodes"]
+            if not page["pageInfo"]["hasNextPage"]:
+                return found
+            after = ["-f", f"after={page['pageInfo']['endCursor']}"]
+
     def opened_by_writer(self, key: str) -> bool:
         return run_json("gh", "api", f"repos/{{owner}}/{{repo}}/issues/{key}", cwd=self.repo)["author_association"] in WRITERS
+
+    def opened_by_steerer(self, key: str) -> bool:
+        """For a repo that sets `steers`. This REST read names a bot with its `[bot]`."""
+        user = run_json("gh", "api", f"repos/{{owner}}/{{repo}}/issues/{key}", cwd=self.repo)["user"]
+        return gh_name(user).casefold() in self._steering()
 
     def claim(self, key: str) -> None:
         # The claimed label is what stops the next tick picking it up again.
@@ -428,10 +501,10 @@ class GitHubSource:
         labels = [n["name"] for n in issue.get("labels", {}).get("nodes", [])]
         if "labels" in issue:
             self.guarded[key] = [name for name in labels if issue.get("state") != "CLOSED" or name.lower() != self.label.lower()]
-        if label_for(self.label) in labels:
+        if label_for(self.label) in labels and not self.since:
             return refusal(self.label)
         open_blockers = [str(b["number"]) for b in issue["blockedBy"]["nodes"] if b["state"] == "OPEN" and str(b["number"]) != below]
-        if open_blockers:
+        if open_blockers and not self.since:
             return f"blocked by #{', #'.join(open_blockers)}."
         changes = _gh_change(issue["createdAt"], issue["author"]) + _gh_change(issue["lastEditedAt"], issue["editor"])
         for comment in issue["comments"]["nodes"]:
@@ -441,8 +514,15 @@ class GitHubSource:
         for item in issue["timelineItems"]["nodes"]:
             if item["__typename"] == "RenamedTitleEvent":
                 changes += _gh_change(item["createdAt"], item["actor"])
-            elif item["label"]["name"] == f"{self.label}-override" and item["actor"]["login"] == me:
+            elif item["label"]["name"] == f"{self.label}-override" and (item["actor"] or {}).get("login") == me:
                 overrides.append(item["createdAt"])  # someone else's label counts for nothing
+        steering = self._steering(me)
+        outside = gh_name(issue["author"]).casefold() not in steering
+        edits = [Change(at, gh_name(who) or GONE, (who or {}).get("__typename") != "Bot") for at, who in _gh_edits(issue) if gh_name(who).casefold() not in steering]
+        if self.since:
+            return edited([c for c in edits if c.human or outside], [self.since, *overrides], self.label)
+        if outside and (reason := opened(gh_name(issue["author"]) or GONE, edits, [*overrides, *filter(None, [self.yes])], self.label)):
+            return reason
         return check(changes, me, overrides)
 
 
@@ -459,11 +539,19 @@ def jira_moves(moves: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
     return found
 
 
+def _section_files(attached: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    names = {f"{name.lower()}.md" for name in SECTIONS}
+    return [a for a in attached if a["filename"] in names]
+
+
 class JiraSource:
     """Work items assigned to you, carrying both the label and the repo's name."""
 
-    def __init__(self, repo_name: str, label: str, skip_statuses: list[str], cfg: dict[str, Any]) -> None:
+    def __init__(self, repo_name: str, label: str, skip_statuses: list[str], cfg: dict[str, Any], steers: Sequence[str] = ()) -> None:
         self.repo_name, self.label, self.skip = repo_name, label, skip_statuses
+        self.steers = steers  # account IDs, as Jira shows no login and anyone can change a display name
+        self.yes = ""  # when this work item was last started with --over-cap
+        self.since = ""  # when the run that reads the work item again began. Then guard looks for later edits alone
         self.moves, self.route, self.project = jira_moves(cfg.get("moves", {})), cfg.get("route", []), cfg.get("project", "")
         self.unblocked = cfg.get("unblocked", [])
         self.estimate = cfg.get("estimate", "")  # the name of the field that holds the team's estimate, such as T-Shirt Size
@@ -619,11 +707,32 @@ class JiraSource:
     def labels(self, key: str) -> list[str]:
         return self._call("GET", f"issue/{key}?fields=labels")["fields"]["labels"]
 
-    def get(self, key: str) -> WorkItem:
+    @functools.cached_property
+    def me(self) -> str:
+        """The account ID workshop runs as."""
+        return self._call("GET", "myself")["accountId"]
+
+    def _steering(self) -> set[str]:
+        return {name.strip() for name in self.steers} if self.steers else {self.me}
+
+    def opened_by_steerer(self, key: str) -> bool:
+        creator = self._call("GET", f"issue/{key}?fields=creator")["fields"].get("creator") or {}
+        return creator.get("accountId") in self._steering()
+
+    def get(self, key: str, writers_only: bool = False) -> WorkItem:
+        """With `writers_only`, as a rating reads it. Jira says nothing of who can write, so where the repo sets no `steers` that reads all."""
         f = self._call("GET", f"issue/{key}?fields=summary,description,comment,attachment,issuetype")["fields"]
-        comments = [f"{c['author']['displayName']}: {c['body']}" for c in f["comment"]["comments"]]
-        attached = self._attached(f.get("attachment") or [])
-        body = "\n\n".join([f.get("description") or "", *self._sections(attached), *comments])
+        every = writers_only and not self.steers
+        files, comments = f.get("attachment") or [], f["comment"]["comments"]
+        attached = self._attached(files, every)
+        if every:
+            parts = [f"{(c.get('author') or {}).get('displayName', GONE)}: {c['body']}" for c in comments]
+        else:
+            left = len(_section_files(files)) - len(self._steered(files))
+            said = [Said((c.get("author") or {}).get("displayName", GONE), c.get("created", ""), c["body"], tuple((c.get(role) or {}).get("accountId", "") for role in ("author", "updateAuthor"))) for c in comments]
+            prefix = comment_prefix()  # Jira holds what workshop posts as `wiki` wrote it
+            parts = comment_parts(said, self._steering(), self.me, (prefix, inline(prefix)), left) if said or left else []
+        body = "\n\n".join([f.get("description") or "", *self._sections(attached), *parts])
         bug = (f.get("issuetype") or {}).get("name", "").lower() == "bug"
         return WorkItem(key, f["summary"], body, f"{self.base}/browse/{key}", bug=bug, design_file=attached.get("design.md", ""), requirements_file=attached.get("requirements.md", ""), description=f.get("description") or "")
 
@@ -633,9 +742,18 @@ class JiraSource:
         names = {f"{name.lower()}.md": name for name in SECTIONS}
         return [f"## {names[name]} in full, from {name}\n\n{text}" for name, text in attached.items()]
 
-    def _attached(self, attached: list[dict[str, Any]]) -> dict[str, str]:
-        names = {f"{name.lower()}.md" for name in SECTIONS}
-        newest = {a["filename"]: a for a in sorted(attached, key=lambda a: a.get("created", "")) if a["filename"] in names}
+    def _steered(self, attached: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The section files that someone who steers attached, or workshop itself."""
+        named = _section_files(attached)
+        if not named:
+            return []
+        allowed = self._steering() | {self.me}
+        return [a for a in named if (a.get("author") or {}).get("accountId") in allowed]
+
+    def _attached(self, attached: list[dict[str, Any]], every: bool = False) -> dict[str, str]:
+        """The newest of each section file, of those `_steered` keeps, or of all with `every`."""
+        kept = _section_files(attached) if every else self._steered(attached)
+        newest = {a["filename"]: a for a in sorted(kept, key=lambda a: a.get("created", ""))}
         found = {}
         for name, item in newest.items():
             req = urllib.request.Request(item["content"])
@@ -773,9 +891,9 @@ class JiraSource:
         me = self._call("GET", "myself")["accountId"]
         found = []
         for c in self._call("GET", f"issue/{key}?fields=comment")["fields"]["comment"]["comments"]:
-            mine = c["author"]["accountId"] == me and c["updateAuthor"]["accountId"] == me
+            mine = all((c.get(role) or {}).get("accountId") == me for role in ("author", "updateAuthor"))
             if (at := stamp(c["created"])) > since:
-                found.append(Comment(at, mine, c["author"]["displayName"], c["body"]))
+                found.append(Comment(at, mine, (c.get("author") or {}).get("displayName", GONE), c["body"]))
         return found
 
     def _history(self, key: str) -> list[dict[str, Any]]:
@@ -803,11 +921,11 @@ class JiraSource:
 
     def guard(self, key: str, below: str = "") -> str:
         """Below is the blocker whose open PR the work item starts on top of, so it doesn't hold the work item back."""
-        me = self._call("GET", "myself")["accountId"]
+        me = self.me
         f = self._call("GET", f"issue/{key}?fields=creator,created,comment,issuelinks,labels")["fields"]
         if "labels" in f:
             self.guarded[key] = f["labels"]
-        if label_for(self.label) in f.get("labels", []):
+        if label_for(self.label) in f.get("labels", []) and not self.since:
             return refusal(self.label)
         blockers = [
             link["inwardIssue"]["key"]
@@ -818,24 +936,36 @@ class JiraSource:
             and link["inwardIssue"]["fields"]["status"]["name"] not in self.unblocked
             and link["inwardIssue"]["key"] != below
         ]
-        if blockers:
+        if blockers and not self.since:
             return f"blocked by {', '.join(blockers)}."
 
         def person(user: dict[str, str]) -> tuple[str, bool]:
-            return user["accountId"], user.get("accountType") != "app"  # automation and apps don't count
+            return user.get("accountId", GONE), user.get("accountType") != "app"  # automation and apps don't count
 
-        changes = [Change(f["created"], *person(f["creator"]))]
+        def named(user: dict[str, str]) -> str:
+            return " ".join(filter(None, (user.get("displayName"), f"({user['accountId']})"))) if user.get("accountId") else GONE
+
+        steering = self._steering()
+        creator = f.get("creator") or {}
+        changes = [Change(f["created"], *person(creator))] if creator else []
         for comment in f["comment"]["comments"]:
-            changes.append(Change(comment["created"], *person(comment["author"])))
-            changes.append(Change(comment["updated"], *person(comment["updateAuthor"])))
-        overrides = []
+            changes += [Change(comment[at], *person(comment[role])) for at, role in (("created", "author"), ("updated", "updateAuthor")) if (comment.get(role) or {}).get("accountId")]
+        overrides, edits = [], []
         for entry in self._history(key):
+            author = entry.get("author") or {}
             for item in entry["items"]:
                 if item["field"] in ("description", "summary"):
-                    changes.append(Change(entry["created"], *person(entry["author"])))
-                elif item["field"] == "labels" and f"{self.label}-override" in (item.get("toString") or "").split():
-                    if entry["author"]["accountId"] == me:  # someone else's label counts for nothing
+                    changes.append(Change(entry["created"], *person(author)))
+                    if author.get("accountId") not in steering:
+                        edits.append(Change(entry["created"], named(author), person(author)[1]))
+                elif item["field"] == "labels" and f"{self.label}-override" in set((item.get("toString") or "").split()) - set((item.get("fromString") or "").split()):
+                    if author.get("accountId") == me:  # someone else's label counts for nothing
                         overrides.append(entry["created"])
+        outside = creator.get("accountId") not in steering
+        if self.since:
+            return edited([c for c in edits if c.human or outside], [self.since, *overrides], self.label)
+        if outside and (reason := opened(named(creator), edits, [*overrides, *filter(None, [self.yes])], self.label)):
+            return reason
         return check(changes, me, overrides)
 
 
@@ -962,6 +1092,7 @@ class CommandSource:
 
     def __init__(self, repo: str, prefix: str, command: list[str], trusted: bool = False) -> None:
         self.name, self.command, self.trusted = f"{repo} source {prefix}", command, trusted
+        self.since = ""  # as on `GitHubSource`. A script says nothing of who edited an item
         self.saved = state_root() / "commands" / repo / prefix  # as listed when claimed, as the script stops listing a claimed item
 
     def _call(self, *args: str) -> str:
@@ -1043,7 +1174,7 @@ class CommandSource:
             self.close(key, move)
 
     def guard(self, key: str, below: str = "") -> str:
-        if self.trusted:
+        if self.trusted or self.since:
             return ""
         return f"{self.name}'s items are other people's words: set trusted = true on its entry to run them, or start one with --over-cap"
 
@@ -1173,19 +1304,24 @@ PERMISSIONS: dict[tuple[str, str], bool] = {}  # who can write, by repo path and
 class ReplySource(PullRequestSource):
     """Your own PR with comments to answer. Replies go out only through Engine.send_replies, on your go."""
 
-    def __init__(self, repo: Path, bots: Sequence[str] = (), found: str = "") -> None:
+    def __init__(self, repo: Path, bots: Sequence[str] = (), found: str = "", steers: Sequence[str] = ()) -> None:
         super().__init__(repo)
-        self.bots, self.found = bots, found
+        self.bots, self.found, self.steers = bots, found, steers
 
     def conversation(self, key: str) -> dict[str, Any]:
         return Tools().conversation(self.details(key)["url"])
 
     def trusted(self, node: dict[str, Any]) -> bool:
-        """Whether these words may steer a reply: a bot you named, or someone who can write to the repo."""
+        """Whether these words may steer a reply: a bot you named, or someone in `steers`. With no `steers`, someone who can write to the repo."""
         author = node["author"] or {}
         login = author.get("login", "ghost")
-        if author.get("__typename") == "Bot":  # the type too, as anyone can register a bot's name as a user
-            return login in self.bots
+        bot = author.get("__typename") == "Bot"  # the type too, as anyone can register a bot's name as a user
+        if bot and login in self.bots:
+            return True
+        if steers := getattr(self, "steers", ()):  # a stand-in can borrow this method alone
+            return gh_name(node["author"]).casefold() in {name.strip().casefold() for name in steers}
+        if bot:
+            return False
         if login == "ghost":
             return False
         if (known := (str(self.repo), login)) not in PERMISSIONS:
@@ -1309,13 +1445,15 @@ class PrepareSource:
         return self.work_item.closed(self._key(key))
 
     def vetted(self, key: str) -> WorkItem:
-        """The work item as a rating reads it. On GitHub, only comments by people with a part in the repo are in it."""
+        """The work item as a rating reads it: comments by those in `steers`. With none set, on GitHub, by people with a part in the repo."""
         source, bare = owner(self.work_item, self._key(key))
-        return source.get(bare, writers_only=True) if isinstance(source, GitHubSource) else source.get(bare)
+        return source.get(bare, writers_only=True) if isinstance(source, GitHubSource | JiraSource) else source.get(bare)
 
     def from_outside(self, key: str) -> bool:
-        """Whether someone with no part in the repo opened it, which only GitHub says."""
+        """Whether someone off `steers` opened it. With none set, whether someone with no part in the repo did, which only GitHub says."""
         source, bare = owner(self.work_item, self._key(key))
+        if isinstance(source, GitHubSource | JiraSource) and source.steers:
+            return not source.opened_by_steerer(bare)
         return isinstance(source, GitHubSource) and not source.opened_by_writer(bare)
 
     def stages(self, key: str) -> list[str]:
@@ -1681,6 +1819,7 @@ class MultiSource:
         self.tables = {_prefix(entry): shared | entry | {"source": entry["provider"]} | ({"prefix": _prefix(entry), "trusted": entry.get("trusted", False)} if entry["provider"] == "command" else {}) for entry in repo["sources"]}
         self.failed: dict[str, str] = {}  # why each source the last ready, held or backlog couldn't read failed
         self.guarded: dict[str, list[str]] = {}  # each work item's labels, as its source's guard read them
+        self.yes = self.since = ""  # as on each source, for the one that guards the key
 
     def child(self, prefix: str) -> EditableSource:
         return make_source(self.name, self.tables[prefix], self.jira)
@@ -1695,10 +1834,12 @@ class MultiSource:
     def key(self, prefix: str, bare: str) -> str:
         return f"{prefix}:{bare}"
 
-    def _each(self, read: Callable[[EditableSource], list[T]]) -> list[tuple[str, T]]:
+    def _each(self, read: Callable[[EditableSource], list[T]], provider: str = "") -> list[tuple[str, T]]:
         """What every source has, with its prefix. One that fails is noted in failed, and the others are still read."""
         self.failed, found = {}, []
-        for prefix in self.tables:
+        for prefix, table in self.tables.items():
+            if provider and table["source"] != provider:
+                continue
             try:
                 source = self.child(prefix)
                 if gone := folder_gone(source):
@@ -1716,6 +1857,10 @@ class MultiSource:
 
     def held(self) -> list[str]:
         return [self.key(prefix, bare) for prefix, bare in self._each(lambda source: source.held() if hasattr(source, "held") else [])]
+
+    def taken(self) -> list[str]:
+        """The taken work items of the GitHub sources alone."""
+        return [self.key(prefix, bare) for prefix, bare in self._each(lambda source: source.taken(), "github")]  # type: ignore[attr-defined]
 
     def backlog(self, *, stored: bool = True, every: bool = False) -> list[Item]:
         return [Item(self.key(prefix, i.key), i.title, i.labels, i.queued, i.url) for prefix, i in self._each(lambda source: _backlog(source, stored=stored, every=every))]
@@ -1748,6 +1893,7 @@ class MultiSource:
 
     def guard(self, key: str, below: str = "") -> str:
         source, bare = self.owner(key)
+        source.yes, source.since = self.yes, self.since  # type: ignore[attr-defined]
         if not below:
             reason = source.guard(bare)
         else:
@@ -1921,9 +2067,9 @@ def make_source(name: str, repo: dict[str, Any], jira: dict[str, Any]) -> Editab
     label = repo.get("label", "ai")
     match repo["source"]:
         case "github":
-            return GitHubSource(path, label)
+            return GitHubSource(path, label, repo.get("steers", []))
         case "jira":
-            return JiraSource(name, label, repo.get("skip_statuses", []), jira)
+            return JiraSource(name, label, repo.get("skip_statuses", []), jira, repo.get("steers", []))
         case "markdown":
             return MarkdownSource(Path(repo["intents"]).expanduser())
         case "command":

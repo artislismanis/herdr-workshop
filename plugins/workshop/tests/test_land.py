@@ -31,7 +31,7 @@ from workshop.tools import HeadMoved  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
-from fakes import Case  # noqa: E402
+from fakes import Case, old_order  # noqa: E402
 
 URL, TOP = "https://github.com/o/r/pull/9", "https://github.com/o/r/pull/10"
 TO_DRAFT = [{"event": "convert_to_draft"}]
@@ -339,12 +339,12 @@ class Lands(Case):
         return [line for line in out.getvalue().splitlines() if line.startswith("unmerged")]
 
     def test_a_gate_a_stop_or_a_principal_question_that_names_it_holds_it_and_status_says_why(self):
-        for kind in ("gate", "stop", "lead"):
+        for kind, read in (("gate", "holding"), ("stop", "listing"), ("lead", "holding")):
             for named in ("DE-1", URL, "#9"):
-                with self.subTest(kind=kind, named=named), mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
+                with self.subTest(kind=kind, named=named), mock.patch(f"workshop.features.asks.{read}", return_value=[asks.Found("x", kind, f"Is {named}\nsafe to merge?")]):
                     self.assertEqual(self.tick(), [])
                     self.assertEqual(self.status(), [f"unmerged repo/DE-1 an open decision names it: Is {named} safe to merge?"])
-        with mock.patch("workshop.features.asks.listing", return_value=[asks.Found("x", "lead", "Is DE-12 or #90 safe?")]):
+        with mock.patch("workshop.features.asks.holding", return_value=[asks.Found("x", "lead", "Is DE-12 or #90 safe?")]):
             self.assertEqual((self.tick(), self.status()), ([(URL, "a1")], []))
 
     def test_a_drafted_follow_up_that_names_it_holds_nothing(self):
@@ -528,6 +528,7 @@ class Lands(Case):
         for to, merges in (("ai-review", [(URL, "a1")]), ("open-pr", [])):
             with self.subTest(to=to):
                 self.setUp()
+                self.run_.pipeline = old_order(self.run_.pipeline)
                 self.change(pr="", stands="stop", step=self.run_.index_of("qa"), phase="")
                 with mock.patch.object(self.engine, "advance", lambda run: run):
                     self.run_ = self.engine.send_to(self.run_, to, "Go on")

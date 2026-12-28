@@ -184,7 +184,7 @@ class Validate(unittest.TestCase):
         self.rejects({"name": "x", "steps": [agent(), gate | {"section": "Design", "label": "ai"}]}, "label must be one of")
 
     def test_the_shipped_pipeline_is_valid(self):
-        self.assertEqual([s["id"] for s in load("delivery")["steps"]], ["tasks", "build", "qa", "proof", "ai-review", "pr-text", "open-pr", "ci", "copilot"])
+        self.assertEqual([s["id"] for s in load("delivery")["steps"]], ["tasks", "build", "qa", "open-pr", "proof", "ai-review", "pr-text", "ci", "copilot"])
 
     def test_the_review_pipeline_is_valid_and_can_post_nothing(self):
         steps = load("review")["steps"]

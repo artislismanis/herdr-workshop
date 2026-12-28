@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import livecheck  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import WorkItem  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tick import advance_all  # noqa: E402
@@ -147,6 +148,20 @@ class Release(unittest.TestCase):
             run = self.land(line)
             self.assertEqual((run.stands, run.current["id"], self.events("live_check")), ("wait", "release", []), line)
             self.assertIn(reason, (self.engine.store.files(run) / "release.md").read_text())
+
+    def test_a_work_item_the_guard_holds_back_starts_no_check_and_the_release_steps_say_why(self):
+        self.source.guard = lambda key, below="": "eve changed it."
+        run = self.land(f"{LINE}\n- Refresh the data")
+        self.assertEqual((run.stands, run.current["id"], self.events("live_check")), ("wait", "release", []))
+        steps = (self.engine.store.files(run) / "release.md").read_text()
+        for said in ("The live check did not start: 7: eve changed it. Nothing was spent.", LINE, "- Refresh the data"):
+            self.assertIn(said, steps)
+
+    def test_a_guard_that_cant_be_read_starts_nothing_until_a_later_tick_reads_it(self):
+        with mock.patch.object(self.source, "guard", side_effect=ToolError("no answer")):
+            run = self.land(LINE)
+        self.assertEqual((run.over, self.events("live_check")), (False, []))
+        self.assertEqual((self.engine.land(run).current["id"], len(self.events("live_check"))), ("live-check", 1))
 
     def test_the_step_starts_its_agent_with_the_check_config_and_state_in_its_env(self):
         self.land(LINE)

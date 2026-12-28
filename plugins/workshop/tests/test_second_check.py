@@ -25,7 +25,7 @@ from workshop.merging import hold, merge, merge_listed  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import CheckSource  # noqa: E402
 from workshop.tick import start_reviews, warm_watched  # noqa: E402
-from fakes import Case, to_draft  # noqa: E402
+from fakes import old_order, Case, to_draft  # noqa: E402
 
 URL = "https://github.com/o/r/pull/9"
 NEXT = "https://github.com/o/r/pull/10"  # opened once URL is closed
@@ -523,6 +523,7 @@ class Lands(Checks):
 
     def test_a_verdict_given_before_the_pr_opened_moves_under_it(self):
         run = self.delivery(pr="", counted_pr="", stands="working")
+        run.pipeline = old_order(run.pipeline)
         run.step, self.tools.pr = run.index_of("open-pr"), ""
         self.engine.save(run)
         self.tick()
@@ -871,6 +872,18 @@ class SendsBack(Checks):
             self.tick()
         run = self.run_()
         self.assertEqual((run.current["id"], run.github_until, run.held), ("build", 0.0, ""))
+
+    def test_a_send_back_stops_a_command_by_its_start_time(self):
+        self.delivery(pr="", stands="working")
+        self.tick()
+        run = self.run_()
+        run.step, run.phase = run.index_of("qa"), "prompted"
+        run.set_command(4242, "began")
+        self.engine.save(run)
+        self.report(NOT_SAFE)
+        self.tick()
+        run = self.run_()
+        self.assertEqual((run.current["id"], self.tools.stopped_started, run.command_started), ("build", ["began"], ""))
 
     def test_past_the_rounds_the_run_stops_for_you(self):
         run = self.delivery(stands="finished")

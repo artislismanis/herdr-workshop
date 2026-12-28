@@ -25,10 +25,10 @@ class WithheldAttachedDesign(Reconcile):
     def check(self, sibling, merged, description, quote, cards):
         kept = workstreams.split(self.store, "repo", [("DE-1", ""), ("DE-2", "DE-1"), ("DE-3", "")], DESIGN)
         self.assertEqual(kept, "a GitHub token")  # so the record leaves the design out
-        jira = JiraSource.__new__(JiraSource)  # its own `get` and `body`, with only Jira's answers faked
-        jira.base, jira.auth = "https://jira.test", "none"
-        fields = {"summary": "Title", "description": description, "comment": {"comments": [{"author": {"displayName": "Sam"}, "body": COMMENT}]}, "issuetype": {"name": "Task"}, "issuelinks": [], "attachment": [{"filename": "design.md", "content": "https://jira.test/1", "created": "1"}]}
-        jira._call = lambda method, path, body=None: {"fields": fields}
+        jira = JiraSource("repo", "ai", [], {"base_url": "https://jira.test", "email": "a@b", "token": "t"})  # its own `get` and `body`, with only Jira's answers faked
+        sam, at = {"accountId": "sam", "displayName": "Sam"}, "2026-01-01T00:00:00Z"
+        fields = {"summary": "Title", "description": description, "creator": sam, "created": at, "comment": {"comments": [{"author": sam, "updateAuthor": sam, "created": at, "updated": at, "body": COMMENT}]}, "issuetype": {"name": "Task"}, "issuelinks": [], "attachment": [{"filename": "design.md", "content": "https://jira.test/1", "created": "1", "author": sam}]}
+        jira._call = lambda method, path, body=None: {"accountId": "sam", "fields": fields, "values": []}
         run = self.run_of(sibling)
         with mock.patch.object(sources, "jira_open", lambda req, timeout: DESIGN.encode()), mock.patch.object(reconcile, "make_source", lambda *args: jira):
             with mock.patch.object(self.engine, "source_for", lambda run: jira):

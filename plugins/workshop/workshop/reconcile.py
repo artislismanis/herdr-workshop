@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -233,17 +234,17 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
     return found
 
 
-def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The look at each merge, and at each layer whose upper layer moved onto new work, which changes nothing but its spend, so it can run outside the lock. Anything from before the pass began, or of no workstream part, costs nothing. A layer closed or dropped is only noted."""
     settings = cfg.get("reconcile", {})
     state = read_state(engine)
     if settings.get("enabled") is False:
         return []
     if "since" not in state:
-        return [{"since": now()}]  # only what happens after this counts
-    looked, history = state.get("looked", []), engine.store.history()
+        return [] if any("since" in one for one in saved) else [{"since": now()}]  # only what happens after this counts
+    looked, history = [*state.get("looked", []), *(one["id"] for one in saved if "id" in one)], engine.store.history()
     found = closed(engine, looked, history, state["since"])
-    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
+    if max([state.get("after", 0), *(one.get("after", 0) for one in saved)]) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
         return found
     seen = set()
     for event in history:
@@ -418,11 +419,12 @@ def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
             raise leaks.SecretRefused(leaks.refusal(kind))
         if not (note := getattr(source, "note", None)):
             raise ToolError(f"{repo}'s work items can't take a note, so add it by hand, or skip.")
+        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
+        reads = work_item_copy.covered(engine.store, run, engine.source_for(run)) if run and not run.over else None  # before the note, so a work item that waits for a yes gets none
         note(key, card["layer"] if happened(card) == "merged" else f"{card['layer']}, card {card['id']}", text)  # a note replaces one from the same origin, so a card of a layer that changed again has its own
         said = f"Added the note to {card['sibling']}."
-        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
-        if run and not run.over:
-            work_item_copy.save(engine.store, run, work_item_copy.live(engine.source_for(run), run.key))  # the note went on after the copy was made
+        if run and reads:
+            work_item_copy.save(engine.store, run, work_item_copy.live(reads, run.key))  # the note went on after the copy was made
             engine._write_work_item(run)  # a running step carries on as it was, and only its next prompt says it changed
             run.work_item_changed = True
             engine.save(run)

@@ -65,7 +65,7 @@ Workshop puts its worktrees under `~/.herdr/worktrees`, whatever your own worktr
 | hunk | Reviews can't open in a pane. Read the PR on GitHub |
 | plannotator | You can't comment on a plan or a report in a pane beside its agent |
 | The timer for `workshop tick` | A queued work item starts only when you run `workshop tick` |
-| `gitleaks` | The `security` step skips it |
+| `gitleaks` | The `security` step skips it, and so does [the check before the push of an early PR](pipelines.md#gitleaks-reads-the-commits-before-each-push) |
 | `uvx` | The `security` step skips the scanners `zizmor` and `ruff`, which `uvx` runs |
 | The scripts `hunk-pr-notes` and `hunk-pr-push` | hunk doesn't show the threads of a PR, and can't post your review |
 | The worktrunk hook `sync-default-branch` | A run can start from an old copy of the base. Pull the base first |
