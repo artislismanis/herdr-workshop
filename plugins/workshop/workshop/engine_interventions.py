@@ -626,8 +626,8 @@ class Interventions:
             self._clear_dropped(run)
         return run
 
-    def resume(self, run: Run, person: bool = False) -> Run:
-        """Try the stopped step again. Finished steps never run twice."""
+    def resume(self, run: Run, person: bool = False, who: str = "") -> Run:
+        """Try the stopped step again. Finished steps never run twice. `who` sent it, where that isn't the person."""
         if run.stands != "stop":
             raise KeyError(f"{run.key} isn't held")
         self._lose_go(run, "was resumed")
@@ -635,7 +635,7 @@ class Interventions:
             from .features import fresh_read  # here, as `workshop update` loads no feature file
 
             self._intervened(run, "resume")
-            fresh_read.chose(self, run, "go on")
+            fresh_read.chose(self, run, "go on", who)
             self._accept_leaks(run)
         # A live agent may already have finished its step, so check it before prompting again.
         try:
@@ -905,7 +905,7 @@ class Interventions:
                 self._keep_earlier(self.store.files(run) / "context.md")  # or a comment since deleted stays
             work_item_copy.save(self.store, run, read)
             self._write_work_item(run)
-            if to == "build" and at_round_cap(run):  # findings sent on from the limit, counted before their reports are set aside
+            if to == "build" and (at_round_cap(run) or found and stops.kind(run) == stops.STEP_QUESTION):  # findings sent on from the limit or a `NEEDS_YOU`, counted before their reports are set aside
                 fresh_read.sent_back(self, run, [by, *(one["id"] for one in self._held_reviews(run, by) if self._report(run, one).exists())])
             fresh_read.chose(self, run, fresh_read.REDESIGN if to == "tasks" else f"send to {to}")
             if fixing:
@@ -1183,7 +1183,10 @@ class Interventions:
         """What you can say at this stop: options as label, command and words, then what a typed answer means, and its command."""
         step = run.current or {}
         if read_waits(run):
-            return [("Go on", "retry", ""), ("Change the design", "send-to tasks", "Change the design. Read the fresh read's report first.")], "Say what to change first", "retry"
+            from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+            ways = [("Go on", "retry", ""), ("Change the design", "send-to tasks", "Change the design. Read the fresh read's report first.")]
+            return ways[::-1] if run.fresh_read.get("advice") == fresh_read.REDESIGN else ways, "Say what to change first", "retry"  # the card recommends the first
         if run.stands == "wait" and run.found_late:
             return [], "Your answer", "answer"
         if run.stands == "wait" and run.over_budget:

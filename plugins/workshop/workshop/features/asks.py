@@ -222,6 +222,11 @@ def named_in(holds_up: str) -> set[str]:
     return {ref.rstrip(".:") for ref in NAMED.findall(holds_up)}
 
 
+def refs_of(holds_up: str) -> list[str]:
+    """Each run or PR a `Holds up:` line names, and none from inside a link."""
+    return sorted(named_in(LINK.sub("", holds_up)))
+
+
 def question(store: Store, number: str) -> str:
     """Which open question of no run has this number, from the Principal or on the queue, or nothing. Read with no lock, as in `held_up`."""
     rows = read_state(store, STATE).get("rows")
@@ -233,7 +238,7 @@ def about(store: Store, number: str) -> list[str]:
     rows = read_state(store, STATE).get("rows")
     ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
     if "card" in row:
-        return sorted(named_in(LINK.sub("", row["card"]["holds_up"])))
+        return refs_of(row["card"]["holds_up"])
     return [] if ident.startswith("follow|") else ident.split("|")[1:2]
 
 
@@ -253,7 +258,7 @@ def open_question(store: Store) -> bool:
 
 def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
-    named = sorted(named_in(LINK.sub("", card["holds_up"])))
+    named = refs_of(card["holds_up"])
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
 
 
@@ -531,7 +536,7 @@ def text_of(one: Found) -> str:
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:
     channel = "card" if via == "board" else "chat" if "CLAUDECODE" in engine.environ else "terminal"
-    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}), **({"runs": one.holds} if one.kind == "lead" else {}))
+    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}), **({"runs": refs_of(one.holds_up)} if one.kind == "lead" else {}))
 
 
 @contextmanager

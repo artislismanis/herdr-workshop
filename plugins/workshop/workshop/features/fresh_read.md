@@ -8,10 +8,13 @@ Workshop keeps a count of send-backs on each run. Each step or check that sends 
 
 At a count of three, the step the work went to waits. A new agent starts to read. A delivery with a plan gets one read in its life.
 
-- Findings you send to `build` from a round limit count too, by `send-to` or `rethink`.
+- Findings you or the Principal send to `build` from a round limit count too, by `send-to` or `rethink`.
+- Where a review stopped with `NEEDS_YOU`, a `send-to` with its findings to `build` counts as well.
 - Your no and your own note don't count. Nor does a stop at a round limit.
 - The count never goes down. `--restart` starts a new run at zero.
 - A reply, CI fix or conflict fix gets no read. Nor does a review or a sweep.
+
+[Changed hooks](../../../../docs/reference/safety.md) in `.claude/settings.json` stop the run before the reader starts. Restore the file and retry, or retry as it is to accept them. The read then starts.
 
 ## What it reads
 
@@ -39,9 +42,15 @@ The work item stays where it is. `workshop wait` wakes the Principal with the ad
 
 To go on keeps the rounds used. A new plan starts the rounds afresh.
 
-The Principal needs your answer before it can drop the run. It asks with `workshop ask` and names the run on `Holds up:`. You can drop the run as ever.
+On the board, the option the reader advised is marked `(recommended)`. No option is marked where it advised a drop or gave no advice.
 
 No rule of the tick and no Operator touches this stop.
+
+## A drop by the Principal
+
+You can drop the run as ever. The Principal needs your yes first. It asks with `workshop ask` and names the run on `Holds up:`.
+
+The question must say drop. Your last answer to it must start with `Yes` or `Drop`.
 
 ## A failed read
 

@@ -78,6 +78,8 @@ def holds(engine: Engine, run: Run) -> bool:
 
 
 def _start(engine: Engine, run: Run) -> None:
+    engine._restore_settings(run)  # these two come first, as before any agent, and a stop here leaves the read due
+    engine._guard_hooks(run)
     step = next((s for s in run.pipeline["steps"] if s["id"] == "ai-review"), blocks()["ai-review"] | {"id": "ai-review"})
     folder = engine.store.root / STEP / f"{run.repo}--{run.key}" / uuid.uuid4().hex[:8]
     model = step.get("model") or CHECK_MODEL
@@ -248,25 +250,26 @@ def attempt_ended(engine: Engine, run: Run) -> None:
         _discard(engine, run, "the run was dropped or restarted")
 
 
-def chose(engine: Engine, run: Run, choice: str) -> None:
-    """Logs what was picked at the stop of the read, and who picked it. A move by hand stops a reader still at work."""
+def chose(engine: Engine, run: Run, choice: str, who: str = "") -> None:
+    """Logs what was picked at the stop of the read, and who picked it. `who` is for a command that holds no words, as `_by` goes by the words. A move by hand stops a reader still at work."""
     if run.fresh_read.get("state") == "reading" and choice != "go on":
         _discard(engine, run, "the run was moved by hand")
     if run.fresh_read.get("state") != "ran":
         return
     run.fresh_read |= {"state": "chosen", "choice": choice}
-    engine.store.event(run, "fresh_read_chosen", choice=choice, by=engine._by())
+    engine.store.event(run, "fresh_read_chosen", choice=choice, by=who or engine._by())
 
 
 def may_drop(engine: Engine, run: Run) -> None:
-    """Refuses a drop by the Principal at this stop, until the person has answered a question that names the run."""
+    """Refuses a drop by the Principal at this stop, unless the person's last answer to a question on dropping the run was a yes."""
     if not read_waits(run):
         return
     name = f"{run.repo}/{run.key}"
     log = engine.store.history()
     ended = max((at for at, e in enumerate(log) if e["type"] == "fresh_read_ended" and (e.get("repo"), e.get("key")) == (run.repo, run.key)), default=0)
-    if not any(e["type"] == "decided" and name in e.get("runs", ()) for e in log[ended:]):
-        raise stops.Refused(f"{name} stopped for a fresh read, so a drop needs the word of the person. Nothing was done. Ask with `workshop ask <file>`, with `{name}` on its `Holds up:` line. Drop it once they answer yes.")
+    said = [e["choice"] for e in log[ended:] if e["type"] == "decided" and name in e.get("runs", ()) and re.search(r"\bdrop", e["ask"], re.IGNORECASE)]
+    if not said or not re.match(r"(yes|drop)\b", said[-1], re.IGNORECASE):
+        raise stops.Refused(f"{name} stopped for a fresh read, so a drop needs the word of the person. Nothing was done. Ask `Drop it?` with `workshop ask <file>`, with `{name}` on its `Holds up:` line. Start the option for it with `Yes` or `Drop`. Drop it once they pick that.")
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:

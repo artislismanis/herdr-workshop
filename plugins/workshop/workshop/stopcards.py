@@ -12,7 +12,7 @@ from .engine import Engine
 from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
 from .gate_background import shown
 from .operator import current_look, question, read, repeated, suggestion
-from .reason_codes import leaked, moved, pushed_over
+from .reason_codes import leaked, moved, pushed_over, read_waits
 from .review import decisions
 from .store import Run
 
@@ -214,7 +214,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
         count = len(listed_prs(engine.store.files(run), []))
         merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
-    if guarded(run):
+    if guarded(run) or read_waits(run):  # after a read, the report of the step is of an older round
         return [stop_card(engine, run, [*listed_heads(engine, run)], own, merge, typed, command)]
     report = stop_report(engine, run)[1]
     source = run.reason if shaped(run.reason) else report
@@ -253,18 +253,19 @@ def advised(options: list[tuple[str, str, str]], bottom: str) -> tuple[int, str]
 
 
 def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str, str, str]], merge: list[tuple[str, str, str]], typed: str, command: str) -> Ask:
-    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives is picked, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
+    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives is picked, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. Nor does a fresh read that advises no way on. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
     step = (run.current or {}).get("id", "")
     reasons = [line for line in run.reason.splitlines() if line.strip()] or [f"{run.key} stopped at {step}."]
-    guard = guarded(run)
-    said = [] if guard else report_lines(engine, run)
+    guard, fresh = guarded(run), read_waits(run)
+    picks = not guard and (not fresh or run.fresh_read.get("advice") in ("go on", "change the design"))
+    said = [] if guard or fresh else report_lines(engine, run)
     why = [*(f"Why now: {line}" for line in (*said, *reasons[1:3])), *reading_lines(engine, run)]
     if options == [("Run it again", "retry", "")]:
         options = [*options, *([("Send it back to an earlier step", SEND_BACK, "")] if stops.fits(engine, run, "send-to") and engine.targets(run) and not run.hooks_pending and COMMITTED_SECRET not in run.reason else [])]
-    mine = [(f"{label} (recommended)" if n == 0 and not guard else label, cmd, words) for n, (label, cmd, words) in enumerate(options)]
+    mine = [(f"{label} (recommended)" if n == 0 and picks else label, cmd, words) for n, (label, cmd, words) in enumerate(options)]
     rows = [*mine[:1], *merge, *mine[1:]]
     rows += [("Drop it", DROP_IT, "")] * bool(rows)
-    return Ask(named(run), reasons[0], (*fits, *why), tuple(weighed(rows, accepted(run), yes_of(run))), typed, command, recommended=bool(options) and not guard)
+    return Ask(named(run), reasons[0], (*fits, *why), tuple(weighed(rows, accepted(run), yes_of(run))), typed, command, recommended=bool(options) and picks)
 
 
 def reading_lines(engine: Engine, run: Run) -> list[str]:

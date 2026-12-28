@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop import __main__ as cli  # noqa: E402
-from workshop import boardview, hidden, operator, profiles, quarantine, rules, stops  # noqa: E402
+from workshop import boardview, hidden, operator, profiles, quarantine, rules, stopcards, stops  # noqa: E402
 from workshop.boardview import latest_name  # noqa: E402
 from workshop.features import asks, fresh_read, plan_clash, principal_wait  # noqa: E402
 from workshop.launch import locked  # noqa: E402
@@ -26,7 +26,7 @@ from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 import test_asks  # noqa: E402
 import test_second_check  # noqa: E402
-from fakes import Case, to_draft  # noqa: E402
+from fakes import HOOKS, Case, to_draft  # noqa: E402
 
 FINDING = "## Findings\n\n### F1 blocking: it breaks\n\nIn `a.py:1`.\n\nVERDICT: CHANGES_NEEDED\n"
 ANSWER = "## Cause\n\nThe list is built in two places.\n\nADVICE: go on\n"
@@ -395,6 +395,40 @@ class TheStop(Reading):
         options, _, _ = self.engine.choices(self.stopped())
         self.assertEqual([command for _, command, _ in options], ["retry", "send-to tasks"])
 
+    def test_the_card_recommends_what_the_reader_advised_or_nothing(self):
+        for text, wanted in ((ANSWER, ["retry"]), (ANSWER.replace("go on", "change the design"), ["send-to tasks"]), (ANSWER.replace("go on", "drop"), []), ("No idea.", [])):
+            with self.subTest(text):
+                self.setUp()
+                (card,) = stopcards.cards(self.engine, self.stopped(text))
+                self.assertEqual([command for label, command, _ in card.options if "(recommended)" in label], wanted)
+                self.assertEqual(([card.options[0][1]] if card.recommended else []), wanted)
+                self.assertEqual({command for _, command, _ in card.options}, {"retry", "send-to tasks", stopcards.DROP_IT})
+
+    def test_wait_says_nothing_of_a_read_the_run_has_moved_on_from(self):
+        run = self.stopped()
+        (event,) = [e for e in self.events("stop") if e.get("reason_code") == "fresh-read"]
+        self.engine._stop_run(self.engine.retry(run), "The agent died.", "broken")
+        self.engine.save(run)
+        self.assertEqual(principal_wait.told_of(self.engine, event), "")
+
+    def test_changed_hooks_stop_the_run_before_the_reader_starts(self):
+        run = self.build(self.sent(2))
+        self.tools.files_on_disk[self.tools.work / ".claude" / "settings.json"] = HOOKS
+        run = self.review(run)
+        self.assertEqual((run.stands, run.reason_code, self.readers(), run.fresh_read["state"]), ("stop", "rule", [], "due"))
+        self.assertIn("adds or changes hooks", run.reason)
+        run = self.engine.retry(run)  # one that isn't the person's own accepts no hooks
+        self.assertEqual((run.stands, self.readers()), ("stop", []))
+        run = self.engine.retry(run, accept_hooks=True)
+        self.assertEqual((run.stands, len(self.readers()), run.fresh_read["state"]), ("working", 1, "reading"))
+
+    def test_changed_local_settings_are_put_back_before_the_reader_starts(self):
+        run = self.build(self.sent(2))
+        wrote, self.tools.local = self.tools.local, HOOKS
+        self.review(run)
+        self.assertEqual((len(self.readers()), self.tools.local), (1, wrote))
+        self.assertLess(*(next(at for at, e in enumerate(self.engine.store.history()) if e["type"] == kind) for kind in ("settings_restored", "fresh_read_started")))
+
     def test_each_failed_read_stops_with_no_advice_and_no_second_read(self):
         def limit():
             self.now += self.readers()[-1]["limit"] + 1
@@ -482,6 +516,25 @@ class Choosing(Reading):
         self.engine.drop(self.load(), "They said yes.")
         (chosen,) = self.events("fresh_read_chosen")
         self.assertEqual((chosen["choice"], chosen["by"]), ("drop", "principal"))
+
+    def test_only_a_yes_to_a_drop_of_this_run_lets_the_principal_drop(self):
+        cases = {
+            "another question": [("Which table?", "Yes, the old one", "repo/DE-1.")],
+            "another run, which this one waits behind": [("Drop it?", "Yes", "repo/DE-2.")],
+            "a yes taken back": [("Drop it?", "Yes", "repo/DE-1."), ("Drop it?", "No, keep it", "repo/DE-1.")],
+        }
+        for name, said in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                run = self.stopped()
+                self.engine.principal, self.engine.environ = True, {}
+                for ask, choice, holds_up in said:
+                    card = {"ask": ask, "why_now": [], "options": [[1, choice]], "picked": 1, "why": "", "holds_up": holds_up}
+                    asked = asks.principal_row("ask|1", {"card": card, "since": "", "number": 1})
+                    asked.holds = ["repo/DE-1", "repo/DE-2"]  # what the list counts as held up
+                    asks.record(self.engine, asked, choice, "chat")
+                with self.assertRaises(stops.Refused):
+                    self.engine.drop(run, "Not worth it.")
 
     def test_you_drop_it_as_ever(self):
         self.engine.drop(self.stopped(), "Not worth it.")
