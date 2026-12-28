@@ -19,6 +19,14 @@ On your open PR, the title starts with what holds its merge, such as `(checks re
 
 In a board message, a `workshop` command in backticks gets its own row. So does one with a link or a `repo/key`. Commands and URLs stay whole. A long one runs past the edge of the board, or wraps at the edge of the screen.
 
+### Reading the files
+
+The board reads its files again when one of them changes. Your keys and clicks work while it reads. They act on what you see until the read ends. Then it shows the new runs, log and numbered decisions together.
+
+- It parses the run files and log lines that changed.
+- A snooze waits for the read to end. So does the next question after an answer.
+- A run file that it can't read closes the board with the reason.
+
 ### Sidebar, notices and keys
 
 You don't have to watch the board. Each run's state shows beside its workspace in herdr's sidebar, as `held` in colour while it waits on you, followed by what the run has spent, as in `working $8.10`. Install adds that to herdr's space rows, so if you've set `[ui.sidebar.spaces]` yourself, add `"$workshop"` to your own rows instead. Rules of your own on it need `starts_with` rather than `equals`, which stops matching once there's spend. A run under Needs you for 30 minutes sends one desktop notice, at any hour. That means a stop, a talk on your turn or a draft in your-review. An unsent review or unsent replies count too. The notice holds its key and what waits on you. It can come 5 minutes late, as the `workshop sample` timer sends it. A snoozed or settled run sends none. A new stop or turn sends a new one, as does a run that finishes again. A notice sent in working hours stands for that day's reminder. A PR with no run, or a red merge, gets no such notice. After a notice sent out of hours, the reminder comes at the next working look. Anything with no notice gets one notification after a working hour. All of it then gets one each working morning while it still waits, all in one. It comes from `workshop sample`, every 5 minutes, which reads local files only and makes no API calls. Once your pile spans more than one repo, Now starts with a chip per repo and its count. Clicking one filters the list to that repo, and clicking it again undoes it. Tab and Shift+Tab switch views. Tabs, rows and the buttons along the bottom work with the mouse as well as the keys, and the wheel scrolls. Clicking a row opens it. A click acts on what you saw as you pressed, even if the list moves. If what you pressed has gone, the click does nothing. Dragging selects text inside the list or the panel and copies it on release, with `wl-copy`. Shift+drag is your terminal's own selection, across the whole window.
