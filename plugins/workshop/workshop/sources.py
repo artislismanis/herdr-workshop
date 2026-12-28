@@ -917,7 +917,7 @@ class JiraSource:
 
     def guard(self, key: str, below: str = "") -> str:
         """Below is the blocker whose open PR the work item starts on top of, so it doesn't hold the work item back."""
-        me = self._call("GET", "myself")["accountId"]
+        me = self.me
         f = self._call("GET", f"issue/{key}?fields=creator,created,comment,issuelinks,labels")["fields"]
         if "labels" in f:
             self.guarded[key] = f["labels"]
@@ -941,7 +941,7 @@ class JiraSource:
         def named(user: dict[str, str]) -> str:
             return " ".join(filter(None, (user.get("displayName"), f"({user['accountId']})"))) if user.get("accountId") else GONE
 
-        steering = {name.strip() for name in self.steers or [me]}
+        steering = self._steering()
         creator = f.get("creator") or {}
         changes = [Change(f["created"], *person(creator))] if creator else []
         for comment in f["comment"]["comments"]:

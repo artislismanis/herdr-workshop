@@ -305,6 +305,8 @@ class Opener(unittest.TestCase):
         self.assertIn("after your yes", Jira(creator="eve", history=[added, edit("eve", T3), kept]).source(self).guard("DE-1"))
         again = [edit("me", T4, "labels", "", "ai-override"), edit("me", T4, "labels", "ai-override")]
         self.assertEqual(Jira(creator="eve", history=[added, edit("eve", T3), *again]).source(self).guard("DE-1"), "")
+        self.assertIn("after your yes", Jira(creator="eve", history=[added, edit("eve", T3), again[0]]).source(self).guard("DE-1"), "taking it off is no yes")
+        self.assertEqual(Jira(creator="eve", history=[added, edit("eve", T4), *again]).source(self).guard("DE-1"), "", "the same second as the yes")
         theirs = edit("eve", T2, "labels", "ai-override")
         self.assertIn("taking it off first", Jira(creator="eve", history=[theirs]).source(self).guard("DE-1"))
         self.assertEqual(Jira(creator="eve", history=[theirs, *again]).source(self).guard("DE-1"), "")
