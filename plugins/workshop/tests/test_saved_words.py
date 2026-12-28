@@ -96,6 +96,7 @@ NEEDS_NONE = {
     "features/late_findings.py:by_hand_and_tests": "names who passed a step from its `by`, and leaves the words out",
     "features/note.py:_owed": "gives each note whole, with its `by`",
     "features/note.py:prompt_added": "words notes with `_worded`",
+    "features/other_comments.py:_take": "saves a sum-up as `note.TAKEN`, which only a yes of the person adds. `_worded` gives it its own opening",
     "features/panel.py:": "copies files whole, and prompts with `step_prompt`",
     "features/plan_clash.py:pass_on": "looks for the id of a clash",
     "learn.py:_entry": "cuts by the mark, in `_cleaner`",
