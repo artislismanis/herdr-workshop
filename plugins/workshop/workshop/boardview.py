@@ -677,6 +677,15 @@ def run_for(runs: list[Run], ref: tuple[str, str] | None) -> Run | None:
     return next((r for r in found if r.on_a_pr and not r.over), found[0] if found else None)
 
 
+def by_ref(runs: list[Run]) -> dict[tuple[str, str], list[Run]]:
+    """The runs behind each row, so each row isn't a scan of all the runs."""
+    behind: dict[tuple[str, str], list[Run]] = {}
+    for run in runs:
+        for ref in ((run.repo, run.key), ("#pr", run.pr)):
+            behind.setdefault(ref, []).append(run)
+    return behind
+
+
 def pr_rows(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool]) -> list[dict[str, Any]]:
     """A draft from delivery is still your review, on Delivery, until you let it go. A draft you opened yourself shows here, as nowhere else would. Other drafts aren't in review, but a run on a PR shows nowhere else."""
     drafts, on = {r.pr for r in runs if reviewable(r)}, {}
@@ -1006,10 +1015,7 @@ class Standing:
         """Gives each row its decision from the numbered list, and each open question that no run or PR asks a row on Now."""
         runs = {(one.run.repo, one.run.key): one for one in found if one.run}
         urls = {url: one for one in found if not one.run for url in one.names}
-        behind: dict[tuple[str, str], list[Run]] = {}
-        for run in self.runs:  # by row, so each row isn't a scan of all the runs
-            for ref in ((run.repo, run.key), ("#pr", run.pr)):
-                behind.setdefault(ref, []).append(run)
+        behind = by_ref(self.runs)
         for row in self.rows:
             if row.group in ("Needs you", "Snoozed"):
                 run = None if row.red else run_for(behind.get(row.ref, []), row.ref)

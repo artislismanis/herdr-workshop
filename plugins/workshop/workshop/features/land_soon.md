@@ -1,6 +1,6 @@
 # A merge that starts within a minute
 
-`workshop land-soon` makes a [merge of the tick](land.md#landing-from-the-tick) without waiting for the next tick. It picks a PR as its run ends, and it starts a merge that waits. Workshop starts it as a process of its own. You never need to type it.
+`workshop land-soon` makes a [merge of the tick](land.md#merges-by-the-tick) without waiting for the next tick. It picks a PR as its run ends, and it starts a merge that waits. Workshop starts it as a process of its own. You never need to type it.
 
 ## As a run ends
 
@@ -12,7 +12,7 @@ Workshop saves a request for one pick and starts `land-soon` at once, when:
 
 The last two need a finished run that delivered the PR. Nothing starts where the tick can't merge in that repo. Both `merge-finished` and `merge` have to be in `[operator] act`. [`without_me.merge`](without_me.md) has to list a size and risk there.
 
-The PR has to pass [the rules for a merge by the tick](land.md#landing-from-the-tick). Where a rule holds the PR, it doesn't merge. The next tick looks at it again.
+The PR has to pass [the rules for a merge by the tick](land.md#merges-by-the-tick). Where a rule holds the PR, it doesn't merge. The next tick looks at it again.
 
 One pick clears all requests made before it. A tick at work makes the pick itself, between two runs. The process then finds nothing left to pick.
 

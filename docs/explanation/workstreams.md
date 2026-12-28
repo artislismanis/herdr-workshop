@@ -1,6 +1,6 @@
 ---
 type: Explanation
-title: "Design: keeping a split design or stack aligned as its pieces land"
+title: "Design: keeping a split design or stack aligned as its pieces merge"
 description: "A workstream is one design and the PR-sized work items or stack layers that build it."
 tags: ["workstreams", "stacks", "design"]
 status: draft
@@ -74,13 +74,13 @@ The recommendation is the first three, plus the PR's list of changed files. The 
 
 **What it writes.** Log entries for what differs from the design, or "nothing differs".
 
-**Judging a sibling.** One call covers every open sibling of that landing, reading each one's `work-item.md` where its run has one, as that holds what the work items below it changed, and its work item body on the tracker where not, as a split's body is only a pointer. What the work items before it agreed is cut from that text, and so are the design, each design in `older` and the attached `design.md` unless the sibling builds on the part that merged, as one design sentence would otherwise pass the quote guard for every sibling. On Jira the attached `requirements.md` that every part carries is cut the same way. The cut at the heading for blockers starts after the design, or after the original work item line where an edited design doesn't match the record. To propose an edit it must quote the sentence that is now wrong and name the log entry that makes it so. The engine drops a proposal whose quote isn't in the text, which is a cheap guard against false ones. A sibling the model doesn't quote gets nothing.
+**Judging a sibling.** One call covers every open sibling of that merge, reading each one's `work-item.md` where its run has one, as that holds what the work items below it changed, and its work item body on the tracker where not, as a split's body is only a pointer. What the work items before it agreed is cut from that text, and so are the design, each design in `older` and the attached `design.md` unless the sibling builds on the part that merged, as one design sentence would otherwise pass the quote guard for every sibling. On Jira the attached `requirements.md` that every part carries is cut the same way. The cut at the heading for blockers starts after the design, or after the original work item line where an edited design doesn't match the record. To propose an edit it must quote the sentence that is now wrong and name the log entry that makes it so. The engine drops a proposal whose quote isn't in the text, which is a cheap guard against false ones. A sibling the model doesn't quote gets nothing.
 
 **Your go.** One card per affected sibling, with the quote, the change and apply or skip. Apply appends a "Since the design" note to the sibling's work item and never rewrites the design. It needs a source method for both trackers: today only `JiraSource` has `hand_on`, which does nearly this.
 
 **Siblings already running.** Once you apply, the engine writes `work-item.md` again, and the next step's prompt says it changed, so an agent that carries over between steps reads it again. A working step isn't interrupted. A sibling already in review shows the note on its card, and you send it back or not. A layer above a restack gets the same: a new `work-item.md` and a line in its next prompt.
 
-**Model and cost.** `claude-sonnet-5-5` by default, through `Tools.claude`, the helper the Operator uses, and settable. One call per landing. The nearest recorded step, `pr-text`, has a median of $0.20 and 1.8 minutes ([parallel-parts.md](parallel-parts.md#estimate)). That is an analogy, not a measurement. Its spend is logged as `spent` on the merged work item's run under `reconcile`, and it has a daily cap like the Operator's. It waits while `hold_steps` holds.
+**Model and cost.** `claude-sonnet-5-5` by default, through `Tools.claude`, the helper the Operator uses, and settable. One call per merge. The nearest recorded step, `pr-text`, has a median of $0.20 and 1.8 minutes ([parallel-parts.md](parallel-parts.md#estimate)). That is an analogy, not a measurement. Its spend is logged as `spent` on the merged work item's run under `reconcile`, and it has a daily cap like the Operator's. It waits while `hold_steps` holds.
 
 ## Escalation
 
@@ -88,9 +88,9 @@ The log records each entry's kind. These mean the design may now be a different 
 
 | Kind | Counts when | Asks you to reopen the design |
 |---|---|---|
-| Order | A part must land before one it was planned after | At once |
+| Order | A part must merge before one it was planned after | At once |
 | Scope | A part's work moved to another part, was dropped or was added | At once |
-| Interface | A name, shape or behaviour that a sibling relies on changed | When one landing makes 2 or more open siblings wrong, or at the third such entry since the design was signed |
+| Interface | A name, shape or behaviour that a sibling relies on changed | When one merge makes 2 or more open siblings wrong, or at the third such entry since the design was signed |
 
 The numbers 2 and 3 are starting guesses: one wrong sibling is a normal edit, and several say the design is what is wrong. Revisit them after three real workstreams.
 

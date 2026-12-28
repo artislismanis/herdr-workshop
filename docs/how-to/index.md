@@ -14,6 +14,6 @@
 * [Send work back](send-work-back.md) - Send a run back to an earlier step, conclude a stopped run, and deal with a work item that keeps failing.
 * [Troubleshooting](troubleshooting.md) - Look up a stopped run or a `FAIL` line of `workshop doctor`: what it means, why workshop stops and the fix.
 * [Split and stack work](split-and-stack.md) - Give each PR a work item, or stack PRs.
-* [Track Claude Code spend](track-claude-code-spend.md) - Run a telemetry collector and Grafana in Docker, and point Claude Code on each machine at it, to see spend by model, repo, work item and step.
+* [Track Claude Code spend](track-claude-code-spend.md) - Run a telemetry collector and Grafana in Docker, and point Claude Code on each machine at it, to see spend by day, group, work item and model.
 * [Set up Windows for herdr](windows-and-wsl.md) - Open links and show toasts on Windows, keep the distro running, and fix the active tab in Windows Terminal.
 * [Write a qa command](write-a-qa-command.md) - Write the command a repo's qa step runs.

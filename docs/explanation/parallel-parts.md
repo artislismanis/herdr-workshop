@@ -1,13 +1,13 @@
 ---
 type: Explanation
 title: "Design: building a large work item's parts in parallel"
-description: "The aim is throughput: build a large work item's independent, file-disjoint parts at once, each in its own worktree, and still land them as small PRs in dependency order."
+description: "The aim is throughput: build a large work item's independent, file-disjoint parts at once, each in its own worktree, and still merge them as small PRs in dependency order."
 tags: ["splits", "parallel", "design"]
 status: draft
 ---
 Status: signed off 2026-12-16. Steps 1 and 2 of [Next step](#next-step) are built, the rest is not. Work item 550.
 
-The aim is throughput: build a large work item's independent, file-disjoint parts at once, each in its own worktree, and still land them as small PRs in dependency order. The idea comes from [herdr-software-factory](https://github.com/esharif20/herdr-software-factory) (MIT), which calls them lanes. Its figures are single, self-reported runs, so they show that the idea can be run, not what it gains.
+The aim is throughput: build a large work item's independent, file-disjoint parts at once, each in its own worktree, and still merge them as small PRs in dependency order. The idea comes from [herdr-software-factory](https://github.com/esharif20/herdr-software-factory) (MIT), which calls them lanes. Its figures are single, self-reported runs, so they show that the idea can be run, not what it gains.
 
 ## Summary
 
@@ -20,10 +20,10 @@ The aim is throughput: build a large work item's independent, file-disjoint part
 
 - **Splitting.** A talk that asks about the queue and signs off a design also asks for the split, one PR per work item, as `PR: <title> | <size> | alone` lines (`estimating` and `part` in `plugins/workshop/workshop/engine_base.py`). That covers `interview-work-item-design` and `join` for L, and `interview-work-item` and `write-work-item` for M, not the queue step. `_split` in `engine_planning.py` files one work item for each part after the first, blocked by the nearest earlier part that isn't `alone`, or else by part 1.
 - **Parallel start.** An `alone` part has no blocker, so it starts at once in its own worktree, beside the rest.
-- **Stacking.** With `stack = true`, a part with exactly one open blocker starts on top of that blocker's PR (`stack_on` in `launch.py`), up to `STACK_DEPTH = 5` layers. Restack keeps it on top, and `M` refuses a layer until the one below has merged, so a stack lands layer by layer.
+- **Stacking.** With `stack = true`, a part with exactly one open blocker starts on top of that blocker's PR (`stack_on` in `launch.py`), up to `STACK_DEPTH = 5` layers. Restack keeps it on top, and `M` refuses a layer until the one below has merged, so a stack merges layer by layer.
 - **Concurrency.** `max_active` (default 2) and the throttle's `hold_new` cap how many runs go at once (`no_room` in `launch.py`).
 - **Budget.** Each part is its own run with its own profile-cell budget from `profiles.toml`.
-- **Landing order.** Blockers, the free-text `workshop merge-after`, and the check that a PR's base is current at merge.
+- **Merge order.** Blockers, the free-text `workshop merge-after`, and the check that a PR's base is current at merge.
 
 So parts run in parallel today only where their blockers allow it, which in practice means `alone` parts. A stacked part starts once its blocker's PR is open, which is after the blocker's whole run.
 
@@ -109,7 +109,7 @@ The recommendation is the design talk. Each part's own `tasks` step still checks
 | Independent siblings | Carry on. They are separate runs, and nothing links them |
 | Dependents not yet started | Wait while the failed part is held or waiting |
 | Dependents already open as PRs | Carry on while it's held. Restack stops them once its PR is closed or its run dropped |
-| Siblings already open as PRs | Stay open and can merge, which is why each part must be safe to land alone |
+| Siblings already open as PRs | Stay open and can merge, which is why each part must be safe to merge alone |
 
 **The person** sees each part as its own run, with its stop on the board and in the handover. They retry, answer or drop it as any run. After 3 failed runs that one work item is quarantined, and removing the label releases it.
 
@@ -124,7 +124,7 @@ One gap needs closing, as a proposal for the build work item. Dropping a GitHub 
 - **When:** once every part has an open or merged PR. If a part is dropped, it runs on what's left.
 - **What it sees:** the design, the list of parts, and a throwaway merge of their heads onto the base, with the repo's checks run on it. A conflict there is a finding.
 - **Who gets it:** the person, as a report on the original work item's run. Nothing is posted to GitHub without their go. A fix goes back to the part that owns the file.
-- **Holding the merge:** it sets `merge-after` on each unmerged part until the person has read it. That delays parts that would otherwise land early. The other choice, a review after the last merge, finds problems already on the base.
+- **Holding the merge:** it sets `merge-after` on each unmerged part until the person has read it. That delays parts that would otherwise merge early. The other choice, a review after the last merge, finds problems already on the base.
 
 It runs only for work items split into parallel parts. A chain is already reviewed layer on layer.
 

@@ -31,9 +31,9 @@ Per repo, repeat until the user has no more:
 |---|---|---|
 | table name `[repos.<name>]` | none | Suggest the folder name. On Jira it must equal a label on the work items (below) |
 | `path` | none | Must be a git checkout. Write it as `~/...` or absolute, never relative: the tick timer runs from elsewhere |
-| `source` | none | `github` (issues), `jira` or `markdown` (intent files). Suggest from where the team keeps work items |
+| `source` | none | `github` (issues), `jira` or `markdown` (Markdown work items). Suggest from where the team keeps work items |
 | `label` | `ai` | The label that queues a work item for delivery. Ask what the team will tolerate seeing on work items. In a new config, write it only if not `ai`, even when the person names `ai`. On an update, follow the file's style |
-| `intents` | none | markdown only, and required: folder of `*.md` intents |
+| `intents` | none | markdown only, and required: folder of `*.md` work items |
 | `skip_statuses` | `[]` | jira only: statuses never picked up, such as `["Backlog"]` |
 | `base` | `main` | Detect with `git -C <path> symbolic-ref --short refs/remotes/origin/HEAD`. Write it only if not `main` |
 | `[repos.<name>.commands] qa` | none | Most valuable optional key: without it the `qa` step is skipped and the reviewer runs checks itself. Suggest from the repo (`uv.lock` → `uv run pytest`, `poetry.lock` → `poetry run pytest`, `package.json` scripts → `npm test`, `Makefile` test target). Where the repo defines separate checks, propose them as a list: `package.json` `lint`, `typecheck` or `types` beside `test`, such as `["npm run lint", "npm run typecheck", "npm test"]`; `Makefile` `lint` beside `test`; ruff or mypy configured in `pyproject.toml` beside pytest, such as `["uv run ruff check .", "uv run mypy .", "uv run pytest"]`. A list runs every command and fails at the end naming each failure, where `&&` stops at the first, so one round shows every problem. Items share nothing, so a `cd` or a variable in one doesn't reach the next. Never invent a check the repo doesn't define: one check stays a string. On an update, leave an existing string alone. The list goes in the proposal, not a question of its own. `qa` runs as the user on PR branches under review too, so ask only for repos they trust |
@@ -92,7 +92,7 @@ Offer as one multi-select question: "Anything else to set up? Each is off or at 
 | `[chat]` | No chat at all | Review asks arrive in Slack. Then also `[prs] intake = "chat"`, so GitHub requests alone don't reach Needs you |
 | `max_active` | 2 runs at once | Machine or limits want more or fewer |
 | `stack = true` per repo | A blocked work item waits for its blocker to merge | Designs split into chains of PRs, and runs should overlap rather than queue |
-| `watch = true` per repo, with `watch_days` and `bots`, the bot logins whose PR comments start a reply | Off: conflicts, failing CI and comments wait for you. Days default to 7, bots to none | Delivered PRs go red or conflict, or gather comments, before they merge. Say that it starts a reply agent on a writer's comment, with nothing posted before your go, and merges the base and runs `qa` unattended, so code from anyone who can land on base runs on this machine, and offer it only with the tick timer on |
+| `watch = true` per repo, with `watch_days` and `bots`, the bot logins whose PR comments start a reply | Off: conflicts, failing CI and comments wait for you. Days default to 7, bots to none | Delivered PRs go red or conflict, or gather comments, before they merge. Say that it starts a reply agent on a writer's comment, with nothing posted before your go, and merges the base and runs `qa` unattended, so code from anyone who can push or merge to base runs on this machine, and offer it only with the tick timer on |
 | `max_waiting` | Off | The pile on you grows faster than you clear it |
 | `max_load` | Off | New work slows the machine down. Start from its number of cores, from `nproc` |
 | `max_open_prs` per repo | Off | Open PRs pile up faster than they're reviewed and merged, so new work items in that repo should wait for a merge |
