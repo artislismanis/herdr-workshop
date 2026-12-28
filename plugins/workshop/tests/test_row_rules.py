@@ -43,7 +43,7 @@ def item(pick, letters):
     repo, number = word(pick, 1, 60, "abc-"), pick.randint(1, 9999)
     name, kept = pick.choice([(f"{repo}/{number} #{number}", f"/{number} #{number}"), (f"{repo}#{number}", f"#{number}")])
     title = word(pick, 0, 150, letters)
-    return Item((0, ""), "", (pick.choice(["held", "stopped", ""]), "yellow"), name, title, pick.choice(["", "you", word(pick, 1, 60)]), pick.choice(["", "2026-11-01T10:00:00Z"]), Span("●"), pick.choice(["Delivery", "Review", "Operate"]), pr={"url": "u"}, waiting=pick.random() < 0.5, number=pick.randint(0, 120), why=pick.choice(["", "waits for prod"]), marks=pick.choice(MARKS), titled=bool(title) and pick.random() < 0.7), kept
+    return Item((0, ""), "", (pick.choice(["held", "stopped", ""]), "yellow"), name, title, pick.choice(["", "you", word(pick, 1, 60)]), pick.choice(["", "2026-11-01T10:00:00Z", "2020-01-01T10:00:00Z"]), Span("●"), pick.choice(["Delivery", "Review", "Operate"]), pr={"url": "u"}, waiting=pick.random() < 0.5, number=pick.randint(0, 120), why=pick.choice(["", "waits for prod"]), marks=pick.choice(MARKS), titled=bool(title) and pick.random() < 0.7), kept
 
 
 def sizes_of(items):
@@ -54,18 +54,29 @@ class Rows(unittest.TestCase):
     def test_no_row_is_wider_than_the_list_and_each_keeps_its_number(self):
         pick = random.Random(1493)
         for case in range(2000):
-            found, width = [item(pick, "ab 漢\x1b\u200b") for _ in range(pick.randint(1, 4))], pick.randint(30, 220)
+            found, width = [item(pick, "ab 漢\x1b\u200b") for _ in range(pick.randint(1, 4))], pick.choice([pick.randint(1, 40), pick.randint(41, 220)])
             with self.subTest(case=case, width=width):
                 lines = [line for line in rows_under({"Needs you": [one for one, _ in found]}, width, AT, WORK) if line.pr]
                 self.assertLessEqual(max(columns(line.text) for line in lines), width)
+                self.assertEqual(sum(line.text.endswith("●") for line in lines), len(found))
                 if width >= 57:
                     for _, kept in found:
                         self.assertIn(kept, joined(lines))
 
+    def test_a_narrow_list_drops_the_title_then_the_age_and_the_dot_last(self):
+        one = Item((0, ""), "", ("stopped", "yellow"), "r", "Fix tax", "", "2026-11-01T10:00:00Z", Span("●"), "Delivery", pr={"url": "u"}, number=7)
+        age, seen = since(one.stamp, AT), []
+        for width in range(57, 0, -1):
+            text = item_row(one, sizes_of([one]), width, AT)[0].text
+            self.assertTrue(text.endswith("●"), (width, text))
+            seen.append(("F" in text or "…" in text, age in text, "stopped" in text))
+        kept = [(True, True, True), (False, True, True), (False, False, True), (False, False, False)]
+        self.assertEqual([one for n, one in enumerate(seen) if not n or one != seen[n - 1]], kept)
+
     def test_old_and_new_rows_agree(self):
         pick = random.Random(1494)
         for case in range(3000):
-            found, width = [item(pick, "ab ")[0] for _ in range(pick.randint(1, 3))], pick.randint(30, 220)
+            found, width = [item(pick, "ab ")[0] for _ in range(pick.randint(1, 3))], pick.randint(1, 220)
             sizes = sizes_of(found)
             for one in found:
                 old = old_row(one, sizes, width)
@@ -80,7 +91,7 @@ class Rows(unittest.TestCase):
     def test_the_marks_stay_before_a_saved_title(self):
         pick = random.Random(1495)
         for case in range(3000):
-            one, width = item(pick, "xyz")[0], pick.randint(30, 220)
+            one, width = item(pick, "xyz")[0], pick.randint(1, 220)
             if not one.titled:
                 continue
             sizes = sizes_of([one])

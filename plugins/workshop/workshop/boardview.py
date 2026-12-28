@@ -1240,7 +1240,7 @@ def stale(at: str, now: float, work: Work = WORK) -> str:
 
 
 def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, work: Work = WORK) -> list[Line]:
-    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, so the age and CI dot stay. A name too long for the list is cut in its repo. A saved title with too little room takes a second line."""
+    """The one row shape, on every tab. On a narrow panel the who column goes first, then the title gives way, then the age. The CI dot always stays. A name too long for the list is cut in its repo. A saved title with too little room takes a second line."""
     who = sizes[1] if width >= WHO_WIDTH else 0
     number = f" {item.number or '':>{sizes[2]}}" if sizes[2] else ""
     fixed = who + (25 if who else 24) + len(number)
@@ -1254,9 +1254,13 @@ def item_row(item: Item, sizes: tuple[int, int, int], width: int, now: float, wo
     age = Span(f"{since(item.stamp, now):>4} ", stale(item.stamp, now, work) if item.waiting else "dim")
     row = Line([Span(f"{number} "), Span(SIGNS[item.kind] + " ", item.owner), Span(cell(item.status[0], 10) + " ", item.status[1]), Span(work_item_cell(item.name, named) + " "), Span(cell(title, max(room, 1)) + " ", item.tone), *told, age, item.dot], item.run, item.pr, asked=item.asked)
     row.found = f"{item.name} {row.text}"
+    if columns(row.text) > width:
+        del row.spans[4]
+    while columns(row.text) > width and len(row.spans) > 1:
+        del row.spans[-2]
     if not below:
         return [row]
-    indent = len(number) + 3
+    indent = min(len(number) + 3, width - 1)
     wide = max(width - indent - 1, 1)
     if columns(marks) > wide - floor:
         marks = cell(marks, max(wide - floor - 1, 1)).rstrip() + " "
