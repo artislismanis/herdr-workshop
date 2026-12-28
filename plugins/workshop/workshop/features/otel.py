@@ -53,6 +53,11 @@ def _pairs(text: str) -> dict[str, str]:
     return {key.strip(): unquote(value.strip()) for key, found, value in (pair.partition("=") for pair in text.split(",")) if found}
 
 
+def host_of(env: dict[str, Any]) -> str:
+    """The host the telemetry tags of these settings name, or nothing."""
+    return _pairs(str(env.get(OTEL_TAGS, ""))).get("host", "")
+
+
 def target() -> Target | None:
     """From your Claude settings alone: the tick has none of the variables, and an agent's environment holds its own tags."""
     env = {name: str(value) for name, value in (claude_settings().get("env") or {}).items()}
@@ -65,7 +70,7 @@ def target() -> Target | None:
         url=logs or f"{base.rstrip('/')}/v1/logs",
         headers=_pairs(env.get("OTEL_EXPORTER_OTLP_HEADERS", "")) | _pairs(env.get("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "")),
         ca=env.get("NODE_EXTRA_CA_CERTS", ""),
-        host=_pairs(env.get(OTEL_TAGS, "")).get("host", ""),
+        host=host_of(env),
         grpc=env.get("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", env.get("OTEL_EXPORTER_OTLP_PROTOCOL", "")) == "grpc",
     )
 
@@ -191,11 +196,12 @@ def _rejected(answer: bytes, sent: int) -> int:
 
 def _resources(records: list[dict[str, Any]], own: str, host: str) -> list[dict[str, Any]]:
     """One stream for each hour an event happened in, whatever batch it goes in: otel.md."""
-    hours: dict[int, list[dict[str, Any]]] = {}
+    hours: dict[tuple[int, bool], list[dict[str, Any]]] = {}
     for one in records:
-        hours.setdefault(int(one["timeUnixNano"]) // 3_600_000_000_000, []).append(one)
-    shared = {"service.name": "workshop", "service.instance.id": own, **({"host": host} if host else {})}
-    return [{"resource": {"attributes": _attributes(shared | {"service.namespace": str(hour)})}, "scopeLogs": [{"scope": {"name": "workshop"}, "logRecords": found}]} for hour, found in hours.items()]
+        named = any(attribute["key"] == "host" for attribute in one["attributes"])  # its resource leaves `host` out, so there is no second copy
+        hours.setdefault((int(one["timeUnixNano"]) // 3_600_000_000_000, named), []).append(one)
+    shared = {"service.name": "workshop", "service.instance.id": own}
+    return [{"resource": {"attributes": _attributes(shared | ({"host": host} if host and not named else {}) | {"service.namespace": str(hour)})}, "scopeLogs": [{"scope": {"name": "workshop"}, "logRecords": found}]} for (hour, named), found in hours.items()]
 
 
 def send(engine: Engine, to: Target, state: dict[str, Any], cursor: str, end: int, deadline: float = math.inf) -> int:
