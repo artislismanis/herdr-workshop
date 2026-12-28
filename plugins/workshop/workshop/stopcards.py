@@ -144,6 +144,8 @@ def step_file(engine: Engine, run: Run) -> Path | None:
 
 def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
     folder = engine.store.files(run)
+    if not listed_prs(folder, []):
+        return ()
     heads = merge_heads(folder)
     return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder, engine.store.all()))
 

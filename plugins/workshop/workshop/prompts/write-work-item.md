@@ -31,6 +31,8 @@ Write what's wanted, not code: the problem, the outcome and the acceptance crite
 
 <!-- only design, both --> If something must be done by hand when this ships, list it under `### Release steps`. A check that can only run after the merge or deploy goes under `### After merge`. Leave each heading out when there's nothing.
 
+<!-- only design, both --> A release step can start with words that say who does it and when. `Before the merge: <step>` keeps workshop from merging the PR by itself, so use it where the step has to be done first. `By you: <step>` is for one that only a person may do or decide after the merge. `Measure: <what to measure>. Aim: <the figure that passes>. Ready: <when the data is in>.` is for reading a figure once the data is in, and never for a step that changes something. Start any other step with none of these. It is done by hand after the merge.
+
 Write each done statement as what a user or a test sees after the change, so a line saying a test shows something is fine. Where there's a value before the change, give it beside the value after: "the board shows 3 items; after, it shows 4". Don't write implementation steps, such as "add a test" or "change function X", or "tests pass" lines, as CI runs the suites anyway.
 <!-- only requirements --> One that can only be checked after the merge or deploy is still written this way, and says so.
 <!-- only design --> That goes for the statements you write or restate, and for how you plan to test each. It's no reason to reword or reopen the agreed requirements.

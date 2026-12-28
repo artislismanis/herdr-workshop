@@ -2,1025 +2,12 @@
   "title": "Claude Code usage",
   "uid": "claude-code-usage",
   "schemaVersion": 39,
+  "timezone": "utc",
   "time": {
     "from": "now-7d",
     "to": "now"
   },
-  "refresh": "1m",
-  "panels": [
-    {
-      "id": 1,
-      "title": "Spend",
-      "type": "stat",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | unwrap cost_usd [$__range]))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 2,
-      "title": "API requests",
-      "type": "stat",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(count_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" [$__range]))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 3,
-      "title": "1-hour cache writes (tokens)",
-      "type": "stat",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | unwrap cache_creation_1h_tokens [$__range]))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 4,
-      "title": "5-minute cache writes (tokens)",
-      "type": "stat",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 0,
-        "w": 6,
-        "h": 5
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | unwrap cache_creation_5m_tokens [$__range]))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 5,
-      "title": "Spend by model",
-      "type": "timeseries",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 5,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(20, sum by (model) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | unwrap cost_usd [1d])))",
-          "queryType": "range",
-          "step": "1d",
-          "legendFormat": "{{model}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    },
-    {
-      "id": 6,
-      "title": "Spend by repo",
-      "type": "timeseries",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 5,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(20, sum by (repo) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format repo=`{{ if .repo }}{{ .repo }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [1d])))",
-          "queryType": "range",
-          "step": "1d",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "type": "sql",
-          "expression": "SELECT time, CASE WHEN repo IN (SELECT repo FROM A GROUP BY repo ORDER BY SUM(__value__) DESC LIMIT 5) THEN repo ELSE 'other' END AS repo, SUM(__value__) AS spend FROM A GROUP BY 1, 2 ORDER BY 1, 2"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          },
-          "displayName": "${__field.labels.repo}"
-        },
-        "overrides": []
-      },
-      "options": {},
-      "transformations": [
-        {
-          "id": "partitionByValues",
-          "options": {
-            "fields": [
-              "repo"
-            ],
-            "naming": {
-              "asLabels": true
-            }
-          }
-        }
-      ],
-      "interval": "1d"
-    },
-    {
-      "id": 7,
-      "title": "Spend by work item and step",
-      "type": "table",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 13,
-        "w": 12,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum by (work_item, step) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}`,step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [$__range])) and on (work_item) topk(20, sum by (work_item) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}`,step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [$__range])))",
-          "queryType": "instant",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "type": "sql",
-          "expression": "SELECT work_item, step, SUM(__value__) AS spend FROM A WHERE work_item IN (SELECT work_item FROM A GROUP BY work_item ORDER BY SUM(__value__) DESC LIMIT 20) GROUP BY 1, 2 ORDER BY 1, 2"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD"
-        },
-        "overrides": []
-      },
-      "options": {},
-      "transformations": [
-        {
-          "id": "groupingToMatrix",
-          "options": {
-            "columnField": "step",
-            "rowField": "work_item",
-            "valueField": "spend"
-          }
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "title": "Cache writes by step: 5-minute vs 1-hour",
-      "type": "table",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 13,
-        "w": 12,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(10, sum by (step) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cache_creation_5m_tokens [$__range])))",
-          "queryType": "instant",
-          "legendFormat": ""
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(10, sum by (step) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cache_creation_1h_tokens [$__range])))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {},
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "renameByName": {
-              "Value #A": "5-minute writes",
-              "Value #B": "1-hour writes"
-            },
-            "excludeByName": {
-              "Time": true
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": 9,
-      "title": "Requests",
-      "type": "logs",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 23,
-        "w": 24,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "{service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format repo=`{{ if .repo }}{{ .repo }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}`,work_item=`{{ if .work_item }}{{ .work_item }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}`,step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | line_format \"{{.model}} {{.repo}} {{.work_item}} {{.step}} ${{.cost_usd}} in={{.input_tokens}} out={{.output_tokens}} 5m={{.cache_creation_5m_tokens}} 1h={{.cache_creation_1h_tokens}}\"",
-          "queryType": "range",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {}
-    },
-    {
-      "id": 10,
-      "title": "Spend by size and risk",
-      "type": "table",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 33,
-        "w": 24,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(25000, sum by (repo, work_item, cell) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | cell=~\".+-.+\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | work_item!=\"\" | work_item!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | unwrap cost_usd [$__range])))",
-          "queryType": "instant",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(50, sum by (cell) (count_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | cell=~\".+-.+\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | work_item!=\"\" | work_item!~\"(ci|conflict|pr|reply|rev)-[0-9]+\" [$__range])))",
-          "queryType": "instant",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "type": "sql",
-          "expression": "WITH t AS (SELECT cell, __value__ AS spend, ROW_NUMBER() OVER (PARTITION BY cell ORDER BY __value__) AS n, COUNT(*) OVER (PARTITION BY cell) AS c FROM A), s AS (SELECT cell, COUNT(*) AS work_items, SUM(spend) AS spend, AVG(spend) AS per_work_item, AVG(CASE WHEN n IN (FLOOR((c + 1) / 2.0), CEIL((c + 1) / 2.0)) THEN spend END) AS middle, MAX(spend) AS dearest FROM t GROUP BY cell) SELECT SUBSTRING_INDEX(s.cell, '-', 1) AS `Size`, SUBSTRING_INDEX(s.cell, '-', -1) AS `Risk`, s.work_items AS `Work items`, s.spend AS `Spend`, s.per_work_item AS `Spend per work item`, s.middle AS `Middle work item`, s.dearest AS `Dearest work item`, B.__value__ / s.work_items AS `Requests per work item`, CASE WHEN s.work_items < 5 THEN 'fewer than 5 work items' ELSE '' END AS `Note` FROM s JOIN B ON B.cell = s.cell ORDER BY `Spend per work item` DESC"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "minWidth": 100
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Spend"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Spend per work item"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Middle work item"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Dearest work item"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Requests per work item"
-            },
-            "properties": [
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {}
-    },
-    {
-      "id": 14,
-      "title": "Spend outside a size and risk",
-      "type": "table",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 43,
-        "w": 7,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(50, sum by (kind) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | cell!~\".+-.+\" or work_item=\"\" or work_item=~\"(ci|conflict|pr|reply|rev)-[0-9]+\" | label_format kind=`{{ if and .work_item (contains \"-\" .cell) }}PR run{{ else if .cell }}{{ .cell }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [$__range])))",
-          "queryType": "instant",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | unwrap cost_usd [$__range]))",
-          "queryType": "instant",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "type": "sql",
-          "expression": "SELECT A.kind AS `Kind`, A.__value__ AS `Spend`, A.__value__ / B.__value__ AS `Share of total` FROM A CROSS JOIN B ORDER BY `Spend` DESC"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "minWidth": 100
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Spend"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Share of total"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percentunit"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {}
-    },
-    {
-      "id": 15,
-      "title": "Lead spend per merged work item",
-      "type": "stat",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 7,
-        "y": 43,
-        "w": 5,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum(sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | role=~\"principal|lead\" | unwrap cost_usd [$__range])) / count(count by (repo, work_item) (count_over_time({service_name=\"workshop\"} | type=\"merged\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` [$__range])))",
-          "queryType": "instant",
-          "legendFormat": ""
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
-      "id": 11,
-      "title": "Spend by round",
-      "type": "timeseries",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 43,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(20, sum by (round) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format round=`{{ if .round }}{{ regexReplaceAll \"^([4-9]|[1-9][0-9]+)$\" .round \"4+\" }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [1d])))",
-          "queryType": "range",
-          "step": "1d",
-          "legendFormat": "{{round}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    },
-    {
-      "id": 12,
-      "title": "Spend by step",
-      "type": "timeseries",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 51,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(20, sum by (step) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format step=`{{ if .step }}{{ .step }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else if not (or .role .cell .round) }}one-shot{{ else }}untagged{{ end }}` | unwrap cost_usd [1d])))",
-          "queryType": "range",
-          "step": "1d",
-          "legendFormat": "",
-          "hide": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "type": "sql",
-          "expression": "SELECT time, CASE WHEN step IN (SELECT step FROM A GROUP BY step ORDER BY SUM(__value__) DESC LIMIT 5) THEN step ELSE 'other' END AS step, SUM(__value__) AS spend FROM A GROUP BY 1, 2 ORDER BY 1, 2"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          },
-          "displayName": "${__field.labels.step}"
-        },
-        "overrides": []
-      },
-      "options": {},
-      "transformations": [
-        {
-          "id": "partitionByValues",
-          "options": {
-            "fields": [
-              "step"
-            ],
-            "naming": {
-              "asLabels": true
-            }
-          }
-        }
-      ],
-      "interval": "1d"
-    },
-    {
-      "id": 13,
-      "title": "Spend by host",
-      "type": "timeseries",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 51,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "topk(20, sum by (host) (sum_over_time({service_name=\"claude-code\"} | event_name=\"api_request\" | host=~\"$host\" | label_format work_item=`{{ if .work_item }}{{ .work_item }}{{ else }}{{ .ticket }}{{ end }}` | label_format host=`{{ if .host }}{{ .host }}{{ else if or (eq .role \"principal\") (eq .role \"lead\") (eq .role \"operator\") }}{{ .role }}{{ else if not (or .repo .work_item .step .role .cell .round) }}own session{{ else }}no host{{ end }}` | unwrap cost_usd [1d])))",
-          "queryType": "range",
-          "step": "1d",
-          "legendFormat": "{{host}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    },
-    {
-      "id": 16,
-      "title": "What each step costs over time",
-      "type": "row",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 59,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 17,
-      "title": "Spend per day by step and model",
-      "description": "What each step spends on each model, the advisor included. A session that runs over midnight counts in both days.",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 60,
-        "w": 24,
-        "h": 10
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\"))",
-          "range": true,
-          "instant": false,
-          "interval": "1d",
-          "legendFormat": "{{step}}: {{model}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    },
-    {
-      "id": 18,
-      "title": "Share of spend outside the main model",
-      "description": "The part of the spend of each step that goes to any model but its main one, such as the advisor. A session that runs over midnight counts in both days.",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 70,
-        "w": 12,
-        "h": 9
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "(sum by (step) (sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\")) unless on (step, model) topk by (step) (1, sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\")))) or 0 * sum by (step) (sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\")))) / sum by (step) (sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\"))) and on (step) topk by (step) (1, sum by (step, model) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\")))",
-          "range": true,
-          "instant": false,
-          "interval": "1d",
-          "legendFormat": "{{step}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "min": 0,
-          "max": 1,
-          "custom": {
-            "drawStyle": "line",
-            "showPoints": "always"
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    },
-    {
-      "id": 19,
-      "title": "Output tokens per day by step",
-      "description": "What each step writes, the advisor included. A session that runs over midnight counts in both days.",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 70,
-        "w": 12,
-        "h": 9
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (step) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_token_usage_tokens_total{type=\"output\", host=~\"$host\"}[1d] offset -1d), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\"))",
-          "range": true,
-          "instant": false,
-          "interval": "1d",
-          "legendFormat": "{{step}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "drawStyle": "bars",
-            "stacking": {
-              "mode": "normal"
-            },
-            "fillOpacity": 80
-          }
-        },
-        "overrides": []
-      },
-      "options": {},
-      "interval": "1d"
-    }
-  ],
+  "refresh": "",
   "tags": [
     "claude-code"
   ],
@@ -1057,59 +44,704 @@
     ]
   },
   "annotations": {
-    "list": [
-      {
-        "name": "Claude Code version",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "enable": true,
-        "iconColor": "blue",
-        "filter": {
-          "exclude": false,
-          "ids": [
-            17,
-            18,
-            19
-          ]
-        },
-        "expr": "(topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) unless on (service_version) topk (1, max_over_time((0 * topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))) and on () topk (1, max_over_time((0 * topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))",
-        "step": "1d",
-        "titleFormat": "Claude Code {{service_version}}",
-        "target": {
-          "refId": "A",
-          "expr": "(topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) unless on (service_version) topk (1, max_over_time((0 * topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))) and on () topk (1, max_over_time((0 * topk (1, sum by (service_version) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))",
-          "interval": "1d",
-          "range": true
-        }
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "What did we spend, and is it more than the week before?",
+      "description": "The last 7 whole days in UTC, up to yesterday, whatever range you pick, unless its end is a fixed past time. The change stays blank until the week before them is all logged.",
+      "type": "stat",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
       },
-      {
-        "name": "Main model of a step",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "enable": true,
-        "iconColor": "orange",
-        "filter": {
-          "exclude": false,
-          "ids": [
-            17,
-            18,
-            19
-          ]
-        },
-        "expr": "(topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) unless on (step, model) topk by (step) (1, max_over_time((0 * topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))) and on (step) topk by (step) (1, max_over_time((0 * topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))",
-        "step": "1d",
-        "titleFormat": "{{step}}: {{model}}",
-        "target": {
+      "timeFrom": "30d",
+      "hideTimeOverride": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
           "refId": "A",
-          "expr": "(topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) unless on (step, model) topk by (step) (1, max_over_time((0 * topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))) and on (step) topk by (step) (1, max_over_time((0 * topk by (step) (1, sum by (step, model) (max_over_time(claude_code_token_usage_tokens_total{type=~\"cacheRead|cacheCreation\", host=~\"$host\", step!=\"\"}[1d] offset -1d))) + time())[14d:1d] offset 12h))",
-          "interval": "1d",
-          "range": true
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (ago) (sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format ago=`{{ if lt (sub (unixEpoch now) ${__to:date:seconds}) 3600 }}{{ div (sub (unixEpoch now) (unixEpoch (toDateInZone \"2006-01-02\" \"UTC\" .day))) 86400 }}{{ else }}-{{ end }}` | unwrap usd [30d])) or label_replace(vector(0), \"ago\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "SELECT SUM(CASE WHEN ago * 1 BETWEEN 1 AND 7 THEN __value__ END) AS `Last 7 whole days`, CASE WHEN MAX(ago * 1) >= 14 THEN SUM(CASE WHEN ago * 1 BETWEEN 1 AND 7 THEN __value__ END) / NULLIF(SUM(CASE WHEN ago * 1 BETWEEN 8 AND 14 THEN __value__ ELSE 0 END), 0) - 1 END AS `Change from the week before` FROM A WHERE ago <> '-'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No figure",
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Change from the week before"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": " "
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "vertical",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "What does the money go on?",
+      "description": "One bar a UTC day, stacked by group of steps, so its height is all the spend of that day. In a range that ends now, the last bar is yesterday, as today isn't logged yet.",
+      "type": "barchart",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (day, group) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"group\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"group\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN `group` = 'plan' THEN __value__ ELSE 0 END) AS `plan`, SUM(CASE WHEN `group` = 'build' THEN __value__ ELSE 0 END) AS `build`, SUM(CASE WHEN `group` = 'review' THEN __value__ ELSE 0 END) AS `review`, SUM(CASE WHEN `group` = 'principal' THEN __value__ ELSE 0 END) AS `Principal`, SUM(CASE WHEN `group` = 'own sessions' THEN __value__ ELSE 0 END) AS `own sessions`, SUM(CASE WHEN `group` IN ('plan', 'build', 'review', 'principal', 'own sessions') THEN 0 ELSE COALESCE(__value__, 0) END) AS `other` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "plan"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "build"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Principal"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "own sessions"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "day",
+        "stacking": "normal",
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
         }
       }
-    ]
-  }
+    },
+    {
+      "id": 3,
+      "title": "Which work items cost the most?",
+      "description": "The ten work items with the most spend in the range, dearest first. Spend with no work item is left out.",
+      "type": "table",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (work_repo, other_work_item) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"work_repo\", \"-\", \"\", \"\"), \"other_work_item\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "SELECT other_work_item AS `Work item`, work_repo AS `Repo`, __value__ AS `Spend` FROM A WHERE work_repo <> '-' AND other_work_item <> 'none' ORDER BY __value__ DESC LIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spend"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "title": "How much goes on doing work again?",
+      "description": "The share of each day's spend that went on work sent back, up to yesterday at the latest. The Principal and your own sessions never count as rework, so they lower it.",
+      "type": "barchart",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (day, rework) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"rework\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"rework\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN rework = 'true' THEN __value__ ELSE 0 END) / NULLIF(SUM(__value__), 0) AS `Done again` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "day",
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Which models do we pay for?",
+      "description": "One bar a UTC day, stacked by model family, so its height is all the spend of that day. In a range that ends now, the last bar is yesterday. `Other` is a model with no price.",
+      "type": "barchart",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (day, family) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(label_replace(vector(0), \"day\", \"${__from:date:iso}\", \"\", \"\"), \"family\", \"-\", \"\", \"\") or label_replace(label_replace(vector(0), \"day\", \"${__to:date:iso}\", \"\", \"\"), \"family\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "WITH RECURSIVE days AS (SELECT SUBSTRING_INDEX(MIN(`day`), 'T', 1) AS `day`, SUBSTRING_INDEX(MAX(`day`), 'T', 1) AS last FROM A HAVING MAX(__value__) > 0 UNION ALL SELECT ADDDATE(`day`, 1), last FROM days WHERE `day` < last) SELECT days.`day` AS `day`, SUM(CASE WHEN family = 'Fable' THEN __value__ ELSE 0 END) AS `Fable`, SUM(CASE WHEN family = 'Opus' THEN __value__ ELSE 0 END) AS `Opus`, SUM(CASE WHEN family = 'Sonnet' THEN __value__ ELSE 0 END) AS `Sonnet`, SUM(CASE WHEN family = 'Haiku' THEN __value__ ELSE 0 END) AS `Haiku`, SUM(CASE WHEN family IN ('Fable', 'Opus', 'Sonnet', 'Haiku') THEN 0 ELSE COALESCE(__value__, 0) END) AS `Other` FROM days LEFT JOIN A ON A.`day` = days.`day` GROUP BY days.`day` ORDER BY days.`day`"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fable"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Opus"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sonnet"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Haiku"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e8e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "day",
+        "stacking": "normal",
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Detail by step, model and host",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 7,
+          "title": "Spend by step",
+          "description": "From the counters of Claude Code in Prometheus, which drops them after 15 days.",
+          "type": "table",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 44,
+            "w": 8,
+            "h": 12
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sort_desc(sum by (step) (label_replace(label_replace(label_replace(label_replace(label_join(max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[$__range]), \"gap\", \";\", \"step\", \"role\", \"cell\", \"round\", \"repo\", \"work_item\", \"ticket\"), \"step\", \"untagged\", \"gap\", \";.*\"), \"step\", \"one-shot\", \"gap\", \";;;;.*\"), \"step\", \"own session\", \"gap\", \";;;;;;\"), \"step\", \"$1\", \"gap\", \";(principal|lead|operator);.*\")))",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "step": "Step",
+                  "Value": "Spend"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Spend"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "currencyUSD"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "sortBy": [
+              {
+                "displayName": "Spend",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": 8,
+          "title": "Spend by model",
+          "description": "From the counters of Claude Code in Prometheus, which drops them after 15 days.",
+          "type": "table",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 44,
+            "w": 8,
+            "h": 12
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sort_desc(sum by (model) (max_over_time(claude_code_cost_usage_USD_total{host=~\"$host\"}[$__range])))",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "model": "Model",
+                  "Value": "Spend"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Spend"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "currencyUSD"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "sortBy": [
+              {
+                "displayName": "Spend",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": 9,
+          "title": "Spend by host",
+          "description": "From the `spend_day` events in Loki, which go back as far as Loki keeps them. Whole days up to yesterday, over a range of 30 days at most.",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 44,
+            "w": 8,
+            "h": 12
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum by (host) (label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [$__range]), \"logged\", \"in the range\", \"\", \"\") or label_replace(sum_over_time({service_name=\"workshop\"} |= \"spend_day\" | type=\"spend_day\" | host=~\"$host\" | label_format shown=`{{ if and (ge .day (trunc 10 \"${__from:date:iso}\")) (le .day (trunc 10 \"${__to:date:iso}\")) }}yes{{ end }}` | shown=\"yes\" | unwrap usd [720h] offset -720h), \"logged\", \"after it\", \"\", \"\")) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
+              "queryType": "instant",
+              "legendFormat": "",
+              "hide": true
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "__expr__",
+                "uid": "__expr__"
+              },
+              "type": "sql",
+              "expression": "SELECT host AS `Host`, __value__ AS `Spend` FROM A WHERE host <> '-' ORDER BY __value__ DESC"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Spend"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "currencyUSD"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {}
+        }
+      ]
+    }
+  ]
 }

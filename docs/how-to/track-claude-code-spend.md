@@ -1,11 +1,11 @@
 ---
 type: How-to
 title: "Track Claude Code spend"
-description: "Run a telemetry collector and Grafana in Docker, and point Claude Code on each machine at it, to see spend by model, repo, work item and step."
+description: "Run a telemetry collector and Grafana in Docker, and point Claude Code on each machine at it, to see spend by day, group, work item and model."
 tags: ["cost", "telemetry", "docker"]
 status: draft
 ---
-Workshop's own events cost only the steps it runs. Claude Code's telemetry also counts your own sessions. It keeps them after Claude Code deletes old transcripts. `telemetry/` in this repo runs a collector for it in Docker. Run it on any machine yours can reach: a home server, a NAS, or the one you work on.
+Claude Code's telemetry counts each request of each session. It keeps them after Claude Code deletes old transcripts. Workshop sends the spend of each day to the same place, for the dashboard. `telemetry/` in this repo runs a collector for it in Docker. Run it on any machine yours can reach: a home server, a NAS, or the one you work on.
 
 ## What runs
 
@@ -55,7 +55,7 @@ A `"CLAUDE_CODE_ENABLE_TELEMETRY": "0"` already in the same `env` block turns te
 
 Every session started after that sends its data, headless `claude -p` ones and workshop's agents included. Prompts, responses and commands aren't sent unless you turn on `OTEL_LOG_USER_PROMPTS` or the like; leave those off.
 
-To check a machine, run `claude -p --model haiku "Reply with ok"`. Within a minute, a new line is in `data/claude-code-events.jsonl` and a request is on the dashboard. If nothing comes, `curl -s -o /dev/null -w "%{http_code}\n" http://<host>:4318/v1/logs` from that machine: any HTTP code means the collector is reachable, and a timeout means it isn't, such as from WSL that can't see the host.
+To check a machine, run `claude -p --model haiku "Reply with ok"`. Within a minute, a new line is in `data/claude-code-events.jsonl`. If nothing comes, `curl -s -o /dev/null -w "%{http_code}\n" http://<host>:4318/v1/logs` from that machine: any HTTP code means the collector is reachable, and a timeout means it isn't, such as from WSL that can't see the host.
 
 ## Tags
 
@@ -63,94 +63,61 @@ A run from a PR is a review, a reply, a CI fix or a conflict fix. Its work item 
 
 `OTEL_RESOURCE_ATTRIBUTES` tags every request of a session. The `host` label above is one. Workshop adds these to each agent it starts, after any tags you set. Each one-shot call it makes carries `repo`, `work_item` and `step`:
 
-- `repo` and `work_item`: the repo and the work item key. For a run from a PR, `work_item` holds the name of the run. Older data uses the label `ticket`. This dashboard and **Delivery over time** read old and new data together.
+- `repo` and `work_item`: the repo and the work item key. For a run from a PR, `work_item` holds the name of the run. Older data uses the label `ticket`. **Delivery over time** reads old and new data together.
 - `cell`: the size cell of the run, such as `S-low`. A run from a PR takes the size and risk of its work item, for this tag alone. It is `none` or `no work item` where there is none to give.
 - `round`: how often the work went back, from `0`. A step that sends work back adds one. So do your no at a gate and a rework from your-review. A person stepping in does not reset it. An agent that stays on across steps keeps the `round` it started with.
 - `role`: `run` for an agent of a run. It is `principal` for the Principal, `lead` for each Lead and `operator` for the Operator.
 - `step`: the step the agent runs. Once a draft reaches you, your own session in its worktree is tagged `step=your-review`.
 
-The `host` variable at the top of the dashboard is multi-select, and All is the default. Pick one or more machines and every panel shows only those. All counts requests with no `host` too, and a picked machine does not. The list fills from `host` as an index label in Loki, set in `telemetry/compose.yaml`. A host sends nothing under that label until new data arrives after a redeploy, so an old request has none.
+The `host` variable at the top of the dashboard is multi-select, and All is the default. Pick one or more machines and every panel shows only those. All counts data with no `host` too, and a picked machine does not. The list fills from `host` as an index label in Loki, set in `telemetry/compose.yaml`. A host sends nothing under that label until new data arrives after a redeploy, so an old request has none.
 
-A gap is a request that lacks a tag. Where a panel splits by that tag, it names the gap:
+## Read the page
+
+The dashboard asks five questions, one panel each. The panels read the `spend_day` events of [workshop](#workshops-events). Their counting rules are in [the spend of each day](../../plugins/workshop/workshop/features/spend_day.md).
+
+- **What did we spend, and is it more than the week before?** The spend of the last 7 whole days, up to yesterday. Beside it is the change from the 7 days before. Both stay the same in each range, with one exception. With fixed dates that end in the past, the panel has `No figure`.
+- **What does the money go on?** A bar a day in six groups: `plan`, `build`, `review`, `Principal`, `own sessions` and `other`.
+- **Which work items cost the most?** The ten with the most spend in the range, each with its repo. Spend with no work item is left out.
+- **How much goes on doing work again?** The share of all spend in a day that went on work sent back. The Principal and your own sessions never count as rework, so they lower it.
+- **Which models do we pay for?** A bar a day by family: `Fable`, `Opus`, `Sonnet`, `Haiku` and `Other`.
+
+![The Claude Code usage dashboard, drawn from made-up figures](track-claude-code-spend.png)
+
+## Read a bar
+
+Each bar is one UTC day, with its date below it. In the two stacked charts, its height is all the spend of that day. The colours are the parts.
+
+In a range that ends now, yesterday is the last bar. Today has an empty place, as it isn't logged yet. A day with no logged spend has an empty place too. A day that the range only partly takes in still counts in full.
+
+## Gaps in the figures
+
+- The totals can be more than 5% under the telemetry, as [some requests are missed](../../plugins/workshop/workshop/features/spend_day.md#gaps-in-the-figures).
+- Workshop logs a day on the first tick at least an hour after it ends. Where a machine is off then, the day comes later.
+- The change from the week before is blank until a day 14 or more days back is logged.
+- A day logged over 30 days after the range ended is left out.
+
+## Limits on the range
+
+Pick a range of up to 30 days. Loki refuses a longer one, so the panels that follow your range show an error.
+
+Loki also gives an error past 20,000 work items in a range. To fix it, raise `max_query_series` in `telemetry/compose.yaml`. Then [recreate the containers](#change-the-set-up).
+
+## The detail row
+
+**Detail by step, model and host** is closed when the dashboard opens. It has three tables, each sorted by spend.
+
+- **Spend by step** reads the counters of Claude Code in Prometheus, which drops them after 15 days.
+- **Spend by model** reads the same counters. They count the spend of an advisor under the model of the advisor.
+- **Spend by host** reads the `spend_day` events, so it goes back as far as the bars.
+
+The first two tables can add up to more than the bars, as the counters have requests that the transcripts miss. They also count a session in full, though it began before the range. In **Spend by step**, spend with no `step` gets one of these names:
 
 - `principal`: the Principal or a helper agent of it.
 - `lead`: a Lead or a helper agent of it.
 - `operator`: the Operator.
 - `own session`: a session with no workshop tags, such as one you open in your own checkout.
-- `one-shot`: a single call workshop made, with no size, risk or round.
-- `no host`: a request with no `host` tag, on **Spend by host** only.
-- `no work item`: a run from a PR with no work item, on **Spend outside a size and risk** only.
-- `none`: a run with no size or risk. Its work item lacks one, or workshop failed to read it. Old runs from a PR keep it.
-- `untagged`: a workshop agent that lacks the tag the panel splits by.
-
-Old data shows under these names too, apart from `no work item`.
-
-Each panel answers one question.
-
-- **Spend by host** (`host`): which machine costs most. One stacked bar a day. A request with no `host` shows as `principal`, `lead`, `operator`, `own session` or `no host`.
-- **Spend by model** (`model`): which model costs most. One stacked bar a day.
-- **Spend by repo** (`repo`): where the money goes. The top five repos over the range, and the rest as `other`.
-- **Spend by step** (`step`): which step costs most. The top five steps, and the rest as `other`.
-- **Spend by size and risk** (`size` and `risk`, split from `cell`): what a work item costs. One row for each size and risk, with the highest spend per work item first. [Work items in the spend panels](#work-items-in-the-spend-panels) says which work items count.
-- **Spend outside a size and risk**: what the rest costs. One row for each gap name but `no host`, and one for `PR run`. Each has its spend and share of the total.
-- **Lead spend per merged work item**: what the Principal and the Leads add to each work item. It divides all spend under `principal` and `lead` by the number of work items merged in the range.
-- **Spend by round** (`round`): how much rework costs. Rounds 4 and above sum into `4+`.
-- **Spend by work item and step** (`work_item` and `step`): which work items cost most. A table of the top 20 work items, one row for each work item and one column for each step.
-- **Cache writes by step: 5-minute vs 1-hour**: how each step writes the cache. A table of the top ten steps.
-- **Spend**, **API requests**, **5-minute cache writes (tokens)** and **1-hour cache writes (tokens)**: the totals over the range.
-- **Requests**: each request, as a log.
-
-The row **What each step costs over time** has [a section of its own](#what-each-step-costs-over-time).
-
-## What each step costs over time
-
-An agent can call a second model as its advisor. The panels above count that spend under the model of the agent. This row reads Prometheus, which keeps the spend of the advisor apart.
-
-- **Spend per day by step and model** (`step` and `model`): which model each step pays for. One stacked bar a day.
-- **Share of spend outside the main model**: how much of each step goes to any other model, such as the advisor.
-- **Output tokens per day by step**: how much each step writes. The advisor counts here too.
-
-A blue line marks a new version of Claude Code. Where a step gets a new main model, the line is orange. These lines are on this row alone. Hover over the foot of a line to read its name.
-
-## How to read the row on step costs
-
-The main model of a step is the one that reads and writes the most cache that day. The main version is the one with the most spend. A line shows where one of them differs from the last day with data. That looks back up to 14 days. A request with no `step` never sets off an orange line.
-
-- A session that runs over midnight counts in both days. The second day holds the spend of the first day too.
-- A bar stands at the start of its day. In the panels above, a bar stands at the end.
-- Prometheus drops data after 15 days, so the row goes no further back.
-
-## Check the row on step costs against Loki
-
-Run both queries in **Explore**, as instant queries. Set the end of the time range to the midnight that ends the day you want. Each gives the spend of `ai-review` over the 24 hours before it.
-
-In Prometheus:
-
-```text
-sum(max_over_time(claude_code_cost_usage_USD_total{step="ai-review"}[1d]))
-```
-
-In Loki:
-
-```text
-sum(sum_over_time({service_name="claude-code"} | event_name="api_request" | step="ai-review" | unwrap cost_usd [1d]))
-```
-
-The two figures agree when they are within 5% of each other. A session over midnight makes the one from Prometheus higher, so try a day without one before you suspect a fault.
-
-## Work items in the spend panels
-
-**Spend by size and risk** counts each work item that has a size, a risk and a request in the range. It need not have merged. Two repos can use the same work item number, and each pair of `repo` and `work_item` counts once.
-
-A run from a PR does not count as a work item here. Its `work_item` tag holds the name of the run, such as `rev-12`, and not the key of its work item. **Spend outside a size and risk** has the cost of these runs under `PR run`. One with no size or risk is under `none` or `no work item` there.
-
-The `Middle work item` column is the median spend. One dear work item can sway a row with fewer than five work items, and `Note` marks such a row.
-
-- A work item that began before the range counts in part. Pick a long range.
-- A work item that changed size or risk counts once in both rows.
-- **Spend outside a size and risk** has the cost of one-shot calls too. Add its total to that of **Spend by size and risk** to get **Spend**.
-- Loki gives an error past 20,000 work items. To fix it, raise `max_query_series` in `telemetry/compose.yaml`, then [recreate the containers](#change-the-set-up). Keep the `topk` in **Spend by size and risk** higher than the new value.
-- **Lead spend per merged work item** needs [the events of workshop](#workshops-events), and is blank where no work item merged. Each event has the `host` of the machine that runs workshop. Pick All or that machine.
+- `one-shot`: a single call workshop made, with no role, size or round.
+- `untagged`: a workshop agent with no `step` tag.
 
 ## Workshop's events
 
@@ -158,6 +125,8 @@ Each tick also sends workshop's events to the same place, under the service name
 
 1. [Replace the compose file and recreate the containers](#change-the-set-up). Loki drops old records without this, and still answers that it took them.
 2. On each machine with a workshop, run `workshop send-past` once.
+
+Each machine also logs [the spend of each day](../../plugins/workshop/workshop/features/spend_day.md). Run `workshop fill-spend` once on each to fill in past days. The five panels are empty until these events arrive.
 
 ## Behind HTTPS with a private CA
 
@@ -209,7 +178,7 @@ Machines without the header are refused, so set it on every machine first.
 
 Each `api_request` event has the model, effort, cost in USD, input and output tokens, cache reads, 5-minute and 1-hour cache writes, duration and session id. Events also carry your account's email and organisation id, so keep the files private.
 
-Most panels read cost from these events in Loki. The row on step costs takes the highest value of each session from the counters in Prometheus, with `max_over_time`. A short session can send its counter once, and `increase()` reads that as no spend.
+The tables by step and model read the counters in Prometheus. They take the highest value of each session, with `max_over_time`. A short session can send its counter once, and `increase()` reads that as no spend.
 
 ## Read it from a script
 

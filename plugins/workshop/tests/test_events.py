@@ -15,7 +15,7 @@ sys.path.insert(0, str(PLUGIN))
 from workshop import cost, events, features, transcripts  # noqa: E402
 from workshop.boardview import WORK  # noqa: E402
 from workshop.chat import Chat  # noqa: E402
-from workshop.features import verdict, week_figures  # noqa: E402
+from workshop.features import spend_day, verdict, week_figures  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 
@@ -75,7 +75,7 @@ class Events(unittest.TestCase):
                 else:
                     self.store.note("r", "1", kind, **dict.fromkeys(given))
                 logged[kind] |= set(given)
-        self.assertEqual(spread, {"spent", "finding", "decided", "step", "sent_to", "trial_verdict", "week_figure", *ending}, "log what a new ** passes here too")
+        self.assertEqual(spread, {"spent", "finding", "decided", "step", "sent_to", "trial_verdict", "week_figure", "spend_day", *ending}, "log what a new ** passes here too")
         for kind in ending:
             logged[kind].add("outcome")  # spread in by `Run.conclude`, only where the event ended the run
         logged["sent_to"].add("note")  # spread in only for a no at a gate
@@ -89,6 +89,7 @@ class Events(unittest.TestCase):
         logged["step"] |= {"arm", "model", "share", "effort", "trial", "decides", "guards", "later"}  # the store adds these, and `step` below, for a step on trial
         logged["trial_verdict"] |= verdict.logged(verdict._judged(verdict.Trial("qa", "a1"))).keys()
         logged["week_figure"] |= week_figures.rows([], 0, WORK)[0].keys()
+        logged["spend_day"] |= set(spend_day.MIX)
         logged["held"] = {"held_as", "step"}.union(*(logged.pop(kind) for kind in events.HELD_AS))
         self.store.event(self.run_, "spent", step="plan", asked=False, **self.spent_by_a_step())
         for line in (self.store.history()[-1], self.spent_by_one_call()):

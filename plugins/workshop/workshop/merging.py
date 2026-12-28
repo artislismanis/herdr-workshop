@@ -23,7 +23,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -814,7 +814,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     why, cells = merge_check(engine, cfg, name, url, keys=False)  # the key files are read once its checks and reviews pass
     if why:
         return "leave", why
-    from .features import key_files, second_check  # here, as features load this module
+    from .features import key_files, release_steps, second_check  # here, as features load this module
 
     files = cache(lambda: key_files.changed(engine, cfg, name, url, head) if keys else [])
     also = []  # why the Principal would get it, were there no key file
@@ -827,8 +827,8 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "it conflicts"
     if stack and gap["behind"]:  # an update would make a head no review has read
         return "leave", f"it is behind {gap['branch']}"
-    if landing_reads.release_steps(engine, run, pr):
-        also.append("it has release steps")
+    if before := release_steps.before_merge(landing_reads.release_steps(engine, run, pr)):
+        also.append(f"a step has to be done first: {before}")
         if files() == []:
             return "leave", also[-1]
     if checked := second_check.covers_cell(cfg, name, cells[-1]):
@@ -1130,11 +1130,6 @@ def proving(engine: Engine, cfg: dict[str, Any], repo: str, url: str, branch: st
     """The branch whose required checks a merge needs: the PR's own base, or the foot of its stack where `touched` leaves the full suite to CI or no person gave the go."""
     table = cfg["repos"][repo]
     return basewatch.base_of(engine, url, branch, table.get("base", "main")) if table.get("commands", {}).get("touched") or alone(engine, pending) else branch
-
-
-def unproven_by(checks: list[dict[str, str]], required: set[str]) -> list[str]:
-    """The required checks that are missing, or have a run that didn't pass."""
-    return sorted(name for name in required if {c["state"] for c in checks if c["name"] == name} != {"SUCCESS"})
 
 
 def waited_for(checks: list[dict[str, str]], required: set[str] | None) -> list[dict[str, str]]:

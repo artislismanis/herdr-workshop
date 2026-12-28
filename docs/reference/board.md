@@ -43,9 +43,11 @@ Rows under Merging by itself and On hold give the reason after the title, where 
 
 - **Merging by itself** holds a finished work item that [the tick merges](../../plugins/workshop/workshop/features/land.md), and any PR you gave a go. The row says what the merge waits for, such as `after 1132`. After your go on a draft that needs no update, it says for 90 seconds that the PR left draft and waits for checks to start. After that, it says the checks haven't finished. Where your merge fails, the row moves to Needs you with the reason. The row also moves there where [the merge is yours to make](../../plugins/workshop/workshop/features/land.md#where-the-board-lists-it).
 - **On hold** holds a run you put on [hold](../../plugins/workshop/workshop/features/hold.md), with the reason.
-- **Waiting for data** holds a merged run between two looks at its [checks after the merge](../how-to/deploy.md#deploy). No agent is on it. The title starts with the time to the next look. Then come the count so far and what the run waits for. It reads like `(look in 5h0m, 3 of 10 PRs, for 10 merged PRs)`. A narrow list cuts off the end. A long count or wait is cut at any width. The title says `the look is due` once that time has passed. In preprod, past its third try, it says `waits for prod`. `n` looks at once, and `d` drops the checks. A failed check moves the run to Needs you as a `Follow-up after release`.
+- **Waiting for data** holds a merged run between two looks at its [checks after the merge](../how-to/deploy.md#deploy). No agent is on it. The title starts with the time to the next look. Then come the count so far and what the run waits for. It reads like `(look in 5h0m, 3 of 10 PRs, for 10 merged PRs)`. A narrow list cuts off the end. A long count or wait is cut at any width. The title says `the look is due` once that time has passed. In preprod, past its third try, it says `waits for prod`. `n` looks at once, and `d` drops the checks. A failed check moves the run to Needs you as a `Follow-up after release`. A run with [`Measure:` steps](../../plugins/workshop/workshop/features/release_steps.md#steps-that-wait-for-data) waits here too. Once the data is in, the title says `waits for the figure`.
 
 Where another run on the same PR waits for you, the row is under Needs you instead.
+
+A gate the Principal can [settle with proof](../../plugins/workshop/workshop/features/release_steps.md#the-principal-settles-a-gate) is under With people.
 
 #### Questions from the Principal
 
@@ -71,11 +73,13 @@ Operate holds what comes after the merge: work items waiting to reach `preprod` 
 
 The Backlog is one list the width of the window. Its sections are `Next, in order`, `Designed`, `Planned` and `New`. The first is the queue, in the order work starts.
 
-Work items [labelled `priority`](work-items.md#putting-a-work-item-first) come first, from any repo. Then the rest go repo by repo, each in the order of its queue. A row in the queue starts with its place there, which a filter doesn't change.
+Work items free to start come first, then those that wait on a blocker. Within each group, those [labelled `priority`](work-items.md#putting-a-work-item-first) lead. Then those that [unblock more](work-items.md#start-work-in-the-order-of-its-links) go earlier. Ties go repo by repo, each in the order of its queue.
+
+A row in the queue starts with its place there, which a filter doesn't change.
 
 Each row ends with the size and risk from the labels of the work item. With no size label, or two, the size is blank. Risk works the same way. On a narrow window the board cuts the title and keeps the size and risk. A `repo/key` over 24 characters is cut at any width, the repo name first.
 
-A skipped work item says why after its title. A work item in a talk has the state of the talk there. Open a skipped work item to read a long reason in full.
+A queued work item that waits on a blocker [names it](../../plugins/workshop/workshop/features/queue_order.md#the-text-of-a-wait) after its title. A skipped work item says why there. A work item in a talk has the state of the talk there. Open a skipped work item to read a long reason in full.
 
 - Up and down go through every row.
 - Left and right go to the first row of the section before or after.
@@ -111,6 +115,8 @@ Each run works in a linked worktree, grouped under its repo's workspace in herdr
 
 A stop's card numbers its rows. A number picks a row and `enter` sends it. With no draft, `enter` alone takes the recommendation. An agent's rows keep the numbers the agent gave them, as its report cites those. The recommended row stays first, so the numbers can be out of order. Once you're writing your own answer, a digit types. To start an answer with a digit, move down to the row for your own answer first. `tab` moves to the next stopped run's card, in the order of Needs you, and `shift+tab` goes back. Your draft and your place in a set of cards are kept. Both come back only at the stop where you left them. A new question drops the answers given to the old one.
 
+`D` opens your open questions one after the other. See [the walk through your questions](../../plugins/workshop/workshop/features/walk.md).
+
 A card stays until you close it or answer it. While a card is open, the next question of a run you answered waits. So does the offer to keep an answer. A recommended row ends in `(recommended)`. Workshop never sends that mark, or the one that says what a pick does.
 
 `enter` sends your answer only while the run is still at that stop. Your answer waits its turn while another command runs. The board checks the stop again before it sends. That command then [checks under the lock](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) too, apart from a talk. If the run has moved on, the agent gets nothing and the board says so. The drop card from `d` follows the same rule on your turn. A new turn there counts as moved on. The message holds the words you typed, so you can copy them. If the run has stopped again, the board opens the card for that stop. That card waits while another card is open. Nothing is typed in it. A `You typed:` line shows your old words until the card closes. This can reopen a card you've closed.
@@ -124,6 +130,7 @@ Some cards ignore `enter` for one second, so a double press can't answer them un
 - The keep offer
 - The size card
 - The second merge ask
+- Each card after the first in [a walk](../../plugins/workshop/workshop/features/walk.md), apart from the card that `z` opens
 
 The drop card that `Drop it` opens waits too. Any other card takes `enter` at once. That includes the drop card from `d`.
 

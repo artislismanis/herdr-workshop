@@ -12,7 +12,9 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 
 | Event | When |
 | --- | --- |
-| `held`, with a `held_as` of `wait` | A run waits for the person, and still does |
+| `held`, with a `held_as` of `wait` | A run waits for the person, and still does. For a gate the Principal can [settle](release_steps.md), the line says that instead |
+| `hold_ended` | `workshop hold off` ended the hold on a run at a gate. The line is the same as for `held` |
+| `data_in` | The data of each `Measure:` step is in |
 | `operator_left` | The Operator left a stop to the person, and the run is still stopped |
 | `stop`, with the code `fresh-read` | A [fresh read](fresh_read.md#the-stop) ended, and the Principal picks what follows |
 | `base_red` | A merge left its base red |
@@ -22,7 +24,7 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 
 No other event does. A merge, a finish, a send-back and a retry are such events. A plain stop wakes the Principal through the `stopped` check, once that is due.
 
-A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` and `board_error` come from no work item, so they never wake this Lead.
+A Lead gets no line for a gate the Principal can settle, or for `data_in`. A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` and `board_error` come from no work item, so they never wake this Lead.
 
 A failed read is the exception. It wakes a Lead where that check can name any work item.
 
