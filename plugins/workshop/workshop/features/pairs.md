@@ -42,6 +42,14 @@ A pair fails if one side changed and the two sides differ. The output has both f
 
 A pair also fails if the command can't check it. Examples are a missing file, an ignored file and a path out of the repo. A pattern that finds no value fails too.
 
+A pair passes once the branch deletes one of its files, or both. Each file of the pair must exist where the branch left its base. The output names each deleted file.
+
+The other file can then lose the value. Any other fault in it still fails the pair.
+
+A renamed file fails the pair until the map has the new path. That holds with or without a commit. The message has the old path and the new one.
+
+Git decides what a rename is. It reads a move with a large rewrite as a delete. Such a pair passes.
+
 A map that the command can't read fails too, wherever it is. Each failure starts with the path of its map. With no pairs in either place, the command prints both paths and passes.
 
 Git must also find a plain file at the base, or nothing. For a link git can't follow, put the real path in the map. Was the path a folder? Leave the pair out until the base has the file.
@@ -74,7 +82,16 @@ then.FAILED = { goto = "build", max = 2 }
 
 ## Retire a pair
 
-Delete its `[[pair]]` table once the value is in one file only. If a file moves, change its path in the same branch. The moved side then counts as new, so the pair passes. Check yourself that both values match.
+Delete its `[[pair]]` table once the value is in one file only. When a branch deletes a file of the pair, the command says what to do:
+
+- For `.workshop/pairs.toml`, take the pair out in the same branch.
+- For your map, [your page](page.md) lists a step under `Needs you`. Do it once the branch has merged.
+
+The step stays on your page until you drop it. Run `workshop page drop <number>` with the number of its line. If workshop can't save the page, the output says why and gives the step.
+
+After the merge, a new branch fails on a pair left in the map. A layer stacked on the deleting branch fails too.
+
+If a file moves, change its path in the same branch. The moved side then counts as new, so the pair passes. Check yourself that both values match.
 
 The command reads `.workshop/pairs.toml` from the worktree. That way a branch can change its own check. Dropping a pair makes a failed check pass. If a PR changes the map, the review says so under `## Needs you`. Check that change yourself. A broken pair on the base fails each run that checks it. Fix or delete it there first.
 

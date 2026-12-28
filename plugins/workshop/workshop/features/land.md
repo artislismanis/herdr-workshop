@@ -44,7 +44,7 @@ The wait ends once the watch starts a reply run. That run holds the PR like any 
 These hold nothing here, as the watch answers none of them:
 
 - A comment from your own login, which workshop posts under too
-- A comment from someone with no write access, or from a bot you didn't name
+- A comment from someone with no write access, or from a bot you didn't name. Where the repo sets [`steers`](../../../../docs/reference/safety.md#whose-comments-steer-a-build), that list counts in place of write access
 - The text of an approval
 - A comment made before the watch began
 

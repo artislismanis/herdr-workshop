@@ -1909,11 +1909,14 @@ class Board:
 
     def window(self, lines: list[Line], height: int) -> list[Line]:
         chosen = self.selected(lines)
-        at = next((i for i, line in enumerate(lines) if any(ref == chosen for _, ref in refs(line))), None)
-        if at is not None:
+        on = [i for i, line in enumerate(lines) if any(ref == chosen for _, ref in refs(line))]
+        if on:
+            at, end = on[0], on[0]
+            while end + 1 in on:  # a row of two lines scrolls into view whole
+                end += 1
             # `move` scrolls on past the last pick, so don't pull the window back: shipped.md.
             past = self.tab == SHIPPED and not (self.open or self.viewing) and chosen == self.choices(lines)[-1]
-            self.offset = max(min(self.offset, len(lines) if past else at), at - height + 1)
+            self.offset = max(min(self.offset, len(lines) if past else at), end - height + 1)
         self.offset = max(0, min(self.offset, len(lines) - height))
         return lines[self.offset : self.offset + height]
 

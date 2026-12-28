@@ -1021,6 +1021,13 @@ class Outlet:
             return found
         return lambda *args, **kwargs: found(*self.clean(dict(enumerate(args))).values(), **self.clean(kwargs))
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        """A setting goes to the source, as a read comes from it."""
+        if name in ("source", "clean"):
+            super().__setattr__(name, value)
+        else:
+            setattr(self.source, name, value)
+
 
 def refused_note(denied: list[str], worktree: str) -> str:
     """A yes can't lift a deny rule, so the person runs it or names another way."""

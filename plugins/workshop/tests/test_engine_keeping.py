@@ -2596,6 +2596,19 @@ class Stacked(Case):
         self.assertEqual((run.base, run.below_head, self.engine.store.load("repo", "DE-1").work_item_changed), ("main", "", False))
         self.assertIn("the brief after the move: no answer", [e.get("reason") for e in self.engine.store.history()])
 
+    def test_a_brief_the_guard_holds_back_after_the_move_leaves_the_move_standing_and_is_logged(self):
+        run = self.stacked(pr="https://example.test/pr/1")
+        self.below(merged_by="me")
+        self.tools.tips, self.tools.ancestor = {"main": "merged"}, False
+        (self.kept() / "work-item.json").unlink()  # so the brief needs a new read, which the guard decides on
+        before = (self.kept() / "work-item.md").read_text(encoding="utf-8")
+        self.source.guard = lambda key, below="": "eve changed it"
+        run = self.engine.restack(run)
+        saved = self.engine.store.load("repo", "DE-1")
+        self.assertEqual((saved.base, saved.below, saved.stands, saved.work_item_changed), ("main", "", "finished", False))
+        self.assertEqual((self.kept() / "work-item.md").read_text(encoding="utf-8"), before)
+        self.assertIn("the brief after the move: DE-1: eve changed it", [e.get("reason") for e in self.engine.store.history()])
+
     def test_a_move_onto_the_layer_below_leaves_the_brief_alone(self):
         run = self.stacked(pr="https://example.test/pr/1")
         self.tools.tips, self.tools.ancestor = {"workshop/de-0": "new"}, False

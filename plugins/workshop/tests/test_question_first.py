@@ -122,8 +122,9 @@ class Side(World):
         self.assertEqual([text.count(place) for place in ("1 of 2", "2 of 2")], [1, 1])
         self.assertTrue(first < text.index("Use the existing table.") < second < text.rindex("Use the existing table."))
 
-    def test_a_row_has_the_first_question_alone_and_no_place(self):
-        self.add("1", stands="wait", reason=TWO)
+    def test_a_row_with_no_saved_title_has_the_first_question_alone_and_no_place(self):
+        run = self.add("1", stands="wait", reason=TWO)
+        (self.store.files(run) / "work-item.md").unlink()
         board = self.board()
         [row] = [line.text for line in board.lines(400) if "Store widgets" in line.text]
         self.assertIn("Store widgets in the existing table?", row)
