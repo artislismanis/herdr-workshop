@@ -428,6 +428,17 @@ class Draft(Drafted):
         self.engine.send_replies(self.now_())
         self.assertEqual((self.posted, [e["sent_by"] for e in self.kinds("pr_body_updated")]), ([("Their words", NEW)], ["go"]))
 
+    def test_a_draft_that_looks_to_hold_private_text_waits_for_your_go_and_the_log_names_the_kind_alone(self):
+        for held, kind in ((HOME, "a path under the home folder"), ("a@b.example", "an email address")):
+            with self.subTest(kind):
+                self.fresh()
+                self.drafts(text=f"{NEW}\n\nSee {held}")
+                self.left_alone()
+                (why,) = self.waits()
+                self.assertEqual((kind in why, held in why), (True, False))
+                self.engine.send_replies(self.now_())
+                self.assertEqual(self.posted, [(BEGUN, f"{NEW}\n\nSee {held}")])
+
     def test_line_endings_and_blank_space_at_the_end_are_no_change(self):
         self.drafts()
         self.tools.body = BEGUN.replace("\n", "\r\n") + "  \r\n\r\n"

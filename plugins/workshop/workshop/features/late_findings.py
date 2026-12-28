@@ -134,10 +134,13 @@ def post_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, h
     try:
         current = plain(engine.tools.pr_state(delivery.pr, fresh=True).get("body") or "")
         text = protected_edit.added_to(engine, reply, draft)
-        if current != plain(engine._scrub(reply, text)):  # a kill can come between the post and the save
+        sent = engine._scrub(reply, text)
+        if current != plain(sent):  # a kill can come between the post and the save
             listed = fold_new(begun, protected_edit.added_to(engine, reply, begun))  # as workshop lists files on an open PR
             if current not in (plain(begun), plain(engine._scrub(reply, listed))):
                 return "someone changed the description after the run began"
+            if private := private_in([sent]):
+                return f"its drafted description looks to hold {private}"
             engine.tools.edit_pr_body(Path(reply.worktree or reply.repo_path), delivery.pr, text)
     except STOPS as failed:
         return f"posting its drafted description failed: {failed}"
