@@ -22,7 +22,7 @@ from . import basewatch, landing_reads, tools
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, pr_key, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -303,7 +303,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         raise ToolError(why)
     pr, usual, heads = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main"), (tick or {}) | {url: head}
     if engine.person and pending and not bound:
-        pending = take_over(engine, url, pending, head, target_of(engine, url, pr["baseRefName"], usual))
+        pending = take_over(engine, url, pending, head, target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
     go = {} if tick else pending or {"target": bound or target_of(engine, url, pr["baseRefName"], usual)}
     ready = bool(pending and pending.get("ready"))
     level = bool(pending and pending.get("level"))  # its head may never move
@@ -322,7 +322,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         if tick or not alone(engine, pending) or not (why := principal_hold(engine, cfg, url, run or (held or {}).get("run", ""), watched)):
             return ""
         if pending:
-            wait_for(engine, url, pending | {"aside": True})
+            put_aside(engine, url, pending, why)
         return held_back(url, ("held" if pending else "refuse", why))  # a tick looks at a saved merge again
 
     if said := waits(watched=bool(cfg["repos"][repo].get("watch"))):
@@ -563,8 +563,9 @@ def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bo
 
 def naming(repo: str, keys: Iterable[str], url: str) -> re.Pattern[str]:
     """Matches text that names the PR or one of these work items. A key that is a bare number is in any count, so it needs # or the repo."""
+    slug, _, number = pr_key(url).partition("#")  # so any spelling of the link counts, in the text and in url
     words = [word for key in keys for word in ([f"{repo}/{key}", f"#{key}"] if key.isdigit() else [key])]
-    return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, [*words, url, '#' + url.rsplit('/', 1)[-1]]))})(?![\w-])")
+    return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, [*words, f'#{number}']))}|(?i:{re.escape(slug)})/pull/0*{number})(?![\w-])")
 
 
 def names_it(one: Any, named: re.Pattern[str]) -> str:
@@ -574,10 +575,15 @@ def names_it(one: Any, named: re.Pattern[str]) -> str:
     return ""
 
 
+def of_pr(saved: dict[str, Any], url: str) -> dict[str, Any]:
+    """The entries for this PR in what is saved by PR link, however each link is spelled."""
+    return {link: entry for link, entry in saved.items() if pr_key(link) == pr_key(url)}
+
+
 def cancelled_hold(engine: Engine, url: str) -> str:
     """Why your cancel holds the PR, or a blank. A file that can't be read raises, as it can't tell there is no cancel."""
     try:
-        return str(engine.store.read(CANCELLED).get(url, ""))
+        return str(next(iter(of_pr(engine.store.read(CANCELLED), url).values()), ""))
     except (OSError, ValueError, AttributeError) as failed:
         raise ToolError(f"{CANCELLED} can't be read, so nothing merges: {failed}") from failed
 
@@ -586,7 +592,7 @@ def security_hold(engine: Engine, name: str, url: str) -> str:
     """Why a `security` step passed by hand holds the PR until you merge it, or a blank."""
     from .features import second_check
 
-    runs = [r for r in engine.store.all() if r.repo == name and r.pr == url]
+    runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
     return f"its security step was passed by hand. {second_check.YOURS}" if passed_by_hand(engine.store.history(), runs, "security") else ""
 
 
@@ -1173,8 +1179,8 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
                 wait_for(engine, url, before)
             else:
                 drop(engine, url)
-            if url in cancelled:
-                engine.store.write(CANCELLED, engine.store.read(CANCELLED) | {url: cancelled[url]})
+            if lifted := of_pr(cancelled, url):
+                engine.store.write(CANCELLED, engine.store.read(CANCELLED) | lifted)
             raise
     if url not in engine.store.read(MERGING):
         return Updating(f"#{number} conflicts with {gap['branch']}, so {key} fixes it. Your go ended, as {key} started from a commit you didn't see.")
@@ -1204,9 +1210,11 @@ def off_target(pending: dict[str, Any], now: dict[str, Any]) -> str:
     return "" if now["base"] in (was["base"], was["onto"]) else changed.format(was["base"], now["base"])
 
 
-def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, target: dict[str, Any]) -> dict[str, Any]:
-    """Makes a saved merge yours, for the target its PR has as you give your go."""
+def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, target: dict[str, Any], seen: bool) -> dict[str, Any]:
+    """Makes a saved merge yours, for the target its PR has as you give your go. seen says the go is for head, so it covers a conflict fix in it."""
     taken = pending | {"target": target}
+    if seen and pending.get("fixed"):
+        taken = {mark: value for mark, value in taken.items() if mark not in ("fixing", "fixed")} | {"approved": head}
     if pending.get("no_go"):
         taken["no_go"] = False
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
@@ -1217,9 +1225,18 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
 
 
 def wait_for(engine: Engine, url: str, entry: dict[str, Any]) -> None:
-    if not entry.get("no_go") and url in (cancelled := engine.store.read(CANCELLED)):  # only here, as a refused go lifts nothing
-        engine.store.write(CANCELLED, {other: why for other, why in cancelled.items() if other != url})
+    if not entry.get("no_go") and (lifted := of_pr(cancelled := engine.store.read(CANCELLED), url)):  # only here, as a refused go lifts nothing
+        engine.store.write(CANCELLED, {other: why for other, why in cancelled.items() if other not in lifted})
     engine.store.write(MERGING, engine.store.read(MERGING) | {url: entry})
+
+
+def put_aside(engine: Engine, url: str, pending: dict[str, Any], why: str) -> dict[str, Any]:
+    """Gives up the turn of a saved merge that a shared hold stops, and has `workshop status` and the board say why: features/land.md."""
+    engine.holds[url] = why
+    judge(engine, [url], "held", why)
+    if not pending.get("aside"):
+        wait_for(engine, url, pending := pending | {"aside": True})
+    return pending
 
 
 def forget_drop(engine: Engine, url: str) -> None:
@@ -1307,7 +1324,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     if engine.person and not old_go:  # a new go, which counts where it is for the commit that waits
                         approved, head = heads.get(url, ""), engine.tools.checks(url)[0]
                         if approved in (pending["approved"], head):
-                            take_over(engine, url, pending, head, aim())
+                            take_over(engine, url, pending, head, aim(), seen=approved == head)
                     waiting.append(url)
                     continue
                 if old_go and url != ready:
@@ -1480,7 +1497,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         red = basewatch.refusal(engine, url, pr, head, usual, checks if done else None) if weigh else ""
         kind, why = hold_stack(engine, cfg, stack or {url: head}, reviewed) if ours else ("", "")
         theirs = not pending.get("tick") and state == "OPEN" and alone(engine, pending)  # its own checks can still run, and a held one gives up its turn now
-        aside = bool(theirs and principal_hold(engine, cfg, url, pending["run"]))
+        aside = principal_hold(engine, cfg, url, pending["run"]) if theirs else ""
         if blamed := base_to_blame(engine, cfg, url, pending, head, branch, (kind, why)) if ours and updated and ci_state(checks) == "failed" else None:
             kind, why, broke = blamed
         named = [read_by_name(engine, cfg, layer, pr if layer == url else engine.tools.pr_state(layer)) for layer in seen] if state == "OPEN" else []  # its GitHub reads wait out a fault as these do
@@ -1501,8 +1518,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         engine.tools.look_alikes(*used)
     listed, tick = pending["run"], pending.get("tick")
     name = repo_of(cfg, url)[0]
-    if aside and not pending.get("aside"):
-        wait_for(engine, url, pending := pending | {"aside": True})
+    if aside:
+        pending = put_aside(engine, url, pending, aside)
     if ours:
         if went_back(engine, pr, url, listed, "", draft) or head != pending["from"] and not updated:  # a new head gets a new try
             drop(engine, url)

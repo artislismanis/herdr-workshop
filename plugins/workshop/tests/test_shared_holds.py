@@ -243,6 +243,136 @@ class TwoActors(Holds):
         self.assertIn("Press M", why)
 
 
+class AfterAConflictFix(Holds):
+    """Your saved go doesn't cover a conflict fix. A new go for the head that has the fix does, so no shared hold stops it."""
+
+    def test_a_new_go_covers_the_fix_only_where_it_is_for_that_head(self):
+        for route in ("merge", "merge-listed"):
+            for named, merges in (("a1", True), ("a0", False)):
+                with self.subTest(route=route, named=named):
+                    self.doCleanups()
+                    self.setUp()
+                    self.ready()
+                    self.question()
+                    self.tools.ci, self.tools.approve = RUNNING, mock.Mock()
+                    self.engine.store.write(MERGING, {URL: {"approved": "a0", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now, "rounds": 0, "run": "", "ready": True, "fixing": "conflict-9", "fixed": "a1"}})
+                    self.engine.person = True
+                    if route == "merge":
+                        self.assertIsInstance(merge(self.engine, self.cfg(), URL, named), Updating)
+                    else:
+                        self.give_listed(self.listed(named))
+                    self.engine.person, self.tools.ci = False, GREEN
+                    self.waited()
+                    self.assertEqual(self.merged, [(URL, "a1")] if merges else [])
+
+
+class SaysWhy(Holds):
+    """A saved merge that waits on a hold says so in `workshop status` and on the board."""
+
+    def saved_go(self, **fields):
+        self.ready()
+        entry = {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now, "rounds": 0, "run": "", "ready": True}
+        self.engine.store.write(MERGING, {URL: entry | fields})
+
+    def look(self):
+        self.engine.person = False
+        self.now += CI_SETTLE
+        finish_merges(self.engine, self.cfg())
+        self.tick()
+        standing = Standing.of(self.engine.store, self.engine.reviewable, self.now, 24, saved_landing(self.engine.store, self.cfg()))
+        [row] = [row for row in standing.rows if row.url == URL]
+        return self.status(), row.group, row.why
+
+    def test_a_held_merge_gives_its_reason_until_the_hold_clears(self):
+        why = "an open decision names it: Is it safe?"
+        for whose, fields in (("the Principal's", {"no_go": True}), ("yours after a conflict fix", {"fixing": "conflict-9", "fixed": "a1"})):
+            with self.subTest(whose):
+                self.doCleanups()
+                self.setUp()
+                self.saved_go(**fields)
+                self.question()
+                self.tools.ci = RUNNING
+                self.assertEqual(self.look(), ([f"unmerged repo/DE-1 {why}"], "Merging by itself", why))
+                self.engine.store.write(asks.STATE, {})
+                self.assertEqual(self.look(), ([], "Merging by itself", "its checks haven't finished"))
+                self.assertEqual(self.merged, [])
+
+    def test_a_merge_of_the_principal_held_over_security_is_under_needs_you(self):
+        self.saved_go(no_go=True)
+        self.passed_security()
+        [line], group, _ = self.look()
+        self.assertIn(SECURITY, line)
+        self.assertEqual((group, self.merged), ("Needs you", []))
+
+    def test_a_comment_the_watch_has_not_heard_is_given_as_the_reason_too(self):
+        self.saved_go(no_go=True)
+        cfg = self.cfg()
+        cfg["repos"]["repo"]["watch"] = True
+        with mock.patch.object(self, "cfg", lambda **how: cfg), mock.patch("workshop.merging.unheard_on", return_value="the watch has yet to look at a comment on it"):
+            self.assertEqual(self.look()[2], "the watch has yet to look at a comment on it")
+        self.assertEqual(self.merged, [])
+
+
+class Spellings(Holds):
+    """GitHub takes a PR link in several spellings, and each one meets the same holds."""
+
+    LINKS = (URL, "https://www.github.com/o/r/pull/9", "https://GitHub.com/O/R/pull/9", "https://github.com/o/r/pull/09", f"{URL}/")
+
+    def held_by(self, kind, link):
+        {
+            "cancel": lambda: self.engine.store.write(CANCELLED, {link: CANCEL_SAID}),
+            "security": self.passed_security,
+            "gate on the work item": lambda: self.gate("Is DE-1 safe?"),
+            "gate on the link": lambda: self.gate(f"Is {link} safe?"),
+            "question on the link": lambda: self.question(link),
+            "question on the number": lambda: self.question("#9"),
+        }[kind]()
+
+    def test_each_spelling_meets_each_hold(self):
+        for kind, said in (("cancel", CANCEL_SAID), ("security", SECURITY), *((named, "an open decision names it") for named in ("gate on the work item", "gate on the link", "question on the link", "question on the number"))):
+            for held in self.LINKS:
+                for link in self.LINKS:
+                    with self.subTest(kind=kind, held=held, merged=link):
+                        self.doCleanups()
+                        self.setUp()
+                        self.ready()
+                        self.tools.closes = lambda url: {"5": ["size-s", "risk-low"]}  # another work item, so only the run gives DE-1
+                        self.held_by(kind, held)
+                        with self.assertRaisesRegex(ToolError, said):
+                            self.principal(link)
+                        self.assertEqual(self.merged, [])
+
+    def test_another_pr_of_the_repo_is_not_held(self):
+        self.ready()
+        for named in (f"{URL}0", "https://github.com/o/r/pull/19", "https://github.com/foo/r/pull/9", "#90"):
+            self.question(named)
+            self.engine.store.write(CANCELLED, {f"{URL}0": CANCEL_SAID})
+            self.assertEqual(refused_to(self.engine, self.cfg(), URL, person=False), "", named)
+
+    def test_a_listed_link_in_another_spelling_meets_a_cancel(self):
+        self.ready()
+        self.put("cancel")
+        self.engine.person, link = False, "https://github.com/o/r/pull/09"
+        self.tools.closes = lambda url: {"5": ["size-s", "risk-low"]}
+        listing = self.listed("a1")
+        folder = self.engine.store.files(listing)
+        (folder / MERGES).write_text(f"{link}\n", encoding="utf-8")
+        (folder / "merge-heads.json").write_text(json.dumps({link: "a1"}), encoding="utf-8")
+        self.give_listed(listing)
+        self.assertEqual((self.merged, self.engine.store.read(CANCELLED)), ([], {URL: CANCEL_SAID}))
+
+    def test_your_new_go_lifts_a_cancel_saved_under_another_spelling(self):
+        for link in self.LINKS:
+            with self.subTest(link):
+                self.doCleanups()
+                self.setUp()
+                other = "https://github.com/o/r/pull/8"
+                self.engine.store.write(CANCELLED, {link: CANCEL_SAID, other: CANCEL_SAID})
+                self.engine.person = True
+                merge(self.engine, self.cfg(), URL)  # a draft, so the go is saved
+                self.assertEqual(self.engine.store.read(CANCELLED), {other: CANCEL_SAID})
+
+
 class BrokenFiles(Holds):
     def write(self, name, text):
         self.engine.store.state_path(name).write_text(text, encoding="utf-8")
@@ -311,6 +441,44 @@ class Rules(Holds):
                         self.principal()
                     self.assertEqual(str(refused.exception), f"{URL} isn't merged: {why}.")
                 self.assertEqual(self.merged, [])
+
+    def your_go(self, at, before):
+        """What your go does on one made state, by one route. With before, on the code as it was, which read none of the shared holds."""
+        made = random.Random(1489 + at)
+        self.doCleanups()
+        self.setUp()
+        kinds = made.sample(HOLDS, made.randint(1, len(HOLDS)))
+        for kind in kinds:
+            self.put(kind)
+        route = made.choice(("merge", "merge-listed", "a look at your saved go"))
+        saved = {"your saved go": {}, "one of the Principal": {"no_go": True}, "yours after a conflict fix": {"fixing": "conflict-9", "fixed": "a1"}}
+        whose = "your saved go" if route.startswith("a look") else made.choice(("none", *saved))
+        self.tools.pr.update(isDraft=whose == "none" and route == "merge" and made.random() < 0.5)
+        if whose != "none":
+            self.engine.store.write(MERGING, {URL: {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now - CI_SETTLE, "rounds": 0, "run": "", "ready": True} | saved[whose]})
+        old = [mock.patch(f"workshop.merging.{hold}", return_value="") for hold in ("shared_hold", "security_hold")] if before else []
+        with contextlib.ExitStack() as patched:
+            for patch in old:
+                patched.enter_context(patch)
+            refused = refused_to(self.engine, self.cfg(), URL, person=True)
+            if route == "merge":
+                self.person()
+            elif route == "merge-listed":
+                self.engine.person, self.tools.approve = True, mock.Mock()
+                self.give_listed(self.listed("a1"))
+                self.waited()  # a go that a saved merge already had is finished by the next look
+            else:
+                self.engine.person = False
+                self.waited()
+        read = self.engine.store.read
+        return f"{at} {kinds} {route} {whose}", (refused, self.merged, self.tools.pr["isDraft"], read(MERGING), read(DROPPED), read(CANCELLED))
+
+    def test_your_go_does_what_it_did_before_the_shared_holds(self):
+        for at in range(60):
+            state, now = self.your_go(at, before=False)
+            with self.subTest(state):
+                self.assertEqual(now, self.your_go(at, before=True)[1])
+                self.assertEqual(now[:3], ("", [(URL, "a1")], False))
 
     def test_refused_to_writes_nothing_and_starts_nothing_however_often_it_runs(self):
         for state, made in self.states():

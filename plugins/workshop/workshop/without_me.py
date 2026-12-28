@@ -11,6 +11,7 @@ from typing import Any
 
 from . import acting, landing_reads, short_paths, slow_calls
 from .engine import STOPS, Engine, Stop, ci_state
+from .engine_base import pr_key
 from .label_check import API_WRITES, REFUSED, labels_in, proven
 from .launch import acts_of, prepare_source
 from .pipeline import RISKS, SIZES, role_settings
@@ -59,7 +60,7 @@ def risk_now(engine: Engine, cfg: dict[str, Any], name: str, run: Run) -> str:
 
 def opened_by(runs: list[Run], url: str) -> list[Run]:
     """The runs that opened the PR."""
-    return [run for run in runs if run.pr == url and not (run.on_a_pr or run.solo or run.independent)]
+    return [run for run in runs if pr_key(run.pr) == pr_key(url) and not (run.on_a_pr or run.solo or run.independent)]
 
 
 def pr_work_items(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, dict[str, list[str]], str]:
