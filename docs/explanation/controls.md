@@ -38,7 +38,7 @@ status: draft
 | [Comment tag](../reference/safety.md#safety) | Your words apart from workshop's | `engine.py`, `engine_reviews.py` | `[ai]` | `comment_prefix` | nothing |
 | [Work item moves](../reference/work-items.md#work-items) | Status your team sees | `sources.py` | Labels on GitHub, none on Jira | `[jira.moves]`, `skip_statuses` | only failures: `move_failed` |
 | [Reviews of others](../how-to/review-a-pr.md#reviewing-a-pr) | What gets posted | `engine_reviews.py` | Your key, silent | `[review]` `mode`, `claim` | `posted`, `claimed_review` |
-| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go, bar most fixes on a draft | No setting | `replied`, `pr_body_updated`, `pushed` |
+| [Replies](../how-to/review-a-pr.md#answering-comments-on-your-pr) | Answers in your name | `engine_reviews.py` | Your go, bar most fixes on a draft and [some drafted descriptions](../../plugins/workshop/workshop/features/late_findings.md#when-the-tick-posts-the-drafted-description) at low risk | `without_me.merge`, for drafted descriptions alone | `replied`, `pr_body_updated`, `pushed`, `review_waits` |
 | [Late findings](../../plugins/workshop/workshop/features/late_findings.md) | What a second AI review found, in one comment on your PR | `features/late_findings.py` | On, with no go. Replies still need one | No setting | only failures: `report_failed`, `write_gave_up` |
 | [Copilot threads](../how-to/connect-chat.md#chat) | Replies to a bot | `engine_keeping.py` | Off | `[review] copilot` | `step` |
 | [Chat](../how-to/connect-chat.md#chat) | Messages and reactions | `chat.py` | Off | `[chat]`, `after_post`, `claim` | `spent` |
