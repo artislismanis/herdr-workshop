@@ -736,6 +736,24 @@ class FinalText(Early):
         self.assertIn("Why it moved.", self.tools.body)
         self.assertIn("Ask Kim before the merge.", self.tools.body)
 
+    def test_a_copy_that_names_another_pr_counts_as_none(self):
+        for first in (True, False):
+            with self.subTest(first=first):
+                self.setUp()
+                self.reviewed()
+                (self.kept() / "pr-sent.json").write_text(json.dumps({"pr": "https://example.test/pr/9", "body": "Another."}), encoding="utf-8")
+                if not first:
+                    self.tools.body = "The description of the last attempt."
+                self.run_.step, self.run_.phase = self.run_.index_of("open-pr"), ""
+                self.engine._draft_pr(self.run_)
+                self.run_.step, self.run_.phase = self.run_.index_of("pr-text"), "prompted"
+                self.tools.body += "\n\nAsk Kim before the merge."
+                self.says("pr-text", READY)
+                self.assertIn("Why it moved.", self.tools.body)
+                self.assertEqual("Ask Kim before the merge." in self.tools.body, first)
+                for old in ("still running", "The description of the last attempt.", "Another."):
+                    self.assertNotIn(old, self.tools.body)
+
     def test_a_new_known_gap_is_looked_for_in_an_unchanged_text(self):
         self.reviewed()
         self.says("pr-text", READY)

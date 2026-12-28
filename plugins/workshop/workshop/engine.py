@@ -30,7 +30,7 @@ from .engine_together import Together
 from .engine_writes import Writes
 from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, moves_branch, prompt_text, prompts_of, reviewed_at
-from .pr_folds import SENT, fold, keep_sent, keeping_edits, lines_on_top
+from .pr_folds import TEXT_TO_COME, fold, keep_sent, keeping_edits, lines_on_top, lost_first_text
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
 from .reason_codes import PUSHED_OVER, checked, code_of, is_cap
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
@@ -509,7 +509,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         early = run.opens_early
         written = "pr-text" in [s["id"] for s in run.pipeline["steps"]]
         if early and written:
-            first = f"Delivers {title}.\n\nThe reviews of this change are still running. Workshop writes the full description once they are over."
+            first = f"Delivers {title}.\n\nThe reviews of this change are still running. {TEXT_TO_COME}"
         elif written:
             template = template_text(work)
             title, body, problem = pr_text(self.store.files(run) / PR_TEXT, work_item.key, template_headings(template), self._built(run), self._gaps(run), template)
@@ -547,8 +547,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._rewrite_text(run, work, title, body)
         elif run.pr:
             protected_edit.list_files(self, run)
-            # Without the look for the first text, an old description passes as a person's edit: docs/reference/pipelines.md, Your edits to a PR description.
-            if first and not (self.store.files(run) / SENT).exists() and first.splitlines()[-1] in (self.tools.pr_state(run.pr, fresh=True).get("body") or ""):
+            if first and lost_first_text(self, run):  # a kill came as the PR opened
                 keep_sent(self, run, fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, first))))
         else:
             sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body or opening))
