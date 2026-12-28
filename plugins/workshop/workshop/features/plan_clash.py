@@ -498,6 +498,8 @@ def consult(engine: Any, cfg: dict[str, Any]) -> list[dict[str, Any]]:
 def settle(engine: Any, looks: list[dict[str, Any]]) -> None:
     """Saves each ruling before anything acts on it, so a kill in between loses none."""
     for found in looks:
+        if not engine.store.exists(found["repo"], found["key"]):  # one gone run leaves the rest
+            continue
         run = engine.store.load(found["repo"], found["key"])
         if not waits(run) or operator.set_aside(engine, run):
             continue

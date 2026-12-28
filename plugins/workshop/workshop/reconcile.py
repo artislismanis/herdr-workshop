@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -233,17 +234,17 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
     return found
 
 
-def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The look at each merge, and at each layer whose upper layer moved onto new work, which changes nothing but its spend, so it can run outside the lock. Anything from before the pass began, or of no workstream part, costs nothing. A layer closed or dropped is only noted."""
     settings = cfg.get("reconcile", {})
     state = read_state(engine)
     if settings.get("enabled") is False:
         return []
     if "since" not in state:
-        return [{"since": now()}]  # only what happens after this counts
-    looked, history = state.get("looked", []), engine.store.history()
+        return [] if any("since" in one for one in saved) else [{"since": now()}]  # only what happens after this counts
+    looked, history = [*state.get("looked", []), *(one["id"] for one in saved if "id" in one)], engine.store.history()
     found = closed(engine, looked, history, state["since"])
-    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
+    if max([state.get("after", 0), *(one.get("after", 0) for one in saved)]) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
         return found
     seen = set()
     for event in history:
