@@ -22,7 +22,7 @@ from . import basewatch, landing_reads, tools
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, pr_key, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -132,6 +132,7 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     """
     engine = copy(engine)
     engine.person = person
+    url = one_spelling(url, engine.store.all())
     name = repo_of(cfg, url)[0]
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
     admin = table.get("merge") == "admin"
@@ -222,7 +223,7 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
     tick is given for a merge the tick starts: the head of each layer that lands, foot first, which is this PR alone outside a stack. reviewed is as in hold(). bound is as in attempt().
     Where your go leaves draft and then merges nothing, the PR goes back to draft.
     """
-    url, left = url.rstrip("/"), {}
+    url, left = one_spelling(url, engine.store.all()), {}
     try:
         try:
             said = attempt(engine, cfg, url, sha, run, tries, tick, left, reviewed, bound)
@@ -558,7 +559,7 @@ def delivered(runs: list[Run], name: str, url: str) -> Run | None:
 
 def offers(engine: Engine, run: Run, url: str, reviewed: str, pushed: str) -> bool:
     """Whether this run only holds the merge offer of a clean second AI review. pushed is the head the delivery pushed: past it, only a review of the commit lets the tick merge, so an older offer holds nothing."""
-    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and url in listed_prs(engine.store.files(run))
+    return run.independent and run.offered and run.stands == "wait" and (run.read_head == reviewed or reviewed != pushed) and url in listed_prs(engine.store.files(run), engine.store.all())
 
 
 def naming(repo: str, keys: Iterable[str], url: str) -> re.Pattern[str]:
@@ -749,6 +750,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     With ahead, a PR outside a stack that waits for the running checks on its base alone gets "ahead" rather than "wait".
     """
     engine.tools.cool()  # a merge turns on what is true now
+    url = one_spelling(url, engine.store.all())
     name, reviewed = repo_of(cfg, url)[0], reviewed or head
     if landing_on(cfg) and (why := shared_hold(engine, cfg, url, tick=True)):  # first, so no hold of the tick alone words it otherwise
         return "held", why
@@ -1235,7 +1237,7 @@ def put_aside(engine: Engine, url: str, pending: dict[str, Any], why: str) -> di
     engine.holds[url] = why
     judge(engine, [url], "held", why)
     if not pending.get("aside"):
-        wait_for(engine, url, pending := pending | {"aside": True})
+        engine.store.write(MERGING, engine.store.read(MERGING) | {url: (pending := pending | {"aside": True})})  # wait_for() would lift a cancel
     return pending
 
 
@@ -1247,7 +1249,7 @@ def forget_drop(engine: Engine, url: str) -> None:
 
 def cancel(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     """Ends a waiting merge at your word, that of its whole stack too. The run that listed the PR is answered, and no notice is left, as you asked."""
-    url, why = url.rstrip("/"), "you cancelled the merge"
+    url, why = one_spelling(url, engine.store.all()), "you cancelled the merge"
     if not (entry := end_go(engine.store, saved_under(engine, url), why)):
         raise ToolError(f"{url} has no merge waiting.")
     forget_drop(engine, url)
@@ -1270,7 +1272,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     old_go says no command gave this, as an earlier go is carried on. That finishes the merge of ready and starts none. Without it, this is a new go for each PR listed, for the target each has before any merges.
     """
     folder = engine.store.files(run)
-    if not (urls := listed_prs(folder)):
+    if not (urls := listed_prs(folder, engine.store.all())):
         raise ToolError(f"{run.key} lists no PRs to merge.")
     heads = merge_heads(folder)
     done, failed = list(heads.get("done", [])), list(heads.get("failed", []))  # from before it asked again
@@ -1669,7 +1671,7 @@ def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str =
     try:
         run = engine.store.find(ref)
         folder = engine.store.files(run)
-        if url not in listed_prs(folder):
+        if url not in listed_prs(folder, engine.store.all()):
             raise ToolError(f"{ref} no longer lists {url}.")
         if why:
             heads = merge_heads(folder)

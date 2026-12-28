@@ -12,9 +12,9 @@ from unittest import mock
 import test_land
 from test_land import GREEN, RUNNING, URL
 from workshop.boardview import Standing
-from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING
+from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING, listed_prs, one_spelling
 from workshop.features import asks
-from workshop.merging import CANCEL_SAID, Updating, finish_merges, hold, merge, refused_to, saved_landing
+from workshop.merging import CANCEL_SAID, Updating, cancel, finish_merges, hold, merge, refused_to, saved_landing
 from workshop.shell import ToolError
 
 LOWER = "https://github.com/o/r/pull/8"
@@ -357,7 +357,7 @@ class Spellings(Holds):
         listing = self.listed("a1")
         folder = self.engine.store.files(listing)
         (folder / MERGES).write_text(f"{link}\n", encoding="utf-8")
-        (folder / "merge-heads.json").write_text(json.dumps({link: "a1"}), encoding="utf-8")
+        self.engine._record_heads(listing)
         self.give_listed(listing)
         self.assertEqual((self.merged, self.engine.store.read(CANCELLED)), ([], {URL: CANCEL_SAID}))
 
@@ -371,6 +371,88 @@ class Spellings(Holds):
                 self.engine.person = True
                 merge(self.engine, self.cfg(), URL)  # a draft, so the go is saved
                 self.assertEqual(self.engine.store.read(CANCELLED), {other: CANCEL_SAID})
+
+
+class OneSpelling(Holds):
+    """Each place where a PR link comes in puts it in one spelling, so what is saved and compared by link holds it."""
+
+    LINKS = (*Spellings.LINKS, "https://me@github.com/o/r/pull/9", "https://github.com:443/o/r/pull/009", "https://api.github.com/o/r/pull/9")
+
+    def each(self):
+        for link in self.LINKS:
+            with self.subTest(link):
+                self.doCleanups()
+                self.setUp()
+                self.tools.closes = lambda url: {"5": ["size-s", "risk-low"]}
+                yield link
+
+    def test_merge_saves_your_go_under_one_link(self):
+        for link in self.each():
+            self.engine.person = True
+            self.assertIsInstance(merge(self.engine, self.cfg(), link), Updating)
+            self.assertEqual(list(self.engine.store.read(MERGING)), [URL])
+
+    def test_merge_stops_at_an_order_to_merge_in(self):
+        for link in self.each():
+            self.ready()
+            self.change(merge_after="the release is out.")
+            with self.assertRaisesRegex(ToolError, "merges only after"):
+                self.principal(link)
+            self.assertEqual(self.merged, [])
+
+    def test_cancel_ends_the_saved_merge(self):
+        for link in self.each():
+            self.engine.store.write(MERGING, {URL: {"approved": "a1", "from": "a1", "run": ""}})
+            self.assertEqual(cancel(self.engine, self.cfg(), link), f"Cancelled the merge of {URL}.")
+            self.assertEqual((self.engine.store.read(MERGING), self.engine.store.read(CANCELLED)), ({}, {URL: CANCEL_SAID}))
+
+    def test_the_check_of_a_refusal_reads_an_order_to_merge_in(self):
+        for link in self.each():
+            self.ready()
+            self.change(merge_after="the release is out.")
+            self.assertIn("merges only after", refused_to(self.engine, self.cfg(), link, person=False))
+
+    def test_the_holds_of_the_tick_find_the_delivery_and_a_run_at_work(self):
+        for link in self.each():
+            self.assertEqual(hold(self.engine, self.cfg(), link, "a1"), ("", ""))
+            self.other("DE-7", stands="working")
+            self.assertEqual(hold(self.engine, self.cfg(), link, "a1"), ("held", "DE-7 isn't finished with it"))
+
+    def test_a_listed_pr_merges_at_the_head_it_was_listed_at(self):
+        for link in self.each():
+            self.ready()
+            self.engine.person, self.tools.approve = True, mock.Mock()
+            listing = self.listed("")
+            folder = self.engine.store.files(listing)
+            (folder / MERGES).write_text(f"- {link}\n- {URL}\n", encoding="utf-8")
+            self.assertEqual(listed_prs(folder, self.engine.store.all()), [URL])
+            self.engine._record_heads(listing)
+            self.give_listed(listing)
+            self.assertEqual(self.merged, [(URL, "a1")])
+
+    def test_owner_and_repo_take_their_case_from_the_run_on_the_pr(self):
+        self.change(pr="https://github.com/O/r/pull/9")
+        runs = self.engine.store.all()
+        self.assertEqual({one_spelling(link, runs) for link in self.LINKS}, {self.run_.pr})
+        self.assertEqual(one_spelling("https://github.com/o/R/pull/08", runs), "https://github.com/o/R/pull/8")
+
+    def test_a_link_to_another_host_or_with_other_digits_stays_as_it_is(self):
+        runs = self.engine.store.all()
+        for link in ("https://github.com@evil.example/o/r/pull/09", "https://notgithub.com/o/r/pull/09", "https://github.com.example/o/r/pull/09", "https://github.com/o/r/pull/9\u0669", "https://github.com/o/r/issues/09"):
+            self.assertEqual(one_spelling(link, runs), link)
+
+
+class PutAside(Holds):
+    def test_a_saved_go_put_aside_over_a_cancel_leaves_the_cancel(self):
+        self.ready()
+        entry = {"approved": "a0", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": self.now, "rounds": 0, "run": "", "ready": True, "fixing": "conflict-9", "fixed": "a1"}
+        self.engine.store.write(MERGING, {URL: entry})
+        self.put("cancel")
+        self.engine.person = False
+        for _ in range(2):
+            self.now += CI_SETTLE
+            finish_merges(self.engine, self.cfg())
+            self.assertEqual((self.merged, self.engine.store.read(CANCELLED), self.engine.store.read(MERGING)), ([], {URL: CANCEL_SAID}, {URL: entry | {"aside": True}}))
 
 
 class BrokenFiles(Holds):
