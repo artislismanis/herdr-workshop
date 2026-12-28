@@ -30,7 +30,7 @@ class Shared(Case):
         patched = mock.patch.object(transcripts, "transcripts", lambda work: self.folder)
         patched.start()
         self.addCleanup(patched.stop)
-        self.tools.spent = lambda work, since, until, billed=(): cost.spent(work, since, until, billed=billed)
+        self.tools.spent = lambda work, since, until, *billed: cost.spent(work, since, until, **({"billed": billed[0]} if billed else {}))
         self.delivery = self.run_of("7", stands="finished", handed_at=1000.0)
 
     def run_of(self, key, **fields):
