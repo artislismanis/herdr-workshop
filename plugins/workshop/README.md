@@ -43,6 +43,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
+| [The order of the queue](workshop/features/queue_order.md) | Which starts first · What holds a work item · The text of a wait · Reading the links |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The now and next page](workshop/features/page.md) | The five parts · What goes under which part · When it is written · Add a line · What it can't see |
 | [The wait of the Principal and the Leads](workshop/features/principal_wait.md) | `workshop wait` · What wakes the Principal or a Lead · A fresh chat |

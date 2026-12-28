@@ -29,6 +29,16 @@ A run that shares a file with it finishes the step it is on, then waits. That ru
 
 For the order of starts, a tick uses the labels the last tick saw. For waits on files, workshop reads the label again as it goes. Add it to a held work item to free its run. Remove it from a priority work item to free the runs waiting on it. `workshop override <run>` lets a held run go ahead by hand. A follow-up work item does not get the label.
 
+### Start work in the order of its links
+
+A "blocked by" link makes one work item start after another. On GitHub, run `gh issue edit <blocked> --add-blocked-by <blocker>` with the two numbers. On Jira, link them as "is blocked by".
+
+Once the run of the blocker merges, the blocked work item can start. That holds though the blocker may stay open. [The order of the queue](../../plugins/workshop/workshop/features/queue_order.md) lists what else holds a work item.
+
+Of the work items free to start, one that unblocks more goes first. Workshop counts the whole chain in a repo, each work item once. Work items labelled `priority` still lead, ordered by the same count. Ties keep the order of the queue.
+
+Jira links do not change the order.
+
 ## Backlog
 
 Each `tick` and `workshop refresh` saves open work items to `~/.local/state/workshop/board.json`, sorted by label: none is `new`, then `planned`, `designed`, and the delivery label is `queued`. `[backlog]` renames the first two, the [size labels](#backlog) with `small`, `medium` and `large`, and the risk labels with `low_risk`, `medium_risk` and `high_risk`. Claimed work items leave the list. On Jira the repo's label sets the scope, so a work item without it doesn't show. A source that fails keeps its last good list and records the error, also where it's one of [several](#several-sources). Polling makes API calls but uses no tokens.
