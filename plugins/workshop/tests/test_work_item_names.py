@@ -362,7 +362,7 @@ class Renamed(unittest.TestCase):
     def test_a_look_for_decisions_calls_each_answer_by_its_work_item(self):
         self.engine.tools.claude.return_value = {"result": '{"proposals": []}'}
         for _ in range(ROUNDS):
-            log = [{"id": n, "repo": "r", "key": str(n), "at": "2026-10-31T12:30:00Z", "act": "answer", "question": self.text(), "answer": self.text(), "by": operator.BY_PERSON} for n in range(1, self.random.randint(2, 4))]
+            log = [{"id": n, "repo": "r", "key": str(n), "at": "2026-10-31T12:30:00Z", "act": "answer", "question": self.text(), "answer": self.text(), "by": operator.answers.PERSON} for n in range(1, self.random.randint(2, 4))]
             with mock.patch.object(operator.answers, "not_principals", return_value=log), mock.patch.object(operator, "spent_today", return_value=0.0):
                 operator.consult_proposals(self.engine, {})
             shown = [{"id": e["id"], "repo": e["repo"], "work_item": e["key"], "date": "2026-10-31", "act": e["act"], "question": e["question"], "answer": e["answer"]} for e in log]

@@ -17,7 +17,7 @@ import test_asks  # noqa: E402
 import test_principal_box as boxes  # noqa: E402
 from workshop import answers, operator, workstreams  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.features import plan_clash, question_guard  # noqa: E402
+from workshop.features import note, plan_clash, question_guard  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
 
 KINDS = ("principal", "helper", "own")
@@ -39,8 +39,8 @@ class Sessions(boxes.Box):
     def sit(self, kind):
         """The sessions above the next hook or command, the nearest first. A script runs under none."""
         os.environ["CLAUDECODE"] = "" if kind == "script" else "1"
-        lead = ("lead", str(self.store.root / "principal"))
-        self.sessions = {"principal": [lead], "helper": [("helper", "/elsewhere"), lead], "own": [("mine", "/home/x")], "script": []}[kind]
+        principal = ("lead", str(self.store.root / "principal"))
+        self.sessions = {"principal": [principal], "helper": [("helper", "/elsewhere"), principal],"own": [("mine", "/home/x")], "script": []}[kind]
 
     def gate(self, key="1"):
         self.source.held = ["size-s", "risk-high"]
@@ -134,6 +134,55 @@ class Clicks(Sessions):
         self.sit("own")
         code, _, err = self.run_main("approve", "3", via="board")
         self.assertEqual((code, self.sources("3")), (0, (["board"], [("approve", "board")])), err)
+
+    def test_a_rethink_at_a_gate_takes_no_other_click_and_none_on_the_board(self):
+        self.gate()
+        went = []
+        with mock.patch.object(Engine, "rethink", lambda _, run, note="": went.append(note) or run):
+            for kind in KINDS:
+                self.sit(kind)
+                self.click(self.box(), "Split it")
+                self.assertNotEqual(self.run_main("rethink", "1", "Split it")[0], 0, kind)
+            self.assertEqual((self.waits(), went), (True, []))
+            for kind, via in (("own", "board"), ("script", "")):
+                self.sit(kind)
+                code, _, err = self.run_main("rethink", "1", "Split it", via=via)
+                self.assertEqual(code, 0, err)
+        self.assertEqual(went, ["Split it", "Split it"])
+
+    def test_a_note_takes_a_run_off_its_gate_only_from_the_person_or_a_clash(self):
+        steps = [{"id": one, "kind": "agent", "prompt": f"{one}.md"} for one in ("tasks", "acceptance-tests", "build")]
+        line = ("Change it", "--done-line", "1", "It works well.")
+
+        def at_the_push():
+            run = self.gate()
+            run.pipeline, run.step, run.worktree = {"name": "delivery", "steps": [*steps, {"id": "ci", "kind": "ci"}]}, 3, str(self.store.root)
+            run.guidance = []
+            self.store.save(run)
+            self.store.files(run).mkdir(parents=True, exist_ok=True)
+            (self.store.files(run) / "tasks.md").write_text("# 1\n\n## Done when\n\n- It works.\n\nVERDICT: READY\n", encoding="utf-8")
+
+        def left():
+            run = self.store.find("r/1")
+            return run.current["id"], [one["text"] for one in run.guidance], "It works well." in (self.store.files(run) / "tasks.md").read_text(encoding="utf-8")
+
+        at_the_push()
+        for kind in KINDS:
+            self.sit(kind)
+            code, _, err = self.run_main("note", "1", *line)
+            self.assertEqual((code != 0, left()), (True, ("ci", [], False)), err)
+            self.assertIn("settle the gate first", err)
+        code, _, err = self.run_main("note", "1", "Mind the lock", "--no-done-line")
+        self.assertEqual((code, left()), (0, ("ci", ["Mind the lock"], False)), err)
+        at_the_push()
+        self.sit("script")
+        code, _, err = self.run_main("note", "1", *line)
+        self.assertEqual((code, left()[0], left()[2]), (0, "acceptance-tests", True), err)
+        at_the_push()
+        engine = self.engine()
+        engine.claude = True
+        note.note(engine, ["note", "r/1", *line], note.PICK)
+        self.assertEqual((left()[0], left()[2]), ("acceptance-tests", True))
 
     def test_the_last_click_of_two_sessions_holds_for_one_use(self):
         self.gate()

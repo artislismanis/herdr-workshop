@@ -49,6 +49,7 @@ In any Claude session, `approve`, `send-to` and `decide` settle a gate only afte
 - A click belongs to the gate, so any session can use it once, within 24 hours. Of two clicks on one gate the last one holds. `Not now` takes it back.
 - A change to the question, a reason, an option or [the background](question_guard.md#the-background-of-a-gate) ends the click. Workshop checks those when you click, and again when the command runs. It checks the title and the risk when the command runs.
 - An update of workshop can drop a command. A click saved with that command settles nothing, so click again.
+- No box offers `rethink`, so workshop refuses it at a gate in any Claude session. Workshop also refuses [a note that takes a run off its gate](note.md#refused-notes).
 
 A session saves a click only where it has [the hook](question_guard.md#in-your-other-sessions). Start a new session after `install.sh`. The workshop plugin alone adds no hook outside the Principal. A session in the worktree of a live run counts as its agent, which can't settle a gate.
 

@@ -748,7 +748,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "retry":
                 waited(root, lambda: print(engine.explain(engine.retry(fitting("retry"), " ".join(argv[2:]), accept_hooks=engine.person, where="on the board" if via == "board" else "by retry"))))
             case "rethink":
-                waited(root, lambda: print(engine.explain(engine.rethink(yours(engine.store.find(argv[1])), " ".join(argv[2:])))))
+                note = " ".join(argv[2:])
+                waited(root, lambda: print(engine.explain(settle(yours(engine.store.find(argv[1])), "rethink", note, lambda run: engine.rethink(run, note)))))
             case "override":
                 waited(root, lambda: print(engine.explain(engine.accept(fitting("override"), " ".join(argv[2:])))))
             case "drop":
