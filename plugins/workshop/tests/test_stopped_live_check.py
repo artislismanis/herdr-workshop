@@ -37,14 +37,14 @@ class Stopped(unittest.TestCase):
     def saved(self):
         return self.engine.store.load("r", "7")
 
-    def landed(self, body=BODY):
+    def merged_run(self, body=BODY):
         run = self.land(body)
         (self.engine.store.files(run) / "build.md").write_text(f"## Release steps\n\n{body}\n", encoding="utf-8")
         return run
 
     def ended(self, how, body=BODY, run=None):
         """Stops the run at its live check, then passes it by hand (`accept`) or drops it (`drop`)."""
-        run = run or self.landed(body)
+        run = run or self.merged_run(body)
         self.engine._stop_run(run, "The agent ended with no verdict.", "broken")
         self.engine.save(run)
         getattr(self.engine, how)(self.saved())
@@ -99,7 +99,7 @@ class Stopped(unittest.TestCase):
                     self.assertIn(line, self.release_md())
 
     def test_after_a_pass_the_principal_can_still_settle_the_other_steps(self):
-        run = self.landed()
+        run = self.merged_run()
         self.inside(run)
         advance_all(self.engine)
         run = self.saved()
@@ -126,6 +126,17 @@ class Stopped(unittest.TestCase):
                 run = self.tick()
                 self.assertEqual((run.current["id"], run.gate_no, run.for_principal), ("release", "someone who doesn't steer changed its work item", False))
 
+    def test_an_edit_that_takes_every_step_out_keeps_the_gate_with_the_person(self):
+        for how in ("drop", "accept"):
+            with self.subTest(how):
+                self.setUp()
+                self.ended(how)
+                self.source.guard = lambda key, below="": "eve changed it."
+                self.source.get = lambda key: WorkItem(key, "Title", "Body", description="Body")
+                self.tools.pr = self.tools.pr | {"body": ""}
+                run = self.tick()
+                self.assertEqual((run.stands, run.current["id"], run.gate_no, run.for_principal), ("wait", "release", "someone who doesn't steer changed its work item", False))
+
     def test_with_no_release_steps_left_the_run_ends_as_merged(self):
         for how in ("drop", "accept"):
             with self.subTest(how):
@@ -141,7 +152,7 @@ class Stopped(unittest.TestCase):
         for how in ("drop", "accept"):
             with self.subTest(how):
                 self.setUp()
-                run = self.landed()
+                run = self.merged_run()
                 (self.engine.store.files(run) / "live-check.md").write_text("VERDICT: PASS\n", encoding="utf-8")
                 self.ended(how, run=run)
                 self.assert_the_person_keeps_the_gate(self.tick())
@@ -162,7 +173,7 @@ class Stopped(unittest.TestCase):
                     self.ended(end, body)
                     self.tick()
                 else:
-                    store = self.inside(self.landed(body))
+                    store = self.inside(self.merged_run(body))
                     store.save(self.one("2", stands="stop" if end == "failed" else "working", reason="CI red"))
                     if end == "over budget":
                         store.note("scratch", "2", "spent", step="build", turns=1, model="m", tokens_in=1, tokens_out=1, minutes=1, usd=2.5)

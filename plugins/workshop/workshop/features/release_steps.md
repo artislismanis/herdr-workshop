@@ -70,6 +70,8 @@ Someone off the `steers` list can edit the title or description after your yes. 
 
 Where it finds an edit, all the steps wait at the `release` gate for you. That holds whatever word they start with. No agent gets a `Measure:` step.
 
+An edit can take out all the steps. The gate opens then too. It also opens where neither the PR nor the work item had a step. Check the history of the work item for steps the edit took out.
+
 `release.md` says who made the edit. A new yes changes nothing at that gate. Read each step before you do it.
 
 Sometimes workshop can't check for an edit. It then opens no gate and starts no live check or wait for data. The next tick tries again.
