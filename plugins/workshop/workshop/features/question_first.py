@@ -4,7 +4,7 @@ from ..boardview import FOLD, Line, Span, Standing, plain, rule, wrapped
 from ..short import BOARD_ONLY
 from .asks import Found
 
-WHOLE = ("lead", "red")  # the kinds whose question holds all there is
+WHOLE = ("lead", "red", "suggestion")  # the kinds whose question holds all there is
 BELOW = "Steps, log and cost"
 
 

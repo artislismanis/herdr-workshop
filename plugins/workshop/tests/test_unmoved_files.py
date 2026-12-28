@@ -257,7 +257,8 @@ class NamesOnDisk(Folder):
         word = lambda: "".join(rng.choices("ab_ \"\\\n/é😀{}", k=rng.randrange(6)))
         deep = lambda depth=0: rng.choice([word, lambda: rng.randrange(-5, 99), lambda: rng.random() < 0.5, lambda: None, *([lambda: [deep(depth + 1) for _ in range(rng.randrange(3))], lambda: {word(): deep(depth + 1) for _ in range(rng.randrange(3))}] if depth < 2 else [])])()
         makers = {"str": word, "bool": lambda: rng.random() < 0.5, "int": lambda: rng.randrange(-5, 10**6), "float": lambda: rng.uniform(0, 2e9),
-                  "list": lambda: [deep() for _ in range(rng.randrange(3))], "dict": lambda: {word(): deep() for _ in range(rng.randrange(3))}}
+                  "list": lambda: [deep() for _ in range(rng.randrange(3))], "dict": lambda: {word(): deep() for _ in range(rng.randrange(3))},
+                  "NoneType": lambda: rng.choice([None, word()])}
         blank = made()
         left_out = {"repo", "key", "folder", "pipeline", "step"}
         named = [(one.name, makers[type(getattr(blank, one.name)).__name__]) for one in fields(Run) if one.name not in left_out]

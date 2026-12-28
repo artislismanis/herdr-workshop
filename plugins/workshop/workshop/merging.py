@@ -757,12 +757,13 @@ def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]
     return "", ""
 
 
-def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False) -> tuple[str, str]:
+def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str = "", layers: list[str] | None = None, ahead: bool = False, aside: str = "") -> tuple[str, str]:
     """Every condition of a merge the tick starts, draft or not: features/land.md. Gives a kind and why, or two blanks.
 
     "wait" clears by itself, and so does "held", which gives up the turn of the repo. "leave" is the Principal's, and nothing is said of it. "refuse" is told as a failed merge.
     head is the commit to merge, and reviewed the one an update started from. layers is the whole stack the caller holds to this, without which a PR in one is left.
     With ahead, a PR outside a stack that waits for the running checks on its base alone gets "ahead" rather than "wait".
+    aside is the key of a finished reply run, to ask what would hold the PR without it. No merge passes one.
     """
     engine.tools.cool()  # a merge turns on what is true now
     url = own_link(engine, cfg, url)
@@ -779,7 +780,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "its stack changed" if layers else "it is in a stack"
     past = ""  # a stopped review that review_hold() speaks for below
     for other in engine.store.all():
-        if other.pr != url:
+        if other.pr != url or other.key == aside:
             continue
         if other.below or other.merge_after:
             return "held", "a layer below it or an order to merge in holds it"
@@ -937,14 +938,14 @@ def unheard_on(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     return "the watch has yet to look at a comment on it" if unheard(cfg, run, engine.tools.conversation(url, fresh=True), entry) else ""
 
 
-def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str) -> bool:
+def review_due(engine: Engine, cfg: dict[str, Any], delivery: Run, head: str, aside: str = "") -> bool:
     """Whether the tick waits on nothing but a review of this head, which a reply run pushed, and leaves no layer of its stack to the Principal."""
     url = delivery.pr
     tried = delivery.review_head == head or engine.store.read(LANDING).get(url, {}).get("head") == head
     if tried or head not in reply_pushes(engine.store.history(), delivery.repo, url):  # ahead of hold(), which reads GitHub
         return False
     layers = engine.tools.open_stack(url)
-    if hold(engine, cfg, url, head, layers=layers) != ("wait", DUE):
+    if hold(engine, cfg, url, head, layers=layers, aside=aside) != ("wait", DUE):
         return False
     landing_reads.acting(engine)
     return all(hold(engine, cfg, layer, engine.tools.checks(layer)[0], layers=layers)[0] not in ("leave", "refuse") for layer in layers if layer != url)

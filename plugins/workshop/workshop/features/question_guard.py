@@ -41,13 +41,14 @@ HEADER = "Go"  # over each question. The tool wants one, and any other could say
 ASKS, OFFERS = {"question", "header", "options", "multiSelect"}, {"label", "description"}  # all that a question and an option may hold
 MARK = re.compile(r"\s*\(recommended\)\s*$", re.I)
 QUEUE_IT = re.compile(r"Queue (\S+/\S+)")
-BACK = re.compile(r"send back:", re.I)  # what starts a typed change in the box of a gate
+BACK =re.compile(r"send back:", re.I)  # what starts a typed change in the box of a gate
 TYPE_BACK = "To ask for a change, type Send back: and then the change."
 SAYS_YES = "the words after `Send back:` say yes and not what to change, so ask the person to pick an option"
 PICK = "Claude's pick, not checked by workshop: "
 PICK_FORM, REASON = f"{PICK}<label>, as <reason>", 30  # the most words of the reason for that pick
 LINKED = re.compile(r"://|www\.|\]\(", re.I)
 NO_ANSWER = "The user did not answer this question. Make a reasonable assumption and carry on, but tell the user what assumption you made."  # Claude Code's own words, so no rule leans on them
+SUGGESTION = re.compile(r"(?:Add|Leave) suggestion (\d+)")  # by its number on the list
 CLICK = dict.fromkeys(("kind", "ref", "title", "rated", "stop", "card", "command", "words", "said"), str)
 
 
@@ -185,10 +186,12 @@ def offered(one: asks.Found, part: short.Short) -> list[tuple[str, str]]:
 
 
 def boxed(cfg: dict[str, Any], runs: list[Run], question: dict[str, Any]) -> tuple[str, str]:
-    """The kind and name of the work item or gate a question is about, or two blanks for any other question. A gate is the first run the text names."""
+    """The kind and name of the work item, suggestion or gate a question is about, or two blanks for any other question. A gate is the first run the text names."""
     for option in options_of(question):
         if found := QUEUE_IT.fullmatch(unmarked(option.get("label"))):
             return "work_item", found[1]
+        if found := SUGGESTION.fullmatch(unmarked(option.get("label"))):
+            return "suggestion", found[1]
     named = (ref.rstrip(".:") for ref in asks.NAMED.findall(str(question.get("question", ""))))
     first = next((ref for ref in named if ref.partition("/")[0] in cfg["repos"]), "")
     at_one = any(asks.name(run) == first and at_gate(run) for run in runs)
@@ -272,6 +275,18 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     return "", [facts | {"kind": "gate", "ref": ref, "question": question["question"]} for question in questions], 0
 
 
+def check_suggestion(engine: Engine, cfg: dict[str, Any], number: str, questions: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], int]:
+    one = next((one for one in asks.listing(engine, cfg) if (one.kind, str(one.number)) == ("suggestion", number)), None)
+    if not one:
+        return f"\nDecision {number} is no suggestion on the list. `workshop needs-you` lists what waits now.", [], 0
+    [part] = one.shorts
+    lines = [one.label(), part.ask, *part.below()]
+    options = [(f"Add suggestion {number}", part.options[0][1]), (f"Leave suggestion {number}", part.options[1][1]), (NOT_NOW, LATER)]
+    if len(questions) > 1 or lacks(questions[0], lines, options):
+        return should_say(lines, options), [], 0
+    return "", [{"kind": "suggestion", "ref": one.ident, "title": number, "rated": "", "question": questions[0]["question"]}], 0
+
+
 def of_workshop(root: Path, event: dict[str, Any], found: list[tuple[str, str]]) -> bool:
     """Whether this box is in a run agent, a talk or a Lead, which takes no click."""
     cwd = (found[0][1] if found else "") or os.getcwd()
@@ -310,7 +325,8 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     wrong, notes, rooms = [], [], []
     for kind, ref in dict.fromkeys(one for one in about if one[0]):
         try:
-            bad, noting, room = (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, [question for question, one in zip(questions, about) if one == (kind, ref)])
+            asked = [question for question, one in zip(questions, about) if one == (kind, ref)]
+            bad, noting, room = check_suggestion(engine, cfg, ref, asked) if kind == "suggestion" else (check_work_item if kind == "work_item" else check_gate)(engine, cfg, ref, asked)
         except STOPS as failed:
             bad, noting = f"\nWorkshop can't read {ref}: {failed.args[0] if isinstance(failed, KeyError) and failed.args else failed}", [], 0
         wrong += [bad] if bad else []
@@ -448,20 +464,24 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
         ours = [box for box in boxes if (box["kind"], box["ref"]) == (kind, ref)]
         given = [answer_to(response, box["question"]) for box in ours]
         target = file_of(kind, ref)
+        number = ours[0]["title"] if kind == "suggestion" else ""  # its command and words name it by number
+        name = f"suggestion {number}" if number else ref
         try:
             if kind == "gate":
                 click = gate_click(engine, ref, ours, given)
-            elif unmarked(given[0]) == f"Queue {ref}":
+            elif kind == "work_item" and unmarked(given[0]) == f"Queue {ref}":
                 click = {"command": "queue", "words": "", "said": f"Queue {ref}"}
+            elif picked_it := {f"Add suggestion {number}": "1", f"Leave suggestion {number}": "2"}.get(unmarked(given[0]) if number else ""):
+                click = {"command": "decide", "words": picked_it, "said": unmarked(given[0])}
             else:
                 raise ToolError("the person didn't pick it")
         except STOPS as why:
             (Path(engine.store.root) / target).unlink(missing_ok=True)  # a later no takes back a click not used yet
-            said.append(f"Nothing was saved for {ref}: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
+            said.append(f"Nothing was saved for {name}: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
             continue
         entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | click
         engine.store.write(target, entry)
-        said.append(f"The person's click on {ref} is saved. Run `{line_of(entry)}` now.")
+        said.append(f"The person's click on {name} is saved. Run `{line_of(entry | {'ref': number or ref})}` now.")
     return said
 
 

@@ -16,6 +16,10 @@ Where your note and the findings of a review differ, the builder follows yours. 
 
 The Principal is the [Operator](../../../../docs/reference/operator.md). It leaves a note for a run that loses [a clash of two plans](plan_clash.md). Each prompt with that note says no person decided it, and so does `answers.md`. The builder follows it, but it rules out no review finding. Its `note_left` event has `by` as `lead`.
 
+## A suggestion you take is a note
+
+A yes to a [suggestion from a comment](other_comments.md#only-your-yes-adds-a-sum-up) leaves a note too. Each prompt with that note says a model summed up a comment and you took it. It goes in no `answers.md` and logs no `note_left` event.
+
 ## Text the Principal sends on its own
 
 Workshop marks the text of six commands run from the tab of the Principal. They are `note`, `override`, `answer`, `retry`, `rethink` and `send-to`. In `answers.md` and `feedback.md` that text starts with this line:

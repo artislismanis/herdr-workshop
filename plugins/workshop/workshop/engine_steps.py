@@ -379,7 +379,9 @@ class Steps:
             if decided
             else ""
         )
-        (self.store.files(run) / "work-item.md").write_text(f"# {work_item.key}: {work_item.title}\n\n{work_item.body}\n{marked}{stack}{workstream}{before}", encoding="utf-8")
+        from .features import other_comments  # here, as that file loads this one
+
+        (self.store.files(run) / "work-item.md").write_text(f"# {work_item.key}: {work_item.title}\n\n{work_item.body}\n{marked}{stack}{workstream}{before}{other_comments.taken(self.store, run)}", encoding="utf-8")
         if work_item.context:  # written over, not added to, as the work item holds all of it
             (self.store.files(run) / "context.md").write_text(f"{OTHERS}{work_item.context}\n", encoding="utf-8")
 
