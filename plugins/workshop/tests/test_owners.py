@@ -7,6 +7,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ from workshop import owners, reason_codes, transcripts  # noqa: E402
 from workshop.boardview import LISTED, Standing  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, fresh_read  # noqa: E402
+from workshop.features.release_steps import AIM_MISSED  # noqa: E402
 from workshop.merging import saved_landing  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
@@ -33,6 +35,19 @@ PROOF = "The proof's base run can't be trusted, as the files under it changed. R
 LOCKS = "build changed lockfiles: a/uv.lock, package-lock.json. Workshop put them back."
 CAPPED = "ai-review still says CHANGES_NEEDED after 2 rounds. See x."
 TO_PRINCIPAL = {"failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict", "fresh-read"}
+YOUR_STARTS = (  # at least one for each entry of owners.YOURS
+    "Agent build-1 is waiting for an answer in its pane. Look.",
+    "build failed: x. The agent sits at the auto-mode settings dialog. Press esc in its pane, then retry.",
+    "build failed: herdr agent failed:\nagent_blocked. Look in the agent's pane for what it shows.",
+    "build is blocked at Claude Code's trust prompt, so it can't start. Run `claude`.",
+    "login: preflight failed, so build didn't run. See x.",
+    "The AI review needs your call. See x.",
+    *(f"{call}: x." for call in reason_codes.CONFLICT_CALLS),
+    "Merging the PR's head, abc1234, it has commits that aren't merged, so nothing was pushed.",
+    "The diff you said yes to may be only partly applied, and workshop can't finish it: x.",
+    f"{AIM_MISSED} See x.",
+)
+THEIR_STARTS = {"rule": LOCKS, "changed": PROOF}  # by code, as in owners.THEIRS
 
 
 class Owned(unittest.TestCase):
@@ -137,24 +152,13 @@ class Owned(unittest.TestCase):
         with mock.patch.dict(reason_codes.CODES, {"made-up": "x"}):
             self.assertNotEqual(set(owners.CODE_OWNERS), set(reason_codes.CODES))
         cases = [({"reason_code": code}, "principal" if code in TO_PRINCIPAL else "person") for code in [*reason_codes.CODES, "", "made-up"]]
-        cases += [({"reason": reason, "reason_code": "failed"}, "person") for reason in (
-            "build is blocked at Claude Code's trust prompt, so it can't start. Run `claude`.",
-            "login: preflight failed, so build didn't run. See x.",
-            "The AI review needs your call. See x.",
-            "A conflict needs your call: the PR clashes with main again.",
-            "Merging the PR's head, abc1234, it has commits that aren't merged, so nothing was pushed.",
-            "The diff you said yes to may be only partly applied, and workshop can't finish it: x.",
-        )]
         cases += [({"reason": reason, "reason_code": code}, owner) for code, reason, owner in (
             ("rounds", "CI still fails after 2 fixes.", "principal"),
-            ("rule", LOCKS, "principal"),
             ("rule", f"build is read-only but changed files. Look in /x. {LOCKS}", "person"),
             ("rule", f"{LOCKS} build left processes running. Stop them, then retry: echo Workshop put them back.", "person"),
             ("rule", f"build went against the diff rules: {LOCKS}", "person"),
-            ("changed", PROOF, "principal"),
             ("changed", "The worktree is on x, not y.", "person"),
             ("changed", f"build failed: {PROOF}", "person"),
-            ("broken", "build failed: herdr agent failed:\nagent_blocked. Look in the agent's pane for what it shows.", "person"),
             ("broken", "ci failed: gh pr timed out. Look in the agent's pane for what it shows.", "principal"),
         )]
         cases += [({"reason": CAPPED, "reason_code": "rounds", "risk": risk}, owner) for risk, owner in (("", "person"), ("high", "person"), ("medium", "principal"), ("low", "principal"))]
@@ -168,6 +172,21 @@ class Owned(unittest.TestCase):
                 self.assertEqual(self.owner()[0], owner)
                 (self.sessions / "1.json").unlink()
                 self.assertEqual(self.owner()[0], "none" if owner == "none" else "person")
+
+    def test_each_special_start_gives_its_owner_with_every_code(self):
+        for words, why in owners.YOURS:
+            self.assertTrue(any(re.match(words, start) for start in YOUR_STARTS), f"no start here for: {why}")
+        self.assertEqual(set(THEIR_STARTS), set(owners.THEIRS))
+        starts = [(start, None) for start in YOUR_STARTS] + [(start, code) for code, start in THEIR_STARTS.items()]
+        for start, theirs in starts:
+            for code in [*reason_codes.CODES, "", "made-up"]:
+                with self.subTest(start=start, code=code):
+                    self.fresh()
+                    self.session()
+                    self.save(reason=start, reason_code=code)
+                    self.assertEqual(self.owner()[0], "principal" if theirs and code in TO_PRINCIPAL | {theirs} else "person")
+                    (self.sessions / "1.json").unlink()
+                    self.assertEqual(self.owner(), ("person", owners.NO_CHAT))
 
     def test_a_stop_for_a_fresh_read_is_the_principals_on_the_list_and_on_the_row_of_its_pr(self):
         for name, pr in (("with no PR", ""), ("with a PR out of draft", PR)):
