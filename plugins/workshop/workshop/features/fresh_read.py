@@ -28,16 +28,25 @@ GIVEN = ("work-item.md", "tasks.md", "answers.md", "feedback.md")
 LEFT_OUT = "[Left out, as it quotes a hidden test.]"
 
 
-def sent_back(engine: Engine, run: Run, by: list[str]) -> None:
-    """Counts one send-back over the whole life of the run. `by` is each step that sent it."""
+def found(engine: Engine, run: Run, by: list[str]) -> None:
+    """Saves the write time and last name of each report by a step that found faults, so the reader hears of one that goes. `by` found some this round, sent back or not."""
     read = run.fresh_read
-    read["count"] = count = read.get("count", 0) + 1
     if "state" in read:  # a run gets one read
         return
-    for name in by:
+    for name in dict.fromkeys([*read.get("reports", {}), *by]):
+        saved = read.setdefault("reports", {}).setdefault(name, {})
         report = engine._report(run, next((s for s in run.pipeline["steps"] if s["id"] == name), {"id": name}))
-        read.setdefault("rounds", []).append([count, name, stat_of(report).st_mtime_ns if os.path.lexists(report) else 0])
-    if count >= AT and delivers(run) and planned(run):
+        if name in by and not os.path.lexists(report):
+            saved[f"round {run.rounds}"] = ""
+        saved |= {str(stat_of(path).st_mtime_ns): path.name for path in _reports(engine, run, name)}
+
+
+def sent_back(engine: Engine, run: Run, by: list[str]) -> None:
+    """Counts one send-back over the whole life of the run. `by` is each step that sent it."""
+    found(engine, run, by)
+    read = run.fresh_read
+    read["count"] = count = read.get("count", 0) + 1
+    if "state" not in read and count >= AT and delivers(run) and planned(run):
         read["state"] = "due"
 
 
@@ -84,17 +93,21 @@ def _launch(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model:
             given[name] = inputs / name
             given[name].write_text(text, encoding="utf-8")
     reports, seen = [], set()
-    senders = dict.fromkeys(by for _, by, _ in run.fresh_read["rounds"])
-    for path in sorted({path for by in senders for path in _reports(engine, run, by)}, key=lambda path: stat_of(path).st_mtime_ns):
-        seen.add(stat_of(path).st_mtime_ns)
+    saved = run.fresh_read["reports"]
+    for path in sorted({path for by in saved for path in _reports(engine, run, by)}, key=lambda path: stat_of(path).st_mtime_ns):
+        seen.add(str(stat_of(path).st_mtime_ns))
         try:
             text = read_agent_file(path)
         except (OSError, ValueError):
+            text = None
+        if text is None:
             missing.append(f"`{path.name}`, which can't be opened")
             continue
-        (inputs / path.name).write_text(text or "", encoding="utf-8")
+        (inputs / path.name).write_text(text, encoding="utf-8")
         reports.append(inputs / path.name)
-    missing += [f"the report of `{by}` from send-back {number}" for number, by, written in run.fresh_read["rounds"] if written not in seen]
+    for by, reported in saved.items():
+        gone = [(number, name) for number, (written, name) in enumerate(reported.items(), 1) if written not in seen]
+        missing += [f"report {number} of `{by}`, " + (f"last seen as `{name}`" if name else "which left none") for number, name in gone]
     since = engine.tools.fork_point(work, run.base)
     commit = engine.tools.commit_tree(work, engine.tools.snapshot(work), since)
     engine.tools.add_checkout(Path(run.repo_path), checkout, commit)
@@ -249,6 +262,7 @@ def may_drop(engine: Engine, run: Run) -> None:
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
+    found(engine, run, [])  # a step that starts again has renamed its last report
     read = run.fresh_read
     if step["id"] != "tasks" or read.get("choice") != REDESIGN or not read.get("report"):
         return ""

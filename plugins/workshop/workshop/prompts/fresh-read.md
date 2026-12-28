@@ -7,7 +7,7 @@ Read these. Your folder holds the files of the change as they are.
 - The diff of the change so far: `{diff}`
 - Answers and notes on this run: {said}
 
-Read each report of the steps that sent work back, oldest first. A name that starts `stale-` marks a report on an older diff. Count such a fault where it shows the shared cause.
+Read each report of the steps that found faults, oldest first. A name that starts `stale-` marks a report on an older diff. Count such a fault where it shows the shared cause.
 
 {reports}
 

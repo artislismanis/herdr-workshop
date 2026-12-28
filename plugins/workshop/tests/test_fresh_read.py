@@ -240,8 +240,42 @@ class TheReader(Reading):
         (self.kept() / "ai-review-9.md").mkdir()
         self.review(run)
         prompt = self.reader_prompt()
-        self.assertIn("the report of `ai-review` from send-back 1", prompt)
+        self.assertIn("- report 1 of `ai-review`, last seen as `ai-review-1.md`\n", prompt)
+        self.assertIn("- report 2 of `ai-review`, last seen as `ai-review.md`\n", prompt)
         self.assertIn("`ai-review-9.md`, which can't be opened", prompt)
+
+    def test_a_report_that_is_gone_is_named_as_the_folder_had_it_last(self):
+        run = self.build(self.sent(2))
+        (self.kept() / "ai-review-2.md").unlink()
+        self.review(run)
+        prompt = self.reader_prompt()
+        self.assertIn("- report 2 of `ai-review`, last seen as `ai-review-2.md`\n", prompt)
+        self.assertNotIn("report 1 of", prompt)
+        self.assertNotIn("report 3 of", prompt)
+
+    def test_a_gone_report_of_a_round_that_stopped_at_the_limit_is_named(self):
+        run = self.begin()
+        rule = next(s for s in run.pipeline["steps"] if s["id"] == "ai-review")["then"]["CHANGES_NEEDED"]
+        rule["max"] = 0
+        self.engine.save(run)
+        run = self.engine.retry(self.review(run))  # this round never sends its faults back
+        rule = next(s for s in run.pipeline["steps"] if s["id"] == "ai-review")["then"]["CHANGES_NEEDED"]
+        rule["max"] = 99
+        self.engine.save(run)
+        (self.kept() / "ai-review-1.md").unlink()
+        self.sent(3, run)
+        self.assertEqual(self.load().fresh_read["count"], 3)
+        self.assertIn("- report 1 of `ai-review`, last seen as `ai-review-1.md`\n", self.reader_prompt())
+
+    def test_a_round_that_left_no_report_is_named(self):
+        run = self.build(self.sent(2))
+        fresh_read.sent_back(self.engine, run, ["ai-review"])
+        self.assertTrue(fresh_read.holds(self.engine, run))
+        self.assertIn("- report 3 of `ai-review`, which left none\n", self.reader_prompt())
+
+    def test_no_report_is_called_gone_where_each_is_there(self):
+        self.sent(3)
+        self.assertNotIn("These reports are missing", self.reader_prompt())
 
     def test_another_command_can_take_the_lock_while_it_works(self):
         self.sent(3)
@@ -269,6 +303,16 @@ class TheStop(Reading):
         self.assertEqual(quarantine._outcome(self.engine.store.events(run))[0], "skip")
         (spent,) = [e for e in self.events("spent") if e["step"] == "fresh-read"]
         self.assertEqual(spent["usd"], 0.5)
+
+    def test_it_counts_for_no_quarantine_after_an_earlier_failure(self):
+        run = self.sent(1)
+        self.engine._stop_run(run, "The agent died.", "broken")
+        self.assertEqual(quarantine.latest(self.engine.store.history(), "repo", "DE-1"), "failed")
+        run = self.engine.retry(run)
+        self.sent(2, self.build(run))
+        self.answer()
+        self.assertEqual(self.tick().reason_code, "fresh-read")
+        self.assertEqual(quarantine.outcomes(self.engine.store.history(), "repo", "DE-1"), [("skip", "")])
 
     def test_the_log_has_one_start_and_one_end(self):
         self.sent(3)

@@ -15,7 +15,7 @@ At a count of three, the step the work went to waits. A new agent starts to read
 
 ## What it reads
 
-The reader gets the work item, the plan and the diff. It gets the answers and notes on the run. It also gets each report of the steps that sent work back.
+The reader gets the work item, plan, diff, answers and notes. It also gets each report of a step that found faults, sent back or not. Workshop lists for it each report that is lost or won't open.
 
 It can change nothing. It runs with no pane, in a checkout of its own. It takes the model, effort and time limit of `ai-review`.
 

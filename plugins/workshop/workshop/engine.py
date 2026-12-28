@@ -468,6 +468,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 return
         target = run.index_of(rule["goto"])
         if target <= run.step:  # going on regardless isn't another round
+            if verdict != "REJECTED":
+                from .features import fresh_read  # here, as `workshop update` loads no feature file
+
+                fresh_read.found(self, run, [step["id"], *(also or [])])
             run.loops[step["id"]] = used = run.loops.get(step["id"], 0) + 1
             if used > rule["max"]:
                 self._say_tried(run, step)
