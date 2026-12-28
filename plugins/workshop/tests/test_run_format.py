@@ -231,9 +231,12 @@ class BoardPane(Case):
         self.screen, inside = pty.openpty()
         self.addCleanup(os.close, self.screen)
         self.addCleanup(os.close, inside)
-        termios.tcsetwinsize(inside, (40, 160))
+        termios.tcsetwinsize(inside, (40, 300))
         self.inside, self.before, self.text = inside, termios.tcgetattr(inside), ""
-        self.board = subprocess.Popen([sys.executable, "-m", "workshop", "board"], cwd=Path(__file__).resolve().parents[1], env=os.environ | self.env | {"TERM": "xterm-256color"}, stdin=inside, stdout=inside, stderr=inside, start_new_session=True)
+        env = os.environ | self.env | {"TERM": "xterm-256color"}
+        for name in ("COLUMNS", "LINES"):  # GNU readline sets them in pytest, and curses takes them over the real size
+            env.pop(name, None)
+        self.board = subprocess.Popen([sys.executable, "-m", "workshop", "board"], cwd=Path(__file__).resolve().parents[1], env=env, stdin=inside, stdout=inside, stderr=inside, start_new_session=True)
         self.addCleanup(self.board.wait)
         self.addCleanup(self.board.kill)
 
