@@ -358,10 +358,13 @@ class GoesBack(Held):
         self.assert_unread(self.later(run))
 
     def test_no_commit_of_main_has_finished_checks(self):
-        run = self.at_ci()
-        self.base(check("test", "CANCELLED", link(1, 19)))
-        self.pr_red(TEST)
-        self.assert_unread(self.later(run))
+        for checks in ((), (check("workshop (2)", "SUCCESS", link(1, 12)),)):
+            with self.subTest(checks=checks):
+                self.setUp()
+                run = self.at_ci()
+                self.base(*checks)
+                self.pr_red(TEST)
+                self.assert_unread(self.later(run))
 
     def test_a_log_in_another_format(self):
         self.assert_went_back(self.judged([f"--- FAIL: {TEST} (0.00s)", "FAIL", "##[error]Process completed with exit code 1."]))
@@ -431,6 +434,39 @@ class MainMoves(Held):
         self.base(check("test", "IN_PROGRESS", link(3, 39)), sha="m3", under=("m2", "m1"))
         self.assert_waits(self.later(run))
 
+    def test_a_newest_commit_with_no_checks_leaves_it_to_the_one_before(self):
+        for under, waits in ((TEST, True), (OTHER, False)):
+            with self.subTest(under=under):
+                self.setUp()
+                run = self.waiting(TEST)
+                self.base_red(under, run=2, sha="m2")
+                self.base(sha="m3", under=("m2", "m1"))
+                run = self.later(run)
+                self.assert_waits(run) if waits else self.assert_went_back(run)
+
+    def test_a_commit_with_no_checks_over_one_that_runs_keeps_it(self):
+        run = self.waiting(TEST)
+        self.base(check("test", "IN_PROGRESS", link(2, 29)), sha="m2")
+        self.base(sha="m3", under=("m2", "m1"))
+        self.assert_waits(self.later(run, 5 * 3600))
+
+    def test_a_green_main_under_a_commit_that_reports_nothing_more_is_merged_in(self):
+        for why, newest in (("no checks", ()), ("no required check", (check("docs", "SUCCESS", link(3, 31)),))):
+            with self.subTest(why=why):
+                self.setUp()
+                run = self.waiting(TEST)
+                pushes = self.tools.pushes
+                self.base_green("m2")
+                self.base(*newest, sha="m3", under=("m2", "m1"))
+                self.tools.absent, self.tools.merge_in = frozenset({"m3"}), self.merged
+                run = self.later(run)
+                self.assertEqual((self.tools.merged_in, self.tools.pushes, run.current["id"], run.red_base), (["m3"], pushes + 1, "ci", {}), run.reason)
+
+    def test_a_cancelled_newest_commit_ends_it(self):
+        run = self.waiting(TEST)
+        self.base(check("test", "CANCELLED", link(2, 29)), sha="m2", under=("m1",))
+        self.assert_went_back(self.later(run))
+
     def test_a_new_log_of_main_with_no_answer_in_it_ends_the_wait(self):
         run = self.waiting(TEST)
         self.base_red(run=2, sha="m2", lines=pytest_lines(TEST, count=2))
@@ -465,20 +501,27 @@ class Formats(Held):
         self.assert_waits(run)
         self.assertIn("tests/a.bats: adds", run.held)
 
-    def no_test(self, ours, theirs, step="Lint", there="Lint", job="checks"):
-        """A job that names no test, red on both sides, beside the job that sums up the others."""
+    def no_test(self, ours, theirs, step="Lint", there="Lint", job="checks", named=TEST):
+        """A job that names no test, red on both sides, beside a named test and the job that sums up the others."""
         self.setUp()
         run = self.at_ci()
         self.base(self.job(1, 11, job, theirs, there), self.job(1, 19, "test", summed("failure success success"), "every part passed"))
         self.tools.ci = [self.job(5, 51, "checks", ours, step), self.job(5, 59, "test", summed("failure failure success"), "every part passed")]
+        if named:
+            self.on_base["m1"].append(self.job(1, 12, "workshop (2)", pytest_lines(named)))
+            self.tools.ci.append(self.job(5, 53, "workshop (3)", pytest_lines(named)))
         return self.later(run)
 
-    def test_a_job_with_no_test_name_holds_where_main_fails_it_at_the_same_step(self):
+    def test_a_job_with_no_test_name_holds_beside_a_named_test_where_main_fails_it_at_the_same_step(self):
         for why, theirs in (("same words", LINT), ("other words", ["docs/b.md: too long", *LINT])):
             with self.subTest(why=why):
                 run = self.no_test(LINT, theirs)
                 self.assert_waits(run)
-                self.assertEqual(run.held, "Waits for main to be green. It fails there too: checks, and 1 more.")
+                self.assertEqual(run.held, f"Waits for main to be green. It fails there too: {TEST}.")
+
+    def test_with_no_named_test_at_all_it_goes_back(self):
+        self.assert_went_back(self.no_test(LINT, LINT, named=""))
+        self.assertEqual(sorted(self.tools.logs_read), [link(5, 51), link(5, 59)])
 
     def test_a_job_with_no_test_name_goes_back_where_the_job_or_the_step_differs(self):
         for why, change in (("step", {"there": "free evals"}), ("job", {"job": "lint"})):
@@ -642,6 +685,33 @@ class WhichCommit(Held):
         self.base_green("m2")
         self.assert_went_back(self.later(run))
 
+    def under(self, newest, *before):
+        """A red PR, where the newest commit of main has these checks and the one before it has those."""
+        run = self.at_ci()
+        self.base(*before)
+        self.base(*newest, sha="m2", under=("m1",))
+        self.pr_red(TEST)
+        return self.later(run)
+
+    def test_a_newest_with_no_checks_leaves_it_to_the_one_before(self):
+        red = [self.job(1, 12, "workshop (2)", pytest_lines(TEST)), self.job(1, 19, "test", SUMMED, "every part passed")]
+        self.assert_waits(self.under((), *red))
+
+    def test_a_newest_with_no_checks_over_one_that_runs_is_looked_at_again(self):
+        self.assert_looks_again(self.under((), check("test", "IN_PROGRESS", link(1, 19))))
+
+    def test_a_newest_with_no_checks_over_a_green_one_sends_it_back(self):
+        self.assert_went_back(self.under((), check("test", "SUCCESS", link(1, 19))))
+        self.assertEqual(self.tools.logs_read, [])
+
+    def test_a_cancelled_newest_has_ended_with_no_failed_test(self):
+        red = [self.job(1, 12, "workshop (2)", pytest_lines(TEST)), self.job(1, 19, "test", SUMMED, "every part passed")]
+        self.assert_went_back(self.under((check("workshop (2)", "CANCELLED", link(2, 22)), check("test", "CANCELLED", link(2, 29))), *red))
+
+    def test_a_cancelled_check_beside_the_same_failures_holds(self):
+        newest = [self.job(2, 22, "workshop (2)", pytest_lines(TEST)), self.job(2, 29, "test", SUMMED, "every part passed"), check("slow", "CANCELLED", link(2, 28))]
+        self.assert_waits(self.under(newest, check("test", "SUCCESS", link(1, 19))))
+
     def test_a_newest_with_no_finished_commit_under_it_is_looked_at_again(self):
         run = self.at_ci()
         self.base(check("test", "IN_PROGRESS", link(1, 19)))
@@ -699,6 +769,14 @@ class BesideTheReviews(early.Early):
                 self.assertEqual((self.at_step(), self.run_.red_base), (("build", 1, False), {}))
                 self.assertIn(str(self.kept() / "ci.md") if said == early.BLOCKS else "CI is failing on", self.told())
 
+    def test_a_red_job_that_names_no_test_goes_back_alone(self):
+        self.review()
+        for checks, run in ((self.on_base["m1"], 1), (self.tools.ci, 5)):
+            checks[:] = [self.job(run, run * 10 + 1, "checks", LINT, "Lint")]
+        self.tools.required = []
+        self.says("ai-review", early.PASS)
+        self.assertEqual(self.at_step(), ("build", 1, False))
+
     def test_a_log_that_cant_be_read_goes_back(self):
         self.review()
         self.tools.logs[link(1, 12)] = ToolError("log not found")
@@ -753,6 +831,18 @@ class StillRunning(Held):
         self.tools.ci[-1] = check("slow", "SUCCESS", link(8, 81))
         self.assert_waits(self.later(run))
         self.assertEqual(len(self.tools.logs_read), 4)
+
+    def test_a_job_with_no_test_name_waits_for_the_checks_that_can_name_one(self):
+        run = self.at_ci()
+        self.tools.required = []
+        lint = [self.job(at, at * 10 + 1, "checks", LINT, "Lint") for at in (1, 5)]
+        self.base_red(TEST, run=2)
+        self.on_base["m1"].append(lint[0])
+        self.tools.ci = [lint[1], self.SLOW]
+        run = self.later(run)
+        self.assertEqual((run.current["id"], run.waits_for_base, run.loops.get("ci", 0)), ("ci", False, 0))
+        self.tools.ci[1] = self.job(8, 81, "slow", pytest_lines(TEST))
+        self.assert_waits(self.later(run))
 
     def test_a_failure_known_to_differ_goes_back_at_once(self):
         self.assert_went_back(self.judged(OTHER))
