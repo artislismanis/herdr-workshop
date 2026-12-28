@@ -28,7 +28,7 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 - The run is on [hold](hold.md). `workshop hold off <[repo/]key>` ends the hold.
 - You said no at the gate. `workshop retry` opens it for you alone.
 - You answered that the gate waits on data.
-- The [live check](../../../../docs/how-to/deploy.md#deploy) of the run failed, ran over budget or did not start. The same goes for one you [override or drop](#a-live-check-you-end-by-hand-has-not-passed).
+- The [live check](../../../../docs/how-to/deploy.md#deploy) of the run failed, ran over budget or did not start. You keep it too for one you [override or drop](#a-live-check-you-end-by-hand-has-not-passed).
 - Someone off the `steers` list [edited the title or description after your yes](#an-edit-after-your-yes).
 
 `Run.gate_no` in `store.py` decides who settles the gate. `workshop prove`, the board, `workshop status` and `workshop wait` ask it. Of these, `workshop prove` alone reads the risk and the steps again first.
@@ -39,7 +39,7 @@ A live check can stop with no verdict. You can end it with `workshop override <[
 
 The next tick opens the `release` gate and says the check didn't pass. `release.md` lists the line of the check with your other steps. The gate waits for you at any risk.
 
-Take every release step out of the PR and the work item to end the run as merged. The agent of the check can write `PASS` in `live-check.md` before it stops. That changes nothing.
+To end the run as merged, remove all release steps. Take them out of the PR and the work item. The agent of the check can write `PASS` in `live-check.md` before it stops. That changes nothing.
 
 ## A gate keeps its strictest reading
 
