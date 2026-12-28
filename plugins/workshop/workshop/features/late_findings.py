@@ -133,6 +133,9 @@ def post_draft(engine: Engine, cfg: dict[str, Any], delivery: Run, reply: Run, h
         return "the tick couldn't merge the PR after the review"
     draft, begun = reply.drafted, reply.body_begun or ""
     try:
+        top = (engine.tools.open_stack(delivery.pr) or [delivery.pr])[-1]
+        if why := merge_check(engine, cfg, delivery.repo, top, {delivery.pr: head})[0]:  # review_due() leaves key files out: late_findings.md
+            return why
         current = plain(engine.tools.pr_state(delivery.pr, fresh=True).get("body") or "")
         text = protected_edit.added_to(engine, reply, draft)
         sent = engine._scrub(reply, text)
