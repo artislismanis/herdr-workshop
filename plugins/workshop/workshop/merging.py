@@ -814,7 +814,7 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
     why, cells = merge_check(engine, cfg, name, url, keys=False)  # the key files are read once its checks and reviews pass
     if why:
         return "leave", why
-    from .features import key_files, second_check  # here, as features load this module
+    from .features import key_files, release_steps, second_check  # here, as features load this module
 
     files = cache(lambda: key_files.changed(engine, cfg, name, url, head) if keys else [])
     also = []  # why the Principal would get it, were there no key file
@@ -827,8 +827,8 @@ def hold(engine: Engine, cfg: dict[str, Any], url: str, head: str, reviewed: str
         return "leave", "it conflicts"
     if stack and gap["behind"]:  # an update would make a head no review has read
         return "leave", f"it is behind {gap['branch']}"
-    if landing_reads.release_steps(engine, run, pr):
-        also.append("it has release steps")
+    if before := release_steps.before_merge(landing_reads.release_steps(engine, run, pr)):
+        also.append(f"a step has to be done first: {before}")
         if files() == []:
             return "leave", also[-1]
     if checked := second_check.covers_cell(cfg, name, cells[-1]):

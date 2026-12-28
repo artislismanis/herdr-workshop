@@ -188,7 +188,7 @@ def part(title: str, lines: list[str]) -> list[str]:
 
 def waits(one: dict[str, Any]) -> str:
     far = f", {quoted(one['progress'])}" if one["progress"] else ""
-    when = "" if one["waiting_for"] == "prod" else f", next look from {one['next_look']}"
+    when = "" if one["waiting_for"] in ("prod", "the figure") else f", next look from {one['next_look']}"
     return f"{one['ref']} waits for {quoted(one['waiting_for'])}{far}{when}"
 
 
