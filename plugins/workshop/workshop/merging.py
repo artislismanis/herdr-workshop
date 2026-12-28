@@ -252,6 +252,8 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
         if still:
             raise ToolError(f"{refused}{still}") from refused
         raise
+    if not isinstance(said, Updating):
+        engine.typed = {}  # used up, so what is left after a merge belongs to one that waits
     if left and isinstance(said, Updating) and (entry := engine.store.read(MERGING).get(url)):
         wait_for(engine, url, entry | {"drafted": True})  # one that gives up later puts it back too
     return said

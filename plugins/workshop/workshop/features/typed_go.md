@@ -13,8 +13,8 @@ Type the action and the item in the Principal chat, and that is your go. A hook 
 
 - Capitals don't matter. `yes`, `ok`, `please` and `thanks` can stand beside a go.
 - One message can hold several goes. Put each on its own line, or put a comma or `and` between them.
-- A message with any other words saves nothing. That takes in a question, a bare `yes`, a number such as `3` and `merge #12 once CI is green`.
-- Two goes for one item in one message save nothing. Nor does a message with both a go and a `no`.
+- A message with any other words saves nothing, whatever they are. That takes in a question, a bare `yes`, a number such as `3` and `merge #12 once CI is green`.
+- Two goes for one item in one message save nothing. Nor does a message with both a go and [a word of refusal or delay](#taking-a-go-back). One option of a gate alone can hold such a word.
 - The hook never stops or changes your message. It calls GitHub only where the message holds a go.
 
 ### Taking a go back
@@ -23,8 +23,8 @@ Name the item, with one word of refusal or delay anywhere in the message. Worksh
 
 - The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
 - Name an item as `#12`, `my-app#12`, `my-app/12` or by its link. A bare `stop` takes nothing back, and the hook says nothing.
-- Words in a marked paste don't count. Nor do words in the change after `send back`.
-- An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option.
+- Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
+- An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.
 - A go that was used already stays used, and the reply says so.
 
 ### A number has to fit one repo
@@ -50,7 +50,7 @@ The go lifts the rating and the key files alone. It can tighten a merge that alr
 - Requested changes, a missing approval, an open thread or a run that hasn't finished.
 - An open decision that names the PR, or a `security` step passed by hand.
 
-The go is for the PR you name. In a stack, each layer below needs its own go or has to pass the table.
+The go is for the PR you name. In a stack, each layer below needs its own go or has to pass the table. A waiting merge higher up can leave out your go for a lower layer. The command then fails and names that go. It still counts, so the Principal can run its command.
 
 A new commit ends the go, a conflict fix by workshop too. An update that workshop made from the base doesn't, where its files are those of a clean merge. A new typed go lifts an earlier `workshop merge-cancel`. To end a merge that waits for its checks, use `merge-cancel`, as `no #12` takes back an unused go alone.
 

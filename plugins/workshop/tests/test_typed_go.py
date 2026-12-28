@@ -143,6 +143,8 @@ class Words(Typed):
         self.assertIn("more than one option", self.type("#1 do X"))
         self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Which?\nWhy now: Two fit.\nOption 1: Split it\nOption 2: Do not split it\nRecommendation: 1, it fits.\n")
         self.assertEqual(self.line(self.type("#1 do not split it"))[-1], "Do not split it")  # an option with a word of refusal is still that option
+        self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Split it?\nWhy now: It is big.\nOption 1: Yes\nOption 2: No\nRecommendation: 1, it fits.\n")
+        self.assertEqual((self.type("#1 no").count("Run `"), self.files()), (0, []))  # a no, also where an option has that name
         self.stop("1", stands="wait", step=1, reason=f"plan asks: {boxes.TWO}{boxes.TWO.replace('table?', 'name?')}")
         self.assertIn("Nothing was saved", self.type("#1 Add a table"))
 
@@ -269,6 +271,17 @@ class Ends(Typed):
         self.assertIn("another message", self.type("send back #1: rename it\nplease don't queue #7"))
         self.source.held.remove("ai")
         self.assertEqual(self.queue(), "Queued r/7.")
+
+    def test_a_go_beside_a_no_or_a_condition_is_never_saved(self):
+        self.gate()
+        for text in ("#1 accept it\nno, wait", "#1 accept it\nwait with that until CI is green", "don't do this yet\n#1 accept it", "#1 accept it\n#1 not now", "#1 accept it\n#1 no", "#1 accept it\n#1 not now, thanks", "wait\nsend back #1: rename it", "#1 accept it\n#7 do not split it"):
+            with self.subTest(text):
+                said = self.type(text)
+                self.assertIn("No go was saved", said)
+                self.assertNotIn("Run `", said)
+                self.assertEqual(self.files(), [])
+        for text in ("queue #7 once r/no-cache is in", "#1 accept it\nonce r#8 is in"):
+            self.assertEqual((self.type(text), self.files()), ("", []), text)
 
     def test_a_go_counts_again_only_where_the_command_failed(self):
         self.type("queue #7")
@@ -466,6 +479,12 @@ class Merged(test_without_me.Landing):
             change()
             self.refuses()
 
+    def test_a_merge_with_a_condition_is_never_saved_whatever_holds_the_word(self):
+        for text in ("once my-app/no-cache is in, merge #9", "after https://github.com/o/skip-list/pull/4 merges, merge #9", "wait/hold, merge #9", "once CI is green, merge #9"):
+            with self.subTest(text):
+                self.assertNotIn("is saved", self.type(text))
+                self.refuses()
+
     def test_a_go_lifts_an_earlier_cancel_and_a_later_cancel_ends_it(self):
         self.engine.store.write(CANCELLED, {URL: "you cancelled it"})
         self.type()
@@ -519,6 +538,26 @@ class Merged(test_without_me.Landing):
                 self.go(test_without_me.BOTH, act=("merge",))
             self.assertEqual({key: value for key, value in self.engine.store.read(MERGING)[URL].items() if key != "aside"}, entry)
             self.landed(False)
+
+    def test_a_go_for_a_layer_below_is_used_only_where_the_merge_goes_in_or_holds_it(self):
+        lower, table = "https://github.com/o/r/pull/8", test_without_me.BOTH
+        self.stack(lower)
+        self.prs["8"] = PULL | {"url": lower}
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-high"]}
+        waits = test_without_me.WAITS | {"no_go": True, "branch": "layer1", "target": {"base": "layer1", "onto": "main", "below": [lower]}, "since": self.engine.clock()}
+        for what, entry in (("no go", waits), ("an older go", waits | {"typed": {"o/r#8": {"head": "a0", "title": "A change", "cell": "S-high"}}}), ("a go by M", {key: value for key, value in waits.items() if key != "no_go"})):
+            with self.subTest(what):
+                self.engine.store.write(MERGING, {URL: entry})
+                self.type("merge #8", table)
+                with self.assertRaisesRegex(ToolError, f"doesn't hold the typed go for `workshop merge {lower}`"):
+                    self.go(table, act=("merge",))
+                self.assertTrue(question_guard.kept(self.engine, "merge", "o/r#8"))
+                self.assertEqual((self.merged, self.engine.store.read(MERGING)), ([], {URL: entry}))
+        self.engine.store.write(MERGING, {URL: entry | {"ready": True, "since": -9e5, "run": "repo/DE-1"}})  # one that a run lists stays saved after its merge
+        self.go(table, act=("merge",))
+        self.assertIn(URL, self.engine.store.read(MERGING))
+        self.assertEqual(self.merged, [True])
+        self.assertEqual(question_guard.kept(self.engine, "merge", "o/r#8"), {})
 
     def test_m_pressed_after_a_typed_go_is_a_full_go(self):
         self.waits()

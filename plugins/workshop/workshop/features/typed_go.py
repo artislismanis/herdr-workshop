@@ -13,7 +13,7 @@ from .. import acting, stops
 from .. import without_me as rules
 from ..backlog import github_repo
 from ..engine import STOPS, Engine
-from ..engine_base import CANCELLED, at_gate, pr_key
+from ..engine_base import CANCELLED, MERGING, at_gate, pr_key, typed_on
 from ..events import ID, NAME, Event, Field
 from ..launch import repo_of
 from ..merging import key_of, own_link, target_of, typed
@@ -58,6 +58,13 @@ class Go(NamedTuple):
         return self.key == key and self.repo.casefold() in ("", repo.casefold())
 
 
+class Message(NamedTuple):
+    goes: list[Go]  # each one to save
+    backs: list[Go]  # each item whose unused go it takes back
+    lost: str  # why a go in it isn't saved, where the person should hear of it
+    order: bool  # whether it is goes or a no and nothing else, which a later line of a change can't be
+
+
 class Remark(ToolError):
     """The words name an item but no decision that waits, so they are talk and the hook says nothing."""
 
@@ -69,33 +76,44 @@ def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
     return Go(act, found["repo"] or found["named"] or "", found["number"] or found["key"], said.strip(), words.strip())
 
 
-def read(text: str) -> tuple[list[Go], list[Go]]:
-    """The goes of a message, and what it takes back. One that holds any other words has no goes, but a no in it still counts. A change after `send back` runs to the end of the message."""
-    goes, talk = [], False
-    lines = text.strip().split("\n")
+def read(text: str) -> Message:
+    """Decides what a message means, so no caller judges its words. It gives goes only where it holds goes and nothing else. A change after `send back` runs to the end."""
+    goes, other = [], []
+    lines = PASTE.sub("\n\n", text).strip().split("\n")
     for at, line in enumerate(lines):
         if found := BACK.fullmatch(line := line.lstrip()):
             rest = lines[at + 1 :]
             goes.append(go_from("send back", found, "\n".join([line, *rest]), "\n".join([found["words"], *rest])))
-            lines = lines[:at]
+            lines = [*lines[:at], line[: found.start("words")]]
             break
         if found := OPTION.fullmatch(line := line.rstrip()):
-            if asks.plain(found["words"]) not in ("no", "not now"):
+            if asks.plain(found["words"]) in ("no", "not now"):
+                other.append(line)
+            else:
                 goes.append(go_from("option", found, line, found["words"]))
             continue
         for clause in [line] if GO.fullmatch(line) else filter(None, map(str.strip, CLAUSE.split(line))):
             if found := GO.fullmatch(clause):
                 goes.append(go_from(found["act"].lower(), found, clause))
-            else:
-                talk = talk or not (ONLY_EASY.fullmatch(clause) or REFUSED.search(clause))
-    return [] if talk else list(dict.fromkeys(goes)), refused_in("\n".join(lines))
+            elif not ONLY_EASY.fullmatch(clause):
+                other.append(clause)
+    goes = list(dict.fromkeys(goes))
+    backs = named_in("\n".join(lines)) if any(map(refuses, [*other, *(one.words for one in goes if one.act == "option")])) else []
+    lost = ""
+    if goes and not other and PASTED in text:
+        lost = "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."
+    elif goes and backs and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
+        lost = "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."
+    return Message([] if other or lost else goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
 
 
-def refused_in(text: str) -> list[Go]:
-    """Each item named in these words, where they hold a word of refusal or delay anywhere. A go taken back by mistake costs one more message."""
-    if not REFUSED.search(NAMED.sub(" ", text := LINK.sub(r"#\1", text))):
-        return []
-    return list(dict.fromkeys(go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(text)))
+def refuses(words: str) -> bool:
+    """Whether these words hold one of refusal or delay, outside the name of an item."""
+    return bool(REFUSED.search(NAMED.sub(" ", LINK.sub(r"#\1", words))))
+
+
+def named_in(text: str) -> list[Go]:
+    return list(dict.fromkeys(go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))))
 
 
 # The item
@@ -172,7 +190,7 @@ def settles(engine: Engine, run: Run, one: Go) -> dict[str, str]:
         return {"command": "approve", "words": ""}
     if one.act == "send back":
         lines = one.words.split("\n")[1:]
-        if any(goes and goes[0].act != "option" or backs and not BARE.sub("", line) for line, (goes, backs) in zip(lines, map(read, lines))):
+        if any(read(line).order for line in lines):
             raise ToolError("a later line reads as a go of its own, so the person sends that in another message")
         sent = question_guard.click_of(engine, run, cards[:1], [f"Send back: {one.words}"])
     elif one.words.isdecimal():
@@ -231,15 +249,13 @@ def to_save(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
 def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[str]:
     """Saves each go of a message, takes back what it says no to, and says what it did."""
     text = str(event.get("prompt") or "").strip()
-    goes, backs = read(PASTE.sub("\n\n", text))
+    message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
-    said = [taken_back(engine, one) for one in backs if one.said or one.repo.casefold() in repos]  # else words such as `and/or`
-    if PASTED in text:
-        return [*said, "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."] if goes else said
-    if backs and any(one.act != "option" or one.item not in [no.item for no in backs] for one in goes):  # an option can hold a word such as `not`
-        return [*said, "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."]
+    said = [taken_back(engine, one) for one in message.backs if one.said or one.repo.casefold() in repos]  # else words such as `and/or`
+    if message.lost:
+        return [*said, message.lost]
     found: dict[str, dict[str, Any]] = {}
-    for one in goes:
+    for one in message.goes:
         try:
             click = to_save(engine, cfg, one) | {"said": hide(one.said)}
         except Remark:
@@ -349,6 +365,9 @@ def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., Non
             engine.clicked = TYPED if mine else ""
             engine.store.write(CANCELLED, {link: why for link, why in was.items() if pr_key(link) not in goes})  # a new go lifts an earlier cancel
             act(bound=mine.get("target"))
+            entry = engine.store.read(MERGING).get(own_link(engine, cfg, url))
+            if loose := [question_guard.line_of(goes[key]) for key, go in engine.typed.items() if typed_on(entry, key) != go]:  # merge() clears them once nothing waits
+                raise ToolError(f"that merge waits, and it doesn't hold the typed go for {' and '.join(f'`{line}`' for line in loose)}. That go still counts, so run its own command.")
     except STOPS as failed:
         if goes:
             engine.store.write(CANCELLED, was | engine.store.read(CANCELLED))
