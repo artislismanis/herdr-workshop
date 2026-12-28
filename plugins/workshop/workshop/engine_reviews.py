@@ -668,7 +668,7 @@ class Reviews:
     def _cost_your_review(self, run: Run) -> None:
         if not run.handed_at:
             return
-        spent = self.tools.spent(Path(run.worktree), run.handed_at, self.clock())
+        spent = self._unbilled(run, run.handed_at, self.clock())
         run.handed_at = 0.0
         if spent["turns"]:
             self.store.event(run, "spent", step="your-review", **spent)

@@ -345,7 +345,7 @@ EVENTS = {
         "2026-10-31",
         "What a round of an agent step, your talk with a draft's agent in your-review, an Operator's or a reconcile look, a chat call, a check of a review's findings, a judging of fix premises, a scorer's grade or a `workshop rate` read used.",
         {
-            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, or a chat call's name", mark=ID),
+            "step": Field("the step's id, `your-review`, `principal`, `lead`, `operator`, `follow-ups`, `score`, `publish` for an agent publisher, `size` or `risk` for `workshop rate`, or a chat call's name", mark=ID),
             "turns": Field("the agent's turns", mark=NUMBER),
             "model": Field("the model most turns used, empty if there were none", "2026-11-01", mark=NAME),
             "tokens_in": Field("input tokens, cache writes and reads included", mark=NUMBER),
@@ -357,6 +357,7 @@ EVENTS = {
             "stops": Field("whether an Operator's look was at a stop, which has a cap of its own", "2026-12-25", mark=NUMBER),
             "round": Field("an agent step's round, as in its agent's telemetry tags", "2026-12-22", mark=NUMBER),
             "session_id": Field("the session with the most turns in an agent step's round", "2026-12-22", mark=ID),
+            "ids": Field("the id of each message an agent step's round or `your-review` counted, so none is counted twice", "2026-12-28"),
             "asked": Field("whether an agent step's round stopped to ask you something", mark=NUMBER),
             "cache_write_5m": Field("input tokens written to the 5-minute cache", "2026-11-28", mark=NUMBER),
             "cache_write_1h": Field("input tokens written to the 1-hour cache", "2026-11-28", mark=NUMBER),
