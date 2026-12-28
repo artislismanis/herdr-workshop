@@ -75,10 +75,11 @@ class Events(unittest.TestCase):
                 else:
                     self.store.note("r", "1", kind, **dict.fromkeys(given))
                 logged[kind] |= set(given)
-        self.assertEqual(spread, {"spent", "finding", "step", "sent_to", "trial_verdict", "week_figure", *ending}, "log what a new ** passes here too")
+        self.assertEqual(spread, {"spent", "finding", "decided", "step", "sent_to", "trial_verdict", "week_figure", *ending}, "log what a new ** passes here too")
         for kind in ending:
             logged[kind].add("outcome")  # spread in by `Run.conclude`, only where the event ended the run
         logged["sent_to"].add("note")  # spread in only for a no at a gate
+        logged["decided"].add("place")  # spread in only for a decision on the list, not for a follow-up
         logged["finding"].add("reason")  # spread in only where something was said
         logged["finding"].add("cause")  # spread in only on a blocking finding
         logged["step"].add("peak_context")  # spread in only where a round recorded one
