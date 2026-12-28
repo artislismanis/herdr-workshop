@@ -49,6 +49,8 @@ ALLOWED = {
     "plugins/workshop/tests/test_stats.py": STEPS,
     "plugins/workshop/tests/test_tasks_prompt_reads.py": {"ticket"},
     "plugins/workshop/tests/test_work_item_names.py": {"ticket", "tickets"},
+    # A helper of these tests has this name, which a test of the review calls.
+    **dict.fromkeys((f"plugins/workshop/tests/test_{name}.py" for name in ("typed_go", "typed_merge_new_title")), {"landed"}),
 }
 
 
