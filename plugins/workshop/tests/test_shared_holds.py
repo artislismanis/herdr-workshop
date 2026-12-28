@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import contextlib
+import copy
 import io
 import json
 import random
@@ -11,7 +12,9 @@ from unittest import mock
 
 import test_land
 from cli_patch import cli_patch
+from fakes import old_order
 from test_land import GREEN, RUNNING, URL
+from workshop import profiles
 from workshop.boardview import Standing
 from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING, listed_prs, one_spelling
 from workshop.features import asks
@@ -131,15 +134,20 @@ class Both(Holds):
         self.assertEqual(self.merged, [(URL, "a1")])
 
     def test_a_security_step_that_send_to_went_past_counts_as_passed_by_hand(self):
-        steps = self.run_.pipeline["steps"]
-        steps += [{"id": "security", "kind": "agent", "prompt": "security.md", "read_only": True, "verdict": ["PASS"]}, {"id": "pr-text", "kind": "agent", "prompt": "pr-text.md", "read_only": True}]  # after `ai-review`, as in delivery.toml
-        self.change(stands="stop", step=self.run_.index_of("ai-review"), phase="")
-        with mock.patch.object(self.engine, "advance", lambda run: run):
-            self.run_ = self.engine.send_to(self.run_, "pr-text", "Go on")
-        self.change(pr=URL, stands="finished", pushed="a1", opened=False, step=len(self.run_.pipeline["steps"]))
-        with self.assertRaisesRegex(ToolError, SECURITY):
-            self.principal()
-        self.assertEqual(self.merged, [])
+        shipped = profiles.build("M-medium", profiles.shipped()["M-medium"])
+        for pipeline, at, to, held in ((shipped, "ai-review", "pr-text", True), (shipped, "qa", "open-pr", False), (old_order(shipped), "ai-review", "open-pr", True)):
+            with self.subTest(at=at, to=to):
+                self.doCleanups()
+                self.setUp()
+                self.ready()
+                self.change(pr="", pipeline=copy.deepcopy(pipeline), stands="stop", phase="")
+                self.change(step=self.run_.index_of(at))
+                with mock.patch.object(self.engine, "advance", lambda run: run):
+                    self.run_ = self.engine.send_to(self.run_, to, "Go on")
+                self.change(pr=URL, stands="finished", pushed="a1", opened=False, step=len(self.run_.pipeline["steps"]))
+                with self.assertRaisesRegex(ToolError, SECURITY) if held else contextlib.nullcontext():
+                    self.principal()
+                self.assertEqual(self.merged, [] if held else [(URL, "a1")])
 
     def test_the_board_lists_a_pr_held_over_security_under_needs_you(self):
         self.passed_security()
