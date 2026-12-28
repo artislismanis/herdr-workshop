@@ -24,7 +24,7 @@ from workshop.engine import Stop  # noqa: E402
 from workshop.engine_base import Outlet  # noqa: E402
 from workshop.launch import adrs_for, budget_for, needs_labels_for, risk_for, running  # noqa: E402
 from workshop.pipeline import PipelineError, load  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
+from workshop.shell import ToolError, run  # noqa: E402
 from workshop.sources import MarkdownSource, PrepareSource, WorkItem  # noqa: E402
 from workshop.store import SIZING, Run, Store, run_from  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
@@ -236,7 +236,7 @@ class Sweeping(unittest.TestCase):
         self.assertEqual(self.due(30, "monthly"), 1)
 
     def test_a_sweep_waits_for_a_free_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=False, sweeping="", over=False, repo="r", wake_at=0.0, queued_at=0.0, your_turn=False, waits_for_base=False)]
         self.assertEqual(self.due(max_active=1), 0)
 
     def test_limits_hold_a_sweep_back(self):
@@ -344,7 +344,7 @@ class Preparing(unittest.TestCase):
         self.assertTrue(self.begin("r/7").kwargs["restart"])
 
     def test_preparing_never_takes_a_delivery_slot(self):
-        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=True), mock.Mock(stands="working", preparing=False, wake_at=0.0, queued_at=0.0, your_turn=False)]
+        self.engine.store.all.return_value = [mock.Mock(stands="working", preparing=True), mock.Mock(stands="working", preparing=False, wake_at=0.0, queued_at=0.0, your_turn=False, waits_for_base=False)]
         self.assertEqual(len(running(self.engine)), 1)
 
     def test_a_work_item_being_prepared_isnt_started(self):
@@ -728,6 +728,24 @@ class ReviewRepo(unittest.TestCase):
     def test_anything_else_is_not_a_pr(self):
         with self.assertRaisesRegex(KeyError, "not a PR link"):
             repo_of(self.CFG, "12; rm -rf /")
+
+    def test_a_link_with_any_character_off_the_list_is_not_a_pr(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run("git", "init", "-q", tmp.name)
+        run("git", "-C", tmp.name, "remote", "add", "origin", "https://github.com/o/r.git")
+        cfg = {"repos": {"mine": {"path": tmp.name}}}
+        self.assertEqual(repo_of(cfg, "https://github.com/o/r/pull/9"), ("mine", "9"))
+        for link in (
+            "https://\u00a0.github.com/o/r/pull/9",
+            "https://a\u2003b.github.com/o/r/pull/9",
+            "https://\u3000.github.com/o/r/pull/9",
+            "https://github.com/o/r/pull/1\u0669",
+            "https://github.com/\u00a0o/r/pull/9",
+            "https://github.com/o/r\u00a0/pull/9",
+        ):
+            with self.subTest(ascii(link)), self.assertRaisesRegex(KeyError, "not a PR link"):
+                repo_of(cfg, link)
 
 class Lock(unittest.TestCase):
     def setUp(self):

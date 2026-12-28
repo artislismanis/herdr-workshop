@@ -108,7 +108,7 @@ class Notices(unittest.TestCase):
                 self.assertEqual(self.sent, [])
                 self.look(at + 1800)
                 self.look(at + 2100)
-                self.assertEqual(self.sent, [("7 is waiting on you", said)])
+                self.assertEqual(self.sent, [("r/7 is waiting on you", said)])
 
     def test_a_later_event_does_not_put_it_off(self):
         run, at = self.stop()
@@ -129,14 +129,14 @@ class Notices(unittest.TestCase):
         self.look(at + 2400)
         self.store.write(SNOOZED, {})
         self.look(at + 2700)
-        self.assertEqual(len([body for title, body in self.sent if title == "7 is waiting on you"]), 1)
+        self.assertEqual(len([body for title, body in self.sent if title == "r/7 is waiting on you"]), 1)
 
     def test_a_new_stop_gets_a_new_notice(self):
         _, at = self.stop()
         self.look(at + 1800)
         _, at = self.stop()
         self.look(at + 1800)
-        self.assertEqual([title for title, _ in self.sent].count("7 is waiting on you"), 2)
+        self.assertEqual([title for title, _ in self.sent].count("r/7 is waiting on you"), 2)
 
     def test_a_notice_stands_for_the_reminder_only_where_you_were_at_work(self):
         for stopped, again in ((10, 0), (2, 1)):
@@ -149,7 +149,7 @@ class Notices(unittest.TestCase):
                 self.assertEqual(len(self.sent), 1 + again)
 
     PR = "https://github.com/o/r/pull/7"
-    TITLE = "7 is waiting on you"
+    TITLE = "r/7 is waiting on you"
 
     def notices(self):
         return [body for title, body in self.sent if title == self.TITLE]
@@ -216,6 +216,35 @@ class Notices(unittest.TestCase):
         self.store.save(run)
         self.look(at + 2700)
         self.assertEqual(len(self.notices()), 1)
+
+    def titled(self, run, title):
+        (self.store.files(run) / "work-item.md").write_text(f"# 7: {title}\n", encoding="utf-8")
+
+    def test_the_title_of_a_notice_has_the_saved_title_of_the_work_item(self):
+        token = "ghp_" + "a1B2" * 9
+        for name, title, said in (
+            ("short", "Fix tax", "r/7 Fix tax"),
+            ("long", "word " * 40, "r/7 " + ("word " * 40)[:75] + "…"),
+            ("unsafe", f"Fix\x1b[2J\u200b tax {token}", "r/7 Fix [2J tax <hidden secret>"),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                run, at = self.stop()
+                self.titled(run, title)
+                self.look(at + 1800)
+                self.assertEqual(self.sent, [(said, "It broke.")])
+                self.assertLessEqual(len(said), 80)
+
+    def test_a_folded_reply_with_no_title_of_its_own_uses_the_one_of_its_work_item(self):
+        owner = make("7", "finished", pr=self.PR, opened=True)
+        self.store.save(owner)
+        self.titled(owner, "Fix tax")
+        reply = make("reply-7", "stop", reason="It broke.", pr=self.PR, replying=True)
+        self.store.save(reply)
+        with logged(MONDAY_NINE):
+            self.store.event(reply, "stop", reason=reply.reason)
+        self.look(MONDAY_NINE + 1800)
+        self.assertEqual(self.sent, [("r/reply-7 Fix tax", "It broke.")])
 
 
 if __name__ == "__main__":

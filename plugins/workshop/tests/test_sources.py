@@ -263,13 +263,14 @@ class LongSections(unittest.TestCase):
 
     def test_jira_reads_the_newest_attached_section_in_full(self):
         source = JiraSource("etl", "ai", [], {"base_url": "https://x.test/", "email": "a@b", "token": "t"})
+        me = {"accountId": "me"}
         fields = {"summary": "S", "description": "Short", "comment": {"comments": []}, "attachment": [
-            {"filename": "design.md", "created": "1", "content": "https://x.test/old"},
-            {"filename": "design.md", "created": "2", "content": "https://x.test/new"},
-            {"filename": "screenshot.png", "created": "3", "content": "https://x.test/png"}]}
+            {"filename": "design.md", "author": me, "created": "1", "content": "https://x.test/old"},
+            {"filename": "design.md", "author": me, "created": "2", "content": "https://x.test/new"},
+            {"filename": "screenshot.png", "author": me, "created": "3", "content": "https://x.test/png"}]}
         read = mock.MagicMock()
         read.return_value.__enter__.return_value.read.return_value = b"The whole design"
-        with mock.patch.object(source, "_call", return_value={"fields": fields}), mock.patch("workshop.sources.urllib.request.urlopen", read):
+        with mock.patch.object(source, "_call", side_effect=lambda method, path: me if path == "myself" else {"fields": fields}), mock.patch("workshop.sources.urllib.request.urlopen", read):
             work_item = source.get("AB-1")
         self.assertIn("The whole design", work_item.body)
         self.assertEqual(work_item.design_file, "The whole design")

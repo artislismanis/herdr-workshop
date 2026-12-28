@@ -5,8 +5,8 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ SECONDS = 60  # each, as a tick holds the lock while it waits
 # No tokens: a scanner reads files an agent wrote.
 KEPT_ENV = {"PATH", "HOME", "TMPDIR", "LANG", "XDG_CACHE_HOME", "XDG_DATA_HOME", "UV_CACHE_DIR", "UV_OFFLINE", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 GITLEAKS_FILES = (".gitleaks.toml", ".gitleaksignore")  # gitleaks obeys these in the folder it scans
+CONFIG = "[extend]\nuseDefault = true\n"
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,10 @@ class Scanner:
     takes: Callable[[Path], bool]
     read: Callable[[Any], list[tuple[str, int, str]]]  # path, line and rule of each finding in its JSON
     each_file: bool = True  # else it scans the folder
+
+
+class Missing(str):
+    """Why nothing is known, where the scanner isn't installed. Any other reason is a scan that failed."""
 
 
 def _python(path: Path) -> bool:
@@ -88,7 +93,7 @@ def _copy(work: Path, tree: Path, names: list[str]) -> dict[str, str]:
 def _one(scanner: Scanner, tree: Path, config: Path, copies: dict[str, str], env: dict[str, str]) -> str:
     beside = tree.parent  # where they run, so a file in the change, such as one for mise, can't steer what starts
     if not shutil.which(scanner.tool):
-        return f"- `{scanner.name}` skipped: `{scanner.tool}` is not on PATH"
+        return Missing(f"- `{scanner.name}` skipped: `{scanner.tool}` is not on PATH")
     try:
         files = [f"{tree.name}/{copy}" for copy in copies if scanner.takes(tree / copy)]
         if not files:
@@ -120,10 +125,46 @@ def scan(work: Path, names: list[str]) -> str:
         return "- Every scanner skipped, so nothing is known: workshop couldn't copy the changed files"
 
 
+def _own_name(name: str) -> str:
+    """The name a file from a commit gets on disk. It is never the one in the commit, which can lead out of the folder, but keeps what the rules of `gitleaks` go by."""
+    from .app_evidence import LOCKFILES  # here, as it imports a module that imports this one
+
+    last = name.rsplit("/", 1)[-1].lower()
+    ending = re.search(r"\.[a-z0-9]{1,16}$", last)
+    return next((own for own in (*LOCKFILES, "nuget.config") if own.lower() == last), f"file{ending[0] if ending else ''}")
+
+
+def leaks(added: list[tuple[str, dict[int, str]]], whole: Sequence[dict[int, str]] = ()) -> tuple[list[str], str]:
+    """The rule and place of each secret `gitleaks` finds in these lines, given by file and number, and why nothing is known where it couldn't look, `Missing` where it isn't installed. `whole` has all lines of each file, as a secret can start on an old one."""
+    def touching(found: Any) -> list[tuple[str, int, str]]:
+        lines = [added[int(Path(f["File"]).parent.name)][1] for f in found]
+        return _gitleaks([f for f, new in zip(found, lines) if not f["StartLine"] or any(n in new for n in range(f["StartLine"], f.get("EndLine", f["StartLine"]) + 1))])  # line 0 is a rule on the name alone
+
+    env = {key: value for key, value in os.environ.items() if key in KEPT_ENV}
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            tree, config, copies = Path(folder) / "tree", Path(folder) / "gitleaks.toml", {}
+            tree.mkdir()
+            config.write_text(CONFIG, encoding="utf-8")
+            for at, (name, lines) in enumerate(added):
+                if lines:
+                    copy, text = f"{at}/{_own_name(name)}", whole[at] if whole else lines  # a folder each, as two commits can add to one file
+                    (tree / copy).parent.mkdir()
+                    (tree / copy).write_text("".join(f"{text.get(number, '')}\n" for number in range(1, max(text) + 1)), encoding="utf-8")
+                    copies[copy] = name
+            said = _one(replace(SCANNERS[0], read=touching), tree, config, copies, env)
+    except OSError:
+        return [], "workshop couldn't copy the lines for `gitleaks`"
+    if isinstance(said, Missing):
+        return [], Missing(said.removeprefix("- "))
+    found = [line.removeprefix("- `gitleaks` ") for line in said.splitlines() if line.startswith("- `gitleaks` `")]
+    return found, said.removeprefix("- ") if " skipped" in said and not found else ""
+
+
 def _scan(work: Path, names: list[str], env: dict[str, str]) -> str:
     with tempfile.TemporaryDirectory() as folder:
         tree, config = Path(folder) / "tree", Path(folder) / "gitleaks.toml"
         tree.mkdir()
-        config.write_text("[extend]\nuseDefault = true\n", encoding="utf-8")
+        config.write_text(CONFIG, encoding="utf-8")
         copies = _copy(work, tree, names)
         return "\n".join(_one(scanner, tree, config, copies, env) for scanner in SCANNERS)

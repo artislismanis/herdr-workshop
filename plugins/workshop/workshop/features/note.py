@@ -13,7 +13,7 @@ from ..reason_codes import ON_HOLD
 from ..said import FROM_PRINCIPAL, PICK, PERSON, PRINCIPAL as CHAT  # who left a note that is no word of a person
 from ..shell import ToolError
 from ..store import Run
-from . import Command, hidden_check
+from . import Command, hidden_check, question_guard
 
 USAGE = "note <[repo/]key> <text> [--stop] [--no-done-line | --done-line <n> <new line>]"
 PLANNER = "tasks"
@@ -120,8 +120,9 @@ def _end_work(engine: Engine, run: Run) -> str:
     wrong = ""
     try:
         if run.command_pid:
-            engine.tools.stop_command(run.command_pid)
-        run.command_pid, run.preflighting = 0, False
+            engine.tools.stop_command(run.command_pid, started=run.command_started)
+        run.set_command()
+        run.preflighting = False
         engine._restore_proof(run)
         engine._take_out_hidden(run)
     except STOPS as failed:
@@ -228,6 +229,8 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
     writer = run.pipeline["steps"][run.index_of(hidden.STEP)] if hidden.in_pipeline(run.pipeline) else None
     rewrite = bool(plan and writer and run.step >= run.index_of(hidden.STEP))
     moves = rewrite and at != hidden.STEP
+    if moves and by != PICK and question_guard.needs_click(engine, run):
+        raise ToolError(f"{name} waits at a gate, and this note would take it off. Nothing is sent yet. Leave it from your own terminal, or settle the gate first. {question_guard.to_the_box(name)}")
     before, wrong = _stopped_for(run), ""
     if rewrite:
         hidden_check.forget(run)
@@ -274,7 +277,7 @@ def note_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
     locked(lambda: print(note(engine, argv)))
 
 
-COMMANDS = {"note": Command(USAGE, 2, note_command)}
+COMMANDS = {"note": Command(USAGE, 2, note_command, does="What it does: Leaves guidance for the agent that builds. A build agent at work gets it at once. At any later step it stays unread. `--stop` also ends the step at work and stops the run. The work item then gets a comment and is marked blocked. Edits with no commit stay. `--done-line` changes the plan. It can send the run back to `acceptance-tests`, with a comment on the work item.\nNext: A run with an unread note goes back to `build` before it ships, even with its reviews passed. After `--stop`, the run stays stopped until it is set going again.\nUndo: A note can't be taken back. A second note can correct it.")}
 
 EVENTS = {
     "note_left": Event(

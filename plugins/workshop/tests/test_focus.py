@@ -27,7 +27,7 @@ from workshop import features, tools  # noqa: E402
 from github_fakes import CODEQL, DEPENDABOT, OWN, github, job  # noqa: E402
 from test_own_folders import refused  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import VERDICTS  # noqa: E402
+from workshop.engine_base import BESIDE, VERDICTS  # noqa: E402
 from workshop.without_me import DUE, NO_VERDICT, RUNNING, UNREVIEWED  # noqa: E402
 from workshop.features import focus  # noqa: E402
 from workshop.launch import running  # noqa: E402
@@ -213,8 +213,29 @@ def judged_and_snoozed(w):
     w.store.write("snoozed.json", {PR: {"until": NOW + 60, "change": ""}})
 
 
+def last_good(w, minutes):
+    w.store.write("tick-health.json", {"good": ago(minutes)})
+    for patch in (mock.patch.object(focus.time, "clock_gettime", lambda clock: 3600.0), mock.patch.object(focus.schedule, "show", lambda: "on, every 5min")):
+        patch.start()
+    w.addCleanup(mock.patch.stopall)
+
+
+def on_github(w, repo=None):
+    w.cfg["repos"]["r"] = repo or {"path": str(w.root), "source": "github", "needs_labels": False}
+
+
+def claimed(w, *keys, minutes=11):
+    """GitHub lists these as taken, and `lost` first saw them this long ago."""
+    on_github(w)
+    w.store.write(focus.LOST, {f"r/{key}": ago(minutes) for key in keys})
+    patch = mock.patch("workshop.etags.read", lambda *a, **k: [{"number": int(key)} for key in keys])
+    patch.start()
+    w.addCleanup(patch.stop)
+
+
 # By check: the setups that show its line, then those that don't.
 CASES = {
+    "stale_tick": ([lambda w: last_good(w, 31)], [lambda w: last_good(w, 29), lambda w: None]),
     "top": (
         [lambda w: (w.top(), w.event("step", 11)), lambda w: w.store.write(focus.TOP, {"item": "r/1"}), lambda w: w.top(stands="stop"), lambda w: w.top(stands="finished", left_as="merged"), lambda w: w.run_(), lambda w: w.run_(step=GATE, stands="wait"), lambda w: w.poll(("9", "queued"))],
         [lambda w: (w.top(), w.event("step", 1)), lambda w: w.poll(("9", "new"))],
@@ -231,9 +252,19 @@ CASES = {
             lambda w: snoozed(w, {"until": 0, "change": "open|abc|stop|build|why"}),
         ],
     ),
+    "lost": (
+        [lambda w: claimed(w, "9")],
+        [
+            lambda w: claimed(w, "9", minutes=9),
+            lambda w: claimed(w),
+            lambda w: (claimed(w, "9"), w.run_("9")),
+            lambda w: (claimed(w, "9"), w.run_("9", stands="finished")),
+            lambda w: (claimed(w, "9"), w.run_("9", stands="finished", left_as="dropped")),
+        ],
+    ),
     "quiet": (
         [lambda w: quiet(w, 16)],
-        [lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
+        [lambda w: w.run_(step=SECURITY, phase=BESIDE, worktree="/w", started_at=ago(60)), lambda w: quiet(w, 14), lambda w: quiet(w, 40, helper=2), lambda w: w.run_(worktree="/w", started_at=ago(60), resumes_at=NOW - 60), lambda w: w.run_(step=TALK, worktree="/w", started_at=ago(60)), lambda w: w.run_(step=CI, worktree="/w", started_at=ago(60))],
     ),
     "double": ([lambda w: (w.run_(pr=PR), w.run_("2", pr=PR))], [lambda w: (w.run_(pr=PR), w.run_("2", pr=PR, stands="finished"))]),
     "clash": (
@@ -732,6 +763,142 @@ class Command(World):
                 unread = [line for line in lines if line["unread"] and cannot in line["text"]]
                 self.assertTrue(unread and unread[0]["text"].startswith("Can't tell"), lines)
                 self.assertTrue(check == "not_installed" or any(line["check"] == "not_installed" for line in lines))
+
+
+class Lost(World):
+    """A work item workshop took, with no saved run."""
+
+    LINE = "r/9 has been taken with no run for 11 minutes: `workshop start r 9`"
+
+    def setUp(self):
+        super().setUp()
+        self.open: dict[str, list[int] | None] = {}  # by checkout folder, and None is a failed read
+        self.asked: list[str] = []
+        self.now = NOW
+        self.engine.clock = lambda: self.now
+
+        def read(url, shape, cwd=None, *, stored=False):
+            self.asked.append(url)
+            keys = self.open.get(cwd.name, [])
+            if keys is None:
+                raise ToolError("no answer")
+            return [{"number": key} for key in keys]
+
+        patch = mock.patch("workshop.etags.read", read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        on_github(self, {"path": str(self.root / "one"), "source": "github"})
+
+    def many(self):
+        """A repo with several sources, two of them on GitHub."""
+        sources = [{"provider": "github", "prefix": name, "path": str(self.root / name)} for name in ("gh", "other")]
+        sources.append({"provider": "markdown", "prefix": "md", "intents": str(self.root / "none")})
+        on_github(self, {"path": str(self.root), "sources": sources})
+
+    def later(self, minutes):
+        self.now = NOW + 60 * minutes
+        return self.said("lost")
+
+    def saved(self):
+        path = self.store.state_path(focus.LOST)
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def test_a_lost_work_item_gets_its_line_only_past_the_limit_from_the_first_look(self):
+        self.open["one"] = [9]
+        self.assertEqual((self.later(0), self.later(10), self.later(11)), ("", "", self.LINE))
+
+    def test_only_the_open_issues_with_the_claimed_label_are_read(self):
+        self.lines()
+        self.assertEqual([url.split("?")[1] for url in self.asked], ["state=open&per_page=100&page=1&labels=ai-claimed"])
+
+    def test_every_page_of_claimed_issues_is_read(self):
+        def read(url, *a, **k):
+            return [{"number": n} for n in range(1, 101)] if "page=1&" in url or "page=2&" in url else [{"number": 500}]
+
+        with mock.patch("workshop.etags.read", read):
+            self.later(0)
+            self.assertIn("r/500 has been taken", self.later(11))
+
+    def test_a_github_source_among_several_is_checked_and_the_others_are_not(self):
+        self.many()
+        self.open["gh"] = [9]
+        self.later(0)
+        self.assertEqual(self.later(11), "r/gh:9 has been taken with no run for 11 minutes: `workshop start r gh:9`")
+        self.assertEqual([line for line in self.lines() if line["check"] == "lost" and line["unread"]], [])
+
+    def test_a_limit_of_your_own_counts(self):
+        self.cfg["focus"] = {"lost": 0}
+        self.open["one"] = [9]
+        self.later(0)
+        self.assertIn("for 1 minutes", self.later(1))
+
+    def test_a_work_item_that_stops_being_lost_waits_again(self):
+        self.open["one"] = [9]
+        self.later(0)
+        self.open["one"] = []
+        self.later(5)
+        self.open["one"] = [9]
+        self.assertEqual((self.later(11), self.later(22)), ("", self.LINE))
+
+    def test_a_failed_read_is_said_and_keeps_the_first_look(self):
+        self.open["one"] = [9]
+        self.later(0)
+        self.open["one"] = None
+        self.assertEqual(self.later(5), "Can't tell which taken work items have no run: r: no answer")
+        self.open["one"] = [9]
+        self.assertEqual(self.later(11), self.LINE)
+
+    def test_one_failed_source_of_several_is_said_and_the_other_still_counts(self):
+        self.many()
+        self.open |= {"gh": [9], "other": [3]}
+        self.later(0)
+        self.open["other"] = None
+        said = self.later(11)
+        self.assertIn("r/gh:9 has been taken", said)
+        self.assertIn("Can't tell which taken work items have no run: r: other: no answer", said)
+        self.open["other"] = [3]
+        self.assertIn("r/other:3 has been taken with no run for 12 minutes", self.later(12))
+
+    def test_the_look_changes_no_run_and_calls_nothing_that_writes(self):
+        self.open["one"] = [9]
+        self.run_("1")
+        runs = {path.name: path.read_bytes() for path in (self.store.root / "runs").iterdir()}
+        with mock.patch("workshop.sources.run") as wrote:
+            self.later(0)
+            self.later(11)
+        wrote.assert_not_called()
+        self.assertEqual({path.name: path.read_bytes() for path in (self.store.root / "runs").iterdir()}, runs)
+
+    def test_property_a_second_look_keeps_each_first_seen_time(self):
+        rng = random.Random(1528)
+        for case in range(60):
+            self.doCleanups()
+            self.setUp()
+            self.open["one"] = rng.sample(range(1, 20), rng.randint(0, 6))
+            for key in self.open["one"]:
+                if rng.random() < 0.3:
+                    self.run_(str(key))
+            self.later(0)
+            first = self.saved()
+            self.later(rng.randint(0, 200))
+            with self.subTest(case=case, open=self.open["one"]):
+                self.assertEqual(self.saved(), first)
+
+    def test_property_a_failed_read_never_drops_a_first_seen_time(self):
+        rng = random.Random(1528)
+        for case in range(60):
+            self.doCleanups()
+            self.setUp()
+            self.many()
+            known = {}
+            for minute in range(8):
+                self.open |= {name: rng.choice((None, rng.sample(range(1, 6), rng.randint(0, 3)))) for name in ("gh", "other")}
+                self.later(minute)
+                now = self.saved()
+                if None in (self.open["gh"], self.open["other"]):
+                    with self.subTest(case=case, minute=minute, open=self.open):
+                        self.assertEqual({item: now.get(item) for item in known}, known)
+                known = now
 
 
 class Unread(World):

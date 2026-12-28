@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .engine_base import STOPS
+from .engine_base import STOPS, Stop
 from .engine_base import NUDGE
 from .reason_codes import RETRIES
 from .rules import CI, DIED, GITHUB, GONE, MISSING, QUIET, TIME, WATCH_MORE, Rule, match
@@ -21,7 +21,7 @@ class Rules:
         if limit := limited_by(sys.exception()):
             self._wait_for_github(run, limit)
             return
-        if run.restarted[:1] == [step["id"]] and isinstance(sys.exception(), STOPS):  # the restart itself failed, so the rule hasn't had its go
+        if run.restarted[:1] == [step["id"]] and isinstance(sys.exception(), STOPS) and not isinstance(sys.exception(), Stop):  # the restart itself failed, so the rule hasn't had its go
             _, name, first = run.restarted
             logged = run.ruled.pop(f"{step['id']}:{name}", None)
             self.store.event(run, "check_failed", reason=f"{name} rule: {reason}", rule=name if logged else "")

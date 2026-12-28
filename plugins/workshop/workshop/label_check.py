@@ -77,7 +77,8 @@ def proven(session: str) -> bool:
 
 def set_up(stdin: str, environ: Mapping[str, str]) -> None:
     """The SessionStart hook of the Principal. The shell runs its lines before each command. They leave the proof only where `gh` is the stand-in. With a Principal token it also records the session as one of `lead`."""
-    session = str(json.loads(stdin or "{}").get("session_id", ""))
+    event = json.loads(stdin or "{}")
+    session = str(event.get("session_id", ""))
     if not re.fullmatch(ID, session):
         return
     proof = _proof(session)
@@ -90,3 +91,7 @@ def set_up(stdin: str, environ: Mapping[str, str]) -> None:
         with open(target, "a", encoding="utf-8") as out:
             stacked = ":".join(shlex.quote(str(path)) for path in (gh_login.BIN, STAND_INS))  # left by the agent hook, run before this one
             out.write(f'case "$PATH" in {stacked}:*) export PATH="${{PATH#*:}}";; esac\n{gh_login.shell_lines(STAND_INS, agent)}if [ "$(command -v gh)" = {gh} ]; then : >| {mark}; fi\n')
+    if event.get("source") in ("compact", "clear"):
+        from .features import first_use  # here, as lead-bin/gh imports this module at each call
+
+        first_use.forget(session)  # last, as it can fail and the check on labels must stand by then

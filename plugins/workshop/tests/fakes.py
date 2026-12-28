@@ -179,6 +179,16 @@ def to_draft(*kept):
     pipeline = load("delivery")
     return pipeline | {"steps": [s for s in pipeline["steps"] if (s["kind"] not in ("ci", "copilot") and s["id"] not in ("pr-text", "proof")) or s["id"] in kept]}
 
+def old_order(pipeline):
+    """The pipeline with its PR opened after the reviews, as a repo of its own list or an old saved run has it. One that opens no PR stays as it is."""
+    steps = pipeline["steps"]
+    opener = next((s for s in steps if s["kind"] == "draft_pr"), None)
+    if opener is None:
+        return pipeline
+    rest = [s for s in steps if s is not opener]
+    at = max(n for n, s in enumerate(rest) if s["id"] in ("ai-review", "security", "pr-text")) + 1
+    return pipeline | {"steps": [*rest[:at], opener, *rest[at:]]}
+
 class FakeTools:
     """Agents are scripted: status says what each one is doing, write_on_prompt what it leaves."""
 
@@ -200,6 +210,7 @@ class FakeTools:
         self.prompts, self.lines, self.started, self.closed = [], [], [], []
         self.told = []
         self.commands, self.stopped, self.limits = [], [], []
+        self.running_started, self.stopped_started = [], []  # the start times `running` and `stop_command` were given
         self.envs, self.laid, self.proof_trees, self.missing, self.lay_fails, self.blocked, self.edited_under = [], [], [], [], False, [], []
         self.dead = set()  # pids of commands that were killed
         self.lined = []  # the start and end of each wait in line for a full suite
@@ -237,6 +248,7 @@ class FakeTools:
         self.blocked_start = ""  # the error herdr gives for an agent blocked as it starts
         self.busy = 0  # how many starts herdr refuses because the pane isn't a free shell yet
         self.reruns = []
+        self.logs, self.logs_read, self.history = {}, [], ()  # the log of each failed job by its link, and the base's commits, the newest first
         self.efforts, self.ttls, self.kept, self.launches = {}, {}, [], {}
         self.kept_launches = []
         self.replies, self.asked = [], []  # what claude answers, in turn, and each call it got
@@ -305,6 +317,16 @@ class FakeTools:
     def run_head(self, pr, link):
         return self.heads[0]
 
+    def failed_log(self, pr, link):
+        self.logs_read.append(link)
+        found = self.logs.get(link, ToolError("log not found"))
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    def first_parents(self, work, commit, count):
+        return list(self.history[:count]) or [commit]
+
     def ask_copilot(self, work, pr):
         self.copilot_asked += 1
         return self.copilot_on
@@ -322,16 +344,18 @@ class FakeTools:
         self.commands.append(command)
         self.then = then
         self.limits.append((limit, stack_dump))
-        return 4242
+        return 4242, f"began-{len(self.commands)}"  # each command its own start time, as two may get one number
 
     def in_line(self, work, since, until):
         return suite.in_line(self.lined, since, until)
 
-    def running(self, pid):
+    def running(self, pid, started=""):
+        self.running_started.append((pid, started))
         return pid not in self.dead
 
-    def stop_command(self, pid):
+    def stop_command(self, pid, grace=0, started=""):
         self.stopped.append(pid)
+        self.stopped_started.append(started)
 
     def live_workshop(self, env, *argv):
         self.inner_calls = [*getattr(self, "inner_calls", []), (env, argv)]
@@ -430,7 +454,7 @@ class FakeTools:
     def start_reviewer(self, folder, work, model, effort, base, servers, launch, limit, closed):
         """A test ends one by writing its answer and exit code into the folder."""
         self.reviewers = [*getattr(self, "reviewers", []), {"folder": folder, "work": work, "model": model, "effort": effort, "launch": launch, "limit": limit, "closed": closed}]
-        return 5000 + len(self.reviewers)
+        return 5000 + len(self.reviewers), f"began-{5000 + len(self.reviewers)}"
 
     def since_checked(self, work, base, last):
         return "tree1" if self.contains(work, last) else ""
@@ -634,8 +658,10 @@ class FakeTools:
         self.notes.append(title)
         self.bodies = [*getattr(self, "bodies", []), body]
 
+    body = ""  # the description of the PR
+
     def pr_state(self, url, fresh=False):
-        return {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": ""} | (self.pr if isinstance(self.pr, dict) else {})
+        return {"state": "OPEN", "isDraft": True, "baseRefName": "main", "reviewDecision": "", "body": self.body} | (self.pr if isinstance(self.pr, dict) else {})
 
     in_merge = False
 
@@ -918,6 +944,11 @@ class FakeTools:
         self.secret_checks.append((since, base))
         return list(self.secrets)
 
+    leaked = ([], "")
+
+    def scan_commits(self, work, base):
+        return self.leaked
+
     def rule_changes(self, work, base):
         return list(self.rules)
 
@@ -1010,15 +1041,16 @@ class FakeTools:
 
     def create_pr(self, work, branch, base, title, body):
         self.created += 1
-        self.created_with = (title, body)
+        self.created_with, self.body = (title, body), body
         self.pr = "https://example.test/pr/1"
         return self.pr
 
     def edit_pr(self, work, pr, title, body):
         self.edited = [*getattr(self, "edited", []), (pr, title)]
+        self.edited_with, self.body = (title, body), body
 
     def edit_pr_body(self, work, pr, body):
-        self.pr_bodies = [*getattr(self, "pr_bodies", []), (pr, body)]
+        self.pr_bodies, self.body = [*getattr(self, "pr_bodies", []), (pr, body)], body
 
     tips, conflict = {}, False
 

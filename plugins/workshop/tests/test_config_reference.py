@@ -89,8 +89,7 @@ UNFOLLOWED = {
     ("features/diff_rules.py", "any((rule.commands for rule in rules))", (*REPO, "commands")),
     ("features/otel.py", "(response.status, response.read(65536))", ("scorers", "labels")),
     ("features/page.py", "asks.LINK.fullmatch(ref)", ("backlog",)),
-    ("features/page.py", "dict.fromkeys((ref for ref in [one.ref, *one.names] if ref))", ("backlog",)),
-    ("features/page.py", "{ref}", ("backlog",)),
+    ("features/page.py", "dict.fromkeys((ref for ref in [one.ref, *one.names] if asks.", ("backlog",)),
     ("features/tonight.py", "json.dumps({'decisions': [one.entry() | {'prs': one.names} f", ("backlog",)),
     ("pack.py", "alias.name", ("backlog",)),
 }

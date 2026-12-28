@@ -12,9 +12,9 @@ from typing import Any
 from .. import cost, features, transcripts, updates, workstream_lead, workstreams
 from ..engine import Engine
 from ..launch import config, config_path
-from ..merging import left_to_person
+from ..merging import left_to_person, principal_hold
 from ..shell import ToolError
-from ..store import Log, Run
+from ..store import Run
 from ..tools import HANDED_ON, handover
 from . import Command, asks, focus
 
@@ -26,7 +26,7 @@ COUNT = re.compile(r"(?<![\w/#.-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the num
 NUMBERED = re.compile(r"(?<!\S)[^\s/]*\d[^\s/]*(?!\S)")  # any word with a digit, such as the id of a failed request, but no path or work item
 COUNTED = ("base_red", "write_gave_up")  # the events whose text is a fault. A number in what an agent or a person wrote makes it another thing
 # The checks that never name a work item, so a Lead isn't told that one can't be read.
-OVERALL = ("red_base", "rework", "cap", "load_high", "not_installed", "old_plugins", "queue", "free_slot")
+OVERALL = ("stale_tick", "red_base", "rework", "cap", "load_high", "not_installed", "old_plugins", "queue", "free_slot")
 
 
 def quoted(text: str) -> str:
@@ -80,6 +80,14 @@ def person_only(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bo
         return None
 
 
+def shared_held(engine: Engine, cfg: dict[str, Any], line: dict[str, Any]) -> bool:
+    """Whether the line is on a green PR with a shared hold, which gets no line until that clears. A hold that can't be read keeps the line."""
+    try:
+        return line["check"] == "ready" and not line["unread"] and bool(principal_hold(engine, cfg, line["text"].split()[0]))
+    except focus.BROKEN:
+        return False
+
+
 def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """What the focus checks say now, each with what makes two lines the same thing. It adds what is told only once to `once` in the state."""
     engine.tools.cool()
@@ -92,6 +100,10 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]
         text = line["text"]
         if not name or (any(cannot in text for cannot in unread) if line["unread"] else concerns(text, ours)):
             what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
+            if line["check"] == "stale_tick" and not line["unread"]:
+                what = line["check"]  # one thing, whatever its last error says
+            if what not in state["told"] and shared_held(engine, cfg, line):
+                continue
             if what not in state["told"] and (only := person_only(engine, cfg, line)) is not False:
                 if text in state["once"]:  # the text holds the PR and its head
                     continue
@@ -144,7 +156,7 @@ def full(engine: Engine, home: Path, name: str) -> list[str]:
 
 
 def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
-    store, log = engine.store, Log(engine.store.root / "events.jsonl")
+    store, log = engine.store, engine.store.log
     me = {"pid": os.getpid(), "began": transcripts.started(os.getpid())}
     version = store.read(updates.INSTALLED_STATE).get("commit")
     state = {"read": len(log.read()), "looked": -EVERY, "told": {}, "once": []} | store.read(file) | me
@@ -197,4 +209,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     print("The wait runs." if state and transcripts.started(state["pid"]) == state["began"] else "No wait runs.")
 
 
-COMMANDS = {"wait": Command("wait [<repo>/<key>] [--running]", 0, command)}
+COMMANDS = {"wait": Command("wait [<repo>/<key>] [--running]", 0, command, does="What it does: It touches no run. It waits until something needs the Principal or a Lead, then prints that. A wait that runs already for the same chat ends.\nNext: No run moves.\nUndo: Stop the command. Start it again to wait on.")}

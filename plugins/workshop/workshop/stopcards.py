@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import gate_background, stops
-from .boardview import EDIT_HALF, edit_counts, files_name
+from .boardview import EDIT_HALF, asked_of_you, edit_counts, files_name
 from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
 from .engine_base import COMMITTED_SECRET, DATA_WAIT, MERGES, at_gate, at_rework_gate, fix_step, listed_prs, merge_heads
-from .operator import question, repeated, seen_of, suggestion
+from .gate_background import shown
+from .operator import current_look, question, read, repeated, suggestion
 from .reason_codes import leaked, moved, pushed_over
 from .review import decisions
 from .store import Run
@@ -57,6 +58,7 @@ AGREES = "Agree picks option "
 TURNS = re.compile(r"\?|\b(?:if|unless|until|but|however|except|provided)\b|(?:^|[.!;]\s+)(?:no|not|never|don.t|only|or|though|although|once|when|after|rather|instead)\b", re.IGNORECASE)  # words after an option that turn it round or limit it: features/question_first.md
 UNPARSED = "The card didn't parse"
 READ_REPORT = "Read the full report."
+OPERATOR = "The Operator"  # the short text finds the advice by this start: features/question_first.md
 
 
 def weighed(options: list[tuple[str, str, str]], risk: str = "", yes: str = GO_ON) -> list[tuple[str, str, str]]:
@@ -143,7 +145,7 @@ def step_file(engine: Engine, run: Run) -> Path | None:
 def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
     folder = engine.store.files(run)
     heads = merge_heads(folder)
-    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder))
+    return tuple(f"#{url.rsplit('/', 1)[-1]} {'at ' + heads[url][:7] if heads.get(url) else 'with no commit recorded, so it asks again'}" for url in listed_prs(folder, engine.store.all()))
 
 
 def cards(engine: Engine, run: Run) -> list[Ask]:
@@ -209,7 +211,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
         return [Ask(named(run), asked, (*[EDIT_HALF] * run.edit_write, *edit_counts(run), *reasons), rows, typed, command)]
     merge, own = [], options
     if (engine.store.files(run) / MERGES).exists():
-        count = len(listed_prs(engine.store.files(run)))
+        count = len(listed_prs(engine.store.files(run), []))
         merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
     if guarded(run):
@@ -227,7 +229,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     fits = [f"Overview: {overview}"] * bool(overview) + [*listed_heads(engine, run)]
     if not proposals and not question(run):
         return [stop_card(engine, run, fits, own, merge, typed, command)]
-    fits += again_lines(engine, run)
+    fits = [*(f"Why now: {line}" for line in report_lines(engine, run)), *fits, *reading_lines(engine, run)]
     if not said:
         return [Ask(named(run), run.reason.splitlines()[0], (*fits, *plain_lines(engine, report)), tuple(options), typed, command)]
     added = [line for line in report.splitlines() if line.startswith(PROPOSAL_LINES)] if proposals else []
@@ -254,10 +256,9 @@ def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str
     """A stop workshop makes itself, as a card. The first option `Engine.choices` gives is picked, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
     step = (run.current or {}).get("id", "")
     reasons = [line for line in run.reason.splitlines() if line.strip()] or [f"{run.key} stopped at {step}."]
-    why = [f"Why now: {line}" for line in reasons[1:3]] or [f"Why now: It waits for you at {step}."]
     guard = guarded(run)
-    if reading := (repeated if guard else suggestion)(engine, run):
-        why = [*why[:2], f"Why now: {reading}" if reading == repeated(engine, run) else f"Why now: The Operator: {reading}"]
+    said = [] if guard else report_lines(engine, run)
+    why = [*(f"Why now: {line}" for line in (*said, *reasons[1:3])), *reading_lines(engine, run)]
     if options == [("Run it again", "retry", "")]:
         options = [*options, *([("Send it back to an earlier step", SEND_BACK, "")] if stops.fits(engine, run, "send-to") and engine.targets(run) and not run.hooks_pending and COMMITTED_SECRET not in run.reason else [])]
     mine = [(f"{label} (recommended)" if n == 0 and not guard else label, cmd, words) for n, (label, cmd, words) in enumerate(options)]
@@ -266,15 +267,28 @@ def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str
     return Ask(named(run), reasons[0], (*fits, *why), tuple(weighed(rows, accepted(run), yes_of(run))), typed, command, recommended=bool(options) and not guard)
 
 
-def again_lines(engine: Engine, run: Run) -> list[str]:
-    """The line on the retry, for a card built from a report."""
-    return [f"Why now: {again}"] if (again := repeated(engine, run)) else []
+def reading_lines(engine: Engine, run: Run) -> list[str]:
+    """The line on the retry, or else the Operator's advice. A stop a guard made has the retry alone."""
+    again = repeated(engine, run)
+    if again or guarded(run):
+        return [f"Why now: {again}"] if again else []
+    return [f"Why now: {OPERATOR}: {' '.join(said.split())}"] if (said := suggestion(engine, run)) else []
+
+
+def report_lines(engine: Engine, run: Run) -> list[str]:
+    """The first two lines of what is needed, from a report of this run that the reason names. A phone can't open it."""
+    folder = engine.store.files(run)
+    named = re.search(rf"{re.escape(str(folder))}/\S+?\.md\b", run.reason)
+    if not named or not (path := Path(named[0]).resolve()).is_relative_to(folder.resolve()):
+        return []
+    lines = [re.sub(r"^\s*(?:[-*+]|#+|\d+\.)\s+", "", line).strip() for line in asked_of_you(shown(read(path)))]
+    return [line for line in lines if line][:2] or [f"{path.name} does not say what is needed."]
 
 
 def operator_cards(engine: Engine, run: Run, found: list[Card]) -> list[Card]:
     """The Operator's sharper card for the question, or none where it breaks a limit, or gives other cards, option numbers or recommendation than the agent did."""
-    seen = seen_of(engine.store.files(run))
-    if seen.get("question") != run.reason or seen.get("answer") or not seen.get("card"):
+    seen = current_look(engine, run)
+    if seen.get("answer") or not seen.get("card"):
         return []
     _, mine, problems = parse(seen["card"])
     same = len(mine) == len(found) and all(sorted(n for n, _ in a.options) == sorted(n for n, _ in b.options) and a.picked() == b.picked() for a, b in zip(mine, found))
@@ -289,9 +303,11 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
     rework = at_gate(run) and at_rework_gate(run)
     fits = [f"Overview: {overview}"] * bool(overview) + [*listed_heads(engine, run)]
     fits += run.reason.splitlines()[1:] if rework else []  # why workshop didn't start the build itself
+    reading = reading_lines(engine, run)
     if problems:
         title = next((item["Ask"] for item in decisions(source)[1] if "Ask" in item), run.reason.splitlines()[0])
-        return [Ask(named(run), title, (*fits, f"{UNPARSED}, so read the full report." if report else f"{UNPARSED}."), tuple(options), typed, command)]
+        said = [f"Why now: {line}" for line in report_lines(engine, run)]
+        return [Ask(named(run), title, (*fits, f"{UNPARSED}, so read the full report." if report else f"{UNPARSED}.", *said, *reading), tuple(options), typed, command)]
     from .features import gate_pick  # here, as `workshop update` loads no feature file
 
     fix = fix_step(run) if stops.fits(engine, run, "send-to") else ""
@@ -310,7 +326,7 @@ def card_asks(engine: Engine, run: Run, source: str, report: str, options: list[
         if starts:
             mine = tuple((f"{words} ({starts if number == card.built_on else BACK})" + RECOMMENDED * bool(first and i == 0), "approve" if number == card.built_on else command, words) for i, (number, words) in enumerate(ordered))
         numbers = tuple(number for number, _ in ordered) if agent else ()
-        lines += again_lines(engine, run)  # after the reasons of the agent, as the first one says why it matters
+        lines += reading  # after the reasons of the agent, as the first one says why it matters
         lines += [f"{ANSWERS}{card.ask}"] * (shown.ask != card.ask)
         title = shown.ask if len(found) == 1 else f"{n} of {len(found)}: {shown.ask}"
         if len(found) == 1:

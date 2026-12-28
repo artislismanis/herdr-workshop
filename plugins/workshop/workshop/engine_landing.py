@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import cost, livecheck
+from . import cost, livecheck, work_item_copy
 from .checkouts import mark_merged
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step
 from .review import HEADING, fenced, section, sections
@@ -113,8 +113,8 @@ class Landing:
         """Ends one run in whatever state it is. A failure is logged, and the next tick tries again."""
         try:
             if run.command_pid:
-                self.tools.stop_command(run.command_pid)
-                run.command_pid = 0
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+                run.set_command()
             self._restore_proof(run)  # a delivery's checkout outlives its fix
             self._let_go(run, keep=False)
             self._end_wait(run)
@@ -122,7 +122,8 @@ class Landing:
                 self.tools.notify(f"Workshop: {run.key} {how}", f"{run.pr} {left}")
             run.reason, run.phase = "", ""
             self._end_github_wait(run)
-            run.blocked_at, run.command_pid, run.preflighting = 0.0, 0, False
+            run.blocked_at, run.preflighting = 0.0, False
+            run.set_command()
             self.store.event(run, "ended", state=how, **run.conclude(how))
             self.save(run)
             self._release(run)
@@ -285,6 +286,10 @@ class Landing:
         repo, commit = Path(run.repo_path), (pr.get("mergeCommit") or {}).get("oid", "")
         if why := livecheck.problem(cfg, check, self.tools.file_at(repo, commit, check["recipe"]) is not None):
             return [f"The live check did not start: {why} Nothing was spent.", *steps]
+        try:
+            work_item_copy.covered(self.store, run, self.source_for(run))
+        except Stop as held:
+            return [f"The live check did not start: {held} Nothing was spent. A yes given now starts no check, so do its line by hand.", *steps]
         if why := livecheck.behind_reason(repo, commit):
             run.reason = why  # the run stays as it is and lands again on a later tick
             self.save(run)

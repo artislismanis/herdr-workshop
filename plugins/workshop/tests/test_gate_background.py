@@ -16,7 +16,7 @@ from workshop import stopcards  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks  # noqa: E402
 from workshop.gate_background import grouped, step_text  # noqa: E402
-from workshop.merging import open_decision  # noqa: E402
+from workshop.merging import shared_hold  # noqa: E402
 
 RELEASE = [{"id": "build", "kind": "agent"}, {"id": "release", "kind": "gate", "report": "release", "go": "They're done"}]
 REASON = "It's in prod, and it has release steps to do by hand."
@@ -51,6 +51,11 @@ class Background(test_principal_box.Box):
     def boxes(self):
         """A box for each question, made from the text of the refusal alone."""
         return self.all_told("r/1", "Go")
+
+    def held(self, engine):
+        """Why the gate holds the merge of the PR, or a blank."""
+        with mock.patch("workshop.merging.repo_of", return_value=("r", "9")):
+            return shared_hold(engine, {"repos": {"r": {}}}, test_asks.PR)
 
 
 class Release(Background):
@@ -267,13 +272,15 @@ class EachGate(Background):
                 self.assertIn("is saved", self.answer({text: answer for text, _ in boxes}))
 
     def test_a_name_in_the_background_holds_no_merge(self):
-        other = self.save("77", stands="finished", pr=test_asks.PR, reason="")
+        self.save("77", stands="finished", pr=test_asks.PR, reason="")
         for steps, reason in ((RELEASE, REASON), (self.PLAN, f"plan asks: {test_principal_box.TWO}{test_principal_box.TWO.replace('table?', 'name?')}")):
             self.gate(steps, reason=reason, build_md=f"## Release steps\n\n- Merge {test_asks.PR} for r/77.\n", work_item_md=f"# 1: T\n\nPart of #77, r/77 and {test_asks.PR}.\n")
             engine = Engine(mock.Mock(), self.store, {}, mock.Mock(), budget_for=lambda run: 0.0)
             [one] = [one for one in asks.listing(engine, {"repos": {"r": {}}}) if one.kind == "gate"]
             self.assertIn("r/77", " ".join(one.background))
-            self.assertEqual(open_decision(engine, {"repos": {"r": {}}}, other, test_asks.PR, ""), "")
+            self.assertEqual(self.held(engine), "")
+        self.gate(self.PLAN, reason="Merge r/77 first?")
+        self.assertEqual(self.held(engine), "an open decision names it: Merge r/77 first?")
 
 
 class AnyReport(Background):
@@ -316,12 +323,12 @@ class AnyReport(Background):
                 self.assertFalse([line for line in lines if not line.startswith("###") and set(re.findall(r"w\d\.", line)) - set(said)])
 
     def test_a_name_in_any_report_never_holds_its_merge(self):
-        other = self.save("9", stands="finished", pr=test_asks.PR, reason="")
+        self.save("9", stands="finished", pr=test_asks.PR, reason="")
         engine = Engine(mock.Mock(), self.store, {}, mock.Mock(), budget_for=lambda run: 0.0)
         for files in self.reports(40):
             with self.subTest(files):
                 self.gate(**files | {"pr_md": f"Title\n\nIt needs r/9 and {test_asks.PR}.\n"})
-                self.assertEqual(open_decision(engine, {"repos": {"r": {}}}, other, test_asks.PR, ""), "")
+                self.assertEqual(self.held(engine), "")
 
 
 if __name__ == "__main__":

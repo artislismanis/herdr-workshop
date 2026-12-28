@@ -19,12 +19,68 @@
     {
       "argv": [
         "pr",
+        "list",
+        "--head",
+        "workshop/de-1",
+        "--state",
+        "open",
+        "--limit",
+        "1000",
+        "--json",
+        "url,isCrossRepository"
+      ],
+      "stdout": [
+        {
+          "url": "https://github.com/acme/widgets/pull/1",
+          "isCrossRepository": false
+        }
+      ],
+      "code": 0
+    },
+    {
+      "argv": [
+        "pr",
         "create",
         "--draft",
         "--base",
         "main",
         "--head",
         "workshop/de-1",
+        "--title",
+        "DE-1: Title",
+        "--body",
+        "Delivers DE-1: Title.\n\nThe reviews of this change are still running. Workshop writes the full description once they are over."
+      ],
+      "stdout": "https://github.com/acme/widgets/pull/1\n",
+      "code": 0
+    },
+    {
+      "argv": [
+        "pr",
+        "view",
+        "https://github.com/acme/widgets/pull/1",
+        "--json",
+        "state,isDraft,reviewDecision,headRefOid,baseRefName,body,mergeCommit,mergedAt,mergedBy,latestReviews"
+      ],
+      "stdout": {
+        "state": "OPEN",
+        "isDraft": true,
+        "reviewDecision": "",
+        "headRefOid": "1111111111111111111111111111111111111111",
+        "baseRefName": "main",
+        "body": "Delivers DE-1: Title.\n\nThe reviews of this change are still running. Workshop writes the full description once they are over.",
+        "mergeCommit": null,
+        "mergedAt": null,
+        "mergedBy": null,
+        "latestReviews": []
+      },
+      "code": 0
+    },
+    {
+      "argv": [
+        "pr",
+        "edit",
+        "https://github.com/acme/widgets/pull/1",
         "--title",
         "DE-1: Add the widget list",
         "--body",

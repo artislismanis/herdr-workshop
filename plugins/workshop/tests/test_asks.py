@@ -356,19 +356,18 @@ class Listed(unittest.TestCase):
     def test_plain_needs_you_prints_each_decision(self):
         self.stop("1")
         _, out, _ = self.run_main("needs-you")
-        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     Why it matters: It waits for you at verify\.\n     1\. Run it again: may clear .*\n     Age: \d+s$")
+        self.assertRegex(out, r"(?m)^  1\. The verify step failed\.\n     r/1 \[[0-9a-f]{8}\]\n     1\. Run it again: may clear .*\n     Age: \d+s$")
         self.assertEqual(out.count("The verify step failed."), 1)
 
     def test_each_kind_of_decision_has_its_age(self):
         self.stop("1")
         self.stop("2", stands="wait", step=1, reason="plan needs your approval.")
         self.pr()
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
         (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
-        self.assertEqual(sorted(one["kind"] for one in self.listed()), ["draft", "gate", "lead", "merge", "stop"])
+        self.assertEqual(sorted(one["kind"] for one in self.listed()), ["gate", "lead", "merge", "stop"])
         _, out, _ = self.run_main("needs-you")
-        self.assertEqual(len(re.findall(r"(?m)^     Age: \d+[smhd]", out)), 5, out)
+        self.assertEqual(len(re.findall(r"(?m)^     Age: \d+[smhd]", out)), 4, out)
 
     def test_a_dropped_merge_stays_when_the_merge_fails(self):
         self.store.write("dropped-merges.json", {PR: {"why": "its run went back to work", "run": "", "told": True}})
@@ -409,15 +408,6 @@ class Listed(unittest.TestCase):
         self.assertEqual(listed.read_text(encoding="utf-8"), f"{PR}\n")
         self.assertEqual(self.only()["your_key"], "a")
 
-    def test_a_drafted_follow_up_is_skipped_by_its_number(self):
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
-        one = self.only()
-        self.assertEqual((one["kind"], one["ref"]), ("draft", "r/1"))
-        code, _, err = self.run_main("decide", str(one["number"]), "2")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(self.listed(), [])
-        self.assertEqual([e["choice"] for e in self.decided()], ["Skip it"])
-
     def test_talk_opens_the_talk_and_keeps_the_entry(self):
         self.stop("1")
         number = self.only()["number"]
@@ -456,11 +446,10 @@ class Listed(unittest.TestCase):
         self.pr()
         dropped = "https://github.com/o/r/pull/6"
         self.store.write("dropped-merges.json", {dropped: {"why": "its run went back to work", "run": "", "told": True}})
-        self.store.write("follow-ups.json", {"since": "2026-11-01T00:00:00Z", "drafts": [{"number": 4, "repo": "r", "key": "1", "state": "waiting", "finding": "f", "title": "Trim the log", "problem": "It grows.", "where": "", "fix": "Trim it.", "test": "One.", "size": "S"}]})
         (self.tmp / "card.md").write_text(PRINCIPAL, encoding="utf-8")
         self.run_main("ask", str(self.tmp / "card.md"))
         found = self.listed()
-        self.assertEqual(sorted(one["kind"] for one in found), ["draft", "draft", "draft", "gate", "lead", "merge", "merge", "stop", "talk"])
+        self.assertEqual(sorted(one["kind"] for one in found), ["draft", "draft", "gate", "lead", "merge", "merge", "stop", "talk"])
 
     def test_a_settled_run_has_no_entry_and_a_snoozed_one_comes_last(self):
         self.stop("1")
@@ -501,7 +490,7 @@ class Listed(unittest.TestCase):
     def test_own_words_at_a_gate_are_the_change(self):
         self.stop("1", stands="wait", step=1, reason="Accept the plan?")
         number = str(self.only()["number"])
-        self.assertEqual(self.answering("reject", argv=("decide", number, "Split", "it"))[0], "Split it")
+        self.assertEqual(self.answering("reject", via="board", argv=("decide", number, "Split", "it"))[0], "Split it")
         self.assertEqual([e["choice"] for e in self.decided()], ["Split it"])
 
     def test_words_of_yes_never_reject_a_gate(self):
@@ -517,7 +506,7 @@ class Listed(unittest.TestCase):
     def test_a_change_that_opens_like_a_yes_still_rejects(self):
         self.stop("1", stands="wait", step=1, reason="Accept the plan?")
         with mock.patch("workshop.engine.Engine.reject", autospec=True, return_value=None) as rejected, mock.patch("workshop.engine.Engine.explain", return_value=""):
-            self.run_main("decide", str(self.only()["number"]), "looks good to me, but split step 2")
+            self.run_main("decide", str(self.only()["number"]), "looks good to me, but split step 2", via="board")
         rejected.assert_called_once()
 
     def test_talk_it_through_never_answers_a_principal_question(self):
@@ -530,7 +519,7 @@ class Listed(unittest.TestCase):
     def test_a_bad_entry_is_skipped_and_the_good_one_stays(self):
         draft = {"state": "waiting", "number": 1, "repo": "r", "key": "1", "title": "T", "problem": "P", "fix": "F"}
         (cli.state_root() / "follow-ups.json").write_text(json.dumps({"drafts": [{}, draft]}))
-        self.assertEqual([one["ref"] for one in self.listed()], ["r/1"])
+        self.assertEqual([one.number for one in asks.drafted(self.store)], [1])
 
     def test_odd_values_in_the_lists_own_file_still_print(self):
         self.stop("1")
@@ -546,7 +535,7 @@ class Listed(unittest.TestCase):
         for words in ("Accept it", "accept it.", "Accept it (recommended)"):
             with self.subTest(words):
                 self.stop("1", stands="wait", step=1, reason="Accept the plan?")
-                self.answering("approve", argv=("decide", str(self.only()["number"]), words))
+                self.answering("approve", via="board", argv=("decide", str(self.only()["number"]), words))
 
     def test_drop_it_typed_on_a_failed_stop_does_not_retry(self):
         self.stop("1")
@@ -621,7 +610,7 @@ class Listed(unittest.TestCase):
     def test_a_merge_the_principal_may_make_is_made(self):
         self.pr()
         number = str(self.only()["number"])
-        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged.") as merged:
+        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "principal_hold", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=lambda engine, cfg, url, sha: engine.store.write("merged-prs.json", {url: sha}) or "Merged.") as merged:
             code, _, err = self.run_main("decide", number, "yes")
         self.assertEqual(code, 0, err)
         self.assertEqual(merged.call_args.args[2:], (PR, "abc1234"))
@@ -711,12 +700,11 @@ class Listed(unittest.TestCase):
         workstreams.split(self.store, "r", [("1", ""), ("2", "1")], "design")
         self.assertEqual(self.holds(), {"r/prep-1": ["r/1", "r/2"]})
 
-    def test_a_merged_work_item_and_a_drafted_follow_up_hold_nothing(self):
+    def test_a_merged_work_item_holds_nothing(self):
         self.stop("1", stands="wait", step=1, reason="Release it?", pr=PR, merged_by="me")
         self.save("2", stands="working", below="1", pr="https://github.com/o/r/pull/8")
         self.pr(state="merged", move="done", url="https://github.com/o/r/pull/8")
-        self.store.write("follow-ups.json", {"drafts": [{"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "t", "problem": "p", "fix": "f"}]})
-        self.assertEqual([one["holds"] for one in self.listed()], [[], []])
+        self.assertEqual([one["holds"] for one in self.listed()], [[]])
 
     def test_a_named_work_item_that_was_closed_holds_nothing(self):
         self.save("1", stands="finished", left_as="dropped", reason=WORK_ITEM_CLOSED)

@@ -4,7 +4,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from .boardview import WORK, Standing, Waiting, Work, heading, working
+from .boardview import WORK, Standing, Waiting, Work, cell, heading, name, title_in, working
+from .gate_background import tidy
 from .review import decisions
 from .store import FOCUS, Run, Store, stamp
 from .throttle import in_hours
@@ -13,6 +14,7 @@ REMINDED = "reminded.json"
 AFTER = 3600  # working seconds before the first reminder
 NOTICED = "noticed.json"
 NOTICE_AFTER = 1800  # seconds by the clock, as runs also stop out of working hours
+NOTICE_WIDTH = 80  # columns of a notice title
 UNSEEN = "out of hours"  # no day, so the first working look still reminds, as nobody was there for the notice
 
 
@@ -32,6 +34,13 @@ def asked(run: Run) -> str:
     if run.stands == "finished":
         return f"{run.pr} g on the board goes there, and prefix+shift+u there {'posts' if run.on_a_pr else 'finishes'} it."
     return run.said_outside or " ".join(one["Ask"] for one in decisions(run.reason)[1] if "Ask" in one) or run.reason
+
+
+def notice_title(store: Store, run: Run, owner: Run | None) -> str:
+    """The run, with the saved title of the work item it is folded under, else its own."""
+    paths = ((store.folder(one) / "work-item.md", one.key) for one in (owner, run) if one)
+    title = next(filter(None, (tidy(title_in(path, key)) for path, key in paths if path.exists())), "")
+    return cell(f"{name(run)} {title or 'is waiting on you'}", NOTICE_WIDTH).rstrip()
 
 
 def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, str], None], work: Work = WORK) -> dict[str, str]:
@@ -54,14 +63,14 @@ def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, 
             if now - began < NOTICE_AFTER:
                 continue
             kept[key] = [*mark, now]
-            due.append((row.ref, run))
+            due.append((row, run))
         if run is row.run:  # the reminder is for the row, under the run it names
             sent = datetime.fromtimestamp(kept[key][2])
             rows["|".join(row.ref)] = sent.date().isoformat() if in_hours(sent, work) else UNSEEN
     store.write(NOTICED, kept)  # first, so a notification that fails isn't sent every 5 minutes
-    for ref, run in due:
-        store.write(FOCUS, {"ref": list(ref), "at": now})
-        notify(f"{run.key} is waiting on you", asked(run))
+    for row, run in due:
+        store.write(FOCUS, {"ref": list(row.ref), "at": now})
+        notify(notice_title(store, run, row.owner), asked(run))
     return rows
 
 

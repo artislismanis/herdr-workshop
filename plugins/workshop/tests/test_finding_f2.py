@@ -25,7 +25,7 @@ class Finding(unittest.TestCase):
             drop_merge(engine.store, url, "conflict-9 started from a commit you didn't see", "r", "conflict-9")
             return "Your go ended."
 
-        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=ends):
+        with mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch.object(asks, "principal_hold", return_value=""), mock.patch.object(asks, "repo_of", return_value=("r", "9")), cli_patch("merge", side_effect=ends):
             code, _, err = self.run_main("decide", number, "yes")
         self.assertEqual(code, 0, err)
         self.assertEqual([one["kind"] for one in self.listed()], ["merge"])

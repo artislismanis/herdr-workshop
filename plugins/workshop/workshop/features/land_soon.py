@@ -237,4 +237,4 @@ def stats_lines(events: list[dict[str, Any]]) -> list[str]:
     return [f"End of a run to its merge by the tick: median {_long(median(took))}, slowest {_long(max(took))} ({len(took)} merges)"] if took else []
 
 
-COMMANDS = {"land-soon": Command(USAGE, 0, land_soon)}
+COMMANDS = {"land-soon": Command(USAGE, 0, land_soon, does="What it does: Merges the PRs the tick has in line, once their checks pass. Workshop starts it by itself. It merges only what the settings of the repo allow. On the way it can mark a draft ready, push an update from the base or start a fix of a conflict. A merge that fails can put its PR back to draft.\nNext: The run of a merged PR goes on to its checks after the merge, or ends.\nUndo: A merge can't be undone, only reverted in a new PR.")}

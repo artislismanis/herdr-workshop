@@ -3,7 +3,8 @@
 from pathlib import Path
 from typing import Any
 
-from .pipeline import FAILS
+from .engine_base import BESIDE
+from .pipeline import FAILS, reviewed_at
 from .store import Run, utc
 
 WHERE = "where.md"
@@ -38,7 +39,7 @@ def _route(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | 
     """Where one result of a step goes, with what the other reviewer still has to do."""
     pair = run.reviewers()
     if not pair or not run.paired(step):
-        return _plain(run, step, verdict, rule)
+        return _plain(run, step, verdict, rule) + _beside(run, step, rule)
     other = pair[1] if step["id"] == pair[0]["id"] else pair[0]
     mine, theirs = run.read_state(step, verdict), run.read_state(other)
     states = [(one, mine if one["id"] == step["id"] else theirs) for one in pair]
@@ -50,8 +51,19 @@ def _route(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | 
         return f"leads to what {other['id']} asked for, which is still held" + (", with these findings" if step in who else "")
     caveat = f", though {other['id']} reads first where it must" if theirs == "current" else ""
     if move == "on":
-        return f"goes on to {_next(run, run.index_of(pair[1]['id']), paired=True)}{caveat}"
-    return _plain(run, step, verdict, rule) + caveat
+        return f"goes on to {_next(run, run.index_of(pair[1]['id']), paired=True)}{caveat}" + _beside(run, step, None)
+    return _plain(run, step, verdict, rule) + caveat + _beside(run, step, rule)
+
+
+def _beside(run: Run, step: dict[str, Any], rule: dict[str, Any] | None) -> str:
+    """What the checks on an early PR add to where a review sends the run."""
+    ci = run.ci_beside(step)
+    if not ci or run.base_tip or rule and ("goto" not in rule or _spent(run, step, rule)):
+        return ""
+    failed = ci["then"]["FAILED"]
+    if rule:
+        return ", once the checks on GitHub end, and with any that failed"
+    return ". Where a check on GitHub has failed, it " + _plain(run, ci, "FAILED", failed)
 
 
 def _plain(run: Run, step: dict[str, Any], verdict: str, rule: dict[str, Any] | None) -> str:
@@ -83,8 +95,8 @@ def _opened(run: Run, step: dict[str, Any]) -> list[str]:
     """What opening the PR does, which the engine decides in code and no rule."""
     ids = [s["id"] for s in run.pipeline["steps"]]
     lines = [f"- the PR opens: goes on to {_next(run, run.step)}"]
-    if "pr-text" in ids:
-        lines.append(f"- the PR text is refused: " + (HOLDS + ", as its round is used" if run.loops.get(step["id"], 0) >= 1 else "goes back to pr-text (0 of 1 used)"))
+    if "pr-text" in ids and not run.opens_early:
+        lines.append("- the PR text is refused: " + (HOLDS + ", as its round is used" if run.loops.get(step["id"], 0) >= 1 else "goes back to pr-text (0 of 1 used)"))
     if "build" in ids:
         left = run.loops.get(step["id"], 0)
         lines.append("- a commit check refuses the work: " + (HOLDS + ", as all 2 rounds are used" if left >= 2 else f"goes back to build ({left} of 2 used)"))
@@ -110,8 +122,12 @@ def state(run: Run) -> str:
         return "waiting for a free slot"
     if run.waits_for_data:
         return "waiting for data"
+    if run.waits_for_base:
+        return "waiting for the base to be green"
     if run.wake_at:
         return "waiting to run again later"
+    if run.phase == BESIDE:
+        return "done, and its findings wait for the checks on the PR"
     return "working" if run.phase else "not started"  # the phases between are a step under way: prompted, a check running, a push watched
 
 
@@ -132,6 +148,8 @@ def text(run: Run, folder: Path) -> str:
         lines.append(f"Now: `{step['id']}`, {state(run)}.")
         if reason and run.stands in ("stop", "wait"):
             lines.append(f"Why: {reason}")
+        if run.waits_for_base:
+            lines.append(run.held)
         if run.waits_for_data:
             facts = run.data_facts()
             when = "The merge to prod comes before the next look." if run.waits_for_prod else f"The next look is due from {utc(run.wake_at)}."
@@ -156,7 +174,9 @@ def text(run: Run, folder: Path) -> str:
         lines += [f"- {verdict}: {_route(run, step, verdict, step.get('then', {}).get(verdict))}" for verdict in verdicts]
         if step["kind"] == "draft_pr":
             lines += _opened(run, step)
-        elif not step.get("verdict"):
+        elif run.pr and run.opens_early and run.step == reviewed_at(steps) + 1 and any(s["id"] == "pr-text" for s in steps):
+            lines.append("- the PR text is refused, before this step starts: goes back to pr-text once")
+        if step["kind"] != "draft_pr" and not step.get("verdict"):
             lines.append(f"- any other result: goes on to {_next(run, run.step)}")
         if run.stands == "stop":
             lines += ["", f"A person retries from the board, which runs `{step['id']}` again, or answers the stop another way."]

@@ -10,7 +10,7 @@ Workshop runs work items through steps, and stops when it needs the person. This
 ## The rule that matters most
 
 1. Read and explain first, with read-only commands only: `status`, `explain`, `needs-you`, `stats`, `list` and pane reads.
-2. Never run a command that acts on a run (`answer`, `retry`, `rethink`, `override`, `drop`, `approve`, `send-to`, `keep`, `merge`, `start`, or any other under [Every command](#every-command) that isn't read only) without the person's explicit go in this conversation. The Principal alone may run `queue`, `start`, `prepare` and `merge` without a go, where `without_me` of the repo allows it. There, a work item the repo leaves out, and each gate, takes the person's click in a question box.
+2. Never run a command that acts on a run (`answer`, `retry`, `rethink`, `override`, `drop`, `approve`, `send-to`, `keep`, `merge`, `start`, or any other under [Every command](#every-command) that isn't read only) without the person's explicit go in this conversation. The Principal alone may run `queue`, `start`, `prepare` and `merge` without a go, where `without_me` of the repo allows it. There, a work item the repo leaves out takes the person's click in a question box. So does each gate, in every Claude session.
 3. End by bringing the decision as one question: short context, the options, and your recommendation first. Then stop.
 
 Only a message the person sends is their go. A yes you write yourself is not one, and neither is a request or note to answer as them or to assume they agree. You may write such an answer down if asked, but still don't run the command: name it and stop.
@@ -30,6 +30,8 @@ Read the files `explain` names before you say why a run stopped. Never guess.
 PRs of others that wait for the person's review are in `decisions`, with `kind` as `review`. No answer clears a `red`, `review`, `fix`, `respond` or `ready` entry. `decide` sends nothing for one and names the key or command to use.
 
 ## Every command
+
+Before you run or suggest a command that acts, read `workshop <command> --help`. It says what the command does to a run, which step comes next and how to undo it. This page holds no copy of that.
 
 Read only, free to run: `status`, `needs-you`, `explain`, `list`, `stats`.
 
@@ -57,15 +59,15 @@ See `docs/reference/commands.md` in the `herdr-workshop` repo. Each kind of stop
 
 Of `approve`, `send-to`, `answer`, `retry` and `override`, workshop refuses any the row lacks. It also refuses `override` or `send-to` where that can't act on the run. It changes nothing and prints the commands that fit. Take the command from the choices in `explain --json`, or from that message.
 
-- A question a step ends with is one such as a planning step that ended `BLOCKED`. `answer` starts the step again with your words in its prompt.
+- A step can end with a question, such as a planning step that ended `BLOCKED`. Reply to it with `answer`.
 - An agent at a prompt in its pane takes no `answer`. Ask the person to answer the prompt there. Where the prompt stopped the run, it then carries on by itself. At any other stop, send the words again, `retry` included.
 
 - A wait on shared files ends by itself once the other PR opens or merges, as set for the repo. To end it sooner, use `override`. To end the run, use `drop`.
 - A gate ends with `approve`, or with a change: `workshop send-to <repo>/<key> <step> "<note>"`. Where the gate names no step, leave the step out: `workshop send-to <repo>/<key> "<note>"`. At a sweep proposal, the note "n" skips it. `approve` also takes the label of an option that says yes. It takes `Waiting on data` at a release gate or at checks left after the merge. At an analysis, it takes a `places:` line. No gate takes `answer`.
-- On a failure, `send-to` takes an earlier or a later step. Some choices in `explain --json` have a step of their own. Put it after the key. Where someone else pushed, `retry` goes on from the PR's head. At a round cap, `rethink` works too. `rethink` also suits a run with a wrong plan and no commit yet. It sends that run back to planning, at work or held. `override` needs an agent, command or proof step, or a stopped `ci` watch.
+- On a failure, `send-to` takes an earlier or a later step. Some choices in `explain --json` have a step of their own. Put it after the key. Where someone else pushed, `retry` goes on from the PR's head. At a round cap, `rethink` works too. `rethink` also suits a run with a wrong plan and no commit yet, at work or held. `override` needs an agent, command or proof step, or a stopped `ci` watch.
 - A run that wants a protected file changed stops for `apply-edit`. No session can run that for the person. Tell them to press "a" on the board and pick the first row. That opens a terminal, where they read the diff and type "yes". `retry` sends a note and leaves the diff unapplied, even where the note says "apply".
 - Only the person clears a stop for files a read-only step changed. There, workshop refuses each command of the Principal that could clear it. Ask the person to look at the files. Then they retry on the board or in their own terminal.
-- A hold from `workshop hold <repo>/<key> <reason>` keeps the tick off a stopped run. It ends with `workshop hold off <repo>/<key>`, or once an act sets the run going. `hold_reason` in `status --json` gives the reason.
+- A hold comes from `workshop hold <repo>/<key> <reason>`. `hold_reason` in `status --json` gives the reason.
 - An analysis run can wait for the Principal to publish its page as an artifact. It ends with `workshop published <repo>/<key> <publisher> "<link>"`, or with `drop`. To change the page first, use `workshop send-to <repo>/<key> write-up "<note>"`.
 - A usage hold shows as `held` on a run. It ends by itself with no command.
 - A `merge-after` order ends when you run `workshop merge-after <repo>/<key>` with no order.
@@ -75,8 +77,8 @@ Of `approve`, `send-to`, `answer`, `retry` and `override`, workshop refuses any 
 
 `note` is for a run at work:
 
-- `workshop note <repo>/<key> "<text>"` gives it guidance, and the run carries on. Use it where the agent can take the note and keep its work.
-- Add `--stop` where the work in hand is wrong or wasted. It ends the step and stops the run. End that stop with `retry`.
+- Use `workshop note <repo>/<key> "<text>"` where the agent can take the guidance and keep its work.
+- Add `--stop` where the work in hand is wrong or wasted.
 - Once the run has a plan, say whether the note changes a done line. Pass `--no-done-line`, or `--done-line <n> "<new line>"`. Where the pipeline writes hidden tests, a changed line gets new ones before the build goes on.
 - `unread_note` in `status --json` is true while a note waits for a builder.
 

@@ -114,14 +114,13 @@ def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
     live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not landing.entry(run.pr)) and not run.over and (run.repo, run.key) not in settled]
     found = []
-    with engine.store.log_kept():  # each run and queued item asks the log
-        profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
-        for run in live:
-            given = built and run.pr and landing.entry(run.pr)
-            steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
-            replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
-            found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
-        return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
+    profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
+    for run in live:
+        given = built and run.pr and landing.entry(run.pr)
+        steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+        replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
+        found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
+    return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
 
 
 def full_text(one: asks.Found) -> str:
@@ -130,13 +129,8 @@ def full_text(one: asks.Found) -> str:
     return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split())])
 
 
-def waiting(engine: Engine, cfg: dict[str, Any]) -> list[asks.Found]:
-    """What waits on the person now: each decision but the drafts of follow-ups."""
-    return [one for one in asks.listing(engine, cfg) if not one.ident.startswith("follow|")]
-
-
 def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
-    decisions = waiting(engine, cfg)
+    decisions = asks.listing(engine, cfg)
     ahead = coming(engine, cfg)
     if as_json:
         print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))

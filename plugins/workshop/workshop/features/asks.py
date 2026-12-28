@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
 from hashlib import sha256
+from itertools import chain, count
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -22,7 +23,7 @@ from ..engine_base import DROPPED, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
-from ..merging import saved_landing
+from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
@@ -35,7 +36,7 @@ QUEUE_ROW = "queue|"  # what starts the ident of a question on the queue
 TOP = 999
 YOUR_REVIEW_KEY, MERGE_KEY, ANSWER_KEY = "prefix+shift+u", "M", "a"
 RUN_ANSWERS = ("approve", "send-to", "answer", "retry", "rethink", "override", "drop", "merge-listed", "published", APPLY_EDIT)
-ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command besides `decide` that can answer a listed decision
+ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command besides `decide` whose answers are logged as `decided`
 NAMED = re.compile(r"[\w.-]+/[\w.:-]+")
 LINK = re.compile(r"https?://\S+")
 FOLLOW_ASK = "File a follow-up work item: "
@@ -52,12 +53,10 @@ TO_DO = {  # by the word of a PR's row: the kind, what is asked, and the key or 
 }
 SAYS = {  # what a pick does and costs, by the text of an option that has no card
     "Merge it": MERGE_ROW,
-    "File it": "adds it to the backlog, starts nothing",
-    "Skip it": "drops it for good, the gap stays",
     "Queue it": "starts once there is room, spends a run",
     "Leave it designed": "starts nothing, the plan waits",
 }
-FOLLOW_UP = {"number": int} | dict.fromkeys(("state", "repo", "key", "title", "problem", "fix"), str)
+FOLLOW_UP = {"number": int} | dict.fromkeys(("state", "repo", "key", "title"), str)
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
@@ -148,10 +147,10 @@ def entries(engine: Engine, file: str) -> dict[str, Any]:
     return {key: entry for key, entry in read_state(engine.store, file).items() if sound(entry, {})}
 
 
-def listed(folder: Path) -> list[str]:
+def listed(folder: Path, runs: list[Run]) -> list[str]:
     """The run's agent writes this file, so it can hold anything."""
     try:
-        return listed_prs(folder)
+        return listed_prs(folder, runs)
     except (OSError, ValueError):
         return []
 
@@ -180,9 +179,8 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
 
 def give_number(state: dict[str, Any]) -> int:
     used = {row["number"] for row in state["rows"].values()}
-    number = state["next"]
-    while number in used:
-        number = number % TOP + 1
+    ring = ((state["next"] - 1 + step) % TOP + 1 for step in range(TOP))
+    number = next(number for number in chain(ring, count(TOP + 1)) if number not in used)
     state["next"] = number % TOP + 1
     return number
 
@@ -230,6 +228,15 @@ def question(store: Store, number: str) -> str:
     return next((ident for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and ("card" in row or ident.startswith(QUEUE_ROW)) and str(row["number"]) == number), "")
 
 
+def about(store: Store, number: str) -> list[str]:
+    """Each run or PR that the decision with this number is about. Read with no lock, as in `held_up`. A follow-up is about none, as its answer changes no run."""
+    rows = read_state(store, STATE).get("rows")
+    ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
+    if "card" in row:
+        return sorted(named_in(LINK.sub("", row["card"]["holds_up"])))
+    return [] if ident.startswith("follow|") else ident.split("|")[1:2]
+
+
 def held_up(store: Store) -> set[str]:
     """The runs that an open question from the Principal names. Read with no lock, so a tick never waits or writes."""
     rows = read_state(store, STATE).get("rows")
@@ -248,6 +255,27 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
     named = sorted(named_in(LINK.sub("", card["holds_up"])))
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
+
+
+def holding(engine: Engine, strict: bool) -> list[Found]:
+    """Each open gate and question from the Principal, for the holds of a merge in merging.py. It takes no lock and writes nothing, unlike `listing`. With `strict`, a STATE that can't be read raises, as it can't tell there is no question. Without, it counts as empty."""
+    store = engine.store
+    path = store.state_path(STATE)
+    try:
+        empty = path.exists() and not path.stat().st_size
+        state = {} if empty else store.read(STATE) if strict else read_state(store, STATE)
+        rows = state.get("rows", {})
+        if strict and not all(map(sound_row, rows.values())):
+            raise ValueError("a row has the wrong shape")
+    except (OSError, ValueError, AttributeError) as failed:
+        raise ToolError(f"{STATE} can't be read, so nothing merges: {failed}") from failed
+    asked = [principal_row(ident, {"since": "", **row}) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and "card" in row]
+    runs = store.all()
+    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you"]
+    if not gates:
+        return asked
+    log = by_run(store.history())
+    return [*(run_row(engine, run, log.get((run.repo, run.key), []), runs, False, logged=log) for run in gates), *asked]
 
 
 def waiting_on(runs: list[Run]) -> dict[tuple[str, str], list[str]]:
@@ -370,10 +398,10 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
                 continue
             covered.add(run.pr)
             folder = engine.store.files(run)
-            if (folder / MERGES).exists() and (urls := listed(folder)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
+            if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
                 continue  # your go is given, and one of them still waits for checks
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, row.group != "Needs you", waits, logged)
-            names = set(listed(folder)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
+            names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
             one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
             one.why_now += one.dropped
@@ -403,11 +431,14 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         advised = bool(head) and not (barred or url in left or url in dropped)
         options = [(1, "Merge it", "merge", head)] if head else []
         found.append(Found(ident, "merge", ask, ref=url, why_now=[why], options=options, picked=1 if advised else None, why=why if advised else "", holds_up=said_holding(waiting, "PR"), since=pr.get("since") or pr.get("updated", ""), order=(snoozed, rank("merge")), holds=starts, repo=repo, key="merge", url=url, head=head, names=[url]))
-    follow_ups = followups.follow_ups_of(read_state(engine.store, followups.STATE))
-    for one in (d for d in (follow_ups if isinstance(follow_ups, list) else []) if sound(d, FOLLOW_UP) and d["state"] == "waiting"):
-        ref = f"{one['repo']}/{one['key']}"
-        found.append(Found(f"follow|{one['number']}", "draft", f"{FOLLOW_ASK}{one['title']}?", ref=ref, why_now=[one["problem"], f"Fix: {one['fix']}"], options=[(1, "File it", "file", str(one["number"])), (2, "Skip it", "skip", str(one["number"]))], holds_up="Only this follow-up work item waits.", order=(False, rank("check")), repo=one["repo"], key=one["key"]))
     return found
+
+
+def drafted(store: Store) -> list[Found]:
+    """Each follow-up work item you can still file or skip. The list of open decisions leaves these out."""
+    follow_ups = followups.follow_ups_of(read_state(store, followups.STATE))
+    unsettled = [d for d in (follow_ups if isinstance(follow_ups, list) else []) if sound(d, FOLLOW_UP) and d["state"] in ("waiting", "refused")]
+    return [Found(f"follow|{d['number']}", "draft", f"{FOLLOW_ASK}{d['title']}?", repo=d["repo"], key=d["key"], number=d["number"]) for d in unsettled]
 
 
 def configured(cfg: dict[str, Any], url: str, repo: str) -> str:
@@ -500,7 +531,7 @@ def text_of(one: Found) -> str:
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:
     channel = "card" if via == "board" else "chat" if "CLAUDECODE" in engine.environ else "terminal"
-    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, place=one.place)
+    engine.store.note(one.repo, one.key, "decided", decision=one.number, ask=one.ask, choice=choice, via=channel, **({"place": one.place} if one.place else {}))
 
 
 @contextmanager
@@ -531,7 +562,7 @@ def watch(engine: Engine, cfg: dict[str, Any], store: Store, argv: list[str], vi
         targets = {f"pr|{word.rstrip('/')}|" for word in words if word.rstrip("/") in known}
         choice = command
     elif command == "follow-ups":
-        targets = {f"follow|{number}" for number in words[1:] if read_state(store, followups.STATE)}
+        targets = {f"follow|{number}" for number in words[1:]}
         choice = words[0] if words else ""
     else:
         folder = here() if runs else ""
@@ -541,7 +572,8 @@ def watch(engine: Engine, cfg: dict[str, Any], store: Store, argv: list[str], vi
         return None
 
     def open_now() -> dict[str, Found]:
-        return {one.ident: one for one in listing(engine, cfg) if any(one.ident == t or t.endswith("|") and one.ident.startswith(t) for t in targets)}
+        found = drafted(store) if command == "follow-ups" else listing(engine, cfg)
+        return {one.ident: one for one in found if any(one.ident == t or t.endswith("|") and one.ident.startswith(t) for t in targets)}
 
     before: dict[str, Found] = {}
     with unlogged_on_failure():
@@ -721,8 +753,6 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
     _, text, command, words = found
     if one.kind == "merge":
         return send_merge(engine, cfg, one, text)
-    if one.ident.startswith("follow|"):
-        return send_and_record(engine, cfg, one, text, "follow-ups", command, words)
     return send(engine, cfg, one, command, words, words if bare(text) == words else text)
 
 
@@ -744,7 +774,7 @@ def send_series(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) ->
 def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: str, choice: str) -> int:
     """As the board sends a row of the card."""
     if command == "merge-listed" and one.run and not engine.person:
-        for url in listed_prs(engine.store.files(one.run)):
+        for url in listed_prs(engine.store.files(one.run), engine.store.all()):
             if why := merge_refusal(engine, cfg, repo_of(cfg, url)[0], url):
                 hold(engine, one, choice, ANSWER_KEY)
                 print(f"Only you can merge these: {why}. Press {ANSWER_KEY} on {one.ref} on the board.")
@@ -753,7 +783,7 @@ def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: s
 
 
 def send_merge(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) -> int:
-    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url)):
+    if not engine.person and (why := merge_refusal(engine, cfg, repo_of(cfg, one.url)[0], one.url) or principal_hold(engine, cfg, one.url)):
         hold(engine, one, choice, MERGE_KEY)
         print(f"Only you can merge this: {why}. Press {MERGE_KEY} on it on the board.")
         return 0
@@ -846,12 +876,15 @@ def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Ca
     print(drop(engine, argv[2]) if argv[1] == "drop" else add(engine, argv[1]))
 
 
-COMMANDS = {"decide": Command("decide <number> <choice>", 2, decide_command), "ask": Command("ask <file> | ask drop <number>", 1, ask_command)}
+COMMANDS = {
+    "decide": Command("decide <number> <choice>", 2, decide_command, does="What it does: Answers a decision on the list as the person. It sends the command of the option, such as `approve`, `send-to`, `retry`, `merge` or `queue`. `yes` takes the recommended one. Words that fit no option can be sent too, as your own answer or change. `File it` on a follow-up makes a new work item. `talk` opens a talk on a stopped run. On a question of the Principal it opens nothing, and the question stays open.\nNext: Where that command sends the run. Read `--help` of that command first.\nUndo: As for that command. A merge can't be undone."),
+    "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A stopped run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume it. It also starts no fix of a conflict with the PR below. A finished run isn't held. Such a fix can start there and push. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
+}
 EVENTS = {
     "decided": Event(
         "2026-12-22",
-        "A decision on the list of `workshop needs-you` was answered.",
-        {"decision": Field("its number on the list", mark=NUMBER), "ask": Field("what was asked"), "choice": Field("the option's words, your own words, or the command you ran"), "via": Field("`card` from the board, `chat` from a Claude session, else `terminal`", mark=NAME)},
-        {"place": Field("where it stood on the list as it was answered, from 1", "2026-12-24", mark=NUMBER)},
+        "You answered a decision on `workshop needs-you`. Or a follow-up was filed or skipped.",
+        {"decision": Field("its number on the list, or that of a follow-up work item", mark=NUMBER), "ask": Field("what was asked"), "choice": Field("the option's words, your own words, or the command you ran"), "via": Field("`card` from the board, `chat` from a Claude session, else `terminal`", mark=NAME)},
+        {"place": Field("where it stood on the list as it was answered, from 1. A follow-up work item has none", "2026-12-24", mark=NUMBER)},
     )
 }

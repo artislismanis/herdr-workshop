@@ -61,6 +61,8 @@ herdr plugin uninstall jhochenbaum.hunkdiff 2>/dev/null || true
 herdr plugin uninstall annotate 2>/dev/null || true
 herdr plugin uninstall workshop 2>/dev/null || true
 rm -f "$WORKSHOP_CLI"
+# Takes out the two hooks of the question box. Your other settings and hooks stay.
+python3 -B "$REPO_ROOT/lib/question_hooks.py" --remove "$CLAUDE_DIR/settings.json" || true
 [ ! -L "$XDG_OPEN" ] || rm -f "$XDG_OPEN"
 [ ! -L "$NOTIFY_SEND" ] || rm -f "$NOTIFY_SEND"
 [ ! -L "$WIN_BRIDGE" ] || rm -f "$WIN_BRIDGE"
@@ -183,6 +185,22 @@ _ensure_plugin() {
   esac
 }
 
+# A gate takes a click from any Claude session of yours, so each one needs both hooks.
+_ensure_question_hooks() {
+  local dst tmp found
+  dst="$(through_link "$CLAUDE_DIR/settings.json")"
+  if ! found="$(python3 -B "$REPO_ROOT/lib/question_hooks.py" "$dst")"; then
+    [ "$MODE" != check ] || DRIFT=$((DRIFT + 1))
+    warn "left $dst alone, so only the Principal can save a click on a gate. Fix it, then run this again."
+  elif [ -z "$found" ]; then
+    skip "$dst up to date"
+  else
+    tmp="$(mktemp "${TMPDIR:-/tmp}/herdr-workshop.XXXXXX")"
+    printf '%s\n' "$found" >"$tmp"
+    _apply "$tmp" "$dst" "$(stat -c %a "$dst" 2>/dev/null || echo 600)"
+  fi
+}
+
 # Linked, so the plugin moves with this checkout. herdr stores the resolved path.
 _ensure_workshop() {
   local dir
@@ -197,6 +215,7 @@ _ensure_workshop() {
     esac
   fi
   ensure_symlink "$dir/bin/workshop" "$WORKSHOP_CLI"
+  _ensure_question_hooks
   # The tick is installed, never enabled: turning it on starts work items unattended.
   for unit in "${WORKSHOP_UNITS[@]}"; do
     install_file "$dir/systemd/$unit" "$SYSTEMD_USER/$unit" 644

@@ -88,7 +88,7 @@ def source_for(cfg: dict[str, Any]) -> Callable[[Run], Source]:
             delivery = next((r for r in store.all() if r.repo == run.repo and (r.key == run.check_of or r.reviewed_by == run.key)), None)
             return (CheckSource if run.check_of else IndependentSource)(path, lambda: _work_item_of(store, cfg, delivery) if delivery else _gone(run))
         if run.replying:
-            return ReplySource(path, repo.get("bots", []), run.review_findings)
+            return ReplySource(path, repo.get("bots", []), run.review_findings, repo.get("steers", []))
         if run.fixing:
             return CiSource(path)
         return PullRequestSource(path, review_settings(cfg, repo)["claim"], chat_of(cfg)) if run.reviewing else make_source(run.repo, repo, cfg.get("jira", {}))
@@ -253,6 +253,9 @@ def bad_watch(cfg: dict[str, Any]) -> str:
         bots = repo.get("bots", [])
         if not isinstance(bots, list) or not all(isinstance(bot, str) for bot in bots):
             return f"repos.{name}.bots must be a list of logins"
+        steers = repo.get("steers", [])
+        if not isinstance(steers, list) or not all(isinstance(one, str) and one.strip() for one in steers):
+            return f"repos.{name}.steers must be a list of logins, with none blank"
     return ""
 
 def bad_roles(cfg: dict[str, Any]) -> str:
@@ -410,7 +413,7 @@ def risk_of(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> tuple[s
 
 def repo_of(cfg: dict[str, Any], url: str) -> tuple[str, str]:
     """The configured repo and number of a PR. Matched on origin, because a repo's table can have any name."""
-    found = re.fullmatch(r"https://[^/]+/([^/]+)/([^/]+)/pull/(\d+)/?", url)
+    found = re.fullmatch(r"https://[A-Za-z0-9.-]+/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)/?", url)
     if found is None:
         raise KeyError(f"not a PR link: {url}")
     for name, repo in cfg["repos"].items():
@@ -503,7 +506,7 @@ def begin_reply(engine: Engine, cfg: dict[str, Any], url: str, found: str = "") 
     old = engine.store.load(name, key) if engine.store.exists(name, key) else None
     if old and (old.owes_comment or not old.replied):  # nobody has answered what the last review found, bar what the PR says is fixed
         found = found or (old.findings_open if old.findings_told in ("up", "settled") else old.review_findings)
-    source = ReplySource(path, repo.get("bots", []), found)
+    source = ReplySource(path, repo.get("bots", []), found, repo.get("steers", []))
     again = old is not None and (engine.review_ready(old) or old.how == "dropped")
     return engine.start(name, key, path, source.details(key)["baseRefName"], load(repo.get("reply_pipeline", "reply"), path, name), source, restart=again, commands=repo.get("commands"), pr=url.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, url), replying=True, review_findings=found)
 
@@ -677,7 +680,7 @@ def being_prepared(engine: Engine, name: str, key: str) -> bool:
     return engine.store.exists(name, prep) and not engine.store.load(name, prep).over
 
 def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: str = "") -> Run | None:
-    """The run a blocked work item can start on top of: its one blocker's, with a PR open, in a repo that stacks."""
+    """The run a blocked work item can start on top of: its one blocker's, with a PR open and its reviews over, in a repo that stacks."""
     blocker = re.fullmatch(r"blocked by #?([\w.-]+)\.", reason)
     if not repo.get("stack") or not blocker:
         return None
@@ -686,13 +689,13 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
     if not engine.store.exists(name, found):
         return None
     below = engine.store.load(name, found)
-    if not below.pr or below.over or below.merged_by or below.on_a_pr:
+    if not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
 
 def running(engine: Engine) -> list[Run]:
-    return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.queued_at and not r.your_turn]  # a talk waits on you, so it takes no slot
+    return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.queued_at and not r.your_turn and not r.waits_for_base]  # a talk waits on you, so it takes no slot
 
 def work_of(cfg: dict[str, Any]) -> Work:
     """Your hours, which any wait on you is counted in."""
@@ -738,7 +741,7 @@ def open_prs_held(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     """Why the repo starts no new work item, if its open PRs are at max_open_prs. From the run files, so it costs no calls."""
     if not (limit := cfg["repos"][name].get("max_open_prs", 0)):
         return ""
-    count = sum(bool(r.repo == name and r.pr and not r.on_a_pr and not r.over and not r.merged_by) for r in engine.store.all())
+    count = sum(bool(r.repo == name and r.pr_settled and not r.on_a_pr and not r.over and not r.merged_by) for r in engine.store.all())
     return f"{count} open PRs, at max_open_prs" if count >= limit else ""
 
 def overlap_held(engine: Engine, cfg: dict[str, Any], name: str, key: str, below: Run | None, left_out: list[dict[str, str]] | None = None) -> str:

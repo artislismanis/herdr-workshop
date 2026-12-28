@@ -15,7 +15,6 @@ from .pipeline import workflow_files, workflow_source
 from .engine_base import RETRY_AFTER, WAITING
 from .reason_codes import PERSON, UNKNOWN, at_round_cap, own_code, refused
 from .review import finding_blocks, findings
-from .said import PERSON as BY_PERSON
 from .shell import ToolError
 from .store import Run, write_json
 from .tools import UsageLimit
@@ -166,8 +165,12 @@ def yours(engine: Engine, run: Run) -> bool:
 
 def stop_count(engine: Engine, run: Run, log: list[dict[str, Any]] | None = None) -> int:
     """Which stop this is, as each stop at the cap has the same reason. A caller that has read the log passes it."""
+    return held_count(engine, run, "stop", log)
+
+
+def held_count(engine: Engine, run: Run, kind: str, log: list[dict[str, Any]] | None = None) -> int:
     events = engine.store.events(run) if log is None else [e for e in log if e["repo"] == run.repo and e["key"] == run.key]
-    return sum(e.get("held_as") == "stop" for e in events)
+    return sum(e.get("held_as") == kind for e in events)
 
 
 def still(engine: Engine, run: Run, seen: dict[str, Any]) -> bool:
@@ -456,7 +459,7 @@ def consult(engine: Engine, run: Run, settings: dict[str, Any]) -> dict[str, str
     flows = workflow_files(repo, run.repo)
     rules = learn.standing(flows)
     guidance = repo_guidance(repo)
-    seen = {"question": asked, "answer": "", "rule": "", "suggest": "", "card": ""}
+    seen = {"question": asked, "answer": "", "rule": "", "suggest": "", "card": "", "wait_count": held_count(engine, run, "wait")}
     try:
         reply = engine.tools.claude(ASK.format(question=asked, workflow=", ".join(map(str, flows)) or "none", decisions=rules or "None yet.", guidance=guidance or "None.", work_item=read(files / "work-item.md")), settings.get("model", MODEL), ["Read"], tags={"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"})
         engine.store.event(run, "spent", step="operator", **{k: v for k, v in reply.items() if k != "result"})
@@ -484,9 +487,17 @@ def suggestion(engine: Engine, run: Run, log: list[dict[str, Any]] | None = None
     """What the Operator would answer, for a question it left with you."""
     if again := repeated(engine, run):
         return again
+    return current_look(engine, run, log).get("suggest", "")
+
+
+def current_look(engine: Engine, run: Run, log: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """What the look at this stop or question saved, or nothing. An older stop can have the same reason."""
     seen = seen_of(engine.store.files(run))
-    current = seen.get("question") == run.reason and seen.get("stop", seen.get("stop_count")) in (None, stop_count(engine, run, log))
-    return seen.get("suggest", "") if current else ""
+    if seen.get("question") != run.reason:
+        return {}
+    if "wait_count" in seen:
+        return seen if run.stands == "wait" and seen["wait_count"] == held_count(engine, run, "wait", log) else {}
+    return seen if seen.get("stop", seen.get("stop_count")) in (None, stop_count(engine, run, log)) else {}
 
 
 def asked_of(asked: str) -> str:
@@ -525,7 +536,7 @@ def consult_proposals(engine: Engine, settings: dict[str, Any]) -> dict[str, Any
         return None
     shown = [{"id": e["id"], "repo": e["repo"], "work_item": e["key"], "date": e["at"][:10], "act": e["act"], "question": e["question"][:PART], "answer": e["answer"][:PART]} for e in log[-RECENT:]]
     known = "\n".join(one["line"] for one in state.get("proposals", []))
-    opening = "what a person answered the team's runs" if all(e.get("by") == BY_PERSON for e in log[-RECENT:]) else "how the stops of the team's runs were answered"
+    opening = "what a person answered the team's runs" if all(map(answers.from_person, log[-RECENT:])) else "how the stops of the team's runs were answered"
     found: dict[str, Any] = {"looked": log[-1]["id"], "proposals": []}
     try:
         reply = engine.tools.claude(PROPOSE.format(opening=opening, answers=json.dumps(shown, indent=1), known=known or "None."), settings.get("model", MODEL), ["Read"], tags={"role": "operator", "step": "operator"})

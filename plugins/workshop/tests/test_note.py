@@ -194,7 +194,7 @@ class Stop(Noted):
     def test_it_ends_the_command_at_qa(self):
         self.build(self.to_build(["tasks", "build", "qa", "ai-review"], commands={"qa": "make test"}))
         self.leave("--stop", "--no-done-line")
-        self.assertEqual(self.tools.stopped, [4242])
+        self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([4242], ["began-1"]))
         self.stays("qa", "workshop retry")
         self.engine.retry(self.load())
         self.assertEqual(self.at(), ("working", "qa"))
@@ -304,6 +304,15 @@ class DoneLines(Noted):
         self.assertIn("workshop send-to repo/DE-1 acceptance-tests", reason)
         self.assertNotIn("workshop answer", reason)
         self.assertIn("old hidden tests", reason)
+
+    def test_a_run_the_guard_holds_back_stops_with_the_way_on(self):
+        self.to_build()
+        self.source.guard = lambda key, below="": "eve changed it"
+        with self.assertRaisesRegex(ToolError, "DE-1: eve changed it"):
+            self.leave("--done-line", "1", NEW)
+        self.assertEqual(self.at(), ("stop", "build"))
+        self.assertIn("Done line 1 is saved, but the run couldn't go back to acceptance-tests: DE-1: eve changed it", self.load().reason)
+        self.assertIn("workshop send-to repo/DE-1 acceptance-tests", self.load().reason)
 
     def test_the_review_a_run_left_offers_no_recommendation_to_go_with(self):
         run = self.to_build(["tasks", "acceptance-tests", "build", "ai-review"])

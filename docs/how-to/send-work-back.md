@@ -27,7 +27,7 @@ The new tests replace the old ones in `hidden-tests/` in the run folder. Finishe
 
 ## Sending a stopped run on
 
-`send-to` also takes a later step, such as `ai-review` from a stop at `qa`. The steps between don't run, and the comment on the work item lists them.
+`send-to` also takes a later step, such as `pr-text` from a stop at `proof`. The steps between don't run, and the comment on the work item lists them.
 
 The step the run leaves and each step between count as passed by hand. Each gets the same checks as `workshop override`. An earlier review counts too, where its findings haven't gone back or its `PASS` is on old files.
 

@@ -14,9 +14,10 @@ from typing import Any
 
 from . import adr, app_evidence, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
+from .pr_folds import too_long
 from .proof import bug_flag, form_problems
 from .reason_codes import code_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, opens, review_report, verdicts, with_needs_you, with_verdict
@@ -296,6 +297,13 @@ class Steps:
         listed = "\n".join(f"- {line}" for line in wrong)
         return f"Workshop checked your report and its acceptance criteria table can't be used yet:\n{listed}\nPut the table right in `{report}`, keep the rest as it is, and change no code. The table is under `## Acceptance criteria`, with the columns `| Criterion | Status | Evidence |`. Each line of another table there counts as a row too, its header included. A line is left out only where its table has a `Finding` column and none of its cells says `fail`, `failed` or `unverified`. Status is `pass`, `fail` or `unverified`, and a `pass` needs evidence. Where you can't tell the status, write `unverified`." if wrong else ""
 
+    def _long_told(self, run: Run, step: dict[str, Any]) -> str:
+        """What to tell `pr-text` where its description is over the limit on words."""
+        path = self.store.files(run) / PR_TEXT
+        if step["id"] != "pr-text" or not (found := pr_written(path)) or not (long := too_long(found[1])):
+            return ""
+        return f"Workshop counted your PR description, and it is too long. {long}\nCut words above the first fold in `{path}`, and keep the rest as it is."
+
     def _evidence_problems(self, run: Run, step: dict[str, Any]) -> list[str]:
         """What's wrong with the report the evidence step left."""
         report = self._report(run, step)
@@ -394,6 +402,9 @@ class Steps:
     def _agent(self, run: Run, step: dict[str, Any]) -> None:
         from .features import note as guidance, plan_clash, pre_existing  # here, as `workshop update` loads no feature file
 
+        if run.phase == BESIDE:
+            self._route_reviews(run) if run.paired(step) else self._route_alone(run, step)
+            return
         if run.phase.startswith("proof-"):
             if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
@@ -407,6 +418,9 @@ class Steps:
                 self._route_reviews(run)
                 if run.current != step or run.phase:
                     return
+            elif run.ci_beside(step) and run.reads.get(step["id"], ["", ""])[1] in step.get("then", {}):  # a stop kept its findings from going back
+                self._route_alone(run, step)
+                return
             if self._unchanged(run, step):
                 return
             if not self._held(run):
@@ -768,7 +782,7 @@ class Steps:
             if qa and (preflight := run.commands.get("preflight")):
                 checked.unlink(missing_ok=True)
                 # Its output is the step's report, so a stop shows it wherever a failed qa would.
-                run.command_pid = self.tools.start_command(preflight, Path(run.worktree), report, checked, "workshop advance", limit=PREFLIGHT_SECONDS)
+                run.set_command(*self.tools.start_command(preflight, Path(run.worktree), report, checked, "workshop advance", limit=PREFLIGHT_SECONDS))
                 run.phase, run.preflighting, run.started_at = "prompted", True, self.clock()
                 return
             self._start_step_command(run, step, report, finished)
@@ -784,14 +798,16 @@ class Steps:
             died = hung or gone or since is not None and self.clock() - since > self._time_limit(run, step)
             if died:
                 if not hung:  # else it is stopped already
-                    self.tools.stop_command(run.command_pid)
-                run.phase, run.command_pid = "", 0
+                    self.tools.stop_command(run.command_pid, started=run.command_started)
+                run.phase = ""
+                run.set_command()
                 if qa:
                     self._log_qa_tests(run, since, finished)
                 what = "process died without an exit code" if gone and not hung else "ran past its time limit"
                 raise Stop(f"{step['id']} {what}{self._also_changed(run, step, report)}. See {report}.", "broken")
             return
-        run.phase, run.command_pid = "", 0
+        run.phase = ""
+        run.set_command()
         if qa:
             self._log_qa_tests(run, self._line_taken(run, report), finished)
         if run.reviewing and self.tools.tracked_changes(Path(run.worktree)):
@@ -816,7 +832,7 @@ class Steps:
 
     def _gone(self, run: Run) -> bool:
         """A pid of 0 reads as alive to `running`, so it never counts as gone."""
-        return bool(run.command_pid) and not self.tools.running(run.command_pid)
+        return bool(run.command_pid) and not self.tools.running(run.command_pid, run.command_started)
 
     def _also_changed(self, run: Run, step: dict[str, Any], report: Path) -> str:
         """Listed at the stop, as a retry takes the files as they then are for qa's starting point."""
@@ -881,7 +897,7 @@ class Steps:
             report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a qa with no line
             line = {"line": report.with_suffix(".line")}
         # No agent event will wake the run.
-        run.command_pid = self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line)
+        run.set_command(*self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line))
         run.phase, run.started_at = "prompted", self.clock()
         self.store.event(run, "step", step=step["id"], state="running")
 
@@ -901,9 +917,10 @@ class Steps:
         if not done and not gone and self.clock() - run.started_at <= PREFLIGHT_SECONDS:
             return
         if not done:
-            self.tools.stop_command(run.command_pid)
+            self.tools.stop_command(run.command_pid, started=run.command_started)
         # Cleared either way, so a resume can't take the main agent's life for a command's.
-        run.phase, run.preflighting, run.command_pid = "", False, 0
+        run.phase, run.preflighting = "", False
+        run.set_command()
         if done and checked.read_text(encoding="utf-8").strip() == "0":
             self._stop_look_alikes(run)
             self._start_step_command(run, step, report, finished)
@@ -1431,7 +1448,7 @@ class Steps:
                 self._new_turn(run, run.step_agent or run.agent, told)
                 guidance.got(run, step, told)
                 return
-        told = self._left_problems(run, step)[1] or self._table_told(run, step)
+        told = self._left_problems(run, step)[1] or self._table_told(run, step) or self._long_told(run, step)
         if told and not run.loops.get(f"{step['id']}~"):
             run.loops[f"{step['id']}~"] = 1
             run.started_at = self.clock()
@@ -1476,7 +1493,7 @@ class Steps:
     def _record_heads(self, run: Run) -> None:
         """Here, as the board only reads. One that can't be read is left empty, and your go asks again."""
         folder = self.store.files(run)
-        if not (urls := listed_prs(folder)):
+        if not (urls := listed_prs(folder, self.store.all())):
             return
         heads = {}
         for url in urls:
@@ -1559,6 +1576,8 @@ class Steps:
         rule = step.get("then", {}).get(verdict)
         if run.paired(step):
             run.reads[step["id"]] = [run.seen_by.get(step["id"], ""), verdict]
+        elif run.ci_beside(step):
+            run.reads[step["id"]] = [run.seen_by.get(step["id"], ""), verdict]  # kept while the checks beside it finish
         elif not moves_branch(step):
             run.reads.pop(step["id"], None)  # this verdict acts now, so an older one holds nothing
         if rule is None:
@@ -1568,6 +1587,8 @@ class Steps:
                 self._post(run, report.read_text(encoding="utf-8"))
         if run.paired(step):
             self._route_reviews(run)
+        elif run.ci_beside(step):
+            self._route_alone(run, step)
         elif rule is None:
             run.step, run.phase = run.step + 1, ""
         else:

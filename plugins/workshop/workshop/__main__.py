@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, answers, autoapprove, causes, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -132,6 +132,14 @@ def forms(usage: str) -> list[str]:
 
 def full_usage(added: dict[str, features.Command]) -> str:
     return " | ".join([__doc__, *(one.usage for one in added.values())])
+
+
+def help_text(command: str) -> str:
+    """The usage of a command, then what it does to a run where it acts. Empty for a name that is no command."""
+    added = features.gather("COMMANDS", COMMANDS, "__main__.py") if command != "update" else {}
+    own = [form for form in forms(full_usage(added)) if form.split()[0] == command]
+    does = added[command].does if command in added else effects.DOES.get(command, "")
+    return "\n".join(filter(None, ["Usage: workshop " + " | ".join(own), does])) if own else ""
 
 
 def merge_asks(words: list[str]) -> list[tuple[str, str]]:
@@ -391,17 +399,17 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     expected = os.environ.pop(tools.STOP_ENV, None)
     if argv[1:2] in (["--help"], ["-h"]):  # ahead of everything a command does, the hooks and the config included
         try:
-            added = features.gather("COMMANDS", COMMANDS, "__main__.py") if command != "update" else {}
+            said = help_text(command)
         except ToolError as broken:
             print(f"workshop: {broken}", file=sys.stderr)
             return 1
-        if own := [form for form in forms(full_usage(added)) if form.split()[0] == command]:
-            print("Usage: workshop " + " | ".join(own))
+        if said:
+            print(said)
             return 0
     if command == "reject" or command == "retry" and any(re.fullmatch(r"--to(=\S*)?", word) for word in argv):
         key, *_ = [*(word for at, word in enumerate(argv[1:], 1) if not word.startswith("--to") and argv[at - 1] != "--to"), "<[repo/]key>"]
         print(f"workshop: nothing was sent. Run `workshop send-to {key} <step> \"<note>\"` to move a run to a step, or `workshop send-to {key} \"<note>\"` for a gate with no step to go to.", file=sys.stderr)
-        if command == "reject" and acting.in_principal_tab(state_root()):  # an old click: features/without_me.md
+        if command == "reject" and (os.environ.get("CLAUDECODE") or acting.sessions()):  # an old click: features/without_me.md
             from .features.question_guard import to_the_box  # here, as `workshop update` loads no feature file
 
             print(f"At a gate, a click for this command doesn't count. {to_the_box(key if '/' in key else f'<repo>/{key}')}", file=sys.stderr)
@@ -559,6 +567,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     engine.person = by_person(command, via, os.environ)
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
+    engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
     by_principal = command in WORDED_COMMANDS | SETS_GOING and not engine.person and acting.sent_by_principal(root)
     engine.principal = by_principal and not decided and command in WORDED_COMMANDS
     engine.deciding = decided
@@ -594,7 +603,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return run
 
     def allowed(run: Run, read: Callable[[], Any]) -> Any:
-        """What `read` gives. Where it refuses, the Principal also hears how to get a click."""
+        """What `read` gives. Where it refuses, a Claude session also hears how to get a click."""
         from .features import question_guard  # here, as `workshop update` loads no feature file
 
         try:
@@ -739,7 +748,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "retry":
                 waited(root, lambda: print(engine.explain(engine.retry(fitting("retry"), " ".join(argv[2:]), accept_hooks=engine.person, where="on the board" if via == "board" else "by retry"))))
             case "rethink":
-                waited(root, lambda: print(engine.explain(engine.rethink(yours(engine.store.find(argv[1])), " ".join(argv[2:])))))
+                note = " ".join(argv[2:])
+                waited(root, lambda: print(engine.explain(settle(yours(engine.store.find(argv[1])), "rethink", note, lambda run: engine.rethink(run, note)))))
             case "override":
                 waited(root, lambda: print(engine.explain(engine.accept(fitting("override"), " ".join(argv[2:])))))
             case "drop":

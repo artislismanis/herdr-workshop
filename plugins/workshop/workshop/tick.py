@@ -2,13 +2,14 @@
 
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, landing_reads, operator, outcomes, reconcile, workstream_lead
+from . import features, followups, landing_reads, looks, operator, outcomes, reconcile, workstream_lead
 from .backlog import poll
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
@@ -26,7 +27,7 @@ from .review import finding_blocks, needs_you
 from .scoring import score
 from .shell import ToolError, dns_failure, hosts, limited_by
 from .sources import failures, for_key, left_queue, make_source, needs_labels
-from .store import HERDR, SNAPSHOT, Run, read_state
+from .store import HERDR, SNAPSHOT, TICK_HEALTH, Run, read_state
 from .tools import FAILED_CHECKS, owner_repo
 from .without_me import reply_pushes
 
@@ -661,47 +662,64 @@ def log_change(engine: Engine, at: str, why: str, repo: str, key: str) -> None:
             engine.store.note(repo, key, "check_failed", reason=why)
         engine.store.write(HOOKS, seen | {at: why})
 
-def consult_operator(engine: Engine, cfg: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
-    """The Operator's looks, which change no run, so they run outside the lock."""
+def still_asked(engine: Engine, run: Run, kind: str, found: dict[str, Any]) -> bool:
+    """Whether the run is where a `question` or `stop` look was made: you may have answered meanwhile, and been asked the same again."""
+    if operator.set_aside(engine, run):  # asked or held since the look
+        return False
+    if kind == "stop":
+        return operator.still(engine, run, found["seen"])
+    return operator.question(run) == found["question"] and ("wait_count" not in found or operator.held_count(engine, run, "wait") == found["wait_count"])
+
+def consult_operator(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """The Operator's looks, which change no run, so they run outside the lock. What a saved look covers isn't asked again."""
     found: list[tuple[str, str, str, dict[str, Any]]] = []
     settings = role_settings(cfg, "operator")
     for run in engine.store.all():
+        if any(one["kind"] in ("question", "stop") and (one["repo"], one["key"]) == (run.repo, run.key) and still_asked(engine, run, one["kind"], one["found"]) for one in saved):
+            continue
         if seen := operator.consult(engine, run, settings):
             found.append((run.repo, run.key, "question", seen))
         elif stop := operator.consult_stopped(engine, run, settings):
             found.append((run.repo, run.key, "stop", stop))
-    if proposed := operator.consult_proposals(engine, settings):
+    kinds = {one["kind"] for one in saved}
+    if "decisions" not in kinds and (proposed := operator.consult_proposals(engine, settings)):
         found.append(("", "", "decisions", proposed))
+    held = {one["key"] for one in saved if one["kind"] == "feature"}
     for name, module in features.having("consult").items():
-        if seen := hooked(engine, name, "consult", partial(module.consult, engine, cfg)):
+        if name not in held and (seen := hooked(engine, name, "consult", partial(module.consult, engine, cfg))):
             found.append(("", name, "feature", seen))
-    found += [("", "", "reconcile", landing) for landing in reconcile.consult(engine, cfg)]
-    found += [("", "", "follow-ups", drafted) for drafted in followups.consult(engine, cfg)]
+    found += [("", "", "reconcile", landing) for landing in reconcile.consult(engine, cfg, [one["found"] for one in saved if one["kind"] == "reconcile"])]
+    found += [("", "", "follow-ups", drafted) for drafted in followups.consult(engine, cfg, [one["found"] for one in saved if one["kind"] == "follow-ups"])]
     return found
 
-def ask_operator(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None) -> None:
-    """Applies what the Operator found, only where the run still asks the same thing: you may have answered meanwhile."""
-    for repo, key, kind, found in consult_operator(engine, cfg) if consulted is None else consulted:
-        if kind == "decisions":
-            operator.settle_proposals(engine, found)
-            continue
-        if kind == "feature":
-            if module := features.having("settle").get(key):
-                hooked(engine, key, "settle", partial(module.settle, engine, found))
-            continue
-        if kind == "reconcile":
-            reconcile.settle(engine, found)
-            continue
-        if kind == "follow-ups":
-            followups.settle(engine, found)
-            continue
-        run = engine.store.load(repo, key)
-        if operator.set_aside(engine, run):  # asked or held since the look
-            continue
-        if kind == "question" and operator.question(run) == found["question"]:
-            operator.settle(engine, run, found)
-        elif kind == "stop" and operator.still(engine, run, found["seen"]):
-            operator.settle_stopped(engine, run, found)
+def ask_operator(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...]] | None = None) -> None:
+    """Applies what the Operator found, only where the run still asks the same thing. A fifth item marks a look an earlier tick saved, and those used are logged."""
+    used = 0
+    try:
+        for repo, key, kind, found, *earlier in consult_operator(engine, cfg) if consulted is None else consulted:
+            operators = kind in ("question", "stop", "decisions", "follow-ups") or (key == "plan_clash" and any(earlier))  # a fresh `plan_clash` look says the Operator is off
+            if operators and role_settings(cfg, "operator").get("enabled") is False:
+                continue
+            if kind in ("question", "stop"):
+                if not engine.store.exists(repo, key) or not still_asked(engine, run := engine.store.load(repo, key), kind, found):
+                    continue
+            used += any(earlier)
+            if kind == "decisions":
+                operator.settle_proposals(engine, found)
+            elif kind == "feature":
+                if module := features.having("settle").get(key):
+                    hooked(engine, key, "settle", partial(module.settle, engine, found))
+            elif kind == "reconcile":
+                reconcile.settle(engine, found)
+            elif kind == "follow-ups":
+                followups.settle(engine, found)
+            elif kind == "question":
+                operator.settle(engine, run, found)
+            else:
+                operator.settle_stopped(engine, run, found)
+    finally:
+        if used:
+            engine.store.note("workshop", "looks", "looks_used", looks=used)
 
 def name_check(engine: Engine, cfg: dict[str, Any]) -> bool:
     """Whether a host doesn't resolve, so a tick would only fail at each read. Logged when the reason changes, so once an outage."""
@@ -713,45 +731,72 @@ def name_check(engine: Engine, cfg: dict[str, Any]) -> bool:
         print(f"{reason}, so this tick did nothing" if reason else "DNS resolves again")
     return bool(missing)
 
+def keep_tick(engine: Engine, failed: Exception | None = None) -> None:
+    """Saves how this tick ended, for the `stale_tick` check in features/focus.md. A failed save only prints, so the tick ends as it would."""
+    try:
+        from .features.hide_tokens import hide  # here, as features load this module
+
+        ended = {"good": engine.clock()} if failed is None else {"failed": engine.clock(), "error": hide(f"{type(failed).__name__}: {failed}").encode(errors="backslashreplace").decode()}
+        engine.store.write(TICK_HEALTH, read_state(engine.store, TICK_HEALTH) | ended)
+    except (OSError, ImportError, SyntaxError, ToolError) as unsaved:
+        print(f"workshop: can't save how the tick ended: {type(unsaved).__name__}: {unsaved}")
+
+@contextmanager
+def keeps_health(engine: Engine) -> Iterator[list[bool]]:
+    """Saves how the tick inside it ended. A tick that adds nothing to the list and raises nothing saves nothing."""
+    got_through: list[bool] = []
+    try:
+        yield got_through
+    except Exception as failed:
+        keep_tick(engine, failed)
+        raise
+    if got_through:
+        keep_tick(engine)
+
 def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Reads that change nothing run outside the lock, so what you ask for meanwhile waits less. The board polls after, even when the workshop is full. Nothing runs while a host doesn't resolve."""
-    # Outside the lock, as a lookup has no timeout of its own.
-    if name_check(engine, cfg):
-        return
-    def last() -> None:
-        for name, module in features.having("tick_last").items():
-            hooked(engine, name, "tick_last", partial(module.tick_last, engine, cfg, root))
+    with keeps_health(engine) as got_through:
+        # Outside the lock, as a lookup has no timeout of its own.
+        if name_check(engine, cfg):
+            return
+        def last() -> None:
+            for name, module in features.having("tick_last").items():
+                hooked(engine, name, "tick_last", partial(module.tick_last, engine, cfg, root))
 
-    try:
-        read_limits(engine)
-        warm_work_items(engine)
-        before = Counter(engine.tools.reads)
-        failed = warm_watched(engine, cfg)
-        batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
-        consulted = consult_operator(engine, cfg)
-        check_chat(engine, cfg, root)
-        waited, turns = [], []
+        try:
+            read_limits(engine)
+            warm_work_items(engine)
+            before = Counter(engine.tools.reads)
+            failed = warm_watched(engine, cfg)
+            batch = Batch(failed, Counter(engine.tools.reads) - before, open_health(engine, cfg)[1])
+            consulted = consult_operator(engine, cfg, looks.saved(engine))
+            own = looks.save(engine, consulted)  # before any wait for the lock, which can end the tick
+            check_chat(engine, cfg, root)
+            waited, turns = [], []
 
-        def turn() -> None:
-            turns.append(HOLDING[-1])
-            if waited:
-                engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
-            tick(engine, cfg, consulted, batch)
-            workstream_lead.collect(engine)
+            def turn() -> None:
+                turns.append(HOLDING[-1])
+                if waited:
+                    engine.tools.cool()  # what was read before the wait is old, so each PR is read as it is now
+                tick(engine, cfg, looks.taken(engine, own), batch)
+                workstream_lead.collect(engine)
 
-        if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
-            print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
-        poll(cfg, engine.store)
-        sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
-        score(engine, cfg, root)  # this late, as its model calls delay only the install
-    except Exception:
-        last()  # an error mustn't block a fix to workshop: features/install.md
-        raise
-    for name, module in features.having("tick_done").items():  # only a tick that got this far, and before an install
-        hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
-    last()
+            if locked(root, turn, TICK_WAIT, "tick", lambda _: waited.append(1)):
+                print(f"Held the lock for {turns[0].held:.1f}s, after a wait of {turns[0].waited:.1f}s for it")
+                got_through.append(True)
+            else:
+                engine.store.note("workshop", "looks", "looks_saved", looks=len(own))
+            poll(cfg, engine.store)
+            sync_checkouts(engine, cfg)  # after the poll, as a slow remote holds nothing else up
+            score(engine, cfg, root)  # this late, as its model calls delay only the install
+        except Exception:
+            last()  # an error mustn't block a fix to workshop: features/install.md
+            raise
+        for name, module in features.having("tick_done").items():  # only a tick that got this far, and before an install
+            hooked(engine, name, "tick_done", partial(module.tick_done, engine, cfg))
+        last()
 
-def tick(engine: Engine, cfg: dict[str, Any], consulted: list[tuple[str, str, str, dict[str, Any]]] | None = None, batch: Batch | None = None) -> None:
+def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...]] | None = None, batch: Batch | None = None) -> None:
     """Move every run on, then start ready work items while there's room. Polling costs no tokens, except the Operator's look at a new question or stop. Given what the Operator found outside the lock, the chat check ran there too."""
     engine.github_meter().probes = True  # one read a tick: features/github_limit.md
     engine.acts = acts_of(cfg)

@@ -58,7 +58,7 @@ class Keeping:
             if run.pr:
                 self._stop_lost(run, work, there)
                 self._hold_approvals(run.repo, run.key, run.pr)
-                self.tools.force_push(work, run.branch, there)
+                self._send_branch(run, work, onto, there, alone=run.stands != "working")
                 run.pushed = head
                 if merged:
                     self.tools.retarget(work, run.pr, onto)  # GitHub does it when the branch below is deleted, but not every repo deletes it
@@ -75,6 +75,8 @@ class Keeping:
             elif run.stands != "stop":  # told once, not at each tick
                 self._stop_run(run, str(found), found.reason_code)
                 self.save(run)
+            else:
+                self._tell_once(run, str(found), notify=False)
             return run
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=str(failed))
@@ -92,13 +94,14 @@ class Keeping:
             self._new_start(run)
         return run
 
-    def _tell_once(self, run: Run, reason: str) -> None:
-        """What stops a move, told without a stop, once until the branch next moves."""
+    def _tell_once(self, run: Run, reason: str, notify: bool = True) -> None:
+        """What stops a move, told without a stop, once until the branch next moves. Only the log has it without `notify`, and that line is no proof of a notice."""
         since = self.store.events(run)
         since = since[max((n for n, e in enumerate(since) if e["type"] == "restacked"), default=0):]
-        if not any(e["type"] == "check_failed" and e["reason"] == reason for e in since):
-            self.store.event(run, "check_failed", reason=reason)
-            self._notify(run, "needs you", reason)
+        if not any(e["type"] == "check_failed" and e["reason"] == reason and (e.get("notice") or not notify) for e in since):
+            self.store.event(run, "check_failed", reason=reason, notice=notify)
+            if notify:
+                self._notify(run, "needs you", reason)
 
     def _new_start(self, run: Run) -> None:
         """The work item said the branch starts from the one below, which has merged. Only where it starts changes, so it needs no apply."""
@@ -327,6 +330,12 @@ class Keeping:
             self._start_draft_ci(run, work)
             run.started_at = self.clock()
             return
+        if run.waits_for_base:
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            if red_base.wait(self, run):
+                return
+            run.watch_until = self.clock() + step.get("minutes", CI_MINUTES) * 60
         if self.clock() - run.started_at < CI_SETTLE:
             return
         health, ours = self.tools.health(run.pr), self.tools.head(work)
@@ -350,27 +359,15 @@ class Keeping:
             return
         if health["mergeable"] == "CONFLICTING" and self._clashes(run, work, deadline):
             return
-        state = ci_state(checks)
         partly = bool(run.commands.get("touched"))  # qa left the full suite to CI
-        if partly and state == "passed" and all(c["state"] == "SKIPPED" for c in checks):
-            state = "none"
-        unlisted = self._unlisted(run, checks) if partly and state == "passed" else []
-        if unlisted:
-            state = "pending"
-        if run.rerun_red and self._rerun_red(run, head, checks, deadline):
+        state, needed, unlisted = self._judge_checks(run, step, head, checks, deadline)
+        if state == "waiting":
             return
-        late = state == "pending" and self.clock() > deadline and any(c["name"] in run.reran.get(head, []) and unfinished([c]) for c in checks)  # a rerun of an optional check isn't waited for past the limit
-        needed = set(self._required(run)) if (state == "failed" or late) and not run.on_a_pr else set()
-        if needed and not needed & {c["name"] for c in checks if c["state"] in (*FAILED_CHECKS, "SKIPPED")}:  # GitHub merges past a red one, but it can also skip a required one
-            unlisted = sorted(needed - {c["name"] for c in checks})
-            if unlisted or unfinished([c for c in checks if c["name"] in needed]):
-                state = "pending"
-            elif self._rerun_optional(run, step, head, checks, deadline):
+        if state == "failed":
+            from .features import red_base  # here, as `workshop update` loads no feature file
+
+            if red_base.holds(self, run, step, head, checks, needed, self.clock() > deadline):
                 return
-            else:
-                state = "passed"
-        if state == "failed" and self._rerun_flaky(run, step, head, checks, deadline):
-            return
         # A CI fix has checks to wait for. A conflict's may be in a repo with none.
         if state == "none" and (run.resolving or not run.fixing) and self.clock() - run.started_at > CI_NONE:
             if partly:
@@ -393,13 +390,12 @@ class Keeping:
             reran, refused = run.reran.get(head, []), run.refused.get(head, {})
             note = lambda name: "" if name in reran else f" (not rerun: {refused[name]})" if name in refused else " (not rerun)"
             left = [f"{'Failed' if c['state'] in FAILED_CHECKS else 'Still rerunning after a failure'}, though {run.base} doesn't require it{note(c['name'])}: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
-        run.left_red = {head: left} if left else {}
-        if verdict == "FAILED" and needed:
-            left = [f"Failed, though {run.base} doesn't require it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS and c["name"] not in needed]
-            left += [f"Skipped, though {run.base} requires it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] == "SKIPPED" and c["name"] in needed]
+        run.left_red, run.red_base = {head: left} if left else {}, {}
         report = self._report(run, step)
-        self._keep_earlier(report)
-        report.write_text("\n\n".join(part for part in (check_lines(checks), "\n".join(f"- {line}" for line in left), f"VERDICT: {verdict}") if part) + "\n", encoding="utf-8")
+        if verdict == "FAILED":
+            self._write_red(run, step, checks, needed)
+        else:
+            self._write_checks(report, checks, left, verdict)
         self.store.event(run, "step", step=step["id"], state="done", verdict=verdict)
         if verdict == "PASS":
             self._check_passed(run, step["id"])
@@ -410,6 +406,41 @@ class Keeping:
             self._follow(run, step, rule, verdict, f"See {report}.")
         else:
             raise Stop(f"CI still fails. See {report}.", "failed")
+
+    def _judge_checks(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], deadline: float) -> tuple[str, set[str], list[str]]:
+        """What the checks come to, by the rules on required, flaky and optional ones: `passed`, `failed`, `pending`, `none`, or `waiting` where one reruns. Then the required checks, where they counted, and those that GitHub doesn't list yet."""
+        state = ci_state(checks)
+        partly = bool(run.commands.get("touched"))
+        if partly and state == "passed" and all(c["state"] == "SKIPPED" for c in checks):
+            state = "none"
+        unlisted = self._unlisted(run, checks) if partly and state == "passed" else []
+        if unlisted:
+            state = "pending"
+        if run.rerun_red and self._rerun_red(run, head, checks, deadline):
+            return "waiting", set(), []
+        late = state == "pending" and self.clock() > deadline and any(c["name"] in run.reran.get(head, []) and unfinished([c]) for c in checks)  # a rerun of an optional check isn't waited for past the limit
+        needed = set(self._required(run)) if (state == "failed" or late) and not run.on_a_pr else set()
+        if needed and not needed & {c["name"] for c in checks if c["state"] in (*FAILED_CHECKS, "SKIPPED")}:  # GitHub merges past a red one, but it can also skip a required one
+            unlisted = sorted(needed - {c["name"] for c in checks})
+            if unlisted or unfinished([c for c in checks if c["name"] in needed]):
+                state = "pending"
+            elif self._rerun_optional(run, step, head, checks, deadline):
+                return "waiting", needed, []
+            else:
+                state = "passed"
+        if state == "failed" and self._rerun_flaky(run, step, head, checks, deadline):
+            return "waiting", needed, []
+        return state, needed, unlisted
+
+    def _write_red(self, run: Run, step: dict[str, Any], checks: list[dict[str, str]], needed: set[str]) -> None:
+        """The report of failed checks, which the builder reads."""
+        left = [f"Failed, though {run.base} doesn't require it: {c['name']} {c['link']}".rstrip() for c in checks if needed and c["state"] in FAILED_CHECKS and c["name"] not in needed]
+        left += [f"Skipped, though {run.base} requires it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] == "SKIPPED" and c["name"] in needed]
+        self._write_checks(self._report(run, step), checks, left, "FAILED")
+
+    def _write_checks(self, report: Path, checks: list[dict[str, str]], left: list[str], verdict: str) -> None:
+        self._keep_earlier(report)
+        report.write_text("\n\n".join(part for part in (check_lines(checks), "\n".join(f"- {line}" for line in left), f"VERDICT: {verdict}") if part) + "\n", encoding="utf-8")
 
     def _unlisted(self, run: Run, checks: list[dict[str, str]]) -> list[str]:
         """The checks the base requires that GitHub doesn't list yet. It adds a job that needs others only once they end, so the rest can all have passed before it."""
@@ -729,10 +760,15 @@ class Keeping:
     def _start_draft_ci(self, run: Run, work: Path) -> None:
         """Some repos' CI skips drafts. Their ci command starts it, so a draft meets the bar a ready PR does."""
         run.left_red = {}  # new checks are on their way
+        head = self.tools.head(work)
+        if run.opens_early and run.checks_started == head:
+            run.ci_owed = False
+            return
         try:
             if (start := run.commands.get("ci")) and self.tools.pr_state(run.pr)["isDraft"]:
                 self.tools.start_ci(start, work, run.branch)
                 self.store.event(run, "ci_started")
+                run.checks_started = head
         except Limited as held:  # the push is out, so the caller carries on and `_ci` comes back to the command
             run.ci_owed = True
             self._wait_for_github(run, held)

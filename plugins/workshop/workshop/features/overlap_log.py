@@ -69,7 +69,7 @@ def consult(engine: Any, cfg: dict[str, Any]) -> dict[str, Any] | None:
             continue
         if (ours := parts(a)) and (theirs := parts(b)) and (same := both_change(ours, theirs, engine.never_holds_for(a))):
             overlaps.append((build(a), build(b), same))
-    return {"overlaps": overlaps, "failed": failed} if overlaps or failed else None
+    return {"overlaps": overlaps, "failed": [(*run, why) for run, why in failed.items()]} if overlaps or failed else None
 
 
 def settle(engine: Any, found: dict[str, Any]) -> None:
@@ -77,11 +77,12 @@ def settle(engine: Any, found: dict[str, Any]) -> None:
     runs, events = {build(r): r for r in live(engine.store)}, engine.store.history()
     done = logged(events)
     for first, second, parts in found["overlaps"]:
+        first, second = tuple(first), tuple(second)  # a saved look reads them back as lists
         if first not in runs or second not in runs or frozenset((first, second)) in done:
             continue
         a, b = runs[first], runs[second]
         engine.store.event(a, "overlap_found", other=b.key, parts=parts, step=a.current["id"] if a.current else "", other_step=b.current["id"] if b.current else "", builds=[a.begun, b.begun])
-    for (repo, key), why in found["failed"].items():
+    for repo, key, why in found["failed"]:
         if not any(e["type"] == "check_failed" and (e["repo"], e["key"], e["reason"]) == (repo, key, why) for e in events):
             engine.store.note(repo, key, "check_failed", reason=why)
 

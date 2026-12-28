@@ -548,6 +548,7 @@ class StopOnMerge(OnAPr):
         self.assertEqual(self.engine.advance(run).current["id"], "qa")
         fix, _ = self.ends("CLOSED")
         self.assertEqual((self.tools.stopped, fix.command_pid, self.tools.pushes), ([4242], 0, 0))
+        self.assertEqual((self.tools.stopped_started, fix.command_started), (["began-1"], ""))
 
     def test_the_delivery_keeps_its_checkout_when_the_fix_ends(self):
         self.start()
@@ -1198,6 +1199,7 @@ class WorkItemCi(Case):
                 self.assertEqual(run.step_agent, "ws-fd420d-de-1-ai-review-2")
                 run = self.finish_agent(run, run.step_agent, "ai-review", f"VERDICT: {verdict}\n")
                 self.assertNotIn("ai-review", run.passed)
+                run = self.later(run)  # the findings wait for the checks
                 if verdict == "CHANGES_NEEDED":
                     self.assertEqual(run.current["id"], "build")
                     self.tools.tree = "same"  # the very files the first PASS was on
@@ -1262,7 +1264,8 @@ class WorkItemCi(Case):
         self.assertEqual(self.tools.ci_started, [("az pipelines run --branch $BRANCH", "workshop/de-1")])
 
     def test_a_ready_pr_needs_no_command_as_its_own_ci_runs(self):
-        self.tools.pr = {"isDraft": False}
+        state = self.tools.pr_state
+        self.tools.pr_state = lambda *a, **k: state(*a, **k) | {"isDraft": False}
         self.at_ci({"ci": "az pipelines run"})
         self.assertEqual(self.tools.ci_started, [])
 
@@ -2594,6 +2597,19 @@ class Stacked(Case):
         self.assertEqual((run.base, run.below_head, self.engine.store.load("repo", "DE-1").work_item_changed), ("main", "", False))
         self.assertIn("the brief after the move: no answer", [e.get("reason") for e in self.engine.store.history()])
 
+    def test_a_brief_the_guard_holds_back_after_the_move_leaves_the_move_standing_and_is_logged(self):
+        run = self.stacked(pr="https://example.test/pr/1")
+        self.below(merged_by="me")
+        self.tools.tips, self.tools.ancestor = {"main": "merged"}, False
+        (self.kept() / "work-item.json").unlink()  # so the brief needs a new read, which the guard decides on
+        before = (self.kept() / "work-item.md").read_text(encoding="utf-8")
+        self.source.guard = lambda key, below="": "eve changed it"
+        run = self.engine.restack(run)
+        saved = self.engine.store.load("repo", "DE-1")
+        self.assertEqual((saved.base, saved.below, saved.stands, saved.work_item_changed), ("main", "", "finished", False))
+        self.assertEqual((self.kept() / "work-item.md").read_text(encoding="utf-8"), before)
+        self.assertIn("the brief after the move: DE-1: eve changed it", [e.get("reason") for e in self.engine.store.history()])
+
     def test_a_move_onto_the_layer_below_leaves_the_brief_alone(self):
         run = self.stacked(pr="https://example.test/pr/1")
         self.tools.tips, self.tools.ancestor = {"workshop/de-0": "new"}, False
@@ -2704,8 +2720,8 @@ class Stacked(Case):
         self.tools.ancestor, self.tools.tracked = False, ["a.py"]  # the agents' work stays uncommitted until open-pr
         verdicts = {"tasks": "VERDICT: READY\n", "ai-review": "VERDICT: PASS\n"}
         while run.current and run.current["kind"] == "agent":
-            self.assertFalse(hasattr(self.tools, "moved"))
             step = run.current["id"]
+            self.assertEqual(hasattr(self.tools, "moved"), step == "ai-review")  # the PR is open by then
             run = self.finish_agent(run, run.step_agent or run.agent, step, verdicts.get(step, "done"))
         self.assertEqual(self.tools.moved, [("main", "abc123")])
         self.assertEqual((run.base, run.below, self.tools.created), ("main", "", 1))

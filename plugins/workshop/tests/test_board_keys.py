@@ -201,7 +201,7 @@ class Keys(unittest.TestCase):
         self.assertIn("$23.10 of $20.00 budget", text.replace("It has spent $23.10 of its $20.00 budget", ""))
         self.board.engine.budget_for.return_value = 20
         [card] = self.board.cards(found)
-        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, ("Why now: It waits for you at plan.",), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
+        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, (), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
         self.assertEqual(self.board.stop_report(found), ("", ""))
 
     def notified(self, key, at):

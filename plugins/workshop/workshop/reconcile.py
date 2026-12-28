@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,8 @@ from .engine_base import RETRY_AFTER
 from .review import section
 from .shell import ToolError
 from .sources import HEADING, ORIGINAL_LINE, make_source, summary_of, wiki
-from .store import Run, now
+from .store import Run, Store, now
+from .store import read_state as saved_state
 from .tools import UsageLimit
 
 STATE = f"{workstreams.FOLDER}/reconcile.json"  # when the pass began, what it looked at (a merged ref, or a layer and the commit it moved to), the cards and when it may look again
@@ -116,10 +118,28 @@ def states(parts: list[tuple[dict[str, Any], Run | None]]) -> str:
     return "\n".join(lines)
 
 
+def key_of(store: Store, repo: str, key: str) -> str:
+    """The key of the run of a part: its bare key, else `prep-<key>`, where it has no build run yet."""
+    return next((n for n in (key, f"prep-{key}") if store.exists(repo, n)), "")
+
+
 def run_of(engine: Engine, repo: str, key: str) -> Run | None:
-    """The run of a part: under its bare key, else under `prep-<key>`, where it has no build run yet."""
-    name = next((n for n in (key, f"prep-{key}") if engine.store.exists(repo, n)), "")
+    name = key_of(engine.store, repo, key)
     return engine.store.load(repo, name) if name else None
+
+
+def waiting(state: dict[str, Any], number: str) -> dict[str, Any] | None:
+    return next((card for card in state.get("cards", []) if str(card["id"]) == number and card["state"] == "pending"), None)
+
+
+def about(store: Store, number: str) -> list[str]:
+    """The run on the work item that the card with this number is for. Read with no lock. A file of the wrong shape leads to none."""
+    try:
+        card = waiting(saved_state(store, STATE), number)
+        repo, _, key = card["sibling"].partition("/") if card else ("", "", "")
+        return [f"{repo}/{name}"] if card and (name := key_of(store, repo, key)) else []
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []
 
 
 DESIGN_SECTION = re.compile(rf"^{HEADING}Design[ \t]*$.*", re.MULTILINE | re.DOTALL)  # the heading to the end of the text above the original work item: sign-off writes Requirements above the design, so nothing of its own sits between
@@ -214,17 +234,17 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
     return found
 
 
-def consult(engine: Engine, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The look at each merge, and at each layer whose upper layer moved onto new work, which changes nothing but its spend, so it can run outside the lock. Anything from before the pass began, or of no workstream part, costs nothing. A layer closed or dropped is only noted."""
     settings = cfg.get("reconcile", {})
     state = read_state(engine)
     if settings.get("enabled") is False:
         return []
     if "since" not in state:
-        return [{"since": now()}]  # only what happens after this counts
-    looked, history = state.get("looked", []), engine.store.history()
+        return [] if any("since" in one for one in saved) else [{"since": now()}]  # only what happens after this counts
+    looked, history = [*state.get("looked", []), *(one["id"] for one in saved if "id" in one)], engine.store.history()
     found = closed(engine, looked, history, state["since"])
-    if state.get("after", 0) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
+    if max([state.get("after", 0), *(one.get("after", 0) for one in saved)]) > engine.clock() or engine.throttle.hold_steps() or operator.spent_today(engine, "reconcile") >= settings.get("daily_usd", DAILY_USD):
         return found
     seen = set()
     for event in history:
@@ -387,7 +407,7 @@ def cards(engine: Engine) -> str:
 def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
     """Your apply or skip. Only an apply writes outside the state folder: the note on the work item, and a new `work-item.md` for a sibling that hasn't merged."""
     state = read_state(engine)
-    card = next((card for card in state.get("cards", []) if str(card["id"]) == number and card["state"] == "pending"), None)
+    card = waiting(state, number)
     if card is None or word not in ("apply", "skip"):
         raise ToolError("Say `workshop reconcile apply <number>` or `skip <number>`, with the number of a card that's waiting.")
     repo, _, key = card["sibling"].partition("/")
@@ -399,11 +419,12 @@ def decide(engine: Engine, cfg: dict[str, Any], word: str, number: str) -> str:
             raise leaks.SecretRefused(leaks.refusal(kind))
         if not (note := getattr(source, "note", None)):
             raise ToolError(f"{repo}'s work items can't take a note, so add it by hand, or skip.")
+        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
+        reads = work_item_copy.covered(engine.store, run, engine.source_for(run)) if run and not run.over else None  # before the note, so a work item that waits for a yes gets none
         note(key, card["layer"] if happened(card) == "merged" else f"{card['layer']}, card {card['id']}", text)  # a note replaces one from the same origin, so a card of a layer that changed again has its own
         said = f"Added the note to {card['sibling']}."
-        run = run_of(engine, repo, key)  # a part with no build run yet is judged by the `work-item.md` of its `prep-` run
-        if run and not run.over:
-            work_item_copy.save(engine.store, run, work_item_copy.live(engine.source_for(run), run.key))  # the note went on after the copy was made
+        if run and reads:
+            work_item_copy.save(engine.store, run, work_item_copy.live(reads, run.key))  # the note went on after the copy was made
             engine._write_work_item(run)  # a running step carries on as it was, and only its next prompt says it changed
             run.work_item_changed = True
             engine.save(run)

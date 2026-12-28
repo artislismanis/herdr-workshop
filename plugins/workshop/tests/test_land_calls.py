@@ -12,10 +12,12 @@ from collections import Counter
 from unittest import mock
 
 import test_land
-from fakes import FakeTools
+from fakes import FakeTools, old_order, to_draft
 from test_land import TOP, URL
 from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS
+from workshop.basewatch import LAG
 from workshop.features import asks
+from workshop.merging import finish_merges
 from workshop.shell import Offline, ToolError
 from workshop.sources import GitHubSource, PrepareSource, WorkItem
 from workshop.tick import start_reviews
@@ -26,7 +28,7 @@ LANDING_LEFT, LANDING_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
     "_warmed _rules _compare _stack _reviewed pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
-    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft"
+    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch"
 ).split()
 
 
@@ -68,6 +70,7 @@ class GitHub:
         every = {
             "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
             "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "commits": [], "mergeStateStatus": "CLEAN",
+            "headRefName": f"branch-{number}", "isCrossRepository": False,
         }
         return {name: every[name] for name in fields.split(",")}
 
@@ -143,7 +146,7 @@ class Calls(test_land.Lands):
         for patch in (
             mock.patch("workshop.tools.run_json", self.hub.json), mock.patch("workshop.sources.run_json", self.hub.json), mock.patch("workshop.etags.read", etags), mock.patch("workshop.tools.run", self.hub.run),
             mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: PrepareSource(self.source, {})), mock.patch("workshop.merging.land_now"), mock.patch("workshop.tick.no_room", return_value=False),
-            mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: self.asked), mock.patch("workshop.features.second_check.holds", side_effect=lambda *_: self.second[0] if self.second else ""),
+            mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: []), mock.patch("workshop.features.asks.holding", side_effect=lambda engine, strict: self.asked),mock.patch("workshop.features.second_check.holds", side_effect=lambda *_: self.second[0] if self.second else ""),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -234,6 +237,18 @@ class Calls(test_land.Lands):
                 self.tick()
                 self.assertEqual(self.hub.merged, [URL])
 
+    def test_a_security_step_passed_by_hand_on_another_pr_costs_a_held_pr_one_call_in_all(self):
+        self.pr(checks={"ci": "PENDING"})
+        self.settle()
+        usual = self.tick()
+        self.other("2", pr=TOP, left_as="merged", merged_by="ann", branch="branch-10", pipeline=old_order(to_draft()))
+        self.engine.store.note("repo", "2", "overridden", step="security", note="")
+        reads = [sum("headRefName,isCrossRepository" in call for call in self.tick()) for _ in range(3)]
+        self.assertEqual((reads, len(self.tick())), ([1, 0, 0], len(usual)))
+        self.pr(checks={"ci": "SUCCESS"})
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL])
+
     def test_a_ready_pr_that_waits_for_a_check_costs_few_calls(self):
         self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
         self.pr(draft=False)
@@ -243,6 +258,20 @@ class Calls(test_land.Lands):
         self.hub.base["ci"] = "SUCCESS"
         self.tick()
         self.assertEqual(self.hub.merged, [URL])
+
+    def test_one_merge_at_a_time_in_a_repo(self):
+        self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
+        self.pr(draft=False, checks={"ci": "PENDING"})
+        self.next_one()
+        self.tick()
+        self.assertEqual((self.hub.merged, self.hub.prs["10"]["draft"], self.said(TOP)[2]), ([], True, "another merge in this repo goes first"))
+        self.pr(checks={"ci": "SUCCESS"})
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL])
+        self.now += LAG  # the fake base never moves, so wait until the tick takes it as it is: features/land.md
+        finish_merges(self.engine, self.cfg())
+        self.tick()
+        self.assertEqual(self.hub.merged, [URL, TOP])
 
     def for_good(self):
         return {

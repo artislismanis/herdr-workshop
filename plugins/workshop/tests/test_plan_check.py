@@ -178,10 +178,11 @@ class Changed(unittest.TestCase):
 
 class Opening(Case):
     def opened(self, planned, before=None, after=None):
-        run = self.to_verify()
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run.files_planned = planned
         if after:
             repo(Path(run.worktree), before, after)
+        run = self.finish_agent(run, run.step_agent, "build")
         return self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
 
     def logged(self, kind="plan_checked"):

@@ -1,10 +1,12 @@
 """`workshop pairs`, which checks both sides of a hand-copied value: features/pairs.md. Real git, with an origin."""
 
 import isolation  # noqa: F401
+import fcntl
 import json
 import os
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -23,7 +25,7 @@ from workshop.engine_proof import PAIRS_CHANGED  # noqa: E402
 from workshop.features import pairs  # noqa: E402
 from workshop.pipeline import REPO_PAIRS, expand, prompt_text, validate  # noqa: E402
 from workshop.review import section  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
+from workshop.shell import ToolError, run as shell  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import refuses_words  # noqa: E402
 
@@ -35,6 +37,66 @@ def table(name="users route", sides=SIDES):
     """A pair in TOML. JSON strings, numbers and lists read the same there."""
     inline = ", ".join("{ " + ", ".join(f"{key} = {json.dumps(value)}" for key, value in side.items()) + " }" for side in sides)
     return "[[pair]]\n" + (f"name = {json.dumps(name)}\n" if name is not None else "") + f"sides = [{inline}]\n"
+
+
+def old_side(root, fork, side):
+    """`_side`, `_faults` and the command from before a deleted file could pass, on the helpers that stayed the same."""
+    file = side["file"]
+    place, text = pairs._read(root, file)
+    if str(place) not in shell("git", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(place), cwd=root).split("\0"):
+        raise ToolError(f"`{file}` isn't a file git would commit here, so there is no older copy to compare")
+    try:
+        pattern = re.compile(side["pattern"], re.MULTILINE)
+    except (re.error, ValueError, OverflowError, RecursionError) as bad:
+        raise ToolError(f"the pattern for `{file}` isn't a valid regular expression: {bad}") from bad
+
+    def values(text):
+        return {value for match in pattern.finditer(text) if (value := match[1 if pattern.groups else 0])}
+
+    if not (now := values(text)):
+        raise ToolError(f"the pattern for `{file}` finds no value in it")
+    return values(pairs._read_at(root, fork, file) or ""), now
+
+
+def old_faults(root, fork, pair):
+    sides = pair.get("sides") if isinstance(pair, dict) else None
+    if not isinstance(sides, list) or len(sides) != 2 or not all(isinstance(side, dict) for side in sides) or not all(isinstance(word, str) and word.strip() for word in (pair.get("name"), *(side.get(key) for side in sides for key in ("file", "pattern")))):
+        return [pairs.SHAPE]
+    found, faults = [], []
+    for side in sides:
+        try:
+            found.append((side["file"], *old_side(root, fork, side)))
+        except ToolError as why:
+            faults.append(str(why))
+    if faults:
+        return faults
+    (_, was, now), (_, other_was, other_now) = found
+    if not was or not other_was or now == other_now or (was == now) == (other_was == other_now):
+        return []
+    (moved, old, new), (left, _, stale) = found if was != now else reversed(found)
+    return [f"`{moved}` went from {pairs._said(old)} to {pairs._said(new)}, but `{left}` still has {pairs._said(stale)}. Change both, or neither"]
+
+
+def old_command(engine, cfg, argv, locked):
+    root = Path(shell("git", "rev-parse", "--show-toplevel", cwd=Path.cwd()).strip()).resolve()
+    own = pairs._own_map(root)
+    shared = pairs._pairs(REPO_PAIRS, pairs._read(root, REPO_PAIRS)[1] if os.path.lexists(root / REPO_PAIRS) else "")
+    mine = pairs._pairs(str(own), pairs._own_text(own))
+    replaced = {pairs._name(pair) for pair in mine} - {None}
+    found = [(REPO_PAIRS, number, pair) for number, pair in enumerate(shared, 1) if pairs._name(pair) not in replaced]
+    found += [(str(own), number, pair) for number, pair in enumerate(mine, 1)]
+    if not found:
+        print(f"This repo has no map of pairs in `{REPO_PAIRS}` or `{own}`, so there is nothing to check.")
+        return 0
+    fork, broken = pairs._fork(engine, root, argv[2] if argv[1:] else ""), []
+    for source, number, pair in found:
+        name, faults = pairs._name(pair), old_faults(root, fork, pair)
+        broken += [source] if faults else []
+        for fault in faults:
+            print(f"`{source}`: Pair {number}{f' {name!r}' if name is not None else ''}: {fault}.")
+    maps = " or ".join(f"`{source}`" for source in dict.fromkeys(broken))
+    print(f"{len(found)} checked against {fork[:12]}, {len(broken)} failed." + (f" Where a pair is out of date, fix or delete it in {maps}." if broken else ""))
+    return 1 if broken else 0
 
 
 class Repo(unittest.TestCase):
@@ -305,8 +367,185 @@ class OwnMap(Repo):
         self.assertIn(f"no map of pairs in `{REPO_PAIRS}` or `{self.root / 'repos/work/pairs.toml'}`", said)
 
 
+class Deleted(Repo):
+    def setUp(self):
+        super().setUp()
+        self.page_file = self.root / "state" / "workshop" / "page.json"
+
+    def publish(self, files=None, gone=()):
+        """Puts a state of the repo on the base, and starts the branch again from it."""
+        self.write(files or {})
+        for name in gone:
+            (self.work / name).unlink()
+        self.commit()
+        git(self.work, "push", "-q", "origin", "topic:main")
+
+    def lines(self):
+        return [line["text"] for line in json.loads(self.page_file.read_text(encoding="utf-8"))["lines"]] if self.page_file.exists() else []
+
+    def mine(self, *tables):
+        """Moves the map to the config folder, and returns its path."""
+        (self.work / REPO_PAIRS).unlink()
+        self.publish()
+        return self.own("".join(tables or [table()]))
+
+    def step(self, own, name="users route"):
+        return f"Take the pair {name!r} out of `{own}`, once the branch that deletes its file has merged."
+
+    def test_a_pair_passes_where_the_branch_deletes_one_file_with_a_commit_or_not(self):
+        for file in ("api.py", "client.ts"):
+            with self.subTest(file):
+                (self.work / file).unlink()
+                said = f"`{REPO_PAIRS}`: Pair 1 'users route': passes, as this branch deletes `{file}`."
+                uncommitted = self.passes()
+                self.assertIn(said, uncommitted)
+                git(self.work, "add", "-A")
+                self.assertEqual(self.passes(), uncommitted)
+                self.commit()
+                self.assertEqual(self.passes(), uncommitted)
+                git(self.work, "reset", "-q", "--hard", "origin/main")
+
+    def test_a_pair_passes_where_the_branch_deletes_both_files(self):
+        git(self.work, "rm", "-q", "api.py", "client.ts")
+        self.assertIn("passes, as this branch deletes `api.py` and `client.ts`.", self.passes())
+
+    def test_a_side_left_with_no_value_passes_once_the_other_file_is_deleted(self):
+        (self.work / "client.ts").unlink()
+        self.write({"api.py": "import app\n"})
+        self.assertIn("passes, as this branch deletes `client.ts`.", self.passes())
+        self.commit()
+        self.passes()
+
+    def test_each_other_fault_on_the_side_left_still_fails(self):
+        (self.root / "secret").write_text(API, encoding="utf-8")
+        (self.work / "out.py").symlink_to(self.root / "secret")
+        self.publish({".gitignore": "ignored.py\n", "was/a": "x"})
+        self.write({"ignored.py": API})
+        git(self.work, "rm", "-rq", "client.ts", "was")
+        self.write({"was": API})
+        for file, pattern, why in (
+            ("out.py", None, "`out.py` is a link that leads out of the repo"),
+            ("../secret", None, "must be a path from the root of the repo"),
+            ("ignored.py", None, "`ignored.py` isn't a file git would commit"),
+            ("api.py", "(", "isn't a valid regular expression"),
+            ("was", None, "`was` isn't a plain file at"),
+        ):
+            with self.subTest(file):
+                self.write({REPO_PAIRS: table(sides=[{"file": file, "pattern": pattern or SIDES[0]["pattern"]}, SIDES[1]])})
+                self.assertNotIn("passes", self.fails(why))
+
+    def test_a_file_missing_at_the_start_of_the_branch_still_fails(self):
+        self.publish(gone=("client.ts",))
+        self.fails("`client.ts` is missing or isn't a file")
+        (self.work / "api.py").unlink()
+        self.assertNotIn("passes", self.fails("`client.ts` is missing or isn't a file"))
+        self.write({"client.ts": CLIENT})
+        self.assertNotIn("passes", self.fails("`client.ts` is missing at", "broken before this branch deleted its other file"))
+
+    def test_a_renamed_file_fails_with_both_paths_before_and_after_git_has_the_new_one(self):
+        (self.work / "api.py").rename(self.work / "routes.py")
+        said = "`api.py` was renamed to `routes.py`. Put the new path in the map."
+        uncommitted = self.fails(said)
+        self.assertEqual(git(self.work, "status", "--porcelain").split(), ["D", "api.py", "??", "routes.py"])
+        self.commit()
+        self.assertEqual(self.fails(said), uncommitted)
+        self.assertNotIn("passes", uncommitted)
+
+    def test_a_rename_wins_over_a_deletion_on_the_other_side(self):
+        own = self.mine()
+        (self.work / "api.py").rename(self.work / "routes.py")
+        (self.work / "client.ts").unlink()
+        self.assertNotIn("passes", self.fails("`api.py` was renamed to `routes.py`"))
+        self.assertEqual(self.lines(), [])
+        self.assertTrue(own.exists())
+
+    def test_your_git_settings_do_not_hide_a_rename(self):
+        body = {n: API + "".join(f"file {n} line {line}\n" for line in range(20)) for n in range(6)}
+        self.publish({**{f"old{n}.py": text for n, text in body.items()}, REPO_PAIRS: table(sides=[{**SIDES[0], "file": "old0.py"}, SIDES[1]])})
+        git(self.work, "config", "diff.renames", "false")
+        git(self.work, "config", "diff.renameLimit", "1")
+        for n, text in body.items():
+            (self.work / f"old{n}.py").unlink()
+            self.write({f"new{n}.py": text + "one more line\n"})
+        self.fails("`old0.py` was renamed to `new0.py`")
+
+    def test_a_path_with_a_space_and_another_alphabet_is_printed_as_it_is(self):
+        old, new = "vecais ceļš/api ā.py", "jaunais ceļš/api ā.py"
+        self.publish({old: API, REPO_PAIRS: table(sides=[{**SIDES[0], "file": f"./{old}"}, SIDES[1]])})
+        (self.work / "jaunais ceļš").mkdir()
+        (self.work / old).rename(self.work / new)
+        self.fails(f"`{old}` was renamed to `{new}`")
+        (self.work / new).unlink()
+        self.assertIn(f"passes, as this branch deletes `{old}`.", self.passes())
+
+    def test_a_pair_in_your_map_puts_one_step_on_your_page(self):
+        own = self.mine()
+        before = own.read_bytes()
+        (self.work / "api.py").unlink()
+        self.assertIn(f"Your page lists this step under `Needs you`: {self.step(own)}", self.passes())
+        with chdir(self.work):
+            self.assertEqual(workshop("page")[0], 0)
+        needs = "\n".join(section((self.page_file.parent / "page.md").read_text(encoding="utf-8"), "needs you"))
+        self.assertEqual(needs.count(self.step(own)), 1, needs)
+        self.assertEqual(own.read_bytes(), before)
+
+    def test_a_pair_in_the_map_of_the_repo_is_named_to_the_builder_alone(self):
+        before = (self.work / REPO_PAIRS).read_bytes()
+        (self.work / "api.py").unlink()
+        self.assertIn(f"Take the pair out of `{REPO_PAIRS}` in this branch.", self.passes())
+        self.assertEqual(self.lines(), [])
+        self.assertEqual((self.work / REPO_PAIRS).read_bytes(), before)
+
+    def test_a_second_run_and_a_second_branch_add_no_second_line(self):
+        own = self.mine()
+        (self.work / "api.py").unlink()
+        first = self.passes()
+        self.assertEqual(self.passes(), first)
+        git(self.work, "checkout", "-qf", "-b", "other", "origin/main")
+        (self.work / "api.py").unlink()
+        self.passes()
+        self.assertEqual(self.lines(), [self.step(own)])
+
+    def test_runs_at_once_leave_one_line_and_lose_no_other(self):
+        own = self.mine()
+        with chdir(self.work):
+            self.assertEqual(workshop("page", "add", "next", "Water the plants")[0], 0)
+        (self.work / "api.py").unlink()
+        command = str(Path(__file__).resolve().parents[1] / "bin" / "workshop")
+        with (self.page_file.parent / "page.lock").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            runs = [subprocess.Popen([command, *argv], cwd=self.work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for argv in (["pairs"], ["pairs"], ["page", "add", "next", "Feed the cat"])]
+            with self.assertRaises(subprocess.TimeoutExpired, msg="a run ended while the test held the lock"):
+                runs[0].communicate(timeout=5)
+        for run in runs:
+            out, err = run.communicate(timeout=60)
+            self.assertEqual((run.returncode, err), (0, ""), out)
+        self.assertEqual(sorted(self.lines()), sorted(["Water the plants", "Feed the cat", self.step(own)]))
+
+    def test_a_page_that_cannot_be_saved_still_passes_and_says_why(self):
+        own = self.mine()
+        (self.work / "api.py").unlink()
+        self.page_file.parent.mkdir(parents=True, exist_ok=True)
+        self.page_file.write_text("{", encoding="utf-8")
+        self.assertIn(f"Your step: {self.step(own)} Your page lacks it, as it can't be saved: The added lines in {self.page_file} can't be read", self.passes())
+        self.assertEqual(self.page_file.read_text(encoding="utf-8"), "{")
+        self.page_file.unlink()
+        (self.page_file.parent / "page.lock").unlink(missing_ok=True)
+        (self.page_file.parent / "page.lock").mkdir()
+        said = self.passes()
+        self.assertIn(f"Your step: {self.step(own)} Your page lacks it, as it can't be saved: ", said)
+        self.assertIn("page.lock", said)
+
+    def test_another_pair_that_fails_does_not_keep_the_step_off_the_page(self):
+        own = self.mine(table("other", [SIDES[0], {"file": "gone.ts", "pattern": "x"}]), table())
+        (self.work / "client.ts").unlink()
+        self.fails("Pair 1 'other'", "`gone.ts` is missing", "2 checked", "1 failed")
+        self.assertEqual(self.lines(), [self.step(own)])
+
+
 class Always(Repo):
-    BROKEN = ({"file": "gone"}, {"file": "/etc/hostname"}, {"file": "../config.toml"}, {"file": "out"}, {"file": "ignored"}, {"pattern": "("}, {"pattern": "nothing"}, {"pattern": ""}, {"file": None}, {"pattern": 1})
+    FILES = tuple(f"f{n}" for n in range(4))
+    BROKEN =({"file": "gone"}, {"file": "/etc/hostname"}, {"file": "../config.toml"}, {"file": "out"}, {"file": "ignored"}, {"pattern": "("}, {"pattern": "nothing"}, {"pattern": ""}, {"file": None}, {"pattern": 1})
 
     def generated(self, seed):
         """A map with files at the base and edits on them, and the pairs that can't be checked."""
@@ -314,12 +553,16 @@ class Always(Repo):
         git(self.work, "checkout", "-qf", "-B", "topic", "origin/main")
         git(self.work, "clean", "-qfdx")
         (self.work / "out").symlink_to(self.root / "config.toml")
-        files = [f"f{n}" for n in range(4)]
-        self.write({".gitignore": "ignored\n", "ignored": "v0 = 1\n", **{file: "".join(f"v{n} = {pick.randrange(3)}\n" for n in range(3)) for file in files}})
+        files = self.FILES
+
+        def body(file):  # lines of its own, so git takes no file for a rename of another
+            return "".join(f"v{n} = {pick.randrange(3)}\n" for n in range(3)) + "".join(f"# {file} line {n}\n" for n in range(8))
+
+        self.write({".gitignore": "ignored\n", "ignored": "v0 = 1\n", **{file: body(file) for file in files}})
         self.commit()
         git(self.work, "update-ref", "refs/remotes/origin/gen", "HEAD")
         for file in pick.sample(files, pick.randrange(4)):
-            self.write({file: "".join(f"v{n} = {pick.randrange(3)}\n" for n in range(3))})
+            self.write({file: body(file)})
         if pick.random() < 0.5:
             self.commit()
         text, unchecked = "", []
@@ -368,33 +611,91 @@ class Always(Repo):
                 before, first = held(), self.pairs("--base", "origin/gen")
                 self.assertEqual((self.pairs("--base", "origin/gen"), held()), (first, before))
 
-    def old_code(self):
-        """The exit code of the command as it was with one map, on the helpers that stayed the same."""
-        if not os.path.lexists(self.work / REPO_PAIRS):
-            return 0
-        try:
-            found = tomllib.loads(pairs._read(self.work, REPO_PAIRS)[1])
-        except (ValueError, RecursionError, ToolError):
-            return 1
-        if set(found) - {"pair"} or not isinstance(found.get("pair", []), list):
-            return 1
-        fork = git(self.work, "merge-base", "origin/gen", "HEAD").strip()
-        return int(any([pairs._faults(self.work, fork, pair) for pair in found.get("pair", [])]))
+    def take_files(self, seed):
+        """Deletes and moves files of a generated repo, with a commit or without. Returns those deleted and those moved."""
+        pick, deleted, moved = random.Random(f"take {seed}"), set(), set()
+        for file in pick.sample(self.FILES, pick.randrange(1, 4)):
+            if pick.random() < 0.3:
+                (self.work / file).rename(self.work / f"moved {file}")
+                moved.add(file)
+            else:
+                (self.work / file).unlink()
+                deleted.add(file)
+        if pick.random() < 0.5:
+            self.commit()
+        return deleted, moved
 
-    def test_with_no_map_in_the_config_folder_it_passes_and_fails_as_the_old_code_did(self):
-        codes = set()
+    def checked(self, own):
+        """Each pair the command checks, as its map, its number there, its name and the files it names."""
+        maps = [(source, tomllib.loads((self.work / source).read_text(encoding="utf-8")).get("pair", [])) for source in (REPO_PAIRS, own)]
+        replaced = {pair["name"] for pair in maps[1][1]}
+        return [(source, number, pair["name"], {side.get("file") for side in pair["sides"]}) for source, found in maps for number, pair in enumerate(found, 1) if source == own or pair["name"] not in replaced]
+
+    def test_with_files_deleted_exit_0_never_comes_with_a_pair_that_could_not_be_checked(self):
+        seen = set()
+        for seed in range(500, 580):
+            with self.subTest(seed):
+                unchecked = {(source, number) for source, number, _ in self.generated_in_two(seed)}
+                deleted, moved = self.take_files(seed)
+                own = self.root / "repos" / "work" / "pairs.toml"
+                code, out, err = self.pairs("--base", "origin/gen")
+                self.assertEqual(err, "", out)
+                failed = False
+                for source, number, name, files in self.checked(own):
+                    said = [line for line in out.splitlines() if line.startswith(f"`{source}`: Pair {number} {name!r}: ")]
+                    passed = [line for line in said if ": passes, as this branch deletes " in line]
+                    failed = failed or said != passed
+                    if files & moved or (source, number) in unchecked and not files & deleted:
+                        self.assertTrue(said and not passed, out)
+                        seen.add("moved" if files & moved else "unchecked")
+                    elif files & deleted and (source, number) not in unchecked:
+                        self.assertEqual((said, len(passed)), (passed, 1), out)
+                        seen.add("deleted")
+                self.assertEqual(code, int(failed), out)
+                seen.add(code)
+        self.assertEqual(seen, {0, 1, "moved", "unchecked", "deleted"})
+
+    def test_with_files_deleted_a_second_run_says_and_leaves_the_same(self):
+        maps = (self.work / REPO_PAIRS, self.root / "repos" / "work" / "pairs.toml")
+        page = self.root / "state" / "workshop" / "page.json"
+
+        def held():
+            files = [path for top in (self.work, self.root / "repos") for path in top.rglob("*") if path.is_file()]
+            return {path: path.read_bytes() for path in [*files, page] if path.exists()}
+
+        listed = False
+        for seed in range(600, 630):
+            with self.subTest(seed):
+                self.generated_in_two(seed)
+                self.take_files(seed)
+                before = [file.read_bytes() for file in maps]
+                first, after = self.pairs("--base", "origin/gen"), held()
+                self.assertEqual((self.pairs("--base", "origin/gen"), held()), (first, after))
+                self.assertEqual([file.read_bytes() for file in maps], before)
+                listed = listed or page in after
+        self.assertTrue(listed)
+
+    def test_with_no_file_deleted_it_prints_and_exits_as_the_old_code_did(self):
+        ran, codes = [], set()
+
+        def old(*given):
+            ran.append(given)
+            return old_command(*given)
+
         for seed in range(400, 440):
             with self.subTest(seed):
-                self.generated(seed)
+                self.generated_in_two(seed)
                 file, spoil = self.work / REPO_PAIRS, seed % 8
                 if spoil == 0:
                     file.unlink()
                 elif spoil < 4:
                     file.write_text(("", "[[pair]\n", "x = 1\n")[spoil - 1], encoding="utf-8")
-                old = self.old_code()
-                self.assertEqual(self.pairs("--base", "origin/gen")[0], old)
-                codes.add((min(spoil, 4), old))
-        self.assertEqual(codes, {(0, 0), (1, 0), (2, 1), (3, 1), (4, 0), (4, 1)})
+                new = self.pairs("--base", "origin/gen")
+                with mock.patch.dict(pairs.COMMANDS, {"pairs": pairs.Command(pairs.USAGE, 0, old, reads=True)}):
+                    self.assertEqual(self.pairs("--base", "origin/gen"), new)
+                codes.add((min(spoil, 4), new[0]))
+        self.assertEqual(len(ran), 40)
+        self.assertLessEqual({(2, 1), (3, 1), (4, 0), (4, 1)}, codes)
 
     def test_exit_0_never_comes_with_a_pair_that_could_not_be_checked(self):
         codes = set()

@@ -35,4 +35,4 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         on_its_own("outcome-look")
 
 
-COMMANDS = {"outcome-look": Command(USAGE, 0, outcome_look)}
+COMMANDS = {"outcome-look": Command(USAGE, 0, outcome_look, does="What it does: Reads on GitHub what became of merged PRs, such as a revert, and logs it. Workshop starts it by itself.\nNext: Each run stays at its step.\nUndo: None, as the log only grows.")}
