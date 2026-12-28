@@ -33,7 +33,7 @@ VERDICT = re.compile(r"^VERDICT: ([A-Z_]+)\s*$", re.MULTILINE)
 VERDICT_SHAPED = re.compile(r"^[\s>#*_`+-]*VERDICT\b", re.IGNORECASE)
 BLOCKING_SHAPED = re.compile(r"^[^A-Za-z0-9]*(?:\d+[.)][^A-Za-z0-9]*)?blocking\b", re.IGNORECASE)
 # Lines that speak for or against a `safe`, looser than what parses, as a doubt costs no more than a mend.
-READS_BLOCKING = re.compile(rf"^[^A-Za-z0-9]*(?:\d+[.)][^A-Za-z0-9]*)?(?:F\d+[^A-Za-z0-9]*(?:{WHERE}[^A-Za-z0-9]*)?(?:blocking|needs[\W_]*you)(?![A-Za-z0-9])|blocking(?![A-Za-z0-9])|needs[\W_]*you[\W_]*:)", re.IGNORECASE)
+READS_BLOCKING = re.compile(r"(?<![A-Za-z0-9])(?:blocking|needs[\W_]*you)(?![A-Za-z0-9])", re.IGNORECASE)
 READS_SAFE = re.compile(r"VERDICT[\W_]*SAFE(?![A-Za-z0-9])|^[\W_]*SAFE[\W_]*$", re.IGNORECASE)
 READS_NOT_SAFE = re.compile(r"(?:VERDICT[\W_]*|^[\W_]*)(?:NOT[\W_]*|UN)SAFE(?![A-Za-z0-9])", re.IGNORECASE)
 READS_NOT_TESTED = re.compile(r"^[\W_]*Not tested[\W_]*$", re.IGNORECASE)
@@ -324,7 +324,7 @@ def layout_fault(text: str) -> Fault | None:
 
 
 def _reads(text: str, pattern: re.Pattern[str]) -> bool:
-    return any(pattern.search(HTML_MARK.sub(" ", line)) for line in text.splitlines())
+    return any(pattern.search(line) or pattern.search(HTML_MARK.sub(" ", line)) for line in text.splitlines())
 
 
 def never_mended(text: str) -> bool:
@@ -333,7 +333,7 @@ def never_mended(text: str) -> bool:
 
 
 def against_safe(text: str) -> bool:
-    """Whether any line reads as `NOT_SAFE`, or as a blocking or `needs you` finding."""
+    """Whether any line reads as `NOT_SAFE`, or says `blocking` or `needs you`."""
     return _reads(text, READS_NOT_SAFE) or _reads(text, READS_BLOCKING)
 
 

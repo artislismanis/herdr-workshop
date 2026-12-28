@@ -219,6 +219,22 @@ class NeverBack(Mends):
             ("a quoted verdict", "### F1 blocking: x", "> VERDICT: **SAFE**", "line 9: "),
             ("an HTML verdict", "### F1 blocking: x", "<b>Verdict:</b> safe", "line 9: "),
             ("a second verdict line", "### F1 blocking: x", "VERDICT: NOT_SAFE\nVERDICT: SAFE", "line 10: "),
+            ("a path with no line", "### F1 (a.py) blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("a bullet and a path with no line", "- F1 (a.py) blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("a word after the id", "### F1 security blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("a bare path", "### F1 a.py:2 blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("a path in code braces", "### F1 `a.py:2` blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("a line in words", "### F1 (a.py, line 2) blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("the kind at the end", "1. **F1** the total is wrong, needs-you", "VERDICT: SAFE", "line 3: "),
+            ("a quoted heading", "> #### [a.py] x: __BLOCKING__", "VERDICT: SAFE", "line 3: "),
+            ("two paths", "### F1 (a.py:2) (b.py:3) blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("an id in words", "### Finding 1 (blocking): x", "VERDICT: SAFE", "line 3: "),
+            ("another id", "### S1 blocking: x", "VERDICT: SAFE", "line 3: "),
+            ("no id", "### x (blocking)", "VERDICT: SAFE", "line 3: "),
+            ("no id and needs you", "### x (needs you)", "VERDICT: SAFE", "line 3: "),
+            ("a severity in the body", "### SQL injection in a.py\n\nSeverity: blocking", "VERDICT: SAFE", "line 3: "),
+            ("a row of a table", "| F1 | a.py:2 | blocking | x |", "VERDICT: SAFE", "line 3: "),
+            ("angle brackets", "### F1 <blocking>: x", "VERDICT: SAFE", "line 3: "),
         ):
             with self.subTest(name):
                 self.setUp()
@@ -226,6 +242,16 @@ class NeverBack(Mends):
                 self.no_verdict(check)
                 self.assertIn(why, check.reason)
                 self.assertEqual(self.sent(), [])
+
+    def test_a_safe_after_a_report_with_no_verdict_that_says_blocking_anywhere_is_refused(self):
+        for finding in ("### S1 blocking: x", "### x (blocking)", "Severity: blocking", "| F1 | a.py:2 | needs you | x |"):
+            with self.subTest(finding):
+                self.setUp()
+                self.checking()
+                self.assertEqual(self.report(f"## Findings\n\n{finding}\n\n## Not tested\n\nNothing.\n").stands, "working")
+                check = self.report(SAFE)
+                self.no_verdict(check)
+                self.assertIn(MENDED_NOT_SAFE, check.reason)
 
     def test_a_safe_that_says_nowhere_what_was_not_tested_never_goes_back(self):
         for name, text, sent in (("no heading", "# Findings\n\nVERDICT: SAFE\n", 0), ("a heading of another level", "## Findings\n\n# Not tested\n\nNothing.\n\n**VERDICT: SAFE**\n", 1)):

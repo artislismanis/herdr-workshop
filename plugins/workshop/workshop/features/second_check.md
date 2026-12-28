@@ -106,7 +106,7 @@ A fault of layout goes back to the checker once, before the check stops. A missi
 
 It names the copy that workshop set aside. Workshop logs `layout_mend`. Some reports never go back:
 
-- One that reads as `SAFE` and also as blocking or `needs you`.
+- One that reads as `SAFE` and says `blocking` or `needs you` on any line. Even "nothing blocking" counts.
 - A `SAFE` one with no `Not tested` heading.
 - One that [changed after the turn](#workshop-refuses-a-changed-or-swapped-report).
 - One whose checkout has moved.
