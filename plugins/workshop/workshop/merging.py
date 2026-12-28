@@ -934,8 +934,8 @@ def run_again(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, 
         return  # GitHub won't rerun a workflow that hasn't finished
     links = [c["link"] for c in checks if c["state"] in FAILED_CHECKS]
     try:
-        if any(tools.RUN_ID.search(link) and engine.tools.run_head(url, link) != head for link in links):
-            raise ToolError("a failed check links to a run of another commit")
+        if any(engine.tools.run_head(url, link) != head for link in links):
+            raise ToolError("a failed check has no link to a GitHub Actions run in the repo of the PR and on its commit")
         engine.tools.rerun_checks(Path(cfg["repos"][repo_of(cfg, url)[0]]["path"]).expanduser(), links)
     except STOPS as failed:
         if passes(failed):

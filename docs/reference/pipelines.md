@@ -179,7 +179,7 @@ The base requires the checks that its rulesets or branch protection list. Where 
 
 It waits for the required ones to pass and the rest to end. Then it reruns the failed ones, once for each pushed commit.
 
-Only GitHub Actions and Azure Pipelines checks can be rerun. `ci` reruns an Actions run only from the repo and commit of the PR. It reruns an Azure Pipelines build only for a check in [`flaky_checks`](../how-to/review-a-pr.md#fixing-ci-on-your-pr).
+`ci` reruns only a GitHub Actions run in the repo of the PR and on its commit. The same goes for a check in [`flaky_checks`](../how-to/review-a-pr.md#fixing-ci-on-your-pr).
 
 A rerun of an Actions run takes each of its failed jobs. Where a check stays red after its rerun, `ci` leaves that Actions run alone.
 

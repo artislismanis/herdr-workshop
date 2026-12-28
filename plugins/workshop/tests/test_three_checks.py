@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from workshop.features import red_base  # noqa: E402
 from workshop.features.blocking_lines import lacking  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.tick import resume_answers  # noqa: E402
@@ -91,14 +92,36 @@ class OptionalReruns(Case):
         self.assertEqual(self.made(), [("gh", "5")])
         self.assert_named(run, others, [ours])
 
-    def test_a_check_in_flaky_checks_keeps_its_rerun(self):
+    def test_an_optional_check_in_flaky_checks_follows_the_rule_for_optional_checks(self):
+        run = self.ready()
+        self.flaky = ["e2e", "evals"]
+        ours, other = ("evals", self.actions(5)), ("e2e", AZURE.format("own", 3))
+        checks = [self.check("test", self.actions(1), "SUCCESS"), self.check(*ours), self.check(*other)]
+        run = self.seen(checks, run)
+        self.assertEqual(self.made(), [("gh", "5")])
+        self.assert_named(self.seen(checks, run), [other], [ours])
+
+    def test_a_flaky_required_check_is_rerun_without_an_optional_build_beside_it(self):
+        run = self.ready()
+        self.flaky = ["test", "e2e", "evals"]
+        ours, other = ("evals", self.actions(5)), ("e2e", AZURE.format("other", 3))
+        optional = [self.check(*ours), self.check(*other)]
+        run = self.seen([self.check("test", AZURE.format("own", 1)), *optional], run)
+        self.assertEqual(self.made(), [("gh", "5"), ("az", "own", "1")])
+        run = self.seen([self.check("test", AZURE.format("own", 1), "SUCCESS"), *optional], run)
+        self.assertEqual(len(self.made()), 2)
+        self.assert_named(run, [other], [ours])
+
+    def test_a_skipped_required_check_beside_a_flaky_optional_build_reruns_nothing(self):
         run = self.ready()
         self.flaky = ["e2e"]
-        flaky, other = ("e2e", AZURE.format("own", 3)), ("scan", AZURE.format("other", 4))
-        checks = [self.check("test", self.actions(1), "SUCCESS"), self.check(*flaky), self.check(*other)]
-        run = self.seen(checks, run)
-        self.assertEqual(self.made(), [("az", "own", "3")])
-        self.assert_named(self.seen(checks, run), [other], [flaky])
+        run = self.seen([self.check("test", self.actions(1), "SKIPPED"), self.check("e2e", AZURE.format("other", 3))], run)
+        self.assertEqual((self.made(), run.current["id"]), ([], "build"))
+
+    def test_a_base_that_turned_green_reruns_only_the_runs_of_this_commit(self):
+        run = self.ready()
+        red_base._rerun(self.engine, run, Path(run.worktree), [self.check("test", self.actions(5)), self.check("scan", AZURE.format("other", 1)), self.check("stale", self.actions(91))])
+        self.assertEqual(self.made(), [("gh", "5")])
 
     def rerun_once(self, run, checks):
         run.reran, run.refused = {}, {}
@@ -107,7 +130,7 @@ class OptionalReruns(Case):
         self.engine._rerun_optional(run, step, self.tools.heads[0], checks, self.now + 60)
         return self.made()
 
-    def test_on_any_checks_only_an_own_run_or_a_flaky_named_build_is_rerun(self):
+    def test_on_any_checks_only_an_own_run_is_rerun_whatever_flaky_checks_names(self):
         run = self.ready()
         dice, self.unread = random.Random(1615), {"13"}
         other = "https://example.test/x/y"
@@ -116,14 +139,13 @@ class OptionalReruns(Case):
             checks = []
             for _ in range(dice.randint(1, 6)):
                 number = dice.choice([5, 7, 13, 91])
-                link = dice.choice([self.actions(number), self.actions(number, other), AZURE.format(dice.choice(["own", "other"]), number),
+                link = dice.choice([self.actions(number), self.actions(number, other), AZURE.format("own", number), AZURE.format("other", 3) + f"&x=/actions/runs/{number}/",
                                     f"{self.repo}/runs/{number}", f"https://ci.test/?u={self.actions(number)}", f"{self.actions(number).split('/job')[0]}?x=1", ""])
                 checks.append(self.check(dice.choice(["a", "b", "c", "d"]), link, dice.choice(["FAILURE", "SUCCESS", "CANCELLED"])))
             red = [c for c in checks if c["state"] != "SUCCESS"]
             runs = {("gh", str(n)) for n in (5, 7) for c in red if c["link"] == self.actions(n)}
-            builds = {("az", org, str(n)) for org in ("own", "other") for n in (5, 7, 13, 91) for c in red if c["name"] in self.flaky and c["link"] == AZURE.format(org, n)}
             with self.subTest(checks=checks, flaky=self.flaky):
-                self.assertEqual(sorted(self.rerun_once(run, checks)), sorted(runs | builds))
+                self.assertEqual(sorted(self.rerun_once(run, checks)), sorted(runs))
 
     def test_on_any_runs_a_check_gets_one_rerun_at_most_on_each_commit(self):
         run = self.at_ci()

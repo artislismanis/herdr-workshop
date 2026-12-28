@@ -390,8 +390,8 @@ class Keeping:
         left = []
         if verdict == "PASS":
             self._fixed(run, head)
-            reran, refused, flaky = run.reran.get(head, []), run.refused.get(head, {}), self.flaky_for(run)
-            was_rerun = lambda c: c["name"] in reran and (c["name"] in flaky or RUN_ID.search(c["link"]))  # by link too, as two CIs can give a check the same name
+            reran, refused = run.reran.get(head, []), run.refused.get(head, {})
+            was_rerun = lambda c: c["name"] in reran and RUN_ID.search(c["link"])  # by link too, as two CIs can give a check the same name
             note = lambda c: "" if was_rerun(c) else f" (not rerun: {refused[c['name']]})" if c["name"] in refused else " (not rerun)"
             left = [f"{'Failed' if c['state'] in FAILED_CHECKS else 'Still rerunning after a failure'}, though {run.base} doesn't require it{note(c)}: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
         run.left_red, run.red_base = {head: left} if left else {}, {}
@@ -432,7 +432,7 @@ class Keeping:
                 return "waiting", needed, []
             else:
                 state = "passed"
-        if state == "failed" and self._rerun_flaky(run, step, head, checks, deadline):
+        if state == "failed" and self._rerun_flaky(run, step, head, checks, needed, deadline):
             return "waiting", needed, []
         return state, needed, unlisted
 
@@ -531,13 +531,15 @@ class Keeping:
         self._start_draft_ci(run, work)
         run.started_at, run.watch_until = self.clock(), 0.0
 
-    def _rerun_flaky(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], deadline: float) -> bool:
-        """Where only checks the repo knows as flaky failed, they run once more before anyone looks for a cause. Whether the step goes on waiting."""
+    def _rerun_flaky(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], needed: set[str], deadline: float) -> bool:
+        """Where only checks the repo knows as flaky failed, they run once more before anyone looks for a cause. One the base doesn't require keeps to the rule for optional checks. Whether the step goes on waiting."""
         red = [c for c in checks if c["state"] in FAILED_CHECKS]
         if run.ruled.get(f"{step['id']}:{FLAKY}") or not {c["name"] for c in red} <= set(self.flaky_for(run)):
             return False
         if unfinished(checks):
             return self.clock() <= deadline  # GitHub won't rerun a workflow that hasn't finished, and past the limit it isn't waited for
+        if not (red := [c for c in red if not needed or c["name"] in needed or self._own_run(run, head, c["link"])]):
+            return False
         try:
             self.tools.rerun_checks(Path(run.worktree), [c["link"] for c in red])
         except Limited:
@@ -557,7 +559,7 @@ class Keeping:
         spent = {build for build, c in red if c["name"] in run.reran.get(head, [])}  # a rerun takes each failed job of its run, so that one would get a second
         builds: dict[str, list[dict[str, str]]] = {}  # apart, so one that GitHub refuses to rerun holds back no other
         for build, c in red:
-            if build not in spent and self._own_run(run, head, c):
+            if build not in spent and self._own_run(run, head, c["link"]):
                 builds.setdefault(build, []).append(c)
         waiting = False
         for red in builds.values():
@@ -573,12 +575,10 @@ class Keeping:
             waiting = True
         return waiting
 
-    def _own_run(self, run: Run, head: str, check: dict[str, str]) -> bool:
-        """A commit status takes any link, so only an Actions run in the PR's repo, on this commit, is rerun. A check in `flaky_checks` is picked by its name, so its Azure Pipelines build is rerun too."""
-        if check["name"] in self.flaky_for(run) and check["link"].startswith("https://dev.azure.com/"):
-            return True
+    def _own_run(self, run: Run, head: str, link: str) -> bool:
+        """A commit status takes any link, so only an Actions run in the PR's repo, on this commit, is rerun."""
         try:
-            return self.tools.run_head(run.pr, check["link"]) == head
+            return self.tools.run_head(run.pr, link) == head
         except Offline:
             raise
         except STOPS as failed:

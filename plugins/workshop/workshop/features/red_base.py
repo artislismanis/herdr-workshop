@@ -275,8 +275,8 @@ def _go_on(engine: Engine, run: Run, work: Path, tip: str, health: dict[str, Any
 
 
 def _rerun(engine: Engine, run: Run, work: Path, checks: list[dict[str, str]]) -> None:
-    """The base turned green with no new commit, so there's nothing to merge."""
-    if not unfinished(checks) and (links := [c["link"] for c in checks if c["state"] in FAILED_CHECKS]):
+    """The base turned green with no new commit, so there's nothing to merge. `ci` judges a check that isn't rerun."""
+    if not unfinished(checks) and (links := [c["link"] for c in checks if c["state"] in FAILED_CHECKS and engine._own_run(run, engine.tools.head(work), c["link"])]):
         try:
             engine.tools.rerun_checks(work, links)
         except Limited:
