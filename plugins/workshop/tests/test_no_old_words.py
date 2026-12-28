@@ -35,7 +35,7 @@ ALLOWED = {
     "docs/how-to/track-claude-code-spend.md": TELEMETRY,
     "plugins/workshop/workshop/features/otel.md": TELEMETRY,
     **dict.fromkeys(("telemetry/claude-code-dashboard.json", "telemetry/delivery-dashboard.json"), TELEMETRY),
-    **dict.fromkeys((f"plugins/workshop/tests/test_{name}.py" for name in ("dashboard", "dashboard_pr_runs", "delivery_dashboard", "otel", "work_item_telemetry")), TELEMETRY | {"sent_back"}),
+    **dict.fromkeys((f"plugins/workshop/tests/test_{name}.py" for name in ("dashboard", "delivery_dashboard", "otel", "work_item_telemetry")), TELEMETRY | {"sent_back"}),
     # Tests that hand an old name to the move, or see it refused.
     "plugins/workshop/tests/test_doctor.py": STEPS,
     "plugins/workshop/tests/test_finding_1308_work_item_made_since.py": {"ticket"},
