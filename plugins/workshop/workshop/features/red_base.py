@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterator
-from itertools import chain, takewhile
+from itertools import chain, takewhile, tee
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +101,14 @@ def _reported(engine: Engine, run: Run, tip: str) -> Iterator[list[dict[str, str
             yield checks
 
 
+def _on_base(required: list[str], commits: Iterator[list[dict[str, str]]]) -> list[str]:
+    """The required checks that the base can have. One that none of its last commits has runs only on PRs."""
+    missing = set(required)
+    while missing and (checks := next(commits, None)):
+        missing -= {c["name"] for c in checks}
+    return [name for name in required if name not in missing]
+
+
 def _decides(run: Run, newest: list[dict[str, str]], older: Iterator[list[dict[str, str]]], required: list[str]) -> list[dict[str, str]]:
     """The checks of the last commit of the base whose checks have all ended. None is no fault while the newest still runs."""
     for checks in chain([newest] if newest else [], older):
@@ -154,8 +162,9 @@ def _compare(engine: Engine, run: Run, checks: list[dict[str, str]], required: l
     if ci_state(checks) != "failed":  # only a check that GitHub skipped is at fault
         return "no"
     tip = engine.tools.tip(Path(run.worktree), run.base)
-    older = _reported(engine, run, tip)
+    older, seen = tee(_reported(engine, run, tip))
     newest = next(older, [])
+    required = run.red_base["required"] = _on_base(required, seen)
     if green(newest, required):
         return "no"
     ours = _steps(engine, run, [c for c in _logged(checks) if c["state"] in FAILED_CHECKS])
@@ -178,15 +187,15 @@ def holds(engine: Engine, run: Run, step: dict[str, Any], head: str, checks: lis
     """Whether `ci` stays where it is, as its red can be the base's. Starts the wait once that is sure. False sends the run back."""
     answer = asks(engine, run, step, checks, required, late)
     if answer == "yes":
-        _start(engine, run, head, [c for c in checks if c["state"] in FAILED_CHECKS], sorted(required))
+        _start(engine, run, head, [c for c in checks if c["state"] in FAILED_CHECKS])
     return answer != "no"
 
 
-def _start(engine: Engine, run: Run, head: str, red: list[dict[str, str]], required: list[str]) -> None:
+def _start(engine: Engine, run: Run, head: str, red: list[dict[str, str]]) -> None:
     failed = sorted({test for *_, found in _steps(engine, run, red) for test in found})
     first, *rest = failed
     said = f"Waits for {run.base} to be green. It fails there too: {first}{f', and {len(rest)} more' if rest else ''}."
-    run.red_base |= {"head": head, "required": required, "said": said, "red": [{"name": c["name"], "link": c["link"]} for c in red]}
+    run.red_base |= {"head": head, "said": said, "red": [{"name": c["name"], "link": c["link"]} for c in red]}
     run.held_since = engine.clock()
     run.hold_back(said, "base")
     engine.store.event(run, "base_wait", reason=said, tests=failed)

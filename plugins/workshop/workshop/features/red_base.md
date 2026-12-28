@@ -21,6 +21,7 @@ A job with no test name can hide a fault of the branch. That fault comes out onc
 
 A green newest commit on the base sends the work back to `build`. Otherwise the last commit whose checks have all ended decides. It must list each required check too.
 
+- A required check can run only on PRs, such as one on the PR title. Workshop leaves it out where none of the last ten commits has it.
 - Workshop skips a commit with no checks. The one before it then counts as the newest.
 - A cancelled check counts as ended. Workshop reads no failed test from it.
 - While the newest commit runs, its failures can start the wait too. `ci` looks again until they do or its checks end. At the time limit of `ci`, the work goes back to `build`.

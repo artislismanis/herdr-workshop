@@ -362,7 +362,8 @@ class GoesBack(Held):
             with self.subTest(checks=checks):
                 self.setUp()
                 run = self.at_ci()
-                self.base(*checks)
+                self.base(*checks, under=("m0",) if checks else ())
+                self.on_base["m0"] = [check("test", "IN_PROGRESS", link(4, 49))]
                 self.pr_red(TEST)
                 self.assert_unread(self.later(run))
 
@@ -721,6 +722,52 @@ class WhichCommit(Held):
         self.base(check("test", "IN_PROGRESS", link(1, 19)))
         self.pr_red(TEST)
         self.assert_looks_again(self.later(run))
+
+
+class ChecksOfPrsAlone(Held):
+    """The base requires a check that runs only on PRs, so no commit of the base has it."""
+
+    def held(self, *required):
+        self.setUp()
+        self.tools.required = list(required)
+        run = self.at_ci()
+        self.base_red(TEST)
+        self.pr_red(TEST)
+        self.tools.ci += [check("pr-title", "SUCCESS", link(7, 71)), self.job(8, 81, "pr-tests", pytest_lines(TEST))]
+        run = self.later(run)
+        self.assert_waits(run)
+        return run
+
+    def test_the_run_waits_and_goes_on_once_main_is_green(self):
+        for required in (("test", "pr-title"), ("pr-tests",)):
+            with self.subTest(required=required):
+                run = self.held(*required)
+                pushes = self.tools.pushes
+                self.assert_waits(self.later(run))
+                run = self.green_after(run)
+                self.assertEqual((self.tools.merged_in, self.tools.pushes, run.current["id"], run.red_base), (["m2"], pushes + 1, "ci", {}), run.reason)
+
+    def test_the_other_required_checks_must_still_be_on_the_commit(self):
+        run = self.held("test", "pr-title")
+        self.base(check("docs", "SUCCESS", link(3, 31)), sha="m2", under=("m1",))
+        self.assert_waits(self.later(run))
+
+    def test_a_green_main_sends_it_back(self):
+        run = self.at_ci()
+        self.tools.required = ["test", "pr-title"]
+        self.base_green()
+        self.pr_red(TEST)
+        self.assert_went_back(self.later(run))
+        self.assertEqual(self.tools.logs_read, [])
+
+    def test_a_check_that_an_older_commit_has_still_counts(self):
+        run = self.at_ci()
+        self.tools.required = ["test", "slow"]
+        self.base_red(TEST)
+        self.on_base["m0"] = [check("test", "SUCCESS", link(4, 49)), check("slow", "SUCCESS", link(4, 41))]
+        self.tools.history = ("m1", "m0")
+        self.pr_red(TEST)
+        self.assert_went_back(self.later(run))
 
 
 class BesideTheReviews(early.Early):
