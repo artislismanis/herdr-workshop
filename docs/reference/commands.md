@@ -237,8 +237,6 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop reset-auto <repo> <source>`: Use it on the [auto-approve record](cost-and-trust.md#auto-approve-eligibility) of a source, such as after a revert. Yours alone: every agent is denied it.
 
-`workshop fill-spend`: Logs the spend of past days that have no `spend_day` events: see [Fill in past days](../../plugins/workshop/workshop/features/spend_day.md#fill-in-past-days).
-
 `workshop suite -- <command>`: Runs a full test suite when no other one is running on this machine. Passes on its output and exit code. The line is one for every repo and worktree, in `~/.local/state/workshop-suite`. The wait can be long, so run it in the background where the caller has a time limit. The `qa` step waits in the same line, and its time limit starts when its turn does. A full `./lint.sh` waits too, and `./lint.sh <files>` and a run of named test files don't. The `test` and `preflight` commands of a repo don't either. If the running suite starts `workshop suite` again, that one runs at once. The line is free once the command ends, even if workers it started still run.
 
 `workshop suite` checks how a command starts. It takes these starts:
