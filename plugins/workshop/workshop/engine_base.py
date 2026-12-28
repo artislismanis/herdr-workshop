@@ -56,6 +56,7 @@ MERGE_HEADS = "merge-heads.json"  # each one's head when you were asked, so your
 UPDATES = "updates.json"  # by PR URL: the [head, base] of each update workshop asked GitHub for, kept after its merge stops waiting
 UPDATES_CHECKED = "updates-checked.json"  # by PR URL: when each PR in UPDATES was last asked whether it's still open
 UPDATES_POLL = 3600
+KEY_HELD = "only a person merges"  # in why a key file holds a merge, which the board reads: features/key_files.md
 DATA_WAIT = "Waiting on data"  # the answer at a gate after the merge that leaves it with people, not on you
 DATA_GATES = ("release", "after-merge-by-hand")  # by id, as each run keeps its steps as they were made
 TALKS = ("TALK", "TALK_LARGE")  # a draft's verdict when you ask for a talk instead: over the same parts, or over the requirements alone

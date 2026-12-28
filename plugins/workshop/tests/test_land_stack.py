@@ -121,7 +121,7 @@ class Stack(test_land.Lands):
             ("an unlisted cell", lambda: self.labelled.update({"DE-1": ["size-l", "risk-low"]}), "leaves out"),
             ("no size or risk", lambda: self.labelled.update({"DE-1": []}), "no size or no risk"),
             ("Dependabot", lambda: self.authors.update({URL: "app/dependabot"}), "Dependabot"),
-            ("a change to CI", lambda: self.gaps.update({URL: {"files": [".github/x.yml"]}}), "changes CI"),
+            ("a change to CI", lambda: self.gaps.update({URL: {"files": [".github/x.yml"]}}), "changes key files"),
             ("files cut short", lambda: self.gaps.update({URL: {"files": None}}), "can't be read in full"),
             ("a conflict", lambda: self.gaps.update({URL: {"mergeable": "CONFLICTING"}}), "conflicts"),
             ("behind its base", lambda: self.gaps.update({URL: {"behind": 2}}), "it is behind main"),
