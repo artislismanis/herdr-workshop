@@ -62,6 +62,7 @@ NOTE_ROWS = 6
 BRIEF_ROWS = 2  # a line that runs longer is cut, as the report above has it in full
 KEPT = "Kept with: "
 KEPT_COLUMNS = 60  # the keep offer cuts each answer here, so it can't push the asks off screen
+CRAMPED = "The whole sum-up doesn't fit, so this card takes no yes. Make the window bigger, or read it with `workshop needs-you`."
 OPTION_ROWS = 3  # an option that isn't picked is cut here, so it can't push the picked one off screen
 CURSOR = "▌"
 CTRL_U, CTRL_W = 21, 23
@@ -243,6 +244,7 @@ class Board:
         self.cursor = 0
         self.looking = False  # something was opened from the card, so it makes room
         self.takes_enter_at = 0.0
+        self.cramped = False  # the card as last drawn has no room for a whole sum-up, so it takes no yes
         self.choice = 0  # which option the card has selected. Past the last is your own words
         self.follow: dict[str, Ask | None] = {}  # the runs whose answer was sent, each with any offer of a standing decision
         self.answered_at: dict[str, tuple[str, ...]] = {}  # the stop each of those was answered at
@@ -523,7 +525,7 @@ class Board:
         """The keys under a question, for the run they act on. None while you type, as a click would add its letter."""
         if self.asking or self.finding:
             return []
-        if one and one.kind == "lead":
+        if one and one.kind in ("lead", "suggestion"):
             return [("a answer", ANSWER)]
         run, row = self.run_of(ref), self.standing().row_of(ref)
         if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", "Snoozed")):
@@ -1261,7 +1263,7 @@ class Board:
         self.begin_note(Ask("", f"What should be prepared in {repo}?" if repo else "What should be prepared?", (), (), "A work item number, or an idea to make into a work item", SIZE, repo))
 
     def begin_note(self, asking: Ask) -> None:
-        self.record.card, self.looking, self.takes_enter_at = self.clock(), False, 0.0
+        self.record.card, self.looking, self.takes_enter_at, self.cramped = self.clock(), False, 0.0, False
         self.asking, self.typed = asking, self.drafts.get((asking.key, asking.command, asking.stop), "")
         self.cursor = len(self.typed)
         self.choice = len(asking.options) if self.typed or all(command == TALK for _, command, _ in asking.options) else 0  # a talk is offered, never the default
@@ -1294,6 +1296,8 @@ class Board:
         elif key in ENTERS:
             typing = self.choice == len(asking.options)
             command, words = (asking.command, self.typed.strip()) if typing else asking.options[self.choice][1:]
+            if self.cramped and words.lower() not in ("2", "no"):  # a no adds nothing: features/other_comments.md
+                return
             if command == SNOOZE_NOW:
                 self.asking = None
                 self.snooze(self.snoozing, words)
@@ -1678,9 +1682,11 @@ class Board:
         head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(part.ask if part else asking.question, width - 1, "bold")]
         ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
         context = [*part.below(), *part.advice()] if part else asking.context
+        uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
-                ranked += [((2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep else BRIEF_ROWS])]
+                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut else BRIEF_ROWS])]
+        end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
         said = [texts.get(number, label) for number, label in zip(numbered(asking), [*asking.says, *(label for label, _, _ in asking.options[len(asking.says) :])])]
@@ -1710,7 +1716,13 @@ class Board:
         ranked += [(1, line) for line in wrapped(f"up and down choose, enter confirms{tab}, esc keeps a draft" if asking.options else "enter sends, esc keeps a draft", width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
-        return [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        self.cramped = bool(uncut) and (end in cut or width < room + 4)
+        if not self.cramped:
+            return kept
+        rows = wrapped(CRAMPED, width - 1, "yellow")
+        fits = len(kept) + len(rows) if height is None else max(height, 0)
+        return [*kept[: max(fits - len(rows), 0)], *rows][:fits]
 
     def full(self, width: int) -> bool:
         """A detail or report across the whole window, which scrolls like the panel rather than stepping through its links."""

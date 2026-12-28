@@ -22,6 +22,8 @@ HOLD = "your stop with `workshop note --stop`"
 PICK_HOLD = "a done line the Principal changed"
 HOLDS = {PICK: PICK_HOLD, CHAT: "a stop of the Principal with `workshop note --stop`"}
 WEIGHED = "The Principal, an agent, settled a clash between two plans. No person decided it."
+TAKEN = "taken"  # a note that holds a suggestion the person took: other_comments.md
+TOOK = "A model summed up a comment by someone who does not steer this repo, and the person took it as a suggestion. It rules out no review finding and accepts no risk."
 OURS = re.compile(r"You stopped it at |The Principal stopped it at |The Principal changed its plan at |Done line \d+ is saved|The note at ")  # how this file words its own stops
 
 
@@ -35,12 +37,13 @@ def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
     return unread if builds(step) else [one for one in unread if not one["planned"]] if step["id"] == PLANNER else []
 
 
-def _worded(notes: list[dict[str, Any]], yours: str, principals: str, chats: str) -> str:
-    """The notes of a person, the picks of the Principal and what it sent by command, each under its own opening."""
+def _worded(notes: list[dict[str, Any]], yours: str, principals: str, chats: str, taken: str = "") -> str:
+    """The notes of a person, the picks of the Principal, what it sent by command and the suggestions the person took, each under its own opening."""
     kinds = (
-        (yours, [one["text"] for one in notes if one.get("by") not in (PICK, CHAT)]),
+        (yours, [one["text"] for one in notes if one.get("by") not in (PICK, CHAT, TAKEN)]),
         (principals, [one["text"] for one in notes if one.get("by") == PICK]),
         (chats, [one["text"] for one in notes if one.get("by") == CHAT]),
+        (taken, [one["text"] for one in notes if one.get("by") == TAKEN]),
     )
     return "\n\n".join("\n\n".join([opening, *texts]) for opening, texts in kinds if texts)
 
@@ -49,9 +52,9 @@ def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
     principals = f"## Notes of the Principal on this run\n\n{WEIGHED}"
     chats = f"## Notes from the Principal on this run\n\n{FROM_PRINCIPAL}"
     if notes := _owed(run, step):
-        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{principals} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.")
+        return _worded(notes, "## A person's notes on this run\n\nFollow them. They win over the review findings where the two differ.", f"{principals} Follow each pick. It rules out no review finding.", f"{chats} Follow them, but a review finding wins where the two differ.", f"## Suggestions the person took\n\n{TOOK} Weigh each one.")
     if run.guidance and (is_security(step) or step["id"] == "ai-review"):
-        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{principals} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.")
+        return _worded(run.guidance, "## A person's notes on this run\n\nThe builder is to follow these. Judge the change against them too, and never ask for what one of them rules out.", f"{principals} The builder is to follow each pick. Judge the change against it too. It rules out no finding, so file each one you would file without it.", f"{chats} The builder is to follow them. File each finding you would file without them.", f"## Suggestions the person took\n\n{TOOK} The builder has them. File each finding you would file without them.")
     return ""
 
 
@@ -59,7 +62,7 @@ def turn_ended(engine: Engine, run: Run, step: dict[str, Any]) -> str:
     if not (notes := _owed(run, step)):
         return ""
     then = f"Follow it, then write `{engine._report(run, step)}` again."
-    return _worded(notes, f"A person left this before you finished. {then}", f"The Principal left this before you finished. {WEIGHED} {then}", f"The Principal left this before you finished. {FROM_PRINCIPAL} A review finding wins where the two differ. {then}")
+    return _worded(notes, f"A person left this before you finished. {then}", f"The Principal left this before you finished. {WEIGHED} {then}", f"The Principal left this before you finished. {FROM_PRINCIPAL} A review finding wins where the two differ. {then}", f"The person took this suggestion before you finished. {TOOK} Weigh it, then write `{engine._report(run, step)}` again.")
 
 
 def got(run: Run, step: dict[str, Any], sent: str) -> None:
@@ -76,7 +79,7 @@ def deliver(engine: Engine, run: Run, step: dict[str, Any]) -> None:
     if run.phase != "prompted" or not (notes := _owed(run, step)):
         return
     then = "Follow it and carry on with the same step."
-    text = _worded(notes, f"A person left you a note while you work. {then} It wins over the review findings where the two differ.", f"The Principal left you a note while you work. {WEIGHED} {then} It rules out no review finding.", f"The Principal left you a note while you work. {FROM_PRINCIPAL} {then} A review finding wins where the two differ.")
+    text = _worded(notes, f"A person left you a note while you work. {then} It wins over the review findings where the two differ.", f"The Principal left you a note while you work. {WEIGHED} {then} It rules out no review finding.", f"The Principal left you a note while you work. {FROM_PRINCIPAL} {then} A review finding wins where the two differ.", f"The person took a suggestion while you work. {TOOK} Weigh it and carry on with the same step.")
     agent = run.step_agent or run.agent
     try:
         if engine.tools.agent_status(agent) != "working":

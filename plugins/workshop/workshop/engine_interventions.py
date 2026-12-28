@@ -86,7 +86,7 @@ class Interventions:
                 self.save(run)
                 return run
             self._intervened(run, "answer", said="\n\n".join(guidance), act="comment", source="comment")
-            if context := [f"{c.who}: {c.text}" for c in comments if not c.mine]:
+            if context := [f"{c.who}: {c.text}" for c in comments if not c.mine and not c.stranger]:
                 # Other people's words inform the agent. They never steer it.
                 self._note(run, "context.md", OTHERS + "\n\n".join(context))
             self.store.event(run, "guided", comments=len(guidance))

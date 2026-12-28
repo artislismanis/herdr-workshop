@@ -114,6 +114,7 @@ class OldAndNewFigures(unittest.TestCase):
             for seed in SEEDS:
                 found = figures(log(seed))
                 self.assertIsNone(found[1].pop("run_end_to_merge"))  # newer than BEFORE, and no log here has a merge by the tick
+                self.assertEqual(found[1].pop("other_comments"), {"summed": 0, "taken": 0, "usd": 0})  # newer too, and no log here has such a comment
                 digest.update(json.dumps(found, sort_keys=True).encode())
         self.assertEqual(digest.hexdigest(), BEFORE)
 
