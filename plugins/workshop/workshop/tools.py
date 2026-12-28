@@ -31,7 +31,7 @@ from urllib.parse import quote
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
-from .pipeline import ACTING, SUBAGENT_MODEL, config, config_folders, config_path, state_root
+from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
@@ -40,7 +40,6 @@ from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
-PRINCIPAL_TAB = "Principal"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
