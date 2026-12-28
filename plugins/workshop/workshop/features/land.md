@@ -258,9 +258,11 @@ When a run asks, workshop saves the commit of each listed PR. Your go merges tha
 
 A list also stays while a PR on it waits for checks. Workshop keeps the saved commit of that PR, whatever the run asks next. No card offers the PR in that time.
 
-Your go merges the PRs on offer alone. Any waiting PR in the same list keeps its old go, for the same commit and target. With nothing on offer, `workshop merge-listed` gives each waiting PR a new go.
+Your yes on a card counts only for the PRs named on it. One already waiting on a go from this list keeps its commit and target. Where a commit on the card has changed, workshop refuses your yes.
 
-A card offers to merge a listed PR only where workshop saved its commit. A blocked report saves none. A question saves none while GitHub can't be reached. `workshop merge-listed` then asks about the PR by name.
+`workshop merge-listed` by hand is a new go for each open PR on the list. That includes a waiting PR, where the list has the commit that waits. A merged PR on the list changes nothing for the others.
+
+A card leaves out merged PRs that workshop knows of, and PRs with no saved commit. A blocked report saves no commit, nor does a question while GitHub is offline. `workshop merge-listed` by hand then asks about such a PR by name.
 
 That question never replaces a gate, or a question that came after your go. In those cases workshop asks nothing. It tells you why the PR isn't merged. The run gets that reason as the answer to its open question. At a gate, you alone get it.
 

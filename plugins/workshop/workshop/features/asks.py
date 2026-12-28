@@ -26,7 +26,7 @@ from ..launch import repo_of
 from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
 from ..shell import ToolError
-from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
+from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, listed_heads, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
 from ..without_me import merge_refusal
 from . import Command, second_check
@@ -419,7 +419,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
                 continue  # your go is given, and one of them still waits for checks
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, row.group != "Needs you", waits, logged)
-            names = set(listed(folder, runs, offered_prs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
+            names = set(listed(folder, runs, lambda _, runs: offered_prs(engine.store, run, runs))) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
             one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
             one.why_now += one.dropped
@@ -801,7 +801,8 @@ def send(engine: Engine, cfg: dict[str, Any], one: Found, command: str, words: s
                 hold(engine, one, choice, ANSWER_KEY)
                 print(f"Only you can merge these: {why}. Press {ANSWER_KEY} on {one.ref} on the board.")
                 return 0
-    return send_and_record(engine, cfg, one, choice, *spell(command, one.ref, words))
+    named = [pr for pr in listed_heads(engine, one.run) if any(pr in card.context for card in one.cards)] if command == "merge-listed" and one.run else []
+    return send_and_record(engine, cfg, one, choice, *spell(command, one.ref, *named, words))
 
 
 def send_merge(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) -> int:

@@ -463,7 +463,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(self.board.asking.options[0][:2], ("Approve and merge the 1 PR listed", "merge-listed"))
         self.assertIn("#1 at abc1234", self.board.asking.context)
         self.assertNotIn("#2", " ".join(self.board.asking.context))  # no commit was saved for it, so no yes here is for it
-        self.assertEqual(self.sent(), ("merge-listed", "r/1"))
+        self.assertEqual(self.sent(), ("merge-listed", "r/1", "#1 at abc1234"))  # the yes hands over what the card named
 
     def test_heads_that_changed_under_an_open_card_arent_merged(self):
         self.stopped(stands="wait")

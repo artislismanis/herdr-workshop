@@ -50,9 +50,10 @@ class Answered(test_merge_wait.Waits):
         self.engine.answer = self.answer
         return run
 
-    def press(self, run, person=True):
+    def press(self, run, person=True, named=None):
+        """The command by hand, or a yes on a card that named these PRs."""
         self.engine.person = person
-        return merge_listed(self.engine, self.cfg, run)
+        return merge_listed(self.engine, self.cfg, run, named=named)
 
     def left(self, run):
         return [name for name in LISTS if (self.engine.store.files(run) / name).exists()]
@@ -377,7 +378,7 @@ class Answered(test_merge_wait.Waits):
                     base[URL] = "release"
                 was, approved = self.engine.store.read(MERGING), merge_heads(self.engine.store.files(run)).get(URL)
                 self.assertEqual((listed_heads(self.engine, run), self.offers(run)), (("#10 at a1",), True))
-                self.press(run)
+                self.press(run, named=["#10 at a1"])
                 self.assertEqual((self.landed, self.engine.store.read(MERGING)), ([(WAITS, "a1")], was))
                 self.assertEqual((approved, merge_heads(self.engine.store.files(run))[URL]), ("a1", "a1"))
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -389,16 +390,16 @@ class Answered(test_merge_wait.Waits):
 
     def test_a_yes_that_leaves_a_pr_out_ends_no_merge_of_the_tick_for_its_stack(self):
         top = "https://github.com/o/r/pull/11"
-        for listed, ends in (((URL, WAITS), False), ((URL,), True)):  # with nothing else on offer it's a go by hand
-            with self.subTest(listed):
+        for named, ends in ((["#10 at a1"], False), (None, True)):  # with no names it's a go by hand
+            with self.subTest(named):
                 self.setUp()
                 run, world = self.two(URL)
                 for part, value in (("draft", False), ("state", "OPEN"), ("head", "a1"), ("ci", "SUCCESS")):
                     world[part][WAITS] = value
-                (self.engine.store.files(run) / MERGES).write_text("".join(f"{url}\n" for url in listed), encoding="utf-8")
+                (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n{WAITS}\n", encoding="utf-8")
                 run = self.stops_next(run, "question")
                 self.engine.store.write(MERGING, self.engine.store.read(MERGING) | {top: {"tick": True, "run": "", "approved": "a1", "stack": {URL: "a1", top: "a1"}}})
-                self.press(run)
+                self.press(run, named=named)
                 self.assertEqual(top not in self.engine.store.read(MERGING), ends)
 
     def test_a_go_by_hand_with_nothing_else_on_offer_renews_one_that_waits(self):
@@ -407,6 +408,43 @@ class Answered(test_merge_wait.Waits):
         self.press(self.stops_next(run, "question"))
         self.assertEqual((self.saved()["no_go"], self.saved()["target"]["onto"]), (False, "main"))
 
+    def test_a_yes_on_a_card_never_renews_a_go_it_left_out_and_one_by_hand_does(self):
+        """The card names PR 10 alone. Before the command runs, workshop or someone on GitHub merges that PR, or your first yes leaves it waiting."""
+        for gone, card in itertools.product(("workshop", "GitHub", "waits"), (True, False)):
+            with self.subTest(gone=gone, card=card), mock.patch("workshop.basewatch.catch_up", return_value=None):
+                self.setUp()
+                run, world = self.two(URL)
+                read, base = self.tools.pr_state, {URL: "main", WAITS: "main"}
+                self.tools.pr_state = lambda url, fresh=False: read(url) | {"baseRefName": base[url]}
+                for part, value in (("draft", gone == "waits"), ("state", "OPEN"), ("head", "a1"), ("ci", "SUCCESS")):
+                    world[part][WAITS] = value
+                (self.engine.store.files(run) / MERGES).write_text(f"{URL}\n{WAITS}\n", encoding="utf-8")
+                run = self.stops_next(run, "question")
+                self.assertEqual(listed_heads(self.engine, run), ("#10 at a1",))
+                base[URL], named = "release", ["#10 at a1"]
+                if gone == "workshop":
+                    self.engine.store.write(MERGED_PRS, {WAITS: "a1"})  # GitHub can say open for a while
+                elif gone == "GitHub":
+                    world["state"][WAITS] = "MERGED"
+                else:
+                    self.press(run, named=named)
+                    base[WAITS] = "release"
+                was = self.engine.store.read(MERGING)
+                said = self.press(run, named=named if card else None)
+                self.assertEqual(self.engine.store.read(MERGING) == was, card)
+                self.assertEqual((self.saved()["target"]["onto"], f"{URL} keeps the go it had." in said), ("main", True) if card else ("release", False))
+                self.assertEqual((self.landed, self.approved.count(WAITS), listed_heads(self.engine, run)), ([], int(gone == "waits"), ()))
+
+    def test_a_yes_that_names_no_pr_of_the_list_is_refused_and_changes_nothing(self):
+        run, _ = self.two(URL)
+        run = self.stops_next(run, "question")
+        folder = self.engine.store.files(run)
+        was = self.engine.store.read(MERGING), merge_heads(folder), self.engine.store.history()
+        for named in ([], ["#10 at a1"], ["#9 at b2"], ["#9 at a1", "#10 at a1"]):
+            with self.subTest(named), self.assertRaisesRegex(ToolError, "Open it again"):
+                self.press(run, named=named)
+            self.assertEqual((self.engine.store.read(MERGING), merge_heads(folder), self.engine.store.history()), was)
+
     def test_a_yes_never_merges_a_listed_pr_the_card_left_out(self):
         self.tools.merge = lambda url, admin, sha: self.landed.append(url)
         self.landed = []
@@ -414,8 +452,8 @@ class Answered(test_merge_wait.Waits):
         path = self.engine.store.files(run) / MERGE_HEADS
         path.write_text(json.dumps({URL: "a1", WAITS: "a1", "held": {URL: "it failed"}}), encoding="utf-8")  # as the agent can write it
         self.assertEqual(listed_heads(self.engine, run), ("#10 at a1",))
-        self.press(run)
-        self.assertNotIn(URL, self.landed)
+        self.press(run, named=["#10 at a1"])
+        self.assertEqual(self.landed, [WAITS])
 
     def test_asking_by_name_never_hides_what_the_run_waits_on(self):
         for state in ("gate", "question", "blocked"):

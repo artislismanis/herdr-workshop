@@ -9,7 +9,7 @@ from . import gate_background, stops
 from .boardview import EDIT_HALF, asked_of_you, edit_counts, files_name
 from .card import BACK, RECOMMENDED, Card, bare, parse, shaped
 from .engine import Engine
-from .engine_base import COMMITTED_SECRET, DATA_WAIT, at_gate, at_rework_gate, fix_step, merge_heads, offered_prs, running_goes
+from .engine_base import COMMITTED_SECRET, DATA_WAIT, at_gate, at_rework_gate, fix_step, merge_heads, named_at, offered_prs
 from .gate_background import shown
 from .operator import current_look, question, read, repeated, suggestion
 from .reason_codes import leaked, moved, pushed_over
@@ -143,9 +143,8 @@ def step_file(engine: Engine, run: Run) -> Path | None:
 
 
 def listed_heads(engine: Engine, run: Run) -> tuple[str, ...]:
-    folder = engine.store.files(run)
-    heads = merge_heads(folder)
-    return tuple(f"#{url.rsplit('/', 1)[-1]} at {heads[url][:7]}" for url in offered_prs(folder, engine.store.all()) if url not in running_goes(engine.store, run))
+    heads = merge_heads(engine.store.files(run))
+    return tuple(named_at(url, heads[url]) for url in offered_prs(engine.store, run, engine.store.all()))
 
 
 def cards(engine: Engine, run: Run) -> list[Ask]:

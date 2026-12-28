@@ -24,7 +24,7 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, at_gate, end_go, forget_settled, hold_listed, listed_prs, merge_heads, offered_prs, one_spelling, pr_key, running_goes, unfinished
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, at_gate, end_go, forget_settled, hold_listed, listed_prs, merge_heads, named_at, one_spelling, pr_key, running_goes, unfinished
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -1328,12 +1328,13 @@ def drop(engine: Engine, url: str) -> None:
     engine.store.write(MERGING, {other: entry for other, entry in engine.store.read(MERGING).items() if other != url})
 
 
-def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "", old_go: bool = False) -> str:
+def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "", old_go: bool = False, named: list[str] | None = None) -> str:
     """The PRs a run listed, approved and merged on your go. The agent never does it, so auto mode has nothing to refuse.
 
     Each merges only at the head recorded when you were asked. One that has moved, or has none, is asked about again, once. A second AI review's offer isn't: a moved head ends it.
     One being brought up to date is waited for, and the agent is answered once none is. ready is the one whose checks the tick has seen pass.
     old_go says no command gave this, as an earlier go is carried on. That finishes the merge of ready and starts none. Without it, this is a new go for each PR listed, for the target each has before any merges.
+    named is for a yes on a card: each PR it named, as named_at() words it. The go is for those alone, and with none of them it's refused.
     """
     folder = engine.store.files(run)
     if not (urls := listed_prs(folder, engine.store.all())):
@@ -1346,11 +1347,14 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
     before: dict[str, str] = {}  # why an earlier go ended, for the question about a PR that lost its commit with it
     waiting: list[str] = []
     unread: list[str] = []
-    unnamed: set[str] = set()  # what a card leaves out while it offers others, so your yes gives these nothing: features/land.md
+    unnamed: set[str] = set()  # what your card leaves out, so your yes gives these nothing: features/land.md
     old_go = old_go or bool(ready)
     if not old_go:
-        if offers := set(offered_prs(folder, engine.store.all())) - running_goes(engine.store, run):
-            unnamed = set(urls) - offers
+        if named is not None:
+            at = {named_at(url, heads[url]): url for url in urls if heads.get(url)}
+            if not named or not at.keys() >= set(named):
+                raise ToolError("The PRs listed changed since that card opened, so nothing was merged. Open it again.")
+            unnamed = set(urls) - {at[pr] for pr in named} | running_goes(engine.store, run)  # one that waits had its yes on this card already
         engine._log_answer(run, "approved")
         try:
             end_ticks(engine, {url: heads.get(url, "") for url in urls if url not in unnamed})
@@ -1387,7 +1391,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
             pending = pending | {"run": f"{run.repo}/{run.key}"}
             engine.store.write(MERGING, engine.store.read(MERGING) | {url: pending})
         try:
-            if (pr := engine.tools.pr_state(url))["state"] != "MERGED":
+            if url not in engine.store.read(MERGED_PRS) and (pr := engine.tools.pr_state(url))["state"] != "MERGED":
                 if url in stopped:
                     continue
                 if url in moved:  # refused already, so you're asked about the head it has by then
@@ -1395,7 +1399,9 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                         moved[url] = engine.tools.checks(url)[0], moved[url][1]
                     continue
                 if pending and url != ready:
-                    if engine.person and not old_go and url not in unnamed:  # a new go, which counts where it is for the commit that waits
+                    if engine.person and url in unnamed:
+                        unread.append(f"{url} keeps the go it had. For a new one, run `workshop merge {url}`.")
+                    elif engine.person and not old_go:  # a new go, which counts where it is for the commit that waits
                         approved, head = heads.get(url, ""), engine.tools.checks(url)[0]
                         if approved in (pending["approved"], head):
                             take_over(engine, url, pending, head, aim(), seen=approved == head)
@@ -1425,6 +1431,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
                     continue
                 if pending and pending.get("fixed"):
                     engine.store.note(run.repo, run.key, "operator_acted", act="merge", pr=url)
+            engine.store.write(MERGED_PRS, {url: ""} | engine.store.read(MERGED_PRS))  # one merged by hand on GitHub is on offer no longer
             done.append(url)
             moved.pop(url, None)
             stopped.pop(url, None)  # it can merge after it was told as failed

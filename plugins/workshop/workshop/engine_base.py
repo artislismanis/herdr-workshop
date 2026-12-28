@@ -118,11 +118,18 @@ def running_goes(store: Any, run: Run) -> set[str]:
     return {url for url, entry in store.read(MERGING).items() if entry["run"] == f"{run.repo}/{run.key}"}
 
 
-def offered_prs(folder: Path, runs: list[Run]) -> list[str]:
-    """The listed PRs with a saved commit whose go hasn't ended. A card offers those of them that no go is running for: features/land.md."""
-    heads = merge_heads(folder)
-    ended = {url for found in ended_goes(heads).values() for url in found}
-    return [url for url in listed_prs(folder, runs) if heads.get(url) and url not in ended]
+def offered_prs(store: Any, run: Run, runs: list[Run]) -> list[str]:
+    """The listed PRs a card offers to merge, by the files alone: features/land.md."""
+    heads = merge_heads(folder := store.files(run))
+    if not (saved := [url for url in listed_prs(folder, runs) if heads.get(url)]):
+        return []
+    left_out = {*running_goes(store, run), *read_state(store, MERGED_PRS), *(url for found in ended_goes(heads).values() for url in found)}
+    return [url for url in saved if url not in left_out]
+
+
+def named_at(url: str, head: str) -> str:
+    """A listed PR as a card names it, which its yes hands to merge_listed()."""
+    return f"#{url.rsplit('/', 1)[-1]} at {head[:7]}"
 
 
 def ended_goes(heads: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -146,7 +153,7 @@ LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, whic
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
 LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
 LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
-MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
+MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind. Empty for a listed PR that merge_listed() found merged
 
 
 def drop_merge(store: Any, url: str, why: str, repo: str, key: str) -> None:

@@ -252,7 +252,7 @@ class Listed(unittest.TestCase):
         option = str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))
         github = FakeTools(self.tmp)
         with cli_patch("Tools", return_value=github), mock.patch.object(github, "pr_state", return_value={"state": "OPEN"}), mock.patch.object(github, "checks", return_value=("bbbbbbb", [])), mock.patch.object(github, "approve", create=True) as approved, mock.patch.object(github, "merge", create=True) as merged, mock.patch.object(asks, "merge_refusal", return_value=""), mock.patch("workshop.merging.repo_of", return_value=("r", "9")), mock.patch.object(asks, "repo_of", return_value=("r", "9")):
-            code, _, err = self.overtaken(("merge-listed", "r/1"), "decide", str(one["number"]), option)
+            code, _, err = self.overtaken(("merge-listed", "r/1", "#9 at aaaaaaa"), "decide", str(one["number"]), option)
         self.assertEqual(code, 1, err)
         self.assertIn("is gone", err)
         approved.assert_not_called()
@@ -314,11 +314,12 @@ class Listed(unittest.TestCase):
         self.assertEqual([e["via"] for e in self.decided()], ["card"])
 
     def test_your_merge_of_listed_prs_takes_the_row_off(self):
-        for argv in (("decide", "NUMBER", "OPTION"), ("merge-listed", "r/1")):
+        for argv in (("decide", "NUMBER", "OPTION"), ("merge-listed", "r/1", "#9 at a1")):
             with self.subTest(argv[0]):
                 run = self.stop("1", stands="wait", step=2, reason="Merge these?")
                 (self.store.files(run) / "merges.md").write_text(f"{PR}\n", encoding="utf-8")
                 (self.store.files(run) / "merge-heads.json").write_text(json.dumps({PR: "a1"}), encoding="utf-8")
+                self.store.write("merged-prs.json", {})  # the first of the two merged it
                 one = self.only()
                 words = {"NUMBER": str(one["number"]), "OPTION": str(next(o["number"] for o in one["options"] if o["text"].startswith("Approve and merge")))}
                 before = len(self.decided())
