@@ -36,13 +36,19 @@ class Checked(Hidden):
         return self.red(run, *(second or first))
 
     def calls(self):
-        return [asked for asked in self.tools.asked if "two proofs of a build" in asked["prompt"]]
+        return [asked for asked in self.tools.asked if "failed on a proof of a build" in asked["prompt"]]
 
     def events(self, kind="hidden_checked"):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
 
     def answers(self):
         return [(e["line"], e["answer"]) for e in self.events()]
+
+    def red_twice(self, run, reply):
+        """A new test fails, then fails again after a build, with the check's reply."""
+        run = self.build(self.red(run, 1, 0))
+        self.tools.replies = [reply]
+        return self.red(run, 1, 0)
 
     def write_again(self, run, changed="test_lock.py", report="VERDICT: READY\n", dropped=""):
         folder = self.kept() / "hidden-tests"
@@ -110,16 +116,20 @@ class TwiceRed(Checked):
         (self.kept() / "qa.log").write_text("passed\n", encoding="utf-8")
         return self.engine.advance(run)
 
-    def test_a_test_written_again_that_fails_is_checked_at_once(self):
+    def test_a_test_written_again_gets_no_check_on_its_first_failure(self):
         run = self.write_again(self.twice("1 | test setup | a bad stand-in"))
-        self.tools.replies = ["1 | code | still no lock"]
+        self.assertEqual(run.hidden_failed_before, [])
+        run.loops = {}  # clear of the round cap
+        self.engine.save(run)
         run = self.red(run, 1, 0)
+        self.assertEqual((run.current["id"], len(self.calls())), ("build", 1))
+        self.tools.replies = ["1 | code | still no lock"]
+        run = self.red(self.build(run), 1, 0)
         self.assertEqual((run.current["id"], run.stands, self.answers()), ("build", "working", [(1, "test setup"), (1, "code")]))
 
     def test_a_second_wrong_test_stops_the_run_for_the_principal_and_pass_passes_the_line(self):
         run = self.write_again(self.twice("1 | test | too much"))
-        self.tools.replies = ["1 | test | still too much"]
-        run = self.red(run, 1, 0)
+        run = self.red_twice(run, "1 | test | still too much")
         self.assertEqual((run.stands, run.current["id"], run.reason_code), ("stop", "proof", "failed"))
         self.assertIn("Done line 1, 'A locked account is refused.'", operator.stopped(run))
         self.assertNotIn("still too much", run.reason)
@@ -129,8 +139,7 @@ class TwiceRed(Checked):
 
     def test_send_to_the_writer_still_works_and_counts_no_rewrite(self):
         run = self.write_again(self.twice("1 | test | too much"))
-        self.tools.replies = ["1 | test | still too much"]
-        run = self.engine.send_to(self.red(run, 1, 0), "acceptance-tests", "Write it again.")
+        run = self.engine.send_to(self.red_twice(run, "1 | test | still too much"), "acceptance-tests", "Write it again.")
         self.assertEqual((run.current["id"], run.hidden_failed_before, run.hidden_rewriting, run.hidden_rewrites), ("acceptance-tests", [], [], ["A locked account is refused."]))
 
     def test_another_fault_of_the_same_proof_goes_to_the_builder_after_the_rewrite(self):
@@ -194,7 +203,7 @@ class TwiceRed(Checked):
         self.assertEqual(set(event) - {"at", "repo", "key", "type"}, {"line", "answer"})
         history = self.engine.store.history()
         self.assertEqual(hidden_check.stats_figures(history), {"hidden_checks": {"code": 1}})
-        self.assertEqual(hidden_check.stats_lines(history)[1:], ["  code: 1"])
+        self.assertEqual(hidden_check.stats_lines(history), ["Checks of a failed hidden test that an earlier proof ran, by answer:", "  code: 1"])
 
     def test_no_clear_answer_goes_to_the_builder_with_todays_words(self):
         for reply in (ToolError("claude failed: secret prompt"), "", "1 | maybe | no", "1 | test | a\n1 | code | b", "2 | test | another line"):
