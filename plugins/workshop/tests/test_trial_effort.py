@@ -55,7 +55,8 @@ class Loading(unittest.TestCase):
         for text in found:
             (name, step), = tomllib.loads(text)["step"].items()
             with self.subTest(name):
-                self.assertIn("effort", profiles.build("M-low", {"step": {name: step}})["steps"][["tasks", "build", "qa", "proof", "ai-review"].index(name)]["trial"])
+                by = {s["id"]: s for s in profiles.build("M-low", {"step": {name: step}})["steps"]}
+                self.assertIn("effort", by[name]["trial"])
 
     def test_doctor_warns_only_where_both_arms_run_alike(self):
         for settings, warned in (({"effort": "high"}, True), ({"model": "sonnet"}, True), ({"model": "sonnet[1m]", "effort": "high"}, True), ({"model": "sonnet", "effort": "low"}, False), ({"model": "opus", "effort": "high"}, False), ({"effort": "high", "prompt": "ai-review-light.md"}, False)):

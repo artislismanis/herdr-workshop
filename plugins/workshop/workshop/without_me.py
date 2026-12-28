@@ -82,7 +82,11 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tup
     if "merge" not in acts_of(cfg):
         return "`[operator] act` leaves out merge", []
     cells = []
+    reading = [run for run in engine.store.all() if run.repo == name and run.branch and run.opens_early and (run.stands != "finished" or run.over and run.current)]
     for layer in landing(engine, url):
+        branch = engine.tools.head_branch(layer) if reading else ""  # not `run.pr`, which a restart clears. A failed read raises, so nothing merges
+        if going := next((run.key for run in reading if run.branch == branch), ""):
+            return f"{going} opened {layer} before its reviews and hasn't finished", []
         what, cell = pr_cell(engine, cfg, name, layer)
         if not cell:
             return f"{what} has no size or no risk", []

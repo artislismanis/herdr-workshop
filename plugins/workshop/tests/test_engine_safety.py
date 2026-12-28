@@ -948,8 +948,9 @@ class AgentCommits(Case):
         self.assertEqual(self.engine.handover(run), "- Built it.")
 
     def test_an_agents_push_before_the_pr_exists_then_a_rebase_reaches_the_pr(self):
-        run = self.to_verify()
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.tools.tips, self.tools.made, self.tools.ancestor = {run.branch: "agents"}, ["agents"], False
+        run = self.finish_agent(run, run.step_agent, "build")
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
         self.assertEqual((run.stands, self.tools.leases, self.tools.pushes, self.tools.created), ("finished", ["agents"], 0, 1))
 

@@ -595,19 +595,19 @@ class Guard(Case):
         self.assertTrue(self.engine.store.events(run)[0]["override"])
 
 class ClosedWorkItem(Case):
-    def test_a_work_item_closed_while_ai_review_runs_opens_no_pr(self):
-        run = self.to_verify()
+    def test_a_work_item_closed_while_build_runs_opens_no_pr(self):
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.source.is_closed = True
-        run = self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: PASS\n")
+        run = self.finish_agent(run, run.step_agent, "build")
         self.assertEqual((run.stands, run.how), ("finished", "dropped"))
         self.assertIn("Dropped. The work item was closed.", self.source.reports[-1])
         self.assertEqual((self.tools.pushes, self.tools.created, self.tools.commits, acted(self.engine)), (0, 0, [], []))
 
     def test_a_drop_that_fails_is_saved_held(self):
-        run = self.to_verify()
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.source.is_closed = True
         with mock.patch.object(self.engine, "_drop", side_effect=ToolError("herdr gave no answer")):
-            run = self.finish_agent(run, run.step_agent, "ai-review", "VERDICT: PASS\n")
+            run = self.finish_agent(run, run.step_agent, "build")
         self.assertEqual(self.engine.store.load("repo", "DE-1").stands, "stop")
 
     def test_a_running_step_isnt_interrupted(self):

@@ -31,7 +31,7 @@ from workshop.tools import HeadMoved  # noqa: E402
 from workshop.sources import PrepareSource  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
-from fakes import Case  # noqa: E402
+from fakes import Case, old_order  # noqa: E402
 
 URL, TOP = "https://github.com/o/r/pull/9", "https://github.com/o/r/pull/10"
 TO_DRAFT = [{"event": "convert_to_draft"}]
@@ -528,6 +528,7 @@ class Lands(Case):
         for to, merges in (("ai-review", [(URL, "a1")]), ("open-pr", [])):
             with self.subTest(to=to):
                 self.setUp()
+                self.run_.pipeline = old_order(self.run_.pipeline)
                 self.change(pr="", stands="stop", step=self.run_.index_of("qa"), phase="")
                 with mock.patch.object(self.engine, "advance", lambda run: run):
                     self.run_ = self.engine.send_to(self.run_, to, "Go on")

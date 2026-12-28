@@ -210,9 +210,9 @@ class Decisions(Case):
 
     def test_each_verdict_is_logged_once_and_the_events_keep_their_form(self):
         self.to_verify()
-        self.assertEqual([(e["type"], e["step"], e["verdict"]) for e in self.entries()], [("step", "tasks", "READY"), ("step", "build", ""), ("step", "qa", "SKIPPED")])
+        self.assertEqual([(e["type"], e["step"], e["verdict"]) for e in self.entries()], [("step", "tasks", "READY"), ("step", "build", ""), ("step", "qa", "SKIPPED"), ("step", "open-pr", "")])
         self.assertFalse(any({"hash", "prev", "n"} & set(e) for e in self.engine.store.history()))
-        self.assertEqual(audit.check(self.engine.store.root), (3, []))
+        self.assertEqual(audit.check(self.engine.store.root), (4, []))
 
     def test_other_verdicts_and_automatic_approvals_are_logged(self):
         run = self.start()

@@ -9,6 +9,7 @@ from typing import Any
 from .cost import breakdown, total
 from .engine_base import BUDGET_NOTICE, COMMITTED_SECRET, RULED, Stop, SETTINGS, STOPS, _same_json, hooks_of
 from .quarantine import label_for, latest, outcomes, standing, streak
+from .scanners import Missing
 from .shell import write_private
 from .sources import owner
 from .store import Run
@@ -121,6 +122,47 @@ class Safety:
                 f"such as with git reset --soft {since}, then commit again without the secret. Then retry. A retry or pass without that keeps it. "
                 "If the agent already pushed it, workshop can only report it: rewriting here doesn't take it back, so change the secret.", "rule"
             )
+
+    def _send_branch(self, run: Run, work: Path, base: str, lease: str | None = None, alone: bool = False) -> None:
+        """The one way the engine pushes a branch, over the commit `lease` where given. It scans an early PR first, as no reviewer has read that: docs/reference/safety.md. `alone` is a move that nobody can retry."""
+        if run.opens_early:
+            self._hold_leaks(run, work, base, alone)
+        if lease is None:
+            self.tools.push(work, run.branch)
+        else:
+            self.tools.force_push(work, run.branch, lease)
+
+    def _hold_leaks(self, run: Run, work: Path, base: str, alone: bool) -> None:
+        """Passes only the secrets a retry has accepted, and never accepts one itself. A move made `alone` waits until the secret is gone or the branch is on GitHub as it is. A scan that failed stops the push: docs/reference/pipelines.md."""
+        found, unknown = self.tools.scan_commits(work, base)
+        go = "ask for the push again" if run.stands == "finished" else "retry"  # a finished run takes no retry
+        if unknown and (run.leaks_noticed or not isinstance(unknown, Missing)):
+            then = "Workshop tries again by itself." if alone else f"Settle that, then {go}. Workshop then scans again."
+            raise Stop(f"The secret scan failed: {unknown}. Workshop sent nothing from {work}. {then}", "broken")
+        if unknown:
+            self.store.event(run, "check_failed", reason=f"secrets before the push: {unknown}")
+            found = [*run.leaks_told, *run.leaks_accepted]
+        run.leaks_accepted = [one for one in run.leaks_accepted if one in found]
+        held = [one for one in found if one not in run.leaks_accepted]
+        if not alone:
+            run.leaks_told = held
+        there = self.tools.remote_tip(work, run.branch) if held else ""
+        run.leaks_noticed = any(one not in run.leaks_told for one in held)
+        if not held or alone and there == self.tools.head(work):
+            return
+        self.save(run)  # a push you ask for is no step, so nothing else keeps what was told
+        on_github = "The branch is on GitHub from an earlier push. If the secret is in that, rewriting here doesn't take it back, so change the secret." if there else "The branch isn't on GitHub."
+        then = "Workshop then tries again by itself. To send it as it is, push the branch by hand." if alone else f"Then {go}. Workshop holds every push of it until you do, and that sends a secret still there."
+        raise Stop(
+            f"The branch {COMMITTED_SECRET}: {', '.join(held)}. Workshop stopped before this push. {on_github} To take it out, rewrite the commits in {work}, "
+            f"such as with git reset --soft {self.tools.fork_point(work, base)}, then commit again without the secret. {then}", "rule"
+        )
+
+    def _accept_leaks(self, run: Run) -> None:
+        """Your go after a stop for a secret, and the one way a told secret gets past the next push. On a finished run the go is your second ask to push."""
+        named = [one for one in run.leaks_told if run.stands == "finished" or one in run.reason]
+        run.leaks_accepted += named
+        run.leaks_told = [one for one in run.leaks_told if one not in named]
 
     def _check_rules(self, run: Run, step: dict[str, Any], passing: bool = False, quiet: bool = False) -> bool:
         """Whether a rule of the repo now holds the run for your yes. A rule that refuses stops it, as does any new hit where you pass the step. `quiet` logs no hit."""

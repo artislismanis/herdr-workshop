@@ -471,11 +471,12 @@ class PrText(Case):
         (self.kept() / "pr.md").write_text(text, encoding="utf-8")
         return self.finish_agent(run, "ws-fd420d-de-1-pr-text-1", "pr-text", "VERDICT: READY\n")
 
-    def test_the_pr_and_commit_take_the_title_and_text_it_wrote(self):
+    def test_the_pr_takes_the_title_and_text_it_wrote(self):
         run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## Related Issue\n\nDE-1\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.stands, "finished")
-        self.assertEqual(self.tools.commits, ["DE-1 Move the facts"])
-        self.assertEqual(self.tools.created_with[1], f"{SUMMARY}\n<details><summary>Description: Why.</summary>\n\n## Description\n\nWhy.\n\n</details>\n\n<details><summary>Related Issue: DE-1</summary>\n\n## Related Issue\n\nDE-1\n\n</details>\n\n<details><summary>How to revert: Revert the squash commit.</summary>\n\n## How to revert\n\nRevert the squash commit.\n</details>")
+        self.assertEqual(self.tools.commits, ["DE-1: Title"])
+        self.assertEqual(self.tools.edited_with[0], "DE-1 Move the facts")
+        self.assertEqual(self.tools.edited_with[1], f"{SUMMARY}\n<details><summary>Description: Why.</summary>\n\n## Description\n\nWhy.\n\n</details>\n\n<details><summary>Related Issue: DE-1</summary>\n\n## Related Issue\n\nDE-1\n\n</details>\n\n<details><summary>How to revert: Revert the squash commit.</summary>\n\n## How to revert\n\nRevert the squash commit.\n</details>")
 
     def test_a_heading_left_out_goes_back_once_with_what_is_missing(self):
         run = self.written(f"DE-1 Move the facts\n\n{SUMMARY}\n## Description\n\nWhy.\n\n## How to revert\n\nRevert the squash commit.")
@@ -501,41 +502,41 @@ class PrText(Case):
         self.built = self.BUILT
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(self.ROW, self.tools.created_with[1])
-        self.assertIn("## How to revert", self.tools.created_with[1])
+        self.assertIn(self.ROW, self.tools.edited_with[1])
+        self.assertIn("## How to revert", self.tools.edited_with[1])
 
     DEPARTURES = "## Departures\n\n- S3: a second parser, because the first can't stream.\n"
 
     def test_a_departures_section_left_out_or_reworded_goes_back(self):
         self.built = f"{self.BUILT}\n{self.DEPARTURES}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n## Departures\n\n- S3: a second parser.")
-        self.assertEqual((run.current["id"], self.tools.created), ("pr-text", 0))
+        self.assertEqual((run.current["id"], hasattr(self.tools, "edited")), ("pr-text", False))
         self.assertIn("missing this line of `## Departures`: - S3: a second parser, because the first can't stream.", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
     def test_a_departures_section_carried_word_for_word_reaches_the_pr(self):
         self.built = f"{self.BUILT}\n{self.DEPARTURES}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n{self.DEPARTURES}")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(self.DEPARTURES.strip(), self.tools.created_with[1])
+        self.assertIn(self.DEPARTURES.strip(), self.tools.edited_with[1])
 
     def test_a_departure_from_the_plan_reaches_the_pr(self):
         said = "## Departures\n\n- The plan said to keep a second list.\n  I filtered the first one instead:\n  - a second list can drift from it.\n"
         self.built = f"{self.BUILT}\n{said}"
         run = self.written(f"{self.TEXT}\n\n## Testing\n\n{self.TABLE}\n\n## How to revert\n\nRevert the squash commit.\n\n{said}")
         self.assertEqual(run.stands, "finished")
-        self.assertIn(said.strip(), self.tools.created_with[1])
+        self.assertIn(said.strip(), self.tools.edited_with[1])
 
     def test_a_missing_row_and_how_to_revert_go_back(self):
         self.built = self.BUILT
         run = self.written(self.TEXT)
-        self.assertEqual((run.stands, run.current["id"], self.tools.created), ("working", "pr-text", 0))
+        self.assertEqual((run.stands, run.current["id"], hasattr(self.tools, "edited")), ("working", "pr-text", False))
         problems = (self.kept() / "open-pr.md").read_text(encoding="utf-8")
         self.assertIn(f"missing this row of the acceptance criteria table: {self.ROW}", problems)
         self.assertIn("no `## How to revert` section", problems)
 
     def test_how_to_revert_is_needed_where_the_builder_left_it_out(self):
         run = self.written(self.TEXT)
-        self.assertEqual((run.current["id"], self.tools.created), ("pr-text", 0))
+        self.assertEqual((run.current["id"], hasattr(self.tools, "edited")), ("pr-text", False))
         self.assertIn("no `## How to revert` section", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
 
 class Standards(Case):
@@ -673,24 +674,21 @@ class StandardsEdits(unittest.TestCase):
 class TableAsPrBody(Case):
     def test_a_run_without_pr_text_opens_its_pr_with_the_builders_table(self):
         row = "| Keeps the lines | pass | `test_keeps` |"
-        run = self.to_verify()
-        (self.kept() / "build.md").write_text(f"## Acceptance criteria\n\n| Criterion | Status | Evidence |\n|---|---|---|\n{row}\n", encoding="utf-8")
-        self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
+        run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
+        self.finish_agent(run, run.step_agent, "build", f"## Acceptance criteria\n\n| Criterion | Status | Evidence |\n|---|---|---|\n{row}\n")
         self.assertIn(row, self.tools.created_with[1])
 
 class RefusedCommit(Case):
     def test_a_refused_commit_goes_back_to_the_builder_with_the_checks_output(self):
-        run = self.to_verify()
         self.tools.commit_all = mock.Mock(side_effect=[CommitRefused("git commit failed:\nvale: 3 errors in docs/a.md"), None])
-        run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
+        run = self.to_verify()
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"))
         self.assertIn("vale: 3 errors in docs/a.md", (self.kept() / "open-pr.md").read_text(encoding="utf-8"))
         self.assertIn("The repo's commit checks refused the commit", self.tools.prompts[-1][1])
 
     def test_a_commit_that_fails_for_another_reason_still_stops(self):
         self.tools.commit_fails = True
-        run = self.finish_agent(self.to_verify(), "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: PASS\n")
-        self.assertEqual(run.stands, "stop")
+        self.assertEqual(self.to_verify().stands, "stop")
 
 class Throttled(Case):
     def test_a_held_step_starts_nothing_then_carries_on(self):
