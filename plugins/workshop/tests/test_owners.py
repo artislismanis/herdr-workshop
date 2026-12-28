@@ -166,9 +166,10 @@ class Owned(unittest.TestCase):
                 self.assertEqual(self.owner()[0], owner)
 
     def test_a_follow_up_is_yours_to_pick(self):
-        self.session()
         self.store.write("follow-ups.json", {"drafts": [{"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "Tidy"}]})
         [one] = asks.drafted(self.store)
+        self.assertEqual(owners.owner_of(self.saved(), one), ("person", owners.NO_CHAT))
+        self.session()
         self.assertEqual(owners.owner_of(self.saved(), one), owners.KINDS["draft"])
 
     def test_the_json_gives_both_fields_and_leaves_the_reference(self):
