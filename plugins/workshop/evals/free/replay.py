@@ -67,11 +67,11 @@ class ReplayTools(FakeTools):
             path.write_text(content, encoding="utf-8")
         self.statuses[name] = "idle"
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, *rest: Any, **how: Any) -> int:
-        pid = super().start_command(command, work, output, finished, *rest, **how)
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, *rest: Any, **how: Any) -> tuple[int, str]:
+        process = super().start_command(command, work, output, finished, *rest, **how)
         output.write_text(f"ran {command}\n", encoding="utf-8")
         finished.write_text(f"{self.exits.pop(0)}\n", encoding="utf-8")  # a command the case didn't script breaks it
-        return pid
+        return process
 
 
     # The stand-in checkout is also what its base has, so what one run commits is there for the next, as after a merge.

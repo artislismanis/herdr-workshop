@@ -203,6 +203,7 @@ class Commands(unittest.TestCase):
         run = self.engine.advance(run)
         self.assertTrue(run.reason.startswith("login: preflight didn't finish in 2 minutes"))
         self.assertEqual((self.tools.stopped, self.tools.commands, run.phase, run.preflighting), ([4242], ["login"], "", False))
+        self.assertEqual((self.tools.stopped_started, run.command_started), (["began-1"], ""))
 
     def test_a_qa_whose_process_died_twice_stops_at_the_next_tick(self):
         run = self.at_qa({"qa": "x"})
@@ -215,9 +216,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(rules.match(run.reason, run.reason_code), rules.DIED)
         self.assertTrue(operator.stopped(run))
         self.assertFalse([e for e in self.engine.store.events(run) if e.get("verdict") == "FAILED"])
+        self.assertEqual((set(self.tools.running_started), self.tools.stopped_started), ({(4242, "began-1")}, ["began-1"]))
         self.tools.dead = set()
         run = self.engine.retry(run)
         self.assertEqual((run.stands, run.phase, self.tools.commands), ("working", "prompted", ["x", "x"]))
+        self.assertEqual(run.command_started, "began-2")
 
     def test_a_qa_that_died_past_its_limit_says_it_died(self):
         run = self.at_qa({"qa": "x"})
@@ -228,7 +231,7 @@ class Commands(unittest.TestCase):
     def test_a_qa_that_ends_with_its_exit_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "x"})
         file = self.engine.store.files(run) / "qa.exit"
-        self.tools.running = lambda pid: file.write_text("0\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         self.assertEqual(self.engine.advance(run).current["id"], "after")
 
     def test_a_qa_that_died_after_changing_files_waits_for_you(self):
@@ -267,14 +270,14 @@ class Commands(unittest.TestCase):
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
         file = self.engine.store.files(run) / "qa.preflight"
-        self.tools.running = lambda pid: file.write_text("0\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         run = self.engine.advance(run)
         self.assertEqual((run.stands, self.tools.commands), ("working", ["login", "make test"]))
 
     def test_a_preflight_that_ended_with_a_failing_file_is_a_login(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
         file = self.engine.store.files(run) / "qa.preflight"
-        self.tools.running = lambda pid: file.write_text("1\n", encoding="utf-8") and False
+        self.tools.running = lambda pid, started: file.write_text("1\n", encoding="utf-8") and False
         self.assertTrue(self.engine.advance(run).reason.startswith("login: preflight failed"))
 
     def test_preflight_goes_only_before_a_qa_that_runs(self):
@@ -419,7 +422,7 @@ class RealCommand(unittest.TestCase):
         self.assertEqual((self.read("qa.exit").strip(), "Failed" in self.read("qa.md")), ("0", False))
 
     def test_a_command_past_its_limit_wakes_workshop(self):
-        pid = self.start("sleep 30", limit=0.1)
+        pid, _ = self.start("sleep 30", limit=0.1)
         self.addCleanup(Tools().stop_command, pid, 0)
         self.until(lambda: self.read("woke"))
         self.assertEqual(self.read("qa.exit"), "")
@@ -430,14 +433,14 @@ class RealCommand(unittest.TestCase):
         self.assertEqual(self.read("woke"), "x\n")
 
     def test_stopping_ends_the_whole_tree_and_keeps_the_output(self):
-        pid = self.start("echo so far; sh -c 'sleep 30 & wait'")
+        pid, _ = self.start("echo so far; sh -c 'sleep 30 & wait'")
         self.until(lambda: self.read("qa.md"))
         Tools().stop_command(pid, 5)
         self.until(lambda: self.gone(pid))
         self.assertEqual(self.read("qa.md"), "so far\n")
 
     def test_a_command_that_ignores_the_stop_is_killed_after_the_grace(self):
-        pid = self.start("trap '' TERM; echo ready; sleep 30")
+        pid, _ = self.start("trap '' TERM; echo ready; sleep 30")
         self.until(lambda: self.read("qa.md"))
         Tools().stop_command(pid, 0.3)
         self.until(lambda: self.gone(pid))

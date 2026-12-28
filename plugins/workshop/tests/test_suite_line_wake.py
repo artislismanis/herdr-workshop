@@ -27,7 +27,7 @@ class Wake(unittest.TestCase):
             time.sleep(0.02)
         limit, taken, woken = 3, tmp / "qa.line", tmp / "woken"
         with mock.patch.dict(os.environ, env, clear=True):
-            pid = Tools().start_command("sleep 30", tmp, tmp / "qa.md", tmp / "qa.exit", then="date +%s.%N >> woken", limit=limit, line=taken)
+            pid, _ = Tools().start_command("sleep 30", tmp, tmp / "qa.md", tmp / "qa.exit", then="date +%s.%N >> woken", limit=limit, line=taken)
         self.addCleanup(Tools().stop_command, pid, 1)
         while not (taken.exists() and taken.read_text(encoding="utf-8")) and time.monotonic() < deadline:
             time.sleep(0.02)

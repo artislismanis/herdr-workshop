@@ -194,7 +194,7 @@ class Stop(Noted):
     def test_it_ends_the_command_at_qa(self):
         self.build(self.to_build(["tasks", "build", "qa", "ai-review"], commands={"qa": "make test"}))
         self.leave("--stop", "--no-done-line")
-        self.assertEqual(self.tools.stopped, [4242])
+        self.assertEqual((self.tools.stopped, self.tools.stopped_started), ([4242], ["began-1"]))
         self.stays("qa", "workshop retry")
         self.engine.retry(self.load())
         self.assertEqual(self.at(), ("working", "qa"))
