@@ -23,14 +23,28 @@ At low or medium risk, the Principal can settle a `release` gate. It can also se
 - Workshop reads the risk again as the command runs. Where the risk has risen, the gate goes back to you.
 - The first answer holds, whether you or the Principal gave it.
 
+You also keep the gate after some [live checks](../../../../docs/how-to/deploy.md#deploy). Those are checks that failed, ran over budget or did not start. [An edit after your yes](#an-edit-after-your-yes) keeps the gate yours too.
+
+## An edit after your yes
+
+Someone off the `steers` list can edit the title or description after your yes. Workshop checks for that right after it reads the release steps. [Safety](../../../../docs/reference/safety.md#safety) says which edits and runs count.
+
+Where it finds an edit, all the steps wait at the `release` gate for you. That holds whatever word they start with. The Principal can't settle that gate, and no agent gets a `Measure:` step.
+
+`release.md` says who made the edit. A new yes changes nothing at that gate. Read each step before you do it.
+
+Sometimes workshop can't check for an edit. It then opens no gate and starts no live check or wait for data. The next tick tries again.
+
 ## Steps that wait for data
 
 A step that starts `Measure:` reads a figure and changes nothing. Write it as `Measure: <what>. Aim: <the figure that passes>. Ready: <when>.`. A step that lacks `Aim:` or `Ready:` is a step by hand.
 
-Once the PR is in prod, the run waits under [Waiting for data](../../../../docs/reference/board.md#what-waits-but-not-for-you). A fresh Sonnet agent checks if the data is in. It checks at once. It checks twice more, 6 hours apart. Then it checks daily.
+Once the PR is in prod, the run waits under [Waiting for data](../../../../docs/reference/board.md#what-waits-but-not-for-you). A fresh Sonnet agent checks if the data is in. It checks at once. It checks twice more, 6 hours apart. Then it checks daily. Its prompt tells it to run no command from a step.
 
 When the data is in, `workshop wait` wakes the Principal. It runs `workshop figure <[repo/]key> "<figure>" met|missed ...`, with a pair for each step.
 
-The run ends once the figures meet each aim. One missed aim stops it as `Follow-up after release`, and nothing retries it.
+The run ends once the figures meet each aim. One missed aim stops it as `Follow-up after release`. Workshop never retries it by itself.
+
+Run `workshop retry` to have the data checked again. Run `workshop override` to accept the miss and end the run as merged.
 
 Steps by hand get their gate first. A [live check](../../../../docs/how-to/deploy.md#deploy) runs before both.
