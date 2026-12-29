@@ -152,7 +152,12 @@ def gate_row(engine: Engine, run: Run) -> asks.Found:
 
 def listed_row(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> asks.Found | None:
     """The decision as `needs-you` lists it, so the box says the same."""
-    return next((one for one in asks.listing(engine, cfg) if (one.kind, one.ref) == (kind, ref)), None)
+    return next((one for one in asks.listing(engine, cfg) if one.ref == ref and (one.waits_at_gate if kind == "gate" else one.kind == kind)), None)
+
+
+def risk_in(facts: dict[str, Any]) -> str:
+    """The risk that `gate_facts` read: one of RISKS, `not rated` or why it isn't known."""
+    return facts["rated"].partition(".")[0].removeprefix("Risk: ")
 
 
 def rated_as(listed: asks.Found, facts: dict[str, str]) -> bool:
@@ -270,7 +275,7 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     run = engine.store.find(ref)
     one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
-    risk = facts["rated"].partition(".")[0].removeprefix("Risk: ")
+    risk = risk_in(facts)
     one = replace(one, risk=risk) if risk in RISKS else one  # whatever the run saved, as the click is tied to this one: question_guard.md
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):

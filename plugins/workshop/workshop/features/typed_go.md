@@ -36,9 +36,21 @@ A bare number stands for the decision as it read when it got that number. [A cha
 
 - No open decision has the number. The reply says what it stood for, where workshop still knows. Where the decision changed, the reply gives its new number and title.
 - The decision is of another kind, such as `merge 42` for a gate. The reply says which words fit, or that no typed go does.
-- GitHub has a newer commit, title, size or risk than the list.
+- [The work item or PR is newer than the list](#where-the-work-item-or-pr-is-newer-than-the-list).
 - Workshop gave the number out while it read your message. You can't have seen it on this decision.
 - Workshop can't read the list, or an older version saved that decision. Type the go with `#` then, such as `approve #12` or `merge #12`.
+
+### Where the work item or PR is newer than the list
+
+The list goes by saved files. Before workshop saves a go by number, it checks these at their source:
+
+- For a merge, the commit and the title. The next tick or `workshop refresh` reads the PR again. The decision then gets a new number.
+- For a question on the queue, the title, size and risk.
+- For a gate, the title. Workshop checks the risk too, where the list has one. A risk that workshop can't read counts as new. An item with no rating keeps the risk on the list.
+
+No tick reads the last two again. Workshop goes on refusing their number. The reply says what changed and gives a form that works, such as `approve my-app/12`. Read the change, then type that.
+
+Where the list has no risk for a gate, workshop saves the go. The reply gives the risk.
 
 ### Each line has to count
 
@@ -60,6 +72,7 @@ Name the item, with one word of refusal or delay anywhere in the message. Worksh
 
 - The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
 - Name an item as `42`, `#12`, `my-app#12`, `my-app/12` or by its link. `no 42` takes back a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
+- `no 42/43` takes back both, and `no 41-43` takes back 42 too. A date with its year, a version or a path doesn't count.
 - A number in plain talk counts as a decision number too. With a go waiting on decision 5, `wait 5 minutes` takes it back. `stop` with no item takes nothing back, and the hook says nothing.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.

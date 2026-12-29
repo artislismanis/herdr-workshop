@@ -115,6 +115,11 @@ class Found:
         }
         return {part: sha256(repr(text).encode("utf-8", "surrogatepass")).hexdigest()[:12] for part, text in parts.items()}
 
+    @property
+    def waits_at_gate(self) -> bool:
+        """Whether your go settles it as a gate. The list gives a fix that waits to push the kind `stop`, and that is a gate too: features/without_me.md."""
+        return self.kind in ("gate", "stop") and bool(self.run) and at_gate(self.run)
+
     @cached_property
     def short_title(self) -> str:
         return short.clip(short.cleaned([self.title])[0], TITLE)

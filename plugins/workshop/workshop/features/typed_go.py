@@ -6,6 +6,7 @@ import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -18,6 +19,7 @@ from ..engine_base import CANCELLED, MERGING, at_gate, pr_key, typed_on
 from ..events import ID, NAME, Event, Field
 from ..launch import repo_of
 from ..merging import key_of, own_link, target_of, typed
+from ..pipeline import RISKS
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -42,14 +44,18 @@ KINDS = {  # what a decision is, and the typed words that fit its number
     "lead": ("a question from the Principal", ""),
     "suggestion": ("a suggestion from a comment", ""),
 }
+BY_NAME = {"queue": "queue {0}", "approve": "approve {0}", "send back": "send back {0}: <change>", "option": "{0} <option>"}  # the same go by `<repo>/<key>`, which goes by no list
 
 # A no, which is looked for in the whole of what was typed
 PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
 LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
 NAMED = re.compile(ITEM)
+JOINED = r"(?<![\w.#/:-])#?[1-9]\d*(?:[/-]#?[1-9]\d*)+(?![\w#/-]|[.:]\w)"  # numbers such as `42/43` or `41-43`
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+RANGE = re.compile(r"(?<![\d#])([1-9]\d{0,2})-(?=([1-9]\d{0,2})(?!\d))")
 REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
 REFUSED = re.compile(REFUSAL, re.I)
-BARE = re.compile(rf"{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
+BARE = re.compile(rf"{JOINED}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
 
 
 class Go(NamedTuple):
@@ -125,7 +131,21 @@ def refuses(words: str) -> bool:
 
 
 def named_in(text: str) -> list[Go]:
-    return list(dict.fromkeys(go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))))
+    text = LINK.sub(r"#\1", text)
+    found = [go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(text)]
+    return list(dict.fromkeys([*found, *(Go("no", "", number, "", decision=True) for number in joined_in(text))]))
+
+
+def joined_in(text: str) -> list[str]:
+    """Each decision in numbers joined by `/` or `-`, and each one inside a range. A year makes them a date. For a no alone, as a go has to be plain."""
+    found = []
+    for one in re.findall(JOINED, text):
+        if not YEAR.search(one):
+            found += [part for part in re.split("[/-]", one) if part.isdecimal()]
+            for ends in RANGE.findall(one):
+                low, high = sorted(map(int, ends))
+                found += map(str, range(low + 1, high))
+    return found
 
 
 # The item
@@ -193,29 +213,37 @@ def at_open_gate(engine: Engine, one: Go) -> bool:
 
 def to_decision(engine: Engine, cfg: dict[str, Any], one: Go, found: asks.Found) -> dict[str, Any]:
     """What a go by the number of a decision holds. Raises where the go is of another kind, or the item is newer than the list the person read."""
-    if found.kind != {"merge": "merge", "queue": "queue"}.get(one.act, "gate"):
-        what, fits = KINDS.get(found.kind, (f"of the kind `{found.kind}`", ""))
+    kind = "gate" if found.waits_at_gate else found.kind
+    if kind != {"merge": "merge", "queue": "queue"}.get(one.act, "gate"):
+        what, fits = KINDS.get(kind, (f"of the kind `{kind}`", ""))
         way = f"The words that fit are {fits.format(one.key)}" if fits else f"No typed go fits it. `workshop needs-you` has the ways to answer {one.key}"
         raise ToolError(f"decision {one.key} is {what}: {found.called}. {way}")
-    changed = f"since the list of decisions was read, so {one.key} is out of date. It gets a new number once workshop reads it again"
-    if found.kind == "merge":
+    changed = f"since the list of decisions was read, so {one.key} is out of date. "
+    changed += "It gets a new number once workshop reads it again" if kind == "merge" else f"That number can stay refused. Once the person has read the change, they can type `{BY_NAME[one.act].format(found.ref)}`"
+    news: list[tuple[str, str]] = []  # each part that is newer and how it reads, as the form above checks none of them
+    if kind == "merge":
         if not found.head:
             raise ToolError(f"the list has no commit for {found.called}. Ask the person to type `merge` with the `<repo>#<number>` of the PR")
         click = to_merge(engine, cfg, one._replace(repo=repo_of(cfg, found.url)[0], key=asks.number_of(found.url), decision=False))
         if click["head"] != found.head:
             raise ToolError(f"the PR has a new commit {changed}")
         title = click["title"]
-    elif found.kind == "queue":
+    elif kind == "queue":
         click = to_queue(engine, cfg, one._replace(repo=found.repo, key=found.key, decision=False))
         title = click["title"].removeprefix(f"{found.ref}: ")
         if not question_guard.rated_as(found, click):
-            raise ToolError(f"{found.ref} has a new size or risk {changed}")
+            news.append(("a new size or risk", click["rated"].rstrip(".")))
     else:
         assert found.run
         click = question_guard.gate_facts(engine, cfg, found.run, found) | settles(engine, found.run, one) | {"kind": "gate", "ref": found.ref}
         title = click["title"].removeprefix(f"{found.ref}: ") if found.title else ""
+        if found.risk and (risk := question_guard.risk_in(click)) not in (found.risk, "not rated"):  # with no rating, the box has the risk of the list too: question_guard.md
+            news.append(("a new risk" if risk in RISKS else "a risk that can't be read", f"The list has the risk {found.risk}, and it is {hide(risk)}"))
     if question_guard.flat(title) != question_guard.flat(found.title):
-        raise ToolError(f"{found.ref} has a new title {changed}")
+        news.append(("a new title", f"It is {replace(found, title=title).called}"))
+    if news:
+        parts, now = zip(*news)
+        raise ToolError(f"{found.ref} has {' and '.join(parts)} {changed}. {'. '.join(now)}")
     return click | {"decision": one.key, "called": found.called}
 
 
@@ -347,7 +375,8 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
         engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start})
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
-        return f"The person's typed go on decision {click['decision']} is saved. {line} The decision is {click['called']}."
+        risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
+        return f"The person's typed go on decision {click['decision']} is saved. {line}{risk} The decision is {click['called']}."
     return f"The person's typed go on {click['ref']} is saved. {line}"
 
 

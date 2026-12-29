@@ -10,7 +10,8 @@ from unittest import mock
 import test_asks
 import test_typed_go as base
 from test_without_me import URL
-from workshop.features import asks, typed_go
+from workshop.features import asks, question_guard, typed_go
+from workshop.shell import ToolError
 
 HOUR = 3600
 SECRET = "ghp_" + "a1B2" * 9
@@ -81,9 +82,11 @@ class Forms(Decisions):
         self.queued()
         number = self.of("queue")
         self.source.title = "Drop it all"
-        self.saves_nothing(f"queue {number}", "has a new title")
+        self.saves_nothing(f"queue {number}", "has a new title", "`queue r/7`", 'It is r/7 "Drop it all"')
         self.source.title, self.source.held = "Fix it", ["size-s", "risk-low"]
-        self.saves_nothing(f"queue {number}", "has a new size or risk")
+        self.saves_nothing(f"queue {number}", "has a new size or risk", "`queue r/7`", "Risk: low")
+        self.source.title = "Drop it all"
+        self.saves_nothing(f"queue {number}", "has a new size or risk and a new title", 'It is r/7 "Drop it all"')
 
     def test_a_hash_is_never_a_decision(self):
         self.gate()
@@ -207,7 +210,33 @@ class Refused(Decisions):
         self.gate()
         number = self.number("1")
         self.source.title = "Drop it all"
-        self.saves_nothing(f"approve {number}", "has a new title")
+        self.saves_nothing(f"approve {number}", "has a new title", "`approve r/1`", 'It is r/1 "Drop it all"')
+        self.saves_nothing(f"send back {number}: split it", "`send back r/1: <change>`")
+        self.saves_nothing(f"{number} accept it", "`r/1 <option>`")
+        self.assertEqual(self.line(self.type("approve r/1")), ["approve", "r/1"])
+
+    def test_a_risk_newer_than_the_list(self):
+        self.source.held = ["size-s", "risk-low"]
+        self.stop("1", stands="wait", step=1, reason="Accept the plan?", cell="S-low")
+        self.titled()
+        number = self.number("1")
+        for held in (["size-s", "risk-low"], ["size-s"]):  # with no label, the box has the risk of the list too
+            with self.subTest(held):
+                self.source.held = held
+                self.assertIn("Run `", self.type(f"approve {number}"))
+                self.type(f"no {number}")
+        self.source.held = ["size-s", "risk-high"]
+        self.saves_nothing(f"approve {number}", "has a new risk", "`approve r/1`", "The list has the risk low, and it is high")
+        with mock.patch.object(question_guard.rules, "rating", side_effect=ToolError("no answer")):
+            self.saves_nothing(f"approve {number}", "has a risk that can't be read")
+        self.source.title = "Drop it all"
+        self.saves_nothing(f"approve {number}", "has a new risk and a new title", "it is high", 'It is r/1 "Drop it all"')
+
+    def test_a_gate_with_no_risk_on_the_list_gives_the_one_it_has(self):
+        self.gate()
+        number = self.number("1")
+        self.assertNotIn("Risk:", self.run_main("needs-you")[1])
+        self.assertIn("Its risk is high.", self.type(f"approve {number}"))
 
     def test_a_list_that_cant_be_read_or_is_from_an_older_version(self):
         self.gate()
@@ -276,6 +305,24 @@ class TakenBack(Decisions):
         self.type(f"approve {self.number('1')}")
         self.type(f"no {self.number('2')}")
         self.assertEqual(len(self.files()), 1)
+
+    def test_a_no_on_joined_numbers_ends_the_go_of_each(self):
+        self.gate()
+        self.gate("2")
+        self.gate("3")
+        first, inside, last = sorted((self.number(key) for key in "123"), key=int)
+        for no, ended in (("no {0}/{2}", {first, last}), ("wait with {0}/{1}/{2}.", {first, inside, last}), ("don't approve {0}-{2}", {first, inside, last}), ("{2}-{0} no", {first, inside, last}), ("no {0}/#99", {first}), ("no {0} / {2}", {first, last})):
+            with self.subTest(no):
+                self.type(f"approve {first}\napprove {inside}\napprove {last}")
+                self.assertEqual(len(self.files()), 3)
+                self.assertIn("Taken back", self.type(no.format(first, inside, last)))
+                left = {json.loads(path.read_text())["decision"] for path in self.files()}
+                self.assertEqual(left, {first, inside, last} - ended)
+        self.type(f"approve {first}")
+        for text in (f"approve {first}/{last}", f"approve {first}-{last}"):  # joined numbers are no go
+            with self.subTest(text):
+                self.assertNotIn("Run `", self.type(text))
+        self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-{inside}"))
 
 
 class Merges(base.Whole, Decisions):
@@ -362,7 +409,7 @@ class SameAsBefore(unittest.TestCase):
                 self.assertFalse(any(one.decision for one in new.goes))
 
     def test_a_link_or_a_name_holds_no_decision(self):
-        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no v2", "no 10:30"):
+        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no 29/12/2026", "no 2026-12", "no v2", "no 10:30", "no 1.5-2", "no a/12/13", "no 12/13.py", "no 3-way", "no 2/3rds"):
             with self.subTest(text):
                 self.assertFalse([one for one in typed_go.read(text).backs if one.decision])
 
