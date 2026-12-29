@@ -29,12 +29,12 @@ class Words(unittest.TestCase):
         self.board.meter = mock.Mock(**{"read.return_value": CALM})
         self.board.snapshot = {"repos": LOADED, "prs": PRS}
 
-    def painted(self):
-        """The rows under the keys on a 57 column screen in phone mode."""
-        self.board.phone = True
-        screen = keys.Reach(57)
+    def painted(self, width=57, phone=True):
+        """The rows under the keys. By default, a phone of 57 columns."""
+        self.board.phone = phone
+        screen = keys.Reach(width)
         self.board.draw(screen, collections.defaultdict(int))
-        self.assertLessEqual(screen.reach, 56)
+        self.assertLess(screen.reach, width)
         rows = ["".join(text for _, text in self.board.painted[y]) for y in sorted(self.board.painted)]
         first = next(i for i, row in enumerate(rows) if " 5h " in row)
         return rows[first:]
@@ -82,6 +82,12 @@ class Words(unittest.TestCase):
         said = [row.strip() for row in self.painted()]
         self.assertIn("couldn't update a-long-repo-name's backlog", said)
         self.assertIn("held: the 5h limit is nearly used", said)
+
+    def test_at_full_width_two_warnings_wrap_together(self):
+        self.board.snapshot = {"repos": {"a-long-repo-name": LOADED["r"] | {"error": "boom"}}, "prs": PRS}
+        self.board.engine.throttle.hold_new.return_value = "the 5h limit is nearly used"
+        said = [row.strip() for row in self.painted(160, phone=False)]
+        self.assertEqual(said[1], "couldn't update a-long-repo-name's backlog   held: the 5h limit is nearly used")
 
     def test_the_footer_says_chat_and_as_a_list(self):
         said = self.footer()
