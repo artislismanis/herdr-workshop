@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from . import settle
 from .backlog import COLUMNS, SNAPSHOT
 from .edit_rights import NONE, counted, rights
-from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, KEY_HELD, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of
+from .engine_base import BASES, CHECKED, CI_SETTLE, EDIT_FILE, FAILED_CHECKS, KEY_HELD, LATE_FINDINGS, MERGE_HEADS, MERGES, PLACES, PR_BODY, REFUSED_EDIT, YOUR_REVIEW_FILES, hidden_notes, hooks_of, pr_key, typed_on
 from .pipeline import shipped
 from .prs import FAILING
 from .review import section, stat_of
@@ -786,7 +786,7 @@ class Landing:
         verdict = self.verdicts.get("prs", {}).get(url)
         later = verdict["why"] if verdict and verdict["kind"] in ("wait", "held") else ""
         entry = self.entry(url)
-        if work_item and (entry is None or entry.get("tick") or entry.get("no_go")) and not self.allows(work_item):  # no go of yours covers it
+        if work_item and (entry is None or entry.get("tick") or entry.get("no_go") and not typed_on(entry, pr_key(url))) and not self.allows(work_item):  # no go of yours covers it
             return ""
         if entry:
             judged = entry.get("tick") or entry.get("aside")  # else the verdict isn't on this merge

@@ -96,7 +96,7 @@ A run has moved once it stops again, even with the same words. A new step or rea
 
 ## A gate in the Principal chat
 
-A Claude session settles a gate after [your click in a question box](without_me.md#settling-a-gate-on-your-click). That takes in the Principal, apart from a gate it can [settle with proof](release_steps.md#the-principal-settles-a-gate). There `decide` refuses a gate with no click. It also refuses another choice than your pick.
+A Claude session settles a gate after [your click in a question box](without_me.md#settling-a-gate-on-your-click). That takes in the Principal, apart from a gate it can [settle with proof](release_steps.md#the-principal-settles-a-gate). In the Principal chat, [a go you type](typed_go.md) works too. There `decide` refuses a gate with no click or typed go. It also refuses another choice than your pick.
 
 ## A question from the Principal
 

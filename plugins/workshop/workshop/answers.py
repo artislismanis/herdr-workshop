@@ -7,7 +7,7 @@ from .said import PERSON, PRINCIPAL, said_by
 from .store import Run, Store, now, read_jsonl
 
 LOG = "answers.jsonl"
-GIVEN = ("click", "board", "terminal", "comment")  # the sources a person gave. `session` is the other one
+GIVEN = ("click", "typed", "board", "terminal", "comment")  # the sources a person gave. `session` is the other one
 
 
 def record(store: Store, run: Run, act: str, answer: str, by: str = "", question: str = "", asked: bool = False, source: str = "") -> None:

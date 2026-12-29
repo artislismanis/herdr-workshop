@@ -54,7 +54,9 @@ A checker gets [the deny list of every agent](../../../../docs/reference/safety.
 
 In auto mode, Claude Code sends the deny rules of a session to a server. Too long a list stops the checker at its first command. Claude Code does not say what the limit is.
 
-A settings file of 198,320 bytes worked, and one of 339,064 did not. Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. Each open check adds to a real one.
+A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check makes the settings file of a checker longer.
+
+Tests hold the settings file of a sample checker under 200,000 bytes, inside a live check and outside. The rules repeat the path of the temp folder, so the tests measure as if it were `/tmp`. They leave out the rules that a temp folder deeper than `/tmp` adds.
 
 To refuse more, write one broad rule and not one for each command.
 
@@ -95,6 +97,22 @@ The record also holds each finding workshop turned into a note. Workshop adds th
 A broken `second-checks.json` stops every new check. One that holds `[]` or `null` is broken too. Where the check is on, no PR merges without a person. Workshop tells you once and leaves the file for you to fix.
 
 A new commit gets a new check, unless a waiting merge made it by bringing in the base cleanly. The new check reads the lines added since the last check, and says whether each old fault holds. Lines from the base don't count. Where the old commit has left the history, it reads the whole change.
+
+### A report with the wrong layout
+
+Before it ends its turn, a checker runs `workshop check-layout <report>` on its own report. The command changes nothing. It tests these rules:
+
+- One line outside code starts with the word `verdict`, in any case. It reads `VERDICT: SAFE` or `VERDICT: NOT_SAFE`.
+- Each code block is closed. In code or not, the last `VERDICT:` line says `SAFE` or `NOT_SAFE`.
+- The report has one `## Findings` section. It holds findings alone, and no finding sits outside it.
+- Each finding has its own id and a heading such as `### F1 blocking: one line`.
+- Outside code, no line under `## Findings` starts with `blocking`.
+
+The command ends with 0 for a right layout and 2 for a report it can't read. For a wrong layout, it prints the rule and the line, then ends with 1. The checker mends its report and runs the command until it gets 0.
+
+Workshop tests the same rules once the turn has ended. A wrong layout then stops the check, and workshop never asks for a mend. The stop gives the rule and the line, but no text from the report.
+
+Lines count from 1. Where a part is missing, the line is the last one. A `SAFE` can pass the command and still lack [what it needs](#what-it-writes) to count.
 
 ### Who can write the report
 

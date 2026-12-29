@@ -1,0 +1,406 @@
+"""A go the person types in the Principal chat, such as `queue #12`. A hook matches fixed words before the model reads them, and the transcript proves who typed them: typed_go.md."""
+
+import hashlib
+import json
+import re
+import sys
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from .. import acting, stops
+from .. import without_me as rules
+from ..backlog import github_repo
+from ..engine import STOPS, Engine
+from ..engine_base import CANCELLED, MERGING, at_gate, pr_key, typed_on
+from ..events import ID, NAME, Event, Field
+from ..launch import repo_of
+from ..merging import key_of, own_link, target_of, typed
+from ..shell import ToolError
+from ..sources import CommandSource, MarkdownSource, owner
+from ..store import Run, read_state
+from ..transcripts import fields, typed_after
+from . import Command, asks, gate_pick, question_guard
+from .hide_tokens import hide
+
+TYPED = "typed"
+PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
+EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
+ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*))"
+GO = re.compile(rf"(?:{EASY},?\s+)*(?P<act>queue|approve|merge)\s+{ITEM}(?:,?\s+{EASY})*[.!]*", re.I)
+BACK = re.compile(rf"(?:{EASY},?\s+)*send\s+back\s+{ITEM}\s*:(?P<words>.*)", re.I)
+OPTION = re.compile(rf"(?:{EASY},?\s+)*{ITEM}\s+(?P<words>[^?]+)", re.I)
+ONLY_EASY = re.compile(rf"{EASY}(?:\s+{EASY})*[.!]*", re.I)
+CLAUSE = re.compile(r"[,;]|\band\b", re.I)
+
+# A no, which is looked for in the whole of what was typed
+PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
+LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
+NAMED = re.compile(ITEM)
+REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
+REFUSED = re.compile(REFUSAL, re.I)
+BARE = re.compile(rf"{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
+
+
+class Go(NamedTuple):
+    act: str  # `queue`, `approve`, `merge`, `send back`, `option` or `no`
+    repo: str  # as typed, or empty
+    key: str
+    said: str
+    words: str = ""
+
+    @property
+    def item(self) -> str:
+        return f"{self.repo}#{self.key}"
+
+    def fits(self, repo: str, key: str) -> bool:
+        return self.key == key and self.repo.casefold() in ("", repo.casefold())
+
+
+class Message(NamedTuple):
+    goes: list[Go]  # each one it can hold, where the gate decides on an option
+    backs: list[Go]  # each item whose unused go it takes back
+    lost: str  # why none of them is saved, or empty where each line is one
+    order: bool  # whether it is goes or a no and nothing else, which a later line of a change can't be
+
+
+# The words
+
+
+def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
+    return Go(act, found["repo"] or found["named"] or "", found["number"] or found["key"], said.strip(), words.strip())
+
+
+def read(text: str) -> Message:
+    """Decides what a message means, so no caller judges its words. Its goes count only where each line that isn't blank is one. A change after `send back` runs to the end."""
+    goes, other, lost = [], [], ""
+    lines = PASTE.sub("\n\n", text).strip().split("\n")
+    for at, line in enumerate(lines):
+        if found := BACK.fullmatch(line := line.lstrip()):
+            rest = lines[at + 1 :]
+            goes.append(go_from("send back", found, "\n".join([line, *rest]), "\n".join([found["words"], *rest])))
+            if len(goes) > 1 and any(map(str.strip, rest)):
+                lost = "No go was saved, as a change over several lines runs to the end of the message. Ask the person to send that change in another message."
+            lines = [*lines[:at], line[: found.start("words")]]
+            break
+        if found := OPTION.fullmatch(line := line.rstrip()):
+            if asks.plain(found["words"]) in ("no", "not now"):
+                other.append(line)
+            else:
+                goes.append(go_from("option", found, line, found["words"]))
+            continue
+        before = len(goes)
+        for clause in [line] if GO.fullmatch(line) else filter(None, map(str.strip, CLAUSE.split(line))):
+            if found := GO.fullmatch(clause):
+                goes.append(go_from(found["act"].lower(), found, clause))
+            elif not ONLY_EASY.fullmatch(clause):
+                other.append(clause)
+        if line and len(goes) == before:  # a line of easy words alone is no go
+            other.append(line)
+    goes = list(dict.fromkeys(goes))
+    backs = named_in("\n".join(lines)) if any(map(refuses, [*other, *(one.words for one in goes if one.act == "option")])) else []
+    if PASTED in text:
+        lost = "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."
+    elif backs and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
+        lost = "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."
+    elif other:
+        lost = "No go was saved, as the message holds other words too. If the person gave a go in it, ask them to type it in a message of its own."
+    return Message(goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
+
+
+def refuses(words: str) -> bool:
+    """Whether these words hold one of refusal or delay, outside the name of an item."""
+    return bool(REFUSED.search(NAMED.sub(" ", LINK.sub(r"#\1", words))))
+
+
+def named_in(text: str) -> list[Go]:
+    return list(dict.fromkeys(go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))))
+
+
+# The item
+
+
+def is_open(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> bool:
+    """Whether the repo has a live run, an open work item or an open PR with this number."""
+    if any(run.repo == name and key in (run.key, run.work_item) and not run.over and run.stands != "finished" for run in engine.store.all()):
+        return True
+    source = owner(rules.prepare_source(cfg, name).work_item, key)[0]
+    if isinstance(source, (CommandSource, MarkdownSource)) and any(item.key == key for item in source.backlog()):
+        return True
+    return engine.tools.numbered(slug_of(cfg, name), key).get("open", False)
+
+
+def slug_of(cfg: dict[str, Any], name: str) -> str:
+    if not (slug := github_repo(Path(cfg["repos"][name]["path"]).expanduser())):
+        raise ToolError(f"{name} has no GitHub remote that can be read")
+    return slug
+
+
+def place(engine: Engine, cfg: dict[str, Any], one: Go) -> str:
+    """The repo of the item. A bare number must fit one repo alone, and every repo must be readable."""
+    if one.repo:
+        if found := next((name for name in cfg["repos"] if name.casefold() == one.repo.casefold()), ""):
+            return found
+        raise ToolError(f"no repo is called {one.repo}. The repos are {', '.join(cfg['repos'])}")
+
+    def look(name: str) -> bool | None:
+        try:
+            return is_open(engine, cfg, name, one.key)
+        except STOPS:
+            return None
+
+    names = list(cfg["repos"])
+    with ThreadPoolExecutor(8) as pool:
+        found = dict(zip(names, pool.map(look, names)))
+    ways = "Name the repo, such as `{}#" + one.key + "`"
+    if unread := [name for name, fits in found.items() if fits is None]:
+        raise ToolError(f"{', '.join(unread)} can't be read, and {one.item} can fit there. {ways.format(unread[0])}")
+    if len(fits := [name for name, fit in found.items() if fit]) != 1:
+        raise ToolError(f"{one.item} fits {' and '.join(fits)}. {ways.format(fits[0])}" if fits else f"{one.item} is no open work item, open PR or live run in any repo")
+    return fits[0]
+
+
+# What a go holds
+
+
+def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    ref = f"{place(engine, cfg, one)}/{one.key}"
+    return question_guard.work_item_facts(engine, cfg, ref) | {"kind": "work_item", "ref": ref, "stop": "", "card": "", "command": "queue", "words": ""}
+
+
+def gates(engine: Engine, one: Go) -> list[Run]:
+    return [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
+
+
+def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    """The words are matched before any call to GitHub, as talk of an item can look like an option."""
+    if not (runs := gates(engine, one)):
+        raise ToolError(f"no run of {one.item} waits at a gate")
+    if one.act == "option":
+        for run in runs:
+            settles(engine, run, one)
+    name = place(engine, cfg, one)
+    if len(runs := [run for run in runs if run.repo == name]) != 1:
+        raise ToolError(f"{one.item} has more than one gate: {', '.join(map(asks.name, runs))}. Name one of them" if runs else f"no run of {name}/{one.key} waits at a gate")
+    [run] = runs
+    return question_guard.gate_facts(engine, cfg, run, question_guard.gate_row(engine, run)) | settles(engine, run, one) | {"kind": "gate", "ref": asks.name(run)}
+
+
+def settles(engine: Engine, run: Run, one: Go) -> dict[str, str]:
+    """The command and its words. Raises where the gate takes none for what was typed."""
+    cards = question_guard.gate_cards(question_guard.gate_row(engine, run))
+    if one.act == "approve":
+        stops.check(engine, run, "approve")
+        return {"command": "approve", "words": ""}
+    if one.act == "send back":
+        lines = one.words.split("\n")[1:]
+        if any(read(line).order for line in lines):
+            raise ToolError("a later line reads as a go of its own, so the person sends that in another message")
+        sent = question_guard.click_of(engine, run, cards[:1], [f"Send back: {one.words}"])
+    elif one.words.isdecimal():
+        raise ToolError("a number names no option here, so type the words of the option")
+    elif len(cards) > 1:
+        if not gate_pick.settled(engine, run, one.words):
+            raise ToolError("it asks several questions, so use the question box")
+        sent = {"command": "approve", "words": hide(one.words)}
+    else:
+        sent = question_guard.click_of(engine, run, cards, [one.words])
+    if sent["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
+        raise ToolError("no typed go does that")
+    return sent
+
+
+def its_pr(engine: Engine, cfg: dict[str, Any], name: str, one: Go) -> dict[str, Any]:
+    """The PR as GitHub has it: the one with this number, or the one open PR of the work item."""
+    slug = slug_of(cfg, name)
+    found = engine.tools.numbered(slug, one.key) if one.key.isdigit() else {}
+    if found.get("url"):
+        if not found["open"]:
+            raise ToolError(f"{name}#{one.key} is closed")
+        return found
+    links = [*(engine.tools.closing(slug, one.key) if found else []), *(run.pr for run in engine.store.all() if run.repo == name and run.work_item == one.key and run.pr)]
+    numbers = {pr_key(link).partition("#")[2] for link in links if pr_key(link).startswith(f"{slug.lower()}#")}
+    prs = [pr for number in sorted(numbers) if (pr := engine.tools.numbered(slug, number)).get("open") and pr["url"]]
+    if len(prs) != 1:
+        raise ToolError(f"{name}/{one.key} has {len(prs)} open PRs" + (f": {', '.join(pr['url'] for pr in prs)}. Name one by its own number" if prs else ""))
+    [pr] = prs
+    if not rules.opened_by(engine.store.all(), pr["url"]):
+        try:
+            engine.tools.closes(pr["url"])  # raises for an author with no part in the repo, as anyone can write "closes" on theirs
+        except ToolError as failed:
+            raise ToolError(f"{failed} To merge that PR, the person types its own number") from failed
+    return pr
+
+
+def to_merge(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    name = place(engine, cfg, one)
+    pr = its_pr(engine, cfg, name, one)
+    url = own_link(engine, cfg, pr["url"])
+    names = dict.fromkeys(f"{name}/{key}" for key in (pr_key(url).partition("#")[2], one.key, *(run.key for run in rules.opened_by(engine.store.all(), url))))
+    target = target_of(engine, url, engine.tools.pr_state(url)["baseRefName"], cfg["repos"][name].get("base", "main"))
+    return {"title": pr["title"], "rated": rules.cell_or_unread(engine, cfg, name, url), "target": target, "kind": "merge", "ref": pr_key(url), "url": url, "under": f"{name}/{key_of(engine, url)}", "names": [*names], "head": engine.tools.checks(url)[0], "stop": "", "card": "", "command": "merge", "words": ""}
+
+
+def to_save(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+    if one.act == "queue":
+        return to_queue(engine, cfg, one)
+    return to_merge(engine, cfg, one) if one.act == "merge" else to_gate(engine, cfg, one)
+
+
+# The hook
+
+
+def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[str]:
+    """Saves the goes of a message, takes back what it says no to, and says what it did. It saves none before each line has turned out to be a go that counts."""
+    text = str(event.get("prompt") or "").strip()
+    message = read(text)
+    repos = {name.casefold() for name in cfg["repos"]}
+    said = [taken_back(engine, one) for one in message.backs if one.said or one.repo.casefold() in repos]  # else words such as `and/or`
+    if not any(one.act != "option" or gates(engine, one) for one in message.goes):  # talk of an item, or no item at all
+        return said
+    if message.lost:
+        return [*said, message.lost]
+    found: dict[str, dict[str, Any]] = {}
+    wrong = []
+    for one in message.goes:
+        try:
+            click = to_save(engine, cfg, one) | {"said": hide(one.said)}
+        except STOPS as why:
+            wrong.append(f"Nothing was saved for `{hide(one.said)}`: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
+            continue
+        file = question_guard.file_of(click["kind"], click["ref"])
+        if file in found:
+            wrong.append(f"Nothing was saved for {click['ref']}, as the message holds two goes for it.")
+        found[file] = click
+    if wrong:
+        if len(message.goes) > 1:
+            wrong.append("No go of the message was saved, as each line has to be a go that counts. Ask the person to type the goes in a message of their own.")
+        return [*said, *wrong]
+    for file, click in found.items():
+        try:
+            said.append(keep(engine, event, text, file, click))
+        except OSError as failed:
+            said.append(f"Nothing was saved for {click['ref']}, as the go can't be written: {failed}. Open the question box instead.")
+    return said
+
+
+def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dict[str, Any]) -> str:
+    """Saves one go with the place in the transcript where its proof must follow. A hook that runs twice on a message saves one, and none once that one is used. Where the facts changed or the go lapsed, it saves a new one, whose proof must come after this."""
+    path = Path(str(event.get("transcript_path") or ""))
+    start = path.stat().st_size if path.is_file() else 0
+    go = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id") or start), text, file]).encode()).hexdigest()[:24]
+    question_guard.goes_folder(engine)
+    if read_state(engine.store, f"{question_guard.GOES}/used-{Path(file).name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
+        return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
+    was = question_guard.kept(engine, click["kind"], click["ref"])
+    if was.get("go") != go or not click.items() <= was.items():
+        engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start})
+    return f"The person's typed go on {click['ref']} is saved. Run `{question_guard.line_of(click)}` now."
+
+
+def used_goes(engine: Engine) -> list[dict[str, Any]]:
+    return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
+
+
+def taken_back(engine: Engine, one: Go) -> str:
+    """No call to GitHub, so a bare number takes back the go in every repo it fits."""
+    def fits(names: object) -> bool:
+        return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
+
+    clicks = {path: read_state(engine.store, f"{question_guard.GOES}/{path.name}") for path in question_guard.goes_folder(engine).glob("*.json") if not path.name.startswith("asked-")}
+    ours = {path: click for path, click in clicks.items() if asks.sound(click, question_guard.CLICK) and fits(question_guard.names_of(click))}
+    if back := [click for click in ours.values() if question_guard.take_back(engine, click["kind"], click["ref"])]:
+        return f"Taken back: the go for {' and '.join(f'`{hide(question_guard.line_of(click))}`' for click in back)}."
+    if ours:  # a command has it now, or died with it
+        return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
+    if used := [e for e in used_goes(engine) if fits(e.get("items"))][-1:]:
+        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
+    return f"There is no unused go for {one.item}."
+
+
+def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
+    """The message goes through whatever comes of this."""
+    if not acting.in_principal_tab(engine.store.root, acting.sessions()[:1]):
+        return
+    try:
+        said = heard(engine, cfg, fields(json.loads(sys.stdin.read() or "{}")))
+    except (*STOPS, TypeError, AttributeError) as failed:
+        said = [f"No typed go was saved, as the message can't be read: {failed}."]
+    if said:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(said)}}))
+
+
+# The proof
+
+
+def unproven(engine: Engine, click: dict[str, Any]) -> str:
+    """Why a typed go doesn't count, or nothing. The line of the message must come after the hook ran, so no earlier message proves it."""
+    if click.get("source", "click") == "click":  # an older version saved clicks alone, with no source
+        return ""
+    path, start, text = click.get("transcript"), click.get("start"), click.get("text")
+    if click["source"] != TYPED or not (isinstance(path, str) and type(start) is int and isinstance(text, str) and text):
+        return "it can't be read"
+    if not acting.in_principal_tab(engine.store.root):
+        return "it counts in that chat alone"
+    try:
+        said = [hide(one) for one in typed_after(Path(path), start)]
+    except OSError as failed:
+        return f"its transcript can't be read: {failed}"
+    if text in said:
+        return ""
+    if any(f"\n{text}\n" in f"\n{one}\n" for one in said):  # Claude Code can join messages that waited, and says who sent none of them
+        return "it came with other words, and its transcript doesn't say who sent each part. Ask the person to type it again by itself"
+    return "its transcript doesn't show that a person typed it"
+
+
+# A merge on typed goes
+
+
+def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., None]) -> None:
+    """Runs a merge, on the typed goes for the PR and each layer below that GitHub merges with it. `act` takes the target of the go."""
+    if engine.person or not any(question_guard.goes_folder(engine).glob("merge-*.json")):
+        return act()
+    name, goes, bad = repo_of(cfg, url)[0], {}, ""
+    for layer in rules.landing(engine, own_link(engine, cfg, url)):
+        if go := question_guard.kept(engine, "merge", pr_key(layer)):
+            if why := question_guard.unproven(engine, go) or changed(engine, cfg, name, layer, go):
+                bad = f" The typed go on {layer} does not count, as {why}. The person can type it again. No question box merges a PR."
+            else:
+                goes[pr_key(layer)] = go
+    mine, was = goes.get(pr_key(url), {}), engine.store.read(CANCELLED)
+    try:
+        if not goes:
+            return act()
+        with question_guard.using(engine, list(goes.values())), typed(engine, {key: {"head": go["head"], "title": go["title"], "cell": go["rated"]} for key, go in goes.items()}):
+            engine.clicked = TYPED if mine else ""
+            engine.store.write(CANCELLED, {link: why for link, why in was.items() if pr_key(link) not in goes})  # a new go lifts an earlier cancel
+            act(bound=mine.get("target"))
+            entry = engine.store.read(MERGING).get(own_link(engine, cfg, url))
+            if loose := [question_guard.line_of(goes[key]) for key, go in engine.typed.items() if typed_on(entry, key) != go]:  # merge() clears them once nothing waits
+                raise ToolError(f"that merge waits, and it doesn't hold the typed go for {' and '.join(f'`{line}`' for line in loose)}. That go still counts, so run its own command.")
+    except STOPS as failed:
+        if goes:
+            engine.store.write(CANCELLED, was | engine.store.read(CANCELLED))
+        if bad:
+            raise ToolError(f"{failed}{bad}") from failed
+        raise
+    finally:
+        engine.clicked = ""
+
+
+def changed(engine: Engine, cfg: dict[str, Any], name: str, url: str, go: dict[str, Any]) -> str:
+    if (rules.title_of(engine, url), rules.cell_or_unread(engine, cfg, name, url)) != (go["title"], go["rated"]):
+        return "its title, size or risk has changed since"
+    return "" if rules.same_code(engine, cfg, name, url, str(go.get("head")), engine.tools.checks(url)[0]) else "it has a new commit"
+
+
+COMMANDS = {"typed-go": Command("typed-go", 0, command, reads=True)}
+EVENTS = {"go_ended": Event("2026-12-28", "A go of yours for a queue, a gate or a merge was used, or you took it back. It is logged under the work item.", {
+    "how": Field("`used` or `taken back`", mark=NAME),
+    "act": Field("the command it was for: `queue`, `approve`, `send-to` or `merge`", mark=NAME),
+    "words": Field("the option you picked in the box, or the words you typed"),
+    "source": Field("`click` or `typed`", mark=NAME),
+    "items": Field("each `<repo>/<key>` you can call its item"),
+    "go": Field("the id of a typed go, empty for a click", mark=ID),
+})}

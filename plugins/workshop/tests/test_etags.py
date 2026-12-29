@@ -166,7 +166,7 @@ class Etags(unittest.TestCase):
                     patched["save_skipped"].assert_called_once_with({} if starts else {f"one/{key}": "GitHub says it isn't open with the `ai` label."})
 
     def test_whatever_acts_on_a_work_item_from_a_saved_list_asks_about_it_in_full(self):
-        """A new name here needs a look first: it only shows the list, or it acts on no work item that GitHub's full answer doesn't back."""
+        """A new name here needs a look first: it only shows the list, or it acts on no work item that GitHub's full answer doesn't back. `is_open` takes the list of a script or a folder alone."""
         lists, callers = ("ready", "backlog", "_backlog", "in_turn"), {}
         package = Path(etags.__file__).parent
         for path in package.rglob("*.py"):
@@ -179,7 +179,7 @@ class Etags(unittest.TestCase):
         self.assertEqual(picks, {"tick.py:start_ready", "features/rate.py:_next"})
         for name in picks:
             self.assertIn("left_queue", callers[name], name)
-        self.assertEqual(set(callers) - picks, {"tick.py:in_turn", "backlog.py:poll", "followups.py:open_work_items", "followups.py:file_old", "doctor.py:source_check", "__main__.py:show_list", "sources.py:backlog", "sources.py:ready", "sources.py:_ready_now", "sources.py:_backlog", "sources.py:_all"})
+        self.assertEqual(set(callers) - picks, {"tick.py:in_turn", "backlog.py:poll", "followups.py:open_work_items", "followups.py:file_old", "doctor.py:source_check", "features/typed_go.py:is_open", "__main__.py:show_list", "sources.py:backlog", "sources.py:ready", "sources.py:_ready_now", "sources.py:_backlog", "sources.py:_all"})
 
     def test_a_sweep_leaves_a_queued_work_item_alone_whatever_a_saved_answer_says(self):
         self.answer(f"{OPEN}1", [issue(2)])

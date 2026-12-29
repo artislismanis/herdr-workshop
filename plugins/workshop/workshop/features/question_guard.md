@@ -23,6 +23,8 @@ A gate box can have [two lines of its own](#the-pick-in-a-gate-box) too.
 
 The list can hold [a question on whether to queue a work item](gate_pick.md#the-facts-in-the-question-on-the-queue). A box for that work item has the same text. If the title, size or risk has changed since, workshop reads the facts again for the box. The click is tied to those three alone.
 
+[A go you type](typed_go.md) in the Principal chat needs no box.
+
 The Principal waits while that box is open. Its rules say to open one only straight after your message, but nothing enforces that.
 
 After a box, `workshop question-guard answered` saves the click. The Principal may not run it, or `workshop question-guard`. `[principal] allow` doesn't lift that.
