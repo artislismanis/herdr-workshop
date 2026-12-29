@@ -97,21 +97,24 @@ A new field with a default needs no raise. An older workshop ignores the field, 
 
 ## A run file that can't be read
 
-Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The other runs go on. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
+Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
 
 To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone.
 
-Until then workshop takes the run as unknown and never as over:
+Workshop can't tell which PR or worktree that run has. Until you mend the file, these wait in every repo:
 
-- It takes a slot. `max_active` such files stop all new starts.
-- `workshop start` refuses its work item.
-- The tick and the Principal merge nothing, in any repo. Workshop refuses your own go where the run can be on the PR. A lower PR that lands with it counts too.
-- No fix, reply, review or restack starts on a PR the run can be on. Workshop keeps each checkout and pane the run can share.
-- A [live check](../how-to/deploy.md#deploy) with such a file inside waits until you mend the file. It gives no verdict, and its step starts no agent. Once the check has spent its budget, workshop ends the agent of the check.
+- No work item, review, fix, reply, sweep or restack starts. Workshop refuses your own `start`, `prepare`, `pr`, `reply`, `fix-ci`, `fix-conflict` and `sweep` too.
+- Workshop merges no PR, even on your go. It keeps each merge that waits.
+- A run whose PR merged doesn't end yet.
+- Workshop keeps each worktree, branch and shared pane. `workshop status` gives the reason. Once you mend the file, run `workshop tidy <key>` for each run.
 
-The file name or the log says which PR the run is on. Where neither does, workshop counts each PR in the repo.
+Each other run goes through its own steps and pushes its own branch. The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual.
 
-The run can have a merge waiting from `merge-listed`. That merge waits for the file too. A cancel or a refusal stays saved. Once you mend the file, the run gets that answer.
+On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
+
+A [live check](../how-to/deploy.md#deploy) has run files of its own. While workshop can't read one, that check gives no verdict and starts no agent. Once the check is over budget, workshop ends its agent.
+
+`workshop doctor` fails on such a file. An install then goes back, unless the new version can read the file.
 
 ## Old names in the saved files
 
@@ -122,8 +125,7 @@ The files hold the names of the code, on every layer. `scripts/rename/` has each
 
 `workshop doctor` reads those tables too, through `old_names.py`. It fails on an old format, on a file or folder with an old name and on an old name in the config or a pipeline of yours. A plugin installed alone has no tables. The doctor then checks the format alone, and says so.
 
-It also fails on a run or state file that is empty, cut off or can't be read, and gives the path. It fails on [a run file](#a-run-file-that-cant-be-read) with a missing field or a wrong type too.
-
+It also fails on a run or state file that is empty, cut off or can't be read, and gives the path.
 ## Moving saved runs to the new names
 
 `scripts/move_state.py` moves the saved files to format 3 in one run, from format 1 or 2. The names come from `scripts/rename/`. With no flag it prints each change and writes nothing. [Move the saved files](../how-to/move-saved-files.md) has the steps.
