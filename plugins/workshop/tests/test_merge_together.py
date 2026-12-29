@@ -410,7 +410,7 @@ class Trials(World):
             self.tools.push_commit(clone, head, "merge-trial/x")
 
     def test_a_lost_or_damaged_file_leaves_no_trial_pr_behind(self):
-        for damage in (None, "{", "[]", '{"repo": {"trial": {"tip": 1}, "tried": 2}}'):
+        for damage in (None, "{", "[]", '{"repo": {"trial": {"tip": 1}, "tried": 2}}', '{"repo": 5}', '{"repo": []}', '{"repo": null}'):
             with self.subTest(damage):
                 self.doCleanups()
                 self.setUp()
@@ -442,6 +442,31 @@ class Trials(World):
                 self.assertEqual(([self.prs[pr]["state"] for pr, *_ in self.opened], self.kinds("merge_trial")), (["OPEN", "OPEN"], []))
                 self.assertIn(self.prs[old]["branch"], self.branches())
                 self.assertIn("is a trial", refused_to(self.engine, self.cfg(), old, True))
+
+    def test_a_damaged_mark_leaves_the_live_trial_of_another_install_alone(self):
+        for damage in ("{", "[]", "{}", '{"mark": "*"}', '{"mark": ""}', '{"mark": 5}'):
+            with self.subTest(damage):
+                self.doCleanups()
+                self.setUp()
+                old, store = self.begin(), self.engine.store
+                store.state_path(merge_together.STATE).unlink()  # it is on the machine of the other install
+                store.state_path(merge_together.MARK).write_text(damage, encoding="utf-8")
+                self.add(3)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.tick()
+                self.assertEqual([self.prs[pr]["state"] for pr, *_ in self.opened], ["OPEN", "OPEN"])
+                self.assertIn(self.prs[old]["branch"], self.branches())
+
+    def test_a_run_file_nobody_can_read_stops_the_trial_until_it_is_mended(self):
+        link = self.begin()
+        self.prs[link]["checks"] = GREEN
+        broken = self.engine.store.path("repo", "DE-9")
+        broken.write_text("{", encoding="utf-8")
+        self.tick()
+        self.assertEqual((self.prs[link]["state"], len(self.branches()), self.kinds("merge_trial")), ("OPEN", 1, []))
+        broken.unlink()
+        self.tick()
+        self.assertEqual(self.result()["result"], "passed")
 
     def test_nobody_merges_a_trial_however_its_link_is_spelled(self):
         self.prs[self.begin()]["checks"] = GREEN
