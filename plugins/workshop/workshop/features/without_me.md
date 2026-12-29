@@ -133,12 +133,13 @@ The tick holds its own merges to [a few rules more](land.md). A failed check sto
 
 ### Shared holds
 
-These four holds stop the tick and the Principal alike:
+These five holds stop the tick and the Principal alike:
 
 - An open gate names the work item or the PR.
 - An open question from the Principal names the work item or the PR.
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
+- Workshop can't read a run file, in any repo.
 
 The page on [merges by the tick](land.md#shared-holds) says how each one behaves.
 

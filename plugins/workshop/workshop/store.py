@@ -704,7 +704,8 @@ class Unreadable(ToolError, ValueError):
         super().__init__(f"{path} can't be read: {self.why}. Run `workshop doctor`.")
 
 
-KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | {"end_word": str}  # what a run file may hold, by field
+OLDER = {"end_word": str | None, "reason_code": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
+KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | OLDER  # what a run file may hold, by field
 
 
 def fits(value: Any, kind: Any) -> bool:

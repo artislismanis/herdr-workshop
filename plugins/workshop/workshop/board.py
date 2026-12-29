@@ -39,7 +39,7 @@ from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
-from .store import FOCUS, HERDR, SIZING, Run
+from .store import FOCUS, HERDR, SIZING, Run, Unreadable
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
@@ -1170,7 +1170,10 @@ class Board:
 
             return tuple(filter(None, (asks.question(self.store, key),)))
         repo, _, bare = key.rpartition("/")
-        run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None  # an `Unreadable` is a ValueError, so no answer is sent
+        try:
+            run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None
+        except Unreadable as shape:
+            raise ValueError(f"The run file of {key} is the wrong shape, so that answer wasn't sent: {shape}") from shape
         return self.stop_of(run, self.store.events(run)) if run and self.run_actions(run) else ()
 
     def walk(self) -> None:

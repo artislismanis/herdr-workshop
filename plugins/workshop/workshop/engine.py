@@ -13,7 +13,7 @@ from typing import Any
 
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, MEASURE_STEP, MERGE_ANSWER, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, MEASURE_STEP, MERGE_ANSWER, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, left_out_on, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
 from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
@@ -101,6 +101,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         for name in (f"prep-{key}", key):
             if self.store.exists(repo, name):
                 self.store.load(repo, name)  # raises for a file that can't be read, before anything is claimed
+        if pr and not check_of and (left := left_out_on(self.store, repo, pr)):  # a second check has a checkout of its own
+            raise Stop(f"{left[0]} can't be read, and its run can be at work on {pr}. Run `workshop doctor`, then try again.", "broken")
         if self.store.exists(repo, key) and not restart:
             raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):

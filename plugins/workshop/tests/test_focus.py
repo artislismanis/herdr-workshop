@@ -235,7 +235,7 @@ def claimed(w, *keys, minutes=11):
 
 # By check: the setups that show its line, then those that don't.
 CASES = {
-    "left_out": ([lambda w: (w.run_(), w.store.path("r", "2").write_text("{", encoding="utf-8"))], [lambda w: w.run_()]),
+    "left_out": ([], [lambda w: w.run_()]),  # its line says a read failed: test_left_out_runs.py
     "stale_tick": ([lambda w: last_good(w, 31)], [lambda w: last_good(w, 29), lambda w: None]),
     "top": (
         [lambda w: (w.top(), w.event("step", 11)), lambda w: w.store.write(focus.TOP, {"item": "r/1"}), lambda w: w.top(stands="stop"), lambda w: w.top(stands="finished", left_as="merged"), lambda w: w.run_(), lambda w: w.run_(step=GATE, stands="wait"), lambda w: w.poll(("9", "queued"))],

@@ -309,9 +309,9 @@ def stale_tick(look: Look) -> Iterator[str]:
     yield line
 
 
-def left_out(look: Look) -> Iterator[str]:
+def left_out(look: Look) -> Iterator[ToolError]:
     for path in look.left_out:
-        yield f"{path} can't be read, so its run is left out and takes a slot: `workshop doctor`"
+        yield ToolError(f"{path} can't be read, so its run is left out and takes a slot: `workshop doctor`")
 
 
 def top(look: Look) -> Iterator[str]:
@@ -599,7 +599,7 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
-    (left_out, "which run files are left out"),
+    (left_out, "what a run left out is doing"),
     (stale_tick, "whether the tick gets through"), (top,"where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),

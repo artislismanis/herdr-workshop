@@ -105,8 +105,13 @@ Until then workshop takes the run as unknown and never as over:
 
 - It takes a slot. `max_active` such files stop all new starts.
 - `workshop start` refuses its work item.
-- Neither the tick nor `workshop merge` merges a PR the run can be on. Where it can't tell which PR, it holds each one in the repo.
-- Workshop keeps each checkout and pane the run can share.
+- The tick and the Principal merge nothing, in any repo. Workshop refuses your own go where the run can be on the PR. A lower PR that lands with it counts too.
+- No fix, reply, review or restack starts on a PR the run can be on. Workshop keeps each checkout and pane the run can share.
+- A [live check](../how-to/deploy.md#deploy) with such a file inside gives no verdict until you mend the file.
+
+The file name or the log says which PR the run is on. Where neither does, workshop counts each PR in the repo.
+
+The run can have a merge waiting from `merge-listed`. That merge waits for the file too. A cancel or a refusal stays saved. Once you mend the file, the run gets that answer.
 
 ## Old names in the saved files
 

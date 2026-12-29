@@ -20,7 +20,7 @@ from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS,
 from .engine_base import LANDING_LEFT, MERGING, left_out_on
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
-from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
+from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, save_skipped, slots_used, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
@@ -537,7 +537,7 @@ def only_updates(engine: Engine, run: Run, at: str, head: str) -> bool:
     return True
 
 def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str, Any]) -> Facts:
-    head, work, active = health["head"], Path(run.worktree), running(engine)
+    head, work, active = health["head"], Path(run.worktree), slots_used(engine)
     red = {c["name"] for c in health["checks"] if c["state"] in (*FAILED_CHECKS, "SKIPPED")}  # as at `ci`
     changed = bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch))
     lags = bool(run.worktree) and not changed and (at := engine.tools.head(work)) != head
@@ -553,7 +553,7 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         # A checkout that isn't at the PR's head, say after someone else's push, would get a fix it can't push.
         unfinished=changed or lags and not behind,
         behind=behind,
-        full=len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
+        full=active >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(active) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
         replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
     )
@@ -689,7 +689,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         if not ((first or again) and engine.reviewable(run)) or run.hold_reason:
             continue
         writers = engine.writers_on(run)
-        if any(not w.replying or w.stands != "finished" for w in writers) or second_check.covers(engine, cfg, run):
+        if any(not w.replying or w.stands != "finished" for w in writers) or left_out_on(engine.store, run.repo, run.pr) or second_check.covers(engine, cfg, run):
             continue
         reply = writers[0] if writers else None  # it has ended and still waits
         if reply and again and late_findings.already_said(engine, reply, pushed[0]):

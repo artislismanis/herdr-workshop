@@ -184,8 +184,11 @@ class Focus(World):
         self.run_("3")
         path = break_file(self.store, "2", repo="r")
         self.cfg["max_active"] = 1
-        said = [line["text"] for line in self.lines()]
+        lines = self.lines()
+        said = [line["text"] for line in lines]
         self.assertIn(f"{path} can't be read", said[0])
+        self.assertIn("workshop doctor", said[0])
+        self.assertEqual((lines[0]["check"], lines[0]["unread"]), ("left_out", True))
         self.assertIn("3 runs are going, over max_active of 1", said)
 
 

@@ -260,7 +260,7 @@ class Safety:
         kept = self.store.read(SETTINGS).get(run.worktree)
         if not kept or kept["wrote"] is None:
             return
-        works = works or any(r.worktree == run.worktree and r.stands != "finished" and (r.repo, r.key) != (run.repo, run.key) for r in self.store.all())
+        works = works or any(r.worktree == run.worktree and r.stands != "finished" and (r.repo, r.key) != (run.repo, run.key) for r in self.store.all()) or bool(self._unread_sharer(run))
         settings, rules = json.loads(kept["wrote"]), protected_edits(Path(run.worktree))
         held = settings.get("permissions", {}).get("deny", [])
         deny = [rule for rule in held if rule not in rules] + (rules if works else [])

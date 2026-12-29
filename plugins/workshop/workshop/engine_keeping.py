@@ -113,15 +113,15 @@ class Keeping:
         self.save(run)
 
     def other_run(self, run: Run) -> bool:
-        """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
-        return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
+        """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer. A run left out counts where it can be on the PR."""
+        return bool(run.pr) and (any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all()) or bool(self._unread_sharer(run)))
 
     def writers_on(self, run: Run) -> list[Run]:
         """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
         return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
 
     def writer_on(self, run: Run) -> bool:
-        return bool(self.writers_on(run))
+        return bool(self.writers_on(run) or self._unread_sharer(run))
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
@@ -201,6 +201,8 @@ class Keeping:
 
     def _pr_checkout(self, run: Run) -> tuple[Path, str]:
         """A PR workshop delivered keeps its checkout until it lands, so a fix works there. Your own checkout is never taken over."""
+        if why := self._unread_sharer(run):
+            raise Stop(f"{why} Run `workshop doctor`, then try again.", "broken")
         held = next((r for r in self.store.all() if run.fixing and r.repo == run.repo and r.key != run.key and r.pr == run.pr and r.worktree and Path(r.worktree).is_dir()), None)
         if held:
             return Path(held.worktree), held.branch

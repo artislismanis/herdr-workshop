@@ -7,6 +7,7 @@ import secrets
 import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -19,7 +20,7 @@ from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
-from .store import LABELS, Run, Store, read_state
+from .store import LABELS, Run, Store, Unreadable, read_state
 from .tools import FAILED_CHECKS
 
 
@@ -96,14 +97,25 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
         return None
     store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
     if entry["run"]:
-        try:
-            folder = store.files(store.find(entry["run"]))
-        except KeyError:  # the run is gone, so there's nothing for it to merge
-            return entry
-        if url in listed_prs(folder, store.all()):
-            heads = merge_heads(folder)
-            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+        with suppress(KeyError):  # the run is gone, so there's nothing for it to merge
+            hold_listed(store, entry["run"], url, why)
     return entry
+
+
+def hold_listed(store: Any, ref: str, url: str, why: str) -> bool:
+    """Whether the run lists this PR. With why, its list then says why the PR isn't merged. The folder is known by the file name, so a run file that can't be read loses no refusal."""
+    unread = False
+    try:
+        folder = store.files(store.find(ref))
+    except Unreadable as failed:
+        folder, unread = failed.path.with_suffix(""), True
+    if url not in listed_prs(folder, store.all()):
+        return False
+    if why:
+        heads = merge_heads(folder)
+        heads |= {"held": heads.get("held", {}) | {url: why}} | ({"unheard": True} if unread else {})  # merge_listed() has the run hear it first
+        (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
+    return True
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md
@@ -219,13 +231,12 @@ OWN_PR = ("step", "finished", "restack_ended", "second_ai_review", "merged_by_ti
 
 
 def left_out_on(store: Store, repo: str, url: str) -> list[Path]:
-    """The run files left out whose run can be on this PR, and so in its checkout. With no PR, any in the repo. The file name and the log are all that is known of one: docs/reference/run-files.md, "A run file that can't be read"."""
+    """The run files left out whose run can be on this PR, and so in its checkout. With no PR, any in the repo. The file name and the log are all that is known of one: docs/reference/run-files.md, "A run file that can't be read". A link in the log counts under any repo name, as a repo can have had another."""
     found = []
     for path in store.missing():
         name, _, key = path.stem.partition("--")
         key = key.removeprefix("check-")  # a second check is on the PR of the run it reads
-        if key and (name != repo or key.startswith("prep-")):
-            continue  # another repo's, or a planning run, which has no PR
+        ours = not key or name == repo and not key.startswith("prep-")  # a planning run has no PR
         links: set[str] = set()
         for event in store.history() if url else []:
             if (event.get("repo"), event.get("key")) != (name, key):
@@ -235,7 +246,7 @@ def left_out_on(store: Store, repo: str, url: str) -> list[Path]:
             elif event.get("type") in OWN_PR and event.get("pr"):
                 links.add(pr_key(event["pr"]))
         number = HELPER.fullmatch(key)
-        if not url or pr_key(url) in links or (number[1] == pr_key(url).partition("#")[2] if number else not links):
+        if pr_key(url) in links or ours and (not url or (number[1] == pr_key(url).partition("#")[2] if number else not links)):
             found.append(path)
     return found
 

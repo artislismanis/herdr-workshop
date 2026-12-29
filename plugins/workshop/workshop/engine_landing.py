@@ -364,22 +364,25 @@ class Landing:
         inside = livecheck.inner(where)
         check = livecheck.read_check(where)
         if check is None:
-            reason = "live check: check.json is missing or can't be read"
-            since_start = itertools.takewhile(lambda e: e["type"] != "live_check", reversed(self.store.events(run)))
-            if not any(e["type"] == "check_failed" and e.get("reason") == reason for e in since_start):  # once, as each tick would log it again
-                self.store.event(run, "check_failed", reason=reason)
+            self._live_unread(run, "check.json is missing or can't be read")
             return run
-        if not (where / livecheck.OVER).exists() and self.live_spent(run) >= check["budget"]:
+        if (where / livecheck.OVER).exists() or self.live_spent(run) >= check["budget"]:
             (where / livecheck.OVER).write_text("", encoding="utf-8")
-            for one in inside.all():
+            for one in inside.all():  # at each tick, so a run left out is dropped once its file is mended
                 if not one.over and (one.stands == "working" or self._live_stopped(one)):  # one waiting at its draft PR has delivered
                     self._live_workshop(run, where, "drop", one.key)
-        elif not (where / livecheck.OVER).exists() and not self.throttle.hold_steps():
+        elif not self.throttle.hold_steps():
             self._live_workshop(run, where, "tick")
         runs = inside.all()
-        if (where / livecheck.OVER).exists() or runs and not any(r.stands == "working" for r in runs):
+        if (where / livecheck.OVER).exists() or inside.left_out or runs and not any(r.stands == "working" for r in runs):
             self._live_done(run, run.current)
         return run
+
+    def _live_unread(self, run: Run, why: str) -> None:
+        reason = f"live check: {why}"
+        since_start = itertools.takewhile(lambda e: e["type"] != "live_check", reversed(self.store.events(run)))
+        if not any(e["type"] == "check_failed" and e.get("reason") == reason for e in since_start):  # once, as each tick would log it again
+            self.store.event(run, "check_failed", reason=reason)
 
     def _live_workshop(self, run: Run, where: Path, *argv: str) -> None:
         try:
@@ -393,14 +396,18 @@ class Landing:
         return one.stands == "stop" or one.how in ("dropped", "closed") or one.stands == "wait" and not one.pr
 
     def _live_done(self, run: Run, step: dict[str, Any]) -> None:
-        """Ends the check: workshop reads the runs inside and decides the verdict, writes `live-check.md`, says it on the work item, and ends the run or keeps its `release` gate."""
+        """Ends the check: workshop reads the runs inside and decides the verdict, writes `live-check.md`, says it on the work item, and ends the run or keeps its `release` gate. While the file of a run inside can't be read, it gives no verdict and the check waits."""
         where = livecheck.folder(self.store, run.repo, run.key)
         check = livecheck.read_check(where)
         if check is None:
             self._wait(run, "The live check lost its `check.json`, so workshop can't read the runs inside.", "broken")
             self.save(run)
             return
-        runs, spent = livecheck.inner(where).all(), self.live_spent(run)
+        inside = livecheck.inner(where)
+        runs, spent = inside.all(), self.live_spent(run)
+        if inside.left_out:
+            self._live_unread(run, f"{inside.left_out[0]} can't be read, so there is no verdict yet")
+            return
         stopped = [r for r in runs if self._live_stopped(r)]
         for one in runs:
             if one.stands == "working" and not (where / livecheck.OVER).exists():

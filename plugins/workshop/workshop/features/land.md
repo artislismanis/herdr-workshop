@@ -35,16 +35,15 @@ As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work
 
 ### Shared holds
 
-These four holds stop the tick and the Principal alike:
+These five holds stop the tick and the Principal alike:
 
 - An open gate names the work item or the PR.
 - An open question from the Principal names the work item or the PR.
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
+- Workshop [can't read a run file](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read), in any repo. The run in it can have a gate or a step passed by hand on any PR.
 
-None of them stops your own go, with one exception. Where a conflict fix follows your go, a `security` step passed by hand ends it. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
-
-One more hold stops your own go too. The PR can belong to [a run file that can't be read](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read).
+None of them stops your own go, with two exceptions. Where a conflict fix follows your go, a `security` step passed by hand ends it. A run file that workshop can't read stops your go where its run can be on the PR. A lower PR that lands with it counts too. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
 
 The tick and the Principal give the same reason. A new merge by the Principal is refused. A saved one waits, gives up its turn and goes in once the hold clears. `workshop status` and the board say what holds it. The Principal can pick that merge with `workshop decide`. The command then says to press `M`.
 
