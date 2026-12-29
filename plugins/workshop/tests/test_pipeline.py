@@ -466,6 +466,17 @@ class Prompts(unittest.TestCase):
                 self.assertIn(words, text, name)
             self.assertNotIn("build.md", text, name)  # it holds the builder's own verdicts
 
+    def test_every_ai_review_checks_the_earlier_fix_even_with_a_method_of_your_own(self):
+        for name in ("ai-review.md", "ai-re-review.md", "ai-review-light.md", "ai-re-review-light.md"):
+            for own in (False, True):
+                if own:
+                    (self.mine / name).write_text("Run /our-review.\n")
+                text = prompt_text(name)
+                for words in ("the builder's `Came back:` line, check it and any `Forms:` line against the test", "search of the git log again", "`Came back:` says `no` and you find an earlier fix", "a form that the test doesn't cover", "none of its forms is from the earlier fix"):
+                    with self.subTest(name=name, own=own, words=words):
+                        self.assertIn(words, text)
+                self.assertEqual("with the line `Always blocks: empty test`, as the test proves nothing of that form" in text, "light" in name)
+
     def test_building_and_fixing_go_up_the_ladder_before_new_code(self):
         ladder = "Before you write new production code, go up this ladder and take the first rung that does the job: code this repo already has, the standard library, the platform it runs on, a dependency the repo already has, one line of your own, and only then the least new code that works. The ladder is about production code only: it never cuts validation, error handling, security or accessibility, nor any test the change needs. In your report, say which rung each new piece of code stopped at."
         for name in ("build.md", "fix.md", "fix-qa.md", "fix-proof.md", "fix-ci.md", "fix-copilot.md", "fix-commit.md"):
