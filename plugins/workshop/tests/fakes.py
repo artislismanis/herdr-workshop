@@ -437,7 +437,10 @@ class FakeTools:
     def submodule_repo(self, work):
         return ""
 
-    def processes_in(self, work, panes=()):
+    def processes_in(self, work, panes=(), reviews=()):
+        return []
+
+    def review_panes(self, pane, work, branch, saved):
         return []
 
     def panes_beside(self, panes):
@@ -653,7 +656,7 @@ class FakeTools:
     def pane_alive(self, pane):
         return pane not in self.lost
 
-    def open_review(self, pane, work, base, reload=False):
+    def open_review(self, pane, work, base, reload=False, made=None):
         self.reviews.append((pane, base))
         self.reloads.append(reload)
         return [{"path": "a.py", "hunks": [{"newRange": [1, 5]}]}]

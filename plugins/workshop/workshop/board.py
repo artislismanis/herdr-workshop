@@ -1791,17 +1791,18 @@ class Board:
         return owners.their_gates(self.saved, self.runs) if self.saved else set()
 
     def status(self) -> Line:
-        """One quiet line at the bottom, under the keys, the same on every tab: what's left of the limits and machine, when the lists were last fetched, and why new work waits."""
+        """One quiet line at the bottom, under the keys, the same on every tab: what's left of the limits and machine, when the lists were last fetched, and why new work waits. A phone has room for less: docs/reference/safety.md, Limits."""
         sources = {**{f"{name}'s backlog": found for name, found in self.snapshot.get("repos", {}).items()}, **({"PRs": self.snapshot["prs"]} if "prs" in self.snapshot else {})}
         lists = (("backlogs", self.snapshot.get("repos", {}).values()), ("PRs", [self.snapshot.get("prs", {})]))
-        ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")])]
-        age = ", ".join(ages) or "not updated yet"
+        ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")]) and (not self.phone or any(one.get("error") for one in found))]
+        age = ", ".join(ages) or ("" if any(one.get("polled_at") for _, found in lists for one in found) else "not updated yet")
         failed = [name for name, found in sources.items() if found.get("error")]
         held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data and not r.waits_for_base])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled), self.their_gates()) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)
-        return Line([*usage_line(self.engine.throttle.pace(), self.meter.read()), Span(f"  {age}", "dim"), Span(f"   GitHub's hourly limit holds the runs, until {clock_time(limited)} at the latest" if limited else "", "yellow"), Span(f"   couldn't update {', '.join(failed)}" if failed else "", "yellow"), Span(f"   held: {held}" if held else "", "yellow"), Span("   herdr isn't answering, so runs wait as they are" if self.engine.store.read(HERDR).get("reason") else "", "yellow"), Span(f"   workshop is {behind} behind: {update_command(CHECKOUT)}{'' if managed(CHECKOUT) else ', or u'}" if (behind := len(self.engine.store.read(UPDATE).get("missing", []))) else "", "yellow"), Span("   workshop updated: quit and reopen the board to run it" if self.reopen else "", "yellow")])
+        gap = [Span("")] * self.phone
+        return Line([*usage_line(self.engine.throttle.pace(), self.meter.read(), self.phone), Span(f"  {age}", "dim"), *gap, Span(f"   GitHub's hourly limit holds the runs, until {clock_time(limited)} at the latest" if limited else "", "yellow"), *gap, Span(f"   couldn't update {', '.join(failed)}" if failed else "", "yellow"), *gap, Span(f"   held: {held}" if held else "", "yellow"), *gap, Span("   herdr isn't answering, so runs wait as they are" if self.engine.store.read(HERDR).get("reason") else "", "yellow"), *gap, Span(f"   workshop is {behind} behind: {update_command(CHECKOUT)}{'' if managed(CHECKOUT) else ', or u'}" if (behind := len(self.engine.store.read(UPDATE).get("missing", []))) else "", "yellow"), *gap, Span("   workshop updated: quit and reopen the board to run it" if self.reopen else "", "yellow")])
 
     def repo_chips(self, standing: Standing | None = None) -> list[Line]:
         """Where your pile is, once it spans repos. A click narrows the list to one, and again to undo."""
@@ -1835,14 +1836,15 @@ class Board:
         offers += [("Q queue", QUEUE_KEY)] * bool(self.queueable(lines))
         sleeping = (row := self.standing().row_of(self.open or self.selected(lines))) and row.group in ("Needs you", "Snoozed")
         offers += [("z wake" if row and row.group == "Snoozed" else "z snooze", SNOOZE)] * bool(sleeping)
-        offers += [("s hide list" if self.shown else "s list", SHOW)] * (self.tab not in (BACKLOG, SHIPPED, USAGE) and not self.open)
+        offers += [("s hide list" if self.shown else "s as a list", SHOW)] * (self.tab not in (BACKLOG, SHIPPED, USAGE) and not self.open)
         from .features import walk  # here, as `workshop update` loads no feature file
 
         offers += [("D walk", WALK)] * (len(walk.questions(self, self.tab)) > 1)
         offers += [("u update", UPDATE_KEY)] * self.behind()
         offers += [(f"esc clear /{self.filter}", ESCAPE)] if self.filter and not self.open else [("/ filter", FIND)] * (self.tab != USAGE and not self.open)
-        common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L lead", PRINCIPAL), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
-        return [part for label, key in (stopped or moves) + offers + common for part in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))]
+        common = [("g review" if run and self.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(self.link(lines)) + [("w wide" if self.phone else "w phone", PHONE), ("L chat", PRINCIPAL), ("r refresh", ord("r"))] + ([] if self.open else [("q quit", ord("q"))])
+        keys = sorted((stopped or moves) + offers + common, key=lambda offer: offer[1] == DROP)  # last, away from `a answer`
+        return [part for label, key in keys for part in (Span(f" {label} ", "button", f"key:{key}"), Span(" "))]
 
     def note(self, width: int, height: int | None = None) -> list[Line]:
         """Grows upward as you type, so what you're answering stays in view. A card taller than `height` gives up rows in the order docs/reference/board.md lists."""

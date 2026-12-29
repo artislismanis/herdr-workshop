@@ -770,7 +770,7 @@ class Keeping:
     def _gate_fix(self, run: Run, work: Path, what: str, why: str) -> None:
         self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate")
         try:
-            self.tools.open_review(run.pane, work, f"origin/{run.branch}", True)
+            self._open_review(run, work, f"origin/{run.branch}", True)
         except STOPS as failed:  # the diff is in the workspace either way
             self.store.event(run, "review_failed", reason=str(failed))
 
