@@ -6,16 +6,13 @@
 
 | Rule | What happens |
 |---|---|
-| It is a security fault and the repo is public | It becomes `blocking`. No test runs and no work item is filed |
 | Its `Breaks:` line names something, or is missing | It becomes `blocking`. No test runs |
 | It has a work item from an earlier check | It keeps its label and that work item |
 | Its test passes where the branch began and fails on the branch | It becomes `blocking` |
-| Its test fails on both sides for the reason in the finding | It gets [a work item](#the-work-item-for-an-old-fault) and keeps its label |
+| Its test fails on both sides for the reason in the finding | It keeps its label and gets [a work item](#the-work-item-for-an-old-fault), or [a draft](#an-old-security-fault-in-a-public-repo-gets-a-draft) |
 | None of these | [`git blame`](#three-answers-old-touched-or-unchecked) decides |
 
-Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public.
-
-A prompt of your own may not ask for the `Breaks:` line. Its findings then get the first rule and `git blame` alone.
+A prompt of your own may not ask for the `Breaks:` line. Its findings then get `git blame` alone.
 
 ## The Breaks line of a finding
 
@@ -79,13 +76,21 @@ In a public repo, the PR text leaves out the title of a linked work item. The tr
 
 Workshop looks for the fault in all open work items, claimed ones too. A `command` source stops listing a work item once a run claims it. Workshop keeps its own copy, and finds the work item there until it closes it.
 
+## An old security fault in a public repo gets a draft
+
+Workshop files no work item for it, as anyone could read that. The rules and their order stay the same. A fault that keeps its label gets a line under its heading. The line says that workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items) after the merge. You choose whether to file it.
+
+Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public. A finding can have a work item from when the repo was private. It keeps that one and gets no draft.
+
+A run on an open PR gets no drafts, and the line says that. Words about the fault can reach the PR text and the reports.
+
 ## Which lines git blame checks
 
 Workshop reads the lines from the heading of the finding, as in `### F1 (a.py:3-9) pre-existing: one line`. Where the heading gives none, it takes them from the text of the finding. A path with a space needs backticks there.
 
 A finding can give the end of a path, such as `a.py` for `pkg/a.py`. Workshop takes it where one file in the worktree matches.
 
-It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. Edits with no commit count too.
+It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. For a security fault in a public repo, it uses where the branch left its base. One the PR added then blocks. Edits with no commit count too.
 
 ## A number workshop did not read makes the finding unchecked
 
@@ -136,7 +141,7 @@ At `ai-review` it writes `NEEDS_YOU` instead where another finding is `needs you
 
 The test of the finding goes to the builder. `qa` then holds the rework to it, for `security` as for `ai-review`.
 
-Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test`, `by_line` and `by_public` name the rule that decided first.
+Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test` and `by_line` name the rule that decided first.
 
 ## Why it reads git blame as bytes
 

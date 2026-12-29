@@ -136,14 +136,14 @@ class Asked(Old):
         for name in ("ai-review.md", "ai-re-review.md", "ai-review-light.md", "ai-re-review-light.md", "security.md", "security-re-review.md"):
             text = (filing.PLUGIN / "workshop" / "prompts" / name).read_text(encoding="utf-8")
             bullet = next(line for line in text.splitlines() if line.startswith("  - `pre-existing`:"))
-            public = "A security fault blocks" if name.startswith("ai-") else "The finding blocks"
             with self.subTest(name):
-                self.assertNotIn("sends nothing back", bullet)
+                for words in ("sends nothing back", "blocks where the repo is public", "Workshop files work items for old faults"):
+                    self.assertNotIn(words, bullet)
                 for words in (
                     "turn the finding into `blocking`",
-                    f"{public} where the repo is public or workshop can't tell.",
+                    "An old security fault gets no work item where the repo is public or workshop can't tell. Its label stays, and a delivery run drafts a follow-up after the merge.",
                     "lacks a single `Breaks: none` line",
-                    "keeps its label if it has one from an earlier round",
+                    "keeps its label if it has a work item from an earlier round",
                     "passes at the base but fails on the branch",
                     "The finding blocks if workshop can't file that work item.",
                     "it blocks if the branch changed a line the finding gives. Workshop checks that with `git blame`.",
@@ -478,31 +478,72 @@ class Tests(Old):
 class Public(Old):
     VISIBILITY = "PUBLIC"
 
-    def test_a_security_fault_blocks_first_and_no_other_does(self):
-        for step, summary, want in (("security", "A hole", "blocking"), ("ai-review", "Security: a hole", "blocking"), ("ai-review", "Unconfirmed: security: a hole", "blocking"), ("ai-review", "Securityless", "pre-existing")):
+    DRAFT = f"{pre_existing.UNFILED} It drafts a follow-up after the merge."
+
+    def look(self, text, saved=(), asks=True, step="ai-review", **run):
+        run = Run(repo="r", key="1", repo_path=".", base="main", worktree=str(self.work), pipeline={"steps": []}, **run)
+        with mock.patch.object(pre_existing, "asked", return_value=asks):
+            return pre_existing.checked(self.engine, run, {"id": step}, text, list(saved))
+
+    def test_a_security_fault_on_old_lines_keeps_its_label_and_says_it_gets_a_draft(self):
+        for step, summary, told in (("security", "A hole", 1), ("ai-review", "Security: a hole", 1), ("ai-review", "Unconfirmed: security: a hole", 1), ("ai-review", "Securityless", 0)):
             with self.subTest(step, summary=summary):
                 self.setUp()
                 self.start(step).review(finding(summary=summary))
-                self.assertEqual((self.kind(step), self.tools.commands, self.held()), (want, [], []))
-                self.assertEqual(self.by(), [{"by_public": ["F1"]} if want == "blocking" else {"old": ["F1"]}])
+                self.assertEqual((self.kind(step), self.by(), self.held(), self.said(step).count(self.DRAFT)), ("pre-existing", [{"old": ["F1"]}], [], told))
 
-    def test_one_with_a_test_is_not_run_or_filed_and_hands_the_test_on(self):
-        self.start("security").raised().raised()
-        self.assertEqual((self.tools.commands, self.held(), self.by()), ([], [], [{"by_public": ["F1"]}]))
+    def test_an_old_one_goes_on_past_the_merge_and_waits_as_a_draft(self):
+        self.engine.store.write("follow-ups.json", {"since": "2000-01-01T00:00:00Z"})
+        self.start("security").raised()
+        self.both(SAME)
+        self.assertEqual((self.run_.current["id"], self.kind("security"), self.by(), self.said("security").count(self.DRAFT)), ("pr-text", "pre-existing", [{"by_test": ["F1"]}], 1))
+        self.run_.stands, self.run_.left_as, self.run_.merged_by = "finished", "merged", "someone"
+        self.engine.store.save(self.run_)
+        self.engine.store.event(self.run_, "merged", by="someone", approved=True)
+        self.tick(self.drafts_of("security:F1"))
+        self.assertEqual(([d["finding"] for d in self.waiting("old-bug")], self.held(), pre_existing.lines(self.engine, self.run_)), (["security:F1"], [], {}))
+
+    def test_one_the_change_caused_still_blocks_and_hands_its_test_on(self):
+        self.start("security").raised().ran(0).ran(1).raised()
+        self.assertEqual((self.run_.current["id"], self.kind("security"), self.by(), self.held()), ("build", "blocking", [{"by_test": ["F1"]}], []))
         self.assertIn("security:F1", self.engine._held_tests(self.run_))
 
+    def test_the_report_says_why_a_test_did_not_decide(self):
+        self.start("security").raised()
+        self.both("DIFFERENT | one is a typo")
+        self.assertEqual((self.kind("security"), self.by()), ("pre-existing", [{"old": ["F1"]}]))
+        self.assertIn(f"one is a typo {self.DRAFT}", self.said("security"))
+
+    def test_a_run_on_an_open_pr_blocks_what_the_pr_added_and_promises_no_draft(self):
+        self.git("update-ref", "refs/remotes/origin/theirs", "HEAD")
+        for more in ({"replying": True}, {"fixing": True}):
+            for line, summary, want in ((2, "Security: a hole", "blocking"), (3, "Security: a hole", "pre-existing"), (2, "A bug", "pre-existing")):
+                with self.subTest(more, line=line, summary=summary):
+                    text, _ = self.look(f"## Findings\n\n{finding(f'(a.py:{line}) ', summary=summary)}VERDICT: PASS\n", branch="theirs", **more)
+                    self.assertEqual((findings(text)[0]["kind"], "This gets no draft" in text, self.DRAFT in text), (want, line == 3, False))
+
+    def test_a_work_item_from_when_the_repo_was_private_stays(self):
+        with mock.patch.dict(os.environ, {"FAKE_GH_VISIBILITY": "PRIVATE"}):
+            self.start("security").raised()
+            self.both(SAME, self.drafts_of("security:F1"))
+        with mock.patch.object(pre_existing, "asked", return_value=True):
+            text, _ = pre_existing.checked(self.engine, self.run_, self.run_.pipeline["steps"][3], f"## Findings\n\n{proven()}VERDICT: PASS\n", [])
+        self.assertEqual((findings(text)[0]["kind"], self.held()[0].stem in text, self.DRAFT in text, len(self.held())), ("pre-existing", True, False, 1))
+        self.assertEqual(followups.due(self.engine, self.run_, {}), {})
+
+    def test_one_the_old_rule_turned_stays_blocking_for_its_round(self):
+        text, turned = f"## Findings\n\n{finding(summary='Security: x')}VERDICT: PASS\n", {"id": "F1", "summary": "Security: x", "lines": "by_public", "said": "Workshop turned this."}
+        for saved, want in (([turned], "blocking"), ([], "pre-existing")):
+            self.assertEqual(findings(self.look(text, saved)[0])[0]["kind"], want)
+        self.assertIn("by_public", pre_existing.EVENTS["blamed"].retired)
+
     def test_a_fixed_one_leaves_no_line_in_the_handover(self):
-        self.start("security", lint="make").review(finding(summary="A hole")).review(finding(summary="A hole"))
+        self.start("security", lint="make").review(finding("(a.py:2) ", summary="A hole")).review(finding("(a.py:2) ", summary="A hole"))
         self.assertEqual(self.run_.current["id"], "build")
         self.turn("done")
         while self.run_.current["id"] != "pr-text":
             self.turn("## Findings\n\n## Addressed\n\n- F1 fixed: it checks the path\n\nVERDICT: PASS\n")
         self.assertNotIn("A hole", self.engine.handover(self.run_))
-
-    def test_a_repo_that_wont_say_counts_as_public(self):
-        with mock.patch("workshop.followups.public", side_effect=ToolError("HTTP 502")):
-            self.start("security").review(finding())
-        self.assertEqual(self.kind("security"), "blocking")
 
     def test_nothing_private_is_filed(self):
         for said in (filing.TOKEN, filing.HOME_PATH, filing.EMAIL):
@@ -537,16 +578,28 @@ class Public(Old):
     def test_the_title_workshop_drafted_is_in_the_pr(self):
         self.assertTrue(self.pr_line().endswith(": Keep the last row"))
 
-    def test_no_security_fault_stays_pre_existing(self):
-        rng = random.Random(1255)
-        run, step = Run(repo="r", key="1", repo_path=".", base="main", worktree=str(self.work), pipeline={"steps": []}), {"id": "ai-review"}
-        with mock.patch("workshop.followups.public", side_effect=[rng.choice([True, KeyError("visibility"), ToolError("no")]) for _ in range(100)]):
-            for case in range(100):
-                summary = "".join(rng.choice([str.upper, str.lower])(c) for c in "security") + rng.choice([": x", " x", ": "])
-                asks, body = rng.random() < 0.5, rng.choice(["Breaks: none", "Breaks: x", "At a.py:3.", f"Breaks: none\nTest: {TEST}\nFiles: {PATH}"])
-                with self.subTest(case=case), mock.patch.object(pre_existing, "asked", return_value=asks):
-                    text, _ = pre_existing.checked(self.engine, run, step, f"## Findings\n\n{finding(rng.choice(['', '(a.py:1) ']), summary=summary, body=body)}VERDICT: PASS\n", [])
-                    self.assertEqual(findings(text)[0]["kind"], "blocking")
+    def test_a_security_fault_gets_the_kind_any_other_gets_and_no_work_item(self):
+        """Also where GitHub won't say if the repo is public, and a second check changes nothing."""
+        rng, seen = random.Random(1633), set()
+        for case in range(300):
+            place, asks, body = rng.choice(["", "(a.py:3) "]), rng.random() < 0.8, rng.choice(["Breaks: none"] * 4 + ["Breaks: x", "It waits.", "Breaks: none\nBreaks: none"])
+            side = lambda: {"result": rng.choice("011"), "cannot": rng.choice(["", "", "", "it ran out of time"]), "report": ""}  # noqa: E731
+            tested = {"test": TEST, "files": {PATH: COPY}, "problem": rng.choice(["", "", "", "it is missing"]), "base": side(), "head": side(), "judged": rng.choice([["SAME", "x"], ["DIFFERENT", "y"]])}
+            says = rng.choice([{"return_value": {"visibility": "PUBLIC"}}, {"return_value": {"visibility": None}}, {"return_value": {}}, {"side_effect": ToolError("HTTP 502")}])
+            blame = rng.choice([{"return_value": []}, {"return_value": [3]}, {"return_value": None}, {"side_effect": ToolError("too slow")}])
+            kinds, step = [], rng.choice(["ai-review", "security"])
+            with self.subTest(case=case), mock.patch.object(followups, "run_json", **says), mock.patch.object(self.tools, "blamed", **blame), mock.patch.object(followups, "file_old", return_value={"link": "#9"}) as filed:
+                for by, summary in ((step, rng.choice(["Security: x", "SECURITY x", "Unconfirmed: security: x"])), ("ai-review", "x")):
+                    text, saved = f"## Findings\n\n{finding(place, summary=summary, body=body)}VERDICT: PASS\n", [{"id": "F1", "summary": summary, **tested}] * (case % 4 > 0)
+                    once, new = self.look(text, saved, asks, by)
+                    kinds.append(findings(once)[0]["kind"])
+                    if len(kinds) == 1:
+                        filed.assert_not_called()
+                        self.assertEqual(once.count(self.DRAFT), kinds[0] == "pre-existing")
+                        self.assertEqual([self.look(again, saved + new, asks, by) for again in (once, text)], [(once, [])] * 2)
+                self.assertEqual(kinds[0], kinds[1])
+                seen.add((kinds[0], filed.called))
+        self.assertEqual(seen, {("blocking", False), ("pre-existing", False), ("pre-existing", True)})
 
 
 class Private(Old):
