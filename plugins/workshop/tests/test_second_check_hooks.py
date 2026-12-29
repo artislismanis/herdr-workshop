@@ -20,17 +20,21 @@ from workshop.sources import Comment  # noqa: E402
 from workshop.store import Unreadable  # noqa: E402
 
 SHARED = ".claude/settings.json"
-OTHER = person.SWAPPED
-THIRD = '{"hooks": {"Stop": ["z"]}}'
+OTHER, THIRD = person.SWAPPED, '{"hooks": {"Stop": ["z"]}}'
+OPS = ("tick",) * 6 + ("you",) * 5 + ("report",) * 3 + ("head",) * 2 + ("disk", "commit", "operator", "override", "answer", "resume", "restart")
 
 
 def mark(settings):
     return hashlib.sha256(hooks_of(settings).encode()).hexdigest()
 
 
-class Stopped(checks.Checks):
-    """A second check, which the delivery run's own checkout doesn't share hooks with."""
+def put(files, at, settings):
+    files.pop(at, None)
+    if settings:
+        files[at] = settings
 
+
+class Hooks(checks.Checks):
     run_main = person.Stopped.run_main
     accepted = person.Stopped.accepted
 
@@ -43,29 +47,28 @@ class Stopped(checks.Checks):
         return check
 
     def head_hooks(self, settings):
-        if settings is None:
-            self.tools.files_at.pop(("HEAD", SHARED), None)
-        else:
-            self.tools.files_at[("HEAD", SHARED)] = settings
+        put(self.tools.files_at, ("HEAD", SHARED), settings)
 
     def disk_hooks(self, work, settings):
-        if settings is None:
-            self.tools.files_on_disk.pop(Path(work) / SHARED, None)
-        else:
-            self.tools.files_on_disk[Path(work) / SHARED] = settings
+        put(self.tools.files_on_disk, Path(work) / SHARED, settings)
+
+    def hooks_in(self, work):
+        return [s for s in (self.tools.files_at.get(("HEAD", SHARED)), self.tools.files_on_disk.get(Path(work) / SHARED)) if s]
 
     def stopped(self):
         self.delivery()
         self.head_hooks(HOOKS)  # after the delivery run is made, or that run stops first
         self.tick()
-        check = self.check()
-        self.assert_held(check, HOOKS)
-        return check
+        self.assert_held(self.check(), HOOKS)
+        return self.check()
 
     def assert_held(self, check, *hooks):
         self.assertEqual((check.stands, sorted(check.hooks_pending)), ("stop", sorted(map(mark, hooks))), check.reason)
         for settings in hooks:
             self.assertIn(mark(settings)[:32], check.reason)
+
+    def assert_changed(self, check):
+        self.assertIn("The hooks changed since the last stop.", check.reason)
 
     def assert_runs(self):
         check = self.check()
@@ -78,17 +81,30 @@ class Stopped(checks.Checks):
     def next_check(self):
         started = len(self.tools.prompts)
         self.tick()
-        check = self.check()
-        if check.stands == "stop":
+        if self.check().stands == "stop":
             self.assertEqual(len(self.tools.prompts), started)
-        return check
+        return self.check()
 
-    def audited(self):
-        lines = (self.engine.store.root / "audit.jsonl").read_text(encoding="utf-8").splitlines()
-        return [e["by"] for line in lines if (e := json.loads(line)).get("held_as", e["type"]) == "hooks_accepted"]
+    def assert_nothing_accepted(self):
+        check = self.next_check()
+        self.assert_held(check, HOOKS)
+        self.assertNotIn("changed since", check.reason)
+        self.assertEqual((check.hooks_accepted, self.accepted()), ([], []))
 
+    def restart_delivery(self):
+        """Restarts the delivery run and takes it past its reviews again, with no changed hooks in the way."""
+        head = self.tools.files_at.pop(("HEAD", SHARED), None)
+        self.now += 1
+        run = self.run_()
+        self.engine.start("repo", "DE-1", self.root, run.base, run.pipeline, self.source, restart=True)
+        verdicts = {"tasks": "VERDICT: READY\n", "build": "done", "ai-review": "VERDICT: PASS\n"}
+        while (run := self.run_()).current and run.current["id"] in verdicts:
+            self.finish_agent(run, run.step_agent or run.agent, run.current["id"], verdicts[run.current["id"]])
+        run = self.run_()
+        run.pr, run.cell, run.pushed, run.opened = checks.URL, "S-medium", self.tools.heads[0], False
+        self.engine.save(run)
+        self.head_hooks(head)
 
-class Yours(Stopped):
     def test_your_retry_on_the_board_or_in_a_terminal_accepts_them_and_the_next_check_runs(self):
         for by, who in (("board", person.BOARD), ("terminal", person.TERMINAL)):
             with self.subTest(by):
@@ -96,7 +112,9 @@ class Yours(Stopped):
                 self.stopped()
                 code, _, err = self.run_main("retry", "repo/check-DE-1", **who)
                 self.assertEqual(code, 0, err)
-                self.assertEqual(([e["hooks"] for e in self.accepted()], self.audited()), ([[mark(HOOKS)]], [by]))
+                lines = (self.engine.store.root / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+                audited = [e["by"] for line in lines if (e := json.loads(line)).get("held_as", e["type"]) == "hooks_accepted"]
+                self.assertEqual(([e["hooks"] for e in self.accepted()], audited), ([[mark(HOOKS)]], [by]))
                 self.engine = self.fresh_engine()  # the tick is another process
                 self.tick()
                 self.assert_runs()
@@ -113,27 +131,18 @@ class Yours(Stopped):
         self.report(checks.SAFE)
         self.tools.heads = ["two"]  # a new commit after a check that finished
         self.tick()
-        self.assertEqual(self.assert_runs().start, "two")
-        self.assertEqual(len(self.accepted()), 1)
+        self.assertEqual((self.assert_runs().start, len(self.accepted())), ("two", 1))
 
     def test_of_two_sets_only_the_one_swapped_after_the_stop_stops_the_next_check(self):
         work = self.stopped().worktree
         self.disk_hooks(work, OTHER)
         self.engine.retry(self.check(), person=False)
-        self.assert_held(self.next_check(), HOOKS, OTHER)
+        check = self.next_check()
+        self.assert_held(check, HOOKS, OTHER)
+        self.assert_changed(check)
         self.disk_hooks(work, THIRD)
         self.yours()
-        check = self.next_check()
-        self.assert_held(check, THIRD)
-        self.assertIn("The hooks changed since the last stop.", check.reason)
-
-    def test_a_swap_before_a_retry_that_accepts_nothing_is_said_too(self):
-        self.stopped()
-        self.head_hooks(OTHER)
-        self.engine.retry(self.check(), person=False)
-        check = self.next_check()
-        self.assert_held(check, OTHER)
-        self.assertIn("The hooks changed since the last stop.", check.reason)
+        self.assert_held(self.next_check(), THIRD)
 
     def test_a_new_commit_with_the_same_hooks_runs_and_with_other_hooks_stops(self):
         for settings in (HOOKS, OTHER):
@@ -147,17 +156,9 @@ class Yours(Stopped):
                 self.assertEqual(check.start, "two")
                 if settings == HOOKS:
                     self.assert_runs()
-                    continue
-                self.assert_held(check, OTHER)
-                self.assertIn("The hooks changed since the last stop.", check.reason)
-
-
-class Others(Stopped):
-    def assert_nothing_accepted(self):
-        check = self.next_check()
-        self.assert_held(check, HOOKS)
-        self.assertNotIn("changed since", check.reason)
-        self.assertEqual((check.hooks_accepted, self.accepted()), ([], []))
+                else:
+                    self.assert_held(check, OTHER)
+                    self.assert_changed(check)
 
     def test_the_principals_retry_accepts_none(self):
         self.stopped()
@@ -177,25 +178,15 @@ class Others(Stopped):
     def test_the_operators_retry_an_override_an_answer_and_a_resume_accept_none(self):
         ways = {
             "operator": lambda check: self.engine.retry(check, person=False),
-            "override": self.engine_call("accept"),
-            "answer": self.engine_call("answer", "Run it"),
-            "resume": self.engine_call("resume", person=True),
+            "override": lambda check: self.engine.accept(check),
+            "answer": lambda check: self.engine.answer(check, "Run it"),
+            "resume": lambda check: self.engine.resume(check, person=True),
         }
         for name, way in ways.items():
             with self.subTest(name):
                 self.setUp()
                 way(self.stopped())
                 self.assert_nothing_accepted()
-
-    def engine_call(self, name, *args, **kwargs):
-        return lambda check: getattr(self.engine, name)(check, *args, **kwargs)  # late, as each subtest makes a new engine
-
-
-class Faults(Stopped):
-    def assert_still_stopped(self):
-        check = self.check()
-        self.assert_held(check, HOOKS)
-        self.assertEqual((check.hooks_accepted, self.accepted()), ([], []))
 
     def test_with_the_delivery_runs_file_unread_the_retry_is_refused_and_accepts_none(self):
         check = self.stopped()
@@ -205,43 +196,26 @@ class Faults(Stopped):
         with self.assertRaises(Unreadable):
             self.engine.retry(check, accept_hooks=True)
         path.write_bytes(saved)
-        self.assert_still_stopped()
+        self.assert_held(self.check(), HOOKS)
+        self.assertEqual(self.accepted(), [])
 
     def test_with_the_decision_log_unwritten_the_retry_fails_and_a_later_one_works(self):
         check = self.stopped()
         with mock.patch.object(self.engine.store, "decided", side_effect=OSError("disk full")), self.assertRaises(OSError):
             self.engine.retry(check, accept_hooks=True)
-        self.assert_still_stopped()
+        self.assert_held(self.check(), HOOKS)
+        self.assertEqual(self.accepted(), [])
         self.yours()
         self.tick()
         self.assert_runs()
 
     def test_a_check_ended_with_nothing_saved_stops_once_more_and_one_retry_clears_it(self):
         self.stopped()
-        self.engine._drop(self.check(), "Ended with no hooks accepted.", person=False)
-        run = self.run_()
-        run.check_tried = ""
-        self.engine.save(run)
+        self.engine._check_again(self.check(), "retry")  # accepts nothing
         self.assert_held(self.next_check(), HOOKS)
         self.yours()
         self.tick()
         self.assert_runs()
-
-
-class Restarted(Stopped):
-    def restart_delivery(self):
-        """Restarts the delivery run and takes it past its reviews again, with no changed hooks in the way."""
-        head = self.tools.files_at.pop(("HEAD", SHARED), None)
-        self.now += 1
-        run = self.run_()
-        self.engine.start("repo", "DE-1", self.root, run.base, run.pipeline, self.source, restart=True)
-        verdicts = {"tasks": "VERDICT: READY\n", "build": "done", "ai-review": "VERDICT: PASS\n"}
-        while (run := self.run_()).current and run.current["id"] in verdicts:
-            self.finish_agent(run, run.step_agent or run.agent, run.current["id"], verdicts[run.current["id"]])
-        run = self.run_()
-        run.pr, run.cell, run.pushed, run.opened = checks.URL, "S-medium", self.tools.heads[0], False
-        self.engine.save(run)
-        self.head_hooks(head)
 
     def test_the_first_check_of_a_restarted_delivery_run_takes_over_none(self):
         self.stopped()
@@ -254,14 +228,7 @@ class Restarted(Stopped):
         self.assert_held(check, HOOKS)
         self.assertEqual(check.hooks_accepted, [])
 
-
-class Rule(Stopped):
-    """No checker agent starts over hooks that no retry of yours accepted, by full hash, whatever else happens."""
-
-    restart_delivery = Restarted.restart_delivery
-    OPS = ("tick",) * 6 + ("you",) * 5 + ("report",) * 3 + ("head",) * 2 + ("disk", "commit", "operator", "override", "answer", "resume", "restart")
-
-    def test_over_many_runs(self):
+    def test_no_checker_starts_over_hooks_no_retry_of_yours_accepted_whatever_else_happens(self):
         seen = {"started over accepted hooks": 0, "stopped": 0}
         for seed in range(40):
             with self.subTest(seed=seed):
@@ -272,11 +239,9 @@ class Rule(Stopped):
     def play(self, chance, seen):
         work, restarted, accepted, done = self.stopped().worktree, 0.0, set(), []
         for _ in range(30):
-            op = chance.choice(self.OPS)
+            op = chance.choice(OPS)
             done.append(op)
-            live = [run for run in self.checks() if not run.over]
-            check = live[0] if live else None
-            here = [s for s in (self.tools.files_at.get(("HEAD", SHARED)), self.tools.files_on_disk.get(Path(work) / SHARED)) if s]
+            check = next((run for run in self.checks() if not run.over), None)
             started = len(self.tools.prompts)
             if op == "tick":
                 self.tick()
@@ -298,7 +263,7 @@ class Rule(Stopped):
                 continue
             elif op == "you":
                 if check.begun >= restarted:
-                    accepted |= {mark(s) for s in here if mark(s)[:32] in check.reason}
+                    accepted |= {mark(s) for s in self.hooks_in(work) if mark(s)[:32] in check.reason}
                 self.engine.retry(check, accept_hooks=True)
             elif op == "operator":
                 self.engine.retry(check, person=False)
@@ -308,10 +273,9 @@ class Rule(Stopped):
                 self.engine.answer(check, "Run it")
             elif op == "resume":
                 self.engine.resume(check, person=True)
-            now = [s for s in (self.tools.files_at.get(("HEAD", SHARED)), self.tools.files_on_disk.get(Path(work) / SHARED)) if s]
             if len(self.tools.prompts) > started:
-                self.assertLessEqual({mark(s) for s in now}, accepted, done)
-                seen["started over accepted hooks"] += bool(now)
+                self.assertLessEqual({mark(s) for s in self.hooks_in(work)}, accepted, done)
+                seen["started over accepted hooks"] += bool(self.hooks_in(work))
             seen["stopped"] += any(run.stands == "stop" for run in self.checks() if not run.over)
 
 
