@@ -8,14 +8,19 @@ from unittest import mock
 
 import test_principal_words
 from cli_patch import cli_patch
+from test_engine_evidence import NO_ROWS, UNSEEN, said
 from test_engine_safety import Priced
 from test_note import NEW, PLAIN
+from workshop import operator, rules, stops
+from workshop.engine_base import PROMPT_MINUTES, Stop
 from workshop.features import ladder
 from workshop.sources import Comment
 from workshop.tick import advance_all
+from workshop.tools import ToolError
 
 NOTICES = ("Workshop: DE-1 past 80% of its budget", "Workshop: DE-1 past its budget")
 AGENT = {"kind": "agent", "prompt": "build.md"}
+EVIDENCE = {"id": "evidence", "output": "app-evidence.md", "verdict": ["PASS"]}
 
 
 def steps(count):
@@ -99,6 +104,133 @@ class SecondLine(Priced):
                 for _ in range(3):
                     run = self.ends(run, 100.0)
                     self.assertEqual((run.stands, len(self.spend_waits(run))), ("working", 1), run.reason)
+
+    def turn(self, run, status="idle", text=None, minutes=1):
+        """The agent of the step leaves this behind, and workshop looks."""
+        if text is not None:
+            (self.kept() / f"{run.current['id']}.md").write_text(text, encoding="utf-8")
+        self.tools.statuses[run.step_agent or run.agent] = status
+        self.now += minutes * 60
+        return self.engine.advance(run)
+
+    def faked(self, name, value, run, **turn):
+        """The turn ends while `tools` gives this answer, which it stops giving after."""
+        with mock.patch.object(self.tools, name, value):
+            return self.turn(run, **turn)
+
+    def frozen(self, run):
+        with mock.patch.object(self.tools, "pane_text", lambda pane: "Thinking"):
+            for minutes in (1, 21, 21):
+                run = self.turn(run, "working", minutes=minutes)
+        return run
+
+    def at_a_prompt(self, run):
+        return self.turn(self.turn(run, "blocked"), "blocked", minutes=PROMPT_MINUTES + 1)
+
+    def shown(self, run, unseen):
+        """An evidence report with no capture, that lists these criteria as not visible."""
+        (self.kept() / "app-evidence.md").write_text(said("", unseen=unseen), encoding="utf-8")
+        return self.turn(run)
+
+    def refused_by_a_rule(self, run):
+        with mock.patch.object(self.engine, "_check_rules", side_effect=Stop("s0 went against the diff rules: x", "rule")):
+            return self.turn(run, text="done")
+
+    # Each way a step can end badly: the code of its stop, how that stop starts, and what brings it about.
+    BADLY = {
+        "no report": ("report", "s0 finished without writing s0.md.", lambda self, run: self.turn(run)),
+        "no verdict": ("report", "s0 gave no valid verdict.", lambda self, run: self.turn(self.turn(run, text="done"), text="done")),
+        "evidence that can't be used": ("report", "evidence left a report that can't be used", lambda self, run: self.shown(self.shown(run, UNSEEN), UNSEEN)),
+        "evidence of nothing": ("report", "evidence showed nothing: every criterion", lambda self, run: self.shown(run, NO_ROWS)),
+        "a secret": ("rule", "s0 committed what looks like a secret", lambda self, run: self.faked("secrets_committed", lambda *_: ["a.py"], run, text="done")),
+        "a rule on the diff": ("rule", "s0 went against the diff rules", refused_by_a_rule),
+        "files changed by a read-only step": ("rule", "s0 is read-only but changed files.", lambda self, run: self.faked("head", lambda *_: "moved", run, text="done")),
+        "an API error": ("report", "s0 was cut off by a passing API error", lambda self, run: self.faked("api_error", lambda *_: ("529", True), run, text="half")),
+        "the usage limit": ("report", "s0 was cut off by the usage limit", lambda self, run: self.faked("limited", lambda *_: True, run, text="half")),
+        "the time limit": ("broken", "s0 ran past its time limit.", lambda self, run: self.turn(run, "working", minutes=50)),
+        "the deadline": ("broken", "s0 passed its deadline", lambda self, run: self.turn(self.turn(run, "unknown"), "unknown", minutes=600)),
+        "an agent that has gone": ("broken", "Agent ws-fd420d-de-1 has gone", lambda self, run: self.turn(run, "gone")),
+        "an agent that froze": ("broken", "Agent ws-fd420d-de-1 showed nothing new", frozen),
+        "a prompt in the pane": ("question", "Agent ws-fd420d-de-1 is waiting for an answer in its pane", at_a_prompt),
+        "a tool that failed": ("broken", "s0 failed: git broke", lambda self, run: self.faked("denied_calls", mock.Mock(side_effect=ToolError("git broke")), run, text="done")),
+    }
+
+    def ends_badly(self, name, price, ruled=True):
+        """A run whose first step ends this way. With `ruled`, no rule is left to start it again by itself."""
+        self.setUp()
+        self.price = price
+        pipeline = steps(3)
+        pipeline["steps"][0].update({"no verdict": {"verdict": ["PASS"]}, "files changed by a read-only step": {"read_only": True}, "evidence that can't be used": EVIDENCE, "evidence of nothing": EVIDENCE}.get(name, {}))
+        self.engine._criteria = lambda run: ["The button saves", "The API logs it"]
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
+        run.ruled = {f"{run.current['id']}:{rule.name}": rule.times for rule in rules.RULES if ruled and rule != rules.QUIET}
+        return self.BADLY[name][2](self, run)
+
+    def test_a_step_that_ends_badly_past_the_line_stops_for_spend_with_its_own_reason(self):
+        for name, (code, starts, _) in self.BADLY.items():
+            with self.subTest(name):
+                run = self.ends_badly(name, 0.5)
+                self.assertEqual((run.stands, run.reason_code, run.over_budget, run.spend_stopped), ("stop", code, False, False), run.reason)
+                self.assertTrue(run.reason.startswith(starts), run.reason)
+                self.assertNotIn("It has spent", run.reason)
+                run = self.ends_badly(name, 45.0, ruled=False)
+                self.assertEqual((run.stands, run.reason_code, run.over_budget, run.spend_stopped, self.notices()), ("stop", code, True, True, [0, 0]), run.reason)
+                self.assertTrue(run.reason.startswith(starts), run.reason)
+                self.assertRegex(run.reason, r"\n\nIt has spent \$\d+\.00, at least twice its first budget of \$20\.00\. Spend by step: \w+ \$\d+\.00\. Steps left: \w+, s1, s2\.\Z")
+                self.assertEqual({e["rule"] for e in self.events(run, "rule_retried")} - {rules.QUIET.name}, set())
+                prompted = len(self.tools.prompts)
+                for sender in ("the Principal", "a workstream Lead"):
+                    with self.assertRaisesRegex(stops.Refused, "That stop is for the person"):
+                        stops.only_the_persons(run, sender=sender)
+                advance_all(self.fresh_engine())
+                run = self.engine.store.load("repo", "DE-1")
+                self.assertEqual((run.stands, run.over_budget, len(self.tools.prompts)), ("stop", True, prompted))
+
+    def test_the_go_at_a_step_that_ended_badly_holds_for_the_rest_of_the_run(self):
+        for name, go, at in (("retry", lambda run: self.engine.retry(run), "s0"), ("resume", lambda run: self.engine.resume(run, person=True), "s0"), ("override", lambda run: self.engine.accept(run), "s1")):
+            with self.subTest(name):
+                run = go(self.ends_badly("no report", 45.0, ruled=False))
+                self.assertEqual((run.stands, run.current["id"], run.over_budget), ("working", at, False), run.reason)
+                run.ruled = {f"{at}:{rules.MISSING.name}": 1}
+                run = self.turn(run)
+                self.assertEqual((run.stands, run.reason, run.over_budget), ("stop", f"{at} finished without writing {at}.md.", False))
+
+    def test_a_retry_of_a_step_cut_short_counts_each_attempt(self):
+        run = self.ends_badly("the time limit", 15.0)
+        self.assertEqual((run.over_budget, self.notices()), (False, [0, 0]))
+        run = self.turn(self.engine.retry(run), "working", minutes=50)
+        self.assertEqual((run.over_budget, self.notices()), (False, [0, 1]))
+        run = self.turn(self.engine.retry(run), "working", minutes=50)
+        self.assertEqual((run.stands, run.over_budget), ("stop", True))
+        self.assertIn("It has spent $45.00", run.reason)
+
+    def test_a_turn_that_goes_on_after_its_stop_counts_no_minute_twice(self):
+        run = self.ends_badly("a prompt in the pane", 0.5)
+        self.now += 60 * 60
+        run = self.engine.answered_prompt(self.turn_done(run))
+        self.assertEqual(run.current["id"], "s1")
+        first, second = (e["minutes"] for e in self.events(run, "spent"))
+        self.assertEqual((first, second), (1.5, 60.0))
+
+    def turn_done(self, run):
+        (self.kept() / "s0.md").write_text("done", encoding="utf-8")
+        self.tools.statuses[run.agent] = "idle"
+        return run
+
+    def test_an_answered_prompt_past_the_line_waits_for_the_go(self):
+        run = self.turn_done(self.ends_badly("a prompt in the pane", 45.0))
+        run = self.engine.answered_prompt(run)
+        self.assertEqual((run.stands, run.over_budget), ("stop", True))
+        run = self.engine.resume(run, person=True)
+        self.assertEqual((run.stands, run.current["id"], run.over_budget), ("working", "s1", False), run.reason)
+
+    def test_the_operator_never_resumes_a_step_cut_off_past_the_line(self):
+        for price, due in ((0.5, True), (45.0, False)):
+            with self.subTest(price=price):
+                run = self.ends_badly("the usage limit", price)
+                self.engine.acts = {"resume"}
+                self.tools.resets = self.now + 600
+                self.assertEqual(operator.resume_at(self.engine, run) > 0, due)
 
     def test_no_budget_and_one_that_only_warns_never_stop(self):
         for limit, stops, notices in ((0, True, [0, 0]), (20, False, [0, 1])):
@@ -206,9 +338,9 @@ class SecondLine(Priced):
                         price = round(pick.uniform(0, self.limit), 2)
                         spent = round(spent + price, 4)
                         self.engine.store.event(run, "spent", step="s0", usd=price, turns=1, model="m", tokens_in=1, tokens_out=1, minutes=1.0)
-                        found = self.engine._over_budget(run, step, "")
-                        self.assertEqual(found, not stopped and spent >= 2 * self.limit)
-                        stopped = stopped or found
+                        found = self.engine._over_budget(run, step, pick.choice(("", None)))  # it ended well, or badly
+                        self.assertEqual(bool(found), not stopped and spent >= 2 * self.limit)
+                        stopped = stopped or bool(found)
                     run.stands = "working"
 
 
@@ -262,6 +394,18 @@ class Principal(test_principal_words.Sent):
             if argv[0] != "note":  # a note leaves the stop in place, and the settings of a Lead refuse the command
                 with self.subTest(name):
                     self.refused(*argv, by="a Lead")
+
+    def test_each_command_is_refused_after_a_build_with_no_report(self):
+        self.engine.budget_for = lambda run: 0
+        run = self.to_build(PLAIN)
+        self.engine.budget_for = lambda run: 20
+        self.tools.statuses[run.step_agent] = "idle"
+        self.engine.advance(self.load())
+        self.assertRegex(self.load().reason, r"\Abuild finished without writing build\.md\.\n\nIt has spent \$90\.00")
+        for name, argv in self.COMMANDS.items():
+            for by in ("principal", "a Lead")[: 1 + (argv[0] != "note")]:
+                with self.subTest(name, by=by):
+                    self.refused(*argv, by=by)
 
     def test_a_lead_still_restarts_a_run_at_another_stop(self):
         self.tools.spent = lambda *window: {"usd": 0.0, "turns": 1, "model": "m", "tokens_in": 1, "tokens_out": 1}

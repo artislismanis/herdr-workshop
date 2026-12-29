@@ -66,7 +66,7 @@ Four more stops clear themselves, with no rule count and an event in the log:
 - A run held on a prompt in its agent's pane goes on once the agent has finished. The tick logs `went_on`. An answer that waited for the prompt goes to the agent then.
 - A `gh` call that can't connect to GitHub is tried three times. Where the GitHub rule allows, the step then waits for the next tick, and logs `offline`. A connection dropped after the request left still goes to the GitHub rule. A tick that finds `api.github.com` or the Jira host doesn't resolve does nothing at all, and logs `unresolved` once per outage, with the nameservers. It logs it again, with no reason, once names resolve.
 
-Gates and talks with you are never taken, bar a frozen talk under the quiet rule. Nor is an agent that's gone or out of time with a question for you. Changed hooks still stop the run before a new agent starts. A step sent back, such as after `ai-review` or red CI, starts again with those findings. A flaky check's rerun counts as a rule too: see Fixing CI on your PR.
+Gates and talks with you are never taken, bar a frozen talk under the quiet rule. Nor is an agent that's gone or out of time with a question for you. Nor is a [stop for spend](#a-stop-for-spend), even where the step failed. Changed hooks still stop the run before a new agent starts. A step sent back, such as after `ai-review` or red CI, starts again with those findings. A flaky check's rerun counts as a rule too: see Fixing CI on your PR.
 
 A stop with the code `unknown` gets no rule and no look. It waits for you, or for your answer in the pane. [The list of codes](run-files.md#the-reason-code-of-a-stop) says what each one means.
 
@@ -101,6 +101,8 @@ Before workshop sends that prompt, it marks it as sent and saves the run. A proc
 ### A stop for spend
 
 A [stop for spend](cost-and-trust.md#cost) is yours to clear. Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too. An agent can still [clear it on purpose](safety.md#checks-where-the-act-happens).
+
+This covers a step that failed at twice the budget too.
 
 ### Saved looks
 

@@ -30,7 +30,7 @@ class KeptAgentAtWork(test_ladder.Ladder):
         self.assertEqual((self.on(run), [up[4] for up in self.ups(run)]), (("sonnet", "high"), ["retry"]))
 
     def test_one_kept_as_its_rung_does_not_fit_still_reads_as_at_a_prompt(self):
-        for limit, up in ((7, True), (20, False)):
+        for limit, up in ((8, True), (20, False)):
             with self.subTest(limit=limit):
                 self.setUp()
                 self.limit = limit

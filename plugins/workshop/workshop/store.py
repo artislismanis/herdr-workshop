@@ -212,6 +212,7 @@ class Run:
     pushed_commits: list[str] = field(default_factory=list)  # each commit a reply run pushed
     over_budget: bool = False  # stopped for what it has spent, until you answer
     spend_stopped: bool = False  # it has had its one stop for spend, at twice the budget, so your go holds for good
+    spent_to: float = 0.0  # when its spend was last logged, so no minute counts twice
     budget_told: bool = False  # you've had the 80% notice
     budget_spent_told: bool = False  # you've had the notice at the budget
     resumes_at: float = 0.0  # set while a step the usage limit cut off waits for the reset

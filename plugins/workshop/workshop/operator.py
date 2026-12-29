@@ -363,7 +363,7 @@ def _stopped_at_menu(engine: Engine, run: Run) -> bool:
 
 def _held_reset(engine: Engine, run: Run) -> dict[str, Any]:
     """The reset a stop on the limit waits for, with the cut-off's window and figure. Empty where it waits for none."""
-    if "resume" not in engine.acts or run.current is None or run.current["kind"] != "agent" or not run.worktree or own_code(run) == "rule" or not (stopped(run) or _stopped_at_menu(engine, run)):
+    if "resume" not in engine.acts or run.over_budget or run.current is None or run.current["kind"] != "agent" or not run.worktree or own_code(run) == "rule" or not (stopped(run) or _stopped_at_menu(engine, run)):
         return {}
     work, seen = Path(run.worktree), seen_of(engine.store.files(run))
     held = seen.get("resume", {})

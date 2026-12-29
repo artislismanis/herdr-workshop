@@ -283,7 +283,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.step += 1
                 self.save(run)
                 continue
-            before = (run.step, run.phase)
+            before, ran = (run.step, run.phase), run.phase not in ("", "unsent")
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
@@ -317,7 +317,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 else:
                     self._draft_pr(run)
             except Stop as stop:
-                self._stopped(run, step, str(stop), code_of(stop))
+                self._stopped(run, step, str(stop), code_of(stop), ran)
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
                 break
@@ -325,9 +325,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 if self._repeats_nothing(run, step) and not isinstance(stop, Limited):
                     self.store.event(run, "offline", step=step["id"], reason=str(stop))  # the next tick tries again
                 else:
-                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop))
+                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), ran)
             except STOPS as stop:
-                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop))
+                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop), ran)
             if run.restarted and (run.phase or run.step != before[0]):
                 self._restart_under_way(run)
             if before[1] or run.phase not in ("", "unsent"):

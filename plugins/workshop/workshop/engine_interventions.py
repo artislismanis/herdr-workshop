@@ -48,7 +48,7 @@ class Interventions:
     def answered_prompt(self, run: Run) -> Run:
         """A permission prompt stops the run, and is then answered or blocked in the pane. Once the agent has finished its step, the run goes on by itself."""
         agent = run.step_agent or run.agent
-        if run.stands != "stop" or run.hold_reason or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
+        if run.stands != "stop" or run.hold_reason or run.over_budget or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
             return run
         try:
             if self.tools.agent_status(agent) in ("working", "blocked", "gone"):
@@ -461,7 +461,7 @@ class Interventions:
             run.files_due, run.reason, run.wake_at = False, "", 0.0
             run.end_hold()
             return self.advance(run)
-        if run.over_budget and not to:
+        if run.over_budget and run.stands == "wait" and not to:  # a step that ended badly has no verdict to carry on from
             return self._carry_on(run, step, note)
         self._rearm(run)
         for one in taken:
@@ -632,6 +632,7 @@ class Interventions:
         """Try the stopped step again. Finished steps never run twice. `who` sent it, where that isn't the person."""
         if run.stands != "stop":
             raise KeyError(f"{run.key} isn't held")
+        self._rearm(run)
         self._lose_go(run, "was resumed")
         if person:
             from .features import fresh_read  # here, as `workshop update` loads no feature file
