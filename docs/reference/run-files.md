@@ -99,7 +99,7 @@ A new field with a default needs no raise. An older workshop ignores the field, 
 
 Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
 
-To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone.
+To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone. The doctor fails on such a file, so an install goes back unless the new version can read it.
 
 Workshop can't tell which PR or worktree that run has. Until you mend the file, these wait in every repo:
 
@@ -108,13 +108,9 @@ Workshop can't tell which PR or worktree that run has. Until you mend the file, 
 - A run whose PR merged doesn't end yet.
 - Workshop keeps each worktree, branch and shared pane. `workshop status` gives the reason. Once you mend the file, run `workshop tidy <key>` for each run.
 
-Each other run goes through its own steps and pushes its own branch. The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual.
-
-On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
+Each other run goes through its own steps and pushes its own branch. The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual. On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
 
 A [live check](../how-to/deploy.md#deploy) has run files of its own. While workshop can't read one, that check gives no verdict and starts no agent. Once the check is over budget, workshop ends its agent.
-
-`workshop doctor` fails on such a file. An install then goes back, unless the new version can read the file.
 
 ## Old names in the saved files
 

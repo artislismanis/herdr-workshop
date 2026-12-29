@@ -91,8 +91,7 @@ class Stored(Case):
         self.save("1", stands="working")
         break_file(self.store, "2")
         launch.set_room(self.engine, {"max_active": 2})
-        self.assertTrue(self.engine.full())
-        self.assertTrue(launch.no_room(self.engine, {"max_active": 2}))
+        self.assertTrue(self.engine.full() and launch.no_room(self.engine, {"max_active": 2}))
         self.assertIn(str(self.store.path("repo", "2")), launch.slots_taken(self.engine, {"max_active": 2}, ""))
         self.save("prep-7")
         break_file(self.store, "prep-7")
@@ -135,15 +134,13 @@ class Ticked(Case):
 
 class Focus(World):
     def test_each_left_out_file_has_a_line_above_the_others(self):
-        self.run_("1")
-        self.run_("2")
-        self.run_("3")
+        for key in "123":
+            self.run_(key)
         path = break_file(self.store, "2", repo="r")
         self.cfg["max_active"] = 1
         lines = self.lines()
         said = [line["text"] for line in lines]
-        self.assertIn(f"{path} can't be read", said[0])
-        self.assertIn("workshop doctor", said[0])
+        self.assertRegex(said[0], f"{path} can't be read.*workshop doctor")
         self.assertEqual((lines[0]["check"], lines[0]["unread"]), ("left_out", True))
         self.assertIn("3 runs are going, over max_active of 1", said)
         self.cfg["max_active"] = 4

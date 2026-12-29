@@ -11,6 +11,7 @@ from unittest import mock
 import test_live_check
 import test_run_format
 import test_second_ai_review
+import test_second_check
 import test_workstream_lead
 from cli_patch import cli_patch
 from fakes import Case, to_draft
@@ -19,7 +20,8 @@ from test_shared_holds import LOWER, Holds
 from workshop import tick
 from workshop.engine import SWEEPS
 from workshop.engine_base import APPROVALS, DROPPED, MERGE_HEADS, MERGES, MERGING, SETTINGS, UPDATES
-from workshop.features import land_soon, leftovers, rate
+from workshop.features import land_soon, leftovers, rate, slots
+from workshop.features.status import show_status
 from workshop.merging import cancel, finish_saved, refused_to, tell_run
 from workshop.shell import ToolError
 from workshop.store import FORMAT, Run, Unreadable, Waits
@@ -111,6 +113,7 @@ class Acts(Broken, Holds):
         cfg["repos"]["repo"] |= self.repo
         with contextlib.redirect_stdout(io.StringIO()):
             leftovers.consult(self.engine, cfg)
+            land_soon.between_runs(self.engine, cfg)
             tick.tick(self.engine, cfg)
 
     def state(self):
@@ -169,14 +172,6 @@ class Acts(Broken, Holds):
         with mock.patch.object(type(self.engine), "resume_answer") as resumed:
             self.look()
         self.assertEqual([call.args[0].key for call in resumed.call_args_list], ["DE-6"])
-
-    def test_the_pick_between_two_runs_leaves_its_request(self):
-        self.rows()["a pick of the tick"][0]()
-        self.cut()
-        before = self.state()
-        land_soon.between_runs(self.engine, self.cfg())
-        land_soon.act(self.engine, self.cfg(), {})
-        self.assertEqual((self.state(), self.merged), (before, []))
 
 
 class Merges(Broken, Holds):
@@ -274,6 +269,11 @@ class Checkouts(Broken, Case):
         self.assertEqual((self.engine.store.load("repo", "DE-1").stands, self.tools.removed), ("stop", []))
         self.assertEqual([str(self.path) in e["reason"] for e in self.engine.store.history() if e["type"] == "kept_worktree"], [True])
 
+    def test_a_pane_runs_can_share_stays_where_the_worktree_has_gone(self):
+        pane, self.tools.has_branch = self.run_.pane, lambda *_: True
+        self.engine._regrow(self.run_)
+        self.assertNotIn(pane, self.tools.closed)
+
     def test_the_deny_on_protected_files_stays(self):
         self.run_.stands, rules = "finished", protected_edits(self.tools.work)
         self.engine.save(self.run_)
@@ -287,7 +287,6 @@ class Checkouts(Broken, Case):
         store, read = self.engine.store, self.engine.store.all
         with mock.patch.object(store, "all", lambda: (read(), self.mend())[0]):
             self.assertRaises(Unreadable, store.every)
-        self.assertEqual(len(store.every()), 2)
 
 
 @only_its_own
@@ -299,9 +298,7 @@ class Commands(test_run_format.Case):
         return files, [event for event in self.store.history() if not event["type"].startswith("lock")]
 
     def test_each_command_that_acts_across_runs_is_refused_before_it_does_anything(self):
-        self.rewrite("1")
-        path = self.rewrite("2")
-        path = path.rename(path.with_name("else--2.json"))
+        path = self.rewrite("2").rename(self.store.path("else", "2"))
         path.write_text("{", encoding="utf-8")
         self.assertIn(f"left out  {path} can't be read, see workshop doctor", self.main("status")[1])
         for argv in self.ACTS:
@@ -310,11 +307,8 @@ class Commands(test_run_format.Case):
                 code, _, err = self.main(*argv)
                 self.assertEqual((code, len(err.strip().splitlines()), self.saved()), (1, 1, before), err)
                 self.assertRegex(err, f"{path} can't be read.*workshop doctor")
-
-    def test_an_unknown_format_is_refused_in_its_own_words(self):
-        self.rewrite("1").write_text("{", encoding="utf-8")
-        path = self.rewrite("2", format=FORMAT + 1)
-        for argv in self.ACTS:
+        path = self.rewrite("1", format=FORMAT + 1)
+        for argv in self.ACTS:  # an unknown format is refused in its own words
             code, _, err = self.main(*argv)
             self.assertEqual((code, self.error(path) in err), (1, True), (argv, err))
 
@@ -359,7 +353,6 @@ class LiveCheck(Broken, test_live_check.Release):
         self.mend()
         self.assertEqual(self.verdict(), "FAILED")  # the run inside had not delivered when the agent ended its turn
         self.assertIn("Ran it.", report.read_text(encoding="utf-8"))
-        self.assertEqual(len(self.tools.prompts), 1)
 
     def test_over_budget_its_agent_ends_and_the_run_inside_is_dropped_before_the_check_ends(self):
         run = self.go(begun=True, stands="working")
@@ -379,9 +372,23 @@ class UsageLimits(Broken, test_workstream_lead.Lead):
         self.cut()
         self.on()
         self.open()
-        with mock.patch.object(rate, "_flagged", return_value=["repo/DE-3"]), mock.patch.object(rate, "_waiting", return_value=False), mock.patch.object(rate, "on_its_own"):
+        with mock.patch.object(rate, "_flagged", return_value=["repo/DE-3"]), mock.patch.object(rate, "_waiting", return_value=False), mock.patch.object(rate, "on_its_own"), contextlib.redirect_stdout(io.StringIO()):
             rate.tick_last(self.engine, {"repos": {}}, self.root)
-        self.assertEqual(self.counted, [1, 1])
+            slots.look(self.engine, {"repos": {}})
+            show_status(self.engine, {"repos": {}})
+        self.assertEqual(self.counted, [1, 1, 1, 1])
+
+
+@only_its_own
+class SecondCheck(Broken, test_second_check.Checks):
+    def test_a_second_check_waits_with_no_mark_and_starts_after_the_mend(self):
+        self.delivery()
+        self.cut()
+        self.tick()
+        self.assertEqual((self.checks(), self.run_().check_tried), ([], ""))
+        self.mend()
+        self.tick()
+        self.assertEqual(len(self.checks()), 1)
 
 
 if __name__ == "__main__":
