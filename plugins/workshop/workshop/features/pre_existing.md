@@ -87,9 +87,17 @@ Workshop knows such a work item by the mark in its description. The mark is a li
 
 A run on a PR goes by the work item of that PR. Once the PR merges, workshop drafts the follow-up under that work item.
 
-Workshop lists each fault that this rule holds back in `old-faults.json`. After a restart, the new reviews can miss such a fault. Workshop drafts its follow-up all the same.
+## Old faults that wait for a follow-up
 
-Agents can write that file. Each entry must hold the key of the run that built the PR. With any other key, the run gets no follow-ups and `check_failed` says why.
+A [run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) saves each fault it holds back, whole, in `waiting-faults.json`. That file is with [the records of the run](../../../../docs/reference/run-files.md#records). The follow-up comes from that file alone.
+
+A restart, a send-back or a later round takes no fault out of it. You can get a follow-up you don't need, and you can skip it. That happens in three cases:
+
+- A later round fixed the fault
+- A reviewer words the same fault another way or gives it a new place
+- `ai-review` and `security` both find it
+
+If workshop can't save the fault or read that file, the finding becomes `blocking`. After the merge, workshop drafts nothing for that run until it can read the file. `check_failed` says why.
 
 ## An old security fault in a public repo gets a draft
 

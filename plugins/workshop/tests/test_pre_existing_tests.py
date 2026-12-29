@@ -830,6 +830,13 @@ class Marked(Old):
     """A run on a work item that workshop filed for an old fault."""
 
     MARKED = f"# Old bug\n\nThe export drops rows.\n\n{followups.MARK}0123456789ab\n"
+    FAULT = {"step": "ai-review", "id": "F1", "summary": "An old fault", "place": "a.py:3", "said": "The export drops a row.", "test": TEST, "files": {PATH: COPY}, "origin": "old-bug"}
+
+    def record(self):
+        return self.engine.store.record(self.run_, ledger.WAITING_FAULTS)
+
+    def kept(self):
+        return json.loads(self.record().read_text(encoding="utf-8")) if self.record().exists() else []
 
     def mark(self, text=MARKED):
         (self.inbox / "old-bug.md").write_text(text, encoding="utf-8")
@@ -865,11 +872,12 @@ class Marked(Old):
                 self.both()
                 self.assertEqual((self.run_.current["id"], self.kind(), self.by(), len(self.held())), ("security", "pre-existing", [{"by_test": ["F1"]}], not marked))
                 self.assertEqual((pre_existing.HELD in self.said(), "Workshop has" in self.said()), (marked, not marked))
+                self.assertEqual(self.kept(), [self.FAULT] * marked)
                 self.review()
                 self.merge(self.run_, by="someone", approved=True)
-                self.assertEqual(len(self.tick(self.drafts_of())), marked)
-                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["F1"] * marked)
-                self.assertEqual((self.tick(self.drafts_of()), len(self.waiting("old-bug")), len(self.held())), ([], marked, not marked))
+                self.assertEqual(len(self.tick(self.drafts_of("held:1"))), marked)
+                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["held:1"] * marked)
+                self.assertEqual((self.tick(self.drafts_of("held:1")), len(self.waiting("old-bug")), len(self.held())), ([], marked, not marked))
 
     def test_a_run_on_the_pr_goes_by_the_work_item_of_the_first_run(self):
         for marked in (True, False):
@@ -882,10 +890,60 @@ class Marked(Old):
                 self.raised()
                 self.both()
                 self.assertEqual((self.kind(), len(self.held()), pre_existing.HELD in self.said()), ("pre-existing", not marked, marked))
+                self.assertEqual(self.kept(), [self.FAULT] * marked)
                 self.merge(first, by="someone", approved=True)
                 self.merge(self.run_, "ended", state="merged")
-                self.tick(self.drafts_of("pr-1:F1"))
-                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["pr-1:F1"] * marked)
+                self.tick(self.drafts_of("pr-1:held:1"))
+                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["pr-1:held:1"] * marked)
+
+    def test_a_fault_that_round_two_on_the_pr_words_anew_is_drafted_once(self):
+        self.engine.store.write("follow-ups.json", {"since": "2000-01-01T00:00:00Z"})
+        self.mark()
+        first = self.start().reply()
+        self.copy()
+        self.review(proven(), finding(id="F2", kind="blocking", summary="A new fault"), verdict="CHANGES_NEEDED")
+        self.both()
+        self.assertEqual((self.run_.current["id"], pre_existing.HELD in self.said()), ("build", True))
+        self.turn("done")
+        self.review(finding(summary="The export can lose a row"))
+        self.assertEqual(ledger.load(self.engine.store.record(self.run_, ledger.FILE))["F1"]["summary"], "The export can lose a row")
+        self.merge(first, by="someone", approved=True)
+        self.merge(self.run_, "ended", state="merged")
+        asked = self.tick({"drafts": [filing.draft(key, "Keep it") for key in ("pr-1:F1", "pr-1:held:1", "pr-1:held:2")]})
+        self.assertEqual((len(asked), len(self.waiting("old-bug"))), (1, 1))
+        self.assertEqual(self.kept(), [self.FAULT])
+
+    def test_a_tick_killed_after_the_save_holds_the_fault_back_once(self):
+        self.mark()
+        self.start().raised()
+        with mock.patch.object(pre_existing, "as_kind", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.both()
+        self.assertEqual((self.kept(), pre_existing.HELD in self.said()), ([self.FAULT], False))
+        self.tools.replies[:] = [SAME]
+        self.run_ = self.engine.advance(self.engine.store.load(self.NAME, "old-bug"))
+        self.assertEqual((self.kept(), self.said().count(pre_existing.HELD)), ([self.FAULT], 1))
+
+    def test_a_fault_that_cant_be_held_back_blocks_and_a_damaged_record_stays(self):
+        real = ledger.save
+
+        def full(path, found):
+            if path.name == ledger.WAITING_FAULTS:
+                raise OSError(28, "No space left on device")
+            real(path, found)
+
+        for damage in (None, "", "[{", "{}"):
+            with self.subTest(damage=damage):
+                self.setUp()
+                self.mark()
+                self.start().raised()
+                if damage is not None:
+                    self.record().write_text(damage, encoding="utf-8")
+                with mock.patch.object(ledger, "save", full if damage is None else real):
+                    self.both()
+                self.assertEqual((self.kind(), self.held(), pre_existing.HELD in self.said()), ("blocking", [], False))
+                (why,) = [said for said in self.reasons() if "finding" in said]
+                self.assertIn("No space left" if damage is None else ledger.WAITING_FAULTS, why)
+                self.assertEqual(self.record().read_text(encoding="utf-8") if self.record().exists() else None, damage)
 
     def test_the_mark_is_read_from_a_line_of_its_own_in_the_description(self):
         line = f"{followups.MARK}0123456789ab"
@@ -933,6 +991,7 @@ class Marked(Old):
         first.pr = "https://github.com/acme/repo/pull/1"
         self.engine.save(first)
         reply = Run(repo=self.NAME, key="pr-1", repo_path=str(self.repo), base="main", pr=first.pr, worktree=str(self.work), replying=True, pipeline={"steps": []})
+        self.engine.store.save(reply)
         rng, seen = random.Random(1623), set()
         for case in range(300):
             side = lambda: {"result": rng.choice("011"), "cannot": rng.choice(["", "", "", "it ran out of time"]), "report": ""}  # noqa: E731

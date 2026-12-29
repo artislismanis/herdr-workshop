@@ -30,7 +30,7 @@ from workshop.tools import RunFolder, Tools, agent_settings, keep_on_resume
 PACKAGE = Path(record_files.__file__).parent
 RECORDS = ("answers.md", "answers-1.md", "stale-1.answers.md", "feedback.md", "stale-2.feedback-3.md", "findings.json", "findings-2.json", "stale-1.findings.json", "qa.exit", "qa.preflight", "qa-1.exit", "stale-1.proof-head.exit", "proof-base.exit")
 HIDDEN = "hidden-tests/runs/proof-hidden-0.exit"
-OTHERS = ("work-item.md", "qa.md", "qa.line", "context.md", "finding-tests.json", "late-findings.json", "old-faults.json", "checked.json", "hidden-tests/runs/proof-hidden-0.log")
+OTHERS = ("work-item.md", "qa.md", "qa.line", "context.md", "finding-tests.json", "late-findings.json", "old-faults.json", "waiting-faults.json", "checked.json", "hidden-tests/runs/proof-hidden-0.log")
 OLD_PLACE = re.compile(r"(?:\{run\}|/run)/(?:answers\.md|feedback\.md|findings\.json|qa\.exit)")
 
 
