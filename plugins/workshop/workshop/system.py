@@ -88,6 +88,35 @@ def _hidden(one: Path) -> str:
     return "" if manager or str(os.getuid()) not in said["Uid"].split() else said["Name"].strip()
 
 
+def meminfo(proc: Path = Path("/proc")) -> dict[str, int]:
+    return {line.split(":")[0]: int(line.split()[1]) for line in (proc / "meminfo").read_text(encoding="utf-8").splitlines() if line.endswith("kB")}
+
+
+def cpu_ticks(proc: Path = Path("/proc")) -> tuple[int, int, int]:
+    """The idle ticks and all ticks of the processors since the machine started, and the number of cores."""
+    lines = (proc / "stat").read_text(encoding="utf-8").splitlines()
+    ticks = [int(n) for n in lines[0].split()[1:9]]
+    return ticks[3] + ticks[4], sum(ticks), sum(line.startswith("cpu") for line in lines) - 1
+
+
+def load_5m(proc: Path = Path("/proc")) -> float:
+    return float((proc / "loadavg").read_text(encoding="utf-8").split()[1])
+
+
+def waited_total(resource: str, proc: Path = Path("/proc")) -> int | None:
+    """The microseconds since the machine started in which some task waited for `cpu`, `memory` or `io`, or None where Linux doesn't say."""
+    try:
+        lines = {words[0]: words[1:] for line in (proc / "pressure" / resource).read_text(encoding="utf-8").splitlines() if (words := line.split())}
+        return int(dict(word.split("=", 1) for word in lines["some"])["total"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def percent(part: float, whole: float) -> float:
+    """Kept from 0 to 100, as a counter of the system can step back."""
+    return min(100.0, max(0.0, 100 * part / whole))
+
+
 class Meter:
     """Peaks last as long as the board stays open."""
 
@@ -97,15 +126,12 @@ class Meter:
         self.found: dict[str, Any] = {}
 
     def _memory(self) -> tuple[float, float]:
-        fields = {line.split(":")[0]: int(line.split()[1]) for line in (self.proc / "meminfo").read_text(encoding="utf-8").splitlines() if line.endswith("kB")}
+        fields = meminfo(self.proc)
         total = fields["MemTotal"]
         return 100 * (1 - fields["MemAvailable"] / total), total / 1024 / 1024
 
     def _cpu(self) -> tuple[float, int]:
-        lines = (self.proc / "stat").read_text(encoding="utf-8").splitlines()
-        ticks = [int(n) for n in lines[0].split()[1:9]]
-        cores = sum(line.startswith("cpu") for line in lines) - 1
-        idle, total = ticks[3] + ticks[4], sum(ticks)
+        idle, total, cores = cpu_ticks(self.proc)
         used = 100 * (1 - (idle - self.idle) / (total - self.total)) if self.total and total > self.total else self.found.get("cpu", 0.0)
         self.idle, self.total = idle, total
         return used, cores

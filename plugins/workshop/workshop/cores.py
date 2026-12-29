@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import IO, Any
@@ -19,6 +20,7 @@ COUNT = "WORKSHOP_CORES"  # set for a test run: how many cores it was given
 HELD = "WORKSHOP_CORES_HELD"  # set for what runs inside, as <folder of the pool>:<pid of the holder>
 FULL_NEEDS = 4  # cores a full suite waits for, or its whole share where that is smaller
 FEW = 4  # cores a run of named files asks for where its command names no number of workers
+LOOKS = 5  # tries, 10 ms apart, that `look` gives a busy pool
 CAPPED = Path(__file__).resolve().parent / "capped"  # the pytest plugin, and the `bats` in front of the real one
 BROKEN = (OSError, ValueError, KeyError, TypeError, AttributeError)  # what a missing or half written record raises
 
@@ -135,6 +137,21 @@ def _top(store: Store, ids: set[str]) -> set[str]:
             runs.append(store.load(repo, k))
     own, helpers = item_runs(runs, name, key)
     return {f"{run.repo}/{run.key}" for run in [*helpers, *([own] if own and not own.over else [])]}
+
+
+def look(pool: Path) -> tuple[int, int] | None:
+    """How many test runs have cores and how many wait in the queue, or None where the pool stays busy, as this must not wait for it."""
+    if not pool.is_dir():
+        return 0, 0
+    with (pool / "lock").open("a") as mutex:
+        for _ in range(LOOKS):
+            try:
+                fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                time.sleep(0.01)
+                continue
+            return len({note.get("pid") for note in _held(pool).values()}), sum(1 for _ in waiting(pool / "queue"))
+    return None
 
 
 class Want:

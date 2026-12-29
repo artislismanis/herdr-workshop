@@ -23,10 +23,13 @@ PARTS = {
     "Where do the hours go?": ["Hours of all runs by day"],
     "Which step costs us most?": ["Steps by spend"],
     "Do reviews find real faults?": ["Share of reviews that sent work back", "Reviews by step and model"],
+    "How much can a machine take?": ["Runs and load on $host"],
     "What changed?": ["The marks on the charts"],
 }
 FASTER = PARTS["Are we faster this week?"]
 HOURS, STEPS, SHARE, MODELS = "Hours of all runs by day", "Steps by spend", "Share of reviews that sent work back", "Reviews by step and model"
+LOAD = "Runs and load on $host"
+DRAWN = ["Live runs", "Processor use", "Waited for processor", "Waited for memory", "Waited for disk"]
 KINDS = ["Agents at work", "Waiting on you", "Waiting on another run", "Waiting to merge"]
 FILTER = re.compile(r'(\w+)(=~|!=|!~|=)"([^"]*)"')
 STAGE = re.compile(r'\| (\w+(?:=~|!=|!~|=)"[^"]*"(?: or \w+(?:=~|!=|!~|=)"[^"]*")*)')
@@ -129,7 +132,7 @@ def by_kind(events):
 
 
 class Shape(unittest.TestCase):
-    def test_title_uid_and_five_questions_in_order_with_their_panels_below(self):
+    def test_title_uid_and_six_questions_in_order_with_their_panels_below(self):
         found = dashboard()
         self.assertEqual((found["title"], found["uid"]), ("Delivery over time", "workshop-delivery"))
         read, places = {}, [(p["gridPos"]["y"], p["gridPos"]["x"]) for p in found["panels"]]
@@ -150,18 +153,19 @@ class Shape(unittest.TestCase):
     def test_no_chart_has_more_than_five_series_whatever_steps_ran(self):
         dice = random.Random(1350)
         charts = {title: p for title, p in panels().items() if p["type"] not in ("stat", "table", "text")}
-        self.assertEqual({title: p["type"] for title, p in charts.items()}, {HOURS: "timeseries", SHARE: "timeseries"})
+        self.assertEqual({title: p["type"] for title, p in charts.items()}, {HOURS: "timeseries", SHARE: "timeseries", LOAD: "timeseries"})
+        columns = {HOURS: KINDS, SHARE: ["Sent work back"], LOAD: DRAWN}
         for steps in (1, 5, 30, *(dice.randint(6, 60) for _ in range(10))):
             log = [agent(n, dice.randint(1, 9 * DAY), step=dice.choice((f"step-{n}", "ai-review")), model=f"model-{n}") for n in range(steps)]
             for title, panel in charts.items():
-                rows = figures(title, [*log, agent(1, DAY, step="security")])
+                rows = figures(title, [*log, agent(1, DAY, step="security"), load(DAY)])
                 # each column is one series, as nothing splits the rows by a label
                 self.assertEqual([one["id"] for one in panel["transformations"]], ["convertFieldType"])
-                self.assertEqual([name for name in rows[0] if name != "time"], KINDS if title == HOURS else ["Sent work back"])
+                self.assertEqual([name for name in rows[0] if name not in ("time", "host")], columns[title])  # a chart for each host, so `host` splits nothing
                 self.assertEqual(len({row["time"] for row in rows}), len(rows))
                 *inputs, last = panel["targets"]  # Grafana draws an input that is not hidden as more series
                 self.assertEqual([one.get("hide", False) for one in (*inputs, last)], [True] * len(inputs) + [False])
-        self.assertLessEqual(len(KINDS), 5)
+        self.assertLessEqual(max(map(len, columns.values())), 5)
 
     def test_every_panel_is_empty_with_no_events(self):
         for title, panel in panels().items():
@@ -302,6 +306,35 @@ class Steps(unittest.TestCase):
             self.assertAlmostEqual(sum(row["Spend"] for row in rows), sum(one.get("usd", 0) for one in log))
             self.assertEqual(sum(row["Rounds"] for row in rows), sum("launch" in one and "check" not in one for one in log))
             self.assertEqual([row["Spend"] for row in rows], sorted((row["Spend"] for row in rows), reverse=True))
+
+
+def load(ts, host="a", **figures):
+    """A `machine` event of a tick. A figure of `None` is one the tick left out."""
+    fields = {"host": host, "cores": 8, "load": 1.0, "ram": 50.0, "swap": 0.0, "runs": 2, "steps": [], "agents": 3, "cpu": 40.0, "cpu_wait": 10.0, "memory_wait": 1.0, "io_wait": 5.0} | figures
+    return sent("machine", "machine", ts, **{name: value for name, value in fields.items() if value is not None})
+
+
+class Load(unittest.TestCase):
+    def rows(self, *log):
+        return [tuple(row.values()) for row in figures(LOAD, list(log))]
+
+    def test_the_figures_of_two_machines_stay_apart(self):
+        log = [load(600, "b", runs=7, cpu=90.0, cpu_wait=30.0, memory_wait=2.5, io_wait=8.0), load(600), load(900, runs=0, cpu=0.0, cpu_wait=0.0, memory_wait=0.0, io_wait=0.0)]
+        self.assertEqual(self.rows(*log), [(600_000, "a", 2, 40, 10, 1, 5), (600_000, "b", 7, 90, 30, 2.5, 8), (900_000, "a", 0, 0, 0, 0, 0)])
+
+    def test_a_missing_figure_is_a_gap_and_never_0(self):
+        self.assertEqual(self.rows(load(600, cpu=None, cpu_wait=None, memory_wait=None, io_wait=None), load(900, io_wait=None)), [(600_000, "a", 2, None, None, None, None), (900_000, "a", 2, 40, 10, 1, None)])
+        custom = panels()[LOAD]["fieldConfig"]["defaults"]["custom"]
+        self.assertFalse(custom["spanNulls"])
+        self.assertLess(custom["insertNulls"], 20 * 60 * 1000)  # a tick that is off shows as a gap too
+
+    def test_each_machine_gets_a_chart_and_runs_have_an_axis_of_their_own(self):
+        panel = panels()[LOAD]
+        self.assertEqual(panel["repeat"], "host")
+        self.assertEqual(panel["fieldConfig"]["defaults"]["unit"], "percent")
+        [override] = panel["fieldConfig"]["overrides"]
+        self.assertEqual(override["matcher"]["options"], "Live runs")
+        self.assertLessEqual({("unit", "none"), ("custom.axisPlacement", "right")}, {(one["id"], one["value"]) for one in override["properties"]})
 
 
 class Reviews(unittest.TestCase):

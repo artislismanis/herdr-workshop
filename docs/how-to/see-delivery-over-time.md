@@ -5,11 +5,11 @@ description: "Import the Delivery over time dashboard in Grafana, to see speed, 
 tags: ["telemetry", "delivery", "cost"]
 status: draft
 ---
-The **Delivery over time** dashboard asks five questions, from top to bottom. All its figures come from the events of workshop.
+Each part of the **Delivery over time** dashboard asks one question. All its figures come from the events of workshop.
 
-![The five parts of the page, with a week of real figures](see-delivery-over-time.png)
+![The page, with a week of real figures](see-delivery-over-time.png)
 
-This picture has the marks for merges on. The page opens with them off.
+This picture has the marks for merges on. The page opens with them off. The picture leaves out [How much can a machine take?](#how-much-can-a-machine-take).
 
 ## Import it
 
@@ -73,6 +73,16 @@ A wait or a round that runs over midnight counts on the day it began. A wait wit
 
 A review sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_SHOWN`. That is a sign of a fault and no proof of one. Your own rejections don't count.
 
+## How much can a machine take?
+
+**Runs and load on $host** has a chart for each machine you pick. It draws these figures of [the `machine` events](../reference/events.md#machine):
+
+- The live runs, on the right axis.
+- Processor use, on the left axis.
+- The share of time some task waited, one line each for processor, memory and disk.
+
+A gap means no figure came. The list of `host` comes from the telemetry of Claude Code. A machine with no `host` tag there isn't in the list. [Choose how many runs go at once](choose-run-limits.md) says how to read the chart.
+
 ## What changed?
 
 Each chart over time has two sorts of mark. **The marks on the charts** is a short key to them. Each sort has a switch at the top. The marks for merges are off at first, so turn on `Merges to herdr-workshop` to see them.
@@ -89,5 +99,7 @@ Each chart over time has two sorts of mark. **The marks on the charts** is a sho
 Over a long range, a query can also need more series than `max_query_series` allows. Loki then refuses it.
 
 **Hours of all runs by day** hits that limit first. The `loki` config in `telemetry/compose.yaml` sets it to 20,000.
+
+**Runs and load on $host** takes about 4,000 series for two weeks of one machine.
 
 After you change a limit in `compose.yaml`, [replace it and recreate the containers](track-claude-code-spend.md#change-the-set-up).

@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-29
+
+Added [choose how many runs go at once](how-to/choose-run-limits.md). It says how to set `max_active` and `max_load` from the new [`machine` event](reference/events.md#machine). The dashboard in [see delivery over time](how-to/see-delivery-over-time.md#how-much-can-a-machine-take) has a panel for it.
+
 ## 2026-12-28
 
 Rewrote [Track Claude Code spend](how-to/track-claude-code-spend.md) for a dashboard of five questions, with a picture of it.
