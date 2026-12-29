@@ -1016,7 +1016,7 @@ class Interventions:
         if not go:  # features/note.md, "A note cut short can leave the run stopped"
             return run
         if afresh and (spend := self._over_budget(run, run.current, None)):  # docs/reference/cost-and-trust.md, Cost
-            self._wait(run, spend, "budget")
+            self._wait(run, spend, "budget", word="budget")
             self._block(run)
             self.save(run)
             return run
