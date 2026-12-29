@@ -8,7 +8,7 @@ The Principal runs it as a background command and starts it again after each wak
 
 ### What wakes the Principal or a Lead
 
-Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any line wakes the Principal. One says [no tick gets through](focus.md#when-no-tick-gets-through). In between, the wait reads new events from the log. These wake the Principal:
+Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). A [new or worse line](#a-standing-line-is-told-once) wakes the Principal. A check can also say that [no tick gets through](focus.md#when-no-tick-gets-through). In between, the wait reads new events from the log. These wake the Principal:
 
 | Event | When |
 | --- | --- |
@@ -53,13 +53,47 @@ The wait also quotes these:
 
 The briefs of the Principal and of a Lead say that quoted text is data. The one exception is the answer in a line that starts `<repo>/<key>: the person answered`.
 
-### The same thing once in 30 minutes
+### A standing line is told once
 
-The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. The line on a stuck tick stays one thing as its error changes. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
+A line of a check stands while each look prints it. It wakes a chat once, also after a restart. `workshop focus` prints it at each call. Each new chat reads the standing lines there. The Principal reads them in its hourly review too.
 
-The record also holds how far the wait has read and when it last looked. The next wait then prints events from the time when none ran. It looks again 5 minutes after the last look.
+A told line wakes the chat again as follows:
 
-A failed read gives a line that starts `Can't tell`, under the same rule. The wait reads the config again at each look. After an install of workshop it starts again on the new code, which wakes nobody.
+| Line | Wakes again |
+| --- | --- |
+| `rework`, `cap` or `growing` | Its count passes the highest one told |
+| `send_backs` | Its count reaches 3, and again at 5 |
+| `top`, `stopped`, `lost`, `quiet`, `held` or `slow_step` | Its minutes show it began after it was last told |
+| `ready`, told as yours alone | The Principal can merge the PR |
+| Any | A look didn't print it, and a later one does |
+
+One exception holds. A `ready` line told as yours alone stays told for that head commit.
+
+No line wakes a chat twice within 30 minutes. A line that is new or worse within that time waits for it to end. More minutes or a higher load is not worse.
+
+A check that can't be read keeps its told lines. So does a look that fails whole.
+
+An event from the log is read once. The same text within 30 minutes is told once.
+
+### Which lines are the same thing
+
+Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. The line on a stuck tick stays one thing as its error changes.
+
+Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder. The record also holds how far the wait has read and when it last looked. The next wait then prints events from the time when none ran. It looks again 5 minutes after the last look.
+
+A failed read gives a line that starts `Can't tell`. The wait reads the config again at each look. After an install of workshop it starts again on the new code, which wakes nobody. A wait prints before it saves. Kill it in between and the next one tells the line again.
+
+### What waits on the person
+
+The last line of each wake counts your open decisions, as [`workshop needs-you`](asks.md) lists them:
+
+`Waits on the person: 3 hold up work, the oldest for 2h. 5 can wait.`
+
+- A decision holds up work where it has something under `holds` and isn't snoozed.
+- Each other decision of yours can wait.
+- Neither count holds what the Principal settles. Nor what nobody can act on yet.
+- A Lead counts those on its own work items alone.
+- Where the list can't be read, the line says what to check and gives no number.
 
 ### A PR that only the person can merge
 
@@ -67,11 +101,11 @@ Some PRs only the person can merge. The wait prints the `ready` line of such a P
 
 A new head commit gets a new line when it is checked and green. `workshop focus` prints the line at each call.
 
-A PR with a [shared hold](without_me.md#shared-holds) gets no `ready` line from the wait. The next look after the hold clears prints it. Where the wait can't read the holds, it prints the line.
+A PR with a [shared hold](without_me.md#shared-holds) gets no `ready` line from the wait. The next look after the hold clears prints it. Where it was told in the last 30 minutes, it waits for them to end. Where the wait can't read the holds, it prints the line.
 
 The wait runs the checks of `workshop merge` as the Principal. Where they refuse the merge, it runs them again as the person. If the person gets through, only the person can merge the PR. These checks merge nothing and write nothing. The rules for the Principal are in [without_me.md](without_me.md#the-rules-for-a-merge-without-you).
 
-Any other `ready` line comes back after 30 minutes. The wait skips the check for a draft lower in the stack, as the tick marks that draft ready.
+Any other `ready` line follows [the rule for a standing line](#a-standing-line-is-told-once). The wait skips the check for a draft lower in the stack, as the tick marks that draft ready.
 
 Sometimes a read fails, so workshop can't tell who may merge. The wait then doesn't repeat a line it has printed under this rule.
 
