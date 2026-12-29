@@ -140,7 +140,7 @@ class Asked(Old):
                 self.assertNotIn("sends nothing back", bullet.partition("An old security fault gets")[0])
                 for words in (
                     "turn the finding into `blocking`",
-                    "An old security fault gets no work item where the repo is public or workshop can't tell. Workshop puts it on a private list, takes it out of your report and sends nothing back. It blocks if workshop can't check its lines or can't save it.",
+                    "An old security fault gets no work item where the repo is public or workshop can't tell. Where it stays old, workshop puts it on a private list, takes it out of your report and sends nothing back. It blocks if workshop can't check its lines or can't save it.",
                     "Write about an old security fault only under its own heading",
                     "lacks a single `Breaks: none` line",
                     "keeps its label if it has one from an earlier round",

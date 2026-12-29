@@ -20,7 +20,7 @@ Each finding of `security` is a security fault. A finding of `ai-review` is one 
 
 Such a fault goes through the same rules, with these changes:
 
-- It never gets a work item, or keeps one from an earlier check
+- It gets no new work item, and an earlier one does not count
 - Where it stays old, workshop puts it on [the private list](private_faults.md) and sends nothing back
 - It becomes `blocking` where `git blame` can't check it, or where workshop can't save it
 
@@ -149,7 +149,7 @@ The test of the finding goes to the builder. `qa` then holds the rework to it, f
 
 Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test` and `by_line` name the rule that decided first.
 
-`faults` has the old security faults of a public repo, and each is in one of those lists too. `listed` has those on the private list. `unblamed` has those `git blame` couldn't check. `unsaved` has those workshop couldn't save. A fault in none of these three blocks, as the change caused it or made it worse.
+`faults` has the old security faults of a public repo, and each is in one of those lists too. `listed` has those on the private list. `unblamed` has those `git blame` couldn't check. `unsaved` has those workshop couldn't save. A fault that is not in `listed`, `unblamed` or `unsaved` is `blocking`. Its `Breaks:` line, its test or a changed line decided that.
 
 `by_public` is empty. Checks from before the private list have ids there.
 
