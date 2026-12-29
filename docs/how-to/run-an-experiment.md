@@ -63,6 +63,21 @@ jq -s --arg day '<first full day on the new code, as YYYY-MM-DD>' '
 ' ~/.local/state/workshop/events.jsonl
 ```
 
+### The lighter first-use hook
+
+[This trial](../../plugins/workshop/workshop/features/first_use_trial.md) sets the first-use hook of today against a lighter one in the Principal chat. They take turns, one for each stretch between two summaries. To turn it on, put this in `config.toml`:
+
+```toml
+[principal]
+first_use_trial = true
+```
+
+It starts at the next summary of the chat, or at the next new chat.
+
+Read it with `workshop stats`, or `workshop stats --json`. Wait until each version has 20 stretches. `lighter` wins where it meets your bar with no rise in refused calls or commands taken back.
+
+To end it, take the line out. The hook of today is back at the next call. Making `lighter` the only hook takes a code change.
+
 ## Stop when more stops helping
 
 For anything with passes or rounds, test 0, 1 and 2 of them. Keep the lowest count that no higher one beats.

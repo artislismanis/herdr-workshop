@@ -284,6 +284,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # allow = ["gh pr merge", "git restore"]   # deny rules the Principal may skip, by phrase
 # block_questions = true      # no question dialog in the Principal while a run is live. An open one stops the tab. false allows it
 # remote_control = false      # true starts the Principal with Remote Control on, so you can reach it from a phone
+# first_use_trial = false     # true takes turns between the first-use hook and a lighter one: workshop/features/first_use_trial.md
 
 # ── Live checks ──────────────────────────────────────────────────────────────────────────────────
 # A release step of the form: - Live check: `<recipe>` on `<repo>`, $<budget>, with `stack = true`
