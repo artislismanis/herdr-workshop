@@ -74,6 +74,8 @@ The stop lists each lost commit, its author and the command that puts it back. I
 
 To leave the listed commits out, push the branch by hand. Where git fails, workshop pushes nothing. A restack logs `check_failed`. Any other push stops the run.
 
+Workshop can't see a mark in [a run file it can't read](run-files.md#a-run-file-that-cant-be-read). While there is one, a push that would drop a change waits. That goes for commits of the run too. The next tick tries again.
+
 Known limits:
 
 - Workshop checks its own force pushes. A force push by hand can lose their work, or hide it from a later check.

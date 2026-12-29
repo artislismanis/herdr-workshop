@@ -38,7 +38,7 @@ from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import PrepareSource, Source, for_readers, owner, short_summary
 from .stops import mark
-from .store import FOCUS, Run, Store, Waits, write_whole
+from .store import FOCUS, Run, Store, Unreadable, Waits, write_whole
 from .throttle import Throttle
 from .tools import CommitRefused, Shadowed, Tools, slug, tracking_ref
 
@@ -224,6 +224,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         from .features import fresh_read, note as guidance  # here, as `workshop update` loads no feature file
 
         while run.stands == "working":
+            if run.check_of and self.store.exists(run.repo, run.check_of) and not self.store.peek(run.repo, run.check_of):
+                break  # each step of a check needs the run it reads: docs/reference/run-files.md
             if run.check_of and run.stopped_at:  # a check that stopped never carries on: features/second_check.md
                 return self._check_again(run)
             if run.wake_at > self.clock() and run.limit_cut.get("wake") == run.wake_at and not self.throttle.hold_steps() and self.throttle.fallen(run.limit_cut):
@@ -250,6 +252,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                         self.save(run)
                         continue
                     self._finish(run)
+                except (Unreadable, Waits) as stop:  # as in a step, below
+                    self._tell_once(run, str(stop), notify=False)
                 except (Stop, *STOPS) as stop:
                     if limit := limited_by(stop):
                         self._wait_for_github(run, limit)
@@ -323,6 +327,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 self._stopped(run, step, str(stop), code_of(stop), ran)
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
+                break
+            except (Unreadable, Waits) as stop:  # the same, until the run file is mended
+                self._tell_once(run, str(stop), notify=False)
                 break
             except Offline as stop:
                 if self._repeats_nothing(run, step) and not isinstance(stop, Limited):
@@ -673,12 +680,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         # An agent may have pushed before a move, so origin can hold old commits of the layers it sat on.
         on_branch = [r for r in self.store.all() if (r.repo, r.branch) == (run.repo, run.branch)]
         sat = [*known, *(r.below_head for r in on_branch), *(e[k] for r in on_branch for e in self.store.events(r) if e["type"] == "restacked" for k in ("was", "now") if e.get(k))]
-        if not run.held_theirs:
-            if not any(r.held_theirs for r in on_branch) and not self.tools.made_elsewhere(work, run.branch, tip, sat):
-                return
+        unread = self.store.left_out  # any of these can be on the branch, with the mark
+        if not run.held_theirs and (any(r.held_theirs for r in on_branch) or self.tools.made_elsewhere(work, run.branch, tip, sat)):
             run.held_theirs = True
             self.save(run)
+        if not run.held_theirs and not unread:
+            return
         if self.tools.lost_work(work, run.branch, tip, known) and (lost := self.tools.lost_work(work, run.branch, tip, sat)):
+            if unread:
+                raise Waits(f"{unread[0]} can't be read, so workshop can't tell whose commits a push of {run.branch} would drop. Nothing was pushed. Mend that file or put back a copy, then run `workshop doctor`")
             named = ", ".join(f"{one.commit} by `{safe_name(one.author)[:40]}`" for one in lost)
             back = " && ".join(one.back for one in lost)
             raise Stop(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed")

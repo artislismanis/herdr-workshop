@@ -108,7 +108,12 @@ Workshop can't tell which PR or worktree that run has. Until you mend the file, 
 - A run whose PR merged doesn't end yet.
 - Workshop keeps each worktree, branch and shared pane. `workshop status` gives the reason. Once you mend the file, run `workshop tidy <key>` for each run.
 
-Each other run goes through its own steps and pushes its own branch. The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual. On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
+Each other run goes through its own steps and pushes its own branch. Two acts wait too, and neither stops a run:
+
+- A [second check](../../plugins/workshop/workshop/features/second_check.md#a-check-that-waits) waits while the run it checks has the bad file.
+- A force push waits where it would drop a change. The bad file can hold [the mark of someone else's work](safety.md#work-of-others-on-a-branch).
+
+The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual. On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
 
 A [live check](../how-to/deploy.md#deploy) has run files of its own. While workshop can't read one, that check gives no verdict and starts no agent. Once the check is over budget, workshop ends its agent.
 
@@ -122,6 +127,7 @@ The files hold the names of the code, on every layer. `scripts/rename/` has each
 `workshop doctor` reads those tables too, through `old_names.py`. It fails on an old format, on a file or folder with an old name and on an old name in the config or a pipeline of yours. A plugin installed alone has no tables. The doctor then checks the format alone, and says so.
 
 It also fails on a run or state file that is empty, cut off or can't be read, and gives the path.
+
 ## Moving saved runs to the new names
 
 `scripts/move_state.py` moves the saved files to format 3 in one run, from format 1 or 2. The names come from `scripts/rename/`. With no flag it prints each change and writes nothing. [Move the saved files](../how-to/move-saved-files.md) has the steps.

@@ -6,9 +6,12 @@ import io
 import json
 import random
 import unittest
+from dataclasses import replace
 from unittest import mock
 
+import test_finding_1268_mark_outlives_the_log
 import test_live_check
+import test_protected_edit_rights
 import test_run_format
 import test_second_ai_review
 import test_second_check
@@ -16,11 +19,12 @@ import test_workstream_lead
 from cli_patch import cli_patch
 from fakes import Case, to_draft
 from test_land import RED, URL
+from test_engine_dropping import git
 from test_shared_holds import LOWER, Holds
 from workshop import tick
 from workshop.engine import SWEEPS
 from workshop.engine_base import APPROVALS, DROPPED, MERGE_HEADS, MERGES, MERGING, SETTINGS, UPDATES
-from workshop.features import land_soon, leftovers, rate, slots
+from workshop.features import land_soon, leftovers, protected_edit, rate, slots
 from workshop.features.status import show_status
 from workshop.merging import cancel, finish_saved, refused_to, tell_run
 from workshop.shell import ToolError
@@ -45,10 +49,10 @@ class Broken:
     def mend(self):
         self.path.write_bytes(self.whole)
 
-    def breaks(self, name):
+    def breaks(self, name, *cut):
         """The file breaks during the tick, as this tool is called."""
         real = getattr(self.tools, name)
-        return mock.patch.object(self.tools, name, lambda *given, **more: (self.cut(), real(*given, **more))[1])
+        return mock.patch.object(self.tools, name, lambda *given, **more: (self.cut(*cut), real(*given, **more))[1])
 
 
 def only_its_own(case):
@@ -390,6 +394,90 @@ class SecondCheck(Broken, test_second_check.Checks):
         self.mend()
         self.tick()
         self.assertEqual(len(self.checks()), 1)
+
+    def test_a_check_never_stops_over_the_file_of_its_delivery(self):
+        unsent = {"worktree": "", "pane": "", "step_pane": "", "step_agent": "", "phase": ""}
+        for fields, midway in ((unsent, False), ({}, False), ({}, True)):
+            with self.subTest(fields=fields, midway=midway):
+                self.doCleanups()
+                self.setUp()
+                self.delivery()
+                self.tick()
+                self.engine.store.save(replace(self.checks()[0], **fields))
+                sent = len(self.tools.prompts)
+                with self.breaks("turn_end", "DE-1", "repo") if midway else contextlib.nullcontext(self.cut("DE-1", "repo")):
+                    for _ in range(2):
+                        self.report(test_second_check.SAFE)
+                self.assertEqual((self.path.read_text(encoding="utf-8"), self.checks()[0].stands, len(self.tools.prompts)), ("{", "working", sent))
+                self.mend()
+                self.engine.advance(self.checks()[0])
+                self.assertEqual(self.report(test_second_check.SAFE).how, "reviewed")
+
+    def test_a_retry_of_a_stopped_check_is_refused_and_nothing_is_saved(self):
+        check = self.checked(test_second_check.NO_VERDICT)
+        self.cut("DE-1", "repo")
+        before = (self.checks(), self.engine.store.history())
+        with self.assertRaisesRegex(Unreadable, str(self.path)):
+            self.engine.retry(check)
+        self.assertEqual((self.checks(), self.engine.store.history()), before)
+
+
+@only_its_own
+class ForcePush(Broken, test_finding_1268_mark_outlives_the_log.MarkOutlivesTheLog):
+    """A push that replaces the branch, with real git. The run is at its draft PR."""
+
+    def at_its_pr(self):
+        run = self.run_on_top("working")
+        run.step = run.index_of("open-pr")
+        self.engine.store.save(run)
+        return run
+
+    def push(self):
+        """Two ticks, and what they leave: where the run stands, and what the log says of the wait."""
+        for _ in range(2):
+            run = self.engine.advance(self.engine.store.load("r", "DE-1"))
+        return run.stands, [e["reason"] for e in self.engine.store.events(run) if str(self.path) in e.get("reason", "")]
+
+    def test_work_marked_by_a_run_that_is_left_out_stays_on_origin(self):
+        theirs = self.take_theirs_long_ago()
+        self.all_as_one(theirs)
+        self.engine.store.save(replace(self.at_its_pr(), key="ci-1", fixing=True))
+        self.push_and_forget(self.engine.store.load("r", "ci-1"), theirs)
+        git(self.work, "rebase", "-q", "--onto", self.below_head, "HEAD~1")
+        was = self.tip()
+        self.cut("ci-1", "r")
+        stands, said = self.push()
+        self.assertEqual((stands, len(said), self.tip()), ("working", 1, was), said)
+        self.mend()
+        self.assertEqual((self.push()[0], self.tip()), ("stop", was))
+        self.assertIn("drop work that isn't clearly this run's", self.engine.store.load("r", "DE-1").reason)
+
+    def test_a_commit_of_the_run_waits_and_a_push_that_drops_nothing_goes(self):
+        run = self.at_its_pr()
+        git(self.work, "commit", "-q", "--amend", "-m", "ours again")
+        now = self.commit(self.work, "more")
+        self.cut()
+        self.engine._push(run, self.work)
+        self.assertEqual(self.tip(), now)
+        git(self.work, "reset", "-q", "--hard", "HEAD~1")
+        self.assertEqual((self.push()[0], self.tip()), ("working", now))
+        self.mend()
+        self.push()
+        self.assertEqual(self.tip(), git(self.work, "rev-parse", "HEAD"))
+
+
+@only_its_own
+class ProtectedFiles(Broken, test_protected_edit_rights.PrText):
+    def test_one_bad_file_holds_up_no_other_pr_and_loses_no_line(self):
+        self.on_github()
+        sent, line = [], {"lines": {".mcp.json": "- `.mcp.json`: it moved"}, "branch": [".mcp.json"]}
+        self.tools.edit_pr_body = lambda work, pr, text: sent.append(pr)
+        self.engine.store.write(protected_edit.LISTED, {key: {"repo": "repo", "key": key, "found": line} for key in ("ci-6", "DE-1")})
+        self.cut("ci-6", "repo")
+        for listed in (["DE-1"], ["DE-1", "ci-6"]):
+            protected_edit.tick_ended(self.engine, {})
+            self.assertEqual(sent, listed)
+            self.mend()
 
 
 if __name__ == "__main__":
