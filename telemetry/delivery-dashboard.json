@@ -677,7 +677,7 @@
           "refId": "B",
           "datasource": { "type": "__expr__", "uid": "__expr__" },
           "type": "sql",
-          "expression": "SELECT ts * 1000 AS `time`, host, NULLIF(runs, '') * 1 AS `Live runs`, NULLIF(cpu, '') * 1 AS `Processor use`, NULLIF(cpu_wait, '') * 1 AS `Waited for processor`, NULLIF(memory_wait, '') * 1 AS `Waited for memory`, NULLIF(io_wait, '') * 1 AS `Waited for disk` FROM A WHERE host <> '-' ORDER BY ts * 1, host"
+          "expression": "SELECT MAX(ts * 1000) AS `time`, MAX(host) AS host, MAX(NULLIF(runs, '') * 1) AS `Live runs`, MAX(NULLIF(cpu, '') * 1) AS `Processor use`, MAX(NULLIF(cpu_wait, '') * 1) AS `Waited for processor`, MAX(NULLIF(memory_wait, '') * 1) AS `Waited for memory`, MAX(NULLIF(io_wait, '') * 1) AS `Waited for disk` FROM A WHERE host <> '-' GROUP BY CONCAT(ts, ' ', host) ORDER BY `time`, host"
         }
       ],
       "transformations": [
