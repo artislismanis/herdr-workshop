@@ -5,6 +5,7 @@ import fnmatch
 import inspect
 import io
 import os
+import re
 import select
 import subprocess
 import sys
@@ -106,7 +107,7 @@ echo "doctor $(git rev-parse --short HEAD) $*" >> "$LOG"
 [ -e "$LOG.fail-doctor-$(git rev-parse --short HEAD)" ] && echo "FAIL thing: bad" && echo "ok   fine" && exit 1
 exit 0
 """
-GREEN = [{"name": "ci", "state": "SUCCESS", "link": ""}]
+GREEN = [{"name": "test", "state": "SUCCESS", "link": ""}]
 
 
 class Clone(unittest.TestCase):
@@ -232,9 +233,41 @@ class Update(Clone):
             self.tools.commit_checks.return_value = [*GREEN, {"name": "lint", "state": state, "link": ""}]
             self.refused(pattern)
         self.tools.commit_checks.return_value = []
-        self.refused("no checks")
+        self.refused("has no passed test check")
         self.tools.commit_checks.side_effect = ToolError("gh api failed: offline")
         self.refused("offline")
+
+    def test_without_a_passed_test_check_it_waits_and_says_so(self):
+        self.merge()
+        unpassed = r"has no passed test check\."
+        for results, pattern in (
+            ([("Dependabot", "SUCCESS")], unpassed),
+            ([("Analyze", "SUCCESS")], unpassed),
+            ([("test (1)", "SUCCESS")], unpassed),
+            ([("Test", "SUCCESS")], unpassed),
+            ([("test", "SKIPPED")], unpassed),
+            ([("test", "NEUTRAL")], unpassed),
+            ([("test", "SUCCESS"), ("test", "SKIPPED")], unpassed),
+            ([("Analyze", "FAILURE")], "has a red check: Analyze and no passed test check"),
+            ([("Analyze", "IN_PROGRESS")], "has a running check: Analyze and no passed test check"),
+            ([("test", "FAILURE")], r"has a red check: test\.$"),
+            ([("test", "IN_PROGRESS")], r"has a running check: test\.$"),
+        ):
+            with self.subTest(results):
+                self.tools.commit_checks.return_value = [{"name": name, "state": state, "link": ""} for name, state in results]
+                self.refused(pattern)
+
+    def test_a_passed_test_check_installs_alone_or_beside_other_passed_checks(self):
+        for others in ((), ("Dependabot", "Analyze")):
+            with self.subTest(others):
+                self.tools.commit_checks.return_value = [*GREEN, *({"name": name, "state": "SUCCESS", "link": ""} for name in others)]
+                self.assertEqual(updates.guard_checks(self.tools, self.clone, self.first), "waited")
+
+    def test_ci_has_a_job_that_posts_the_check_the_install_asks_for(self):
+        ci = (Path(__file__).resolve().parents[3] / ".github/workflows/ci.yml").read_text()
+        found = re.search(rf"^  {updates.REQUIRED_CHECK}:\n((?: {{4}}.*\n| *#.*\n|\n)*)", ci, re.M)
+        self.assertIsNotNone(found)
+        self.assertNotRegex(found[1], r"(?m)^ {4}name:")  # a name would rename the check
 
     def test_a_failed_dependabot_job_is_no_check_at_all(self):
         new = self.merge()
@@ -242,7 +275,7 @@ class Update(Clone):
         runs = {1: DEPENDABOT, 2: OWN}
         with mock.patch("workshop.updates.github_repo", return_value="o/r"):
             with github({new: [job(1)]}, runs):
-                self.refused("no checks")
+                self.refused("has no passed test check")
             with github({new: [job(1), job(2, "test", "success")]}, runs):
                 self.update()
         self.assertEqual(self.head(self.clone), new)
