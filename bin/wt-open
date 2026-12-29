@@ -21,14 +21,22 @@ fi
 [ $# -eq 1 ] && [ "${1:0:1}" != - ] || { echo "Usage: wt-open <branch|pr:N> | wt-open --rm <branch>" >&2; exit 2; }
 
 create=(--create)
-case "$1" in pr:*) create=() ;; esac
+hooks=()
+case "$1" in
+  pr:*)
+    create=()
+    # A fork, or no answer: docs/reference/safety.md.
+    [ "$(gh pr view "${1#pr:}" --json isCrossRepository --jq .isCrossRepository)" = false ] || hooks=(--no-hooks)
+    ;;
+esac
 # wt refuses --create for a branch that exists, so a rerun switches to it.
 git show-ref --verify --quiet "refs/heads/$1" && create=()
 
-result="$(wt switch "${create[@]}" "$1" --no-cd --format=json)" || exit $?
+result="$(wt switch "${create[@]}" "$1" --no-cd "${hooks[@]}" --format=json)" || exit $?
+path="$(jq -r '.path // empty' <<<"$result")"
+[ ${#hooks[@]} -eq 0 ] || printf 'wt-open: set-up left out. To run it: wt -C %q hook pre-start\n' "$path" >&2
 [ -n "${HERDR_ENV:-}" ] || exit 0
 
-path="$(jq -r '.path // empty' <<<"$result")"
 [ -n "$path" ] || { echo "wt returned no worktree path for $1." >&2; exit 1; }
 branch="$(jq -r '.branch // empty' <<<"$result")"
 herdr worktree open --cwd "$(root_of "$path")" --path "$path" --label "${branch:-$1}" --no-focus >/dev/null

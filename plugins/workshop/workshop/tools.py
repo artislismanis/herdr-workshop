@@ -1413,8 +1413,14 @@ class Tools:
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
         run("git", "fetch", "origin", base, cwd=repo)
-        path = self._wt_switch(repo, f"pr:{number}")
+        path = self._wt_switch(repo, f"pr:{number}", *([] if self._own_branch(repo, number) else ["--no-hooks"]))  # docs/reference/safety.md
         return path, run("git", "branch", "--show-current", cwd=path).strip()
+
+    def _own_branch(self, repo: Path, number: str) -> bool:
+        try:
+            return run_json("gh", "pr", "view", number, "--json", "isCrossRepository", cwd=repo)["isCrossRepository"] is False
+        except ToolError:  # no answer counts as a fork
+            return False
 
     def checkout_at(self, repo: Path, path: Path, commit: str, base: str, branch: str) -> None:
         """A checkout of one commit on no branch, for a second check. The base is fetched, as what's new is told from it."""
