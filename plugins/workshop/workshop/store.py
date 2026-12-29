@@ -106,6 +106,8 @@ class Run:
     reworking: list[str] = field(default_factory=list)  # the [sender, step, round] of a send-back, until that step ends, for where.md
     denied_step: dict[str, list[str]] = field(default_factory=dict)  # by step id, the program and rule of each call denied it. Never the command
     tidied_from: str = ""  # the worktree it had, as its transcripts are still found by that path
+    set_aside: list[dict[str, str]] = field(default_factory=list)  # checkouts that stayed while the checks after a merge got a new one
+    unremoved: bool = False  # a merged run's checkout that workshop couldn't remove
     said_outside: str = ""  # what the last stop sent in place of the reason, after a denial
     denied_seen: list[str] = field(default_factory=list)  # ids of the denied calls already logged, so none is logged twice
     pr: str = ""
