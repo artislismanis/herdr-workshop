@@ -262,7 +262,7 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 A test run through `workshop suite` takes cores from one pool first. [`test_cores`](config.md#top-level-keys) sets the size of the pool. A run keeps to its cores until the command ends, even if its workers still run.
 
-`qa`, `proof`, hidden tests and finding tests take cores by themselves. An agent is [refused a test command](safety.md#an-agents-test-commands) that takes none. Named test files run like this:
+`qa`, `proof`, hidden tests and finding tests take cores by themselves. A hook refuses an agent [the common test commands](safety.md#an-agents-test-commands) outside `workshop suite`. Named test files run like this:
 
 ```bash
 workshop suite --files -- uv run pytest -n 4 tests/test_x.py

@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import hidden  # noqa: E402
 from workshop.engine_base import FULL_SUITE, NAMED_TESTS  # noqa: E402
-from workshop.features.test_minutes import RUNNERS_ENV, guarded, unpooled  # noqa: E402
-from workshop.tools import LOCAL_SETTINGS, with_guard  # noqa: E402
+from workshop.features.test_minutes import unpooled  # noqa: E402
+from workshop.tools import with_guard  # noqa: E402
 import test_engine_proof  # noqa: E402  as modules, so their tests aren't collected here again
 import test_engine_proof_hidden  # noqa: E402
 import test_engine_steps  # noqa: E402
@@ -73,16 +73,15 @@ class Guard(unittest.TestCase):
     def test_your_own_session_is_left_alone_after_a_resume(self):
         self.assertEqual(self.resumed(PLAIN, role="").returncode, 0)
 
-    def test_the_runners_of_the_repo_count(self):
-        settings = {"env": {RUNNERS_ENV: json.dumps(["cargo test"])}}
-        self.write(self.flag, settings)
-        self.write(self.tmp / LOCAL_SETTINGS, settings)
+    def test_any_other_runner_goes_through(self):
+        """The limit in docs/reference/safety.md, "An agent's test commands"."""
         for hook in (self.fresh, self.resumed):
-            with self.subTest(hook.__name__):
-                self.assertEqual(hook("cargo test --all").returncode, 2)
+            for command in ("cargo test --all", "make test", "bash run-tests.sh"):
+                with self.subTest(hook=hook.__name__, command=command):
+                    got = hook(command)
+                    self.assertEqual((got.returncode, got.stderr), (0, ""))
 
     def test_each_way_to_run_a_test_is_found(self):
-        runners = {"pytest", "bats", "unittest", "npm test"}
         for command, program in (
             (PLAIN, "pytest"),
             ("cd /w && timeout 600 uvx --with pytest-xdist pytest -n 4 tests/test_x.py", "pytest"),
@@ -90,6 +89,7 @@ class Guard(unittest.TestCase):
             ("bats --jobs 16 tests/", "bats"),
             ("npm run test", "npm test"),
             ("bash -c 'cd /w && pytest -n 16'", "pytest"),
+            ("timeout 60 sh -ec \"bash -lc 'bats tests'\"", "bats"),
             ("workshop suite -- pytest a && pytest b", "pytest"),
             ("/w/tests/test_x.py", "test_x.py"),
             ("workshop suite -- pytest tests", ""),
@@ -98,52 +98,7 @@ class Guard(unittest.TestCase):
             ("bash -c 'echo pytest'", ""),
         ):
             with self.subTest(command):
-                self.assertEqual(unpooled(command, runners), program)
-
-    def test_the_commands_of_a_repo_make_only_their_own_guarded_a_test_run(self):
-        """For each command: calls that run tests, then calls that don't."""
-        for command, run, other in (
-            ('dbt test --select "$TEST" --target ci', ("dbt test", "uv run dbt test -s x", "bash -c 'dbt test'"), ("dbt compile", "dbt run", "dbt ls", "dbt build")),
-            ('dbt --debug test --select "$TEST"', ("dbt --debug test --select x",), ("dbt --debug compile",)),
-            ('docker compose run --rm app pytest "$TEST"', ("docker compose run --rm app pytest -n 16 a", "docker compose run --rm app sh -c 'cd /w && pytest a'"), ("docker ps", "docker compose logs db", "docker compose run --rm app bash")),
-            ('docker compose -f test.yml run --rm test ./run.sh "$TEST"', ("docker compose -f test.yml run --rm test ./run.sh a",), ("docker compose -f test.yml logs test", "docker compose -f test.yml run --rm test bash")),
-            ('docker compose run app bash -c \'dbt test -s "$TEST"\'', ("docker compose run app bash -c 'dbt test'", "docker compose run app dbt test"), ("docker compose run app bash -c ls", "dbt test")),
-            ('docker run -e T="$TEST" app ./run.sh', ("docker run -e T=a app ./run.sh",), ("docker run -e A=1 app ls",)),
-            ('kubectl exec pod -- pytest "$TEST"', ("kubectl exec pod -- pytest a",), ("kubectl exec pod -- ls",)),
-            ('uv run python manage.py test "$TEST"', ("python3 manage.py test a", "uv run manage.py test"), ("python manage.py makemigrations", "uv run python manage.py check")),
-            ('export T="$TEST"; for t in "$T"; do dbt test -s "$TEST"; done', ("dbt test",), ("export A=1", "for f in a b; do cat $f; done")),
-            ('npm --prefix web run e2e -- "$TEST"', ("npm --prefix web run e2e",), ("npm --prefix web run build", "npm install")),
-            ('npm --prefix web test -- "$TEST"', ("npm --prefix web test",), ("npm --prefix web run build", "npm --prefix web ci")),
-            ('node --import tsx --test "$TEST"', ("node --import tsx --test a.ts",), ("node --import tsx scripts/gen.ts", "node -v")),
-            ('node --test -- "$TEST"', ("node --test a.js",), ("node build.js",)),
-            ('ruby -Ilib -Itest "$TEST"', ("ruby -Ilib -Itest test/a_test.rb",), ("ruby -Ilib scripts/gen.rb",)),
-            ('phpunit --colors=always tests --testdox --filter="$TEST"', ("phpunit --colors=always tests/a/FooTest.php",), ("phpunit --version",)),
-            ('go test ./... -run "$TEST"', ("go test ./pkg", "go test -race ./..."), ("go build ./...", "go vet")),
-            ('./run.sh "tests/unit-$TEST"', ("./run.sh tests/unit-a",), ("./run.sh tests/e2e-a",)),
-            ('yarn workspace app test "$TEST"', ("yarn workspace app test a",), ("yarn workspace app build",)),
-            ('npx vitest run "$TEST"', ("npx vitest a",), ("npx tsc",)),
-            ('./check.sh "$TEST"', ("./check.sh a",), ("./other.sh a",)),
-        ):
-            for key, commands in (("test", {"test": command}), ("touched", {"touched": {"*": command.replace("$TEST", "{files}")}})):
-                runners = set(guarded(commands))
-                for call in run:
-                    with self.subTest(command=command, key=key, runs=call):
-                        self.assertNotEqual(unpooled(call, runners), "")
-                for call in other:
-                    with self.subTest(command=command, key=key, other=call):
-                        self.assertEqual(unpooled(call, runners), "")
-
-    def test_the_qa_command_makes_only_its_guarded_a_test_run(self):
-        runners = set(guarded({"qa": ["./lint.sh", "cargo test --all", "npm run test:e2e", "npm --prefix web test", "npm --prefix tests run lint", "mvn -q test"]}))
-        self.assertEqual([unpooled(call, runners) for call in ("cargo test a", "npm run test:e2e", "npm --prefix web test a", "mvn -q test")], ["cargo test", "npm run test:e2e", "npm --prefix web test", "mvn -q test"])
-        for call in ("cargo build", "npm run lint", "./lint.sh", "npm --prefix web run build", "npm --prefix tests run lint", "mvn -q package"):
-            with self.subTest(call):
-                self.assertEqual(unpooled(call, runners), "")
-
-    def test_a_call_with_the_options_of_a_repo_in_another_order_goes_through(self):
-        """The limit in docs/reference/safety.md, "An agent's test commands"."""
-        runners = set(guarded({"test": 'docker compose run --rm app ./run.sh "$TEST"'}))
-        self.assertEqual([bool(unpooled(call, runners)) for call in ("docker compose run --rm app ./run.sh a", "docker compose run app --rm ./run.sh a", "docker compose run app ./run.sh a")], [True, False, False])
+                self.assertEqual(unpooled(command), program)
 
     def test_each_prompt_on_a_full_suite_says_how_to_run_named_files(self):
         for text in (FULL_SUITE, NAMED_TESTS, (PLUGIN.parents[1] / "claude" / "rules" / "workbench.md").read_text(encoding="utf-8")):

@@ -110,7 +110,7 @@ def guard_main(root: Path) -> int:
         if local.exists() and (refused := spacing.refusal(stdin, local)):
             return refused
         # A session of yours in a delivered worktree keeps these settings, and its tests are its own affair.
-        return unpooled_refusal(stdin, local) if run_agent(root, stdin, dict(os.environ)) else ""
+        return unpooled_refusal(stdin) if run_agent(root, stdin, dict(os.environ)) else ""
 
     return spacing.answer(judge)
 

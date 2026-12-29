@@ -84,12 +84,7 @@ class Steps:
         before, wrote = self._keeping(run)
         effort, ttl = _effort_and_ttl(step, run.reviewing)
         mark = self._mark(run, name) if step.get("id") == app_evidence.STEP else ""
-        from .features import test_minutes  # here, as `workshop update` loads no feature file
-
-        env = livecheck.env_of(livecheck.folder(self.store, run.repo, run.key)) if step.get("id") == "live-check" else {}
-        if more := test_minutes.guarded(run.commands):  # for the guard on its test commands
-            env = env | {test_minutes.RUNNERS_ENV: json.dumps(more)}
-        launch = launch_profile(step | {"workshop_commands": LIVE_CHECK_STEP["workshop_commands"]} if step.get("id") == LIVE_CHECK_STEP["id"] else step, Path(run.worktree), skills=self._keeps_skills(run, step), hidden_tests=self._kept_from(run, step), mark=mark, tags=_tags(run, step), env=env or None)
+        launch = launch_profile(step | {"workshop_commands": LIVE_CHECK_STEP["workshop_commands"]} if step.get("id") == LIVE_CHECK_STEP["id"] else step, Path(run.worktree), skills=self._keeps_skills(run, step), hidden_tests=self._kept_from(run, step), mark=mark, tags=_tags(run, step), env=livecheck.env_of(livecheck.folder(self.store, run.repo, run.key)) if step.get("id") == "live-check" else None)
         self._guard_pane(run, pane)
         run.launched_at = self.clock()
         self._wrote_kind(run, self.tools.kind(bool(step.get("read_only"))), name == run.agent)

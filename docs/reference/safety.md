@@ -160,19 +160,7 @@ A hook of workshop refuses a Bash call that runs tests outside the [pool of core
 
 It looks for `pytest`, `unittest`, `bats` and `npm test`. It also takes a `test_*.py` or `*_test.py` file run by its path. It reads inside `sh -c`, `bash -c` and `zsh -c` too.
 
-For the agent of a step, it also looks for calls that start like a test command of your repo:
-
-- From `test` and `touched`, it takes the words up to `$TEST` or `{files}`, in order. With `node --test "$TEST"`, it refuses `node --test a.js` and allows `node build.js`.
-- With `node "$TEST"`, the only word it has is `node`. It then refuses all `node` calls.
-- It drops the options right before the test where a subcommand or path comes before them. With `dbt test --select "$TEST"`, it refuses each `dbt test`.
-- Where the words end in a path, paths below it match too.
-- From `qa`, it takes a call with `test` in the name of its program. For `npm`, `make`, `go` and the like, `test` in the subcommand counts too.
-
-These get past:
-
-- A script that runs tests, or a `make` call that your commands don't have. Run a script as `workshop suite --files -- bash <script>`, and put `make` calls in one.
-- A call with the words of your command in another order. The same goes for a word left out or put in between.
-- A call with a full path where your command has a short one.
+The hook is best effort: any other call goes through, such as `make test` or a script. Run a script as `workshop suite --files -- bash <script>`, and put `make` calls in one.
 
 ### Checks where the act happens
 
