@@ -1,6 +1,7 @@
 """Moves runs through their pipelines. It holds no state between calls: every decision
 reads the run's file and an outside fact, so any process can take over from any point."""
 
+import contextlib
 import hashlib
 import re
 import sys
@@ -388,7 +389,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             from .features import fresh_read  # here, as `workshop update` loads no feature file
 
             fresh_read.saving(self, run)
-        self.store.save(run)
+        self._save_timed(run)
         try:
             where.write(self.store.files(run), run)  # a convenience copy: the state file above is the record
         except STOPS as failed:
@@ -397,6 +398,23 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as unlogged:  # the same fault can stop the log, and the save still finishes
                 print(f"workshop: where.md: {failed}; and the log: {unlogged}", file=sys.stderr)
         self.show(run)
+
+    def _save_timed(self, run: Run) -> None:
+        """Saves the run, and times and logs its hold: features/hold.md."""
+        was = None
+        with contextlib.suppress(FileNotFoundError, ValueError):  # a new run, or a file the save replaces
+            was = self.store.load(run.repo, run.key)
+        held = bool(was and was.hold_reason)
+        if not run.hold_reason:
+            run.hold_since = 0.0
+        elif not held:
+            run.hold_since = self.clock()
+        anew = held and run.hold_since != was.hold_since
+        self.store.save(run)
+        if held and (anew or not run.hold_reason):
+            self.store.event(run, "hold_over")
+        if run.hold_reason and (anew or not held):
+            self.store.event(run, "hold_began", reason=run.hold_reason)
 
     def show(self, run: Run, word: str = "") -> None:
         """`word` is what the sidebar says of the run, once what's settled or put aside is known. A save knows only the run's own word."""
