@@ -900,7 +900,7 @@ def decide_queue(engine: Engine, cfg: dict[str, Any], one: Found, choice: str) -
     return 0
 
 
-def add(engine: Engine, file: str) -> str:
+def add(engine: Engine, file: str, warned: list[str] | None = None) -> str:
     try:
         text = Path(file).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as failed:
@@ -916,7 +916,11 @@ def add(engine: Engine, file: str) -> str:
     with locked_state(engine) as state:
         number = give_number(state)
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
-        engine.store.note("workshop", "asks", "asked", decision=number, runs=refs_of(held["holds_up"]))
+        named = refs_of(held["holds_up"])
+        engine.store.note("workshop", "asks", "asked", decision=number, runs=named)
+    if warned is not None:
+        known = {name(run) for run in engine.store.all()}
+        warned += [f"No run `{ref}`, so nothing holds it." for ref in named if ref not in known] if named else ["Its `Holds up:` line holds no run."]
     return f"Added decision {number}."
 
 
@@ -940,7 +944,10 @@ def decide_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked:
 def ask_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
     if argv[1] == "drop" and len(argv) < 3:
         raise ToolError("Say `workshop ask drop <number>`.")
-    print(drop(engine, argv[2]) if argv[1] == "drop" else add(engine, argv[1]))
+    warned: list[str] = []
+    print(drop(engine, argv[2]) if argv[1] == "drop" else add(engine, argv[1], warned))
+    for said in warned:
+        print(f"workshop: {said} Name each run as `<repo>/<key>`.", file=sys.stderr)
 
 
 COMMANDS = {

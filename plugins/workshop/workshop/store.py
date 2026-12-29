@@ -263,6 +263,7 @@ class Run:
     rerun_red: str = ""  # the head whose failed Actions checks the ci step is to rerun, as an agent asked
     reran: dict[str, list[str]] = field(default_factory=dict)  # by head, the checks workshop's rules have rerun on it
     refused: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each check whose rerun was refused, and why
+    reran_runs: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each run or build a rule asked to rerun, as its link up to the number. Holds why one was refused, else nothing
     left_red: dict[str, list[str]] = field(default_factory=dict)  # by the head `ci` passed on with failed checks, a line for each
     red_base: dict[str, Any] = field(default_factory=dict)  # the logs `ci` has read and, with a `head`, its wait for the base: features/red_base.md
     left_alone: list[str] = field(default_factory=list)  # proposals you approved that weren't done, and why. A later failure overwrites reason

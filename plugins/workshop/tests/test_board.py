@@ -122,7 +122,7 @@ class Deliveries(unittest.TestCase):
     def test_the_machine_shows_when_it_can_be_read(self):
         found = {"cpu": 40, "cores": 8, "ram": 80, "memory": 31.4, "cpu_peak": 90, "ram_peak": 85}
         line = Line(usage_line({"5h": (58.0, 2880)}, found))
-        self.assertEqual(line.text.split(), ["5h", "58%", "(48m)", "CPU", "40%", "of", "8", "RAM", "80%", "of", "31G"])
+        self.assertEqual(line.text.split(), ["plan", "5h", "58%", "(48m)", "CPU", "40%", "of", "8", "RAM", "80%", "of", "31G"])
 
     def test_time_to_go_reads_like_claudes_status_line(self):
         self.assertEqual([to_go(s) for s in (300, 16740, 190000)], ["5m", "4h39m", "2d4h"])
@@ -137,8 +137,8 @@ class Deliveries(unittest.TestCase):
         text = joined(usage_view(rows, [], None, now, WIDE, {"5h": (6.0, 4.6 * 3600), "7d": (24.0, (4 * 24 + 1) * 3600)}))
         self.assertLess(text.index("Limits"), text.index("Machine"))
         self.assertNotIn("Spend, last 7 days", text)
-        self.assertIn("at this pace: 75% by the reset, lasts", text)
-        self.assertIn("57% by the reset, lasts, 43% spare", text)
+        self.assertIn("at this pace: 75% lasts to the reset", text)
+        self.assertIn("57% lasts to the reset, 43% spare", text)
         self.assertIn("resets Thu 04:06 (4h36m)", text)
         self.assertIn("A full 5h window takes about 10% of the week.", text)
         self.assertIn("Room: the week has about 8 full 5h windows left", text)
