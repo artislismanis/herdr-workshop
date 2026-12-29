@@ -344,10 +344,15 @@ class Proof:
         files = self.store.files(run)
         # Only where they ran, so a proof that ends before them counts as neither a pass nor a failure.
         red = [line["line"] for line in run.hidden_red] if self._hidden_tests(run) else None
+        green = [
+            {"key": self._line_key(run, entry), "line": self._line_text(run, entry["line"])}
+            for at, entry in enumerate(self._hidden_tests(run))
+            if _exit_result(hidden.command_file(files, f"proof-hidden-{at}", "exit")) == "0"
+        ]
         if not run.bug:
             failed, waved = self._hidden_failures(run)
             problems, wrong = hidden_check.judge(self, run, step, failed)
-            self._proof_done(run, step, problems, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red)
+            self._proof_done(run, step, problems, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
             return
         results = {name: _exit_result(files / f"proof-{name}.exit") for name in ("base", "head")}
         if not results["base"]:  # read again, as a crash since can have emptied it
@@ -359,7 +364,7 @@ class Proof:
         runs = [self._run_report(run, name, results[name]) for name in ("base", "head")]
         failed, waved = self._hidden_failures(run)
         kept, wrong = hidden_check.judge(self, run, step, failed)
-        self._proof_done(run, step, [*problems, *kept], f"{at_base}, green with the change.", runs=runs, results=results, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red)
+        self._proof_done(run, step, [*problems, *kept], f"{at_base}, green with the change.", runs=runs, results=results, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
 
     def _run_report(self, run: Run, side: str, result: str, title: str = "") -> str:
         log = self.store.files(run) / f"proof-{side}.log"
@@ -411,10 +416,11 @@ class Proof:
         report = self._report(run, step)
         return report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
 
-    def _proof_done(self, run: Run, step: dict[str, Any], problems: list[str], passed: str = "the acceptance criteria table stands.", *, skipped: bool = False, runs: list[str] | None = None, results: dict[str, str] | None = None, hidden_failed: int = 0, waved: list[tuple[str, str]] | None = None, wrong: dict[int, tuple[str, str]] | None = None, red: list[str] | None = None) -> None:
+    def _proof_done(self, run: Run, step: dict[str, Any], problems: list[str], passed: str = "the acceptance criteria table stands.", *, skipped: bool = False, runs: list[str] | None = None, results: dict[str, str] | None = None, hidden_failed: int = 0, waved: list[tuple[str, str]] | None = None, wrong: dict[int, tuple[str, str]] | None = None, red: list[str] | None = None, green: list[dict[str, str]] | None = None) -> None:
         self._take_out_hidden(run)
         if red is not None:  # after that save, or a tick killed here would count this proof twice
             run.hidden_failed_before = red
+            run.hidden_passed_before += [one for one in green or [] if one not in run.hidden_passed_before]
         report = self._report(run, step)
         stood = not (problems or wrong)
         verdict = "PASS" if stood else "FAILED"
@@ -452,6 +458,9 @@ class Proof:
         """Once a rewrite of hidden tests is in, the run goes back to `proof`. Whether it moved."""
         if not run.hidden_rewriting or run.step <= (writer := run.index_of(hidden.STEP)):
             return False
+        from .features import hidden_check  # here, as `workshop update` loads no feature file
+
+        hidden_check.start_afresh(run, self.store.files(run) / hidden.FOLDER)
         run.hidden_rewriting = []
         run.step = next(at for at, step in enumerate(run.pipeline["steps"]) if at > writer and step["kind"] == "proof")
         return True

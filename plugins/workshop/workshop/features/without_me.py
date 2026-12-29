@@ -72,12 +72,12 @@ def queue(engine: Engine, cfg: dict[str, Any], work_item: str) -> str:
         clicks = {one: click for one in unqueued if (click := question_guard.work_item_click(engine, cfg, name, one))}
     left = tuple(one for one in unqueued if one not in clicks)
     if left and (why := queue_refusal(engine, cfg, name, key, keys=left)):
-        raise ToolError(why)
+        raise ToolError("".join([*(question_guard.doubt(engine, "work_item", f"{name}/{one}") for one in left), why]))
     with question_guard.using(engine, list(clicks.values())):
         engine.put_in_queue(source, taken, new)
     gate_pick.close_queue(engine, *(f"{name}/{one}" for one in taken))
     for one, click in clicks.items():
-        engine.store.note(name, one, "queued_by_go", words=f"{click['question']}\n{click['said']}")
+        engine.store.note(name, one, "queued_by_go", words=f"{click['question']}\n{click['said']}".strip())
     return f"Queued {', '.join(f'{name}/{one}' for one in taken)}."
 
 
@@ -106,4 +106,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
 
 
 COMMANDS = {"queue": Command("queue <repo>/<key>", 1, command, does="What it does: Puts a work item in the queue, with the parts it was split into. Each gets the delivery label and the status for queued work. On Jira, one with no assignee goes to the person. A file in a Markdown folder has no label, and one in `held/` moves up into the folder. The Principal needs a click of the person where the repo leaves out its size and risk.\nNext: A tick starts a run for it by itself when a slot is free.\nUndo: Take the delivery label off before it starts, or move the file to `held/`. Put the status and the assignee back by hand. After it starts, stop and drop the run.")}
-EVENTS = {"queued_by_go": Event("2026-12-24", "The Principal queued a work item on a click of yours in a question box. It is logged under the work item.", {"words": Field("the question in the box, then the option you picked")})}
+EVENTS = {"queued_by_go": Event("2026-12-24", "The Principal queued a work item on your click in a question box or your typed go. It is logged under the work item.", {"words": Field("the question in the box, then the option you picked, or the words you typed")})}

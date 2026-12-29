@@ -195,6 +195,8 @@ class Figures(base.State):
                 then, now = with_new_names(recorded[name]), said_of(self)
                 fewer += self.expect_design_note(then)
                 now["stats --json"] = {key: now["stats --json"].get(key) for key in then["stats --json"]}  # a later version can have more
+                for title, key in (("needs you", "needs_you"), ("with the Principal", "with_principal")):  # the older version had no counts
+                    now["status"].remove(f"{title}: {now['status --json'].pop(key)}, see workshop needs-you")
                 self.assertEqual(in_order(now), in_order(then))
         self.assertLessEqual({"rejected", "sent_to", "unparked", "landed", "landed_by_tick", "lead_answered", "lead_left", "lead_retried", "lead_acted"}, kinds)
         self.assertGreater(fewer, 0)

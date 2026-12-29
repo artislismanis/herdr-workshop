@@ -855,7 +855,13 @@ FLAGGED_DRIVES = ("pane run", "pane send", "agent prompt", *KEPT_DRIVES)  # refu
 BUILD_DRIVES = ("agent start", "agent prompt")  # how a Lead sends a change on
 
 
-APPLY_RULES = tuple(f"Bash({wrap}{name} {command}*)" for command in ("apply-edit", "question-guard") for name in ("workshop", "workshop.__main__") for wrap in WORKSHOP_WRAPS)  # for the Principal, where no setting lifts them
+APPLY_RULES = tuple(f"Bash({wrap}{name} {command}*)" for command in ("apply-edit", "question-guard", "typed-go") for name in ("workshop", "workshop.__main__") for wrap in WORKSHOP_WRAPS)  # for the Principal, where no setting lifts them
+
+
+def _transcript_rules(home: Path) -> list[str]:
+    """No writes to the transcripts of a session in this folder, as they prove who typed a go. What else is in there stays, such as its memory: features/typed_go.md."""
+    folder = transcripts.transcripts(home)
+    return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
 def _unmarked() -> dict[str, tuple[str, ...]]:
@@ -1137,7 +1143,7 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
 
 SESSION_HOOK = f"{COMMAND} session-token"
 GUARD_HOOK = f"{transcripts.GUARD_HOOK} || exit 2"  # only exit 2 stops a call
-PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
+PRINCIPAL_HOOK = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "workshop typed-go || exit 1", "timeout": 60}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # the guard on Bash fails shut and the others open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
 
@@ -1600,7 +1606,7 @@ class Tools:
         settings = with_token(agent_settings(home, servers, issues=issues, prepare=prepare, acting=False, changes_nothing=changes_nothing, kills=changes_nothing, principal=resume), token_env(self.lead_token), "lead")
         settings["env"] = settings.get("env", {}) | {OTEL_TAGS: otel_tags({"role": "principal" if resume else "lead"})}
         # Each phrase lifts every deny rule that holds it, so `gh pr merge` lifts the merge however it's typed.
-        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(PRINCIPAL_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *(APPLY_RULES if resume else ())])
+        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(PRINCIPAL_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *((*APPLY_RULES, *_transcript_rules(home)) if resume else ())])
         for event, groups in (PRINCIPAL_HOOK if resume else {}).items():
             settings["hooks"][event] = [*settings["hooks"].get(event, []), *groups]
         handover().parent.mkdir(parents=True, exist_ok=True)  # Claude Code gives no access to a folder that isn't there
@@ -2013,6 +2019,21 @@ class Tools:
         if issues["totalCount"] > len(issues["nodes"]) or any(issue["repository"] != pr["baseRepository"] for issue in issues["nodes"]):
             raise ToolError(f"{url} waits for you: workshop can't read every work item it closes.")
         return {str(issue["number"]): [label["name"] for label in issue["labels"]["nodes"]] for issue in issues["nodes"]}
+
+    def numbered(self, slug: str, number: str) -> dict[str, Any]:
+        """Whether the issue or PR with this number is open, with its title and the link of a PR. Nothing where the repo has no such number. Raises where the repo can't be read."""
+        try:
+            found = run_json("gh", "api", f"repos/{slug}/issues/{number}")
+        except ToolError as failed:
+            if not re.search(r"HTTP 4(04|10)\b", str(failed)):
+                raise
+            run_json("gh", "api", f"repos/{slug}")  # raises for a repo that can't be read, as GitHub says 404 for that too
+            return {}
+        return {"open": found["state"] == "open", "url": found["html_url"] if "pull_request" in found else "", "title": found["title"]}
+
+    def closing(self, slug: str, number: str) -> list[str]:
+        """The open PRs that GitHub says close the issue with this number."""
+        return [pr["url"] for pr in run_json("gh", "issue", "view", number, "--repo", slug, "--json", "closedByPullRequestsReferences")["closedByPullRequestsReferences"]]
 
     def _compare(self, url: str, base: str, head: str) -> dict[str, Any]:
         owner, repo = url.rstrip("/").split("/")[-4:-2]

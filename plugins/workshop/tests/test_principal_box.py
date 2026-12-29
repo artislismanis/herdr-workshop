@@ -929,7 +929,7 @@ class Settings(Box):
     def test_the_rules_send_the_person_nowhere_else(self):
         for gone in ("presses `Q`", "Their word in this chat doesn't lift it"):
             self.assertNotIn(gone, BRIEF)
-        for kept in ("open the question box in that same reply", "Never read their words as the go", "Open no question dialog while a run is live"):
+        for kept in ("open the question box in that same reply", "Run that command as it stands and open no box", "Never read their words as the go", "Open no question dialog while a run is live"):
             self.assertIn(kept, BRIEF)
 
 

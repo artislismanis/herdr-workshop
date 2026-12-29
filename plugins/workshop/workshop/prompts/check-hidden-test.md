@@ -1,4 +1,4 @@
-Some hidden tests failed on two proofs of a build in a row. Each test checks one done line of a plan. The builder gets none of them. Say for each done line where the fault is.
+Some hidden tests failed on a proof of a build. An earlier proof ran each of them too. Each test checks one done line of a plan. The builder gets none of them. Say for each done line where the fault is.
 
 - `code`: the test matches its done line, and the build doesn't meet it. A missing name that the done line gives is `code` too.
 - `test`: the test goes past its done line, or checks something else. A test that is wrong in itself is `test` too.

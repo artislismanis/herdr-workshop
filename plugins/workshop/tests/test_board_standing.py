@@ -142,7 +142,7 @@ class Folding(Standing):
         delivery = make("5", "finished", pr="u")
         helper = make("reply-5", "wait", pr="u", replying=True, reason="Which?")
         self.put(delivery, helper, prs=[pr("u", mine=True, state="draft")])
-        self.assertEqual(self.under(DELIVERY, "Needs you"), [("r", "reply-5")])
+        self.assertEqual(self.under(DELIVERY, "Needs you"), [("r", "reply-5"), ("r", "5")], "each asks, so each has a row")
         for width in (80, 120):
             self.board.tab = DELIVERY
             self.assertIn("[reply]", joined(self.board.lines(width)))

@@ -314,9 +314,9 @@ def touched(folder: Path, since: float, until: float, spots: list[str], codes: s
     return got_through, turned_away
 
 
-def entries(path: Path, holding: tuple[str, ...] = ()) -> Iterator[dict[str, Any]]:
-    """Each line of a transcript that holds a JSON object. The last one may be half written. With `holding`, only a line with one of those is parsed, as a long chat takes seconds to parse whole."""
-    for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):  # splitlines() also breaks on U+2028 and the like, which JSON leaves unescaped
+def entries(path: Path, holding: tuple[str, ...] = (), start: int = 0) -> Iterator[dict[str, Any]]:
+    """Each line of a transcript that holds a JSON object. The last one may be half written. With `holding`, only a line with one of those is parsed, as a long chat takes seconds to parse whole. With `start`, only what comes after that many bytes."""
+    for line in path.read_bytes()[start:].decode("utf-8", errors="replace").split("\n"):  # splitlines() also breaks on U+2028 and the like, which JSON leaves unescaped
         if holding and not any(mark in line for mark in holding):
             continue
         try:
@@ -334,6 +334,11 @@ def _typed(entry: dict[str, Any]) -> str:
     if not (queued or entry.get("type") == "user") or entry.get("isSidechain") or fields(said.get("origin")).get("kind") != "human":
         return ""
     return plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
+
+
+def typed_after(path: Path, start: int) -> list[str]:
+    """Each message a person typed that comes after this many bytes of the transcript."""
+    return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
 
 
 def _queued(entry: dict[str, Any], held: list[tuple[str, float]]) -> None:

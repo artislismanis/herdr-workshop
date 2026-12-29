@@ -88,7 +88,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
         self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
-        self.clicked = False  # the command settles a gate on the click of the person
+        self.clicked = ""  # `click` or `typed` where the command acts on a saved go of the person
+        self.typed: dict[str, dict[str, str]] = {}  # the head, title and cell of each PR that a typed go covers, while its merge runs: features/typed_go.md
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def _labelled_risk(self, run: Run) -> str:
@@ -914,11 +915,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         release_steps.opens(self, run)
-        if run.for_principal:  # it is none of yours, so no notice goes to your desktop
+        from . import owners  # here, as that file loads this one
+
+        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
+        if theirs and run.for_principal:
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
-        self._tell(run, spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}"))
+        text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
+        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str) -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

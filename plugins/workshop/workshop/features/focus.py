@@ -323,14 +323,12 @@ def red_base(look: Look) -> Iterator[str]:
 
 
 def snoozed(look: Look, run: Run | None, url: str, held: dict[str, dict[str, Any]]) -> bool:
-    """The board snoozes a PR, with its run or without, under its URL, and any other run under its own name."""
-    if run and (key := ref(run)) in held and asleep(held[key], change_of(run), look.now):
-        return True
-    if url not in held:
-        return False
-    pr = next((item for item in look.snapshot["prs"]["items"] if item["url"] == url), {})
+    """The board snoozes what a run asks under the name of the run, and the merge of a PR under its URL."""
+    pr = next((item for item in look.snapshot["prs"]["items"] if item["url"] == url), {}) if held else {}
     change = f"{pr.get('state')}|{pr.get('head')}" + (f"|{change_of(run)}" if run else "")
-    return asleep(held[url], change, look.now)
+    if run and (key := ref(run)) in held and any(asleep(held[key], one, look.now) for one in (change, change_of(run))):
+        return True
+    return url in held and asleep(held[url], change, look.now)
 
 
 def stopped(look: Look) -> Iterator[str | ToolError]:

@@ -1,14 +1,16 @@
 ---
 type: Reference
-title: The check of a hidden test that fails twice
-description: How the builder learns why a hidden test fails. What happens when it fails on two proofs in a row. Also when the run stops.
+title: The check of a failed hidden test that ran before
+description: How the builder learns why a hidden test fails. What happens when it fails after an earlier proof ran it. Also when the run stops.
 ---
 
-# The check of a hidden test that fails twice
+# The check of a failed hidden test that ran before
 
-A hidden test can be wrong, and the builder can't read it. A done line is due where its test fails on two proofs in a row. `proof` checks that test first.
+A hidden test can be wrong, and the builder can't read it. Where a test fails that an earlier proof ran, `proof` checks it first. That earlier run can be a pass or a failure.
 
-After one failure the work goes to `build`. A line you [passed by hand](../../../../docs/reference/pipelines.md#pipelines) gets no check.
+Where a test fails on the first proof that runs it, the work goes to `build`. A line you [passed by hand](../../../../docs/reference/pipelines.md#pipelines) gets no check.
+
+A done line with new words or a new test starts afresh. You can have the tests written again, or change a done line. Workshop then clears its record of failures. A pass stays on record where the words and test are unchanged.
 
 The check is one model call with no tools, for all the lines due. It reads each done line, its test files and the end of its log. It gets no code of the build.
 
@@ -48,7 +50,6 @@ The test writer gets the done line, the answer and the reason. They are in `rewr
 ## One rewrite for each done line
 
 Workshop writes the test of a done line again once in a run. A done line with the same words is the same line.
-
 A second `test` or `test setup` answer for that line stops the run at `proof`. The Principal can then act on the stop, as on any failed step.
 
 `workshop override` passes each done line that failed. `workshop send-to <key> acceptance-tests` writes the tests again. You asked for that rewrite, so workshop doesn't count it.
