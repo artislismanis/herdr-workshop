@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -169,7 +170,12 @@ def guard_checks(tools: Tools, checkout: Path, sha: str) -> str:
 
 
 def go_back(checkout: Path, old: str, new: str, why: str) -> str:
-    """Puts the clone back on `main` at the commit it came from, and installs that. Returns what to say, and raises where either step fails. Nothing here loads code from the new commit."""
+    """Puts the clone back on `main` at the commit it came from, and installs that. Returns what to say, and raises where either step fails or `HEAD` holds a commit that `new` lacks. Nothing here loads code from the new commit."""
+    if not ancestor(checkout, "HEAD", new):
+        top = git(checkout, "rev-parse", "HEAD")[:7]
+        by_hand = f"cd {shlex.quote(str(checkout))} && git branch kept-{top} && git reset --keep {old[:7]} && ./install.sh"
+        # id and command come first, as `workshop focus` cuts the end: features/install.md
+        raise ToolError(f"{top} is on top of {new[:7]}, so the copy stays as it is and workshop runs that code. To go back by hand, run `{by_hand}`. {why}")
     try:
         git(checkout, "reset", "--keep", old)
     except ToolError as stuck:
