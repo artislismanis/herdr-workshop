@@ -65,7 +65,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |
 | [The question first](workshop/features/question_first.md) | What the right side of the board opens with · Its keys · A stop a guard made · Clicks that count |
 | [Effort ladder](workshop/features/ladder.md) | The model and effort a build or CI fix climbs to |
-| [The check of a hidden test that fails twice](workshop/features/hidden_check.md) | The builder gets one sentence for each failed test · The builder can dispute a test · A rewrite costs the builder nothing · One rewrite for each done line · Reasons that quote a test · What gets counted |
+| [The check of a failed hidden test that ran before](workshop/features/hidden_check.md) | The builder gets one sentence for each failed test · The builder can dispute a test · A rewrite costs the builder nothing · One rewrite for each done line · Reasons that quote a test · What gets counted |
 | [Cost and trust](../../docs/reference/cost-and-trust.md) | Cost · Shadow verdict · Auto-approve eligibility · Scorers |
 | [Run files](../../docs/reference/run-files.md) | Run files · Temp files |
 | [Glossary and ADRs](../../docs/reference/glossary-and-adrs.md) | Glossary and ADRs |

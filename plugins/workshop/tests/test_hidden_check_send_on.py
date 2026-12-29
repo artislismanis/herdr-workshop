@@ -55,8 +55,7 @@ class AStoppedRewriteKeepsTheTests(Checked):
 class SendToTheWriterAfterAWrongAgainStop(Checked):
     def sent(self):
         run = self.write_again(self.twice("1 | test | too much"))
-        self.tools.replies = ["1 | test | still too much"]
-        return self.engine.send_to(self.red(run, 1, 0), "acceptance-tests", "")
+        return self.engine.send_to(self.red_twice(run, "1 | test | still too much"), "acceptance-tests", "")
 
     def test_the_writer_is_told_which_tests_are_wrong(self):
         self.sent()
