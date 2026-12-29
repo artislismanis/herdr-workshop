@@ -227,10 +227,11 @@ def current(engine: Engine, runs: list[Run] | None = None) -> tuple[list[dict[st
     state = load(engine)
     if not (state["pairs"] or state["untested"]):  # the board asks often, so no read of the runs for nothing
         return [], []
-    runs, ended = engine.store.all() if runs is None else runs, asks.ended_prs(engine.store)
+    runs = engine.store.all() if runs is None else runs
+    gone = asks.gone_prs(engine.store, {url for name in SAVED for entry in state[name].values() for url in entry["heads"]})
 
     def stands(entry: dict[str, Any]) -> bool:
-        return all(state["green"].get(url) == head and url not in ended and finished(runs, url) for url, head in entry["heads"].items())
+        return all(state["green"].get(url) == head and url not in gone and finished(runs, url) for url, head in entry["heads"].items())
 
     clashes = [{"prs": sorted(e["heads"]), "files": e["files"], "merge_first": e["first"]} for _, e in sorted(state["pairs"].items()) if e["files"] and not e["apart"] and stands(e)]
     return clashes, [{"prs": sorted(e["heads"]), "why": e["why"]} for _, e in sorted(state["untested"].items()) if stands(e)]
@@ -275,9 +276,9 @@ def mark(engine: Engine, found: list[asks.Found], runs: list[Run]) -> None:
 
 def left_by(engine: Engine, url: str) -> list[str]:
     """Each other PR that will need a conflict fix once this one merges."""
-    runs, ended = engine.store.all(), asks.ended_prs(engine.store)
+    runs = engine.store.all()
     others = {other for e in load(engine)["pairs"].values() if url in e["heads"] and e["files"] and not e["apart"] for other in e["heads"] if other != url}
-    return sorted(other for other in others if other not in ended and finished(runs, other))
+    return sorted(other for other in others - asks.gone_prs(engine.store, others) if finished(runs, other))
 
 
 def tell(engine: Engine, left: list[str]) -> None:
