@@ -23,6 +23,7 @@ APPLY_EDIT = "apply-edit"
 DROP_IT = "drop-it"
 PROPOSAL_LINES = ("From:", "Into:")  # what workshop adds to a proposal's brief, which its card shows too
 ANSWERS = "Your answer goes to: "  # the board never cuts this line: docs/reference/board.md
+CLASH = "Clash with "  # nor this one, on the card of `M`: features/merge_clash.md
 BRIEF = ("What", "Why", "Background", "Bottom line")
 # What you get and give up by each row workshop writes, by the label `Engine.choices` gives it.
 WEIGHED = {

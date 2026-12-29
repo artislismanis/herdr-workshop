@@ -2,6 +2,7 @@ import isolation  # noqa: F401
 import collections
 import curses
 import dataclasses
+import random
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,8 @@ from workshop.backlog import SNAPSHOT  # noqa: E402
 from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, WHEEL, Ask, Board  # noqa: E402
 from workshop.boardview import backlog, waiting, columns, deliveries, drill, refs  # noqa: E402
 from workshop.engine import APPROVALS, Engine  # noqa: E402
-from workshop.engine_base import BASES  # noqa: E402
+from workshop.engine_base import BASES, MERGED_PRS  # noqa: E402
+from workshop.features import merge_clash  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import FOCUS, SIZING, Run, Store  # noqa: E402
 from board_fakes import PIPELINE, Pasted, WIDE, joined, pr, run, texts  # noqa: E402
@@ -1013,7 +1015,9 @@ class Keys(unittest.TestCase):
             thread.call_args.kwargs["target"]()
         self.board.carry_on()
         self.assertIs(self.board.asking, other)
-        self.assertIsNone(self.board.moved)
+        self.board.press(27)
+        self.board.carry_on()
+        self.assertEqual(self.board.asking.question, "#u changed since you approved it. Merge it at def5678?")
 
     def test_a_draft_or_someone_elses_pr_offers_no_merge(self):
         for fields in ({"mine": True, "state": "draft"}, {"mine": False, "state": "approved"}):
@@ -1948,6 +1952,206 @@ class Keys(unittest.TestCase):
         self.stopped()
         self.board.press(ord("d"))
         self.assertEqual(self.sent(), ("drop", "r/1"))
+
+ONE, TWO, THREE = (f"https://github.com/o/r/pull/{number}" for number in (7, 8, 9))
+HEADS = {url: "abc1234def" for url in (ONE, TWO, THREE)}
+MOVED = "#7 changed since you approved it: it's at def5678abc now, not abc1234."
+
+
+class MergeCard(unittest.TestCase):
+    """The card of `M`: its clash lines, and the second question after a refused merge."""
+
+    later, on_pr = Keys.later, Keys.on_pr
+
+    def setUp(self):
+        Keys.setUp(self)
+        for url in HEADS:
+            key = url.rsplit("/", 1)[-1]
+            self.store.save(run(key, stands="finished", pr=url))
+        self.snapshot()
+        self.board.engine.delivered.side_effect = lambda found: found.stands == "finished"
+
+    def snapshot(self, gone="", **states):
+        """Writes the list of PRs. `gone` is a closed one, which a real read leaves out."""
+        items = [pr(url, mine=True, state=states.get(f"pr{url.rsplit('/', 1)[-1]}", "approved")) for url in HEADS if url != gone]
+        self.store.write(SNAPSHOT, {"repos": {}, "prs": {"polled_at": 200.0, "error": "", "items": items}})
+        self.board.seen = None
+        self.board.reload()
+        self.board.tab = REVIEW
+
+    def saved(self, clashes=(), untested=()):
+        """Writes what a tick saves. A clash is (a, b, files, first), an untested pair (a, b, why)."""
+        pairs = {f"{a} {b}": {"heads": {a: HEADS[a], b: HEADS[b]}, "files": files, "first": first, "apart": "", "below": []} for a, b, files, first in clashes}
+        left = {f"{a} {b}": {"heads": {a: HEADS[a], b: HEADS[b]}, "why": why} for a, b, why in untested}
+        self.store.write(merge_clash.STATE, {"green": HEADS, "pairs": pairs, "untested": left})
+
+    def ask(self, url):
+        self.board.picked = ("#pr", url)
+        self.board.press(ord("M"))
+        return self.board.asking
+
+    def drawn_card(self, width, height=None):
+        return "".join("".join(row.text.split()) for row in self.board.note(width, height))
+
+    def refuse(self, url):
+        """The merge of this PR is sent, and finds the PR has moved."""
+        self.tools.workshop.side_effect = ToolError(MOVED)
+        with mock.patch("workshop.board.threading.Thread") as thread:
+            self.board.send("merge", url, "abc1234def")
+            thread.call_args_list[0].kwargs["target"]()
+
+    def close(self):
+        self.board.press(27)
+        self.board.carry_on()
+
+    def test_each_clash_of_the_pr_has_a_line(self):
+        self.saved([(ONE, TWO, ["a.py", "b.py"], TWO), (ONE, THREE, ["c.py"], ONE)])
+        self.assertEqual(self.ask(ONE).context[1:], ("Clash with #8: merge #8 first. Files: a.py, b.py.", "Clash with #9: merge #7 first. Files: c.py."))
+
+    def test_a_line_names_three_files_then_how_many_more(self):
+        self.saved([(ONE, TWO, ["a", "b", "c", "d", "e"], ONE)])
+        self.assertEqual(self.ask(ONE).context[1], "Clash with #8: merge #7 first. Files: a, b, c and 2 more.")
+
+    def test_a_long_clash_line_is_drawn_whole(self):
+        self.saved([(ONE, TWO, [f"plugins/workshop/workshop/features/a_rather_long_name_of_a_file_{n}.py" for n in range(3)], TWO)])
+        line = self.ask(ONE).context[1]
+        for width in (80, 100, 120):
+            with self.subTest(width=width):
+                self.assertIn("".join(line.split()), self.drawn_card(width))
+
+    def test_a_short_screen_drops_the_title_before_the_clash(self):
+        self.saved([(ONE, TWO, ["a.py"], TWO)])
+        self.ask(ONE)
+        height = len(self.board.note(80))
+        while "Achange" in self.drawn_card(80, height):
+            height -= 1
+        self.assertIn("merge#8first", self.drawn_card(80, height))
+
+    def test_each_untested_pair_has_a_line_with_its_reason(self):
+        self.saved(untested=[(ONE, TWO, "git has no such commit"), (ONE, THREE, "no stacks")])
+        self.assertEqual(self.ask(ONE).context[1:], ("Untested with #8: git has no such commit", "Untested with #9: no stacks"))
+
+    def test_a_pr_in_neither_list_gets_the_same_card(self):
+        before = self.ask(THREE)
+        self.board.press(27)
+        self.saved([(ONE, TWO, ["a.py"], ONE)])
+        self.assertEqual(self.ask(THREE), before)
+
+    def test_merge_it_merges_whatever_the_card_warns_of(self):
+        """A rule that always holds, over generated clashes and untested pairs."""
+        generated = random.Random(1648)
+        for case in range(40):
+            clashes, untested = [], []
+            others = generated.sample([TWO, THREE], generated.randint(1, 2))
+            for other in others:
+                if generated.random() < 0.6:
+                    files = [f"f{n}" * generated.randint(1, 40) for n in range(generated.randint(1, 6))]
+                    clashes.append((ONE, other, files, generated.choice([ONE, other])))
+                else:
+                    untested.append((ONE, other, "why " * generated.randint(1, 60)))
+            with self.subTest(case=case):
+                self.saved(clashes, untested)
+                self.assertEqual(len(self.ask(ONE).context), 1 + len(others))
+                self.drawn_card(generated.choice([40, 80, 120]))
+                self.tools.workshop.reset_mock()
+                with mock.patch("workshop.board.threading.Thread") as thread:
+                    self.board.press(10)
+                    thread.call_args_list[0].kwargs["target"]()
+                self.tools.workshop.assert_any_call("merge", ONE, "abc1234def")
+
+    def test_each_merge_refused_behind_a_card_is_asked_about_in_turn(self):
+        other = self.ask(THREE)
+        self.refuse(ONE)
+        self.refuse(TWO)
+        self.board.carry_on()
+        self.assertIs(self.board.asking, other)
+        for url in (ONE, TWO):
+            self.close()
+            self.assertEqual((self.board.asking.key, self.board.asking.options[0][2]), (url, "def5678abc"))
+        self.close()
+        self.assertIsNone(self.board.asking)
+
+    def test_a_waiting_question_goes_once_its_pr_is_over(self):
+        def closed_by_its_run():
+            self.store.save(run("7", stands="finished", pr=ONE, left_as="closed"))
+            self.board.seen = None
+            self.board.reload()
+
+        for how, end in (
+            ("merged in the snapshot", lambda: self.snapshot(pr7="merged")),
+            ("closed, so gone from the snapshot", lambda: self.snapshot(gone=ONE)),
+            ("merged by the tick", lambda: self.store.write(MERGED_PRS, {ONE: {}})),
+            ("closed as its run has it", closed_by_its_run),
+        ):
+            with self.subTest(how):
+                self.store.write(MERGED_PRS, {})
+                self.store.save(run("7", stands="finished", pr=ONE))
+                self.snapshot()
+                self.board.reasked.clear()
+                self.ask(THREE)
+                self.refuse(ONE)
+                self.refuse(TWO)
+                end()
+                self.close()
+                self.assertEqual(self.board.asking.key, TWO)
+                self.close()
+                self.assertIsNone(self.board.asking)
+
+    def test_m_on_a_pr_with_a_waiting_question_opens_one_card(self):
+        self.refuse(ONE)
+        self.refuse(TWO)
+        self.ask(ONE)
+        self.board.carry_on()
+        self.close()
+        self.assertEqual(self.board.asking.key, TWO)
+        self.close()
+        self.assertIsNone(self.board.asking)
+
+    def test_no_card_opens_over_one_you_are_answering(self):
+        """A rule that always holds, over generated orders of what opens a card by itself."""
+        self.store.save(run("1", stands="stop", reason="Ask: which?"))
+        self.store.write(SIZING, {"5": {"ask": True, "work_item": "r/5", "size": "", "label": False, "why": ""}})
+        self.board.seen = None
+        self.board.reload()
+        generated = random.Random(1648)
+        offer = Ask("r/1", "Keep it?", (), (("Keep it", "keep", "x"),), "", "keep")
+        events = (
+            lambda: self.refuse(generated.choice([ONE, TWO])),
+            lambda: self.board.sizing.append("5"),
+            lambda: self.board.follow.update({"r/1": offer}),
+            lambda: self.board.refused.append("r/1"),
+            lambda: self.board.asking or self.ask(THREE),
+            lambda: self.board.asking and self.board.press(27),
+        )
+        for step in range(300):
+            generated.choice(events)()
+            before = self.board.asking
+            self.board.carry_on()
+            if before:
+                self.assertIs(self.board.asking, before, f"step {step}")
+
+    def test_each_m_is_asked_about_again_once_at_most(self):
+        """A rule that always holds, over generated orders of `M`, refusals and closed cards."""
+        generated = random.Random(1648)
+        asked = {ONE: 0, TWO: 0}
+        allowed = dict.fromkeys(asked, 1)  # for a merge sent before the test began
+        for step in range(400):
+            url, move = generated.choice([ONE, TWO]), generated.choice(["M", "refuse", "refuse", "close"])
+            if move == "M" and not self.board.asking:
+                self.ask(url)
+                allowed[url] += 1
+            elif move == "refuse":
+                self.refuse(url)
+            elif move == "close" and self.board.asking:
+                self.board.press(27)
+            before = self.board.asking
+            self.board.carry_on()
+            if not before and self.board.asking:
+                asked[self.board.asking.key] += 1
+            for one in asked:
+                self.assertLessEqual(asked[one], allowed[one], f"step {step}")
+        self.assertTrue(all(asked.values()))
+
 
 class Mouse(Keys):
     def test_a_drag_catches_up_in_one_go(self):
