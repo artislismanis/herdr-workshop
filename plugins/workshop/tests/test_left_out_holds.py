@@ -222,16 +222,20 @@ class Lists(Broken, Holds):
         self.assertEqual((self.look(), self.engine.store.read(MERGING), self.merged), (1, {}, []))
         self.assertIn("Not merged", self.engine.answer.call_args.args[1])
 
+    def test_a_file_that_is_taken_away_ends_the_go(self):
+        self.path.unlink()
+        self.assertEqual((self.look(), self.engine.store.read(MERGING), self.merged), (0, {}, []))
+
     def test_the_run_hears_of_a_cancel_or_a_refusal_once_after_the_mend(self):
         refuse = lambda: self.engine.store.write(MERGING, {}) and tell_run(self.engine, self.cfg(), URL, "repo/DE-5", "its checks failed")
-        for act, said in ((lambda: cancel(self.engine, self.cfg(), URL), "you cancelled the merge"), (refuse, "its checks failed")):
+        for act, said, notices in ((lambda: cancel(self.engine, self.cfg(), URL), "you cancelled the merge", []), (refuse, "its checks failed", [True])):
             with self.subTest(said):
                 self.doCleanups()
                 self.setUp()
                 act()
                 self.assertEqual((self.look(), self.engine.store.read(DROPPED)[URL]["told"]), (0, False))
                 self.mend()
-                self.assertEqual((self.look(), self.merged), (1, []))
+                self.assertEqual((self.look(), [one["told"] for one in self.engine.store.read(DROPPED).values()], self.merged), (1, notices, []))
                 self.assertIn(said, self.engine.answer.call_args.args[1])
 
 
@@ -311,9 +315,8 @@ class Commands(test_run_format.Case):
         self.rewrite("1").write_text("{", encoding="utf-8")
         path = self.rewrite("2", format=FORMAT + 1)
         for argv in self.ACTS:
-            with self.subTest(argv):
-                code, _, err = self.main(*argv)
-                self.assertEqual((code, self.error(path) in err), (1, True), err)
+            code, _, err = self.main(*argv)
+            self.assertEqual((code, self.error(path) in err), (1, True), (argv, err))
 
 
 @only_its_own
