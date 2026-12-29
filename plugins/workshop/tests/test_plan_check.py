@@ -314,6 +314,16 @@ class FileWaits(unittest.TestCase):
             with self.subTest(kind=kind, **fields):
                 self.assertEqual(self.counted(moved(0, "files_held", "A-1"), moved(30, kind, "A-1", **fields)), self.figures(1, 0.5, 0, 0))
 
+    def test_a_stop_ends_the_wait_and_a_later_override_is_not_by_hand(self):
+        for held_as in ("stop", "wait"):
+            with self.subTest(held_as=held_as):
+                log = [moved(0, "files_held", "A-1"), moved(30, "held", "A-1", held_as=held_as, reason="r"), moved(48, "intervened", "A-1", what="override")]
+                self.assertEqual(self.counted(*log), self.figures(1, 0.5, 0, 0))
+
+    def test_a_limit_leaves_the_wait_open(self):
+        log = [moved(0, "files_held", "A-1"), moved(30, "held", "A-1", held_as="limit", reason="r")]
+        self.assertEqual(self.counted(*log), self.figures(1, 0.0, 0, 1))
+
     def test_another_answer_or_another_run_leaves_the_wait_open(self):
         log = [moved(0, "files_held", "A-1"), moved(6, "intervened", "A-1", what="approve"), moved(12, "step", "A-2"), moved(18, "intervened", "A-2", what="override")]
         self.assertEqual(self.counted(*log), self.figures(1, 0.0, 0, 1))
@@ -326,7 +336,7 @@ class FileWaits(unittest.TestCase):
         self.assertNotIn("Waits on shared files", stats.stats([moved(0, "intervened", "A-1", what="override")]))
 
     def made(self, chance):
-        kinds = [("files_held", {}), ("step", {}), ("dropped", {}), ("claimed", {}), *(("intervened", {"what": what}) for what in ("override", "drop", "approve"))]
+        kinds = [("files_held", {}), ("step", {}), ("dropped", {}), ("claimed", {}), *(("held", {"held_as": held_as, "reason": ""}) for held_as in ("stop", "wait", "limit")), *(("intervened", {"what": what}) for what in ("override", "drop", "approve"))]
         picked = [chance.choice(kinds) for _ in range(chance.randrange(30))]
         return [moved(minute, kind, chance.choice(("A-1", "A-2", "A-3")), **fields) for minute, (kind, fields) in enumerate(picked)]
 

@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import pack
 from ..engine_base import NAMED, NAMED_PART, NEW, SHELL, _within, bare, delivers, files_of, shared, unmarked
-from ..events import NAME, Event, Field
+from ..events import NAME, STOPS, Event, Field
 from ..store import Run, stamp
 
 HEADING = re.compile(r" {0,3}#{1,6}\s(.*)")
@@ -371,7 +371,7 @@ def file_waits(events: list[dict[str, Any]]) -> dict[str, float]:
                     waits += 1
                 continue
             what = e["what"] if e["type"] == "intervened" else ""
-            if run in since and (e["type"] in ("step", "dropped", "claimed") or what in ("override", "drop")):
+            if run in since and (e.get("held_as", e["type"]) in ("step", "dropped", "claimed", *STOPS) or what in ("override", "drop")):
                 seconds += stamp(e["at"]) - since.pop(run)
                 by_hand += what == "override"
     return {"waits": waits, "hours": round(seconds / 3600, 1), "by_hand": by_hand, "open": len(since)}

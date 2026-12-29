@@ -65,6 +65,7 @@ A wait starts at a `files_held` event of a run. A new reason in the same wait ad
 
 - An `intervened` event of that run with `override`, which ends it by hand.
 - A `step` event of that run.
+- A `held` event of that run with `held_as` of `stop` or `wait`, as it stops. With `limit`, for a usage limit or the hourly limit of GitHub, the wait goes on.
 - A drop or a restart of that run.
 
 `hours` adds up the ended waits. `by_hand` counts those you ended with `override`. `open` counts waits with no end yet, which add no hours.
