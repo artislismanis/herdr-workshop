@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from functools import cached_property, partial
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -29,7 +29,7 @@ from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import failures, make_source, needs_labels, together
-from ..store import SNAPSHOT, TICK_HEALTH, Run, Unreadable, read_jsonl, read_run, stamp, utc
+from ..store import SNAPSHOT, TICK_HEALTH, Run, read_jsonl, stamp, utc
 from ..tools import owner_repo
 from ..without_me import UNREVIEWED
 from . import Command, install
@@ -87,13 +87,6 @@ def put_aside(look: "Look", name: str) -> Generator[ToolError, None, dict[str, A
         return {}
 
 
-def if_readable(path: Path) -> Run | None:
-    """None for a file left out, which `left_out` has a line for."""
-    with suppress(Unreadable, FileNotFoundError):
-        return read_run(path)
-    return None
-
-
 def step_of(run: Run) -> dict[str, Any]:
     return run.current or {"id": "", "kind": ""}
 
@@ -113,17 +106,14 @@ class Look:
 
     @cached_property
     def runs(self) -> list[Run]:
-        found = [sound(path, partial(if_readable, path)) for path in sorted((self.engine.store.root / "runs").glob("*.json"))]
-        return [run for run in found if run]
+        return self.engine.store.all()
 
     @cached_property
     def going(self) -> list[Run]:
-        self.runs  # names a run file in an unknown format, which `running` would not
         return running(self.engine)
 
     @cached_property
     def left_out(self) -> list[Path]:
-        self.runs
         return self.engine.store.missing()
 
     @property
@@ -600,7 +590,7 @@ def free_slot(look: Look) -> Iterator[str]:
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
     (left_out, "what a run left out is doing"),
-    (stale_tick, "whether the tick gets through"), (top,"where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
+    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),

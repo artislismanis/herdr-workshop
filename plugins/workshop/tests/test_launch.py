@@ -127,7 +127,7 @@ class StartOnAStack(unittest.TestCase):
         engine.store.rated.return_value = ""
         below = cli.Run(repo="r", key="DE-0", repo_path="/x", base="main", pipeline={"steps": []}, branch="workshop/de-0", pr="u")
         engine.store.exists.side_effect = lambda name, key: key == "DE-0"
-        engine.store.load.return_value = engine.store.peek.return_value = below
+        engine.store.load.return_value = below
         engine.store.stacked_on.return_value = []
         with cli_patch("make_source") as work_items, cli_patch("load"):
             work_items.return_value.guard.return_value = reason
@@ -215,6 +215,7 @@ class Sweeping(unittest.TestCase):
         self.engine.clock.return_value = self.NOW
         self.engine.store.read.return_value = {}
         self.engine.store.all.return_value = self.engine.store.left_out = []
+        self.engine.store.across_held.return_value = ""
         self.engine.throttle.hold_new.return_value = ""
         self.begin = cli_patch("begin_sweep").start()
         self.addCleanup(mock.patch.stopall)

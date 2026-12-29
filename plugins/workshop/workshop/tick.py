@@ -17,7 +17,7 @@ from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
-from .engine_base import LANDING_LEFT, MERGING, left_out_on
+from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
 from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, save_skipped, slots_used, stack_on, work_item_pipeline, work_of, set_room
@@ -51,7 +51,7 @@ def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
             if every == MANUAL:
                 continue
             waiting = any(r.repo == name and r.sweeping == sweep and not r.over for r in engine.store.all())
-            if waiting or engine.clock() - seen.get(f"{name}/{sweep}", {}).get("last", 0) < SWEEP_EVERY[every] or no_room(engine, cfg):
+            if waiting or engine.clock() - seen.get(f"{name}/{sweep}", {}).get("last", 0) < SWEEP_EVERY[every] or no_room(engine, cfg) or engine.store.across_held():
                 continue
             print(f"{name}: starting the {sweep} sweep")
             try:
@@ -184,7 +184,7 @@ def check_work_items(engine: Engine, between: Callable[[], None] = lambda: None)
             continue
         if run.reviewing and not run.check_of and not run.claimed and not run.over:
             run = engine.watch(run)
-        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()) and not left_out_on(engine.store, run.repo, run.pr):
+        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()) and not engine.store.across_held():
             engine.drop(run, "the delivery run it reviews has restarted", person=False)  # nothing is left to read its work item from
             continue
         if run.blocked_at and run.takes_word:  # a saved run can be done and still carry it
@@ -204,8 +204,6 @@ def check_approvals(engine: Engine) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
-        if run is None and engine.store.unread(entry["repo"], entry["key"]):
-            continue  # nothing says it has ended
         if run is None or run.over or run.merged_by:
             del entries[url]
             changed = True
@@ -312,8 +310,6 @@ def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
-        if run is None and engine.store.unread(entry["repo"], entry["key"]):
-            continue
         over = "removed" if run is None else run.how if run.over else "merged" if run.merged_by else ""
         why = over or ("" if cfg.get("repos", {}).get(entry["repo"], {}).get("watch") else "turned off")
         if why and not entry["ended"]:
@@ -640,6 +636,8 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
         elif action == "held":
             hold_thread(engine, run, entry, why, "three tries", f"A thread has had three replies, so the watch leaves it to you: {run.pr}")
         elif action:
+            if engine.store.across_held():
+                break
             unmarked = entry
             # Recorded first, so a start that fails isn't tried again every tick, and a comment that needs no answer isn't heard twice.
             if action == "reply":
@@ -689,7 +687,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         if not ((first or again) and engine.reviewable(run)) or run.hold_reason:
             continue
         writers = engine.writers_on(run)
-        if any(not w.replying or w.stands != "finished" for w in writers) or left_out_on(engine.store, run.repo, run.pr) or second_check.covers(engine, cfg, run):
+        if any(not w.replying or w.stands != "finished" for w in writers) or second_check.covers(engine, cfg, run):
             continue
         reply = writers[0] if writers else None  # it has ended and still waits
         if reply and again and late_findings.already_said(engine, reply, pushed[0]):
@@ -705,6 +703,8 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         except STOPS as failed:  # the next tick asks again
             engine.store.event(run, "check_failed", reason=f"reading {run.pr} before its second AI review: {failed}")
             continue
+        if engine.store.across_held():
+            return
         if reply and not late_findings.send_draft(engine, cfg, run, reply, head, bool(again)):
             continue
         print(f"{run.repo}: starting the second AI review of {run.pr}")
@@ -740,6 +740,8 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
             continue
         if run.pr in merged_prs and no_room(engine, cfg):
             continue
+        if engine.store.across_held():
+            return
         run.handed = True  # first, so a start that fails isn't tried again every tick
         engine.save(run)
         print(f"{run.repo}: starting a reply on {run.pr} for the second AI review's findings")
@@ -945,6 +947,11 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
         pause()
         between_runs(engine, cfg)
 
+    def across(act: Callable[..., None], *given: Any) -> None:
+        """Passes over an act across runs while a run file can't be read: docs/reference/run-files.md."""
+        if not engine.store.across_held():
+            act(engine, *given)
+
     engine.retry_writes()
     pause()
     advance_all(engine, between)
@@ -959,27 +966,27 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
     check_work_items(engine, between)
     pause()
     before = Counter(engine.tools.reads)
-    check_approvals(engine)
+    across(check_approvals)
     approvals = Counter(engine.tools.reads) - before
     pause()
-    finish_merges(engine, cfg, pause)
+    across(finish_merges, cfg, pause)
     pause()
-    forget_updates(engine)
+    across(forget_updates)
     pause()
-    restack_all(engine)
+    across(restack_all)
     pause()
-    watch_prs(engine, cfg, batch, approvals)
+    across(watch_prs, cfg, batch, approvals)
     pause()
-    start_reviews(engine, cfg)
+    across(start_reviews, cfg)
     pause()
     if consulted is None:
         check_chat(engine, cfg)
         pause()
     ended = False
     try:
-        start_ready(engine, cfg)
+        across(start_ready, cfg)
         pause()
-        start_sweeps(engine, cfg)
+        across(start_sweeps, cfg)
         pause()
     except pausing.Ended:
         ended = True

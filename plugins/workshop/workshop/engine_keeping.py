@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import workstreams
-from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, left_out_on, unfinished
+from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
 from .pipeline import load
 from .review import section
 from .rules import FLAKY, OPTIONAL
@@ -25,8 +25,9 @@ class Keeping:
 
     def restack(self, run: Run) -> Run:
         """A layer of a stack follows the PR below it: onto its new commits, and onto its base once it merges. Never while an agent or a proof works in the checkout, another run is live on its PR, such as a fix, a restack step onto the same branch has yet to end, or a step has yet to end clean."""
-        if not run.below or not run.worktree or run.over or run.phase == "prompted" or run.phase.startswith("proof-") or run.proof_laid or run.your_turn or run.over_budget or run.unvetted or self.other_run(run) or not (below := self.store.peek(run.repo, run.below)):
+        if not run.below or not run.worktree or run.over or run.phase == "prompted" or run.phase.startswith("proof-") or run.proof_laid or run.your_turn or run.over_budget or run.unvetted or self.other_run(run) or not self.store.exists(run.repo, run.below) or self.store.across_held():
             return run
+        below = self.store.load(run.repo, run.below)
         if below.how in ("closed", "dropped"):
             gone = f"The PR for {run.below} below it is {below.how}, so this branch has nothing to sit on. Drop it, or move it onto the base by hand."
             if run.stands == "wait":
@@ -113,15 +114,15 @@ class Keeping:
         self.save(run)
 
     def other_run(self, run: Run) -> bool:
-        """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer. A run left out counts where it can be on the PR."""
-        return bool(run.pr) and (any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all()) or bool(self._unread_sharer(run)))
+        """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
+        return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
     def writers_on(self, run: Run) -> list[Run]:
         """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
         return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
 
     def writer_on(self, run: Run) -> bool:
-        return bool(self.writers_on(run) or self._unread_sharer(run))
+        return bool(self.writers_on(run))
 
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
@@ -201,8 +202,6 @@ class Keeping:
 
     def _pr_checkout(self, run: Run) -> tuple[Path, str]:
         """A PR workshop delivered keeps its checkout until it lands, so a fix works there. Your own checkout is never taken over."""
-        if why := self._unread_sharer(run):
-            raise Stop(f"{why} Run `workshop doctor`, then try again.", "broken")
         held = next((r for r in self.store.all() if run.fixing and r.repo == run.repo and r.key != run.key and r.pr == run.pr and r.worktree and Path(r.worktree).is_dir()), None)
         if held:
             return Path(held.worktree), held.branch
@@ -223,8 +222,7 @@ class Keeping:
 
     def _unread_sharer(self, run: Run) -> str:
         """Why this run's checkout and pane stay, or nothing. A second check has a checkout of its own."""
-        found = [] if run.check_of else left_out_on(self.store, run.repo, run.pr)
-        return f"{found[0]} can't be read, and its run can share this checkout." if found else ""
+        return "" if run.check_of else self.store.across_held()
 
     def _clashes(self, run: Run, work: Path, deadline: float) -> bool:
         """Whether a clash with the base holds the checks back from being judged. GitHub starts no pull request workflow while a PR clashes."""

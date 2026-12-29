@@ -4,19 +4,16 @@ import isolation  # noqa: F401
 import json
 import random
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from fakes import Case, to_draft  # noqa: E402
-from test_focus import PR, World  # noqa: E402
+from test_focus import World  # noqa: E402
 from test_run_format import Case as Commands  # noqa: E402
-from workshop import acting, doctor, launch, merging, remind, tick  # noqa: E402
+from workshop import acting, doctor, launch, remind, tick  # noqa: E402
 from workshop.features import question_guard  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
-from workshop.store import FORMAT, Run, Store, UnknownFormat  # noqa: E402
+from workshop.store import FORMAT, Run  # noqa: E402
 
-URL = "https://github.com/o/r/pull/9"
 BREAKS = {
     "bad JSON": lambda text: text[: len(text) // 2],
     "a field gone": lambda text: json.dumps({k: v for k, v in json.loads(text).items() if k != "pipeline"}),
@@ -68,24 +65,12 @@ class Stored(Case):
         path = self.store.path("repo", "2")
         path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"queued_at": 5, "from_later": 1}), encoding="utf-8")
         self.assertEqual(self.keys(), ["1", "2", "3"])
-        real = Path.read_text
-
-        for failure, left in ((FileNotFoundError, []), (PermissionError, [path])):
-
-            def fails(file, *args, **kwargs):
-                if file.name == path.name:
-                    raise failure(file)
-                return real(file, *args, **kwargs)
-
-            with self.subTest(failure.__name__), mock.patch.object(Path, "read_text", fails):
-                fresh = Store(self.store.root)
-                self.assertEqual(([run.key for run in fresh.all()], fresh.left_out), (["1", "3"], left))
-
-    def test_an_unknown_format_still_stops_past_a_bad_file(self):
-        break_file(self.store, "1")
-        path = self.store.path("repo", "2")
-        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"format": FORMAT + 1}), encoding="utf-8")
-        self.assertRaises(UnknownFormat, self.store.all)
+        path.unlink()
+        path.symlink_to("gone")  # listed, but not there to read
+        self.assertEqual((self.keys(), self.store.left_out), (["1", "3"], []))
+        path.unlink()
+        path.mkdir()  # there, but it can't be opened
+        self.assertEqual((self.keys(), self.store.left_out), (["1", "3"], [path]))
 
     def test_property_the_doctor_and_the_store_agree_and_the_bytes_stay(self):
         dice, path = random.Random(1627), self.store.path("repo", "2")
@@ -113,29 +98,11 @@ class Stored(Case):
         break_file(self.store, "prep-7")
         self.assertTrue(launch.being_prepared(self.engine, "repo", "7"))  # so its queued work item waits
 
-    def test_property_a_left_out_run_drops_and_merges_nothing(self):
-        cfg = {"operator": {"act": ["merge-finished", "merge"]}, "repos": {"repo": {"merge": "admin", "path": str(self.root)}}}
-        self.save("rev-9", independent=True, stands="stop", pr=URL)
-        self.save("check-1", check_of="1", pr=URL)
-        self.store.note("repo", "1", "step", step="pr", state="done", pr=URL)
-        entry = {URL: {"repo": "repo", "key": "1", "ended": "", "had": [], "at": 0.0}}
-        for name in (tick.APPROVALS, tick.WATCH):
-            self.store.write(name, entry)
+    def test_what_you_were_told_of_a_left_out_run_is_not_told_again(self):
         self.store.write(remind.NOTICED, {"repo/1": ["stop", 1, 2.0]})
-        path, dice = self.store.path("repo", "1"), random.Random(1628)
-        whole = path.read_text(encoding="utf-8")
-        with mock.patch.object(launch, "github_repo", lambda path: "o/r"):
-            for case in range(20):  # each tick after the first finds the same saved state
-                wrong = json.dumps(json.loads(whole) | {dice.choice(("step", "loops", "pr", "state")): [case]})
-                path.write_text(wrong if case % 2 else whole[: dice.randrange(len(whole))], encoding="utf-8")
-                tick.tick(self.engine, {"repos": {}, "max_active": 0})
-                remind.notice(self.store, SimpleNamespace(asks=lambda: []), 1000.0, lambda *said: None)
-                self.assertEqual([self.store.read(name).keys() for name in (tick.APPROVALS, tick.WATCH)], [entry.keys()] * 2, case)
-                self.assertIn("repo/1", self.store.read(remind.NOTICED), case)
-                self.assertEqual([self.store.load("repo", key).over for key in ("rev-9", "check-1")], [False, False], case)
-                self.assertEqual(merging.local_hold(self.engine, cfg, URL)[0], "held", case)
-            self.assertRaisesRegex(ToolError, str(path), merging.merge, self.engine, cfg, URL)
-            self.assertNotIn(str(path), merging.local_hold(self.engine, cfg, URL.replace("/9", "/8"))[1])
+        break_file(self.store, "1")
+        remind.notice(self.store, SimpleNamespace(asks=lambda: []), 1000.0, lambda *said: None)
+        self.assertIn("repo/1", self.store.read(remind.NOTICED))
 
     def test_a_guard_on_an_agent_answers_as_before(self):
         self.save("1", worktree=str(self.root))
@@ -165,17 +132,6 @@ class Ticked(Case):
                 self.assertEqual({event["key"] for event in self.engine.store.history() if event["type"] == "spent"}, {"DE-2", "DE-3"})  # their turns were read
                 self.assertEqual(path.read_bytes(), before)
 
-    def test_no_checkout_or_pane_of_a_left_out_run_goes(self):
-        run = self.start()
-        self.engine.start("repo", "DE-2", self.root, "main", to_draft(), self.source)
-        path = break_file(self.engine.store, "DE-2")
-        run.stands, pane = "stop", run.pane
-        self.engine.save(run)
-        self.engine.drop(run)
-        self.assertIn(str(path), str([event.get("reason") for event in self.engine.store.history() if event["type"] == "kept_worktree"]))
-        self.assertEqual(self.tools.removed, [])
-        self.assertNotIn(pane, self.tools.closed)
-
 
 class Focus(World):
     def test_each_left_out_file_has_a_line_above_the_others(self):
@@ -190,20 +146,21 @@ class Focus(World):
         self.assertIn("workshop doctor", said[0])
         self.assertEqual((lines[0]["check"], lines[0]["unread"]), ("left_out", True))
         self.assertIn("3 runs are going, over max_active of 1", said)
+        self.cfg["max_active"] = 4
+        self.poll(("9", "new"))
+        self.assertIn("Agents at work: 3, free slots: 1,", self.said("free_slot"))
+        self.cfg["max_active"] = 3
+        self.poll(("8", "queued"))
+        self.assertIn("with 3 runs going, over max_active of 3", self.said("queue"))
 
 
 class Command(Commands):
-    def test_start_and_explain_name_the_file_and_leave_it(self):
-        path = self.rewrite("T", repo="r")
+    def test_explain_names_the_file_and_leaves_it(self):
+        path = self.rewrite("T")
         path.write_text("{", encoding="utf-8")
-        for argv in (("start", "r", "T"), ("start", "r", "T", "--restart"), ("explain", "r/T")):
-            with self.subTest(argv):
-                code, _, err = self.main(*argv)
-                self.assertEqual((code, len(err.strip().splitlines())), (1, 1), err)
-                self.assertIn(str(path), err)
-                self.assertIn("workshop doctor", err)
-        self.assertEqual(path.read_text(encoding="utf-8"), "{")
-        self.assertEqual([event["type"] for event in self.store.history() if event["type"] == "claimed"], [])
+        code, _, err = self.main("explain", "r/T")
+        self.assertEqual((code, path.read_text(encoding="utf-8")), (1, "{"))
+        self.assertRegex(err, f"{path} can't be read.*workshop doctor")
 
 
 if __name__ == "__main__":

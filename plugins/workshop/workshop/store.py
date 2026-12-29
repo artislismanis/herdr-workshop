@@ -704,6 +704,10 @@ class Unreadable(ToolError, ValueError):
         super().__init__(f"{path} can't be read: {self.why}. Run `workshop doctor`.")
 
 
+class Waits(ToolError):
+    """An act across runs, refused for the reason `Store.across_held` gives."""
+
+
 OLDER = {"end_word": str | None, "reason_code": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
 KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | OLDER  # what a run file may hold, by field
 
@@ -742,12 +746,11 @@ def run_from(text: str, path: Path) -> Run:
 def read_run(path: Path) -> Run:
     """The one rule on which run files can't be read, for `Store` and the doctor. A file that has gone raises FileNotFoundError."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
+        run = run_from(path.read_text(encoding="utf-8"), path)
+    except (Unreadable, FileNotFoundError):
         raise
     except (OSError, UnicodeDecodeError) as failed:
         raise Unreadable(path, failed) from failed
-    run = run_from(text, path)
     run.folder = str(path.with_suffix(""))
     return run
 
@@ -948,28 +951,32 @@ class Store:
     def every(self) -> list[Run]:
         """As `all`, for a guard on an agent, which can't go by only some runs: a file left out raises."""
         found = self.all()
-        for path in self.left_out:
-            self._run(path)
+        if self.left_out:  # also where it has been mended since, as `found` lacks its run
+            raise Unreadable(self.left_out[0], "its run was left out")
         return found
 
     def missing(self) -> list[Path]:
         """The run files left out, looked at afresh."""
-        self.all()
+        self._packs()
         return self.left_out
 
-    def unread(self, repo: str, key: str) -> bool:
-        """Whether the last `all` left out the file of this run."""
-        return self.path(repo, key) in self.left_out
+    def across_held(self) -> str:
+        """Why nothing across runs goes on, or nothing. Each act that starts, pushes, merges, restacks, replies or removes asks this, before it saves a mark."""
+        left = self.missing()
+        return f"{left[0]} can't be read, so nothing starts, merges, restacks or is removed for any run. Mend that file or put back a copy, then run `workshop doctor`" if left else ""
 
     def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
         """Each run is the caller's own copy. With `kept`, unchanged runs are the same objects as last time, which costs a caller that only reads them no copy."""
         if kept is not None:
             return self._changed(kept, self._run)
+        return [pickle.loads(packed) for packed in self._packs()]
+
+    def _packs(self) -> list[bytes]:
         if not (self.root / "runs").is_dir():  # the doctor's store makes no folder
             self.left_out = []
             return []
         with self.reading:
-            return [pickle.loads(packed) for packed in self._changed(self.kept, self._packed)]
+            return self._changed(self.kept, self._packed)
 
     def _changed(self, kept: dict[str, tuple[Mark, Any]], read: Callable[[Path], Any]) -> list[Any]:
         """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again. One that can't be read goes in `left_out`, and is tried again each time."""

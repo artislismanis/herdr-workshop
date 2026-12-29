@@ -23,16 +23,16 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, hold_listed, left_out_on, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
 from .shell import GH_TRIES, Offline, ToolError, passes
 from .sources import ReplySource
-from .store import Run, Store, Unreadable, read_state, utc
+from .store import Run, Store, Unreadable, Waits, read_state, utc
 from .tools import owner_repo
-from .without_me import ASKS_CHANGES, DUE, NOT_ENDED, NO_VERDICT, RUNNING, allowed, alone, landing, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
+from .without_me import ASKS_CHANGES, DUE, NOT_ENDED, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
 
 UNREAD = "it can't be read: "  # starts the verdict on a PR whose look failed: features/land.md
 UNPASSED = "its checks haven't passed"
@@ -136,16 +136,6 @@ def own_link(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     return link
 
 
-def left_out_hold(engine: Engine, cfg: dict[str, Any], url: str, local: bool = False) -> str:
-    """Why nobody merges this PR while the file of a run that can be on it can't be read, or nothing. Each PR below that lands with it counts too, unless `local`, which calls nothing."""
-    if not engine.store.missing():
-        return ""
-    for layer in [url] if local else landing(engine, url):
-        if found := left_out_on(engine.store, repo_of(cfg, url)[0], layer):
-            return f"{url} isn't merged: {found[0]} can't be read, and its run can be on {'this PR' if layer == url else layer}. Run `workshop doctor`."
-    return ""
-
-
 def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
@@ -155,8 +145,8 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     engine.person, engine.typed = person, {}
     url = own_link(engine, cfg, url)
     name = repo_of(cfg, url)[0]
-    if why := left_out_hold(engine, cfg, url):
-        return why
+    if why := engine.store.across_held():
+        return refusal_of(url, why)
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
     admin, engine.typed = table.get("merge") == "admin", (pending or {}).get("typed", {})
     if alone(engine, pending):
@@ -322,9 +312,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
 
     bound is the target of the go where it was read before this, as for a listed PR or a second try, which is no new go.
     """
-    saved = engine.store.read(MERGING).get(url)
-    if not (saved and alone(engine, saved)) and (why := left_out_hold(engine, cfg, url)):  # first, so a go it refuses ends no saved merge of the tick. One that no person's go covers waits, by shared_hold()
-        raise ToolError(why)
+    if why := engine.store.across_held():  # first, so a go it refuses ends no saved merge
+        raise Waits(refusal_of(url, why))
     if not tick:
         end_ticks(engine, {url: sha or None})
     repo = repo_of(cfg, url)[0]
@@ -665,11 +654,7 @@ def shared_hold(engine: Engine, cfg: dict[str, Any], url: str, listed: str = "",
     from .features import asks  # here, as features load this module
 
     name = repo_of(cfg, url)[0]
-    if why := cancelled_hold(engine, url):
-        return why
-    if left := engine.store.missing():  # its gate, its branch or a step passed by hand can hold any PR: features/land.md
-        return f"{left[0]} can't be read, and nothing says what its run holds. Run `workshop doctor`"
-    if why := security_hold(engine, name, url):
+    if why := cancelled_hold(engine, url) or engine.store.across_held() or security_hold(engine, name, url):
         return why
     if not (found := [one for one in asks.holding(engine, strict=not tick) if not (listed and one.ref == listed)]):
         return ""
@@ -806,8 +791,6 @@ def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]
         return "leave", "`[operator] act` leaves out " + " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     if cancelled := cancelled_hold(engine, url):
         return "held", cancelled
-    if why := left_out_hold(engine, cfg, url, local=True):  # ahead of `delivered`, as the run left out can be the one that did
-        return "held", why
     if not (run := delivered(engine.store.all(), repo_of(cfg, url)[0], url)):
         return "leave", "no finished run delivered it"
     if run.hold_reason:
@@ -1196,8 +1179,8 @@ def carries(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, An
 
 
 def waits_out(engine: Engine, pending: dict[str, Any], failed: Exception) -> bool:
-    """Whether a saved merge is kept over this failure: GitHub out of reach, or files that can't be compared for less than CI_MINUTES."""
-    return isinstance(failed, Offline) or isinstance(failed, tools.Uncompared) and engine.clock() - pending["since"] < CI_MINUTES * 60
+    """Whether a saved merge is kept over this failure: GitHub out of reach, a run file that can't be read, or files that can't be compared for less than CI_MINUTES."""
+    return isinstance(failed, (Offline, Waits)) or isinstance(failed, tools.Uncompared) and engine.clock() - pending["since"] < CI_MINUTES * 60
 
 
 def settled(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any], checks: list[dict[str, str]], branch: str) -> bool:
@@ -1584,10 +1567,12 @@ def finish_merges(engine: Engine, cfg: dict[str, Any], between: Callable[[], Non
 def finish_saved(engine: Engine, cfg: dict[str, Any], url: str, since: str = "") -> bool:
     """Moves on one saved merge. Given since, only the one saved at that time, so a later go is left alone.
 
-    False where another process is at work on the tick's merges, so this one of them is left as it is.
+    False where another process is at work on the tick's merges or a run file can't be read, so this one is left as it is.
     """
     if not (pending := engine.store.read(MERGING).get(url)) or since and str(pending["since"]) != since:
         return True
+    if engine.store.across_held():
+        return False
     if not pending.get("tick"):
         _finish_or_end(engine, cfg, url, pending)
         return True
@@ -1598,8 +1583,6 @@ def finish_saved(engine: Engine, cfg: dict[str, Any], url: str, since: str = "")
 
 
 def _finish_or_end(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, Any]) -> None:
-    if pending["run"] and unread_run(engine, pending["run"]):
-        return  # the run that listed it can't hear how it ends, so it waits until the file is mended
     try:
         finish_merge(engine, cfg, url, pending)
     except STOPS as failed:
@@ -1804,16 +1787,6 @@ def give_up(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, An
     engine.tools.notify(f"Workshop: #{url.rsplit('/', 1)[-1]} wasn't merged", f"{why} {url}")
     if pending["run"]:
         tell_run(engine, cfg, url, pending["run"], why)
-
-
-def unread_run(engine: Engine, ref: str) -> bool:
-    try:
-        engine.store.find(ref)
-    except KeyError:
-        return False
-    except Unreadable:
-        return True
-    return False
 
 
 def run_over(engine: Engine, ref: str) -> bool:

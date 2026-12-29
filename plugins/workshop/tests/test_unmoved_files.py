@@ -10,10 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from dataclasses import fields
-from functools import partial
 from pathlib import Path
-from types import UnionType
-from typing import Any, get_args, get_origin
 from unittest import mock
 
 from board_fakes import run as made
@@ -22,7 +19,7 @@ from workshop.__main__ import main
 from workshop.doctor import saved_files
 from workshop.features import principal_wait
 from workshop.gh_login import MADE_UP, NEW_SESSION, NO_LOGIN, agent_env, record_new
-from workshop.store import FORMAT, Run, Store, UnknownFormat
+from workshop.store import FORMAT, Run, Store, UnknownFormat, fits
 from workshop.tools import Tools
 
 NEW_FILES = ("merged-prs.json", "operator-proposals.json", "principal-cost.json", "wait-principal.json")
@@ -259,26 +256,14 @@ class NamesOnDisk(Folder):
         rng, store = random.Random(1315), Store(self.root)
         word = lambda: "".join(rng.choices("ab_ \"\\\n/é😀{}", k=rng.randrange(6)))
         deep = lambda depth=0: rng.choice([word, lambda: rng.randrange(-5, 99), lambda: rng.random() < 0.5, lambda: None, *([lambda: [deep(depth + 1) for _ in range(rng.randrange(3))], lambda: {word(): deep(depth + 1) for _ in range(rng.randrange(3))}] if depth < 2 else [])])()
-        makers = {"str": word, "bool": lambda: rng.random() < 0.5, "int": lambda: rng.randrange(-5, 10**6), "float": lambda: rng.uniform(0, 2e9), "NoneType": lambda: None}
-
-        def of(kind):
-            """A value that fits the type in `Run`, as a file with any other is left out."""
-            args = get_args(kind)
-            if isinstance(kind, UnionType):
-                return of(rng.choice(args))
-            if (origin := get_origin(kind) or kind) is list:
-                return [of(args[0]) if args else deep() for _ in range(rng.randrange(3))]
-            if origin is dict:
-                return {word(): of(args[1]) if args else deep() for _ in range(rng.randrange(3))}
-            return deep() if kind is Any else makers[origin.__name__]()
-
+        values = [deep() for _ in range(2000)] + [rng.uniform(0, 2e9) for _ in range(100)]
         left_out = {"repo", "key", "folder", "pipeline", "step"}
-        named = [(one.name, partial(of, one.type)) for one in fields(Run) if one.name not in left_out]
+        named = [(one.name, [value for value in values if fits(value, one.type)]) for one in fields(Run) if one.name not in left_out]  # a file with any other type is left out
         used = set()
         for _ in range(200):
             run = made(str(rng.randrange(9)))
-            for name, make in rng.sample(named, 25):
-                setattr(run, name, make())
+            for name, fitting in rng.sample(named, 25):
+                setattr(run, name, rng.choice(fitting))
                 used.add(name)
             store.save(run)
             self.assertEqual(store.load("r", run.key), run)

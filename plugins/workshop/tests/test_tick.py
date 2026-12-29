@@ -626,6 +626,7 @@ class Filling(unittest.TestCase):
         engine = mock.Mock()
         engine.store.all.return_value = list(pile)
         engine.store.left_out = engine.store.missing.return_value = []
+        engine.store.across_held.return_value = ""
         engine.tools.reads = Counter()
         engine.store.read.return_value = {}
         engine.store.history.return_value = []

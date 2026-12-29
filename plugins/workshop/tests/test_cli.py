@@ -34,7 +34,7 @@ def merging_engine(**more):
     """A mock engine whose PRs are up to date with their base, with no merge waiting."""
     engine = mock.Mock(**more)
     engine.store.read.return_value = {}
-    engine.store.missing.return_value = []
+    engine.store.across_held.return_value = ""
     engine.tools.pr_state.return_value = {"isDraft": False, "baseRefName": "main"}
     engine.tools.against_base.return_value = {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
     engine.tools.stale_below.return_value = None

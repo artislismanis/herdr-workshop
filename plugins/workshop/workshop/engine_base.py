@@ -226,31 +226,6 @@ SECOND_CHECK = "second-check.md"  # in the delivery's run folder: features/secon
 SECOND_VERDICTS = "second-checks.json"  # by verdict_key: url, head, verdict, findings, acted, notes and listed, and checking while a check has given none. By commit_key: a not safe. features/second_check.md
 
 
-HELPER = re.compile(r"(?:pr|rev|reply|ci|conflict)-(\d+)")  # a run on a PR has its number in its key
-OWN_PR = ("step", "finished", "restack_ended", "second_ai_review", "merged_by_tick")  # events whose `pr` is the run's own
-
-
-def left_out_on(store: Store, repo: str, url: str) -> list[Path]:
-    """The run files left out whose run can be on this PR, and so in its checkout. With no PR, any in the repo. The file name and the log are all that is known of one: docs/reference/run-files.md, "A run file that can't be read". A link in the log counts under any repo name, as a repo can have had another."""
-    found = []
-    for path in store.missing():
-        name, _, key = path.stem.partition("--")
-        key = key.removeprefix("check-")  # a second check is on the PR of the run it reads
-        ours = not key or name == repo and not key.startswith("prep-")  # a planning run has no PR
-        links: set[str] = set()
-        for event in store.history() if url else []:
-            if (event.get("repo"), event.get("key")) != (name, key):
-                continue
-            if event.get("type") == "claimed":
-                links = set()  # a restart can open another PR
-            elif event.get("type") in OWN_PR and event.get("pr"):
-                links.add(pr_key(event["pr"]))
-        number = HELPER.fullmatch(key)
-        if pr_key(url) in links or ours and (not url or (number[1] == pr_key(url).partition("#")[2] if number else not links)):
-            found.append(path)
-    return found
-
-
 def pr_key(url: str) -> str:
     """Owner, repo and number of a PR link, so each spelling of it gives one key. Nothing for other text."""
     found = re.search(r"([^/]+/[^/]+)/pull/0*([0-9]+)/?$", url)

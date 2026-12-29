@@ -165,6 +165,7 @@ class Tick(unittest.TestCase):
         engine.tools.reads = Counter()
         engine.store.all.return_value = [mock.Mock(stands="working", blocked_at=0, worktree="")]
         engine.store.left_out = engine.store.missing.return_value = []
+        engine.store.across_held.return_value = ""
         engine.store.read.return_value = {}
         engine.clock.return_value = 0.0
         with tempfile.TemporaryDirectory() as tmp:

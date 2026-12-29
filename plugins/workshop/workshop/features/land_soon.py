@@ -100,6 +100,8 @@ def try_pairs(engine: Engine, cfg: dict[str, Any]) -> None:
 
 def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], merged: bool = False) -> None:
     """One turn at the lock. Where a run ended green, a merge went in or a wait ended, the next PR in line is picked at once."""
+    if engine.store.across_held():
+        return
     merged = merged or asked(engine)
     before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
     engine.unanswered.clear()
@@ -129,7 +131,7 @@ def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:
 
 def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
     """A tick holds the lock for long, so it picks the PR of a run that ended and starts a waiting merge itself between two runs."""
-    if not landing_on(cfg):
+    if not landing_on(cfg) or engine.store.across_held():
         return
     with sole(engine, LANDING_LOCK) as free:  # let go before the pick, which else finds it taken: land_soon.md, "As a run ends"
         pass
@@ -202,7 +204,7 @@ def allowed_now(engine: Engine) -> dict[str, Any] | None:
         engine.store.note("workshop", "land_soon", "check_failed", reason=f"no merge starts between ticks until the config is mended: {bad}")
         return None
     engine.acts = acts_of(cfg)
-    return cfg if landing_on(cfg) and schedule.show() != "off" else None
+    return cfg if landing_on(cfg) and schedule.show() != "off" and not engine.store.across_held() else None
 
 
 def turn(engine: Engine, ready: dict[str, tuple[Any, ...]], merged: bool) -> None:

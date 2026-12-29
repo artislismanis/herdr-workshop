@@ -65,7 +65,7 @@ class Landing:
 
     def land(self, run: Run) -> Run:
         """Follow a finished run's PR, so the work item shows where the review has got to."""
-        if not self.prod_due(run):
+        if not self.prod_due(run) or self.store.across_held():
             return run
         try:
             pr = self.tools.pr_state(run.pr)
@@ -92,6 +92,8 @@ class Landing:
 
     def follow_green(self, run: Run) -> Run:
         """A fix that went green says so until its PR merges or closes, which may happen with no delivery run to see it."""
+        if self.store.across_held():  # as in land(), which ends it
+            return run
         try:
             state = self.tools.pr_state(run.pr)["state"]
         except STOPS as failed:
@@ -574,10 +576,12 @@ class Landing:
         stopped = run.stands in ("stop", "wait") and not run.merged_by
         if not stopped and not (run.stands == "finished" and (run.over or run.merged_by)):
             return
-        if not run.worktree or not Path(run.worktree).is_dir() or self._shares_checkout(run) or self._unread_sharer(run):
+        if not run.worktree or not Path(run.worktree).is_dir() or self._shares_checkout(run):
             return
         work, panes = Path(run.worktree), [pane for pane in (run.pane, run.step_pane) if pane]
         try:
+            if why := self._unread_sharer(run):
+                raise ToolError(why)
             if any(self.tools.pane_agent_active(pane) for pane in panes):
                 raise ToolError("its agent is at work")
             pr = self.tools.pr_state(run.pr) if run.pr else {}

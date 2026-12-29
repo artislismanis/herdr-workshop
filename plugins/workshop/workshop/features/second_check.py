@@ -360,7 +360,7 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
         return
     checks = [r for r in engine.store.all() if r.repo == run.repo and r.check_of == run.key]
     live = [check for check in checks if not check.over]
-    if any(check.stands == "working" for check in live) or no_room(engine, cfg):
+    if any(check.stands == "working" for check in live) or no_room(engine, cfg) or engine.store.across_held():
         return
     if not run.pr:  # a restarted run's branch can have its PR open already: second_check.md
         run.pr = engine.tools.find_pr(Path(run.worktree), run.branch)
@@ -411,9 +411,7 @@ def _end_stale(engine: Engine) -> None:
     for check in engine.store.all():
         if not check.check_of or check.over:
             continue
-        run = engine.store.peek(check.repo, check.check_of)
-        if not run and engine.store.unread(check.repo, check.check_of):
-            continue  # nothing is known of the run it checks
+        run = engine.store.load(check.repo, check.check_of) if engine.store.exists(check.repo, check.check_of) else None
         over = not run or run.over or run.merged_by or run.begun > check.begun
         if run and not over:
             if _past_reviews(run):
