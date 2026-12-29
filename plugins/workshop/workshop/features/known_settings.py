@@ -10,12 +10,12 @@ from ..pipeline import role_settings, whole
 KNOWN = {
     (): {
         "agents", "agents_skip_memory", "backlog", "budget_stop", "chat", "comment_prefix", "design_note", "done_hours", "focus", "github", "herdr_socket", "jira", "live_check", "max_active", "max_load", "max_usd",
-        "max_waiting", "operator", "principal", "prompt_minutes", "prose_skill", "prs", "publishers", "quiet_minutes", "reconcile", "repos", "review", "scorers", "stall_minutes", "throttle", "update_checkouts",
+        "max_waiting", "operator", "principal", "prompt_minutes", "prose_skill", "prs", "publishers", "quiet_minutes", "reconcile", "repos", "review", "scorers", "stall_minutes", "test_cores", "throttle", "update_checkouts",
     },
     ("repos", "*"): {
         "analysis_deny", "analysis_deny_commands", "analysis_mcp", "auto_approve", "base", "bots", "budget_stop", "ci_pipeline", "commands", "conflict_pipeline", "decisions", "environments", "flaky_checks", "intents",
         "key_files", "label", "max_open_prs", "max_usd", "medium_pipeline", "merge", "needs_labels", "never_holds", "other_comments", "overlap_waits_for", "path", "pipeline", "prepare_pipeline", "profiles", "prose_skill",
-        "qa_minutes", "quarantine_after", "reply_pipeline", "review", "review_pipeline", "scratch", "second_check", "skip_statuses", "source", "sources", "stack", "steers", "sweep_into", "sweeps", "watch",
+        "qa_minutes", "quarantine_after", "reply_pipeline", "review", "review_pipeline", "scratch", "second_check", "skip_statuses", "source", "sources", "stack", "steers", "sweep_into", "sweeps", "test_runners", "watch",
         "watch_days", "without_me",
     },
     ("operator",): {"act", "daily_usd", "enabled", "follow_ups_usd", "model", "stops_usd"},

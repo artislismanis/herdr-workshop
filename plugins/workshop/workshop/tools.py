@@ -1312,6 +1312,12 @@ def about_one(code: str) -> bool:
     return code.startswith(("agent_", "pane_"))
 
 
+def _hunk_in_front(found: dict[str, Any]) -> int:
+    """The pid of a `hunk` that leads the front of a pane, or 0. What it started has another pid."""
+    front = found["foreground_process_group_id"]
+    return next((p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "hunk"), 0)
+
+
 SCRATCHPAD = re.compile(r"claude-(\d+)/s/[^/]+")
 
 
@@ -2252,15 +2258,44 @@ class Tools:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
-    def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. What those started counts. This command and what launched it don't."""
-        spared = {os.getpid(), *(pid for pid, _ in parents())}
+    def processes_in(self, work: Path, panes: Sequence[str] = (), reviews: Sequence[str] = ()) -> list[str]:
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. In a review pane it counts whatever its folder, as it closes with the pane. This command and what launched it don't."""
+        spared, shells = {os.getpid(), *(pid for pid, _ in parents())}, []
         for pane in panes:
             if self.pane_exists(pane):
-                found = run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
+                found = self._process_info(pane)
                 front = found["foreground_process_group_id"]
                 spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude" and not self.pane_agent_active(pane))}
-        return system.working_in(work, spared)
+        for pane in reviews:
+            if self.pane_exists(pane):
+                found = self._process_info(pane)
+                shells.append(found["shell_pid"])
+                spared |= {found["shell_pid"], _hunk_in_front(found)}
+        return [*system.working_in(work, spared, daemons=reviews), *(one for shell in shells for one in system.in_session(shell, spared))]
+
+    def review_panes(self, pane: str, work: Path, branch: str, saved: Sequence[str]) -> list[str]:
+        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone. Where none is saved, each that runs what `open_review` types."""
+        if not pane:
+            return []
+        if saved:
+            return sorted({one for one in saved if one.split(":")[0] == pane.split(":")[0]})
+        return sorted(one for one in self._panes_in(pane) if self._shows_review(one, work, branch))
+
+    def _shows_review(self, pane: str, work: Path, branch: str) -> bool:
+        found = self._process_info(pane)
+        shell, hunk = found["shell_pid"], _hunk_in_front(found)
+        if not hunk or hunk == shell:
+            return False
+        try:
+            args = Path(f"/proc/{hunk}/cmdline").read_bytes().decode(errors="replace").split("\0")[1:-1]
+            folder = Path(os.readlink(f"/proc/{shell}/cwd"))
+        except (FileNotFoundError, ProcessLookupError):  # it ended while we looked
+            return False
+        against = args[1] if len(args) == 2 and args[0] == "diff" else ""
+        return bool(against == f"origin/{branch}" or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
+
+    def _process_info(self, pane: str) -> dict[str, Any]:
+        return run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
 
     def back_to_board(self, pane: str) -> None:
         """Closing the workspace you're in would drop you on whichever is next. Anywhere else, you stay put."""
@@ -2279,14 +2314,18 @@ class Tools:
                 raise
 
     def panes_beside(self, panes: Sequence[str]) -> bool:
-        """Whether their workspace holds any other pane. One that's gone holds none."""
+        """Whether their workspace holds any other pane."""
+        return any(one not in panes for one in self._panes_in(panes[0]))
+
+    def _panes_in(self, pane: str) -> list[str]:
+        """Each pane of the workspace this one is in. A workspace that's gone holds none."""
         try:
-            found = run_json("herdr", "pane", "list", "--workspace", panes[0].split(":")[0])["result"]["panes"]
+            found = run_json("herdr", "pane", "list", "--workspace", pane.split(":")[0])["result"]["panes"]
         except ToolError as failed:
             if "workspace_not_found" in str(failed):
-                return False
+                return []
             raise
-        return any(pane["pane_id"] not in panes for pane in found)
+        return [one["pane_id"] for one in found]
 
     def pane_alive(self, pane: str) -> bool:
         return herdr_run(["herdr", "pane", "get", pane], capture_output=True).returncode == 0
@@ -2306,12 +2345,14 @@ class Tools:
     def close_pane(self, pane: str) -> None:
         herdr_run(["herdr", "pane", "close", pane], capture_output=True)
 
-    def open_review(self, pane: str, work: Path, against: str, reload: bool = False) -> list[dict[str, Any]]:
-        """Opens hunk beside the agent, or reuses a review already open, and returns its files."""
+    def open_review(self, pane: str, work: Path, against: str, reload: bool = False, made: Callable[[str], None] = lambda new: None) -> list[dict[str, Any]]:
+        """Opens hunk beside the agent, or reuses a review already open, and returns its files. `made` gets the id of a pane this splits."""
         if reload and self.review_open(work):
             run("hunk", "session", "reload", "--repo", str(work), "--", "diff", against)
         if not self.review_open(work):
-            run("herdr", "pane", "run", self.split(pane, work), f"hunk diff {against}")
+            new = self.split(pane, work)
+            made(new)  # ahead of hunk, as the pane stays where hunk fails
+            run("herdr", "pane", "run", new, f"hunk diff {shlex.quote(against)}")
             for _ in range(REVIEW_WAIT):
                 if self.review_open(work):
                     break
@@ -2919,8 +2960,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> tuple[int, str]:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken. Returns its process number and start time."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -2931,10 +2972,10 @@ class Tools:
         with output.open("ab") as log:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
-            run_it = f'env $4 {path}"$5" -P -c "$6" "$7" "$8" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
+            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
             # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
-            held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
+            held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line), "1" if full else ""] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
             process = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         pid = process.pid
@@ -2946,10 +2987,16 @@ class Tools:
         return pid, begun
 
     def in_line(self, work: Path, since: float, until: float) -> float:
-        """The seconds between the two that commands of this worktree stood in line for a full test suite."""
+        """The seconds between the two that commands of this worktree stood in line for a full test suite, or waited for cores."""
         from . import suite  # here, as it imports this file
 
         return suite.in_line(suite.waits(work, since), since, until)
+
+    def waited_for_cores(self, work: Path, since: float, until: float) -> float:
+        """The part of those seconds that was for cores."""
+        from . import suite  # here, as it imports this file
+
+        return suite.in_line(suite.waits(work, since, suite.CORES_WAITS), since, until)
 
     def running(self, pid: int, started: str = "") -> bool:
         """Whether a command started here is still there. One that ended has written its exit code, unless it was killed."""

@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import contextlib
 import fcntl
 import io
+import random
 import subprocess
 import time
 import unittest
@@ -258,6 +259,114 @@ class Rate(unittest.TestCase):
         self.notify.assert_called_once()
         self.assertIn("r/7", self.notify.call_args.args[0])
         self.assertIn("the timer leaves it alone", rate.failures(self.engine.store)["r/7"])
+
+    def flag(self):
+        self.engine.store.write(rate.SNAPSHOT, {"repos": {"r": {"items": [{"key": "7", "unrated": True}]}}})
+
+    def kill(self, *words):
+        with mock.patch.object(self.tools, "claude", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.rate(*words)
+        self.now += rate.WAIT
+
+    def fail(self, *words):
+        self.tools.replies = [ToolError("no network")]
+        with self.assertRaises(ToolError):
+            self.rate(*words)
+        self.now += rate.WAIT
+
+    def test_killed_reads_give_one_notice_at_a_later_timer_run(self):
+        self.flag()
+        for _ in range(rate.TRIES):
+            self.kill()
+        self.notify.assert_not_called()
+        with mock.patch.object(self.tools, "claude") as read:
+            for _ in range(3):
+                self.assertEqual(self.rate(), "Nothing to rate.")
+                self.now += rate.WAIT
+        read.assert_not_called()
+        self.notify.assert_called_once()
+        title, why = self.notify.call_args.args
+        self.assertEqual(title, "Workshop: r/7 isn't rated")
+        self.assertIn("cut off before it finished", why)
+        self.assertIn("the timer leaves it alone", why)
+        self.assertEqual(rate.failures(self.engine.store)["r/7"], why)
+
+    def test_a_named_read_after_the_notice_adds_no_second_one(self):
+        for after in (self.fail, self.kill):
+            with self.subTest(after.__name__):
+                self.engine.store.write(rate.STATE, {})
+                self.notify.reset_mock()
+                self.flag()
+                for _ in range(rate.TRIES):
+                    self.kill()
+                self.rate()
+                after("r", "7")
+                after("r", "7")
+                self.rate()
+                self.notify.assert_called_once()
+                self.assertIn("the timer leaves it alone", rate.failures(self.engine.store)["r/7"])
+
+    def test_killed_reads_then_a_failed_named_read_give_one_notice(self):
+        self.flag()
+        for _ in range(rate.TRIES):
+            self.kill()
+        self.fail("r", "7")
+        self.rate()
+        self.notify.assert_called_once()
+        self.assertIn("no network", self.notify.call_args.args[1])
+
+    def test_no_notice_while_the_last_read_is_going(self):
+        self.flag()
+        for _ in range(rate.TRIES - 1):
+            self.kill()
+
+        def read(*args, **how):
+            with self.assertRaisesRegex(ToolError, "already going"):
+                self.rate()
+            raise KeyboardInterrupt
+
+        with mock.patch.object(self.tools, "claude", side_effect=read), self.assertRaises(KeyboardInterrupt):
+            self.rate()
+        self.notify.assert_not_called()
+
+    def test_a_work_item_labelled_by_hand_gets_no_notice(self):
+        self.flag()
+        for _ in range(rate.TRIES):
+            self.kill()
+        self.engine.store.write(rate.SNAPSHOT, {"repos": {"r": {"items": [{"key": "7"}]}}})
+        self.rate()
+        self.notify.assert_not_called()
+
+    def test_a_notice_saved_before_the_install_is_not_sent_again(self):
+        self.flag()
+        why = "The AI rating failed: no network It has failed 3 times, so the timer leaves it alone."
+        self.engine.store.write(rate.STATE, {"until": 0, "failed": {"r/7": why}, "tries": {"r/7": 3}, "reads": []})
+        self.rate()
+        self.fail("r", "7")
+        self.notify.assert_not_called()
+
+    def test_any_run_of_reads_gives_one_notice_and_no_more(self):
+        seeded = random.Random(1687)
+        for case in range(40):
+            steps = [(seeded.choice((self.kill, self.fail)), seeded.choice(((), ("r", "7")))) for _ in range(seeded.randint(rate.TRIES, 8))]
+            with self.subTest(case=case, steps=[(how.__name__, words) for how, words in steps]):
+                self.engine.store.write(rate.STATE, {})
+                self.notify.reset_mock()
+                self.flag()
+                reads = 0
+                for how, words in steps:
+                    if words or reads < rate.TRIES:
+                        how(*words)
+                        reads += 1
+                    else:
+                        self.assertEqual(self.rate(), "Nothing to rate.")
+                        self.now += rate.WAIT
+                    self.assertLessEqual(self.notify.call_count, 1)
+                    self.assertTrue(reads >= rate.TRIES or not self.notify.called)
+                for _ in range(2):
+                    self.rate()
+                    self.now += rate.WAIT
+                self.assertEqual(self.notify.call_count, int(reads >= rate.TRIES))
 
     def test_the_timer_starts_no_more_than_ten_ratings_an_hour(self):
         self.labels = {str(n): ["size-s"] for n in range(11)}

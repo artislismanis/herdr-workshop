@@ -55,6 +55,7 @@ class SecondEnter(unittest.TestCase):
         self.board.choice = [command for _, command, _ in self.board.asking.options].index(DROP_IT)
         self.enter()
         self.assertEqual(self.board.asking.command, "drop")
+        self.board.press(curses.KEY_DOWN)
 
     def test_a_double_enter_on_drop_it_leaves_the_drop_card_open(self):
         self.drop_it()
@@ -140,7 +141,7 @@ class SecondEnter(unittest.TestCase):
     def test_other_keys_work_while_enter_is_held(self):
         self.stale_gate()
         self.board.press(curses.KEY_DOWN)
-        self.assertEqual(self.board.choice, 1)
+        self.assertEqual(self.board.choice, 0)
         self.type_in("so")
         self.assertEqual(self.board.typed, "so")
         self.board.press(27)
@@ -234,6 +235,7 @@ class SecondEnter(unittest.TestCase):
         self.board.sizing = ["9"]
         self.board.carry_on()
         self.assertEqual(self.board.asking.question, "What size is it?")
+        self.board.press(curses.KEY_DOWN)
         self.assert_held()
         self.assert_takes_enter()
 
@@ -254,6 +256,7 @@ class SecondEnter(unittest.TestCase):
         self.board.picked = ("r", "1")
         self.board.press(ord("d"))
         self.assertEqual(self.board.asking.command, "drop")
+        self.board.press(curses.KEY_DOWN)
 
     def test_a_drop_on_your_turn_is_refused_once_the_run_moved(self):
         for name, move in (("goes on", lambda: self.saved(stands="working")), ("a new turn", lambda: self.turn(200.0))):
