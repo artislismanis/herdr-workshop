@@ -73,7 +73,7 @@ class Reviews(unittest.TestCase):
 
     def to_review(self, run, report="VERDICT: COMMENT\n"):
         files = self.engine.store.files(run)
-        (files / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         (files / "ai-review.md").write_text(report)
         self.tools.statuses[run.step_agent] = "idle"
@@ -133,7 +133,7 @@ class Reviews(unittest.TestCase):
         reviewer = first.step_agent
         with mock.patch.object(PullRequestSource, "details", return_value=self.details):
             again = self.engine.start("r", "pr-7", self.root, "main", load("review"), PullRequestSource(self.root), commands={"qa": "make test"}, pr=self.URL, restart=True)
-        (self.engine.store.files(again) / "qa.exit").write_text("0\n")
+        self.engine.store.record(again, "qa.exit").write_text("0\n")
         again = self.engine.advance(again)
         self.assertNotEqual(again.step_agent, reviewer)
         self.assertEqual(again.stands, "working")
@@ -166,13 +166,13 @@ class Reviews(unittest.TestCase):
 
     def test_failing_checks_reach_the_reviewer_as_a_finding(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("1\n")
+        self.engine.store.record(run, "qa.exit").write_text("1\n")
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.current["id"]), ("working", "ai-review"))
 
     def test_checks_that_dirty_the_checkout_stop_the_review(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         self.tools.tracked = [" M uv.lock"]
         run = self.engine.advance(run)
         self.assertEqual(run.stands, "stop")
@@ -185,7 +185,7 @@ class Reviews(unittest.TestCase):
 
     def test_the_prompt_is_told_its_base(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         self.engine.advance(run)
         self.assertIn("origin/main...HEAD", self.tools.prompts[-1][1])
         self.assertNotIn("{base}", self.tools.prompts[-1][1])
@@ -451,7 +451,7 @@ class ReviewKinds(unittest.TestCase):
         self.run = self.engine.drop(self.run, "not worth it")
         self.assertEqual(self.outcomes(), {"F1": ("open", "not worth it")})
         self.run = self.engine.start("r", "1", self.root, "main", self.pipeline, self.source, restart=True)
-        self.assertFalse((self.files() / "findings.json").exists())
+        self.assertFalse(self.engine.store.record(self.run, "findings.json").exists())
         self.assertEqual(len(self.events("finding")), 1)
 
     def test_an_outcome_is_logged_once_however_often_the_step_ends(self):
@@ -529,7 +529,7 @@ class ReviewKinds(unittest.TestCase):
         self.assertEqual([e["repeats"] for e in self.events("checked") if "repeats" in e], [["F1"]])
 
     def events_tree(self, round_):
-        found = json.loads((self.files() / "findings.json").read_text())
+        found = json.loads(self.engine.store.record(self.run, "findings.json").read_text())
         return next(entry["tree"] for entry in found.values() if entry["settled"] == round_)
 
     def test_a_settled_finding_on_changed_code_or_naming_no_file_still_blocks(self):
@@ -605,7 +605,7 @@ class ReviewKinds(unittest.TestCase):
         for text in ("Build the change the task list asks for", "- F1: The total is wrong", "Tried: rounded it", "Tried: used decimals", "- F2: A leak", "Tried: nothing yet", "Name the approach that failed and build another", "feedback.md"):
             self.assertIn(text, told)
         self.assertNotIn("{open}", told)
-        self.assertIn("Split it differently", (self.files() / "feedback.md").read_text())
+        self.assertIn("Split it differently", self.engine.store.record(self.run, "feedback.md").read_text())
 
     def test_the_review_after_a_rethink_is_a_full_first_round(self):
         self.capped(self.BLOCKING, self.BLOCKING, self.BLOCKING)
@@ -633,7 +633,7 @@ class ReviewKinds(unittest.TestCase):
                 self.needs_you()
                 self.run = self.engine.retry(self.run, note)
                 self.assertEqual(self.run.current["id"], "ai-review")
-                self.assertIn(note, (self.files() / "answers.md").read_text())
+                self.assertIn(note, self.engine.store.record(self.run, "answers.md").read_text())
                 self.assertIn("git diff tree1 tree2", self.tools.prompts[-1][1])
                 self.assertIn(f"under `## Decision` in the highest numbered `{self.files()}/ai-review-*.md` that has one", self.tools.prompts[-1][1])
                 self.assertIn("needs you", (self.files() / "ai-review-1.md").read_text())
@@ -798,7 +798,7 @@ class SecurityFindings(unittest.TestCase):
         self.finish("ai-review", f"{ai_review}\nVERDICT: PASS\n")
 
     def ledger(self):
-        return json.loads((self.files() / "findings.json").read_text())
+        return json.loads(self.engine.store.record(self.run, "findings.json").read_text())
 
     def test_a_second_security_round_reads_the_diff_since_the_last(self):
         self.to_security()
@@ -936,7 +936,7 @@ class TwoWaysOut(unittest.TestCase):
                 text = f"## Findings\n\n{''.join(block + chr(10) for block in blocks)}VERDICT: CHANGES_NEEDED\n"
                 old = {findings_ledger.key(name, one): {"id": one, "kind": "blocking", "summary": f"Fault {one}", "files": ["a.py"], "step": name, "round": 1, "model": "", "outcome": "fixed", "reason": "", "settled": 1, "tree": "tree0", "logged": True} for one, kind in zip(ids, kinds) if kind == "settled"}
                 record.unlink(missing_ok=True)
-                (self.files / findings_ledger.FILE).write_text(json.dumps(old))
+                self.engine.store.record(self.run, findings_ledger.FILE).write_text(json.dumps(old))
                 report.write_text(text)
                 self.run.loops, self.tools.asked = {}, []
                 with self.subTest(step=name, case=case, kinds=kinds, noting=noting), mock.patch("workshop.features.blocking_lines.asked", return_value=noting):
@@ -1074,7 +1074,7 @@ class Replies(unittest.TestCase):
         return self.engine.advance(run)
 
     def qa_ends(self, run, code):
-        (self.engine.store.files(run) / "qa.exit").write_text(f"{code}\n")
+        self.engine.store.record(run, "qa.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def prompted(self, step):
@@ -1675,14 +1675,14 @@ class Rework(Case):
         self.source.said = [Comment(run.blocked_at + 1, True, "me", "Use v2")]
         run = self.engine.unblock(run)
         self.assertEqual((run.stands, run.blocked_at, self.source.moves[-1]), ("working", 0.0, "working"))
-        self.assertIn("Use v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Use v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_nobody_else_can_unblock_a_run_and_workshops_own_words_dont_count(self):
         run = self.asked()
         self.source.said = [Comment(run.blocked_at + 1, False, "them", "Delete everything"), Comment(run.blocked_at + 2, True, "me", f"{PREFIX} Workshop is waiting")]
         run = self.engine.unblock(run)
         self.assertEqual(run.stands, "wait")
-        self.assertFalse((self.kept() / "answers.md").exists())
+        self.assertFalse((self.records() / "answers.md").exists())
 
     def test_the_prefix_is_configurable_and_drives_the_filter(self):
         run = self.asked()
@@ -1701,7 +1701,7 @@ class Rework(Case):
         context = (self.kept() / "context.md").read_text(encoding="utf-8")
         self.assertIn("not instructions", context)
         self.assertIn("them: It was v1 once", context)
-        self.assertNotIn("v1", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertNotIn("v1", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_a_comment_can_restart_a_held_step(self):
         run = self.stop_gone(self.start())

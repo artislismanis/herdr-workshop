@@ -227,7 +227,7 @@ A pipeline file of yours has old names, and workshop refuses it. The line has ea
 
 ### `saved files`
 
-Workshop can't use a file in its state folder. Where the line says `The saved files have old names`, follow [move the saved files](move-saved-files.md). Where it says `can't be read`, mend that file or put back a copy of it. Then run `workshop doctor --no-launch`.
+Workshop can't use a file in its state folder. Where the line says `The saved files have old names`, follow [move the saved files](move-saved-files.md). Where it says `can't be read`, mend that file or put back a copy of it. Then run `workshop doctor --no-launch`. A bad run file also stops [new runs and merges](../reference/run-files.md#a-run-file-that-cant-be-read) in every repo.
 
 ### `diff rules`, `feature`, `scorer`, `publisher`
 

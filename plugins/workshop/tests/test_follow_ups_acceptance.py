@@ -196,7 +196,7 @@ class FollowUps(unittest.TestCase):
         self.engine.store.save(run)
         folder = self.engine.store.files(run)
         ledger = findings if findings is not None else self.two_findings()
-        (folder / "findings.json").write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+        self.engine.store.record(run, "findings.json").write_text(json.dumps(ledger, indent=2), encoding="utf-8")
         for step in ("ai-review", "security"):
             listed = "\n".join(f"### {e['id']} (workshop/thing.py:12) {e['kind']}: {e['summary']}\n\n{e['summary']} More on it here.\n" for e in ledger.values() if e["step"] == step)
             (folder / f"{step}.md").write_text(f"## Findings\n\n{listed}\nVERDICT: PASS\n", encoding="utf-8")

@@ -320,7 +320,7 @@ class Proving(Case):
     def ran(self, run, side, code, output="ran"):
         """The test command ends, and the next look takes it in."""
         (self.kept() / f"proof-{side}.log").write_text(f"{output}\n", encoding="utf-8")
-        (self.kept() / f"proof-{side}.exit").write_text(f"{code}\n", encoding="utf-8")
+        (self.records() / f"proof-{side}.exit").write_text(f"{code}\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def proved(self, base, head):
@@ -534,7 +534,7 @@ class Bugs(Proving):
                     run = self.to_proof()
                     if side == "head":
                         run = self.ran(run, "base", 1)
-                    (self.kept() / f"proof-{side}.exit").write_text(said, encoding="utf-8")
+                    (self.records() / f"proof-{side}.exit").write_text(said, encoding="utf-8")
                     run = self.engine.advance(run)  # the command is still there, so it may be mid-write
                     self.assertEqual((run.stands, run.phase), ("working", f"proof-{side}"))
                     self.tools.dead = {4242}
@@ -544,13 +544,13 @@ class Bugs(Proving):
 
     def test_an_exit_file_still_empty_past_the_limit_isnt_a_timeout(self):
         run = self.to_proof()
-        (self.kept() / "proof-base.exit").write_text("", encoding="utf-8")
+        (self.records() / "proof-base.exit").write_text("", encoding="utf-8")
         run = self.past_the_limit(run)
         self.assertEqual((run.stands, self.tools.stopped, len(self.tools.commands)), ("stop", [4242], 1))
 
     def test_a_base_result_emptied_during_the_head_run_stops(self):
         run = self.ran(self.to_proof(), "base", 0)
-        (self.kept() / "proof-base.exit").write_text("", encoding="utf-8")
+        (self.records() / "proof-base.exit").write_text("", encoding="utf-8")
         run = self.ran(run, "head", 0)
         self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
         self.assertIn("base run no longer has a readable exit code", run.reason)

@@ -383,7 +383,7 @@ class OldState(Case):
         ai = self.run.pipeline["steps"][1]
         (self.files / "ai-review.md").unlink()
         self.engine._record_findings(self.run, ai, "waved", "x")
-        kept = [one["tree"] for one in ledger.load(self.files / ledger.FILE).values()]
+        kept = [one["tree"] for one in ledger.load(self.engine.store.record(self.run, ledger.FILE)).values()]
         self.assertTrue(kept and all(kept), kept)
 
     def test_a_run_on_a_pr_is_never_paired(self):

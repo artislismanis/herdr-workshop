@@ -17,7 +17,7 @@ import test_principal_box  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 from test_engine_proof import REVIEW  # noqa: E402
 from test_note import BLOCKS, PASS, PLAIN, Noted  # noqa: E402
-from workshop import __main__ as cli, acting, engine_base, operator  # noqa: E402
+from workshop import __main__ as cli, acting, engine_base, operator, record_files  # noqa: E402
 from workshop.features import asks, plan_clash  # noqa: E402
 from workshop.sources import Comment  # noqa: E402
 
@@ -68,7 +68,7 @@ class Sent(Noted):
         return code, out.getvalue(), err.getvalue()
 
     def text(self, name):
-        path = self.kept() / name
+        path = (self.records() if record_files.is_record(name) else self.kept()) / name
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     def stop_it(self, reason="It broke."):

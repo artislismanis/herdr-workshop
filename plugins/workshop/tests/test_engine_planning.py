@@ -169,7 +169,7 @@ class Sweeps(unittest.TestCase):
     def test_guidance_of_the_principal_never_reads_as_the_owners(self):
         self.engine.principal = True
         run = self.engine.approve(self.engine.reject(self.swept([self.CLOSE, self.COMMENT]), "Keep it open"))
-        self.assertIn("Proposal 1: This is from the Principal, an agent.", (self.engine.store.files(run) / "feedback.md").read_text())
+        self.assertIn("Proposal 1: This is from the Principal, an agent.", self.engine.store.record(run, "feedback.md").read_text())
         sent = self.tools.prompts[-1][1]
         self.assertIn("## Entries from the Principal", sent)
         self.assertNotIn("comes from the repo's owner", sent)
@@ -179,7 +179,7 @@ class Sweeps(unittest.TestCase):
         self.assertEqual((run.stands, run.reason), ("wait", "2 of 2: Comment on 2, Stale?"))
         run = self.engine.approve(run)
         self.assertEqual((run.stands, run.current["id"]), ("working", "sweep"))
-        self.assertIn("Proposal 1: Keep it open", (self.engine.store.files(run) / "feedback.md").read_text())
+        self.assertIn("Proposal 1: Keep it open", self.engine.store.record(run, "feedback.md").read_text())
         self.assertIn("answered them", self.tools.prompts[-1][1])
         self.assertNotIn("five at most", self.tools.prompts[-1][1])
         self.work_item.close.assert_not_called()

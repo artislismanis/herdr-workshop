@@ -118,7 +118,7 @@ class Ladder(Case):
         run = self.engine.retry(run, "Try the other file")
         self.assertEqual((self.on(run), [up[4] for up in self.ups(run)]), (("sonnet", "high"), ["retry"]))
         self.assertIn("answers.md", self.tools.prompts[-1][1])
-        self.assertIn("Try the other file", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Try the other file", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_an_answer_to_a_question_is_no_new_attempt(self):
         run = self.begin()

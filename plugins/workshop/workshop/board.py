@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
-from . import followups, hidden, stopcards, work_item_copy
+from . import followups, hidden, record_files, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
@@ -40,7 +40,7 @@ from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, CLAS
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
-from .store import FOCUS, HERDR, SIZING, Run
+from .store import FOCUS, HERDR, SIZING, Run, Unreadable
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
@@ -66,6 +66,8 @@ NOTE_ROWS = 6
 BRIEF_ROWS = 2  # a line that runs longer is cut, as the report above has it in full
 KEPT = "Kept with: "
 KEPT_COLUMNS = 60  # the keep offer cuts each answer here, so it can't push the asks off screen
+UNPICKED_ENTER = "Pick a row first, or type an answer."
+EMPTY_ENTER = "Type an answer first, or pick a row."
 CRAMPED = "The whole sum-up doesn't fit, so this card takes no yes. Make the window bigger, or read it with `workshop needs-you`."
 OPTION_ROWS = 3  # an option that isn't picked is cut here, so it can't push the picked one off screen
 CURSOR = "▌"
@@ -182,6 +184,17 @@ def shortened(words: str) -> str:
 
 
 
+def unfinished(text: str, width: int) -> str:
+    """`text` ending in `…`, as the line it starts goes on."""
+    return cell(f"{text.removesuffix('…')}…", width).rstrip()
+
+
+def opens_unpicked(asking: Ask) -> bool:
+    """Whether `enter` alone must send nothing: docs/reference/board.md."""
+    marked = asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
+    return asking.command == "drop" or not marked and sum(command != TALK for _, command, _ in asking.options) > 1
+
+
 def picks(lines: list[Line]) -> list[tuple[str, str]]:
     """What can be selected, in the order it's read."""
     return list(dict.fromkeys(ref for line in lines for _, ref in refs(line)))
@@ -257,7 +270,7 @@ class Board:
         self.looking = False  # something was opened from the card, so it makes room
         self.takes_enter_at = 0.0
         self.cramped = False  # the card as last drawn has no room for a whole sum-up, so it takes no yes
-        self.choice = 0  # which option the card has selected. Past the last is your own words
+        self.choice: int | None = 0  # which option the card has selected, or none yet. Past the last is your own words
         self.follow: dict[str, Ask | None] = {}  # the runs whose answer was sent, each with any offer of a standing decision
         self.answered_at: dict[str, tuple[str, ...]] = {}  # the stop each of those was answered at
         self.refused: list[str] = []  # runs whose queued answer was refused, for the screen's thread to draw
@@ -517,7 +530,8 @@ class Board:
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
     def reports(self, run: Run) -> tuple[str, ...]:
-        found = [p for p in self.store.files(run).iterdir() if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
+        kept = [p for p in self.store.files(run).iterdir() if not record_files.is_record(p.name)]  # a record there is an old copy
+        found = [p for p in [*kept, *self.store.records(run).glob("*")] if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
         return tuple(str(p) for p in sorted(found, key=lambda p: p.lstat().st_mtime, reverse=True))
 
     def panelled(self, width: int) -> bool:
@@ -1175,7 +1189,7 @@ class Board:
         repo, _, bare = key.rpartition("/")
         try:
             run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None
-        except (AttributeError, TypeError) as shape:  # what `run_from` raises for JSON that isn't a run
+        except Unreadable as shape:
             raise ValueError(f"The run file of {key} is the wrong shape, so that answer wasn't sent: {shape}") from shape
         return self.stop_of(run, self.store.events(run)) if run and self.run_actions(run) else ()
 
@@ -1385,7 +1399,8 @@ class Board:
         self.record.card, self.looking, self.takes_enter_at, self.cramped = self.clock(), False, 0.0, False
         self.asking, self.typed = asking, self.drafts.get((asking.key, asking.command, asking.stop), "")
         self.cursor = len(self.typed)
-        self.choice = len(asking.options) if self.typed or all(command == TALK for _, command, _ in asking.options) else 0  # a talk is offered, never the default
+        own = self.typed or all(command == TALK for _, command, _ in asking.options)  # a talk is offered, never the default
+        self.choice = len(asking.options) if own else None if opens_unpicked(asking) else 0
 
     def insert(self, text: str) -> None:
         if self.asking and not self.asking.typed:
@@ -1407,16 +1422,19 @@ class Board:
             self.put_down(asking)
         elif self.walking and key in (TAB_KEY, curses.KEY_BTAB):
             pass  # the order of a walk holds
-        elif self.walking and key in (SHOW, SNOOZE) and asking.command != SNOOZE_NOW and self.choice < len(asking.options):
+        elif self.walking and key in (SHOW, SNOOZE) and asking.command != SNOOZE_NOW and self.choice != len(asking.options):
             self.walking.leave(asking, key == SNOOZE)
         elif asking.counted and key in (TAB_KEY, curses.KEY_BTAB):
             self.next_stop(asking, 1 if key == TAB_KEY else -1)
         elif kind := next((kind for kind, (code, _) in LINK_KEYS.items() if key == code), ""):
             self.follow_link(asking, kind)
-        elif asking.counted and self.choice < len(asking.options) and ord("0") <= key <= ord("9"):
+        elif asking.counted and self.choice != len(asking.options) and ord("0") <= key <= ord("9"):
             if key - ord("0") in (numbers := numbered(asking)):
                 self.choice = numbers.index(key - ord("0"))
         elif key in ENTERS:
+            if self.choice is None:
+                self.say(UNPICKED_ENTER)
+                return
             typing = self.choice == len(asking.options)
             command, words = (asking.command, self.typed.strip()) if typing else asking.options[self.choice][1:]
             if self.cramped and words.lower() not in ("2", "no"):  # a no adds nothing: features/other_comments.md
@@ -1498,8 +1516,13 @@ class Board:
                 if command == SIZE:
                     self.sizing.append(words)
                 self.send(*spell(command, asking.key, *flags, words), stop=asking.stop, logs=logs, wrote=wrote, then=(asking.key, offer))
+            else:
+                self.say(EMPTY_ENTER)
         elif key in (curses.KEY_UP, curses.KEY_DOWN):
-            self.choice = max(0, min(self.choice + (1 if key == curses.KEY_DOWN else -1), len(asking.options) - (not asking.typed)))
+            if self.choice is not None:
+                self.choice = max(0, min(self.choice + (1 if key == curses.KEY_DOWN else -1), len(asking.options) - (not asking.typed)))
+            elif key == curses.KEY_DOWN:
+                self.choice = 0
         elif key in BACKSPACES:
             self.cut(max(self.cursor - 1, 0), self.cursor)
         elif key == curses.KEY_DC:
@@ -1684,7 +1707,7 @@ class Board:
                 for log in logs:
                     log()
                 if (closed := str(said).partition(NOTES_CLOSED))[1]:  # before `follow`, so no status line takes its place: features/note.md
-                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the run folder.")
+                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the records folder of the run.")
                     self.failed = True
                 if then:
                     key, offer = then
@@ -1837,13 +1860,23 @@ class Board:
         if self.walking:
             title, question = self.walking.heading(part.place if part else "", question)
         head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(question, width - 1, "bold")]
-        ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
+        ranked: list[tuple[float, Line]] = [(1, head[0])]  # the higher a row's rank, the sooner it goes
+        follows: set[int] = set()  # the rows that carry on the line of the row before
+
+        def one_line(rows: list[tuple[float, Line]]) -> None:
+            follows.update(range(len(ranked) + 1, len(ranked) + len(rows)))
+            ranked.extend(rows)
+
+        one_line([(1 if i else 0, line) for i, line in enumerate(head[1:])])
         context = [*part.below(), *part.advice()] if part else asking.context
         uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
                 clash = asking.command == "merge" and line.startswith(CLASH)  # whole, and kept longer than the rest
-                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 2 if clash else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut or clash else BRIEF_ROWS])]
+                parts = [part.text for part in wrapped(line, room)]
+                if not (keep or uncut or clash) and len(parts) > BRIEF_ROWS:
+                    parts = [*parts[: BRIEF_ROWS - 1], unfinished(parts[BRIEF_ROWS - 1], room)]
+                one_line([(0 if line == uncut else (2 if i else 0) if keep else 2 if clash else 6, plain(f" {part}")) for i, part in enumerate(parts)])
         end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
@@ -1853,17 +1886,19 @@ class Board:
         for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
-                parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
+                parts = [*parts[: OPTION_ROWS - 1], unfinished(parts[OPTION_ROWS - 1], room)]
             ranks = (0, 1 if part and part.long_ask else 4) if i == self.choice else (3, 5)  # the end of a long question is in there
-            ranked += [(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)]
+            one_line([(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)])
         if asking.links:
-            buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
+            buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} opens the {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
             ranked += [(5.5, line) for line in fold(Line([Span(" "), *buttons]), width - 1)]
         shown = self.message if self.failed or self.clock() - self.said < MESSAGE_SECONDS else ""
         ranked += [(0, line) for line in message_rows(shown, width - 1)]
         if (typed := you_typed(self.printed.get(asking.key, ()))) not in shown:
             ranked += [(0.1, line) for line in wrapped(typed, width - 1, "yellow")]  # goes before the row you're typing on
-        ranked += [(0.5, plain(f" {part.text}")) for line in asking.context if line.startswith(ANSWERS) for part in wrapped(line, room)]
+        for line in asking.context:
+            if line.startswith(ANSWERS):
+                one_line([(0.5, plain(f" {part.text}")) for part in wrapped(line, room)])
         ranked += [(0, plain(f" {'›' if typing else ' '} {asking.typed}:", "bold" if typing else ""))] if asking.typed else []  # a plain yes or no has no words of your own
         marked = self.typed[: self.cursor] + (CURSOR if typing else "") + self.typed[self.cursor :]
         rows = [part for line in marked.split("\n") for part in textwrap.wrap(clean(line), room, drop_whitespace=False, replace_whitespace=False, break_on_hyphens=False) or [""]]
@@ -1879,13 +1914,15 @@ class Board:
         ranked += [(1, line) for text in keys for line in wrapped(text, width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
-        kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        kept = [i for i in range(len(ranked)) if i not in cut]
         self.cramped = bool(uncut) and (end in cut or width < room + 4)
-        if not self.cramped:
-            return kept
-        rows = wrapped(CRAMPED, width - 1, "yellow")
+        rows = wrapped(CRAMPED, width - 1, "yellow") if self.cramped else []
         fits = len(kept) + len(rows) if height is None else max(height, 0)
-        return [*kept[: max(fits - len(rows), 0)], *rows][:fits]
+        if self.cramped:
+            kept = kept[: max(fits - len(rows), 0)]
+        drawn = set(kept)
+        card = [plain(unfinished(line.text, width - 1), line.spans[0].style) if i + 1 in follows and i + 1 not in drawn else line for i, line in ((i, ranked[i][1]) for i in kept)]
+        return [*card, *rows][:fits] if self.cramped else card
 
     def full(self, width: int) -> bool:
         """A detail or report across the whole window, which scrolls like the panel rather than stepping through its links."""

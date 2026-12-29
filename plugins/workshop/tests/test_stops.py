@@ -282,7 +282,7 @@ class Table(test_send_to.Sends):
         self.assertEqual((self.source.reports[-1].endswith("Nothing was done. Write `/ai answer <text>`."), run.stands), (True, "wait"))
         self.source.said = [Comment(902.0, True, "me", "/ai answer Use v2\nand v3")]
         self.assertEqual(self.engine.unblock(run).stands, "working")
-        kept = (self.kept() / "answers.md").read_text(encoding="utf-8")
+        kept = (self.records() / "answers.md").read_text(encoding="utf-8")
         self.assertIn("Use v2\nand v3", kept)
         self.assertNotIn("/ai", kept)
 

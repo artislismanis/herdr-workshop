@@ -18,7 +18,7 @@ from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PICK, PRINCIPAL, marked
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, ToolError, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
 from .tools import without_skips
 
@@ -68,6 +68,8 @@ class Interventions:
             source = self.source_for(run)
             if source.closed(run.key):
                 return self.drop(run, WORK_ITEM_CLOSED, person=False)
+            if self.lacks_records(run):  # an error from here on would end the tick for the other runs
+                return run
             comments = [c for c in source.comments(run.key, run.blocked_at) if not self._split_quote(c.text)[1].startswith(self.mark)]
             guidance = [c.text for c in comments if c.mine]
             if not guidance:
@@ -152,6 +154,8 @@ class Interventions:
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
+        if word != "drop" and (why := self.store.uncopied_why(run)):
+            raise ToolError(why)
         timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data or run.waits_for_base)  # a step waiting to try again, on shared files or on the base, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
         looks = word == "retry" and run.waits_for_data  # it looks at once
@@ -279,8 +283,9 @@ class Interventions:
             report = self._report(run, step)
             self._set_unfinished_aside(run, step, old.cut_report == step["id"])
             self._keep_earlier(report)
-            for suffix in (".exit", ".preflight"):
-                report.with_suffix(suffix).unlink(missing_ok=True)
+        for code in self.store.records(run).glob("*"):
+            if code.suffix in (".exit", ".preflight") and not code.name.startswith("stale-"):
+                code.unlink()
         self._keep_earlier(files / PAGE)
         forget_principal_links(files, self.publishers)
         hidden.set_aside(files / hidden.FOLDER)
@@ -752,7 +757,7 @@ class Interventions:
                 run.agreed.append(_agreed_as(found))
             return self._decided(run, "do")
         self._post(run, "Approved.")
-        said, answer = self.store.files(run) / "answers.md", "\n\n".join(f"Q: {ask}\n\nA: {words}" for ask, words in picks)
+        said, answer = self.store.record(run, "answers.md"),"\n\n".join(f"Q: {ask}\n\nA: {words}" for ask, words in picks)
         if answer and not (said.exists() and said.read_text(encoding="utf-8").endswith(f"{answer}\n\n")):
             self._note(run, "answers.md", answer)  # before the run moves on, so a kill between them loses nothing: features/gate_pick.md
         run.stands, run.reason = "working", ""
@@ -966,7 +971,7 @@ class Interventions:
             self._take_out_hidden(run)
         if any(_sorts_findings(s) for s in later):  # a new round's F1 isn't the old one, so the ledger starts over
             self._close_findings(run, f"sent back to {to}")
-            self._set_aside(run, at, self.store.files(run) / FINDINGS, keep=not afresh)
+            self._set_aside(run, at, self.store.record(run, FINDINGS), keep=not afresh)
         elif not found:
             self._set_aside(run, at, keep=not afresh)
         for s in later:
@@ -1027,7 +1032,7 @@ class Interventions:
             if step["id"] == "write-up":
                 names.append(folder / PAGE)
             if step["kind"] == "command":
-                names += [report.with_suffix(".exit"), report.with_suffix(".preflight")]
+                names += [self._exit_file(run, report), self._exit_file(run, report, ".preflight")]
             if step.get("prompt") == "ai-review.md":
                 names += [folder / DEPARTURES, folder / DISPUTED]
             if step.get("prompt") == "ai-review.md" or _sorts_findings(step):
@@ -1035,8 +1040,9 @@ class Interventions:
         self._to_stale(folder, [path for name in dict.fromkeys(names) for path in [*self._numbered(name).values(), name]])
 
     def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
-        """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
-        nth = next_number(int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
+        """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches. `n` is new to each folder, the records' too."""
+        held = {folder, *(path.parent for path in paths)}
+        nth = next_number(int(found[1]) for one in held for path in one.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
         return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if os.path.exists(path)}
 
     def _is_question(self, run: Run) -> bool:
@@ -1080,7 +1086,7 @@ class Interventions:
             run.loops.pop(f"{run.current['id']}!!", None)  # the next ask in the step is checked too
         run.stands, run.reason, run.blocked_at = "working", "", 0.0
         self.store.event(run, "answered", by=by)
-        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.files(run)}/answers.md`. Carry on with the same step."
+        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.record(run, 'answers.md')}`. Carry on with the same step."
         if self.full() and not self._open_to_a_note(run, step):  # the run takes no slot until a tick finds one: the answer is in answers.md and the agent hears it then
             run.queued_at, run.queued_prompt, run.queued_question = self.clock(), prompt, settles
             self.save(run)
@@ -1200,7 +1206,7 @@ class Interventions:
         local = without_skips(self.store.read(SETTINGS).get(run.worktree, {}), work) if work == Path(run.worktree) else None
         more = f" This session skips {work / 'CLAUDE.local.md'}, so read that too." if local is not None and (work / "CLAUDE.local.md").is_file() else ""
         report = step.get("output", f"{step['id']}.md") if step["kind"] != "gate" else run.pipeline["steps"][run.index_of(step["report"])].get("output", f"{step['report']}.md")
-        self.tools.talk(pane, files, f"The workshop run {run.repo}/{run.key} stopped at its {step['id']} step: {run.reason.splitlines()[0] if run.reason else 'no reason given'}. The work item is in {files / 'work-item.md'} and the step's report in {files / report}, with the other reports beside them. Read them, then talk it through with me: what went wrong or what's being asked, and the options, with your recommendation. Don't commit, push or post anything. When we've decided, I'll answer the run from the board.{more}", local)
+        self.tools.talk(pane, files, f"The workshop run {run.repo}/{run.key} stopped at its {step['id']} step: {run.reason.splitlines()[0] if run.reason else 'no reason given'}. The work item is in {files / 'work-item.md'} and the step's report in {files / report}, with the other reports beside them. The answers, notes and findings are in {self.store.records(run)}. Read them, then talk it through with me: what went wrong or what's being asked, and the options, with your recommendation. Don't commit, push or post anything. When we've decided, I'll answer the run from the board.{more}", records=self.store.records(run), local=local)
         self._intervened(run, "talk")
         self.tools.focus(pane)
         return pane

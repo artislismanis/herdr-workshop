@@ -93,11 +93,14 @@ class Files(Case):
                 with self.assertRaisesRegex(UnknownFormat, path.name):
                     self.store.all()
 
-    def test_a_broken_file_is_replaced_and_a_note_beside_a_newer_one_is_kept(self):
+    def test_a_broken_file_is_kept_and_so_is_a_note_beside_it_or_a_newer_one(self):
+        path = self.store.path("r", "1")
         for text in ("{", "[]"):
-            self.store.path("r", "1").write_text(text, encoding="utf-8")
-            self.store.save(made())
-            self.assertEqual(self.store.load("r", "1"), made())
+            path.write_text(text, encoding="utf-8")
+            self.assertRaisesRegex(ValueError, str(path), self.store.save, made())
+            self.store.note("r", "1", "check_failed", reason=text)
+            self.assertEqual((path.read_text(encoding="utf-8"), self.store.history()[-1]["reason"]), (text, text))
+        path.unlink()
         self.rewrite(format=FORMAT + 1)
         self.store.note("r", "1", "check_failed", reason="x")
         self.assertEqual(self.store.history()[-1]["reason"], "x")
