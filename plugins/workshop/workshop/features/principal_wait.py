@@ -220,7 +220,7 @@ def to_the_person(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     try:
         found, check = asks.checked(engine, latest(cfg))
         ours = names(engine, name) if name and not check else set()
-        theirs = [one for one in found if one.owner == owners.PERSON and (not name or concerns(f"{one.ref} {one.holds_up if one.kind == 'lead' else ''}", ours))]
+        theirs = [one for one in found if one.owner == owners.PERSON and (not name or concerns(f"{one.ref} {one.run.pr if one.run else ''} {one.holds_up if one.kind == 'lead' else ''}", ours))]
         holding = [stamp(one.since) for one in theirs if one.holds and not one.order[0]]  # `order` starts with whether it is snoozed
     except focus.BROKEN as failed:
         check = f"workshop needs-you, after {failed!r}"
@@ -305,10 +305,11 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
                 found.append(("unread look", f"Can't tell what needs you: {failed}"))
         new = {what: text for what, text in found if what not in state["told"]}
         state["told"] |= dict.fromkeys(new, now)
-        if not newest():  # one began during the look, which can take long, and tells all this itself
+        said = [*new.values(), *full(engine, store.state_path("principal") / name, name), to_the_person(engine, cfg, name)] if new else []
+        if not newest():  # one began during the look or the count, which can take long, and tells all this itself
             break
         if new:  # printed before it is saved, so a wait killed here tells it again
-            print("\n".join([*new.values(), *full(engine, store.state_path("principal") / name, name), to_the_person(engine, cfg, name)]), flush=True)
+            print("\n".join(said), flush=True)
         if due or new:
             store.write(file, state)
         if new:

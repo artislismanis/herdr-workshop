@@ -4,7 +4,7 @@
 
 The Principal runs it as a background command and starts it again after each wake. `workshop wait <repo>/<key>` is for the Lead of the workstream that holds the work item. Workshop refuses it to run agents, as the Principal or Lead then misses what their wait printed.
 
-`workshop wait --running` says whether a wait runs. A second wait for the same chat takes over, and the first one ends. The second can start in the middle of a look. The first then leaves what it found to the second.
+`workshop wait --running` says whether a wait runs. A second wait for the same chat takes over, and the first one ends. The second can start in the middle of a look or of the count. The first then leaves what it found to the second.
 
 ### What wakes the Principal or a Lead
 
@@ -92,7 +92,7 @@ The last line of each wake counts your open decisions, as [`workshop needs-you`]
 - A decision holds up work where it has something under `holds` and isn't snoozed.
 - Each other decision of yours can wait.
 - Neither count holds what the Principal settles. Nor what nobody can act on yet.
-- A Lead counts those on its own work items alone.
+- A Lead counts those on its own work items and their PRs alone.
 - Where the list can't be read, the line says what to check and gives no number.
 
 ### A PR that only the person can merge

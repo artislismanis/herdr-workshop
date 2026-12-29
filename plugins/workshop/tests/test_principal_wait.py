@@ -983,6 +983,28 @@ class Counted(Wait):
             self.assertEqual(self.wait(), "r/2 is held")
         self.assertEqual(self.counted, "Can't tell what waits on the person: check workshop needs-you")
 
+    def test_a_wait_that_starts_during_the_count_keeps_its_record(self):
+        def newer(*_, **__):
+            self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"pid": 1, "began": "newer"})
+            return []
+
+        self.fake = [("held", "r/1 is held", False)]
+        with mock.patch.object(asks, "listing", newer):
+            self.assertEqual(self.wait(), "A newer `workshop wait` has taken over from this one.")
+        self.assertEqual(self.counted, "")
+        record = self.store.read("wait-principal.json")
+        self.assertEqual((record["pid"], record["told"]), (1, {}))
+
+    def test_a_lead_counts_a_stop_on_a_run_of_its_own_pr(self):
+        workstreams.split(self.store, "r", [("1", "")], "The design.")
+        self.run_(pr=PR)
+        for key, pr in (("rev-12", PR), ("rev-13", PR + "1")):
+            self.run_(key, stands="stop", pr=pr, reviewing=True)
+            self.event("stop", 5, key=key, reason="CI failed", step="ci")
+        self.fake = [("held", "r/1 is held", False)]
+        self.wait("r/1")
+        self.assertEqual(self.counted, "Waits on the person: 1 holds up work, the oldest for 5m. 0 can wait.")
+
     def test_a_wait_that_is_taken_over_gives_no_count(self):
         self.later(1, lambda: self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"pid": 1}))
         self.assertIn("taken over", self.wait())
