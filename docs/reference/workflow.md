@@ -99,7 +99,7 @@ Red CI sends a work item back to `build`. Where the agent finds no safe fix, the
 
 To read a [denied command](../../plugins/workshop/workshop/features/denied.md#what-leaves-the-machine) or what an agent showed at a stop, press `g`.
 
-A run started before workshop had a [records folder](run-files.md#records) gets one at its first load. Where workshop can't write it, that run alone is `held`. The reason gives the path.
+A run started before workshop had a [records folder](run-files.md#records) gets one at its first load. Where that copy fails, the run is `held`: see [records](run-files.md#records).
 
 ## Answering
 

@@ -7,7 +7,7 @@ status: draft
 ---
 ## Run files
 
-The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. The answers, notes, findings and exit codes are [records](#records), in a folder of their own. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the folder through `--add-dir`. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
+The `work-item.md`, reports and line notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. Your answers and notes, the findings and the exit codes are [records](#records), in a folder of their own. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the run folder through `--add-dir`, and read the records through a `Read` allow rule. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
 
 A review can stop with half a report. That is a report with none of the verdicts of its step. An API error or the usage limit makes it half done, verdict or not.
 
@@ -56,14 +56,16 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 ## Records
 
-The records of a run are the files workshop decides from. They are in `~/.local/state/workshop/records/<repo>--<key>/`, which agents read and can't write:
+The records of a run are the files workshop decides from. They are in `~/.local/state/workshop/records/<repo>--<key>/`. Agents read this folder, and [deny rules](safety.md#what-an-agent-is-kept-from) refuse their writes to it. A script can get past those rules. The folder holds:
 
 - `answers.md`, your answers, and `feedback.md`, your notes
 - `findings.json`, what became of each finding
 - The `.exit` and `.preflight` files, with the exit code of each test or check command that workshop ran
-- Each earlier and `stale-<n>.` copy of these
+- Each numbered `-<n>` and `stale-<n>.` copy of these
 
-A run from before this folder gets its records copied at its first load. The old files stay in the run folder, and workshop reads none of them. A link is not copied. A command still running at that time has a link at its old path, so its exit code lands in the new one. Where the copy fails, that run alone stops and the stop gives the path. The run takes no action but a drop until the copy works. Fix the path, then retry.
+A run from before this folder gets its records copied at its first load. The old files stay in the run folder, and workshop reads none of them. A record that is a link is not copied. For a command still running, workshop puts a link at the old path of its exit code. The code then reaches the records folder.
+
+Where the copy fails, that run alone stops, and the stop gives the path. Until the copy works, the run takes no action but a drop. Fix what the stop names, then retry if the run is still stopped.
 
 The reviewers of the [panel](../../plugins/workshop/workshop/features/panel.md) and the [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) can't read this folder. They get copies of the answers and notes.
 
