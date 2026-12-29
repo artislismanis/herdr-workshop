@@ -80,7 +80,7 @@ To end it, take the line out. The hook of today is back at the next call. Making
 
 ### A shorter start of the Principal chat
 
-[This trial](../../plugins/workshop/workshop/features/short_start.md) tests a shorter start of the Principal chat. Some rules of its brief move to skills, loaded when a job needs them. It runs with or without the trial above. To turn it on, put this in `config.toml`:
+[This trial](../../plugins/workshop/workshop/features/short_start.md) tests a shorter start of the Principal chat. Some rules of its brief move to files that the chat reads when a job needs them. It runs with or without the trial above. To turn it on, put this in `config.toml`:
 
 ```toml
 [principal]
@@ -89,7 +89,7 @@ short_start_trial = true
 
 Then close the Principal tab and open it again. Claude Code then sees the new skills. The two versions take turns, one for each stretch.
 
-Read it with `workshop stats`, or `workshop stats --json`. After four stretches, check that both `today` and `shorter` have some. Where one has none, look for a `workshop label-check` line in the chat. It says why a stretch was not logged.
+Read it with `workshop stats`, or `workshop stats --json`. After four stretches, check that both `today` and `shorter` have some. The stretch after a first summary [can go unlogged](../../plugins/workshop/workshop/features/short_start.md#the-stretch-after-a-first-summary-can-go-unlogged). Where one version has none, look for a `workshop label-check` line in the chat. It says why a stretch was not logged.
 
 Wait for 20 stretches of each. `shorter` wins where `tokens at the start` falls by your bar. Refused calls must not rise.
 

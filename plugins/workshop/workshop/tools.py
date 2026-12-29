@@ -1677,7 +1677,7 @@ class Tools:
         local = settings | {"model": "opus", "permissions": settings["permissions"] | {"defaultMode": permission_mode(), "additionalDirectories": folders}}
         if not resume:  # keeps out the brief of the Principal in the folder above, which says to act without asking
             local["claudeMdExcludes"] = [str(home.parent / name) for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")]
-            local["skillOverrides"] = dict.fromkeys(short_start.JOBS, "off")  # and the skills of that folder, which hold parts of its brief
+            local["skillOverrides"] = dict.fromkeys(short_start.JOBS, "off")  # and the skills of that folder, which point to parts of its brief
         text = json.dumps(local, indent=2) + "\n"
         write_private(home / LOCAL_SETTINGS, text)
         flag = settings_file(home / LEAD_FLAG, settings)

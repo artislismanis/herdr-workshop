@@ -32,7 +32,7 @@ One call can hold a command that runs and one that stops. The hook stops that ca
 
 A stretch is the part of a chat between two summaries. A summary, a `/clear` or a new chat starts one. A resumed chat goes on with the same one.
 
-A new stretch takes the version that follows the last logged one. So a stretch that logs nothing gives its turn to the next.
+A new stretch takes the version that follows the last logged one. So a stretch that logs nothing gives its turn to the next. With [the shorter start](short_start.md#turns) on, the turn moves on at each summary, logged or not.
 
 A second chat ends the stretch of the first. The first chat keeps its version and logs nothing more. An `Agent` helper gets the version of the stretch it works in.
 

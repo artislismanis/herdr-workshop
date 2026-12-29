@@ -86,34 +86,39 @@ def _turn(cfg: Mapping[str, Any], event: Mapping[str, Any]) -> bool:
     home = store.state_path("principal")
     with _held(store):
         chats = store.read(STATE)
-        if source == "resume":  # the chat keeps the version it had, though its tab may have written the brief anew
-            if chat := chats.get(session):
-                short_start.apply(store, cfg, home, _shorter(chat["version"]), chats=[Path(chat["transcript"])])
-            return session in chats
-        if chats.get(session, {}).get("over"):
+        mine = chats.get(session, {})
+        # A resumed chat keeps the version it had, though its tab may have written the brief anew. So does one whose hook runs twice for one summary.
+        if source == "resume" or short and source == "compact" and mine.get("open") and _silent(mine):
+            if mine:
+                short_start.apply(store, cfg, home, _shorter(mine["version"]), _shorter(after(mine["version"], (first, short))), chats=[Path(mine["transcript"])])
+            return bool(mine)
+        if mine.get("over"):
             return False
         ended = [chat for chat in chats.values() if chat["open"]]
         new_chat = source == "startup" and session not in chats
-        had = chats.get(session) or next(iter(ended), {})  # a `/clear` stays in its process, so its plugins stay
+        had = mine or next(iter(ended), {})  # a `/clear` stays in its process, so its plugins stay
         chats = {name: chat | {"open": False, "over": name != session} for name, chat in chats.items()}
         store.write(STATE, chats)  # ahead of the events, so a hook killed here loses a stretch and never logs one twice
         for chat in ended:
             _log(store, cfg, chat)
         path = Path(str(event.get("transcript_path", "")))
         start = path.stat().st_size if source == "compact" and path.is_file() else 0
-        version = after(_last(store), (first, short))
-        mine: dict[str, Any] = {}
+        summary = short and source == "compact"  # its list of skills was built ahead of this hook, for the turn after the one that ended: short_start.md
+        version = after(mine["version"] if summary and mine else _last(store), (first, short))
+        more: dict[str, Any] = {}
         if short:
             out = short_start.plugins_out(store) if new_chat else had.get("out", False)
-            expect = short_start.apply(store, cfg, home, _shorter(version), chats=[path, *(Path(chat["transcript"]) for chat in ended)])
+            listing = short_start.listing(store)
+            following = after(version, (first, short)) if summary else version
+            expect = short_start.apply(store, cfg, home, _shorter(version), _shorter(following), chats=[path, *(Path(chat["transcript"]) for chat in ended)])
             if _shorter(version) and not expect["shorter"]:
                 version = f"{_version(version)}+today"
-            mine = {"expect": expect, "out": out, "first_use_off": not first}
+            more = {"expect": expect | {"list": listing if summary else short_start.listing(store)}, "out": out, "first_use_off": not first}
             wrote = True
         else:
             wrote = short_start.end(store, cfg, home)
         # Last, so a hook killed above leaves files that the next start puts right.
-        store.write(STATE, chats | {session: {"version": version, "transcript": str(path), "start": start, "open": True, "over": False} | mine})
+        store.write(STATE, chats | {session: {"version": version, "transcript": str(path), "start": start, "open": True, "over": False} | more})
     return wrote
 
 
@@ -136,7 +141,7 @@ def opened(brief: str, goes_on: bool) -> None:
                 last = next((chat["version"] for chat in chats.values() if chat["open"] and _event(store, cfg, chat)), _last(store))
                 newest = next(reversed(chats.values()), {})
                 shorter, out = _shorter(after(last, (_on(cfg), True))), not newest.get("out", True)
-            short_start.apply(store, cfg, home, shorter, out, talks)
+            short_start.apply(store, cfg, home, shorter, shorter, out, talks)
     except FAULTS as failed:
         print(f"workshop: the shorter start trial failed, so the Principal may start as today: {failed}", file=sys.stderr)
 
@@ -146,6 +151,13 @@ def _held(store: Store) -> Iterator[None]:
     with store.state_path(STATE).with_suffix(".lock").open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         yield
+
+
+def _silent(chat: Mapping[str, Any]) -> bool:
+    """Whether no model replied in the open stretch of this chat. One that can't be read counts as over."""
+    with contextlib.suppress(*FAULTS):
+        return not _stretch(Path(chat["transcript"]), chat["start"])
+    return False
 
 
 def _shorter(version: str) -> bool:
@@ -174,7 +186,7 @@ def _event(store: Store, cfg: Mapping[str, Any], chat: Mapping[str, Any]) -> dic
             return {}
         more = {}
         if expect := chat.get("expect"):
-            out = short_start.loaded(Path(chat["transcript"]), found["last"], store.state_path("principal"), expect, chat["out"])
+            out = short_start.loaded(Path(chat["transcript"]), found["first"], store.state_path("principal"), expect, chat["out"])
             if out is None:
                 print("workshop label-check: what loaded isn't what the shorter start trial wrote, or can't be told, so the stretch isn't logged", file=sys.stderr)
                 return {}
@@ -229,7 +241,7 @@ def _stretch(path: Path, start: int) -> dict[str, Any]:
     times = [at for entry in lines if (at := transcripts.when(entry)) is not None]
     held = [cost.input_tokens(reply) for reply in replies.values()]
     return {
-        "last": list(replies)[-1],
+        "first": next(iter(replies)),
         "minutes": round((max(times) - min(times)) / 60, 1) if times else 0,
         "calls": len(calls),
         "stopped": len(stopped),
