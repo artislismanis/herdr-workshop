@@ -58,6 +58,11 @@ def host_of(env: dict[str, Any]) -> str:
     return _pairs(str(env.get(OTEL_TAGS, ""))).get("host", "")
 
 
+def host_name(env: dict[str, Any]) -> str:
+    """What an event says its machine is: the `host` of the telemetry tags, else the name of the machine."""
+    return host_of(env) or socket.gethostname()
+
+
 def target() -> Target | None:
     """From your Claude settings alone: the tick has none of the variables, and an agent's environment holds its own tags."""
     env = {name: str(value) for name, value in (claude_settings().get("env") or {}).items()}

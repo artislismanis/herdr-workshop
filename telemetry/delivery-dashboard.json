@@ -649,11 +649,66 @@
       "gridPos": { "x": 13, "y": 41, "w": 11, "h": 12 }
     },
     {
+      "id": 15,
+      "title": "How much can a machine take?",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 53, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "title": "Runs and load on $host",
+      "description": "The live runs on the right axis, and on the left the share of time since the last reading",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "repeat": "host",
+      "repeatDirection": "v",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum by (host, ts, runs, cpu, cpu_wait, memory_wait, io_wait) (count_over_time({service_name=\"workshop\"} | type=\"machine\" | host=~\"$host\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` [$__range])) or label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(vector(0), \"host\", \"-\", \"\", \"\"), \"ts\", \"-\", \"\", \"\"), \"runs\", \"-\", \"\", \"\"), \"cpu\", \"-\", \"\", \"\"), \"cpu_wait\", \"-\", \"\", \"\"), \"memory_wait\", \"-\", \"\", \"\"), \"io_wait\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "__expr__", "uid": "__expr__" },
+          "type": "sql",
+          "expression": "SELECT MAX(ts * 1000) AS `time`, MAX(host) AS host, MAX(NULLIF(runs, '') * 1) AS `Live runs`, MAX(NULLIF(cpu, '') * 1) AS `Processor use`, MAX(NULLIF(cpu_wait, '') * 1) AS `Waited for processor`, MAX(NULLIF(memory_wait, '') * 1) AS `Waited for memory`, MAX(NULLIF(io_wait, '') * 1) AS `Waited for disk` FROM A WHERE host <> '-' GROUP BY CONCAT(ts, ' ', host) ORDER BY `time`, host"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "convertFieldType",
+          "options": { "conversions": [{ "targetField": "time", "destinationType": "time" }] }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "decimals": 0,
+          "custom": { "drawStyle": "line", "fillOpacity": 0, "spanNulls": false, "insertNulls": 900000 }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "Live runs" }, "properties": [{ "id": "unit", "value": "none" }, { "id": "custom.axisPlacement", "value": "right" }, { "id": "custom.axisLabel", "value": "runs" }, { "id": "custom.lineInterpolation", "value": "stepAfter" }] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "gridPos": { "x": 0, "y": 54, "w": 24, "h": 9 }
+    },
+    {
       "id": 13,
       "title": "What changed?",
       "type": "row",
       "collapsed": false,
-      "gridPos": { "x": 0, "y": 53, "w": 24, "h": 1 },
+      "gridPos": { "x": 0, "y": 63, "w": 24, "h": 1 },
       "panels": []
     },
     {
@@ -664,7 +719,7 @@
         "mode": "markdown",
         "content": "- **Pale blue**: a merge to `herdr-workshop`, so workshop itself changed.\n- **Red**: a step ran on a model that is new to it.\n\nPoint at the foot of a mark to see which one it is. Turn each sort off at the top of the page."
       },
-      "gridPos": { "x": 0, "y": 54, "w": 24, "h": 4 }
+      "gridPos": { "x": 0, "y": 64, "w": 24, "h": 4 }
     }
   ]
 }
