@@ -287,7 +287,7 @@ class Side(World):
         self.tools.diff = [("a.py", 1, 0)]
         for by in ("key", "click"):
             for key, check in (
-                (ord("a"), lambda b: self.assertEqual((b.asking.question, b.choice), ("It broke.", 0))),
+                (ord("a"), lambda b: self.assertEqual((b.asking.question, b.choice), ("It broke.", None))),
                 (ord("t"), lambda b: self.assertEqual(b.asking.options[b.choice][1], "talk")),
                 (ord("v"), lambda b: self.assertEqual((b.viewing, b.asking), (str(path), None))),
                 (CTRL_D, lambda b: self.assertEqual((self.tools.focused, b.pending[:1]), ("w1:p1", [("review", "r/1")]))),

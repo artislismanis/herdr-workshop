@@ -289,6 +289,7 @@ class OneWholeRead(World):
         card = Ask("r/1", "Which?", (), (("One", "answer", "1"), ("Two", "answer", "2"), ("Three", "answer", "3")), "Your answer", "answer", counted=True)
         self.board.begin_note(card)
         self.board.press(curses.KEY_DOWN)
+        self.board.press(curses.KEY_DOWN)
         self.save("4")
         self.looked()
         self.assertEqual((self.board.asking, self.board.choice, len(self.board.runs)), (card, 1, 4))
