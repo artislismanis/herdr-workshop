@@ -105,6 +105,12 @@ def _exposed(run: Run, step: dict[str, Any], old: list[dict[str, str]]) -> bool:
         return True
 
 
+def exposed(engine: Engine, run: Run) -> bool:
+    """Whether a review of this run left an old security fault open that anyone could read of."""
+    old = [e for e in ledger.load(engine.store.record(run, ledger.FILE)).values() if e["kind"] == "pre-existing" and e["outcome"] in ("", "open")]
+    return any(_exposed(run, step, [e for e in old if e["step"] == step["id"]]) for step in run.pipeline["steps"])
+
+
 def _is_fault(step: dict[str, Any], finding: dict[str, str]) -> bool:
     return is_security(step) or bool(SECURITY_NOTE.match(finding["summary"]))
 

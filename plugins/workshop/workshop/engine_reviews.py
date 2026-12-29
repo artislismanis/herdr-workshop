@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import app_evidence, autoapprove, causes, hidden, shadow
-from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
+from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, _sorts_findings, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_after_merge import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
 from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
@@ -506,23 +506,25 @@ class Reviews:
             self.store.event(run, "rerequest_failed", reason=str(failed))
         return run
 
-    def handover(self, run: Run, events: list[dict[str, Any]] | None = None) -> str:
-        """What the last report to write one tells the person taking over. The board passes the events it holds, as reading the log again on each redraw is slow."""
+    def handover(self, run: Run, events: list[dict[str, Any]] | None = None, posted: bool = False) -> str:
+        """What the last report to write one tells the person taking over. The board passes the events it holds, as reading the log again on each redraw is slow. One `posted` leaves out what the reviewers said where they found an old security fault in a public repo: features/pre_existing.md."""
+        from .features import pre_existing  # here, as feature files are imported late
+        from .features.big_diff import flag
+
+        private = posted and pre_existing.exposed(self, run)
         said: list[str] = []
         for step in reversed(run.pipeline["steps"]):
             report = self._report(run, step)
             if step["kind"] == "agent" and report.exists() and (said := section(report.read_text(encoding="utf-8", errors="replace"), "handover")):
+                said = [] if private and _sorts_findings(step) else said
                 break
         if run.replying and run.left_unpushed:
             said = [f"- When it ended: {unpushed_line(run.left_unpushed, run.branch)} {run.push_waits} prefix+shift+u pushes what's left with the replies.", *said]
-        from .features import pre_existing  # here, as feature files are imported late
-        from .features.big_diff import flag
-
         said = [*said, *(f"- {line}" for line in [flag(run)] if line)]
-        said = [*said, *self._security_handover(run)]
+        said = [*said, *([] if private else self._security_handover(run))]
         said = [*said, *(f"- {line}" for lines in run.left_red.values() for line in lines)]
         events = self.store.events(run) if events is None else events
-        said = [*said, *(f"- {line}" for line in pre_existing.handover(self, run, events))]
+        said = [*said, *(f"- {line}" for line in ([] if private else pre_existing.handover(self, run, events)))]
         # From what workshop saw, as an agent's report can leave it out.
         if self.unread_fix([run], events):
             said = [*said, "- An agent worked on a conflict, and no `ai-review` of this run has passed since."]

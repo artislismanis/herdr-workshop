@@ -545,6 +545,25 @@ class Public(Old):
             self.turn("## Findings\n\n## Addressed\n\n- F1 fixed: it checks the path\n\nVERDICT: PASS\n")
         self.assertNotIn("A hole", self.engine.handover(self.run_))
 
+    def test_the_comment_leaves_out_the_words_of_the_reviewers_and_the_board_keeps_them(self):
+        """Only where one found an old security fault and the repo is public, or won't say."""
+        self.STEPS = ("build", "qa", "ai-review", "security")
+        old, notes = "MARK old", "- MARKHAND the old hole is open.\nRecommendation: approve"
+        for step, place, summary, visibility, private in (("security", "", old, "PUBLIC", True), ("ai-review", "", f"Security: {old}", "PUBLIC", True), ("ai-review", "(a.py:99) ", f"Security: {old}", "", True), ("ai-review", "(a.py:99) ", old, "PUBLIC", False), ("security", "", old, "PRIVATE", False)):
+            with self.subTest(step, place=place, summary=summary, visibility=visibility):
+                self.setUp()
+                self.start()
+                said = {"return_value": visibility == "PUBLIC"} if visibility else {"side_effect": ToolError("HTTP 502")}
+                with mock.patch.object(followups, "public", **said):
+                    for at in ("ai-review", "security"):
+                        found = finding(place or "(a.py:3) ", summary=summary) if at == step else ""
+                        self.turn(f"## Findings\n\n{found}## Handover\n\n{notes if at == 'ai-review' else ''}\n\nVERDICT: PASS\n")
+                self.assertEqual(self.run_.stands, "finished")
+                (comment,) = [text for text in (self.inbox / "claimed" / "old-bug.log.md").read_text(encoding="utf-8").split("[ai] ") if text.startswith("Draft PR ready")]
+                self.assertEqual(("MARK" in comment, "Recommendation:" in comment), (not private, not private))
+                self.assertIn(notes, self.engine.handover(self.run_))
+                self.assertIn("MARK old", self.engine.handover(self.run_) + self.said(step))
+
     def test_nothing_private_is_filed(self):
         for said in (filing.TOKEN, filing.HOME_PATH, filing.EMAIL):
             with self.subTest(said):

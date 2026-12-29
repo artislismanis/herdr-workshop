@@ -84,6 +84,10 @@ Each finding of `security` is a security fault. A finding of `ai-review` is one 
 
 A run on an open PR gets no drafts, and the line says that.
 
+## What the Draft PR ready comment leaves out
+
+Anyone can read this comment in a public repo. A review can leave an old security fault open there. The comment then has no `## Handover` of `ai-review`, and no line on a `security` or `pre-existing` finding. You can read them on the board.
+
 ## Which lines git blame checks
 
 Workshop reads the lines from the heading of the finding, as in `### F1 (a.py:3-9) pre-existing: one line`. Where the heading gives none, it takes them from the text of the finding. A path with a space needs backticks there.
