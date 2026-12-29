@@ -238,7 +238,7 @@ class SecondEnter(unittest.TestCase):
         self.assert_takes_enter()
 
     def test_the_second_merge_ask_holds_enter(self):
-        self.board.moved = "https://github.com/o/r/pull/7", "abc1234def"
+        self.board.moved = {"https://github.com/o/r/pull/7": "abc1234def"}
         self.board.carry_on()
         self.assert_held()
         self.assert_takes_enter()
