@@ -103,7 +103,11 @@ A Claude session settles a gate after [your click in a question box](without_me.
 
 ## A question from the Principal
 
-`workshop ask <file>` adds one. The file holds the lines of a [decision card](../prompts/decision.md), plus `Holds up:`. Name what waits as `<repo>/<key>` on that line. The count of work items it holds up starts from those names. While the question is open, the tick makes no [look, retry or resume](hold.md#an-open-question-holds-too) there. `workshop ask drop <number>` takes one back. On the board, the question is [a row on Now](../../../../docs/reference/board.md#questions-from-the-principal).
+`workshop ask <file>` adds one. The file holds the lines of a [decision card](../prompts/decision.md), plus `Holds up:`. Only `<repo>/<key>` on that line holds a run.
+
+`workshop ask` warns you if the line has no `<repo>/<key>`. It also warns of any `<repo>/<key>` that matches no run. It adds the question either way.
+
+The count of work items a question holds up starts from those runs. While the question is open, the tick makes no [look, retry or resume](hold.md#an-open-question-holds-too) there. `workshop ask drop <number>` takes one back. On the board, the question is [a row on Now](../../../../docs/reference/board.md#questions-from-the-principal).
 
 ## The record
 

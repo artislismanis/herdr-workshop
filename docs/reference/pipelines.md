@@ -189,6 +189,10 @@ A rerun of an Actions run takes each of its failed jobs. Where a check stays red
 - Each red check goes back where the base requires none, or workshop can't read them. So does one beside a skipped required check, as a failed job can skip one.
 - A `fix-ci` or `fix-conflict` run counts every red check, and so does [`workshop merge`](../how-to/deploy.md).
 
+An Actions run gets no rerun where each of its red checks is cancelled. One with a failed job keeps its rerun. That holds where the failure made GitHub cancel the rest of a matrix.
+
+The report of `ci` and the handover say `Cancelled` for a cancelled check. They add `(not rerun)` where that check had no rerun.
+
 Where a required check fails, every red check goes back. In the report of `ci`, workshop marks the ones the base doesn't require. [When a CI fix stops for you](../how-to/review-a-pr.md#when-a-ci-fix-stops-for-you) says what the agent does with them. Workshop also lists each required check that GitHub skipped.
 
 There is one exception, for a run that builds a work item. Where every failed test also fails on the base, it [waits for the base to be green](../../plugins/workshop/workshop/features/red_base.md), required check or not.

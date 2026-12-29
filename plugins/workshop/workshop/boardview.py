@@ -358,12 +358,12 @@ def machine_style(value: float) -> str:
     return "red" if value > MACHINE_RED else "yellow" if value > MACHINE_AMBER else "green"
 
 
-def usage_line(usage: Usage, machine: dict[str, Any] | None) -> list[Span]:
+def usage_line(usage: Usage, machine: dict[str, Any] | None, phone: bool = False) -> list[Span]:
     """What you've got left, quietly, under the tabs. A number is coloured only when it needs a look."""
-    parts = [(window, used, calm(limit_style(window, used, left)), f" ({to_go(left)})" if left else "") for window, (used, left) in usage.items()]
+    parts = [(f"{'' if i else ' plan '}{'week' if window == '7d' else window}", used, calm(limit_style(window, used, left)), (f" ({to_go(left)})" if left else "") + "," * (i < len(usage) - 1)) for i, (window, (used, left)) in enumerate(usage.items())]
     sizes = {"cpu": f" of {machine.get('cores')}" if machine and machine.get("cores") else "", "ram": f" of {machine.get('memory'):.0f}G" if machine and machine.get("memory") else ""}
-    parts += [(name.upper(), machine[name], calm(machine_style(machine[name])), sizes[name]) for name in ("cpu", "ram")] if machine else []
-    return [span for name, value, style, time in parts for span in (Span(f" {name} ", "dim"), Span(f"{value:.0f}%", style), Span(time, "dim"), Span(" "))]
+    parts += [(f" {name.upper()}", machine[name], calm(machine_style(machine[name])), sizes[name]) for name in ("cpu", "ram") if not phone or machine_style(machine[name]) != "green"] if machine else []
+    return [span for name, value, style, time in parts for span in (Span(f"{name} ", "dim"), Span(f"{value:.0f}%", style), Span(time, "dim"), Span(" "))]
 
 
 def count(n: float) -> str:
@@ -408,7 +408,7 @@ def limits_view(usage: Usage, rows: list[dict[str, Any]], now: float, width: int
         elif out:
             said = f"at this pace: runs out in {to_go(out)}, {to_go(left - out)} before the reset"
         else:
-            said = f"at this pace: {end:.0f}% by the reset, lasts" + (f", {100 - end:.0f}% spare" if window == "7d" else "")
+            said = f"at this pace: {end:.0f}% lasts to the reset" + (f", {100 - end:.0f}% spare" if window == "7d" else "")
         lines += [Line([Span(f"  {label:6}"), Span(bar(used, LIMIT_BAR), style or "mine"), Span(f" {used:3.0f}% used   ", style), Span(reset, "dim")]), plain(f"        {said}", "red" if out else "dim")]
     week, week_left = usage.get("7d", (0, 0))
     if (cost := week_cost(rows, now)) and week_left:
