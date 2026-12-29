@@ -311,6 +311,54 @@ class Review(Case):
         self.assertIn(f"Write `{report}` again in full", self.tools.prompts[-1][1])
         self.assertTrue(self.report(run, CLEAN).offered)
 
+    def noted(self, text):
+        """A review whose report got the line on its wait, and that report."""
+        self.draft()
+        self.tick()
+        (run,) = self.reviews()
+        report = self.engine.store.files(run) / "second-ai-review.md"
+        report.write_text(text, encoding="utf-8")
+        self.tools.turn_over = report.stat().st_ctime
+        self.tools.cored = [(self.now, self.now + 90)]
+        self.now += 90
+        return run, report
+
+    def ends_with_the_old_report(self, run, report, old):
+        """The reviewer finds a fault and ends its turn, then the old report is put over it."""
+        report.write_text(BLOCKED, encoding="utf-8")
+        self.tools.turn_over = report.stat().st_ctime
+        self.change_later(report, old)
+        self.tools.statuses[run.step_agent] = "idle"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.offered), ("stop", False))
+        self.assertIn("changed after its agent ended the turn", run.reason)
+
+    def test_an_old_report_put_back_after_a_retry_gives_no_verdict(self):
+        run, report = self.noted(CLEAN)
+        note, old = self.engine._note_cores, []
+
+        def then_changed(run, report):
+            note(run, report)
+            old.append(report.read_text(encoding="utf-8"))
+            self.change_later(report, old[0] + "\n")
+
+        self.tools.statuses[run.step_agent] = "idle"
+        with mock.patch.object(self.engine, "_note_cores", then_changed):
+            run = self.engine.advance(run)
+        self.assertEqual(run.stands, "stop")
+        self.assertIn("waited for cores", old[0])
+        run = self.engine.retry(run)
+        self.ends_with_the_old_report(run, report, old[0])
+
+    def test_an_old_report_put_back_after_a_new_turn_gives_no_verdict(self):
+        run, report = self.noted(CLEAN)
+        self.engine._note_cores(run, report)
+        old = report.read_text(encoding="utf-8")
+        self.assertIn("waited for cores", old)
+        self.engine._new_turn(run, run.step_agent, "Look again.")
+        self.tools.cored = []
+        self.ends_with_the_old_report(run, report, old)
+
     def test_a_reviewers_report_is_read_for_a_verdict_in_one_place(self):
         package = Path(__file__).resolve().parents[1] / "workshop"
         readers, named, senders = set(), set(), set()

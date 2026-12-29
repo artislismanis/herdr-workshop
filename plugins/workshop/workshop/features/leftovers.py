@@ -14,7 +14,7 @@ from ..events import Event, Field
 from ..session_token import ID
 from ..shell import ToolError, run as shell
 from ..sources import make_source
-from ..store import Run, Store, write_json
+from ..store import Run, Store, copies, note_of, write_json
 from ..tools import skipped_edits, slug, submodules
 from ..transcripts import maker_ended
 from . import Command
@@ -26,14 +26,6 @@ MADE = "Made the test copy"
 USAGE = f"{COMMAND} <repo>/<key> <commit> <your name>"
 NOTE = ("agent", "session", "repo", "work_item")
 MOUNTS = Path("/proc/self/mountinfo")
-
-
-def folder() -> Path:
-    return Path("~/.herdr/worktrees/test-copies").expanduser()
-
-
-def note_of(copy: Path) -> Path:
-    return copy.with_name(f"{copy.name}.json")
 
 
 def _git_folder(work: Path) -> Path:
@@ -53,7 +45,7 @@ def make(cfg: dict[str, Any], argv: list[str]) -> Path:
         here = Path.cwd() if _git_folder(Path.cwd()) == _git_folder(main) else main  # so HEAD is the caller's own
     except ToolError:  # not in a repo
         here = main
-    copy = folder() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
+    copy = copies() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
     copy.parent.mkdir(parents=True, exist_ok=True)
     write_json(note_of(copy), dict(zip(NOTE, (agent, session, repo, key))))  # first, or a tick can take the copy for a person's
     try:
@@ -93,7 +85,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
 
     over = [[run.repo, run.key] for run in runs.values() if run.stands != "working" and run.worktree and Path(run.worktree).is_dir() and closed(run.repo, run.key)]
     stays = {}
-    for copy in sorted(folder().glob("*")):
+    for copy in sorted(copies().glob("*")):
         try:
             if copy.is_dir():
                 _clear(engine, cfg, copy, runs, closed)

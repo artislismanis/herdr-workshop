@@ -355,7 +355,7 @@ class Freed(Pool):
 
         with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(cores.Want, "take", take), redirect_stderr(io.StringIO()) as said:
             began = time.time()
-            suite._wait(["pytest"], str(self.tmp / "qa.line"), "pytest", False)
+            suite._ready(["pytest"], str(self.tmp / "qa.line"), "pytest", False)
             noted = workshop_tools.Tools().waited_for_cores(Path.cwd(), began, time.time())
         self.assertIn("Test runs waited for cores for 1 seconds.", said.getvalue())
         self.assertEqual(cores.waited(noted), cores.waited_in([self.tmp / "qa.cores"]))

@@ -273,6 +273,7 @@ workshop suite --files -- uv run pytest -n 4 tests/test_x.py
 - `-n auto` starts one worker for each core of the run. A higher `-n` or `--jobs` is cut to that count.
 - The [top item](../../plugins/workshop/workshop/features/focus.md#what-workshop-focus-says) goes first, then the rest in the order they came. While it has a live run, all others share half the pool.
 - A run inside another uses the cores of the outer one.
+- Tests in a [test copy](../../plugins/workshop/workshop/features/leftovers.md#test-copies) count for the run given to `workshop test-copy`.
 
 No time limit of a step counts a wait, but the `timeout` of an [extra reviewer](../../plugins/workshop/workshop/features/panel.md) does. The report of the step says how long the wait was. Where the files of the pool can't be used, no test starts. Workshop never stops a `--files` run for a stall or for total time.
 

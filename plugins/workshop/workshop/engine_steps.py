@@ -87,7 +87,7 @@ class Steps:
         from .features import test_minutes  # here, as `workshop update` loads no feature file
 
         env = livecheck.env_of(livecheck.folder(self.store, run.repo, run.key)) if step.get("id") == "live-check" else {}
-        if more := sorted(test_minutes.runners_of(run.commands) - test_minutes.RUNNERS):  # for the guard on its test commands
+        if more := test_minutes.guarded(run.commands):  # for the guard on its test commands
             env = env | {test_minutes.RUNNERS_ENV: json.dumps(more)}
         launch = launch_profile(step | {"workshop_commands": LIVE_CHECK_STEP["workshop_commands"]} if step.get("id") == LIVE_CHECK_STEP["id"] else step, Path(run.worktree), skills=self._keeps_skills(run, step), hidden_tests=self._kept_from(run, step), mark=mark, tags=_tags(run, step), env=env or None)
         self._guard_pane(run, pane)
@@ -745,6 +745,7 @@ class Steps:
     def _new_turn(self, run: Run, agent: str, text: str, send: Callable[[str, str], None] | None = None) -> None:
         """Sends the agent of a step under way a message. A reviewer's report is set aside first, so one planted since its last turn never counts."""
         if run.independent:
+            run.noted_report = ""
             step = run.pipeline["steps"][-1]
             report = self._report(run, step)
             cut = run.cut_report == step["id"]
@@ -1035,6 +1036,7 @@ class Steps:
             run.cut_report = ""
         last = self._keep_earlier(self._report(run, step))
         run.folder_ino = self.store.files(run).lstat().st_ino  # nowhere else, or a kept report could pass: features/second_check.md
+        run.noted_report = ""
         if step.get("learns") and not run.revised:  # after your guidance, the list its proposals were checked against stays
             self._release_keys(run)  # first, so the rounds show what it freed
             learn.gather(self.store, run, self.clock(), self._cleaner, self.tools.escape)

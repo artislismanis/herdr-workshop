@@ -132,7 +132,7 @@ Workshop reads that from its saved runs and never asks GitHub. Where no saved ru
 
 Workshop takes no verdict from a report that changed after its agent ended the turn. It reads from the transcript when the agent last replied. It refuses a report whose change time is later than that.
 
-The tests of an agent can wait for [cores](../../../../docs/reference/commands.md#sharing-the-cores). Workshop then adds the length of that wait to the report. It keeps a hash of the whole report with that line in it. A report that still has that hash can be newer than the last reply.
+The tests of an agent can wait for [cores](../../../../docs/reference/commands.md#sharing-the-cores). Workshop then adds the length of that wait to the report. It keeps a hash of the whole report with that line in it. A report that still has that hash can be newer than the last reply. Workshop clears the hash before it gives the agent a new turn. The old report then has to pass the check on its change time.
 
 A reply in a talk or a session of yours never counts. `touch` can't set a change time back. A check also stops where workshop can't read the reply.
 

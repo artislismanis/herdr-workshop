@@ -696,6 +696,16 @@ def item_runs(runs: list[Run], name: str, key: str) -> tuple[Run | None, list[Ru
     return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
 
 
+def copies() -> Path:
+    """Where `workshop test-copy` makes the test copies of agents."""
+    return Path("~/.herdr/worktrees/test-copies").expanduser()
+
+
+def note_of(copy: Path) -> Path:
+    """The file beside a test copy that says whose it is."""
+    return copy.with_name(f"{copy.name}.json")
+
+
 class UnknownFormat(ToolError):
     """A run file whose format number isn't one this version knows."""
 

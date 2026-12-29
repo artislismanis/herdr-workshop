@@ -158,7 +158,7 @@ These get past the hook:
 
 A hook of workshop refuses a Bash call that runs tests outside the [pool of cores](commands.md#sharing-the-cores). The refusal gives the form to use, `workshop suite --files -- <command>`. Every agent that workshop starts has the hook. A run agent keeps it after a resume.
 
-It looks for `pytest`, `unittest`, `bats`, `npm test` and a test file run by its path. It also looks for the test runners named in the commands of the repo. It reads inside `bash -c '...'`.
+It looks for `pytest`, `unittest`, `bats`, `npm test` and a test file run by its path. It also looks for calls like those with `$TEST` in your `test` command, or `{files}` in `touched`. With `dbt test --select "$TEST"`, it refuses `dbt test` and allows `dbt compile`. From `qa` it takes the calls whose program or subcommand has `test` in its name. It reads inside `bash -c '...'`.
 
 A script or `make` that runs tests can get past. Run a script as `workshop suite --files -- bash <script>`, with any `make` call inside it. The hook leaves a session of your own alone, even one you resume.
 

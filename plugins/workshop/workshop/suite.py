@@ -2,6 +2,7 @@
 
 import contextlib
 import fcntl
+import json
 import os
 import re
 import select
@@ -17,7 +18,7 @@ from . import cores
 from .launch import Turn, busy, holder
 from .pipeline import state_root
 from .shell import ToolError
-from .store import Run, Store
+from .store import Run, Store, copies, note_of
 from .tools import HUNG, KILL_GRACE
 
 HELD = "WORKSHOP_SUITE_HELD"  # set for what runs inside the line, as <folder>:<pid of the holder>
@@ -62,7 +63,15 @@ def _inside(folder: str, worktree: str | Path) -> bool:
 
 
 def run_in(runs: list[Run], folder: str) -> Run | None:
-    return next((run for run in runs if run.worktree and _inside(folder, run.worktree)), None)
+    """The run whose worktree this folder is in, or whose test copy: features/leftovers.md."""
+    if not _inside(folder, copies()):
+        return next((run for run in runs if run.worktree and _inside(folder, run.worktree)), None)
+    copy = copies().resolve() / "".join(Path(folder).relative_to(copies().resolve()).parts[:1])
+    try:
+        note = json.loads(note_of(copy).read_text(encoding="utf-8"))
+        return next((run for run in runs if (run.repo, run.key) == (note["repo"], note["work_item"])), None)
+    except cores.BROKEN:  # a copy with no note of an agent beside it, which is a person's own
+        return None
 
 
 def _mark_wait(note: Path, folder: str) -> None:
@@ -98,19 +107,22 @@ def in_line(spans: list[tuple[float, float]], since: float, until: float) -> flo
     return total
 
 
-def _identity(store: Store) -> str:
-    """The run this folder belongs to, as `repo/key`, or nothing."""
+def _identity(store: Store) -> tuple[str, str]:
+    """The run this folder belongs to, as `repo/key` or nothing, and the folder its waits count for: the worktree of that run where this one is a test copy."""
     folder, panel = Path.cwd(), store.root / "panel"
     if folder.is_relative_to(panel):  # the checkout of an extra reviewer, which is no run's worktree
-        return "".join(folder.relative_to(panel).parts[:1]).replace("--", "/", 1)
+        return "".join(folder.relative_to(panel).parts[:1]).replace("--", "/", 1), str(folder)
     try:
         found = run_in(sorted(store.all(), key=lambda run: run.over), str(folder))
     except (*cores.BROKEN, ToolError):  # a broken run record must not stop every test run
-        return ""
-    return f"{found.repo}/{found.key}" if found else ""
+        return "", str(folder)
+    if not found:
+        return "", str(folder)
+    away = found.worktree and not _inside(str(folder), found.worktree)
+    return f"{found.repo}/{found.key}", str(Path(found.worktree).resolve() if away else folder)
 
 
-def _wait(argv: list[str], started: str, what: str, full: bool) -> list[IO]:
+def _ready(argv: list[str], started: str, what: str, full: bool) -> list[IO]:
     """Waits for the cores of this run, and for the line where it is a full suite. Returns the locks to keep, none where a run above has all it needs."""
     root = line_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -122,8 +134,9 @@ def _wait(argv: list[str], started: str, what: str, full: bool) -> list[IO]:
     if inside and not line:
         return []
     store = Store(state_root(), make=False)
-    want = cores.Want(pool, store, _identity(store), line, full, inside, cores.asked(argv) or (0 if full else cores.FEW), 0 if inside else cores.pool_size())
-    folder, note = os.getcwd(), f"{time.time()}-{os.getpid()}"
+    who, folder = _identity(store)
+    want = cores.Want(pool, store, who, line, full, inside, cores.asked(argv) or (0 if full else cores.FEW), 0 if inside else cores.pool_size())
+    note = f"{time.time()}-{os.getpid()}"
     sidecar = Path(started).with_suffix(".cores") if started else None
     short_since, short_for, looked, told = "", 0.0, 0.0, False
     with want:
@@ -163,7 +176,7 @@ def run(argv: list[str], started: str = "", what: str = "", limit: float = 0, fu
     idle = float(os.environ.get(IDLE) or 180) if full else 0
     what = what or Path(argv[0]).name  # not its arguments, as one can hold a token
     try:
-        locks = _wait(argv, started, what, full)
+        locks = _ready(argv, started, what, full)
     except OSError as failed:
         print(f"workshop suite: no test runs without its cores, and the files of the pool can't be used: {failed}", file=sys.stderr)
         return 1
