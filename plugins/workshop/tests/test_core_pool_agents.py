@@ -103,16 +103,23 @@ class Guard(unittest.TestCase):
     def test_the_commands_of_a_repo_make_only_their_own_guarded_a_test_run(self):
         """For each command: calls that run tests, then calls that don't."""
         for command, run, other in (
-            ('dbt test --select "$TEST" --target ci', ("dbt test", "uv run dbt test -s x", "dbt --debug test"), ("dbt compile", "dbt run", "dbt ls", "dbt build")),
-            ('dbt --debug test --select "$TEST"', ("dbt test -s x",), ("dbt compile",)),
-            ('docker compose run --rm app pytest "$TEST"', ("docker compose run app pytest -n 16 a",), ("docker ps", "docker compose logs db", "docker compose run app bash")),
-            ('docker compose run --rm test ./run.sh "$TEST"', ("docker compose run test ./run.sh a",), ("docker compose logs test", "docker compose run app bash")),
-            ('docker compose run app bash -c \'dbt test -s "$TEST"\'', ("docker compose run app bash -c 'dbt test'", "dbt test"), ("docker compose run app bash -c ls",)),
+            ('dbt test --select "$TEST" --target ci', ("dbt test", "uv run dbt test -s x", "bash -c 'dbt test'"), ("dbt compile", "dbt run", "dbt ls", "dbt build")),
+            ('dbt --debug test --select "$TEST"', ("dbt --debug test --select x",), ("dbt --debug compile",)),
+            ('docker compose run --rm app pytest "$TEST"', ("docker compose run --rm app pytest -n 16 a", "docker compose run --rm app sh -c 'cd /w && pytest a'"), ("docker ps", "docker compose logs db", "docker compose run --rm app bash")),
+            ('docker compose -f test.yml run --rm test ./run.sh "$TEST"', ("docker compose -f test.yml run --rm test ./run.sh a",), ("docker compose -f test.yml logs test", "docker compose -f test.yml run --rm test bash")),
+            ('docker compose run app bash -c \'dbt test -s "$TEST"\'', ("docker compose run app bash -c 'dbt test'", "docker compose run app dbt test"), ("docker compose run app bash -c ls", "dbt test")),
+            ('docker run -e T="$TEST" app ./run.sh', ("docker run -e T=a app ./run.sh",), ("docker run -e A=1 app ls",)),
             ('kubectl exec pod -- pytest "$TEST"', ("kubectl exec pod -- pytest a",), ("kubectl exec pod -- ls",)),
             ('uv run python manage.py test "$TEST"', ("python3 manage.py test a", "uv run manage.py test"), ("python manage.py makemigrations", "uv run python manage.py check")),
             ('export T="$TEST"; for t in "$T"; do dbt test -s "$TEST"; done', ("dbt test",), ("export A=1", "for f in a b; do cat $f; done")),
-            ('npm --prefix web run e2e -- "$TEST"', ("npm --prefix web run e2e", "npm run e2e"), ("npm --prefix web run build", "npm install")),
-            ('go test ./... -run "$TEST"', ("go test ./pkg",), ("go build ./...", "go vet")),
+            ('npm --prefix web run e2e -- "$TEST"', ("npm --prefix web run e2e",), ("npm --prefix web run build", "npm install")),
+            ('npm --prefix web test -- "$TEST"', ("npm --prefix web test",), ("npm --prefix web run build", "npm --prefix web ci")),
+            ('node --import tsx --test "$TEST"', ("node --import tsx --test a.ts",), ("node --import tsx scripts/gen.ts", "node -v")),
+            ('node --test -- "$TEST"', ("node --test a.js",), ("node build.js",)),
+            ('ruby -Ilib -Itest "$TEST"', ("ruby -Ilib -Itest test/a_test.rb",), ("ruby -Ilib scripts/gen.rb",)),
+            ('phpunit --colors=always tests --testdox --filter="$TEST"', ("phpunit --colors=always tests/a/FooTest.php",), ("phpunit --version",)),
+            ('go test ./... -run "$TEST"', ("go test ./pkg", "go test -race ./..."), ("go build ./...", "go vet")),
+            ('./run.sh "tests/unit-$TEST"', ("./run.sh tests/unit-a",), ("./run.sh tests/e2e-a",)),
             ('yarn workspace app test "$TEST"', ("yarn workspace app test a",), ("yarn workspace app build",)),
             ('npx vitest run "$TEST"', ("npx vitest a",), ("npx tsc",)),
             ('./check.sh "$TEST"', ("./check.sh a",), ("./other.sh a",)),
@@ -127,8 +134,16 @@ class Guard(unittest.TestCase):
                         self.assertEqual(unpooled(call, runners), "")
 
     def test_the_qa_command_makes_only_its_guarded_a_test_run(self):
-        runners = set(guarded({"qa": ["./lint.sh", "cargo test --all", "npm run test:e2e"]}))
-        self.assertEqual([unpooled(call, runners) for call in ("cargo test a", "npm run test:e2e", "cargo build", "npm run lint", "./lint.sh")], ["cargo test", "npm test:e2e", "", "", ""])
+        runners = set(guarded({"qa": ["./lint.sh", "cargo test --all", "npm run test:e2e", "npm --prefix web test", "npm --prefix tests run lint", "mvn -q test"]}))
+        self.assertEqual([unpooled(call, runners) for call in ("cargo test a", "npm run test:e2e", "npm --prefix web test a", "mvn -q test")], ["cargo test", "npm run test:e2e", "npm --prefix web test", "mvn -q test"])
+        for call in ("cargo build", "npm run lint", "./lint.sh", "npm --prefix web run build", "npm --prefix tests run lint", "mvn -q package"):
+            with self.subTest(call):
+                self.assertEqual(unpooled(call, runners), "")
+
+    def test_a_call_with_the_options_of_a_repo_in_another_order_goes_through(self):
+        """The limit in docs/reference/safety.md, "An agent's test commands"."""
+        runners = set(guarded({"test": 'docker compose run --rm app ./run.sh "$TEST"'}))
+        self.assertEqual([bool(unpooled(call, runners)) for call in ("docker compose run --rm app ./run.sh a", "docker compose run app --rm ./run.sh a", "docker compose run app ./run.sh a")], [True, False, False])
 
     def test_each_prompt_on_a_full_suite_says_how_to_run_named_files(self):
         for text in (FULL_SUITE, NAMED_TESTS, (PLUGIN.parents[1] / "claude" / "rules" / "workbench.md").read_text(encoding="utf-8")):

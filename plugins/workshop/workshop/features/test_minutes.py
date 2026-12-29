@@ -14,8 +14,7 @@ RUNNERS = {"pytest", "bats", "unittest", "npm test"}
 RUNNERS_ENV = "WORKSHOP_RUNNERS"  # what `guarded` gives for a repo, in the settings of its agents, as a JSON list
 SHELLS = {"bash", "sh", "zsh"}
 NO_RUNNERS = {"", *SHELLS, "case", "cd", "declare", "echo", "eval", "export", "for", "local", "printf", "read", "set"}  # a repo's test command can hold these, and each does much else
-MARKS = ("$TEST", "{files}")  # where the tests go in a repo's command
-TEST_WORD = re.compile(r"(?<![a-z])tests?(?![a-z])")
+MARK = re.compile(r"\$TEST\b|\$\{TEST\}|\{files\}")  # where the tests go in a repo's command
 TEST_FILE = re.compile(r"test_.*\.py|.*_test\.py")
 # Programs that run another one, named later in the same command.
 LAUNCHERS = {"env", "exec", "nice", "nohup", "npx", "pipx", "poetry", "stdbuf", "sudo", "timeout", "uv", "uvx", "workshop", "xargs"}
@@ -30,47 +29,72 @@ COMMENT = re.compile(r""" \\. | '[^']*' | "(?:\\.|[^"\\])*" | (?<![^\s;&|()])\#[
 
 def picker(commands: dict[str, Any]) -> Callable[[str], bool]:
     """Whether a shell command runs tests. The repo's own commands add their runners."""
-    runners = RUNNERS | {_program(words) for words in _own(commands)} - {"", *SHELLS}  # a shell would make each script a test
+    runners = set(RUNNERS)
+    for command in (commands.get("touched") or {}).values():
+        runners |= _named(command, lambda words, program: "{files}" in " ".join(words))
+    runners |= _named(commands.get("test"), lambda words, program: "$TEST" in " ".join(words))
+    runners |= _named(commands.get("qa"), lambda words, program: "test" in program)  # qa runs lint too
+    runners -= {"", *SHELLS}  # a shell would make each script a test
     return lambda command: any(_tests(_program(words), runners) for words in _calls(command))
 
 
 def guarded(commands: dict[str, Any]) -> list[str]:
-    """What the guard takes for a test run in this repo beyond RUNNERS: each a program, and the words a call to it must have too. So with `dbt test`, a `dbt compile` is none."""
-    found = set()
-    for words in _own(commands):
-        string = _shell_string(words)
-        for call in [inner for inner in _calls(string) if any(mark in " ".join(inner) for mark in MARKS)] if string else [words]:
-            name, rest = _start(call)
-            if name not in NO_RUNNERS and _program(call) not in RUNNERS:
-                found.add(" ".join([name, *_needs(name, rest)]))
-    return sorted(found)
+    """How each test command of this repo starts, up to the test: docs/reference/safety.md, "An agent's test commands"."""
+
+    def calls(command: str | list[str] | None) -> Iterator[list[str]]:
+        for part in [command] if isinstance(command, str) else command or []:
+            for words in _calls(part):
+                yield from _whole(words)
+
+    marked = [*(commands.get("touched") or {}).values(), commands.get("test")]
+    found = [_to_mark(call) for command in marked for call in calls(command)] + [_to_subcommand(call) for call in calls(commands.get("qa"))]
+    return sorted({shlex.join(words) for words in found if words and words[0] not in NO_RUNNERS})
 
 
-def _own(commands: dict[str, Any]) -> Iterator[list[str]]:
-    """The words of each call in the repo's own commands that runs tests."""
-    for command in (commands.get("touched") or {}).values():
-        yield from _named(command, lambda words: "{files}" in " ".join(words))
-    yield from _named(commands.get("test"), lambda words: "$TEST" in " ".join(words))
-    yield from _named(commands.get("qa"), lambda words: "test" in _program(words))  # qa runs lint too
+def _whole(words: list[str]) -> Iterator[list[str]]:
+    """A call as its program and the words after it. What `sh -c` gets counts as words of the call, once for each command in it."""
+    if not (found := _shell_string(words)):
+        name, rest = _start(words)
+        yield [name, *rest]
+        return
+    shell, at = found
+    for inner in _calls(words[at]):
+        yield from _whole([*words[:shell], *inner, *words[at + 1 :]])
 
 
-def _needs(name: str, rest: list[str]) -> list[str]:
-    """The words after a program that make its call a test run: those up to the one that names the tests. A word after an option can be its value, so it counts only where it names tests itself."""
-    if "test" in name:
-        return []
-    found, after_option = [], False
-    for word in rest:
-        names_tests = word in RUNNERS or bool(TEST_WORD.search(word))
-        if word.startswith("-"):
-            after_option = word != "--" and "=" not in word
-            continue
-        skipped = after_option and not names_tests or re.search(r"[\s${]", word) or name in SUBCOMMANDS and word == "run"
-        if not skipped:
-            found.append(word)
-            if names_tests and not after_option:
-                break
-        after_option = False
-    return found
+def _to_mark(words: list[str]) -> list[str]:
+    """The words up to the test, or none where no word holds it. A `*` at the end stands for a test inside a word, as in `--only=$TEST`."""
+    at = next((at for at, word in enumerate(words) if MARK.search(word)), 0)
+    if not at or "test" in words[0]:
+        return words[: min(at, 1)]
+    stem = MARK.split(words[at])[0]
+    found = words[:at] + ([f"{stem}*"] if stem else [])
+    if found[-1] == "--":
+        found.pop()
+    # Options right before the test go with it, as in `dbt test --select`. They stay where they can be what makes it a test run, as in `node --test`.
+    short = list(found)
+    while short[-1].startswith("-"):
+        short.pop()
+    value = len(short) > 2 and short[-2].startswith("-") and "=" not in short[-2]
+    return short if len(short) > 1 and not value else found
+
+
+def _to_subcommand(words: list[str]) -> list[str]:
+    """The words of a `qa` call up to the one that names tests, which is its program or subcommand. None where neither does, as `qa` runs lint too."""
+    if "test" in words[0]:
+        return words[:1]
+    plain = [at for at, word in enumerate(words) if at and not word.startswith("-") and word != "run"] if words[0] in SUBCOMMANDS else []
+    # A word after an option can be its value, as in `npm --prefix web test`.
+    at = next((at for at in plain if not words[at - 1].startswith("-")), plain[0] if plain else 0)
+    return words[: at + 1] if "test" in words[at] else []
+
+
+def _starts_like(call: list[str], runner: list[str]) -> bool:
+    """Whether a call has the words of a runner first, in order. A path at the end matches the paths below it."""
+    if len(call) < len(runner) or call[: len(runner) - 1] != runner[:-1]:
+        return False
+    word, last = call[len(runner) - 1], runner[-1]
+    return word.startswith(last[:-1]) if last.endswith("*") else PurePosixPath(word).is_relative_to(last.removesuffix("..."))
 
 
 def _tests(program: str, runners: set[str]) -> bool:
@@ -78,25 +102,26 @@ def _tests(program: str, runners: set[str]) -> bool:
 
 
 def unpooled(command: str, runners: set[str]) -> str:
-    """The program of the first call in a shell line that runs tests outside `workshop suite`, or nothing. What `bash -c` gets is read as a line of its own."""
+    """The first call in a shell line that runs tests outside `workshop suite`, as its program or the words of its runner, or nothing. What `bash -c` gets is read as a line of its own too."""
     for words in _calls(command):
         names = [word.rsplit("/", 1)[-1] for word in words]
         if "workshop" in names and "suite" in names[names.index("workshop"):]:
             continue
-        if found := unpooled(_shell_string(words), runners):
+        if (string := _shell_string(words)) and (found := unpooled(words[string[1]], runners)):
             return found
         if _tests(program := _program(words), RUNNERS):
             return program
-        name, rest = _start(words)
-        if found := next((runner for runner in sorted(runners - RUNNERS) if runner.split()[0] == name and set(runner.split()[1:]) <= set(rest)), ""):
+        calls = list(_whole(words))
+        if found := next((runner for runner in sorted(runners) if any(_starts_like(call, shlex.split(runner)) for call in calls)), ""):
             return found
     return ""
 
 
-def _shell_string(words: list[str]) -> str:
-    """What `bash -c` is given in this call, or nothing."""
-    at = next((at for at, word in enumerate(words) if re.fullmatch(r"-[a-z]*c[a-z]*", word)), len(words))
-    return words[at + 1] if at + 1 < len(words) and SHELLS & {word.rsplit("/", 1)[-1] for word in words[:at]} else ""
+def _shell_string(words: list[str]) -> tuple[int, int] | None:
+    """Where a call has its shell and the text of `sh -c`, or nothing."""
+    shell = next((at for at, word in enumerate(words) if word.rsplit("/", 1)[-1] in SHELLS), len(words))
+    at = next((at for at in range(shell + 1, len(words) - 1) if re.fullmatch(r"-[a-z]*c[a-z]*", words[at])), None)
+    return None if at is None else (shell, at + 1)
 
 
 def unpooled_refusal(stdin: str, settings: Path) -> str:
@@ -115,9 +140,9 @@ def unpooled_refusal(stdin: str, settings: Path) -> str:
     return f"Refused: `{program}` runs tests, and every test run takes its cores from one pool. Run named test files as `workshop suite --files -- <command>` and a full suite as `workshop suite -- <command>`. Put `cd`, variables and `timeout` before `workshop`. Where the wrapper refuses the command, put it in a script and run that with `bash`."
 
 
-def _named(command: str | list[str] | None, counts: Callable[[list[str]], bool]) -> list[list[str]]:
+def _named(command: str | list[str] | None, counts: Callable[[list[str], str], bool]) -> set[str]:
     parts = [command] if isinstance(command, str) else command or []
-    return [words for part in parts for words in _calls(part) if counts(words)]
+    return {program for part in parts for words in _calls(part) if counts(words, program := _program(words))}
 
 
 def _calls(command: str) -> Iterator[list[str]]:
