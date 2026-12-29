@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
+from . import command_list, cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
 from .acting import parents
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
@@ -870,13 +870,16 @@ def _transcript_rules(home: Path) -> list[str]:
     return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
+ONE_ENDING = {"merge-soon", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
+
+
 def _unmarked() -> dict[str, tuple[str, ...]]:
     """Each feature command that isn't marked as reading and has no rule of its own, with the ways one can end."""
     try:
         added = features.gather("COMMANDS", {}, "")
     except ToolError:
         return {}  # docs/reference/safety.md: no feature command runs then, and raising would refuse every Bash call that names workshop
-    return {name: ("", " *", "'*", '"*', ">*", "<*", "&*", "\t*") for name, one in added.items() if not one.reads and name not in ACTING}
+    return {name: ("*",) if name in ONE_ENDING else ("", " *", "'*", '"*', ">*", "<*", "&*", "\t*") for name, one in added.items() if not one.reads and name not in ACTING}
 
 
 def behind_suite(rules: Iterable[str]) -> list[str]:

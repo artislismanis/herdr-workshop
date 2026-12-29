@@ -9,6 +9,7 @@ from unittest import mock
 
 import test_merge_soon
 from test_merge_by_tick import GREEN, RED, RUNNING, TOP, URL
+from workshop import __main__ as cli
 from workshop import features, tools
 from workshop.boardview import MERGES_ITSELF, Standing
 from workshop.features import merge_soon
@@ -114,11 +115,16 @@ class Refused(unittest.TestCase):
         for name in NAMES:
             self.assertTrue(tools.refuses_words([name]))
         for _ in range(200):
-            command = f"workshop {pick.choice(NAMES)}{pick.choice(('', ' 7', ' --now'))}"
+            command = f"workshop {pick.choice(NAMES)}{pick.choice(('', ' 7', ' --now', '>out', '&', '\tx'))}"
             typed = pick.choice(("{}", "env {}", "env A=1 {}", "sh -c '{}'", 'bash -c "{}"', "cd /tmp && {}", "true; {}")).format(command)
             with self.subTest(typed):
                 self.assertTrue(tools.refuses_acting(typed))
                 self.assertTrue(tools.refuses_words(command.split()[1:]))
+
+    def test_a_rule_with_one_ending_takes_in_no_other_command(self):
+        names = [*cli.COMMANDS, *features.gather("COMMANDS", cli.COMMANDS, "__main__.py")]
+        for one in tools.ONE_ENDING:
+            self.assertEqual([name for name in names if name.startswith(one)], [one])
 
 
 if __name__ == "__main__":
