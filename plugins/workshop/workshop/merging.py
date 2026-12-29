@@ -1483,7 +1483,7 @@ def merge_listed(engine: Engine, cfg: dict[str, Any], run: Run, ready: str = "",
         record = {url: head for url, (head, _) in moved.items()} | {"reasked": True, "done": done, "failed": failed}
         (folder / MERGE_HEADS).write_text(json.dumps(record, indent=2), encoding="utf-8")
         brief = asked_again(run, {url: head for url, (head, _) in moved.items()}, heads, done, failed)
-        engine.ask_again(run, brief, "question")
+        engine.ask_again(run, brief, "question", word="merge-ask")
         return brief
     for url, (_, why) in moved.items():
         failed.append(f"{url}: {why}")

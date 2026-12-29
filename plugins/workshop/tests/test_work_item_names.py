@@ -213,7 +213,7 @@ class Generated(unittest.TestCase):
         return some[kind]()
 
     def test_a_saved_run_loads_and_saves_the_same_names_and_values(self):
-        settled = {"repo", "key", "state", "held_as", "reason_code", "code_before_hold", "outcome", "outcome_text", "folder"}  # a save works some of these out again
+        settled = {"repo", "key", "state", "held_as", "reason_code", "reason_word", "code_before_hold", "outcome", "outcome_text", "folder"}  # a save works some of these out again
         plain_fields = [f for f in fields(Run) if f.type in (str, bool, int, float) and f.name not in settled]
         self.assertIn("work_item_changed", {f.name for f in plain_fields})
         path = self.store.path("r", "1")

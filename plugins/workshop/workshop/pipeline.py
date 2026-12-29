@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import old_names
+from .reason_codes import listed_word
 from .review import section
 
 ID = r"[\w-]+"  # a session id that is safe in a file name
@@ -47,7 +48,7 @@ COMMAND_KEYS = {"id", "stage", "kind", "minutes", "verdict", "then"}
 COMMAND_VERDICTS = ["PASS", "FAILED"]
 FAILS = {"gate": ["REJECTED"], "ci": ["FAILED"], "proof": ["FAILED"], "copilot": ["COMMENTS"]}  # the one verdict a step of that kind can route, as it has no verdict list
 CI_KEYS = {"id", "stage", "kind", "minutes", "then"}  # a proof step takes the same
-RULE_KEYS = {"goto", "max", "prompt", "stop", "last"}
+RULE_KEYS = {"goto", "max", "prompt", "stop", "last", "word"}  # `expand` refuses `word` in a table of a person
 SHIPPED = Path(__file__).resolve().parent.parent / "pipelines"
 STEPS = SHIPPED.parent / "steps.toml"  # workshop's steps, which pipelines list by name
 MARK = "<!-- workshop -->"  # above it, how to do the step, which a repo or you can replace; below, how it reports back
@@ -300,11 +301,13 @@ def role_settings(cfg: Mapping[str, Any], table: str) -> dict[str, Any]:
 
 def _check_rule(where: str, rule: Any, ids: set[str]) -> None:
     if not isinstance(rule, dict) or set(rule) - RULE_KEYS:
-        raise PipelineError(f"{where}: a rule takes only {sorted(RULE_KEYS)}")
+        raise PipelineError(f"{where}: a rule takes only {sorted(RULE_KEYS - {'word'})}")
     if ("goto" in rule) == ("stop" in rule) and not set(rule) == {"last"}:
         raise PipelineError(f"{where}: a rule needs exactly one of goto or stop, or only a last step")
     if "last" in rule and ("stop" in rule or rule["last"] not in ids):
         raise PipelineError(f"{where}: last names the step a route ends on, after a goto or alone: {rule['last']}")
+    if "word" in rule and ("stop" not in rule or not listed_word(rule["word"])):
+        raise PipelineError(f"{where}: word goes beside a stop, and is one of WORDS in workshop/reason_codes.py: {rule['word']}")
     if "goto" in rule:
         if rule["goto"] not in ids:
             raise PipelineError(f"{where}: goto names an unknown step: {rule['goto']}")
@@ -467,6 +470,8 @@ def expand(raw: dict[str, Any], name: str, lend: tuple[str, ...] = ()) -> dict[s
         raise PipelineError(f"{name}.{set_by[0]}: `own` is set by workshop")
     if set_by := sorted(id for id, table in tables.items() if "panel" in table):
         raise PipelineError(f"{name}.{set_by[0]}: `panel` is set by a cell's reviewer_models")
+    if set_by := sorted(f"{id}.then.{verdict}" for id, table in tables.items() for verdict, rule in table.get("then", {}).items() if isinstance(rule, dict) and "word" in rule):
+        raise PipelineError(f"{name}.{set_by[0]}: `word` is set by workshop, so take it out")
     ours = blocks()
     steps = []
     for id in raw["steps"]:
