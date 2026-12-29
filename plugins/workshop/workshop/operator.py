@@ -480,7 +480,7 @@ def settle(engine: Engine, run: Run, seen: dict[str, str]) -> Run:
         engine.store.event(run, "operator_left", suggest=seen["suggest"])
         return run
     engine.store.event(run, "operator_answered", rule=seen["rule"])
-    engine._post(run, "The Operator answered from the standing decisions." if run.hushed else f"The Operator answered from the standing decisions: {seen['answer']}\n\nFrom: {seen['rule']}")
+    engine._post(run, f"The Operator answered from the standing decisions: {seen['answer']}\n\nFrom: {seen['rule']}")
     return engine.answer(run, seen["answer"], who="The Operator, from the standing decisions,", person=False, replied=True)
 
 
@@ -532,7 +532,7 @@ def consult_proposals(engine: Engine, settings: dict[str, Any]) -> dict[str, Any
     """One look for decisions to propose, when you've answered something since the last. It writes nothing but its spend, so it can run outside the lock."""
     if settings.get("enabled") is False:
         return None
-    state, log = engine.store.read(PROPOSED), answers.shareable(engine.store)
+    state, log = engine.store.read(PROPOSED), answers.not_principals(engine.store)
     if not log or log[-1]["id"] <= state.get("looked", 0) or state.get("after", 0) > engine.clock() or spent_today(engine) >= settings.get("daily_usd", DAILY_USD):
         return None
     shown = [{"id": e["id"], "repo": e["repo"], "work_item": e["key"], "date": e["at"][:10], "act": e["act"], "question": e["question"][:PART], "answer": e["answer"][:PART]} for e in log[-RECENT:]]

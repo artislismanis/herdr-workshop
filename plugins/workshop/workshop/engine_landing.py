@@ -159,8 +159,6 @@ class Landing:
     def _merged(self, run: Run, pr: dict[str, Any]) -> None:
         """A branch is an environment. Only prod ends a run, so a work item stays open while its work is in preprod."""
         if not run.merged_by:
-            for step in run.pipeline["steps"]:  # before anything reads the reports of a merged run: features/private_faults.md
-                self._put_by(run, step)
             run.merged_by = (pr.get("mergedBy") or {}).get("login", "") or "someone"
             mark_merged(self.store, run.repo, self.clock())
             self.store.event(

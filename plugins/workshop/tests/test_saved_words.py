@@ -32,7 +32,6 @@ AT = "2026-12-25T12:00:00Z"
 WRITES = {
     "engine_interventions.py:_intervened": "retried",
     "engine_interventions.py:_keep_guidance": "guided",
-    "engine_interventions.py:_keep_answer": "guided",
     "engine_interventions.py:retry": "retried",
     "engine_interventions.py:_pass_step": "passed",
     "engine_interventions.py:_carry_on": "carried_on",
@@ -86,7 +85,6 @@ NEEDS_NONE = {
     "engine.py:start": "sets files aside, and keeps notes whole",
     "engine_base.py:": "wording, which `step_prompt` picks from",
     "engine_interventions.py:_cut_off_attempt": "says in its docstring what stays",
-    "engine_interventions.py:_keep_pass": "saves words with `_keep_guidance`, and marks a line of its own with `_said`",
     "engine_interventions.py:_take_back": "saves the `who` it is given",
     "engine_interventions.py:approve": "a pick at a gate, which only a click of the person or `approve` settles",
     "engine_interventions.py:facts": "gives the note of a passed line whole, with its mark",
@@ -105,7 +103,6 @@ NEEDS_NONE = {
     "features/plan_clash.py:pass_on": "looks for the id of a clash",
     "learn.py:_entry": "cuts by the mark, in `_cleaner`",
     "learn.py:_keys": "leaves these files out",
-    "learn.py:_of_run": "leaves `feedback.md` out where a private fault can be in it",
     "store.py:": "the fields of a run",
     "store.py:unread_note": "whether one is unread",
     # These count an act or its time, and read no words.
@@ -144,7 +141,7 @@ def holds_words(node):
         any(file in one for file in FILES for one in text)
         or "feedback" in text
         or bool({"guidance", "passed_lines", "sender_who"} & {one.attr for one in ast.walk(node) if isinstance(one, ast.Attribute)})
-        or any(ast.unparse(one.func) in ("answers.entries", "answers.record", "answers.listing", "answers.not_principals", "answers.shareable") for one in calls)
+        or any(ast.unparse(one.func) in ("answers.entries", "answers.record", "answers.listing", "answers.not_principals") for one in calls)
         or any(one.func.attr == "event" and any(word.arg == "note" for word in one.keywords) for one in calls)
         or bool(KINDS & text and "type" in text)
     )

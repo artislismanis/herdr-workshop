@@ -20,12 +20,11 @@ Every 5 minutes the wait runs the checks of [`workshop focus`](focus.md). Any li
 | `base_red` | A merge left its base red |
 | `write_gave_up` | Workshop gave up on a work item write |
 | `board_error` | The board [saved a new error](board_errors.md) |
-| `private_fault` | [The private list](private_faults.md) got an entry, or one opened again. The line has a count and no word of the fault |
 | `decided` | The person answered on the board or in a terminal, not through a chat |
 
 No other event does. A merge, a finish, a send-back and a retry are such events. A plain stop wakes the Principal through the `stopped` check, once that is due.
 
-A Lead gets no line for a gate the Principal can settle, for `data_in` or for `private_fault`. A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` and `board_error` come from no work item, so they never wake this Lead.
+A Lead gets no line for a gate the Principal can settle, or for `data_in`. A Lead wakes for its own work items alone. A line has to name one of them or its PR. An event has to come from a run of one. `base_red` and `board_error` come from no work item, so they never wake this Lead.
 
 A failed read is the exception. It wakes a Lead where that check can name any work item.
 

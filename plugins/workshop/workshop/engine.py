@@ -149,7 +149,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             else:
                 for step in old.pipeline["steps"]:
                     if step["id"] == old.cut_report:  # the new run has no mark, so the cut report goes now
-                        self._set_unfinished_aside(old, step, True)
+                        self._set_unfinished_aside(run, step, True)
             run.work_item_changed = old.work_item_changed  # work sent back reads the work item again
             run.old_reports = [at for path in self.store.files(run).glob("*") for at in {stat_of(path).st_mtime_ns, path.lstat().st_mtime_ns}]  # both, as the target of a link can go later
             run.bug = old.bug  # a redo from later on never reads the tasks
@@ -167,8 +167,6 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):
                     self._keep_earlier(self.store.files(run) / name)
-            else:
-                run.private_answers = old.private_answers
             if run.reviewing and not check_of:  # a check starts its clock and its commit afresh
                 if run.worktree:
                     self._catch_up(run, old.reviewed)

@@ -73,12 +73,8 @@ class Reviews:
         # A PR shows what GitHub shows: against where it branched, not against wherever its base has got to.
         files = self.tools.open_review(run.pane, work, self.tools.fork_point(work, run.base), fresh)
         self.tools.point_review(work, run.step_pane or run.pane)  # your comments go to whoever answers for the change
-        from .features import pre_existing  # here, as feature files are imported late
-
-        written, private = [], _review_files(run.current)[0] if run.current and pre_existing.withheld(self, run) else ""
+        written = []
         for name, mark in (("notes.json", ""), ("security-notes.json", "security: ")):
-            if name == private:
-                continue
             notes = kept / name
             if not notes.exists() and not run.on_a_pr:  # a re-review that stopped leaves only the earlier rounds'. A PR's could be posted again.
                 notes = max(self._numbered(notes).items(), default=(0, notes))[1]
@@ -500,7 +496,7 @@ class Reviews:
         said: list[str] = []
         for step in reversed(run.pipeline["steps"]):
             report = self._report(run, step)
-            if step["kind"] == "agent" and step["id"] not in run.quiet and report.exists() and (said := section(report.read_text(encoding="utf-8", errors="replace"), "handover")):
+            if step["kind"] == "agent" and report.exists() and (said := section(report.read_text(encoding="utf-8", errors="replace"), "handover")):
                 break
         if run.replying and run.left_unpushed:
             said = [f"- When it ended: {unpushed_line(run.left_unpushed, run.branch)} {run.push_waits} prefix+shift+u pushes what's left with the replies.", *said]

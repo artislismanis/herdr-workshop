@@ -192,8 +192,6 @@ Work that needs one word from the person can wait all night. Bring them one list
 - While a run is live, open no dialog for them. `workshop needs-you` leaves them out. Name them in your reply, with the one you recommend first.
 - Run `workshop follow-ups file <number>...` for what they pick, and `workshop follow-ups skip <number>...` for the rest only when they say so. Never file one they didn't pick, and never add the delivery label.
 - A `refused` follow-up work item holds a private detail and the repo is public. Say why, and let the person edit it by hand.
-- `workshop private-faults` lists the old security faults of public repos. When the wait names a new entry, read it and tell the person in this chat. Write no word of it on GitHub, in a work item or in a message to a run.
-- To fix one, word a work item in neutral terms and ask the person before you file it. Say what to change, never that it closes a security fault. Once the fix is in, run `workshop private-faults close <number> "<reason>"`.
 
 ## How to help
 

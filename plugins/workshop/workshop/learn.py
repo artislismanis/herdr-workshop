@@ -211,14 +211,8 @@ def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Ro
 
 
 def _of_run(store: Store, run: Run, events: list[dict[str, Any]], floor: float) -> list[Round]:
-    from .features import pre_existing  # here, as `workshop update` loads no feature file
-
     folder = store.files(run)
     found = list(_rounds(folder, run, events))
-    if run.current:
-        found = [one for one in found if one.name != f"{run.current['id']}.md" or not pre_existing.holds_fault(run, one.text)]
-    if run.quiet or run.private_answers:  # a note can name the fault too: features/private_faults.md
-        found = [one for one in found if not one.name.startswith("feedback")]
     if run.reviewing:  # an unposted review is a draft you may disagree with
         posted = _posted(events)
         found = [one for one in found if one.at <= posted]

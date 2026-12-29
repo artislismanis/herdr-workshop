@@ -225,14 +225,11 @@ class Steps:
         return clean
 
     def _outward(self, run: Run) -> str:
-        """All a stop sends after a denial, or where a private fault can be in its words, so that no word of an agent goes with it. "" at any other."""
-        from .features import pre_existing  # here, as `workshop update` loads no feature file
-
-        run.hushed_at = run.current["id"] if run.current and pre_existing.withheld(self, run) else ""
+        """All a stop sends after a denial, so that no word of an agent goes with it. "" with none."""
         work = run.worktree or run.tidied_from
         commands = self.tools.denied_commands(Path(work)) if work else {}
         if not commands:
-            return ON_BOARD if run.hushed else ""
+            return ""
         rules = self._deny_rules(run)
         labels = dict.fromkeys(denied_label(tool, kind, commands.get(call, ""), rules) for call, tool, kind in self.tools.denied_calls(Path(work), 0, float("inf")))
         now = run.denied_step.get(run.current["id"], []) if run.current else []  # first, as the cap would else drop what stopped it
@@ -734,9 +731,6 @@ class Steps:
         """Makes a review's report and line notes stale where it was `cut` off or has no verdict, and returns where the report went."""
         if not (run.independent or step.get("again") or _sorts_findings(step)):
             return None
-        from .features import pre_existing  # here, as `workshop update` loads no feature file
-
-        pre_existing.put_by(self, run, step)
         report = self._report(run, step)
         if not cut and not (report.exists() and step.get("verdict") and not self._agreed(run, step)):
             return None
@@ -1772,14 +1766,6 @@ class Steps:
         return f"{first}`CHANGES_NEEDED` where any is `blocking`, else `PASS`"
 
     def _check_blocking(self, run: Run, step: dict[str, Any]) -> str:
-        """Checks a review's findings, and leaves none of the private ones in its report. Says what to tell the reviewer, if its verdict no longer fits."""
-        from .features import pre_existing  # here, as `workshop update` loads no feature file
-
-        told = self._check_kinds(run, step)
-        pre_existing.hush(self, run, step)
-        return told
-
-    def _check_kinds(self, run: Run, step: dict[str, Any]) -> str:
         """Checks a review's pre-existing findings, and its new blocking ones against the code before they send work back. Moves the ones the code already handles out of its findings. Says what to tell the reviewer, if its verdict no longer fits."""
         from .features import pre_existing  # here, as `workshop update` loads no feature file
 
@@ -1895,10 +1881,6 @@ class Steps:
         raised = findings(text) or []
         if not settled or not raised:
             return []
-        from .features import pre_existing  # here, as `workshop update` loads no feature file
-
-        apart = pre_existing.apart(run, step, raised)  # each has its own check every round, and a drop would keep its words in the report
-        raised = [finding for finding in raised if finding["id"] not in apart]
         work, blocks_of = Path(run.worktree), finding_blocks(text)
         found = []
         try:

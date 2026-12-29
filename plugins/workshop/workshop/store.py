@@ -97,9 +97,6 @@ class Run:
     heed_note: bool = False  # you sent the work back to a step you chose, so prompts point at your note until an agent's step passes
     sender_who: str = ""  # who sent the work back last, set in `_take_back` alone: features/note.md
     loops: dict[str, int] = field(default_factory=dict)
-    quiet: list[str] = field(default_factory=list)  # the reviewers whose free text goes nowhere, as one found a private fault: features/private_faults.md
-    hushed_at: str = ""  # the step whose last stop can name such a fault. `hushed` has the live answer
-    private_answers: dict[str, list[str]] = field(default_factory=dict)  # by step id, what answered those stops, for that reviewer alone
     arms: dict[str, dict[str, Any]] = field(default_factory=dict)  # by step id, the arm, model and share of its trial
     model_refused: dict[str, str] = field(default_factory=dict)  # by step id, Claude Code's words where it can't use the trial model
     panel: dict[str, Any] = field(default_factory=dict)  # the extra reviewers of a high-risk change: features/panel.md
@@ -411,11 +408,6 @@ class Run:
     def current(self) -> dict[str, Any] | None:
         steps = self.pipeline["steps"]
         return steps[self.step] if self.step < (self.until or len(steps)) else None
-
-    @property
-    def hushed(self) -> bool:
-        """Whether the words of this stop, and of what answers it, go to no other agent and no post."""
-        return bool(self.current) and self.current["id"] == self.hushed_at
 
     @property
     def label(self) -> str:
