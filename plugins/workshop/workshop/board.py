@@ -429,7 +429,11 @@ class Board:
         return live, self.clock() - tick_merges.verdicts.get("at", 0) > TICKS_STOPPED
 
     def look_for_unwritten(self) -> None:
-        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file."""
+        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file. A new title in `work-item.md` counts too. It gives a new number, and no stamp has that file."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        if any(one.run and one.title != asks.run_title(self.engine, one.run) for one in self.decisions):
+            self.seen = None
         if self.clock() - self.checked < UNWRITTEN_SECONDS:
             return
         from . import owners  # here, as `workshop update` loads no feature file

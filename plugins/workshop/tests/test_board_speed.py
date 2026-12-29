@@ -381,6 +381,19 @@ class NothingKeptOutlivesItsSource(World):
             found[TABS[tab]] = texts(board.lines(140))
         return found
 
+    def test_a_new_title_moves_the_number_on_an_open_board(self):
+        one = self.keep("1", "wait", "Old words", reason="Which way?")
+        board = self.board()
+        (old,) = board.decisions
+        (self.store.files(one) / "work-item.md").write_text("# 1: Newer words\n", encoding="utf-8")
+        board.reload()
+        (new,) = board.decisions
+        self.assertEqual((old.title, new.title), ("Old words", "Newer words"))
+        self.assertNotEqual(new.number, old.number)
+        self.assertEqual([(d.number, d.title) for d in self.board().decisions], [(new.number, new.title)])
+        board.reload()  # takes in the number that this read wrote
+        self.assertFalse(board.reload())
+
     def test_after_any_run_of_changes(self):
         chance = random.Random(1200)
         for n in range(8):

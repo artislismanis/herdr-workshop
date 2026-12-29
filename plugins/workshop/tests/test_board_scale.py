@@ -23,7 +23,7 @@ RUNS, EVENTS = 150, 20000
 
 
 def fake_engine(store):
-    engine = mock.Mock(store=store, **{"queue_place.return_value": 0, "reviewable.return_value": False, "review_ready.return_value": False, "delivered.return_value": False, "handover.return_value": "", "budget.return_value": None})
+    engine = mock.Mock(store=store, clock=time.time, **{"queue_place.return_value": 0, "reviewable.return_value": False, "review_ready.return_value": False, "delivered.return_value": False, "handover.return_value": "", "budget.return_value": None})
     engine.throttle.hold_new.return_value = ""
     engine.throttle.pace.return_value = {"5h": (10, 3600)}
     return engine
