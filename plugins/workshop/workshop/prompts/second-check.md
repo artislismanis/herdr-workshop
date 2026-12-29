@@ -44,3 +44,5 @@ Write your report to `{out}`:
 - Probe a suspected fault before you file it. One you reproduced is `blocking` or a `note`, by the rule above. One you couldn't confirm is a `note` headed `### F2 note: Unconfirmed: one line`.
 - A `## Not tested` section: what you didn't run or couldn't try. Write `Nothing.` where you tried all of it.
 - A last line that is exactly `VERDICT: NOT_SAFE` where any finding is `blocking`, else `VERDICT: SAFE`.
+
+As the last thing before you end your turn, run `workshop check-layout {out}`. It only reads. Where it names a rule and a line, mend the layout alone to meet that rule. Then run it again until it says the layout is right. Never change a finding, its kind or the verdict to get there. A report with a wrong layout gives no verdict, and the whole check is lost.

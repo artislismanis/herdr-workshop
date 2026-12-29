@@ -24,7 +24,7 @@ from . import Command, asks, catch_up, gate_pick, question_guard, tonight
 from .hide_tokens import hide
 
 PAGE, LINES, LOCK = "page.md", "page.json", "page.lock"
-PARTS = {"needs-you": "Needs you", "coming": "Coming to you", "done": "Done today", "now": "Now", "next": "Next"}
+PARTS = {"needs-you": "Needs you", "principal": "With the Principal", "coming": "Coming to you", "done": "Done today", "now": "Now", "next": "Next"}
 NEXT_SHOWN = 10
 LINE = {"number": int, "part": str, "text": str, "added": (int, float), "listed": bool}
 NO_TITLE = "title not known"
@@ -331,8 +331,12 @@ def render(engine: Engine, cfg: dict[str, Any], lines: list[dict[str, Any]], run
     def cant(ref: str, why: object) -> None:
         cannot[ref] = str(why)
 
+    from ..owners import PERSON, PRINCIPAL  # here, as that file loads this package
+
+    owned = {owner: [one for one in decisions if one.owner == owner] for owner in (PERSON, PRINCIPAL)}
     parts = {
-        "needs-you": needs_you(engine, cfg, decisions, runs, work_items, label, at),
+        "needs-you": needs_you(engine, cfg, owned[PERSON], runs, work_items, label, at),
+        "principal": needs_you(engine, cfg, owned[PRINCIPAL], runs, work_items, label, at),
         "coming": coming(engine, cfg, decisions, work_items, label, queue, cant),
         "done": done(engine, runs, work_items, label, at),
         "now": at_work(runs, work_items, label, at),

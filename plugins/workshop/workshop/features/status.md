@@ -19,11 +19,14 @@ The first word of a line says what it is about:
 
 Three more lines count what waits for you. They are for proposed standing decisions, notes for siblings and follow-up work items. Each gives the command that lists them.
 
+A `needs you` line counts the [decisions](asks.md) you settle. A `with the Principal` line counts those of the Principal. Where workshop can't read the list of decisions, one `counts` line says that instead. It gives the file or command to check, and no number. You get that line for one broken row in `asks.json` too. The same goes where `asks.json` is a symlink to a missing file.
+
 ## JSON output
 
 `workshop status --json` prints one object, for scripts:
 
 - `runs`: each run, with [the fields of a run](../../../../docs/reference/commands.md#json-output).
+- `needs_you` and `with_principal`: the two counts, or `null` where the list can't be read.
 - `held`: why no new work item starts, or empty.
 - `skipped`: work item to the reason.
 - `kept`: run to a line of text. The line starts with the path of the worktree. With no worktree, it starts with the branch.

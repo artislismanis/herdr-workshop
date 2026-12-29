@@ -359,8 +359,8 @@ class TheStop(Reading):
         self.assertEqual(report.read_text(encoding="utf-8"), ANSWER)
         self.assertIn(str(report), self.engine.explain(run))
         self.assertEqual((getattr(self.tools, "notes", []), self.source.moves, self.source.sent), (notes, moves, said))
-        self.assertNotEqual(boardview.heading(run), "Needs you")
-        self.assertEqual(boardview.Standing.of(self.engine.store, self.engine.reviewable, self.now).waiting(), [])  # `needs-you` and the reminders
+        standing = boardview.Standing.of(self.engine.store, self.engine.reviewable, self.now).take(asks.listing(self.engine, {}))
+        self.assertEqual(([row.group for row in standing.rows], standing.waiting()), (["With the Principal"], []))  # the board and the reminders
         self.assertEqual(operator.stopped(run), "")
         self.assertIsNone(rules.match(run.reason, run.reason_code))  # no rule of the tick retries it
         self.assertEqual(quarantine._outcome(self.engine.store.events(run))[0], "skip")

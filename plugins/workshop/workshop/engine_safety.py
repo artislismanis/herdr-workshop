@@ -218,12 +218,14 @@ class Safety:
             )
 
     def _accept_hooks(self, run: Run) -> None:
-        """Only what you were told about and is still there: hooks that changed since stop it again, and that stop says so."""
+        """Only what the stop on the screen tells you of and is still there: hooks that changed since stop it again, and that stop says so."""
+        if not (told := [mark for mark in run.hooks_pending if mark[:32] in run.reason]):
+            return
         try:
             found = self._untrusted_hooks(run)
         except STOPS:
             return  # the guard says why when the step starts
-        if accepted := [mark for mark in found if mark in run.hooks_pending]:
+        if accepted := [mark for mark in found if mark in told]:
             self._log_answer(run, "hooks_accepted")
             run.hooks_accepted += accepted
             self.store.event(run, "hooks_accepted", hooks=accepted)

@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import json
 import random
 import sys
 import unittest
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import board_acceptance_world as world  # noqa: E402
 import test_engine_landing as landing_tests  # noqa: E402
 from fakes import FakeSource  # noqa: E402
-from workshop import acting, tools  # noqa: E402
+from workshop import acting, owners, tools  # noqa: E402
 from workshop.boardview import full_pile, heading  # noqa: E402
 from workshop.features import principal_wait, release_steps, status  # noqa: E402
 from workshop.launch import risk_for  # noqa: E402
@@ -134,15 +135,17 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "By you:"):
             self.prove("a")
 
-    def test_a_gate_the_principal_can_settle_is_on_no_list_of_the_person(self):
-        run = self.at_release()
-        self.assertEqual(heading(run), "With people")
-        self.assertEqual(full_pile([run], [], 1), "")
-        self.assertNotIn("Workshop: 7 needs you", self.tools.notes)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            status.show_status(self.engine, {"repos": {}})
+    def test_a_gate_the_principal_can_settle_counts_against_no_person_while_a_chat_runs(self):
+        with mock.patch.object(owners, "principal_live", return_value=True):
+            run = self.at_release()
+            saved = owners.Saved(self.engine, {"repos": {}}, True, [run])
+            self.assertEqual(full_pile([run], [], 1, theirs=owners.their_gates(saved, [run])), "")
+            self.assertNotIn("Workshop: 7 needs you", self.tools.notes)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                status.show_status(self.engine, {"repos": {}})
         self.assertIn("waits for the Principal", out.getvalue())
 
+    @mock.patch.object(owners, "principal_live", lambda store: True)
     def test_wait_tells_the_principal_once_and_no_lead(self):
         self.at_release()
         events = self.engine.store.history()
@@ -263,6 +266,9 @@ class Gates(unittest.TestCase):
 class Labels(world.World):
     """From the label on the work item, through the reader the command line gives the engine, to each list."""
 
+    def owners_listed(self):
+        return [one["owner"] for one in json.loads(self.cli("needs-you", "--json")[1])["decisions"]]
+
     def opened(self, labels, steps=STEPS, by_config=True):
         source = FakeSource()
         source.labels = labels if callable(labels) else lambda key: labels
@@ -281,13 +287,13 @@ class Labels(world.World):
         marks = ("- By you: sign it.", "1. by you: sign it.", "- [ ] **By you:** sign it.", "* __BY YOU:__ sign it.")
         cases = [(["risk-low"], STEPS, False), (["size-s", "Risk-Medium"], STEPS, False), (["risk-high"], STEPS, True), (["risk-low", "risk-high"], STEPS, True), ([], STEPS, True), *((["risk-low"], step, True) for step in marks)]
         for labels, steps, yours in cases:
-            with self.subTest(labels=labels, steps=steps):
+            with self.subTest(labels=labels, steps=steps), mock.patch.object(owners, "principal_live", return_value=True):
                 self.setUp()
                 self.opened(labels, steps)
                 board, row = self.look(), [("r", "7")]
-                self.assertEqual(self.needs_you_json(), row if yours else [])
+                self.assertEqual(self.owners_listed(), ["person" if yours else "principal"])
                 self.assertEqual(self.waiting_on(board, world.OPERATE), row if yours else [])
-                self.assertEqual(self.under(self.listing(board, world.OPERATE), "With people"), [] if yours else row)
+                self.assertEqual(self.under(self.listing(board, world.OPERATE), "With the Principal"), [] if yours else row)
                 self.assertEqual("waits for the Principal" in self.cli("status")[1], not yours)
                 [(_, said)] = principal_wait.logged(self.engine, self.store.history(), "")
                 self.assertEqual("waits for the person" in said, yours)
@@ -300,10 +306,10 @@ class Labels(world.World):
             raise ToolError("no answer")
 
         for labels, steps, yours in ((["risk-low"], STEPS, False), (["Risk-Medium"], STEPS, False), (["risk-low", "risk-high"], STEPS, True), (["size-s"], STEPS, True), (unread, STEPS, True), (["risk-low"], "- By you: sign it.", True)):
-            with self.subTest(labels=labels, steps=steps):
+            with self.subTest(labels=labels, steps=steps), mock.patch.object(owners, "principal_live", return_value=True):
                 self.setUp()
                 self.opened(labels, steps, by_config=False)
-                self.assertEqual(self.needs_you_json(), [("r", "7")] if yours else [])
+                self.assertEqual(self.owners_listed(), ["person" if yours else "principal"])
                 self.assertEqual("waits for the Principal" in self.cli("status")[1], not yours)
 
 

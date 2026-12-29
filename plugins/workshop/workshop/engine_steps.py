@@ -20,7 +20,7 @@ from .publishers import PAGE
 from .pr_folds import too_long
 from .proof import bug_flag, form_problems
 from .reason_codes import code_of
-from .review import addressed, as_notes, drop_findings, finding_blocks, findings, opens, review_report, verdicts, with_needs_you, with_verdict
+from .review import addressed, as_notes, drop_findings, finding_blocks, findings, layout_fault, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
 from .store import Run
@@ -1273,9 +1273,13 @@ class Steps:
             said, passing = self.tools.api_error(Path(run.worktree), run.started_at)
             why = f", as its last turn ended on {'a passing' if passing else 'an'} API error: {said}" if said else "."
             raise Stop(f"{step['id']} finished without writing {report.name}{why}", "report", denied=denied)
+        checks = self._gives_check(run, step)
+        if checks and layout_fault(report.read_text(encoding="utf-8", errors="replace")):
+            self._finish_check(run)  # it raises, naming the rule and the line
+            return
         verdict = ""
         if allowed := step.get("verdict"):
-            found = verdicts(report.read_text(encoding="utf-8"))
+            found = verdicts(report.read_text(encoding="utf-8", errors="replace" if checks else "strict"))
             verdict = found[-1] if found else ""
             if verdict not in allowed:
                 raise Stop(f"{step['id']} gave no valid verdict.", "report")
@@ -1455,7 +1459,7 @@ class Steps:
                 return
             self._new_turn(run, run.step_agent or run.agent, f"The findings in `{self._report(run, step)}` call for `VERDICT: {wanted}`, and its verdict says otherwise. Only a heading such as `### F1 blocking: one line`, or `### F1 (path:line) blocking: one line`, under `## Findings` counts as a finding, so if one is written any other way, fix its heading and keep your verdict. It's {self._verdict_rule(step)}. Put the report right, whether it's a finding's heading, its kind or the verdict that's wrong, with the sections that verdict needs, and keep the rest as it is.")
             return
-        if self._verdict_missing(run, step) and not run.loops.get(f"{step['id']}^"):
+        if not self._gives_check(run, step) and self._verdict_missing(run, step) and not run.loops.get(f"{step['id']}^"):
             run.loops[f"{step['id']}^"] = 1
             run.started_at = self.clock()
             self._new_turn(run, run.step_agent or run.agent, f"`{self._report(run, step)}` has no valid verdict line. Add only its last line, `VERDICT:` and one of {', '.join(f'`{v}`' for v in step['verdict'])}, and change nothing else.")

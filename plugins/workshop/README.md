@@ -47,13 +47,14 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
 | [The order of the queue](workshop/features/queue_order.md) | How to add a link · Which starts first · What holds a work item · The text of a wait · Reading the links |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
-| [The now and next page](workshop/features/page.md) | The five parts · What goes under which part · When it is written · Add a line · What it can't see |
+| [The now and next page](workshop/features/page.md) | The six parts · What goes under which part · When it is written · Add a line · What it can't see |
 | [The wait of the Principal and the Leads](workshop/features/principal_wait.md) | `workshop wait` · What wakes the Principal or a Lead · A fresh chat |
 | [Rework that starts with no yes](workshop/features/own_rework.md) | Stops that need your yes · The rounds · Your pick on the card |
 | [Late findings on the PR](workshop/features/late_findings.md) | Text left out of the comment · When the reply run stops holding the merge · Which fixes count · A refused comment |
 | [A pick at a gate](workshop/features/gate_pick.md) | The line on the card · The build starts, or the plan goes back · Your pick goes to the next agents · A work item that is being planned · Gates that take no pick as a yes |
 | [A page the Principal publishes](workshop/features/published.md) | `lead = true` on a publisher · `workshop published` |
 | [Diff rules](workshop/features/diff_rules.md) | Add a rule · Gate and refuse · What counts |
+| [A go you type in the Principal chat](workshop/features/typed_go.md) | The words · Taking a go back · A number has to fit one repo · How long a typed go lasts · A merge you type · What proves you typed it · The log |
 | [Key files](workshop/features/key_files.md) | What counts · What you see · Dependabot · The log |
 | [The decision log](workshop/features/audit.md) | What gets an entry · Who gave the answer · `workshop audit verify` |
 | [The start of a release step](workshop/features/release_steps.md) | The Principal settles a gate · Steps that wait for data |
@@ -64,7 +65,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [The `Shipped` tab](workshop/features/shipped.md) | What gets a line · Fields on a line · The digest |
 | [The question first](workshop/features/question_first.md) | What the right side of the board opens with · Its keys · A stop a guard made · Clicks that count |
 | [Effort ladder](workshop/features/ladder.md) | The model and effort a build or CI fix climbs to |
-| [The check of a hidden test that fails twice](workshop/features/hidden_check.md) | The builder gets one sentence for each failed test · The builder can dispute a test · A rewrite costs the builder nothing · One rewrite for each done line · Reasons that quote a test · What gets counted |
+| [The check of a failed hidden test that ran before](workshop/features/hidden_check.md) | The builder gets one sentence for each failed test · The builder can dispute a test · A rewrite costs the builder nothing · One rewrite for each done line · Reasons that quote a test · What gets counted |
 | [Cost and trust](../../docs/reference/cost-and-trust.md) | Cost · Shadow verdict · Auto-approve eligibility · Scorers |
 | [Run files](../../docs/reference/run-files.md) | Run files · Temp files |
 | [Glossary and ADRs](../../docs/reference/glossary-and-adrs.md) | Glossary and ADRs |

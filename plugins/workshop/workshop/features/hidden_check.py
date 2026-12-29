@@ -1,4 +1,4 @@
-"""Why a hidden test failed, in a sentence for the builder, and the check of a test that fails on two proofs in a row: hidden_check.md."""
+"""Why a hidden test failed, in a sentence for the builder, and the check of a failed test that an earlier proof ran: hidden_check.md."""
 
 import re
 from collections import Counter
@@ -30,7 +30,8 @@ def judge(engine: Any, run: Run, step: dict[str, Any], failed: dict[int, str]) -
     """Splits a proof's hidden failures, by the place of each test, into problems for the builder and, by done line, the answer and reason for each test to write again."""
     began = engine.clock()
     tests = engine._hidden_tests(run)
-    due = {tests[at]["line"]: at for at in failed if engine._line_text(run, tests[at]["line"]) in run.hidden_failed_before}
+    passed = {one["key"] for one in run.hidden_passed_before}  # with the failures, each test an earlier proof ran
+    due = {tests[at]["line"]: at for at in failed if engine._line_text(run, tests[at]["line"]) in run.hidden_failed_before or engine._line_key(run, tests[at]) in passed}
     answers = _check(engine, run, step, due) if due else {}
     wrong = {number: answers[number] for at in failed if (number := tests[at]["line"]) in answers and answers[number][0] in WRONG}
     said = {number: (reason, "The fault is in the code: ") for number, (answer, reason) in answers.items() if answer == "code"}
@@ -216,6 +217,13 @@ def writer_done(folder: Path, tasks: str, passed: bool) -> None:
         (folder / REASONS).unlink(missing_ok=True)
 
 
+def start_afresh(run: Run, folder: Path) -> None:
+    """Drops the records of each test written again. A rewrite that never finished keeps them, as the last test runs again."""
+    if not pending(folder):
+        run.hidden_failed_before = [line for line in run.hidden_failed_before if line not in run.hidden_rewriting]
+        run.hidden_passed_before = [one for one in run.hidden_passed_before if one["line"] not in run.hidden_rewriting]
+
+
 def restore(folder: Path) -> None:
     """For `proof`: a rewrite that never finished would leave it no hidden test to run."""
     if pending(folder) and (folder / hidden.UNFINISHED).exists():
@@ -257,13 +265,13 @@ def stats_figures(events: list[dict[str, Any]]) -> dict[str, Any]:
 
 def stats_lines(events: list[dict[str, Any]]) -> list[str]:
     found = [f"  {answer}: {n}" for answer, n in figures(events).items()]
-    return ["Checks of a hidden test that failed twice, by answer:", *found] if found else []
+    return ["Checks of a failed hidden test that an earlier proof ran, by answer:", *found] if found else []
 
 
 EVENTS = {
     "hidden_checked": Event(
         "2026-12-25",
-        "A done line's hidden test failed on two proofs in a row, so it was checked. One for each line.",
+        "A done line's hidden test failed after an earlier proof had run it, so it was checked. One for each line.",
         {"line": Field("the number of the done line", mark=NUMBER), "answer": Field("`test`, `code` or `test setup`, or `none` where the check gave no clear one", mark=NAME)},
     ),
     "hidden_reasons": Event(
