@@ -80,6 +80,7 @@ NEEDS_NONE = {
     "answers.py:": "the name of the log",
     "answers.py:record": "saves the `by` it is given",
     "answers.py:entries": "gives each entry whole, with its `by`",
+    "board.py:work_through": "says where a closed note is kept, and gives it as the command printed it",
     "boardview.py:": "names of files. `file_row` words each label",
     "effects.py:": "help texts. One says which file an answer goes to",
     "engine.py:start": "sets files aside, and keeps notes whole",

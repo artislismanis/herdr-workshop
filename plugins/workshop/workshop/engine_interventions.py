@@ -21,6 +21,7 @@ from .said import PERSON, PICK, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
 
+NOTES_CLOSED = "Closed, so no builder gets these."
 PASSABLE = ("agent", "command", "proof")  # the kinds of step a pass by hand can take
 
 
@@ -1358,10 +1359,6 @@ class Interventions:
         lines += [f"Passed by hand: {line['line']} Note: {' '.join(line['note'].split()) or 'none'}" for line in facts["passed_lines"]]
         from .boardview import clean  # it imports the engine, which loads this file
 
-        if self.closed_notes:
-            lines.append(f'Closed, so no builder gets these. `workshop note {run.repo}/{run.key} "<text>"` leaves one again.')
-            for text in self.closed_notes:
-                lines += ["Closed note:", *map(clean, text.splitlines())]
         if note := facts["design_note"]:
             lines += [f"Design note from round {note['round']}, sent back by {note['by']}:", *map(clean, note["text"].splitlines())]
         if run.pr:
@@ -1369,6 +1366,10 @@ class Interventions:
         lines += [f"  {e['at']} {e['type']} {e['step']}".rstrip() for e in facts["events"]]
         if cost := summary(self.store.events(run)):
             lines.append(cost)
+        if self.closed_notes:  # last, as the board says all from here on: features/note.md
+            lines.append(f'{NOTES_CLOSED} `workshop note {run.repo}/{run.key} "<text>"` leaves one again.')
+            for text in self.closed_notes:
+                lines += ["Closed note:", *map(clean, text.splitlines())]
         return "\n".join(lines)
 
     def _at_gate(self, run: Run) -> dict[str, Any]:

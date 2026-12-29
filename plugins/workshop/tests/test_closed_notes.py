@@ -18,6 +18,7 @@ from test_early_pr import BLOCKS as EARLY_BLOCKS, RUNNING, Early  # noqa: E402
 from test_note import BLOCKS, PASS, PLAIN, SAID  # noqa: E402
 from test_principal_words import Sent  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
+from workshop.board import Board  # noqa: E402
 from workshop.features import note  # noqa: E402
 from workshop.pipeline import expand, validate  # noqa: E402
 
@@ -154,6 +155,50 @@ class Output(Closed):
                 [event] = self.events()
                 self.assertEqual((len(self.events("overridden")), event["count"], event["by"]), (2, 2, saved))
                 self.assertNotIn(SAID, json.dumps(event))
+
+
+class OnTheBoard(Closed):
+    def sent(self, *argv):
+        """The command as the board sends it, on the thread it uses for that."""
+        self.stop_it()
+        board = Board(self.engine, {"repos": {"repo": {}}}, clock=lambda: self.now)
+        self.tools.workshop = lambda *args: self.order(*args, by="board")
+        board.pending, board.refreshing = [argv], True
+        with mock.patch.object(board, "catch_up"):
+            board.work_through()
+        self.assertEqual(board.pending, [])
+        return board
+
+    def drawn(self, board, width=100):
+        return "\n".join(line.text for line in board.note(width))
+
+    def test_an_order_from_the_board_says_each_closed_note_until_a_key(self):
+        for command in (("override", "repo/DE-1"), ("send-to", "repo/DE-1", "pr-text")):
+            with self.subTest(command[0]):
+                self.setUp()
+                self.to_review()
+                self.leave(text="Use the old parser.\n\nIt is quick.")
+                self.leave(text=OWN)
+                board = self.sent(*command)
+                self.now += 3600
+                self.assertRegex(self.drawn(board), r"(?s)Use the old parser\.\s+It is quick\..*Keep the cache\..*`answers\.md`")
+                self.assertIn('`workshop note repo/DE-1 "<text>"`', self.drawn(board).splitlines())
+                self.assertNotIn("Cost (", board.message)
+                board.press(ord("w"))
+                self.assertEqual(board.message, "")
+
+    def test_the_next_status_line_keeps_the_closed_note_on_screen(self):
+        self.to_review()
+        self.leave()
+        board = self.sent("override", "repo/DE-1")
+        board.follow = {"repo/DE-1": None}
+        board.carry_on()
+        self.assertIn(SAID, self.drawn(board))
+
+    def test_an_order_that_closes_none_says_nothing_on_the_board(self):
+        self.to_review()
+        board = self.sent("override", "repo/DE-1")
+        self.assertEqual((board.message, board.failed), ("", False))
 
 
 class WhoCloses(Closed):
