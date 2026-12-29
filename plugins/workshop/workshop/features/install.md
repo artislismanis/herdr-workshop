@@ -103,7 +103,7 @@ A fault can first show after the install. Workshop goes back once two ticks cras
 
 A good tick starts the count again. These leave the count as it is:
 
-- A `ToolError` or an `OSError`, such as a failed command or a full disk
+- A `ToolError` or an `OSError`, such as a failed command, a full disk or an empty reply from Jira
 - An `HTTPException` or a `UnicodeDecodeError`, such as a reply that the network cut short
 - A `Stop`, a `PipelineError`, a time limit or an answer that is no JSON
 - Any error raised from one of those, or while handling one

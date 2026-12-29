@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_install_go_back import GoingBack  # noqa: E402
-from workshop.sources import jira_open  # noqa: E402
+from workshop.sources import JiraSource, jira_open  # noqa: E402
 
 OK = b"HTTP/1.1 200 OK\r\n"
 BROKEN = {
@@ -22,8 +22,16 @@ BROKEN = {
 }
 
 
-def error_of(reply):
-    """What reading `reply` from a server on this machine raises."""
+def loaded(url):
+    return json.loads(jira_open(urllib.request.Request(url), 10))
+
+
+def jira(url):
+    return JiraSource("repo", "ai", [], {"base_url": url, "email": "a@b", "token": "t", "project": "DE"})
+
+
+def answered(reply, read):
+    """What `read` makes of `reply` from a server on this machine."""
     with socket.create_server(("127.0.0.1", 0)) as server:
 
         def answer():
@@ -37,11 +45,16 @@ def error_of(reply):
         sending = threading.Thread(target=answer, daemon=True)
         sending.start()
         try:
-            json.loads(jira_open(urllib.request.Request(f"http://127.0.0.1:{server.getsockname()[1]}/"), 10))
-        except Exception as broke:
-            return broke
+            return read(f"http://127.0.0.1:{server.getsockname()[1]}/")
         finally:
             sending.join(10)
+
+
+def error_of(reply, read=loaded):
+    try:
+        answered(reply, read)
+    except Exception as broke:
+        return broke
     raise AssertionError("the reply was read as good")
 
 
@@ -54,6 +67,19 @@ class Network(GoingBack):
                 self.assertEqual(type(error).__name__, name)
                 self.crashed_twice(error=error)
                 self.assertEqual((self.head(self.clone), self.told()), (bad, []))
+
+    def test_a_jira_reply_cut_in_its_headers_never_counts(self):
+        bad = self.by_tick()
+        for name, read in {"read": lambda url: jira(url).ready(), "create": lambda url: jira(url).create("Title", "Body")}.items():
+            with self.subTest(name):
+                error = error_of(OK + b"Content-Le", read)
+                self.crashed_twice(error=error)
+                self.assertEqual((self.head(self.clone), self.told()), (bad, []))
+                self.assertIn("Jira sent an empty reply", str(error))
+
+    def test_a_write_that_jira_answers_with_no_body_is_good(self):
+        self.assertIsNone(answered(b"HTTP/1.1 204 No Content\r\n\r\n", lambda url: jira(url).tag("DE-1", "ai")))
+        self.assertIsNone(answered(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n", lambda url: jira(url).link_part("DE-1", "DE-2", "DE-3", [])))
 
 
 if __name__ == "__main__":

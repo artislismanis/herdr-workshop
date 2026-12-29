@@ -622,6 +622,8 @@ class JiraSource:
         req.add_header("Authorization", self.auth)
         req.add_header("Content-Type", "application/json")
         raw = jira_open(req, 30)
+        if not raw and (method == "GET" or path == "issue"):  # the network cut it: features/install.md
+            raise ToolError(f"Jira sent an empty reply to {method} {path.partition('?')[0]}")
         return json.loads(raw) if raw else None
 
     def jql(self, statuses: list[str] | None = None) -> str:
