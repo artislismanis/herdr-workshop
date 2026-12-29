@@ -374,9 +374,20 @@ class Landing:
         elif not self.throttle.hold_steps():
             self._live_workshop(run, where, "tick")
         runs = inside.all()
-        if (where / livecheck.OVER).exists() or inside.left_out or runs and not any(r.stands == "working" for r in runs):
+        if not self.live_held(run, inside.left_out) and ((where / livecheck.OVER).exists() or runs and not any(r.stands == "working" for r in runs)):
             self._live_done(run, run.current)
         return run
+
+    def live_held(self, run: Run, left_out: list[Path]) -> bool:
+        """Whether the check waits, as the file of a run inside can't be read: it gives no verdict and starts no agent. Past the budget, its agent ends too."""
+        if not left_out:
+            return False
+        self._live_unread(run, f"{left_out[0]} can't be read, so there is no verdict yet")
+        if run.phase != "finished" and (livecheck.folder(self.store, run.repo, run.key) / livecheck.OVER).exists():
+            self._let_go(run, keep=False)
+            run.phase = "finished"
+            self.save(run)
+        return True
 
     def _live_unread(self, run: Run, why: str) -> None:
         reason = f"live check: {why}"
@@ -405,8 +416,8 @@ class Landing:
             return
         inside = livecheck.inner(where)
         runs, spent = inside.all(), self.live_spent(run)
-        if inside.left_out:
-            self._live_unread(run, f"{inside.left_out[0]} can't be read, so there is no verdict yet")
+        if self.live_held(run, inside.left_out):
+            run.phase = run.phase or "finished"  # the turn of its agent is over, so the step goes on from the report
             return
         stopped = [r for r in runs if self._live_stopped(r)]
         for one in runs:

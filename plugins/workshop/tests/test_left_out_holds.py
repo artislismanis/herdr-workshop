@@ -247,6 +247,48 @@ class LiveCheck(Broken, test_live_check.Release):
             self.assertEqual(self.verdict(), "OVER_BUDGET")
         self.assertIn(("drop", "2"), [argv for _, argv in self.tools.inner_calls])
 
+    def under_way(self):
+        """The check with its agent at work, and then the file of a run inside cut off."""
+        run = self.land(test_live_check.LINE)
+        store = self.inside(run)
+        store.save(self.one("2", stands="working"))
+        advance_all(self.engine)
+        self.path = store.path("scratch", "2")
+        self.whole = self.path.read_bytes()
+        self.path.write_text("{", encoding="utf-8")
+        return self.engine.store.load("r", "7")
+
+    def test_the_turn_that_ended_gives_the_verdict_once_the_file_is_mended(self):
+        run = self.under_way()
+        report = self.engine.store.files(run) / "live-check.md"
+        report.write_text("Ran it.\n\nVERDICT: PASS\n", encoding="utf-8")
+        self.tools.statuses[run.step_agent] = "idle"
+        for _ in range(3):
+            advance_all(self.engine)
+        self.assertEqual((self.engine.store.load("r", "7").stands, self.events("step")[-1]["state"]), ("working", "running"))
+        self.path.write_bytes(self.whole)
+        self.assertEqual(self.verdict(), "FAILED")  # the run inside had not delivered when the agent ended its turn
+        self.assertIn("Ran it.", report.read_text(encoding="utf-8"))
+        self.assertEqual(len(self.tools.prompts), 1)
+
+    def test_the_agent_of_a_check_over_budget_ends_and_none_starts_again(self):
+        pane = self.under_way().step_pane
+        with mock.patch.object(type(self.engine), "live_spent", lambda engine, run: 99.0):
+            for _ in range(3):
+                self.assertEqual(self.verdict(), "")
+            self.assertEqual((self.tools.closed.count(pane), len(self.tools.prompts)), (1, 1))
+            self.path.write_bytes(self.whole)
+            self.assertEqual(self.verdict(), "OVER_BUDGET")
+        self.assertEqual(len(self.tools.prompts), 1)
+
+    def test_a_check_starts_no_agent_until_the_file_is_mended(self):
+        self.go(stands="working")
+        for prompts in (0, 1):
+            advance_all(self.engine)
+            advance_all(self.engine)
+            self.assertEqual(len(self.tools.prompts), prompts)
+            self.path.write_bytes(self.whole)
+
 
 class UsageLimits(Broken, test_workstream_lead.Lead):
     def test_the_lead_and_the_rating_job_count_it_too(self):

@@ -416,6 +416,8 @@ class Steps:
             if self._told_of_edits(run, step, lambda: pre_existing.ran(self, run, step)):
                 self._agent_finished(run, step, counted=True)
             return
+        if step["id"] == LIVE_CHECK_STEP["id"] and run.phase in ("", "finished") and self.live_held(run, livecheck.inner(livecheck.folder(self.store, run.repo, run.key)).missing()):
+            return
         if run.phase in ("finished", "signed"):  # the agent is done and you said yes: only the write to the work item is left
             self._agent_finished(run, step)
             return

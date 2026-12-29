@@ -107,7 +107,7 @@ Until then workshop takes the run as unknown and never as over:
 - `workshop start` refuses its work item.
 - The tick and the Principal merge nothing, in any repo. Workshop refuses your own go where the run can be on the PR. A lower PR that lands with it counts too.
 - No fix, reply, review or restack starts on a PR the run can be on. Workshop keeps each checkout and pane the run can share.
-- A [live check](../how-to/deploy.md#deploy) with such a file inside gives no verdict until you mend the file.
+- A [live check](../how-to/deploy.md#deploy) with such a file inside waits until you mend the file. It gives no verdict, and its step starts no agent. Once the check has spent its budget, workshop ends the agent of the check.
 
 The file name or the log says which PR the run is on. Where neither does, workshop counts each PR in the repo.
 

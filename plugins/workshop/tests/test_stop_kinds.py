@@ -32,6 +32,7 @@ DYNAMIC = {
     'f"{reason}\\n\\n': ["The proof's hidden-1 run changed files.\n\nEach of these done lines failed", "proof failed: x\n\nEach of these done lines failed"],
     "f\"{step['id']} {what}": ["build process died without an exit code. See r.", "build ran past its time limit. See r."],
     'f"{run.key}: {reason}"': [f"DE-1: {reason}" for reason in GUARDED],
+    'f"{why} Run `workshop doctor`': ["/s/runs/r--1.json can't be read, and its run can share this checkout. Run `workshop doctor`, then try again."],
     "STUCK.format(": [STUCK.format(why="x")],
     "said_so + kept": ["The fresh read of this run advises to go on. Its report is r.", "The fresh read of this run failed, so there is no advice: x."],
 }
