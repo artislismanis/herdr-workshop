@@ -21,7 +21,7 @@ from test_board_keys import Screen  # noqa: E402
 from test_board_scale import fake_engine  # noqa: E402
 
 URL = "https://github.com/o/r/pull/7"
-LANDING = {"operator": {"act": ["merge-finished", "merge"]}, "repos": {"r": {"without_me": {"merge": ["S-low"]}}}}
+TICK_MERGES = {"operator": {"act": ["merge-finished", "merge"]}, "repos": {"r": {"without_me": {"merge": ["S-low"]}}}}
 
 
 class Left(Exception):
@@ -205,7 +205,7 @@ class OneWholeRead(World):
     def test_nothing_shows_until_the_whole_read_does(self):
         """A rule that always holds: a draw uses the runs, events and decisions of one whole read."""
         chance = random.Random(1349)
-        parts = ((None, "read"), (self.store, "all"), (self.store, "read"), (boards.settle, "load"), (boards, "saved_landing"), (asks, "listing"))
+        parts = ((None, "read"), (self.store, "all"), (self.store, "read"), (boards.settle, "load"), (boards, "saved_tick_merges"), (asks, "listing"))
         for turn in range(40):
             owner, name = chance.choice(parts)
             old = self.shown(), list(self.board.events), dict(self.board.by_run)
@@ -309,7 +309,7 @@ class OneWholeRead(World):
 
 
 class Cheap(World):
-    cfg = LANDING
+    cfg = TICK_MERGES
 
     def test_only_the_run_file_that_changed_is_parsed(self):
         for n in range(4, 30):
@@ -402,7 +402,7 @@ class Kept(unittest.TestCase):
         """Old and new code agree: the tick reads the whole log, and the board hands over its own by run."""
         chance = random.Random(1353)
         kinds = {"sized": {"size": ("S", "M", "")}, "rated": {"risk": ("low", "high", "")}, "profiled": {"size": ("S", "M"), "risk": ("low", "high"), "sized_by": ("label", "default"), "rated_by": ("prepare", "default")}, "step": {}}
-        cfg = LANDING | {"repos": {"r": {"without_me": {"merge": ["S-low", "M-low"]}}}}
+        cfg = TICK_MERGES | {"repos": {"r": {"without_me": {"merge": ["S-low", "M-low"]}}}}
         runs = [Run("r", key, "/x", "main", PIPELINE, stands="finished", pr=f"{URL}{key}", cell=cell) for key in "123" for cell in ("", "S-low", "M-high")]
         said = set()
         for case in range(300):
@@ -410,7 +410,7 @@ class Kept(unittest.TestCase):
             for _ in range(chance.randrange(12)):
                 kind = chance.choice(list(kinds))
                 events.append({"type": kind, "repo": chance.choice("rq"), "key": chance.choice(("", "prep-")) + chance.choice("123")} | {name: chance.choice(values) for name, values in kinds[kind].items()})
-            whole, held = (merging.saved_landing(mock.Mock(history=lambda: events), cfg, lambda file: {}, logged) for logged in (None, stores.by_run(events)))
+            whole, held = (merging.saved_tick_merges(mock.Mock(history=lambda: events), cfg, lambda file: {}, logged) for logged in (None, stores.by_run(events)))
             for one in runs:
                 said.add(whole.allows(one))
                 self.assertEqual(held.allows(one), whole.allows(one), (case, one.key, one.cell))

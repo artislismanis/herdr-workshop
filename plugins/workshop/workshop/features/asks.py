@@ -23,7 +23,7 @@ from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_I
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
-from ..merging import principal_hold, saved_landing
+from ..merging import principal_hold, saved_tick_merges
 from ..pipeline import RISKS, PipelineError
 from ..prs import MINE
 from ..shell import ToolError
@@ -426,7 +426,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     """What waits on you by the files alone. The questions from the Principal are kept apart."""
     if not seen:
         events = engine.store.history()
-        seen = Seen(Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), events, by_run(events), [])
+        seen = Seen(Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_tick_merges(engine.store, cfg)), engine.store.all(), events, by_run(events), [])
     standing, runs, log, logged, *_ = seen
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
@@ -434,7 +434,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
     on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
     over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
-    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.landing.left(url))}
+    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.tick_merges.left(url))}
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
     shown: set[str] = set()  # PRs a run's row names, so they get no row of their own

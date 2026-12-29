@@ -1,16 +1,16 @@
-"""A stack that changes mid-tick stays given up where GitHub drops as the tick gives it up: features/land.md."""
+"""A stack that changes mid-tick stays given up where GitHub drops as the tick gives it up: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import unittest
 
-import test_land_stack
-from test_land import TOP
-from test_land_stack import NEXT
-from workshop.engine_base import LANDING
+import test_tick_merge_stack
+from test_merge_by_tick import TOP
+from test_tick_merge_stack import NEXT
+from workshop.engine_base import TICK_MERGES
 from workshop.shell import Offline
 
 
-class GiveUpUnread(test_land_stack.Stack):
+class GiveUpUnread(test_tick_merge_stack.Stack):
     def never_lands_once_told(self):
         self.assertEqual((self.later(), self.later(), self.later(), len(self.told())), ([], [], [], 1))
 
@@ -42,7 +42,7 @@ class GiveUpUnread(test_land_stack.Stack):
             return []
 
         def pr_state(url, fresh=False):
-            if down and NEXT in self.stack and NEXT in self.engine.store.read(LANDING):  # once reread() has noted each layer
+            if down and NEXT in self.stack and NEXT in self.engine.store.read(TICK_MERGES):  # once reread() has noted each layer
                 down.clear()
                 raise Offline("down")
             return real(url, fresh)
@@ -53,8 +53,8 @@ class GiveUpUnread(test_land_stack.Stack):
         self.never_lands_once_told()
 
 
-for name in [name for name in dir(test_land_stack.Stack) if name.startswith("test_")]:
-    setattr(GiveUpUnread, name, GiveUpUnread.__dict__.get(name))  # the others run in test_land_stack.py
+for name in [name for name in dir(test_tick_merge_stack.Stack) if name.startswith("test_")]:
+    setattr(GiveUpUnread, name, GiveUpUnread.__dict__.get(name))  # the others run in test_tick_merge_stack.py
 
 
 if __name__ == "__main__":

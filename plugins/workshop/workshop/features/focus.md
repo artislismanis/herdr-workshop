@@ -94,7 +94,7 @@ It still prints `has no live run` where:
 - workshop will merge the PR itself
 - the PR waits on another person
 
-`ready` and `early` count only the second AI reviews and [second checks](second_check.md) workshop ran. A check by another agent is not seen. `unreviewed` reads what [the tick saved](land.md#where-the-board-lists-it), and counts a missing `landing-verdicts.json` as empty.
+`ready` and `early` count only the second AI reviews and [second checks](second_check.md) workshop ran. A check by another agent is not seen. `unreviewed` reads what [the tick saved](merge_by_tick.md#where-the-board-lists-it), and counts a missing `landing-verdicts.json` as empty.
 
 ### A pull request built outside a run
 

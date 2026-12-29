@@ -21,7 +21,7 @@ from ..engine import Engine
 from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
 from ..events import came_back
 from ..launch import being_prepared, prepare_source, running
-from ..merging import MERGING, saved_landing
+from ..merging import MERGING, saved_tick_merges
 from ..open_prs import FOCUS_AGE, shared
 from ..pipeline import whole
 from ..reason_codes import with_principal
@@ -268,8 +268,8 @@ def person_may_merge(look: Look, run: Run) -> bool:
     health = look.healths[run.pr].result()
     if health["state"] != "OPEN" or health["mergeable"] == "CONFLICTING" or ci_state(health["checks"]) != "passed":
         return False
-    landing = saved_landing(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.state_path(file)))
-    if landing.waits_for(run.pr, run, moved_at(look.events).get((run.repo, run.key), ""), look.now):
+    tick_merges = saved_tick_merges(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.state_path(file)))
+    if tick_merges.waits_for(run.pr, run, moved_at(look.events).get((run.repo, run.key), ""), look.now):
         return False
     return run.with_you or any(pr["url"] == run.pr and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])
 

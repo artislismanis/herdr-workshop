@@ -1,15 +1,15 @@
-"""A PR that `land-soon` merges is tried against the other green PRs first, so the merge names the ones it leaves to fix."""
+"""A PR that `merge-soon` merges is tried against the other green PRs first, so the merge names the ones it leaves to fix."""
 
 import isolation  # noqa: F401
 import unittest
 from unittest import mock
 
-import test_land_soon
-from test_land import GREEN, RUNNING, TOP, URL
+import test_merge_soon
+from test_merge_by_tick import GREEN, RUNNING, TOP, URL
 from workshop.features import merge_clash
 
 
-class TrialBeforeLandSoon(test_land_soon.Process):
+class TrialBeforeLandSoon(test_merge_soon.Process):
     def setUp(self):
         super().setUp()
         self.other("DE-2", pr=TOP)
@@ -34,7 +34,7 @@ class TrialBeforeLandSoon(test_land_soon.Process):
         self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.logged("merged_by_tick")][:1], [(URL, [TOP])])
 
 
-for name in [name for name in dir(test_land_soon.Process) if name.startswith("test_")]:
+for name in [name for name in dir(test_merge_soon.Process) if name.startswith("test_")]:
     if name not in vars(TrialBeforeLandSoon):
         setattr(TrialBeforeLandSoon, name, None)
 

@@ -61,7 +61,7 @@ def _steps_by_heading(parts: list[list[str]], ran: str | None = None) -> list[st
     return steps
 
 
-class Landing:
+class AfterMerge:
     """The part of the engine that lands a finished run."""
 
     def land(self, run: Run) -> Run:

@@ -110,7 +110,7 @@ class Saved(Ticking):
 
     def test_the_check_reads_back_the_time_and_error_the_tick_saved(self):
         rng = random.Random(23)
-        words = ["land.py", "will", "not", "import", '"quoted"', "back\\slash", "é", "\n", "\t", "  "]
+        words = ["merge_by_tick.py", "will", "not", "import", '"quoted"', "back\\slash", "é", "\n", "\t", "  "]
         for case in range(100):
             message = " ".join(rng.choices(words, k=rng.randrange(1, 20)))
             with self.subTest(case=case, message=message):

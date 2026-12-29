@@ -1,4 +1,4 @@
-"""Picks a PR as its run ends, and starts a waiting merge of the tick once its last check has passed: land_soon.md."""
+"""Picks a PR as its run ends, and starts a waiting merge of the tick once its last check has passed: merge_soon.md."""
 
 from collections.abc import Callable, Collection
 from functools import partial
@@ -6,22 +6,22 @@ from statistics import median
 from tomllib import TOMLDecodeError
 from typing import Any
 
-from .. import basewatch, features, landing_reads, proven, schedule
+from .. import basewatch, features, merge_reads, proven, schedule
 from ..engine import STOPS, Engine
-from ..engine_base import BASES, CI_SETTLE, LANDING_HELD, MERGING, VERDICTS, ci_state
+from ..engine_base import BASES, CI_SETTLE, TICK_MERGE_HELD, MERGING, VERDICTS, ci_state
 from ..finishing import on_its_own
 from ..launch import MOVED, STARTED, acts_of, bad_config, code_commit, config, repo_of
-from ..merging import LANDING_LOCK, delivered, delivers, finish_saved, landing_on, settle_sent, sole
+from ..merging import TICK_MERGE_LOCK, delivered, delivers, finish_saved, tick_merge_on, settle_sent, sole
 from ..shell import ToolError
 from ..store import Run, read_state, stamp
 from ..tick import hooked, log_change
 from ..tools import BASE_RED, owner_repo
 from ..without_me import allowed
 from . import Command, merge_clash
-from .land import LOOK, NEXT
-from .land import tick_ended as pick_next
+from .merge_by_tick import LOOK, NEXT
+from .merge_by_tick import tick_ended as pick_next
 
-USAGE = "land-soon"
+USAGE = "merge-soon"
 EVERY = 20  # seconds between two looks at the waiting merges
 ONLY = "land-soon.lock"  # held for as long as the one process runs
 ENDS = ("finished", "restack_ended")  # the events a delivery run ends with
@@ -88,7 +88,7 @@ def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
                 found[url] = read
         except STOPS as failed:  # the next look asks again
             why = f"looking at the waiting merge of {url}: {failed}"
-        log_change(engine, f"land_soon {url}", why, "workshop", "land_soon")
+        log_change(engine, f"merge_soon {url}", why, "workshop", "merge_soon")
     return found
 
 
@@ -112,7 +112,7 @@ def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], 
             engine.soon[url] = read
     keep_reasons(engine, ready.keys())
     proved = {url for url, read in ready.items() if read[-1] == proven.PROVEN}
-    landing_reads.forget(engine, proved)  # a tick can have saved that the tip was not proven: land_soon.md, "The look"
+    merge_reads.forget(engine, proved)  # a tick can have saved that the tip was not proven: merge_soon.md, "The look"
     busy = (merged or first or set(waiting(engine)) != before) and not pick_next(engine, cfg)
     for url in ready if busy else ready.keys() & engine.unanswered | {url for url in proved if short(engine, url)}:
         engine.soon.pop(url, None)  # the process that was busy, or the failed read, may not have seen it, so look again
@@ -120,7 +120,7 @@ def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], 
 
 def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:
     """Carries over why each other saved merge waits, as the pick writes the reasons afresh and only a tick looks at all of them."""
-    held, judged = engine.store.read(LANDING_HELD), engine.store.read(VERDICTS).get("prs", {})
+    held, judged = engine.store.read(TICK_MERGE_HELD), engine.store.read(VERDICTS).get("prs", {})
     for url, entry in engine.store.read(MERGING).items():
         for layer in entry.get("stack", [url]) if url not in looked_at else []:
             if layer in held:
@@ -131,9 +131,9 @@ def keep_reasons(engine: Engine, looked_at: Collection[str]) -> None:
 
 def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
     """A tick holds the lock for long, so it picks the PR of a run that ended and starts a waiting merge itself between two runs."""
-    if not landing_on(cfg) or engine.store.across_held():
+    if not tick_merge_on(cfg) or engine.store.across_held():
         return
-    with sole(engine, LANDING_LOCK) as free:  # let go before the pick, which else finds it taken: land_soon.md, "As a run ends"
+    with sole(engine, TICK_MERGE_LOCK) as free:  # let go before the pick, which else finds it taken: merge_soon.md, "As a run ends"
         pass
     if not free:  # before due() and asked(), as both can call GitHub
         return
@@ -154,9 +154,9 @@ def merged_since(engine: Engine, at: float) -> bool:
 
 def start(engine: Engine) -> None:
     try:
-        on_its_own("land-soon")
+        on_its_own("merge-soon")
     except OSError as failed:
-        engine.store.note("workshop", "land_soon", "check_failed", reason=f"starting the look at waiting merges, which the next tick makes instead: {failed}")
+        engine.store.note("workshop", "merge_soon", "check_failed", reason=f"starting the look at waiting merges, which the next tick makes instead: {failed}")
 
 
 def green_pr(engine: Engine, run: Run) -> str:
@@ -177,19 +177,19 @@ def run_ended(engine: Engine, run: Run) -> None:
         cfg = config()
     except FileNotFoundError:  # no config lets the tick merge nothing
         return
-    if landing_on(cfg) and run.repo in cfg.get("repos", {}) and allowed(cfg, run.repo, "merge") and (url := green_pr(engine, run)):
+    if tick_merge_on(cfg) and run.repo in cfg.get("repos", {}) and allowed(cfg, run.repo, "merge") and (url := green_pr(engine, run)):
         engine.store.write(LOOK, {"pr": url, "at": engine.clock()})
         start(engine)
 
 
 def after_merge(engine: Engine, cfg: dict[str, Any]) -> None:
     """For a merge made by a command, so the next PR in line needn't wait for the tick."""
-    if landing_on(cfg) and merged_since(engine, engine.clock() - EVERY):
+    if tick_merge_on(cfg) and merged_since(engine, engine.clock() - EVERY):
         start(engine)
 
 
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:
-    if landing_on(cfg) and waiting(engine):
+    if tick_merge_on(cfg) and waiting(engine):
         start(engine)
 
 
@@ -201,10 +201,10 @@ def allowed_now(engine: Engine) -> dict[str, Any] | None:
     except (ToolError, TOMLDecodeError) as broken:
         bad = str(broken)
     if bad:
-        engine.store.note("workshop", "land_soon", "check_failed", reason=f"no merge starts between ticks until the config is mended: {bad}")
+        engine.store.note("workshop", "merge_soon", "check_failed", reason=f"no merge starts between ticks until the config is mended: {bad}")
         return None
     engine.acts = acts_of(cfg)
-    return cfg if landing_on(cfg) and schedule.show() != "off" and not engine.store.across_held() else None
+    return cfg if tick_merge_on(cfg) and schedule.show() != "off" and not engine.store.across_held() else None
 
 
 def turn(engine: Engine, ready: dict[str, tuple[Any, ...]], merged: bool) -> None:
@@ -217,7 +217,7 @@ def turn(engine: Engine, ready: dict[str, tuple[Any, ...]], merged: bool) -> Non
             act(engine, cfg, ready, merged)
 
 
-def land_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
+def merge_soon(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
     engine.person = False  # it starts only what the tick saved, whoever runs this
     with sole(engine, ONLY) as mine:
         if not mine:
@@ -268,4 +268,5 @@ def stats_lines(events: list[dict[str, Any]]) -> list[str]:
     return [f"End of a run to its merge by the tick: median {_long(median(took))}, slowest {_long(max(took))} ({len(took)} merges)"] if took else []
 
 
-COMMANDS = {"land-soon": Command(USAGE, 0, land_soon, does="What it does: Merges the PRs the tick has in line, once their checks pass. Workshop starts it by itself. It merges only what the settings of the repo allow. On the way it can mark a draft ready, push an update from the base or start a fix of a conflict. A merge that fails can put its PR back to draft.\nNext: The run of a merged PR goes on to its checks after the merge, or ends.\nUndo: A merge can't be undone, only reverted in a new PR.")}
+DOES = "What it does: Merges the PRs the tick has in line, once their checks pass. Workshop starts it by itself. It merges only what the settings of the repo allow. On the way it can mark a draft ready, push an update from the base or start a fix of a conflict. A merge that fails can put its PR back to draft.\nNext: The run of a merged PR goes on to its checks after the merge, or ends.\nUndo: A merge can't be undone, only reverted in a new PR."
+COMMANDS = {name: Command(name, 0, merge_soon, does=DOES) for name in (USAGE, "land-soon")}  # `land-soon` is the old name: merge_soon.md

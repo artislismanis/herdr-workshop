@@ -6,7 +6,7 @@ import io
 import unittest
 
 import test_key_files
-from test_land import RUNNING, TOP, URL
+from test_merge_by_tick import RUNNING, TOP, URL
 from workshop.features import asks
 
 

@@ -3,20 +3,20 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land
+import test_merge_by_tick
 from workshop.merging import finish_merges
 from workshop.shell import Offline
 
 
-class MergedThenOffline(test_land.Lands):
+class MergedThenOffline(test_merge_by_tick.Lands):
     def test_it_is_logged_once_github_answers(self):
         for waited in (False, True):
             with self.subTest(a_saved_merge=waited):
                 self.setUp()
                 if waited:
-                    self.tools.mark_ready = lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_land.RUNNING))
+                    self.tools.mark_ready = lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_merge_by_tick.RUNNING))
                     self.tick()
-                    self.tools.ci, self.now = test_land.GREEN, self.now + 200
+                    self.tools.ci, self.now = test_merge_by_tick.GREEN, self.now + 200
                 real, down = self.tools.pr_state, []
 
                 def merge(url, admin, sha):
@@ -37,11 +37,11 @@ class MergedThenOffline(test_land.Lands):
                 for _ in range(2):
                     finish_merges(self.engine, self.cfg())
                     self.tick()
-                self.assertEqual((self.tools.notes, [e["pr"] for e in self.kinds("merged_by_tick")]), ([], [test_land.URL]))
+                self.assertEqual((self.tools.notes, [e["pr"] for e in self.kinds("merged_by_tick")]), ([], [test_merge_by_tick.URL]))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(MergedThenOffline, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(MergedThenOffline, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

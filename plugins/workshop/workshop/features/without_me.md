@@ -129,7 +129,7 @@ A command that names `gh` by its path or as `gh.exe` always meets the stricter c
 - Each check the base needs has passed. Where workshop can't read which ones those are, the merge waits for you too.
 - The PR changes no [key file](key_files.md), and nor does any layer of its GitHub stack. A PR with one waits for you or [your typed go](typed_go.md#a-merge-you-type).
 
-The tick holds its own merges to [a few rules more](land.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
+The tick holds its own merges to [a few rules more](merge_by_tick.md). A failed check stops every merge, needed by the base or not. A merge that waited for checks goes through these rules again at the end. A run on a pipeline of the repo keeps no rating from its start. The labels and `prepare` alone count there.
 
 ### Shared holds
 
@@ -141,7 +141,7 @@ These five holds stop the tick and the Principal alike:
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
 - Workshop can't read a run file, in any repo. This one stops your own merges too.
 
-The page on [merges by the tick](land.md#shared-holds) says how each one behaves.
+The page on [merges by the tick](merge_by_tick.md#shared-holds) says how each one behaves.
 
 ### A PR with no run
 
@@ -156,7 +156,7 @@ Some PRs come from no run of a work item. Workshop rates such a PR by the work i
 
 A merge in a stack on GitHub also merges each open PR below it. Each of those has to pass the rules above. None can be a draft or have an open thread. The branch under the whole stack sets which checks and reviews the merge needs. `admin` skips a missing review only where it lists the size and risk of each of those PRs.
 
-Workshop merges a stack it built itself from the bottom, one PR at a time. The tick merges a stack on GitHub whole, or [leaves it to the Principal](land.md#a-stack-on-github).
+Workshop merges a stack it built itself from the bottom, one PR at a time. The tick merges a stack on GitHub whole, or [leaves it to the Principal](merge_by_tick.md#a-stack-on-github).
 
 ### How workshop knows a command is yours
 

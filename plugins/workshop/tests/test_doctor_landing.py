@@ -55,7 +55,7 @@ def running(groups: set[str]) -> list[str]:
     return [line for line in listed if line.split()[0] in groups and not line.split()[1].startswith("Z")]
 
 
-class Landing(unittest.TestCase):
+class TickMerges(unittest.TestCase):
     def setUp(self):
         for name, fake in (("unresolved", lambda hosts: []), ("_tools", lambda: []), ("_try", lambda name, *argv: Result(name, True)), ("up_to_date", lambda **how: Result("workshop version", True)), ("source_check", lambda name, *rest: Result(f"{name} source", True))):
             patch = mock.patch.object(module, name, fake)

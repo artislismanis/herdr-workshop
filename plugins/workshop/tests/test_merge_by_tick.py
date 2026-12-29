@@ -1,4 +1,4 @@
-"""The tick lands finished runs' drafts: features/land.md."""
+"""The tick lands finished runs' drafts: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -17,10 +17,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import review  # noqa: E402
-from workshop.engine_base import BASES, CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, LANDING, LANDING_HELD, MERGE_HEADS, MERGES, MERGING  # noqa: E402
+from workshop.engine_base import BASES, CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, TICK_MERGES, TICK_MERGE_HELD, MERGE_HEADS, MERGES, MERGING  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
-from workshop.features import asks, land  # noqa: E402
+from workshop.features import asks, merge_by_tick  # noqa: E402
 from workshop.finishing import finish_reply  # noqa: E402
 from workshop.learn import _rounds  # noqa: E402
 from workshop.review import load_replies, needs_you  # noqa: E402
@@ -65,7 +65,7 @@ class Lands(Case):
 
     def tick(self, **how):
         with contextlib.redirect_stdout(io.StringIO()):
-            land.tick_ended(self.engine, self.cfg(**how))
+            merge_by_tick.tick_ended(self.engine, self.cfg(**how))
         return self.merged
 
     def change(self, **fields):
@@ -89,7 +89,7 @@ class Lands(Case):
                     reads.enter_context(mock.patch.object(self.tools, read, side_effect=Offline("offline")))
                 give_up(*args)
 
-            with mock.patch("workshop.merging.give_up", gives_up), mock.patch("workshop.features.land.give_up", gives_up):
+            with mock.patch("workshop.merging.give_up", gives_up), mock.patch("workshop.features.merge_by_tick.give_up", gives_up):
                 yield
 
     def test_it_merges_at_the_head_it_read_and_logs_it(self):
@@ -142,8 +142,8 @@ class Lands(Case):
         self.tools.pr_state.assert_not_called()
 
     def test_doctor_says_whether_landing_is_on(self):
-        self.assertEqual(land.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[operator] act` leaves out merge-finished")
-        self.assertTrue(land.doctor(self.cfg())[0].note.startswith("on:"))
+        self.assertEqual(merge_by_tick.doctor(self.cfg(act=("merge",)))[0].note, "off, as `[operator] act` leaves out merge-finished")
+        self.assertTrue(merge_by_tick.doctor(self.cfg())[0].note.startswith("on:"))
 
     def other(self, key, **fields):
         run = type(self.run_)(**{**self.run_.__dict__, "key": key, **fields})
@@ -647,16 +647,16 @@ class Lands(Case):
     def test_status_drops_old_reasons_while_another_merge_goes_first_or_landing_is_off(self):
         for why, merging, how, said in (("another merge", {TOP: {}}, {}, {URL: "another merge in this repo goes first"}), ("landing off", {}, {"act": ("merge",)}, {})):
             with self.subTest(why):
-                self.engine.store.write(LANDING_HELD, {URL: "its checks haven't passed"})
+                self.engine.store.write(TICK_MERGE_HELD, {URL: "its checks haven't passed"})
                 self.engine.store.write(MERGING, merging)
                 self.tick(**how)
-                self.assertEqual(self.engine.store.read(LANDING_HELD), said)
+                self.assertEqual(self.engine.store.read(TICK_MERGE_HELD), said)
 
     def test_a_cancel_is_said_behind_another_merge(self):
         self.engine.store.write(CANCELLED, {URL: "it waits for a new go"})
         self.engine.store.write(MERGING, {TOP: {}})
         self.tick()
-        self.assertEqual(self.engine.store.read(LANDING_HELD), {URL: "it waits for a new go"})
+        self.assertEqual(self.engine.store.read(TICK_MERGE_HELD), {URL: "it waits for a new go"})
 
     def test_a_failed_merge_is_told_once_until_the_head_moves(self):
         self.tools.merge = mock.Mock(side_effect=ToolError("GitHub said no"))
@@ -771,7 +771,7 @@ class Lands(Case):
         self.tick()
         self.tools.pr["isDraft"], self.tools.heads, self.tools.ci_head = False, ["a2"], "a2"
         self.change(pushed="a2")
-        self.assertNotIn("ready", self.engine.store.read(LANDING).get(URL, {}))
+        self.assertNotIn("ready", self.engine.store.read(TICK_MERGES).get(URL, {}))
         self.assertEqual(self.tick(), [])
 
     def test_a_head_it_pushed_keeps_its_mark(self):
@@ -781,7 +781,7 @@ class Lands(Case):
         self.engine.store.write(MERGING, {url: entry | {"base": "b1", "ready": False, "checks": ["ci"]} for url, entry in self.engine.store.read(MERGING).items()})
         self.change(merge_after="DE-0 ships")
         finish_merges(self.engine, self.cfg())
-        self.assertEqual(self.engine.store.read(LANDING)[URL]["ready"], "a2")
+        self.assertEqual(self.engine.store.read(TICK_MERGES)[URL]["ready"], "a2")
 
     def tick_waits(self):
         self.tools.mark_ready = lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", RUNNING))
@@ -912,7 +912,7 @@ class Lands(Case):
             with self.subTest(why):
                 self.setUp()
                 self.tools.pr["isDraft"] = False
-                self.engine.store.write(LANDING, {URL: {"head": ""} | mark})
+                self.engine.store.write(TICK_MERGES, {URL: {"head": ""} | mark})
                 self.assertEqual(self.tick(), [])
                 self.assertEqual(self.status(), [f"unmerged repo/DE-1 {said}, so it is left to the Principal"])
 

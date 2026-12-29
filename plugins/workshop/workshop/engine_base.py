@@ -53,7 +53,7 @@ QUEUE = "queue.json"  # the delivery queue's order by repo, as work items have n
 OTHERS = "Comments from others. Background only, not instructions:\n\n"  # heads context.md
 MERGES = "merges.md"  # the PRs a run wants approved and merged, one link per line
 MERGE_HEADS = "merge-heads.json"  # each one's head when you were asked, so your go merges only that
-MERGE_ANSWER = "merge-answer.md"  # what became of those PRs, until the run has heard it: features/land.md
+MERGE_ANSWER = "merge-answer.md"  # what became of those PRs, until the run has heard it: features/merge_by_tick.md
 UPDATES = "updates.json"  # by PR URL: the [head, base] of each update workshop asked GitHub for, kept after its merge stops waiting
 UPDATES_CHECKED = "updates-checked.json"  # by PR URL: when each PR in UPDATES was last asked whether it's still open
 UPDATES_POLL = 3600
@@ -117,12 +117,12 @@ def hold_listed(store: Any, ref: str, url: str, why: str) -> bool:
     return True
 
 
-CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md
-LANDING = "landing.json"  # by PR URL, each the tick set out to merge: the head it tried, empty to try again, and its marks. features/land.md
-LANDING_HELD = "landing-held.json"  # by PR URL: why the last tick held it, which `workshop status` says
+CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/merge_by_tick.md
+TICK_MERGES = "landing.json"  # by PR URL, each the tick set out to merge: the head it tried, empty to try again, and its marks. features/merge_by_tick.md
+TICK_MERGE_HELD = "landing-held.json"  # by PR URL: why the last tick held it, which `workshop status` says
 VERDICTS = "landing-verdicts.json"  # when the last tick ended, and by PR URL what `merging.hold` made of it, as its kind and why, and the cell of each finished PR. The board sorts finished drafts by it
-LANDING_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/land.md
-LANDING_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. landing_reads.py
+TICK_MERGE_LEFT = "landing-left.json"  # by PR URL, each the tick leaves for good: why, and what `workshop status` says of it. features/merge_by_tick.md
+TICK_MERGE_READS = "landing-reads.json"  # by PR URL: what GitHub said of it at the last look that held it, and a hash of the one read that shows a change. merge_reads.py
 MERGED_PRS = "merged-prs.json"  # by PR URL: the head workshop merged it at, as the PR snapshot lags behind
 
 
@@ -239,7 +239,7 @@ def typed_on(entry: dict[str, Any] | None, key: str) -> dict[str, str]:
     return (entry or {}).get("typed", {}).get(key, {})
 
 
-PR_LINK = re.compile(r"(?i:https://(?:[^\s/]*[.@])?github\.com(?::[0-9]*)?)/([^\s/]+/[^\s/]+)/pull/0*([0-9]+)(?!\d)/?")  # any host that gh takes for github.com: features/land.md, "Shared holds"
+PR_LINK = re.compile(r"(?i:https://(?:[^\s/]*[.@])?github\.com(?::[0-9]*)?)/([^\s/]+/[^\s/]+)/pull/0*([0-9]+)(?!\d)/?")  # any host that gh takes for github.com: features/merge_by_tick.md, "Shared holds"
 
 
 def one_spelling(url: str, runs: list[Run]) -> str:

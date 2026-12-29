@@ -13,7 +13,7 @@ While the hold stands:
 - No [second check](second_check.md) or second AI review starts. One already running carries on, so [stop it with a note](note.md#--stop-ends-a-check-or-a-review).
 - A `not safe` sends the run back only after the hold ends.
 - A [rework plan](own_rework.md) that arrives waits for your yes, also after `hold off`.
-- The tick doesn't [merge](land.md) its PR.
+- The tick doesn't [merge](merge_by_tick.md) its PR.
 - The board lists the run under On hold with the reason. Where another run on its PR waits for you, the row is under Needs you instead.
 - `workshop status` and `workshop explain` give the reason. In `--json` it is `hold_reason`.
 - `workshop focus` prints no `stopped` line for it.
@@ -25,6 +25,6 @@ Your own acts still work, by command, board or work item comment. An act that se
 
 ## An open question holds too
 
-An open question from the Principal can name a run on its [`Holds up:` line](asks.md#a-question-from-the-principal). Write the name as `<repo>/<key>`. The tick then makes no look, retry or resume for that run. It leaves a conflict with the PR below too. A bare `#12` holds nothing. Unlike a hold, a question still lets the tick carry on from the pane. It holds no check or review. It is also a [shared hold](land.md#shared-holds) on a merge. It counts where it names the work item or the PR, even as `#12`. `workshop focus` prints no `stopped` line for a named run.
+An open question from the Principal can name a run on its [`Holds up:` line](asks.md#a-question-from-the-principal). Write the name as `<repo>/<key>`. The tick then makes no look, retry or resume for that run. It leaves a conflict with the PR below too. A bare `#12` holds nothing. Unlike a hold, a question still lets the tick carry on from the pane. It holds no check or review. It is also a [shared hold](merge_by_tick.md#shared-holds) on a merge. It counts where it names the work item or the PR, even as `#12`. `workshop focus` prints no `stopped` line for a named run.
 
 Once you answer or drop the question, the next tick looks again. Sometimes the Principal must act on your answer. It holds the run before you answer.

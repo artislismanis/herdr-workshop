@@ -10,9 +10,9 @@ from .. import followups, operator, owners, reconcile, suite, where
 from ..blocking import queue_of
 from ..boardview import ago, data_line
 from ..engine import Engine
-from ..engine_base import LANDING_HELD
+from ..engine_base import TICK_MERGE_HELD
 from ..launch import load_held, slots_used, state_root, your_pile
-from ..merging import landing_on
+from ..merging import tick_merge_on
 from ..store import run_fields
 from . import Command, asks, leftovers
 
@@ -35,7 +35,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     copies = leftovers.kept(engine.store)
     kept = {f"{run.repo}/{run.key}": f"{run.worktree or run.branch}: {why}" for run in runs if (why := engine.kept_why(run))}
     unpushed = {f"{run.repo}/{run.key}": left for run in runs if run.stands == "finished" and (left := engine.unpushed_left(run))}
-    holds = engine.store.read(LANDING_HELD) if landing_on(cfg) else {}
+    holds = engine.store.read(TICK_MERGE_HELD) if tick_merge_on(cfg) else {}
     if line := suite.holding():
         owner = suite.run_in(runs, line["folder"])
         line["run"] = f"{owner.repo}/{owner.key}" if owner else ""

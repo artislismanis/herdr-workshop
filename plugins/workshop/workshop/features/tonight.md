@@ -14,7 +14,7 @@ The list leaves out [settled runs](../../../../docs/reference/board.md#settled-a
 |---|---|
 | The name of a gate, such as `approve` | Your yes at that gate |
 | The name of a talk, such as `interview-work-item` | Your answers in the talk |
-| `merge` | Your go on the PR. The tick [merges some PRs](land.md) by the size and risk of their work item. The list leaves those out, unless the PR has an [order to merge in](../../../../docs/reference/commands.md#merging-and-prs) |
+| `merge` | Your go on the PR. The tick [merges some PRs](merge_by_tick.md) by the size and risk of their work item. The list leaves those out, unless the PR has an [order to merge in](../../../../docs/reference/commands.md#merging-and-prs) |
 | `post-review` | Your go to post the review |
 | `post-replies` | Your go to post the replies |
 | `push` | Your go to push a CI or conflict fix. Always `(may)`, as a draft PR needs no go |

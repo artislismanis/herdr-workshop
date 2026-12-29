@@ -23,7 +23,7 @@ A workstream is one design and the PR-sized work items or stack layers that buil
 - **When `work-item.md` is written.** When the run's checkout is made, when a reply restarts it, and when a re-claim finds a different PR below. `restack()` updates `run.base` and `run.below` but writes no new `work-item.md`, and nothing rewrites the one of a sibling when another work item changes.
 - **Where choices are recorded.** The plan's `## Decisions I made` in `tasks.md`, and the build's `## Departures` in `build.md`. The work item puts "Decisions I made" in `build.md`, but it is the plan's heading. An interface the builder chose freely is in neither.
 - **How often.** 41 of 152 `build.md` reports have `## Departures`, but 30 of the 37 last written from 2026-12-15, after the prompt change of 2026-12-14 (by file time, so approximate). 29 of 155 `tasks.md` reports have `## Decisions I made`.
-- **Hooks.** `_merged` in `engine_landing.py` logs `merged`. `restack()` in `engine_keeping.py` logs `restacked`, or `conflict` when an agent has to resolve one, and stops a layer whose PR below was closed.
+- **Hooks.** `_merged` in `engine_after_merge.py` logs `merged`. `restack()` in `engine_keeping.py` logs `restacked`, or `conflict` when an agent has to resolve one, and stops a layer whose PR below was closed.
 
 ## Where the record lives
 

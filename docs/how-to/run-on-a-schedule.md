@@ -24,7 +24,7 @@ It only runs while the distro is up.
 
 Many calls have [a time limit](../../plugins/workshop/workshop/features/call_limits.md), 10 minutes by default. A tick of the timer ends after 90 minutes. The next tick carries on.
 
-Some work goes on after a tick ends. One process [picks a PR as its run ends](../../plugins/workshop/workshop/features/land_soon.md), and starts a waiting merge once its checks pass. Another [looks at merged PRs](../../plugins/workshop/workshop/features/outcome_look.md). `workshop schedule off` stops the first from starting merges.
+Some work goes on after a tick ends. One process [picks a PR as its run ends](../../plugins/workshop/workshop/features/merge_soon.md), and starts a waiting merge once its checks pass. Another [looks at merged PRs](../../plugins/workshop/workshop/features/outcome_look.md). `workshop schedule off` stops the first from starting merges.
 
 ## An error in one run leaves the others going
 

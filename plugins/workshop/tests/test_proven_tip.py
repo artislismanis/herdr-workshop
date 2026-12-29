@@ -9,14 +9,14 @@ import unittest
 from functools import partial
 from unittest import mock
 
-import test_land
-import test_land_soon
+import test_merge_by_tick
+import test_merge_soon
 import test_tick_install
 import test_updates
-from test_land import GREEN, RUNNING, URL
+from test_merge_by_tick import GREEN, RUNNING, URL
 from workshop import basewatch, proven, updates
-from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, LANDING, MERGING, PASSED_CHECKS, ci_state
-from workshop.features import install, land_soon
+from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, TICK_MERGES, MERGING, PASSED_CHECKS, ci_state
+from workshop.features import install, merge_soon
 from workshop.merging import finish_merges, tip_unproven
 from workshop.shell import ToolError
 from workshop.store import stamp
@@ -163,7 +163,7 @@ def own_tests_only(case):
 
 
 @own_tests_only
-class Merge(test_land.Lands):
+class Merge(test_merge_by_tick.Lands):
     """The tip of main still runs its checks."""
 
     def setUp(self):
@@ -250,9 +250,9 @@ class Merge(test_land.Lands):
                 with self.assertRaises(KeyboardInterrupt):
                     self.tick()
                 if not word:  # a mark saved with no word for it
-                    saved = self.engine.store.read(LANDING)
+                    saved = self.engine.store.read(TICK_MERGES)
                     del saved[URL]["tip"]
-                    self.engine.store.write(LANDING, saved)
+                    self.engine.store.write(TICK_MERGES, saved)
                 self.tools.pr_state = lambda url, fresh=False: {"state": "MERGED", "isDraft": False, "baseRefName": "main", "reviewDecision": ""}
                 with contextlib.redirect_stdout(io.StringIO()):
                     finish_merges(self.engine, self.cfg())
@@ -260,11 +260,11 @@ class Merge(test_land.Lands):
 
 
 @own_tests_only
-class Blame(test_land_soon.Soon):
+class Blame(test_merge_soon.Soon):
     def test_an_update_whose_checks_failed_waits_for_main_though_the_tip_is_proven(self):
         hub = wire(self, self.tools)
         hub.named = False  # not proven as the branch is brought up to date
-        self.took_in(test_land.RED, tip=RUNNING)
+        self.took_in(test_merge_by_tick.RED, tip=RUNNING)
         hub.named = True
         self.finish()
         self.assertEqual((self.tools.updated, self.tools.notes, self.saved()["from"]), ([(URL, "a1")], [], "a1"))
@@ -275,7 +275,7 @@ class Blame(test_land_soon.Soon):
 
 
 @own_tests_only
-class LandSoon(test_land_soon.Process):
+class LandSoon(test_merge_soon.Process):
     """A merge waits, brought up to date, while the tip of main runs its checks and GitHub doesn't name its merge commit yet."""
 
     def setUp(self):
@@ -289,22 +289,22 @@ class LandSoon(test_land_soon.Process):
     def looks(self, count=3):
         found = []
         for _ in range(count):
-            found += land_soon.due(self.engine, self.cfg())
-            self.now += land_soon.EVERY
+            found += merge_soon.due(self.engine, self.cfg())
+            self.now += merge_soon.EVERY
         return found
 
     def test_a_waiting_merge_starts_at_the_next_look_once_the_tip_is_proven(self):
         marked, named = [], self.now + 100
         self.tools.mark_ready = lambda work, url: (marked.append(self.now), self.tools.pr.update(isDraft=False))
         self.assertEqual(self.process({named: lambda: setattr(self.hub, "named", True)}), [(URL, "u1")])
-        self.assertTrue(named <= marked[0] <= named + land_soon.EVERY, marked[0] - named)
+        self.assertTrue(named <= marked[0] <= named + merge_soon.EVERY, marked[0] - named)
 
     def line_up(self, behind, tip=RUNNING):
         """The tick keeps the PR waiting, on answers it saves while GitHub names no merge commit. Gives a later time."""
-        test_land_soon.Process.setUp(self)
+        test_merge_soon.Process.setUp(self)
         self.hub, self.behind, self.tip, self.turns, self.in_turn = wire(self, self.tools), behind, RUNNING if ci_state(tip) == "failed" else tip, [], False
         self.hub.named = False
-        self.tools.landing_look = lambda url, item="": {"pr": {"headRefOid": "a1", "baseRefName": "main", "baseRef": {"target": {"oid": "tip", "checks": self.tip}}}}
+        self.tools.tick_merge_look = lambda url, item="": {"pr": {"headRefOid": "a1", "baseRefName": "main", "baseRef": {"target": {"oid": "tip", "checks": self.tip}}}}
         self.tools.branch_rules = lambda url, branch: []
         self.tick()
         self.tip = tip  # cancelled while the merge waits, as none is put in line on such a tip
@@ -327,14 +327,14 @@ class LandSoon(test_land_soon.Process):
         for behind in (1, 0):  # one updated early, and one that waits for the base alone
             for tip in (RUNNING, [], checks(ci="CANCELLED"), checks(ci="IN_PROGRESS", lint="SUCCESS"), checks(lint="SUCCESS")):  # on the last, a check the base requires has yet to start
                 with self.subTest(behind=behind, tip=tip):
-                    self.assertLessEqual(self.merges_from(self.line_up(behind, tip)), land_soon.EVERY + CI_SETTLE + land_soon.EVERY)  # as a draft marked ready waits for its checks
+                    self.assertLessEqual(self.merges_from(self.line_up(behind, tip)), merge_soon.EVERY + CI_SETTLE + merge_soon.EVERY)  # as a draft marked ready waits for its checks
 
     def test_a_proof_that_fails_once_at_the_merge_delays_it_by_one_look(self):
         for behind in (1, 0):
             with self.subTest(behind=behind):
                 named = self.line_up(behind)
                 left = self.once("merged_as", ToolError("HTTP 502"))
-                self.assertLessEqual(self.merges_from(named), 2 * land_soon.EVERY + CI_SETTLE + land_soon.EVERY)
+                self.assertLessEqual(self.merges_from(named), 2 * merge_soon.EVERY + CI_SETTLE + merge_soon.EVERY)
                 self.assertEqual(left, [])
 
     def test_a_merge_that_another_rule_holds_on_a_proven_tip_gets_one_turn(self):
@@ -507,7 +507,7 @@ def some_checks(rand):
 
 
 @own_tests_only
-class Rules(test_land.Lands):
+class Rules(test_merge_by_tick.Lands):
     """The rules that hold for any checks on the tip, over many made from a fixed seed."""
 
     def setUp(self):
@@ -550,7 +550,7 @@ class Rules(test_land.Lands):
                 after = outcome(self.guard)
                 self.assertEqual(before, ("gave", None) if after == ("gave", "waited") else after)
                 self.assertEqual(old_tip_unproven(self.engine, URL, "main"), tip_unproven(self.engine, URL, "main"))
-                self.assertEqual(old_passed(self.engine, URL, entry), land_soon.passed(self.engine, self.cfg(), URL, entry))
+                self.assertEqual(old_passed(self.engine, URL, entry), merge_soon.passed(self.engine, self.cfg(), URL, entry))
 
 
 class Unit(unittest.TestCase):

@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import checkouts  # noqa: E402
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 from workshop.shell import run  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
@@ -319,7 +319,7 @@ class Checkouts(unittest.TestCase):
     def test_a_merge_the_tick_sees_first_marks_its_repo_due(self):
         run_ = mock.Mock(repo="r", key="1", merged_by="", worktree="", environments={})
         landing = mock.Mock(store=self.engine.store, clock=lambda: self.now, _ready_at=mock.Mock(return_value=None), _changed=mock.Mock(return_value=[]), _check_after_merge=mock.Mock(return_value=True))
-        Landing._merged(landing, run_, {"state": "MERGED", "baseRefName": "main", "headRefOid": "h"})
+        AfterMerge._merged(landing, run_, {"state": "MERGED", "baseRefName": "main", "headRefOid": "h"})
         self.assertEqual(json.loads((self.engine.store.root / checkouts.MERGED).read_text()), {"r": self.now})
 
 

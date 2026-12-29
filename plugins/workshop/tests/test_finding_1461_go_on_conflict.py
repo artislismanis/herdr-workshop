@@ -6,14 +6,14 @@ import io
 import unittest
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from cli_patch import cli_patch
-from test_land import URL
+from test_merge_by_tick import URL
 from workshop.engine_base import DROPPED, MERGING
 from workshop.merging import finish_merges, merge
 
 
-class GoOnConflict(test_land.Lands):
+class GoOnConflict(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.files = ["CLAUDE.md"]
@@ -37,7 +37,7 @@ class GoOnConflict(test_land.Lands):
         self.assertEqual((list(self.engine.store.read(MERGING)), self.engine.store.read(DROPPED)), ([URL], {}))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_") and name not in GoOnConflict.__dict__]:
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_") and name not in GoOnConflict.__dict__]:
     setattr(GoOnConflict, name, None)  # its tests run in their own file
 
 
