@@ -44,15 +44,15 @@ These don't count:
 
 - The shell of each pane of the run.
 - The idle agent in that pane, though what it started does. A working or waiting agent counts.
-- In a [review pane](#review-panes): its shell, `hunk` in front and `hunk daemon serve` started there. Anything else there counts, such as a background job.
+- In a [review pane](#review-panes): its shell, `hunk` in front and `hunk daemon serve` started there.
 - The `workshop` command that removes the worktree, and what launched it.
 - The `systemd` manager of your login, which hides its folder on every machine.
 
 ## Review panes
 
-Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it. Runs on one pull request share a worktree, so workshop reads the ids saved by each of them.
+Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it. Runs on one pull request share a worktree. Workshop reads the ids that each of them saved.
 
-Workshop also reads each pane with no saved id in the workspace of the run. It takes one for a review pane where both of these hold:
+Sometimes neither the run nor another on its pull request has saved an id. Workshop then reads each pane in the workspace of the run. It takes one for a review pane where both of these hold:
 
 - The folder of its shell is in the worktree.
 - It runs `hunk diff` with a full commit id or `origin/<branch of the run>`.
@@ -61,7 +61,9 @@ That takes in a pane where you typed such a command yourself.
 
 These keep the worktree:
 
+- Any other program in a review pane, whatever its folder. One that starts its own session, as `setsid` does, has left the pane. It counts only where its folder is in the worktree.
 - A `hunk` you opened with a key, even where workshop found it open and used it.
+- A `hunk diff` you typed in your own pane, where one of those runs saved an id.
 - A shell in a pane with no saved id, once you quit `hunk`.
 
 ## Which commits are safe

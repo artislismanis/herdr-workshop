@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -176,6 +177,47 @@ class ReviewPanes(leftovers_tests.World):
                     self.assert_stays(self.delivery(review_panes=saved), second)
                     self.end(shell, hunk, second)
 
+    def busy_shell(self, line):
+        """A shell that leads its session, as in a real pane, and the process whose id the line prints."""
+        shell = subprocess.Popen(["shell", "-c", line], cwd=self.work, env={"PATH": f"{self.bin}:/usr/bin:/bin"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.started.append(shell)
+        self.addCleanup(self.end, shell)
+        self.addCleanup(shell.stdout.close)
+        return shell, SimpleNamespace(pid=int(shell.stdout.readline()))
+
+    def test_a_second_program_in_the_review_pane_keeps_it_from_another_folder_too(self):
+        self.source.is_closed = True
+        for saved, in_front in ((["w5:4"], "hunk"), ([], "hunk"), (["w5:4"], "the program")):
+            with self.subTest(saved=saved, in_front=in_front):
+                self.checkout()
+                self.tools.closed, self.tools.closed_workspaces = [], []
+                shell, second = self.busy_shell(f"cd '{self.root}'; vim -c 'read -r _' <&0 & echo $!; cd '{self.work}'; read -r _")
+                front = [self.program("hunk", "diff", SHA)] if in_front == "hunk" else []
+                self.pane("w5:4", shell, *(front or [second]))
+                self.pane("w5:5", self.program("shell", cwd=self.root))
+                run = self.delivery(review_panes=saved, pr=PR)
+                self.tools.pr = {"state": "MERGED", "headRefOid": git(self.work, "rev-parse", "HEAD")}
+                self.assert_stays(run, second)
+                self.look()
+                self.assertEqual((self.work.exists(), self.tools.closed, self.tools.closed_workspaces), (True, [], []))
+                self.end(shell, *front)
+                self.pane("w5:4", self.program("shell"), self.program("hunk", "diff", SHA))
+                self.assert_goes(self.left())
+
+    def test_a_program_that_ended_in_the_review_pane_doesnt_keep_it(self):
+        shell, ended = self.busy_shell("vim -c : & echo $!; exec sleep 60")  # sleep never collects it, so its entry stays
+        while Path(f"/proc/{ended.pid}/cmdline").read_bytes():
+            pass
+        self.pane("w5:4", shell)
+        self.assert_goes(self.delivery(review_panes=["w5:4"]))
+
+    def test_a_hunk_diff_you_typed_keeps_it_where_a_run_saved_its_own_pane(self):
+        self.review_pane()
+        shell, hunk = self.review_pane("w5:8", "origin/workshop/7")
+        self.assert_stays(self.delivery(review_panes=["w5:4"]), shell, hunk)
+        self.stopped("8", stands="finished", fixing=True, pr=PR, worktree="", pane="", review_panes=["w5:4"])
+        self.assert_stays(self.delivery(pr=PR), shell, hunk)
+
     def test_a_hunk_you_opened_by_key_keeps_it_where_workshop_used_that_review(self):
         node, hunk = self.program("node"), self.program("hunk", "diff", SHA)
         self.pane("w5:6", node, node, hunk)  # no shell in front: the plugin's pane runs `node` itself
@@ -234,7 +276,7 @@ class ReviewPanes(leftovers_tests.World):
             raise ToolError("herdr gave no answer")
 
         self.review_pane()
-        run = self.delivery(review_panes=["w5:4"])
+        run = self.delivery()
         for broken, why in ((silent, "herdr gave no answer"), (lambda argv: {"result": {}}, "'panes'"), (lambda argv: {"result": {"panes": [], "process_info": {}}}, "'foreground_process_group_id'")):
             with self.subTest(why):
                 self.broken = broken

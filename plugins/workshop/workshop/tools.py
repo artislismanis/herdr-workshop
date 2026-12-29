@@ -2246,8 +2246,8 @@ class Tools:
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
     def processes_in(self, work: Path, panes: Sequence[str] = (), reviews: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. This command and what launched it don't."""
-        spared = {os.getpid(), *(pid for pid, _ in parents())}
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. In a review pane it counts whatever its folder, as it closes with the pane. This command and what launched it don't."""
+        spared, shells = {os.getpid(), *(pid for pid, _ in parents())}, []
         for pane in panes:
             if self.pane_exists(pane):
                 found = self._process_info(pane)
@@ -2256,15 +2256,17 @@ class Tools:
         for pane in reviews:
             if self.pane_exists(pane):
                 found = self._process_info(pane)
+                shells.append(found["shell_pid"])
                 spared |= {found["shell_pid"], _hunk_in_front(found)}
-        return system.working_in(work, spared, daemons=reviews)
+        return [*system.working_in(work, spared, daemons=reviews), *(one for shell in shells for one in system.in_session(shell, spared))]
 
     def review_panes(self, pane: str, work: Path, branch: str, saved: Sequence[str]) -> list[str]:
-        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone, and each that runs what `open_review` types."""
+        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone. Where none is saved, each that runs what `open_review` types."""
         if not pane:
             return []
-        mine = {one for one in saved if one.split(":")[0] == pane.split(":")[0]}
-        return sorted(mine | {one for one in self._panes_in(pane) if one not in mine and self._shows_review(one, work, branch)})
+        if saved:
+            return sorted({one for one in saved if one.split(":")[0] == pane.split(":")[0]})
+        return sorted(one for one in self._panes_in(pane) if self._shows_review(one, work, branch))
 
     def _shows_review(self, pane: str, work: Path, branch: str) -> bool:
         found = self._process_info(pane)

@@ -54,6 +54,19 @@ def working_in(folder: Path, spared: set[int], proc: Path = Path("/proc"), daemo
     return sorted(found)
 
 
+def in_session(leader: int, spared: Collection[int]) -> list[str]:
+    """Each running process in the session of this shell, as `pid name`, less the spared. That is all that runs in its pane. What `setsid` started has left the pane."""
+    found = []
+    for one in Path("/proc").glob("[0-9]*"):
+        pid = int(one.name)
+        try:
+            if pid not in spared and os.getsid(pid) == leader and (one / "cmdline").read_bytes():  # empty once it has ended
+                found.append(f"{one.name} {(one / 'comm').read_text(encoding='utf-8', errors='replace').strip()}")
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # it ended while we looked
+    return sorted(found)
+
+
 def _daemon_of(one: Path, panes: Collection[str]) -> bool:
     """Whether this is `hunk daemon serve`, started from one of these panes, as its environment says."""
     if not panes:
