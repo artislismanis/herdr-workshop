@@ -63,6 +63,10 @@ def drives_itself(command: str, environ: Mapping[str, str], name: str) -> bool:
     return False
 
 
+class Added(str):
+    """A text that goes with a call which runs, so it is no refusal."""
+
+
 def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
     """The PreToolUse hook of the Principal. A deny rule can't do this, as GitHub reads a label in any case and `gh` takes it in many forms."""
     event = json.loads(stdin or "{}")
@@ -77,7 +81,7 @@ def label_guard(stdin: str, cfg: Mapping[str, Any]) -> str:
             return ""
         from .features import first_use  # here, as `workshop update` loads no feature file
 
-        return first_use.message(event)
+        return first_use.message(event, cfg)
     return REFUSED if final else f"{REFUSED} Write any other `gh issue` or `gh pr` command with no variable outside its title and body."
 
 
@@ -87,6 +91,9 @@ def lead() -> int:
         refusal = label_guard(sys.stdin.read(), config())
     except Exception as failed:  # only exit 2 stops a command
         refusal = f"Refused: the guard can't read this call or the config ({failed})."
+    if isinstance(refusal, Added):  # with no `permissionDecision`, so the permission checks still run: features/first_use_trial.md
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": refusal}}))
+        return 0
     print(refusal, end="\n" if refusal else "", file=sys.stderr)
     return 2 if refusal else 0
 
