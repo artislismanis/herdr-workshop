@@ -592,6 +592,7 @@ class Bugs(Proving):
 
     def test_a_base_run_that_was_killed_isnt_counted_red(self):
         run = self.to_proof()
+        run.ruled["proof:process died"] = 1  # the rule has had its go
         self.tools.dead = {4242}
         run = self.past_the_limit(run)
         self.assertEqual((run.stands, run.proof_laid, self.tools.laid[-1], self.tools.stopped), ("stop", False, "head-tree", []))
@@ -610,6 +611,7 @@ class Bugs(Proving):
                     (self.records() / f"proof-{side}.exit").write_text(said, encoding="utf-8")
                     run = self.engine.advance(run)  # the command is still there, so it may be mid-write
                     self.assertEqual((run.stands, run.phase), ("working", f"proof-{side}"))
+                    run.ruled["proof:process died"] = 1  # the rule has had its go
                     self.tools.dead = {4242}
                     run = self.engine.advance(run)
                     self.assertEqual((run.stands, run.proof_laid, self.tools.laid[-1]), ("stop", False, "head-tree"))
