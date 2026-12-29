@@ -15,6 +15,18 @@ A step of the tick that fails does not stop the install. A bad config stops it, 
 
 Reopen the board after an install, as it runs the old code.
 
+### The log of installs
+
+An install by the tick or `workshop update` adds one `installed` event to `events.jsonl`. It does so once the doctor passes. The event holds the old commit, the new commit and `tick` or `person`. `workshop events` lists its fields.
+
+No event comes from `herdr plugin update`, `install.sh` run by hand or a pull by hand. Where workshop can't write the event, the install still stands. Workshop prints why.
+
+This counts the installs on each day, in UTC:
+
+```bash
+jq -r 'select(.type == "installed") | .at[:10]' ~/.local/state/workshop/events.jsonl | uniq -c
+```
+
 ### A proven commit
 
 A commit on a base branch is proven where its files already passed on its PR. Workshop then installs a new `main` with no wait for its checks. The tick starts the next merge on such a commit too.

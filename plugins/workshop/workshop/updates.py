@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from functools import partial
@@ -273,6 +274,10 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
     if lines := doctor_faults(checkout):
         fail(f"The doctor failed on {new[:7]}: {'; '.join(lines)}.", partial(DoctorFailed, lines=lines))
     store.write(INSTALLED_STATE, {"commit": new})
-    store.write(STATE, {"looked": clock(), "head": new, "clone": new, "missing": []})
+    try:
+        store.note("workshop", "install", "installed", was=old, now=new, by="tick" if by_tick else "person")
+    except Exception as failed:  # any error, or a good install counts as failed: features/install.md
+        print(f"workshop: {new[:7]} is installed, but the log didn't take it: {failed}", file=sys.stderr)
+    store.write(STATE,{"looked": clock(), "head": new, "clone": new, "missing": []})
     titles = git(checkout, "log", "--format=%s", f"{old}..{new}").splitlines()
     return f"{INSTALLED} {new[:7]}: {'; '.join(titles) or 'installed again'}. {HOW[how]}"
