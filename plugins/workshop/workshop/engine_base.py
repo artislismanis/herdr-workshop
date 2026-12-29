@@ -365,12 +365,22 @@ OWN_TESTS = (
 )
 
 
+WHOLE_REPO = (
+    "Before you end a turn in which you changed files, also run the command below from the repo root. "
+    "Its tests read the whole repo, so a change anywhere can break them. It is no full suite, so run it as written, with no wrapper. "
+    "It can outlast the time limit of one Bash call. So run it in the background and wait for it to end."
+)
+
+
 def own_tests(commands: dict[str, Any]) -> str:
-    """The builder's limit on tests, with the repo's `touched` commands as the config has them."""
-    if not (touched := commands.get("touched")):
-        return OWN_TESTS
-    listed = "\n".join(f"- `{pattern}`: `{command}`" for pattern, command in touched.items())
-    return f"{OWN_TESTS}\n\nRun them with these commands, from the repo root. Change only `{{files}}`: put the test files of this set there. Give each command those that match its pattern:\n\n{listed}"
+    """The builder's limit on tests, with the repo's `touched` and `whole_repo` commands as the config has them."""
+    said = OWN_TESTS
+    if touched := commands.get("touched"):
+        listed = "\n".join(f"- `{pattern}`: `{command}`" for pattern, command in touched.items())
+        said += f"\n\nRun them with these commands, from the repo root. Change only `{{files}}`: put the test files of this set there. Give each command those that match its pattern:\n\n{listed}"
+    if whole_repo := commands.get("whole_repo"):
+        said += f"\n\n{WHOLE_REPO}\n\n- `{whole_repo}`"
+    return said
 
 
 def commit_rules(run: Run, step: dict[str, Any]) -> str:
