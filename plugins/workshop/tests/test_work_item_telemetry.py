@@ -133,6 +133,7 @@ class OldAndNewFigures(unittest.TestCase):
                 self.assertIsNone(found[1].pop("run_end_to_merge"))  # newer than BEFORE, and no log here has a merge by the tick
                 self.assertEqual(found[1].pop("other_comments"), {"summed": 0, "taken": 0, "usd": 0})  # newer too, and no log here has such a comment
                 self.assertEqual(found[1].pop("file_waits"), {"waits": 0, "hours": 0, "by_hand": 0, "open": 0})  # newer too, and no log here has a file hold
+                self.assertEqual(found[1].pop("merge_minutes"), {})  # newer too, and no log here has a run that ended with its PR in line
                 digest.update(json.dumps(found, sort_keys=True).encode())
         self.assertGreater(left_out, 0)
         self.assertEqual(digest.hexdigest(), BEFORE)

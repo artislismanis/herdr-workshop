@@ -68,6 +68,16 @@ class Poll(unittest.TestCase):
         with mock.patch("workshop.backlog.make_source", source), mock.patch("workshop.backlog.fetch", prs):
             return poll(self.cfg, self.store, lambda: at)
 
+    def test_a_trial_pr_never_waits_for_you_green_or_red(self):
+        """The board and `workshop needs-you` list the PRs this saves."""
+        trial = {"base": "main", "path": "/x", "on": "a", "branch": "b", "tip": "c", "heads": {}, "pr": "saved", "at": 1, "since": 1, "rerun": "", "red_at": 0, "result": {}, "sent": {}, "stop": "", "goes": []}
+        self.store.write("merge-trials.json", {"a": {"trial": trial}})
+        for checks in ("SUCCESS", "FAILURE"):
+            shape = {"mine": True, "state": "awaiting review", "checks": checks, "waiting_on": [], "decision": "", "base": "main", "move": "you"}
+            self.prs = [shape | {"url": url, "branch": branch} for url, branch in (("saved", "x"), ("lost", "merge-trial/0123abcd-0123456789ab"), ("mine", "merge-trial/mine"))]
+            with mock.patch("workshop.backlog.ready_to_merge", lambda prs, tools: prs):
+                self.assertEqual([pr["url"] for pr in self.poll()["prs"]["items"]], ["mine"])
+
     def test_saves_each_repos_work_items_with_their_stage(self):
         self.poll()
         saved = json.loads((self.store.root / SNAPSHOT).read_text(encoding="utf-8"))

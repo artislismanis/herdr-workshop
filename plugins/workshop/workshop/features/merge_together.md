@@ -1,63 +1,109 @@
 ## A trial of finished PRs together
 
-Workshop can test up to four finished PRs on one CI run. It opens a trial PR that holds them all. Then it logs the result of the checks.
-
-Nothing merges on a trial. Each PR still merges by [the rules of the tick](merge_by_tick.md#merges-by-the-tick), beside the trial.
+Workshop can test up to four finished PRs on one CI run. It opens a trial PR that holds them all. Once CI passes, workshop merges that PR and they all land.
 
 Turn it on with `merge_together = true` in `[repos.<name>]`. It is off by default. A trial also needs [the settings that let the tick merge](merge_by_tick.md#merges-by-the-tick).
 
+A trial puts a merge commit on the base, whatever else the repo allows. Each PR in it is one commit on the way there, titled like a squash. An example is `Fix the clock (#12)`.
+
 ## Which PRs go in
 
-The trial takes the first four PRs in the order the tick merges them. A PR stays out in each of these cases:
+A PR with [your own go](merge_by_tick.md#your-own-go) goes in first. The PRs the tick can merge come next, in its order. The trial takes the first four. A PR stays out in each of these cases:
 
-- A rule of the tick holds it.
-- You marked it ready yourself, or gave the go to merge it.
-- The tick started its merge, or gave it up.
+- A rule of the tick holds it. A PR with your go follows the rules for a go instead. A key file doesn't keep that one out.
+- You marked it ready yourself and gave no go.
+- The Principal gave the go. That PR merges alone.
 - It is in a stack on GitHub.
 - It goes into another branch than the `base` of the repo.
 - It conflicts with the base, or with a PR before it in the trial.
 
-Fewer than two PRs start no trial. Each repo runs one trial at a time. Workshop tests the same PRs again only after one gets a new commit.
+These keep a PR out too:
+
+- It was in a failed trial and has no new commit since.
+- It has the commits of another PR with [a `merge-after` order](../../../../docs/reference/commands.md).
+- The tick gave it up.
+
+A trial starts once two or more PRs can go in. No branch then gets an update from the base. One PR on its own merges alone. PRs also wait for a trial while the base has yet to pass.
+
+### Where no trial starts
+
+PRs merge one at a time where GitHub would refuse the merge of a trial. The event log says why once:
+
+- The repo or the rules of its base allow no merge commit.
+- The base has a merge queue.
+- The base needs an approval, and a PR in line has no admin override. The trial PR has no approval of its own.
+- Workshop can't read whether the base allows a merge commit.
+
+## While a trial runs
+
+No other merge starts in that repo, and other repos go on. `workshop status` says which PRs the trial has. Workshop saves a merge by you or the Principal. The reply says so. That merge goes in after the trial.
+
+`workshop merge-cancel` on a PR in the trial ends the trial. The others go into a new one. Once workshop has asked GitHub for the merge, it refuses a cancel.
 
 ## The trial PR
 
-Workshop joins the PRs on top of the newest commit of the base. It does so in the checkout at `path`. The files in that checkout, its index and its local branches stay as they are.
+Workshop marks each PR in the trial ready for review. This can start checks on each PR. They run at the same time as those of the trial. Workshop then joins the PRs on top of the newest commit of the base. It does so in the checkout at `path`. The files in that checkout, its index and its local branches stay as they are.
 
-It pushes the result to a new branch and opens a draft PR for it. The branch name starts with `merge-trial/`. A push hook in that checkout runs on the push.
+It pushes the result to a new branch and opens a PR for it. The branch name starts with `merge-trial/`. A push hook in that checkout runs on the push.
 
-The trial leaves the PRs in it alone. It never pushes to one, merges it, approves it or comments on it.
+`workshop merge` and `M` refuse a trial PR, for you and for the Principal. It never shows under Needs you.
 
-`workshop merge` and `M` refuse a trial PR, for you and for the Principal. The Review tab lists it as a draft of yours.
+## Right before the merge
+
+Once CI passes on the trial, workshop reads all of this again:
+
+1. Each PR passes its own rules, as for a merge alone.
+2. The base is at the commit the trial started from.
+3. Each PR is at the commit the trial holds.
+
+Where one of these fails, nothing merges. A new trial starts with the PRs that can still go in. Where a check still runs on one of the PRs, the merge waits. The 60-minute limit of the trial still holds.
+
+Workshop uses the admin override where each PR in the trial could use it alone.
+
+GitHub can answer the merge with an error. Workshop then reads the trial PR. Where the trial PR did merge, the PRs count as merged. A refusal ends the trial, and its PRs merge one at a time. With no answer, the next look tries again.
+
+## After the merge
+
+Each PR ends its run as any merged PR does. A push in the last second leaves that PR open, and it goes back in line. GitHub can still show a PR as open 10 minutes later, with no new commit. You then get one notice, and workshop leaves that PR to you.
+
+GitHub can name one merge commit for all of these PRs. The [proof of the new base](install.md#a-proven-commit) then goes by the trial PR.
 
 ## Results
 
 | Result | When |
 |---|---|
-| `passed` | No check failed, and each one the base needs ran and passed |
+| `passed` | CI passed, and the trial merged |
 | `failed` | A check failed twice, or failed once and can't run again |
-| `ended` | There is no result, and `why` in the event says the reason |
+| `ended` | Nothing merged for another reason. `why` in the event says which |
 
 Workshop runs failed checks once more. Each of them must be a GitHub Actions run, or none runs again.
 
-These end a trial with no result:
+After `failed`, the PRs merge one at a time. None goes into another trial at that commit. The PR at fault then fails [on its own update](merge_by_tick.md#an-update-whose-checks-fail), and the tick gives it up.
 
-- Its checks have no full result 60 minutes after its PR opened. A rerun starts a new 60 minutes.
-- GitHub or a push hook refuses it. Where GitHub gives no answer, the next tick tries again.
+These also send the PRs to merge one at a time:
+
+- CI has no full result 60 minutes after the trial PR opened. A rerun starts a new 60 minutes.
+- GitHub or a push hook refuses the trial. Where GitHub gives no answer, the next tick tries again.
 - Someone pushes to its branch, or closes or merges its PR.
 - GitHub won't say which checks the base needs.
-- Someone turns the setting off.
 
-After any result, workshop closes the trial PR and deletes its branch. It leaves a branch where someone else added a commit. GitHub can also refuse to close the PR or to delete the branch. `why` in the event says what stays.
+Where a trial doesn't merge, workshop closes its PR. It deletes the branch after any result. It leaves a branch where someone else added a commit. GitHub can also refuse to close the PR or to delete the branch. `why` in the event says what stays.
 
-Some repos have CI that skips drafts. A trial there gets no checks and ends at the time limit. It ends that way too where GitHub skips each check, or one the base needs. A trial can pass with any other check skipped.
+Where CI skips a check the base needs, the trial ends at the time limit. The same goes where CI skips every check. Any other skipped check counts as passed.
 
 ## The event
 
-Each trial logs one `merge_trial` event. `workshop events` lists its fields.
+Each trial logs one `merge_trial` event. `workshop events` lists its fields. Where the trial merges, each PR the tick put in also gets a `merged_by_tick` event.
 
-A new commit on the base or a PR leaves the trial running. `moved` in the event is then true. `moved` is also true where GitHub refuses to show the base or a PR.
+`moved` is about a trial that didn't merge. It is true where the base or a PR had moved. It is also true where GitHub refuses to show one of them.
 
 `minutes` runs from the start of the trial to the end of its last check.
+
+## Minutes for each merge
+
+`workshop stats` prints the median minutes for each merge with PRs in line. It gives one line for each week, with the number of merges.
+
+The time for a merge starts at the merge before it in that repo. It counts only where the run of its PR ended before that. A trial shares its time evenly over the PRs it merged. A merge whose clock moved back doesn't count.
 
 ## Two installs on one repo
 
@@ -67,6 +113,8 @@ The mark is in `merge-trial-mark.json` in the state folder. An install that lose
 
 ## After a tick that stopped halfway
 
-Workshop keeps the trial in `merge-trials.json` in the state folder. It saves the trial before each step. The next tick goes on from there.
+Workshop keeps the trial in `merge-trials.json` in the state folder. It saves the trial before each step. The next tick goes on from there. After a stop in the merge itself, it first reads whether the trial PR merged.
+
+A trial saved by a version that only tested never merges. Workshop closes it and starts a new one.
 
 A lost or damaged file counts as no trial. Before the next trial, workshop looks for old branches with [its own mark](#two-installs-on-one-repo). It closes the PR of each and deletes the branch. A branch where someone else added a commit stays. The lost trial logs no event.

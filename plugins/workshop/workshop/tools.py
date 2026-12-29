@@ -34,7 +34,7 @@ from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, PASSING, Limited, Offline, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, PASSING, Limited, Offline, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, passes, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -1869,8 +1869,42 @@ class Tools:
         """Who opened the PR. Read apart from pr_state, so only a tick merge asks for it."""
         return (run_json("gh", "pr", "view", url, "--json", "author").get("author") or {}).get("login", "")
 
-    def merge(self, url: str, admin: bool, sha: str) -> None:
-        """By the first method the repo allows, squash before a merge commit before a rebase. GitHub refuses it if the PR's head isn't sha."""
+    def pr_title(self, url: str) -> str:
+        return run_json("gh", "pr", "view", url, "--json", "title")["title"]
+
+    def no_merge_commit(self, url: str, branch: str) -> str:
+        """Why GitHub takes no merge commit into the branch at once, or a blank. Classic protection shows that only to an admin, so another login that can't read it gets a reason too."""
+        if not run_json("gh", "repo", "view", url.split("/pull/")[0], "--json", "mergeCommitAllowed")["mergeCommitAllowed"]:
+            return "the repo allows no merge commits"
+        rules, found = self.branch_rules(url, branch)
+        methods = [rule["parameters"]["allowed_merge_methods"] for rule in rules if rule["type"] == "pull_request" and rule["parameters"].get("allowed_merge_methods")]
+        if any(rule["type"] == "required_linear_history" for rule in rules) or any("merge" not in allowed for allowed in methods):
+            return f"the rules of {branch} allow no merge commits"
+        if any(rule["type"] == "merge_queue" for rule in rules):
+            return f"{branch} has a merge queue"
+        if not (found["protected"] and found["protection"].get("enabled", True)):
+            return ""
+        owner, repo = url.rstrip("/").split("/")[-4:-2]
+        try:
+            classic = run_json("gh", "api", f"repos/{owner}/{repo}/branches/{quote(branch, safe='')}/protection")
+        except ToolError as refused:
+            if passes(refused):
+                raise
+            return f"workshop can't read whether {branch} allows merge commits: {refused}"
+        return f"the protection of {branch} allows no merge commits" if (classic.get("required_linear_history") or {}).get("enabled") else ""
+
+    def merge(self, url: str, admin: bool, sha: str, subject: str = "") -> None:
+        """By the first method the repo allows, squash before a merge commit before a rebase. GitHub refuses it if the PR's head isn't sha.
+
+        With a subject it is a merge commit with that title, whatever else the repo allows, as only that keeps the commits of the PR.
+        """
+        if subject:
+            try:
+                run("gh", "pr", "merge", url, "--merge", "--match-head-commit", sha, "--subject", subject, "--body", "", *(["--admin"] if admin else []))
+            except ToolError as refused:
+                self._refuse_if_moved(url, sha, refused)
+                raise
+            return
         allowed = run_json("gh", "repo", "view", url.split("/pull/")[0], "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
         method = next(flag for key, flag in (("squashMergeAllowed", "--squash"), ("mergeCommitAllowed", "--merge"), ("rebaseMergeAllowed", "--rebase")) if allowed[key])
         said = _summary_of(url) if method == "--squash" else ""
@@ -2003,11 +2037,15 @@ class Tools:
         return _runs_on(repo, sha)
 
     def merged_as(self, repo: str, sha: str) -> dict[str, Any] | None:
-        """The merged PR that GitHub names `sha` the merge commit of: the tree of each, and the checks of the last commit of the PR. None where it names none, or cuts a list short."""
+        """The merged PR that GitHub names `sha` the merge commit of: the tree of each, and the checks of the last commit of the PR. None where it names none, or cuts a list short.
+
+        Several PRs that merged in one trial can have the same merge commit. The one with its files is then the trial PR.
+        """
         owner, name = repo.split("/")
         commit = run_json("gh", "api", "graphql", "-f", f"o={owner}", "-f", f"r={name}", "-f", f"sha={sha}", "-f", f"query={MERGED_AS}")["data"]["repository"]["object"]
         prs = commit["associatedPullRequests"]
-        pr = next((pr for pr in prs["nodes"] if pr["merged"] is True and (pr["mergeCommit"] or {}).get("oid") == sha), None)
+        named = [pr for pr in prs["nodes"] if pr["merged"] is True and (pr["mergeCommit"] or {}).get("oid") == sha]
+        pr = next((pr for pr in named if len(named) > 1 and pr["commits"]["nodes"][-1]["commit"]["tree"]["oid"] == commit["tree"]["oid"]), named[0] if named else None)
         if not pr or prs["pageInfo"]["hasNextPage"] is not False:
             return None
         head = pr["commits"]["nodes"][-1]["commit"]
@@ -3093,6 +3131,10 @@ class Tools:
         tree, files = self._merge_tree(repo, ours, theirs)
         return "" if files else run("git", "commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, cwd=repo, timeout=pack.SECONDS).strip()
 
+    def holds_commit(self, repo: Path, tip: str, commit: str) -> bool:
+        """Whether a fetched commit has another in its history. One the clone lacks is in none."""
+        return subprocess.run(["git", "merge-base", "--is-ancestor", commit, tip], cwd=repo, capture_output=True).returncode == 0
+
     def branches_like(self, repo: Path, pattern: str) -> dict[str, str]:
         """The commit of each branch on origin that git matches to the pattern."""
         found = run("git", "ls-remote", "origin", f"refs/heads/{pattern}", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
@@ -3469,8 +3511,8 @@ class Tools:
     def close_pr(self, url: str) -> None:
         run("gh", "pr", "close", url)
 
-    def create_pr(self, work: Path, branch: str, base: str, title: str, body: str) -> str:
-        made = run("gh", "pr", "create", "--draft", "--base", base, "--head", branch, "--title", self._clean(work, title), "--body", self._clean(work, body), cwd=work)
+    def create_pr(self, work: Path, branch: str, base: str, title: str, body: str, draft: bool = True) -> str:
+        made = run("gh", "pr", "create", *(["--draft"] if draft else []), "--base", base, "--head", branch, "--title", self._clean(work, title), "--body", self._clean(work, body), cwd=work)
         return made.strip().splitlines()[-1]
 
 

@@ -14,6 +14,7 @@ from ..shell import Offline, passes
 from ..tools import HeadMoved, Shadowed
 from ..store import Run
 from ..without_me import allowed, pr_cell
+from . import merge_together
 
 NEXT = "landing-next.json"  # by PR URL: the one in each repo that waits for the checks on its base alone, for features/merge_soon.md
 LOOK = "landing-look.json"  # that a run ended green and no pick has been made since, for features/merge_soon.md
@@ -153,6 +154,7 @@ def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
 
     False where another process is at work on the tick's merges or a run file can't be read, so none was started here.
     """
+    engine.trials.clear()
     if engine.store.across_held():
         return False
     with sole(engine, TICK_MERGE_LOCK) as mine:
@@ -177,18 +179,20 @@ def rate(engine: Engine, cfg: dict[str, Any], name: str, run: Run, last: dict[st
 
 
 def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
-    """At most one new merge in each repo, and the cell of each finished PR there. Past the labels, GitHub is read only for runs that pass on local state."""
+    """At most one new merge or trial in each repo, and the cell of each finished PR there. Past the labels, GitHub is read only for runs that pass on local state."""
     engine.tools.cool()
-    tried, cancelled, saved = engine.store.read(TICK_MERGES), engine.store.read(CANCELLED), engine.store.all()
     found, cells = engine.store.read(VERDICTS), {}
-    before, left = found.get("prs", {}), engine.store.read(TICK_MERGE_LEFT)
+    before = found.get("prs", {})
 
     for name in cfg["repos"]:
         if not allowed(cfg, name, "merge"):
             continue
-        merges = {url: entry for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name}
+        merge_together.turn(engine, cfg, name)  # before the files are read, as it can merge PRs
+        tried, cancelled, saved, left = engine.store.read(TICK_MERGES), engine.store.read(CANCELLED), engine.store.all(), engine.store.read(TICK_MERGE_LEFT)
+        first = merge_together.first_in_line(engine, name)
+        merges ={url: entry for url, entry in engine.store.read(MERGING).items() if repo_of(cfg, url)[0] == name}
         waiting = {layer for url, entry in merges.items() for layer in entry.get("stack", [url])}
-        taken = any(not entry.get("aside") for entry in merges.values())
+        taken = bool(first) or any(not entry.get("aside") for entry in merges.values())
         runs = [r for r in saved if r.repo == name and r.pr and delivered(saved, name, r.pr) == r]
         rated = found.get("cells", {})
         for run in runs:  # held ones too, as a hold stops the merge rule before it reads labels
@@ -203,9 +207,20 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                 judge(engine, [run.pr], "leave", left[run.pr]["why"])
                 if left[run.pr]["held"]:
                     engine.holds.setdefault(run.pr, left[run.pr]["held"])
-        runs.sort(key=lambda r: r.pr not in tried)  # one already set out on goes first
+        for run in list(runs):
+            if (why := merge_together.first_in_line(engine, name, run.pr)) != first:  # it is in the trial, or went in with the last one
+                runs.remove(run)
+                engine.holds[run.pr] = why
+                judge(engine, [run.pr], "wait", why)
+        together = merge_together.is_on(cfg, name) and not first
+        apart = merge_together.apart(engine, name) if together else set()
+        runs.sort(key=lambda r: (r.pr not in apart, r.pr not in tried))  # one already set out on goes first
         merged, passed_over = False, []
-        while runs and not taken:
+        while runs and not taken or together:
+            if together and (taken or not runs or runs[0].pr not in apart):  # once, in place of the first single merge
+                together, first = False, merge_together.start(engine, cfg, name)
+                taken = taken or bool(first)
+                continue
             run = runs.pop(0)
             if run.pr in waiting:
                 continue
@@ -230,7 +245,7 @@ def start_merges(engine: Engine, cfg: dict[str, Any]) -> dict[str, str]:
                 judge(engine, [run.pr], *unread(engine, run.pr, failed))
         for run in passed_over + runs:  # those the tick didn't get to
             if run.pr not in waiting:
-                engine.holds[run.pr] = "another merge in this repo goes first"
+                engine.holds[run.pr] = merge_together.first_in_line(engine, name, run.pr) or first or "another merge in this repo goes first"
                 last = before.get(run.pr, {})  # a PR left to you or a failed read stands: features/merge_by_tick.md
                 kept = last.get("kind") in ("leave", "refuse") or last.get("why", "").startswith(UNREAD)
                 judge(engine, [run.pr], *((last["kind"], last["why"]) if kept else ("wait", engine.holds[run.pr])))

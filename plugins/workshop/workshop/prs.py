@@ -16,7 +16,7 @@ FAILING = ("FAILURE", "ERROR")
 MINE = 25  # the most open PRs of yours one search lists
 FIELDS = """
 fragment pr on PullRequest {
-  number title url isDraft updatedAt mergedAt state reviewDecision baseRefName
+  number title url isDraft updatedAt mergedAt state reviewDecision baseRefName headRefName isCrossRepository
   author { login }
   repository { name }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
@@ -151,6 +151,7 @@ def classify(pr: dict[str, Any], me: str, requested: bool = False, merged: bool 
         "waiting_on": waiting_on(pr),
         "decision": pr.get("reviewDecision") or "",
         "base": pr.get("baseRefName", ""),
+        "branch": "" if pr.get("isCrossRepository") else pr.get("headRefName", ""),
         "beaten": beaten,
         "discussion": threads_of(pr),
         "comments": comments_of(pr),

@@ -609,6 +609,15 @@ class FakeTools:
     absent = frozenset()  # commits the checkout doesn't hold, whatever ancestor says of the rest
     merge_fails = False
 
+    def holds_commit(self, repo, tip, commit):
+        return False
+
+    def pr_title(self, url):
+        return "Title"
+
+    def no_merge_commit(self, url, branch):
+        return ""
+
     def contains(self, work, commit):
         return self.ancestor and commit not in self.absent
 
@@ -1077,7 +1086,7 @@ class FakeTools:
     def head_branch(self, url):
         return self.branches.get(url, "")
 
-    def create_pr(self, work, branch, base, title, body):
+    def create_pr(self, work, branch, base, title, body, draft=True):
         self.created += 1
         self.created_with, self.body = (title, body), body
         self.pr = "https://example.test/pr/1"

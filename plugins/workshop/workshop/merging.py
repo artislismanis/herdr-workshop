@@ -188,6 +188,13 @@ def trial_hold(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
     return merge_together.refusal(engine, cfg, name, url)
 
 
+def trial_first(engine: Engine, name: str, url: str) -> str:
+    """Why this merge waits for a trial at work in the repo, or a blank: features/merge_together.md."""
+    from .features import merge_together  # here, as features load this module
+
+    return merge_together.first_in_line(engine, name, url)
+
+
 def review_stop(engine: Engine, url: str, pr: dict[str, Any], admin: bool, pending: dict[str, Any] | None, drafts: bool = False) -> str:
     """What not_ready() holds against a merge. The go of a person skips it with `admin`, or once the PR is approved."""
     return not_ready(engine, url, admin, drafts) if alone(engine, pending) or not admin and pr["reviewDecision"] != "APPROVED" else ""
@@ -334,6 +341,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     repo = repo_of(cfg, url)[0]
     if why := trial_hold(engine, cfg, repo, url):
         raise ToolError(refusal_of(url, why))
+    if (first := trial_first(engine, repo, url)) and tick:
+        return Updating(f"{url} waits: {first}.")
     forget_drop(engine, url)  # this is a new go
     head, checks = engine.tools.checks(url)
     held = engine.store.read(MERGING).get(url)
@@ -397,10 +406,13 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         base = proving(engine, cfg, repo, url, gap["branch"], pending)
         return gap, base, required_by(engine, repo, url, base), basewatch.catch_up(engine, repo, url, head, checks, gap), aim
 
+    def waiting_go(gap: dict[str, Any], aim: dict[str, Any]) -> dict[str, Any]:
+        return {"approved": head, "from": head, "base": gap["base"], "branch": gap["branch"], "checks": [c["name"] for c in checks], "since": engine.clock(), "rounds": 0, "run": run or (held or {}).get("run", ""), "ready": True, "target": aim} | go_of(engine, pending)
+
     early = (review_stop(engine, url, pr, admin, pending), weigh()) if drafts and not tick else None  # docs/how-to/deploy.md, "Drafts": few reads after it leaves draft
     if early:
-        gap, left["was"] = early[1][0], engine.store.read(MERGING).get(url)
-        entry = {"approved": head, "from": head, "base": gap["base"], "branch": gap["branch"], "checks": [c["name"] for c in checks], "since": engine.clock(), "rounds": 0, "run": run or (held or {}).get("run", ""), "ready": True, "drafted": True, "target": early[1][4]} | go_of(engine, pending)
+        left["was"] = engine.store.read(MERGING).get(url)
+        entry = waiting_go(early[1][0], early[1][4]) | {"drafted": True}
         engine.store.write(MERGING, engine.store.read(MERGING) | {url: entry})
     for draft in drafts:  # here, as GitHub refuses a draft only at the merge itself, after any update and its checks
         try:
@@ -427,6 +439,10 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     gap, base, required, needs, aim = early[1] if early else weigh()
     if unfinished(waited_for(checks, required)):
         raise ToolError(f"{url} has checks pending. Merge once they pass.")
+    if first:  # before the update too, as a push to a PR in the trial ends it
+        if early or not pending:
+            wait_for(engine, url, (entry if early else waiting_go(gap, aim)) | {"since": engine.clock()})
+        return Updating(f"{url} isn't merged yet: {first}. Your go is saved, and it merges by itself after that.")
     if early and not needs:
         entry |= {"since": engine.clock()}
         wait_for(engine, url, entry)
@@ -555,8 +571,12 @@ def refusal_of(url: str, why: str) -> str:
 
 
 def record_merge(engine: Engine, repo: str, url: str, head: str, target: str, files: list[str] | None) -> None:
-    engine.store.write(MERGED_PRS, read_state(engine.store, MERGED_PRS) | {url: head})
     basewatch.record(engine, repo, url, target, files)
+    note_merged(engine, repo, url, head)
+
+
+def note_merged(engine: Engine, repo: str, url: str, head: str) -> None:
+    engine.store.write(MERGED_PRS, read_state(engine.store, MERGED_PRS) | {url: head})
     note_tick_merge(engine, url, None)
     mark_merged(engine.store, repo, engine.clock())
 
@@ -1351,14 +1371,18 @@ def cancel(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     """Ends a waiting merge at your word, that of its whole stack too. The run that listed the PR is answered, and no notice is left, as you asked."""
     from .features import question_guard  # here, as features load this module
 
+    from .features import merge_together
+
     url, why = own_link(engine, cfg, url), CANCEL_WHY
-    if not (entry := end_go(engine.store, saved_under(engine, url), why)):
+    in_trial = merge_together.stop(engine, url)  # first, as it raises where the trial is merging
+    entry = end_go(engine.store, saved_under(engine, url), why)
+    if not (entry or in_trial):
         raise ToolError(f"{url} has no merge waiting.")
     forget_drop(engine, url)
     question_guard.take_back(engine, "merge", pr_key(url))
     engine.store.write(CANCELLED, engine.store.read(CANCELLED) | {url: CANCEL_SAID})
     note_held(engine, cfg, url, why)
-    if entry["run"]:
+    if entry and entry["run"]:
         tell_run(engine, cfg, url, entry["run"], why)
     return f"Cancelled the merge of {url}."
 
@@ -1660,6 +1684,7 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         engine.tools.look_alikes(*used)
     listed, tick = pending["run"], pending.get("tick")
     name = repo_of(cfg, url)[0]
+    first = trial_first(engine, name, url)
     if aside:
         pending = put_aside(engine, url, pending, aside)
     if ours:
@@ -1727,8 +1752,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
             judge(engine, seen, "wait", red)
         else:
             give_up(engine, cfg, url, pending, red)
-    elif blamed and kind:
-        engine.holds[url] = why
+    elif blamed and (kind or first):
+        engine.holds[url] = why or first
     elif blamed:
         if (gap := engine.tools.against_base(url, head))["behind"]:
             save_ahead(engine, cfg, url, head, checks, gap, pending | {"rounds": max(pending["rounds"] - bool(broke), 0)})  # a red base alone uses up no update
@@ -1743,6 +1768,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         give_up(engine, cfg, url, pending, f"Its checks hadn't finished {CI_MINUTES} minutes after it was {since}.")
     elif not done:
         return
+    elif first:  # the saved merge stays, so it goes on once the trial is over
+        engine.holds[url] = why or first
     elif listed:
         tell_run(engine, cfg, url, listed)
     elif tick:

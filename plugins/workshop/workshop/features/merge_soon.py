@@ -17,7 +17,7 @@ from ..store import Run, read_state, stamp
 from ..tick import hooked, log_change
 from ..tools import BASE_RED, owner_repo
 from ..without_me import allowed
-from . import Command, merge_clash
+from . import Command, merge_clash, merge_together
 from .merge_by_tick import LOOK, NEXT
 from .merge_by_tick import tick_ended as pick_next
 
@@ -28,8 +28,8 @@ ENDS = ("finished", "restack_ended")  # the events a delivery run ends with
 
 
 def waiting(engine: Engine) -> dict[str, dict[str, Any]]:
-    """The merges the tick saved, and each PR it has first in line. Your own go keeps its own wait."""
-    return engine.store.read(NEXT) | {url: entry for url, entry in engine.store.read(MERGING).items() if entry.get("tick")}
+    """The merges the tick saved, each PR it has first in line and each trial. Your own go keeps its own wait."""
+    return engine.store.read(NEXT) | {url: entry for url, entry in engine.store.read(MERGING).items() if entry.get("tick")} | merge_together.watched(engine.store)
 
 
 def asked(engine: Engine) -> bool:
@@ -84,7 +84,8 @@ def due(engine: Engine, cfg: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
     for url, entry in entries.items():
         why = ""
         try:
-            if (read := passed(engine, cfg, url, entry)) and engine.soon.get(url) != read:
+            read = merge_together.news(engine, url, entry) if "since" not in entry else passed(engine, cfg, url, entry)
+            if read and engine.soon.get(url) != read:
                 found[url] = read
         except STOPS as failed:  # the next look asks again
             why = f"looking at the waiting merge of {url}: {failed}"
@@ -103,7 +104,7 @@ def act(engine: Engine, cfg: dict[str, Any], ready: dict[str, tuple[Any, ...]], 
     if engine.store.across_held():
         return
     merged = merged or asked(engine)
-    before, first = set(waiting(engine)), ready.keys() & engine.store.read(NEXT).keys()
+    before, first = set(waiting(engine)), ready.keys() & (engine.store.read(NEXT).keys() | merge_together.watched(engine.store).keys())
     engine.unanswered.clear()
     engine.tip_was.clear()
     settle_sent(engine, cfg)  # first, as a merge that went in unread is no base for the next one yet

@@ -92,6 +92,14 @@ def ready_to_merge(prs: list[dict[str, Any]], tools: Tools) -> list[dict[str, An
     return prs
 
 
+def without_trials(prs: list[dict[str, Any]], store: Store) -> list[dict[str, Any]]:
+    """Leaves out each trial PR, as workshop merges or closes it: features/merge_together.md."""
+    from .features import merge_together  # here, as features load files that import this one
+
+    saved = {one["trial"].get("pr") for one in merge_together.load(store).values()}
+    return [pr for pr in prs if pr["url"] not in saved and not merge_together.ANY_TRIAL.fullmatch(pr.get("branch", ""))]
+
+
 def poll(cfg: dict[str, Any], store: Store, clock: Callable[[], float] = time.time) -> dict[str, Any]:
     """One repo failing keeps its last good list, so the board shows it stale, not empty."""
     previous = store.read(SNAPSHOT)
@@ -109,7 +117,7 @@ def poll(cfg: dict[str, Any], store: Store, clock: Callable[[], float] = time.ti
         except STOPS as failed:
             repos[name] = {"polled_at": 0.0, "items": [], **before.get(name, {}), "error": str(failed)}
     try:
-        prs = {"polled_at": clock(), "error": "", "items": waiting_since(ready_to_merge(fetch(pr_scope(cfg), clock(), asked_in_chat(store), cfg.get("prs", {}).get("intake") == "chat"), Tools()), previous.get("prs", {}).get("items", []), clock())}
+        prs = {"polled_at": clock(), "error": "", "items": waiting_since(ready_to_merge(without_trials(fetch(pr_scope(cfg), clock(), asked_in_chat(store), cfg.get("prs", {}).get("intake") == "chat"), store), Tools()), previous.get("prs", {}).get("items", []), clock())}
     except STOPS as failed:
         prs = {"polled_at": 0.0, "items": [], **previous.get("prs", {}), "error": str(failed)}
     snapshot = {"repos": repos, "prs": prs}

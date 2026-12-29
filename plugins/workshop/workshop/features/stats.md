@@ -15,6 +15,7 @@ These features add their own lines:
 - [Blocking findings by cause](odd_cases.md)
 - [Overlaps between live builds](overlap_log.md)
 - [The time from the end of a run to its merge](merge_soon.md#the-time-from-the-end-of-a-run-to-its-merge) by the tick
+- [Minutes for each merge](merge_together.md#minutes-for-each-merge) with PRs in line, by week
 - [Comments from people who don't steer](other_comments.md)
 - [The trial of a lighter first-use hook](first_use_trial.md), by version
 
@@ -87,6 +88,7 @@ These features add their own lines:
 - `finding_causes`: cause to a count of `blocking` findings, `unknown` included ([odd cases](odd_cases.md)).
 - `overlaps`: `total` and `found`, a list of `repo`, `runs`, `parts`, `seen` and `lead_seconds`. `lead_seconds` is null with no PR yet ([overlap log](overlap_log.md)).
 - `run_end_to_merge`: `median_minutes`, `slowest_minutes` and `merges`, for merges by the tick. It is null with no such merge ([the end of a run to its merge](merge_soon.md#the-time-from-the-end-of-a-run-to-its-merge)).
+- `merge_minutes`: week to `median_minutes` and `merges`, for merges with PRs in line ([minutes for each merge](merge_together.md#minutes-for-each-merge)).
 - `hidden_checks`: answer to a count of done lines ([the check of a hidden test](hidden_check.md)).
 - `other_comments`: `summed`, `taken` and `usd` ([comments from people who don't steer](other_comments.md)).
 - `first_use_trial`: `today` and `lighter`, each with `stretches`, the median of each figure and `calls_per_10k`. It is left out with no stretch logged ([first-use trial](first_use_trial.md)).
