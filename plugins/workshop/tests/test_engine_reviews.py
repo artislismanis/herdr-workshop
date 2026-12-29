@@ -1247,6 +1247,14 @@ class Replies(unittest.TestCase):
         self.assertEqual(self.popup(run, edit)[0], 0)
         self.assertEqual(self.went_out(), (["Shown body\n"], [f"{PREFIX} Fixed", f"{PREFIX} Thanks"]))
 
+    def test_the_popup_gives_a_control_character_as_a_code_and_sends_it_as_written(self):
+        run = self.finished(json.dumps([{"comment": 12, "about": "a\rb.py", "reply": "Unseen\x1b[2KFixed"}]))
+        (self.engine.store.files(run) / "pr-body.md").write_text("Unseen\x1b[8mBody", encoding="utf-8")
+        code, said = self.popup(run)
+        self.assertEqual((code, self.went_out()), (0, (["Unseen\x1b[8mBody"], [f"{PREFIX} Unseen\x1b[2KFixed"])))
+        for shown in ("On a<U+000D>b.py:", "Unseen<U+001B>[2KFixed", "Unseen<U+001B>[8mBody"):
+            self.assertIn(shown, said)
+
     def test_a_pr_body_deleted_or_made_a_link_after_the_preview_goes_out_as_shown(self):
         for how in ("deleted", "linked"):
             with self.subTest(how):

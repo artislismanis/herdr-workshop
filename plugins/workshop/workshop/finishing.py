@@ -9,6 +9,7 @@ import tty
 from pathlib import Path
 from typing import Any
 
+from .boardview import visible
 from .chat import Chat
 from .engine import STOPS, Engine
 from .engine_base import PR_BODY
@@ -157,11 +158,11 @@ def finish_reply(engine: Engine, run: Run, path: str, root: Path) -> int:
     print(f"{run.repo}/{run.key}  {run.pr}")
     print("\n".join(["Fixes to push:", *changed]) if changed else "No fixes to push.")
     if text is not None:
-        print(f"\nNew PR description, from {body}:\n{text.strip()}")
+        print(f"\nNew PR description, from {body}:\n{visible(text).strip()}")
     left = replies[run.sent:]
     print(f"\n{len(left)} repl{'y' if len(left) == 1 else 'ies'} to post:")
     for reply in left:
-        print(f"\n  On {reply.get('about') or reply['comment'] or 'the PR'}:\n  {reply['reply']}" + ("\n  (and the commit it's fixed in)" if reply.get("fixed") else ""))
+        print(visible(f"\n  On {reply.get('about') or reply['comment'] or 'the PR'}:\n  {reply['reply']}") + ("\n  (and the commit it's fixed in)" if reply.get("fixed") else ""))
     print("\nTo change any of it, tell the agent here, or edit the fixes in the worktree.\n")
     print("[y] push, post and ask for another look, [n] cancel: ", end="", flush=True)
     if pick() != "y":

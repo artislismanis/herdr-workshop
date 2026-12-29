@@ -25,7 +25,7 @@ On a draft, workshop pushes the fixes before the run ends. It then checks that G
 
 `prefix+shift+u` in the workspace opens a popup with what is left to send and push. That is each reply, any new PR description and each fix. One go pushes those fixes, committing anything left over first. Then it sends the new description and posts the replies, each marked with your `comment_prefix`. Workshop pushes and posts nothing while the worktree is off the branch of the PR. Before any push, workshop notes who has approved the PR. It tells you if the push cost an approval.
 
-The description and replies go out with the text in the popup. Workshop adds your mark, fix commits and notes on protected files. It hides private text too, as in all it sends.
+The description and replies go out with the text in the popup. Workshop adds your mark, fix commits and notes on protected files. It hides private text too, as in all it sends. For a character that wouldn't show, the popup prints a code such as `<U+001B>`. GitHub gets the character itself.
 
 For a later edit to that text, open a new popup. A commit or edit in the worktree is different. The push takes it, even if made while the popup is open.
 
