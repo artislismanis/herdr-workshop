@@ -20,7 +20,7 @@ from fakes import Case, stacked_on_a_conflict
 from test_events import sources
 from test_run_outcome import figures, log, writes
 from test_stop_kinds import CLI_ONLY, OWN_CLASSES
-from workshop import operator, rules, tick
+from workshop import operator, record_files, rules, tick
 from workshop.engine import Engine
 from workshop.engine_base import Stop, route_code
 from workshop.events import EVENTS, render, logged_as
@@ -480,6 +480,7 @@ class Files(unittest.TestCase):
                 self.assertTrue(found["reason_code"] == ON_HOLD or found["code_before_hold"] == "")
 
     def test_an_old_stopped_run_loads_as_unknown_each_time_and_nothing_is_written(self):
+        record_files.begin(self.store.records(self.made()))
         for bad in ("missing", *BAD):
             for status in STOPPED:
                 with self.subTest(bad=bad, stands=status):

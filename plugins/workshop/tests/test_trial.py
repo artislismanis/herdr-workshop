@@ -43,6 +43,20 @@ class Loading(unittest.TestCase):
         with self.assertRaisesRegex(PipelineError, r"mine\.ai-review: trial needs fresh"):
             reviewed(fresh=False)
 
+    def test_a_why_that_is_not_one_short_line_is_refused_with_its_step_named(self):
+        for why in (5, "", " ", "two\nlines", "two\u2028lines", "a line\n", "x" * 201):
+            with self.subTest(why=why), self.assertRaisesRegex(PipelineError, r"mine\.ai-review: trial\.why"):
+                reviewed(trial={**TRIAL, "why": why})
+        reviewed(trial={**TRIAL, "why": "x" * 200})
+
+    def test_a_draw_logs_what_each_arm_starts_on_and_why(self):
+        drawn = trial.draw({"model": "opus", "prompt": "a.md", "again": "b.md", "trial": {"prompt": "c.md", "again": "d.md", "share": 30, "why": "to see"}})
+        both = {"model": "opus", "effort": "medium"}
+        self.assertEqual((drawn["arm_settings"], drawn["why"]), ({"main": {**both, "prompt": "a.md", "again": "b.md"}, "trial": {**both, "prompt": "c.md", "again": "d.md"}}, "to see"))
+        plain = trial.draw({"model": "opus", "effort": "high", "prompt": "a.md", "trial": TRIAL})
+        self.assertEqual(plain["arm_settings"], {"main": {"model": "opus", "effort": "high"}, "trial": {"model": "sonnet", "effort": "high"}})
+        self.assertNotIn("why", plain)
+
     def test_a_profile_cell_can_set_one(self):
         built = profiles.build("M-low", {"step": {"ai-review": {"trial": TRIAL}}})
         self.assertEqual(next(s for s in built["steps"] if s["id"] == "ai-review")["trial"], TRIAL)

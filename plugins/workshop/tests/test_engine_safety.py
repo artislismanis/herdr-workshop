@@ -21,11 +21,11 @@ from workshop.tools import Tools  # noqa: E402
 from fakes import Case, FakeWorkItems, HOOKS, to_draft  # noqa: E402
 
 
-class Budget(Case):
-    """Each step costs `price`, against a $20 budget."""
+class Priced(Case):
+    """Each step costs `price`, against a $20 budget. One step at the usual price goes past twice that."""
 
     def setUp(self):
-        self.limit, self.price, self.stops = 20, 25.0, True
+        self.limit, self.price, self.stops = 20, 45.0, True
         super().setUp()
         spent = self.tools.spent
         self.tools.spent = lambda *window: {**spent(*window), "usd": self.price}
@@ -43,13 +43,16 @@ class Budget(Case):
     def events(self, run, kind):
         return [e for e in self.engine.store.events(run) if e.get("held_as", e["type"]) == kind]
 
-    def test_over_budget_it_stops_before_the_next_step_and_says_where_it_went(self):
-        self.price = 11.0
+
+class Budget(Priced):
+    def test_at_twice_the_budget_it_stops_before_the_next_step_and_says_where_it_went(self):
+        self.price = 21.0
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         prompted = len(self.tools.prompts)
         run = self.finish_agent(run, run.step_agent, "build")
         self.assertEqual((run.stands, run.current["id"], run.over_budget), ("wait", "build", True))
-        self.assertEqual(run.reason, "It has spent $22.00 of its $20.00 budget: tasks $11.00, build $11.00.")
+        left = ", ".join(step["id"] for step in run.pipeline["steps"][run.step + 1 :])
+        self.assertEqual(run.reason, f"It has spent $42.00, at least twice its first budget of $20.00. Spend by step: tasks $21.00, build $21.00. Steps left: {left}.")
         self.assertEqual((len(self.tools.prompts), self.source.moves[-1]), (prompted, "blocked"))
         self.assertIn(f"[ai] Workshop is waiting: {run.reason}", self.source.reports)
         advance_all(self.fresh_engine())
@@ -68,9 +71,12 @@ class Budget(Case):
         self.assertEqual(self.tools.notes.count("Workshop: DE-1 past 80% of its budget"), 1)
         self.assertEqual(len(self.events(run, "budget")), 1)
 
-    def test_a_jump_past_the_budget_only_stops(self):
-        self.stopped()
-        self.assertNotIn("Workshop: DE-1 past 80% of its budget", self.tools.notes)
+    def test_a_jump_past_twice_the_budget_only_stops(self):
+        run = self.engine.accept(self.stopped())
+        self.assertFalse([note for note in self.tools.notes if "budget" in note])
+        self.finish_agent(run, run.step_agent, "build")
+        self.assertFalse([note for note in self.tools.notes if "budget" in note])
+        self.assertEqual([e for e in self.events(run, "budget") if "spent" in e], [])
 
     def test_a_budget_that_only_warns_says_so_at_80_and_100_percent_once_each(self):
         self.stops, self.price = False, 8.5
@@ -91,7 +97,7 @@ class Budget(Case):
         self.assertEqual(self.tools.notes.count("Workshop: DE-1 past its budget"), 1)
 
     def test_the_sidebar_shows_the_spend_once_there_is_some(self):
-        self.limit = 0
+        self.limit, self.price = 0, 25.0
         run = self.start()
         self.assertEqual(self.tools.marked[run.pane], "working")
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
@@ -103,26 +109,27 @@ class Budget(Case):
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"))
         self.assertEqual(self.events(run, "budget"), [])
 
-    def test_pass_follows_the_verdict_and_buys_another_budget(self):
+    def test_pass_follows_the_verdict_and_holds_for_the_rest_of_the_run(self):
         self.price = 1.0
         run = self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build")
-        self.price = 25.0
+        self.price = 45.0
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "VERDICT: CHANGES_NEEDED\n")
         self.assertEqual((run.stands, run.current["id"]), ("wait", "ai-review"))
-        self.assertEqual(self.engine.choices(run), ([("Carry on, with another $20.00", "override", ""), ("Run the step again", "retry", "")], "Say what to change first", "retry"))
+        self.assertIn(". Steps left: build, ", run.reason)
+        self.assertEqual(self.engine.choices(run), ([("Carry on, with no more stops for spend", "override", ""), ("Run the step again", "retry", "")], "Say what to change first", "retry"))
         run = self.engine.accept(run, "Worth it")
-        self.assertEqual((run.stands, run.current["id"], run.over_budget, run.budget_from), ("working", "build", False, 27.0))
+        self.assertEqual((run.stands, run.current["id"], run.over_budget, run.spend_stopped), ("working", "build", False, True))
         self.assertEqual(self.source.moves[-1], "working")
-        self.assertIn("A: Worth it", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Worth it", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertEqual((self.events(run, "overridden"), self.events(run, "budget")[-1]["passed"]), ([], True))
-        self.price = 19.0
         self.assertEqual(self.finish_agent(run, run.step_agent, "build").stands, "working")
 
-    def test_it_stops_again_once_the_next_budget_is_spent(self):
+    def test_it_never_stops_for_spend_again(self):
         run = self.engine.accept(self.stopped())
+        self.price = 500.0
         run = self.finish_agent(run, run.step_agent, "build")
-        self.assertEqual(run.reason, "It has spent $50.00 of its $45.00 budget: tasks $25.00, build $25.00.")
+        self.assertEqual((run.stands, run.over_budget), ("working", False))
 
     def test_pass_still_publishes_a_report_for_the_work_item(self):
         run = self.finish_agent(self.two_steps(publish="work_item"), "ws-fd420d-de-1", "tasks", "The plan.")
@@ -140,12 +147,12 @@ class Budget(Case):
             with self.subTest(note=note):
                 self.setUp()
                 run = self.engine.retry(self.stopped(), note)
-                self.assertEqual((run.stands, run.current["id"], run.phase, run.over_budget, run.budget_from), ("working", "tasks", "prompted", False, 25.0))
+                self.assertEqual((run.stands, run.current["id"], run.phase, run.over_budget, run.spend_stopped), ("working", "tasks", "prompted", False, True))
                 self.assertIn("prompt-tasks-2.md", self.tools.lines[-1])
                 self.assertIn(f"[ai] Retrying tasks. {note}".strip(), self.source.reports)
                 self.assertFalse([r for r in self.source.reports if "No longer needed" in r])  # a budget stop is no question
                 if note:
-                    self.assertIn("A: Be brief", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+                    self.assertIn("A: Be brief", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_drop_ends_it(self):
         run = self.engine.drop(self.stopped())
@@ -173,7 +180,7 @@ class Budget(Case):
     def test_a_talk_isnt_stopped_but_still_gets_the_notice(self):
         run = self.finish_agent(self.two_steps(interactive=True, verdict=["AGREED"]), "ws-fd420d-de-1", "tasks", "VERDICT: AGREED\n")
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"))
-        self.assertIn("Workshop: DE-1 past 80% of its budget", self.tools.notes)
+        self.assertIn("Workshop: DE-1 past its budget", self.tools.notes)
         self.assertEqual(self.finish_agent(run, "ws-fd420d-de-1", "build").stands, "finished")
 
     def test_a_question_keeps_its_own_stop(self):

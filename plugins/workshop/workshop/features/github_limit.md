@@ -13,7 +13,7 @@ The wait lasts an hour where the reset time is unknown or further off.
 - `workshop doctor` asks GitHub for most of its checks, and your own `gh` runs as usual. During a wait, `workshop` sends nothing but that one call each tick.
 - A run with a step that needs GitHub stays `working`. `workshop status` gives the latest end of the wait.
 - After the wait, saved merges and your retry of a stopped `ci` step go ahead. A push by anyone else during the wait stops the retry.
-- A tick tries again to start a fix or a reply that the limit refused.
+- A tick tries again to start a fix, a reply or a second AI review that the limit refused.
 - Comments and moves on GitHub work items go later. The wait uses up none of their tries.
 - The board says on its bottom line that the limit holds the runs.
 

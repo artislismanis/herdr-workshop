@@ -7,12 +7,13 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_live_check as live_tests  # noqa: E402
 import test_principal_settles as settles  # noqa: E402
-from workshop import livecheck  # noqa: E402
+from workshop import livecheck, owners  # noqa: E402
 from workshop.boardview import full_pile, heading  # noqa: E402
 from workshop.engine_base import LIVE_CHECK_STEP, PROD_CHECK  # noqa: E402
 from workshop.features import hold, principal_wait, status  # noqa: E402
@@ -132,7 +133,8 @@ class Table(unittest.TestCase):
                 run = self.saved()
                 self.assertEqual((run.stands, run.for_principal, heading(run)), ("wait", False, "With people" if run.on_data else "Needs you"))
                 self.assertEqual(bool(full_pile([run], [], 1)), not run.on_data)
-                said = " ".join(text for _, text in principal_wait.logged(self.engine, self.engine.store.history(), ""))
+                with mock.patch.object(owners, "principal_live", return_value=True):
+                    said = " ".join(text for _, text in principal_wait.logged(self.engine, self.engine.store.history(), ""))
                 self.assertNotIn("you can settle", said)
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     status.show_status(self.engine, {"repos": {}})
@@ -149,6 +151,7 @@ class Table(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "isn't at release steps"):
             self.prove("a", "b")
 
+    @mock.patch.object(owners, "principal_live", lambda store: True)
     def test_the_gate_is_back_with_the_principal_once_the_hold_ends(self):
         self.held()
         hold.hold(self.engine, ["hold", "off", "r/7"])

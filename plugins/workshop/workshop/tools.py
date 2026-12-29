@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
+from .acting import parents
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
@@ -211,11 +212,12 @@ SETUP_CHECK_STARTS = ("coverage:", "mypy", "pylint", "testenv")
 CHECK_FOLDERS = (".github/workflows/", ".circleci/")
 WORK_ITEM_PHRASES = ("gh issue close", "gh issue comment", "gh pr comment", "gh pr close")  # what `[operator] act = ["work_items"]` lifts, for the Principal alone
 WORK_ITEM_KEEPS = ("Bash(gh pr close*-d*)", "Bash(gh pr close*--delete-branch*)", "Bash(gh * comment *--delete-last*)", "Bash(gh * comment *--edit-last*)")  # flags that delete or rewrite, kept refused when `work_items` lifts the four
-# A merge by the Principal goes through `workshop merge`, which holds it to `without_me`. The last two words are how that command knows a person. features/without_me.md
+SENDER_RULES = ("Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)")  # the marks that tell a person's command, refused to the Principal and each Lead: features/without_me.md
+# A merge by the Principal goes through `workshop merge`, which holds it to `without_me`. features/without_me.md
 PRINCIPAL_MERGES = (
     *(f"Bash({wrap}gh {form}{end})" for wrap in WORKSHOP_WRAPS for form in (f"{before}{noun}{between} merge" for noun in ("pr", "stack") for before in ("", "-* ") for between in ("", " -*")) for end in ("", " *", *(() if not wrap.startswith(("env ", *SHELLS)) else ("'*", '"*') if "*" in form else ("*",)))),
     *(f"Bash({wrap}gh api {form}*)" for wrap in WORKSHOP_WRAPS[1:] for form in ("*/merge", "graphql")),
-    "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), "Bash(*WORKSHOP_VIA*)", "Bash(*CLAUDECODE*)",
+    "Bash(gh -* api *)", *gh_wrapped(["Bash(gh -* api *)"]), *SENDER_RULES,
 )
 HANDOVERS = "~/.local/state/lead-handover"  # beside the state folder, as the Principal and each Lead are refused edits inside it
 WORKTREE_PATH = "~/.herdr/worktrees/{{ repo }}/{{ branch | sanitize }}"  # a template of wt. session_token.py knows a run worktree by this folder
@@ -718,6 +720,7 @@ class RunFolder(NamedTuple):
     path: Path
     checker: bool = False
     check: str = ""  # the folder name of this run's own second check
+    records: Path | None = None  # the folder of the files workshop decides from, which it may read
 
 
 def _checks_over(state: Path) -> set[str]:
@@ -771,9 +774,9 @@ def _check_rules(states: list[Path], mine: RunFolder | None) -> list[str]:
     return [rule for folder in others for rule in _folder_rules(folder, own)]
 
 
-def _widest(paths: list[Path]) -> list[Path]:
-    """The paths less each one that another takes in with a *, as in a Bash rule, where a * crosses /."""
-    return [path for path in paths if not any(wide != path and _glob(str(wide), str(path)) for wide in paths)]
+def _widest(paths: list[Path], in_name: bool = False) -> list[Path]:
+    """The paths less each one that another takes in with a *. In a Bash rule a * crosses /. In an Edit rule it stays in one name, as `in_name` asks."""
+    return [path for path in paths if not any(wide != path and (path.match(str(wide)) if in_name else _glob(str(wide), str(path))) for wide in paths)]
 
 
 def _state_bash(path: Path, folder: bool, checks: Path | None) -> list[str]:
@@ -792,7 +795,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
 
     outer = os.environ.get(livecheck.OUTER_CONFIG), os.environ.get(livecheck.OUTER_STATE)
     homes = [(config_path(), state_root())] + ([(Path(outer[0]), Path(outer[1]))] if all(outer) else [])
-    folders, files, states, moves, checks = [suite.line_root()], [], [], [], None
+    folders, files, states, moves, records, checks = [suite.line_root()], [], [], [], [], None
     for seen, (config, state) in enumerate(homes):
         state = Path(os.path.abspath(state))
         keep = [state, Path.home(), *([work] if work else [])]
@@ -803,6 +806,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
         folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER]
+        records.append(state / record_files.FOLDER)
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -812,6 +816,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
             folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER]
+            records.append(other / record_files.FOLDER)
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -819,14 +824,15 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         folders += [state] if whole_state else []
     folders = [f for f in dict.fromkeys(folders) if not any(f != other and f.is_relative_to(other) for other in folders)]
     return list(dict.fromkeys([
-        *(f"Edit(/{folder}/**)" for folder in folders),
-        *(f"Edit(/{file})" for file in files),
+        *(f"Edit(/{folder}/**)" for folder in _widest([*folders, *records], in_name=True)),
+        *(f"Edit(/{file})" for file in files if file.name == "check.json" or file in _widest(files, in_name=True)),
         # Edit only, as a Bash rule's * crosses /, so these would take in the run folders.
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", f"runs/*/{work_item_copy.FILE}")),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", f"runs/*/{work_item_copy.FILE}*")),
         *(f"Read(/{state}/runs/*/{work_item_copy.FILE})" for state in states),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
+        *_check_bash(f"workshop/{record_files.FOLDER}"),
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
         *(f"Bash({verb} *{spelled}{end})" for state in _widest([*states, *moves]) for spelled in _spellings(state) for verb in ("rm", "mv") for end in ("", "/", " *", "/ *")),
@@ -855,7 +861,13 @@ FLAGGED_DRIVES = ("pane run", "pane send", "agent prompt", *KEPT_DRIVES)  # refu
 BUILD_DRIVES = ("agent start", "agent prompt")  # how a Lead sends a change on
 
 
-APPLY_RULES = tuple(f"Bash({wrap}{name} {command}*)" for command in ("apply-edit", "question-guard") for name in ("workshop", "workshop.__main__") for wrap in WORKSHOP_WRAPS)  # for the Principal, where no setting lifts them
+APPLY_RULES = tuple(f"Bash({wrap}{name} {command}*)" for command in ("apply-edit", "question-guard", "typed-go") for name in ("workshop", "workshop.__main__") for wrap in WORKSHOP_WRAPS)  # for the Principal, where no setting lifts them
+
+
+def _transcript_rules(home: Path) -> list[str]:
+    """No writes to the transcripts of a session in this folder, as they prove who typed a go. What else is in there stays, such as its memory: features/typed_go.md."""
+    folder = transcripts.transcripts(home)
+    return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
 def _unmarked() -> dict[str, tuple[str, ...]]:
@@ -993,6 +1005,7 @@ def read_only_rules() -> list[str]:
     """What a Lead is refused. It may still start a run, start and prompt a build agent, and wait for what needs it."""
     return [
         *acting_rules(("start", "wait"), BUILD_DRIVES),
+        *SENDER_RULES,
         *(f"Bash({wrap}{command}*)" for command in ("workshop follow-up ", "workshop tick", "workshop advance", *(f"workshop {name}" for name in ("ci", "size", "sample", "refresh", "doctor", "lead", "pr-context", "open-board", "session-token", "stats* --share")), "herdr agent send-keys", "herdr terminal session control") for wrap in WORKSHOP_WRAPS),
         *no_write_rules(),
         *(f"Bash(gh{middle}*)" for middle in ("* --show-token", *(m for flag in ("-t", "-at", "-aa", "-ah") for m in (f" auth* {flag}", f" {flag}", f" -* {flag}* auth", f" -* auth* {flag}")), "* auth* git-credential")),  # each prints the token, and gh takes a flag before `auth` too
@@ -1023,7 +1036,13 @@ def agent_settings(work: Path | None = None, servers: list[str] | None = None, b
     gh = [*DENY, *GH_GROUPED, *(ISSUE_WRITES if issues else ())]
     rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, principal)]
     deny = behind_suite(uncovered(unlifted(rules, AGENT_ALLOW))) + token_file_rules() + ([] if servers else ["mcp__*"])
-    return {"permissions": {"deny": deny}, "hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+    allow = {"allow": [read_rule(run_folder.records)]} if run_folder and run_folder.records else {}
+    return {"permissions": {"deny": deny} | allow,"hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+
+
+def read_rule(folder: Path) -> str:
+    """Lets an agent read all under a folder outside its checkout, with no `--add-dir` and so no trust question."""
+    return f"Read(/{folder}/**)"
 
 
 def token_file_rules() -> list[str]:
@@ -1072,14 +1091,20 @@ class Launch(NamedTuple):
     grant: tuple[str, ...] = ()  # acting commands its step lets the agent run
 
     def handed_over(self) -> "Launch":
-        """What a delivered worktree keeps. A person's own session there inherits its local settings, so no deny on editing the code or a protected file and no memory switch, and its telemetry counts as your-review."""
-        kept = {k: v for k, v in self.settings.items() if k not in ("permissions", "autoMemoryEnabled")}
+        """What a delivered worktree keeps. A person's own session there inherits its local settings, so no deny on editing the code or a protected file, no memory switch and no memory files left out, and its telemetry counts as your-review."""
+        kept = {k: v for k, v in self.settings.items() if k not in ("permissions", "autoMemoryEnabled", SKIP_EXCLUDES)}
         if tags := kept.get("env", {}).get(OTEL_TAGS):
             kept["env"] = kept["env"] | {OTEL_TAGS: re.sub(r"(^|,)step=[^,]*$", r"\1step=your-review", tags)}
         return Launch(self.args, kept)
 
 
 OTEL_TAGS = "OTEL_RESOURCE_ATTRIBUTES"
+SKIP_EXCLUDES = "claudeMdExcludes"
+
+
+def full_paths(files: list[str]) -> list[str]:
+    """Claude Code matches full paths, so `~/` is written out."""
+    return [str(Path.home() / one[2:]) if one.startswith("~/") else one for one in files]
 
 
 def otel_tags(tags: dict[str, str]) -> str:
@@ -1104,6 +1129,8 @@ def launch_profile(step: dict[str, Any], work: Path, *, skills: bool, hidden_tes
     suites = [f"*workshop suite *{rule[5:-1].removesuffix(':*').removesuffix('*')}*" for rule in step.get("deny", []) if rule.startswith("Bash(")]
     deny += [f"Bash({form})" for form in suites if not (step.get("no_writes") and _glob(SUITE_GH, form))]
     settings["permissions"] = {"deny": deny}
+    if skip := full_paths(config().get("agents_skip_memory", []) if config_path().is_file() else []):
+        settings[SKIP_EXCLUDES] = skip
     if mark:
         settings["env"][system.MARK] = mark
     settings["env"] |= env or {}
@@ -1122,12 +1149,33 @@ def protected_edits(work: Path) -> list[str]:
 
 
 def with_launch(settings: dict[str, Any], launch: Launch | None) -> dict[str, Any]:
-    """Settings with a launch profile's added: its deny rules join the list and its env joins the env."""
+    """Settings with a launch profile's added: its deny rules and memory files left out join those lists and its env joins the env."""
     if launch is None:
         return settings
     extra = launch.settings
     deny = uncovered([*settings.get("permissions", {}).get("deny", []), *extra.get("permissions", {}).get("deny", [])])
-    return settings | {k: v for k, v in extra.items() if k not in ("env", "permissions")} | {"permissions": settings.get("permissions", {}) | {"deny": deny}, "env": settings.get("env", {}) | extra["env"]}
+    lists = {SKIP_EXCLUDES: list(dict.fromkeys([*settings.get(SKIP_EXCLUDES, []), *extra[SKIP_EXCLUDES]]))} if SKIP_EXCLUDES in extra else {}
+    return settings | {k: v for k, v in extra.items() if k not in ("env", "permissions")} | lists | {"permissions": settings.get("permissions", {}) | {"deny": deny}, "env": settings.get("env", {}) | extra["env"]}
+
+
+def without_skips(kept: dict[str, Any], work: Path) -> dict[str, Any] | None:
+    """The local settings workshop wrote in a worktree, less the memory files it left out there, or nothing where it left out none."""
+    wrote, before = (json.loads(kept.get(key) or "{}") for key in ("wrote", "before"))
+    yours = before.get(SKIP_EXCLUDES, [])
+    if set(wrote.get(SKIP_EXCLUDES, [])) <= set(yours):
+        return None
+    # A path rule with one slash starts at the folder of its settings file, which moves when the rule goes in a flag.
+    rules = {kind: [re.sub(r"^(Read|Edit|Write)\(/(?!/)", rf"\1(/{work}/", rule) for rule in found] if isinstance(found, list) else found for kind, found in wrote.get("permissions", {}).items()}
+    return wrote | {SKIP_EXCLUDES: yours, "permissions": rules}
+
+
+def laid_over(local: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """Flag settings for a session that skips a worktree's local ones: what `local` holds, with `settings` on top and the deny rules and hooks of both."""
+    hooks = dict(local.get("hooks", {}))
+    for event, groups in settings.get("hooks", {}).items():
+        hooks[event] = [*(group for group in hooks.get(event, []) if group not in groups), *groups]
+    deny = list(dict.fromkeys([*local.get("permissions", {}).get("deny", []), *settings.get("permissions", {}).get("deny", [])]))
+    return local | settings | {"permissions": local.get("permissions", {}) | settings.get("permissions", {}) | {"deny": deny}, "env": local.get("env", {}) | settings.get("env", {}), "hooks": hooks}
 
 
 def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
@@ -1137,7 +1185,7 @@ def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
 
 SESSION_HOOK = f"{COMMAND} session-token"
 GUARD_HOOK = f"{transcripts.GUARD_HOOK} || exit 2"  # only exit 2 stops a call
-PRINCIPAL_HOOK = {"SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # one fails shut and one open: features/question_guard.md
+PRINCIPAL_HOOK = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "workshop typed-go || exit 1", "timeout": 60}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "workshop label-check"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "workshop acting-guard lead || exit 2"}]}, {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard || exit 1", "timeout": 60}]}], "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "workshop question-guard answered || exit 1", "timeout": 60}]}]}  # the guard on Bash fails shut and the others open: features/question_guard.md
 HIDE_TIMEOUT = 30  # seconds, far over what a large output takes, as one that times out goes through unhidden
 
 
@@ -1219,7 +1267,10 @@ def keep_on_resume(work: Path, model: str, advisor: str, before: str | None = No
     named = _folder_rules(run_folder.path, Path()) if run_folder else []  # as an agent with a mark in its own folder name was refused it
     spared = {*own_folder_rules(work), *named} - set(own_folder_rules(work, run_folder=run_folder))
     kept = [rule for rule in kept if rule not in acting | spared]
-    rules["deny"] = list(dict.fromkeys([*kept, *agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]["deny"]]))
+    made = agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]
+    rules["deny"] = list(dict.fromkeys([*kept, *made["deny"]]))
+    if "allow" in made:
+        rules["allow"] = list(dict.fromkeys([*rules.get("allow", []), *made["allow"]]))
     found["allowedMcpServers"] = []
     found = with_session_hook(with_token(with_launch(found, launch), env or {}, new_session), hook)
     found.get("env", {}).pop(system.MARK, None)  # for the agent as started only: here it would reach the worktree's other agents
@@ -1259,6 +1310,12 @@ def _herdr_code(done: subprocess.CompletedProcess[str]) -> str:
 def about_one(code: str) -> bool:
     """Whether herdr's error code is an answer about one agent or pane, as `agent_target_ambiguous` is, and not a sign that herdr as a whole can't answer."""
     return code.startswith(("agent_", "pane_"))
+
+
+def _hunk_in_front(found: dict[str, Any]) -> int:
+    """The pid of a `hunk` that leads the front of a pane, or 0. What it started has another pid."""
+    front = found["foreground_process_group_id"]
+    return next((p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "hunk"), 0)
 
 
 SCRATCHPAD = re.compile(r"claude-(\d+)/s/[^/]+")
@@ -1405,8 +1462,14 @@ class Tools:
     def pr_worktree(self, repo: Path, number: str, base: str) -> tuple[Path, str]:
         """The PR's own branch, which is how hunk-pr-push finds the PR."""
         run("git", "fetch", "origin", base, cwd=repo)
-        path = self._wt_switch(repo, f"pr:{number}")
+        path = self._wt_switch(repo, f"pr:{number}", *([] if self._own_branch(repo, number) else ["--no-hooks"]))  # docs/reference/safety.md
         return path, run("git", "branch", "--show-current", cwd=path).strip()
+
+    def _own_branch(self, repo: Path, number: str) -> bool:
+        try:
+            return run_json("gh", "pr", "view", number, "--json", "isCrossRepository", cwd=repo)["isCrossRepository"] is False
+        except ToolError:  # no answer counts as a fork
+            return False
 
     def checkout_at(self, repo: Path, path: Path, commit: str, base: str, branch: str) -> None:
         """A checkout of one commit on no branch, for a second check. The base is fetched, as what's new is told from it."""
@@ -1600,7 +1663,7 @@ class Tools:
         settings = with_token(agent_settings(home, servers, issues=issues, prepare=prepare, acting=False, changes_nothing=changes_nothing, kills=changes_nothing, principal=resume), token_env(self.lead_token), "lead")
         settings["env"] = settings.get("env", {}) | {OTEL_TAGS: otel_tags({"role": "principal" if resume else "lead"})}
         # Each phrase lifts every deny rule that holds it, so `gh pr merge` lifts the merge however it's typed.
-        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(PRINCIPAL_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *(APPLY_RULES if resume else ())])
+        settings["permissions"]["deny"] = behind_suite([*unlifted((*settings["permissions"]["deny"], *(PRINCIPAL_MERGES if resume else ())), allow or []), *keep, *gh_wrapped(keep), *((*APPLY_RULES, *_transcript_rules(home)) if resume else ())])
         for event, groups in (PRINCIPAL_HOOK if resume else {}).items():
             settings["hooks"][event] = [*settings["hooks"].get(event, []), *groups]
         handover().parent.mkdir(parents=True, exist_ok=True)  # Claude Code gives no access to a folder that isn't there
@@ -2014,6 +2077,21 @@ class Tools:
             raise ToolError(f"{url} waits for you: workshop can't read every work item it closes.")
         return {str(issue["number"]): [label["name"] for label in issue["labels"]["nodes"]] for issue in issues["nodes"]}
 
+    def numbered(self, slug: str, number: str) -> dict[str, Any]:
+        """Whether the issue or PR with this number is open, with its title and the link of a PR. Nothing where the repo has no such number. Raises where the repo can't be read."""
+        try:
+            found = run_json("gh", "api", f"repos/{slug}/issues/{number}")
+        except ToolError as failed:
+            if not re.search(r"HTTP 4(04|10)\b", str(failed)):
+                raise
+            run_json("gh", "api", f"repos/{slug}")  # raises for a repo that can't be read, as GitHub says 404 for that too
+            return {}
+        return {"open": found["state"] == "open", "url": found["html_url"] if "pull_request" in found else "", "title": found["title"]}
+
+    def closing(self, slug: str, number: str) -> list[str]:
+        """The open PRs that GitHub says close the issue with this number."""
+        return [pr["url"] for pr in run_json("gh", "issue", "view", number, "--repo", slug, "--json", "closedByPullRequestsReferences")["closedByPullRequestsReferences"]]
+
     def _compare(self, url: str, base: str, head: str) -> dict[str, Any]:
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         return run_json("gh", "api", f"repos/{owner}/{repo}/compare/{quote(base)}...{head}")
@@ -2180,15 +2258,44 @@ class Tools:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
-    def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the Claude agent in front of it. What those started counts."""
-        spared: set[int] = set()
+    def processes_in(self, work: Path, panes: Sequence[str] = (), reviews: Sequence[str] = ()) -> list[str]:
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. In a review pane it counts whatever its folder, as it closes with the pane. This command and what launched it don't."""
+        spared, shells = {os.getpid(), *(pid for pid, _ in parents())}, []
         for pane in panes:
             if self.pane_exists(pane):
-                found = run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
+                found = self._process_info(pane)
                 front = found["foreground_process_group_id"]
-                spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude")}
-        return system.working_in(work, spared)
+                spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude" and not self.pane_agent_active(pane))}
+        for pane in reviews:
+            if self.pane_exists(pane):
+                found = self._process_info(pane)
+                shells.append(found["shell_pid"])
+                spared |= {found["shell_pid"], _hunk_in_front(found)}
+        return [*system.working_in(work, spared, daemons=reviews), *(one for shell in shells for one in system.in_session(shell, spared))]
+
+    def review_panes(self, pane: str, work: Path, branch: str, saved: Sequence[str]) -> list[str]:
+        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone. Where none is saved, each that runs what `open_review` types."""
+        if not pane:
+            return []
+        if saved:
+            return sorted({one for one in saved if one.split(":")[0] == pane.split(":")[0]})
+        return sorted(one for one in self._panes_in(pane) if self._shows_review(one, work, branch))
+
+    def _shows_review(self, pane: str, work: Path, branch: str) -> bool:
+        found = self._process_info(pane)
+        shell, hunk = found["shell_pid"], _hunk_in_front(found)
+        if not hunk or hunk == shell:
+            return False
+        try:
+            args = Path(f"/proc/{hunk}/cmdline").read_bytes().decode(errors="replace").split("\0")[1:-1]
+            folder = Path(os.readlink(f"/proc/{shell}/cwd"))
+        except (FileNotFoundError, ProcessLookupError):  # it ended while we looked
+            return False
+        against = args[1] if len(args) == 2 and args[0] == "diff" else ""
+        return bool(against == f"origin/{branch}" or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
+
+    def _process_info(self, pane: str) -> dict[str, Any]:
+        return run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
 
     def back_to_board(self, pane: str) -> None:
         """Closing the workspace you're in would drop you on whichever is next. Anywhere else, you stay put."""
@@ -2207,14 +2314,18 @@ class Tools:
                 raise
 
     def panes_beside(self, panes: Sequence[str]) -> bool:
-        """Whether their workspace holds any other pane. One that's gone holds none."""
+        """Whether their workspace holds any other pane."""
+        return any(one not in panes for one in self._panes_in(panes[0]))
+
+    def _panes_in(self, pane: str) -> list[str]:
+        """Each pane of the workspace this one is in. A workspace that's gone holds none."""
         try:
-            found = run_json("herdr", "pane", "list", "--workspace", panes[0].split(":")[0])["result"]["panes"]
+            found = run_json("herdr", "pane", "list", "--workspace", pane.split(":")[0])["result"]["panes"]
         except ToolError as failed:
             if "workspace_not_found" in str(failed):
-                return False
+                return []
             raise
-        return any(pane["pane_id"] not in panes for pane in found)
+        return [one["pane_id"] for one in found]
 
     def pane_alive(self, pane: str) -> bool:
         return herdr_run(["herdr", "pane", "get", pane], capture_output=True).returncode == 0
@@ -2234,12 +2345,14 @@ class Tools:
     def close_pane(self, pane: str) -> None:
         herdr_run(["herdr", "pane", "close", pane], capture_output=True)
 
-    def open_review(self, pane: str, work: Path, against: str, reload: bool = False) -> list[dict[str, Any]]:
-        """Opens hunk beside the agent, or reuses a review already open, and returns its files."""
+    def open_review(self, pane: str, work: Path, against: str, reload: bool = False, made: Callable[[str], None] = lambda new: None) -> list[dict[str, Any]]:
+        """Opens hunk beside the agent, or reuses a review already open, and returns its files. `made` gets the id of a pane this splits."""
         if reload and self.review_open(work):
             run("hunk", "session", "reload", "--repo", str(work), "--", "diff", against)
         if not self.review_open(work):
-            run("herdr", "pane", "run", self.split(pane, work), f"hunk diff {against}")
+            new = self.split(pane, work)
+            made(new)  # ahead of hunk, as the pane stays where hunk fails
+            run("herdr", "pane", "run", new, f"hunk diff {shlex.quote(against)}")
             for _ in range(REVIEW_WAIT):
                 if self.review_open(work):
                     break
@@ -2536,13 +2649,18 @@ class Tools:
         path.rename(aside)
         return subprocess.Popen(["rm", "-rf", "--", str(aside)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
-    def talk(self, pane: str, files: Path, text: str) -> None:
+    def talk(self, pane: str, files: Path, text: str, records: Path | None = None, local: dict[str, Any] | None = None) -> None:
         """A plain Claude session for you to talk to, not a step agent, so the run never waits on it."""
         # The prompt first: --add-dir takes several folders, and would take the prompt for one.
         # Flags only: this can run in your main checkout, whose settings are yours.
         extra = "".join(f" {part}" for part in self.record_session(True, role="talk"))
         flag = files / "talk-settings.json"
-        settings = with_guard(with_token(agent_settings(prepare=False, acting=False), self.env_for(True), self.new_session), flag)
+        settings = with_token(agent_settings(prepare=False, acting=False), self.env_for(True), self.new_session)
+        if local is not None:  # lists from all settings add up, so a flag can't take back what the local file leaves out
+            settings, extra = laid_over(local, settings), f"{extra} --setting-sources user,project"
+        settings = with_guard(settings, flag)
+        if records:
+            settings["permissions"]["allow"] = list(dict.fromkeys([*settings["permissions"].get("allow", []), read_rule(records)]))
         run("herdr", "pane", "run", pane, f"claude {shlex.quote(text)} --add-dir {shlex.quote(str(files))} --settings {settings_file(flag, settings)}{extra}", env=clean_env())
 
     def _clear_offer(self, name: str) -> None:
@@ -2842,8 +2960,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None) -> tuple[int, str]:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it waits for the machine's line for full test suites, and that file gets the time it was taken. Returns its process number and start time."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -2854,10 +2972,10 @@ class Tools:
         with output.open("ab") as log:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
-            run_it = f'env $4 {path}"$5" -P -c "$6" "$7" "$8" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
+            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
             # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
-            held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line)] if line else []
+            held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line), "1" if full else ""] if line else []
             drop = " ".join(f"-u {k}" for k in (*TOKEN_KEYS, *sorted(env.keys() - gh_login.without(env).keys() - {*TOKEN_KEYS})) if k not in extra)
             process = subprocess.Popen(["sh", "-c", wrapper, "sh", script(command), str(finished), then, drop, *held], cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         pid = process.pid
@@ -2869,10 +2987,16 @@ class Tools:
         return pid, begun
 
     def in_line(self, work: Path, since: float, until: float) -> float:
-        """The seconds between the two that commands of this worktree stood in line for a full test suite."""
+        """The seconds between the two that commands of this worktree stood in line for a full test suite, or waited for cores."""
         from . import suite  # here, as it imports this file
 
         return suite.in_line(suite.waits(work, since), since, until)
+
+    def waited_for_cores(self, work: Path, since: float, until: float) -> float:
+        """The part of those seconds that was for cores."""
+        from . import suite  # here, as it imports this file
+
+        return suite.in_line(suite.waits(work, since, suite.CORES_WAITS), since, until)
 
     def running(self, pid: int, started: str = "") -> bool:
         """Whether a command started here is still there. One that ended has written its exit code, unless it was killed."""

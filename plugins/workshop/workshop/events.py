@@ -52,7 +52,7 @@ COMMON = {
     "at": Field("when it was logged, in UTC, as `2026-11-29T12:00:00Z`"),
     "type": Field("which event it is", mark=NAME),
     "repo": Field("the repo's name in your config, `chat` for a chat call, or `workshop` for what belongs to no repo", mark=NAME),
-    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
+    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, `install` for an install of workshop, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock, or `lock` for a long hold by the tick", mark=ID, sent_as="work_item"),
 }
 REASON = Field("why, as text")
 NOTE = Field("what you wrote with it, which may be empty")
@@ -100,10 +100,10 @@ EVENTS = {
     ),
     "budget": Event(
         "2026-11-29",
-        "A run passed 80% of its budget, or 100% of one that only warns, or you carried on from a budget stop. A notice has `spent` and `limit`, and a carry-on the other four.",
+        "A run passed 80% of its budget or the whole of it, or you carried on from a budget stop. A notice has `spent` and `limit`, and a carry-on the other four.",
         optional={
             "spent": Field("what the run had spent, in API-equivalent dollars", mark=NUMBER),
-            "limit": Field("the spend it stops at, in the same dollars", mark=NUMBER),
+            "limit": Field("the run's budget, in the same dollars", mark=NUMBER),
             "step": STEP,
             "passed": Field("true when you carried on", mark=NUMBER),
             "note": NOTE,
@@ -112,7 +112,7 @@ EVENTS = {
     ),
     "checked": Event(
         "2026-12-07",
-        "A review's new blocking findings were checked against the code, or findings an earlier round had settled were raised again.",
+        "Findings an earlier round had settled were raised again. An event with ids in `kept` or `dropped` is a check of new blocking findings, which an older version ran.",
         {"step": STEP, "kept": Field("the ids that still send work back", mark=ID), "dropped": Field("the ids moved to the report's Checked and dropped", mark=ID)},
         {"repeats": Field("the ids dropped as settled in an earlier round, with the code under them unchanged", "2026-12-13", mark=ID)},
     ),
@@ -171,11 +171,12 @@ EVENTS = {
         {"yours": Field("whether your no at a gate stopped it", "2026-12-13", mark=NUMBER), "step": Field("the step, where it has a trial", "2026-12-22", mark=ID), "round_cap": Field("whether it stopped at a round cap, read before its text is hidden", "2026-12-24", mark=NUMBER), "reason_code": replace(CODE["reason_code"], meaning="why, as one word from the list in `docs/reference/run-files.md`, empty once a limit lifts")},
     ),
     "hooks_accepted": Event("2026-11-29", "You retried a run held over changed hooks, which accepts them for that run.", {"hooks": Field("a fingerprint of each one accepted", mark=ID)}),
+    "installed": Event("2026-12-29", "Workshop installed a new version of itself, by the tick or `workshop update`, and its doctor passed. It is logged under `workshop` and `install`.", {"was": Field("the commit installed before", mark=ID), "now": Field("the commit installed", mark=ID), "by": Field("`tick` or `person`, for who started it", mark=NAME)}),
     "intervened": Event(
         "2026-11-29",
         "You did something to a run, logged before the event for what came of it.",
         {"what": Field("`answer`, `retry`, `override`, `drop`, `resume`, `approve`, `reject`, `talk`, `over-cap`, `restart` or `your-review`", mark=NAME), "step": Field("the step the run was at, empty if none", mark=ID)},
-        {"source": Field("how it came in: `click`, `board`, `terminal`, `comment` or `session`", "2026-12-28", mark=NAME, sent_as="answer_source")},
+        {"source": Field("how it came in: `click`, `typed`, `board`, `terminal`, `comment` or `session`", "2026-12-28", mark=NAME, sent_as="answer_source")},
     ),
     "kept_notice": Event("2026-12-22", "You got the notice that a worktree stays.", {"reason": REASON}),
     "kept_worktree": Event("2026-11-01", "A finished run's worktree couldn't be removed, or holds work, so it stays.", {"reason": REASON}),
@@ -199,7 +200,7 @@ EVENTS = {
     "merge_order": Event("2026-12-03", "You set or cleared the order a run's PR waits for before workshop merges it.", {"order": Field("what must be true first, or empty once cleared")}),
     "merge_updated": Event("2026-12-14", "A PR was behind its base, so its branch was brought up to date and its merge waits for the checks.", {"pr": Field("the PR's URL", mark=ID), "approved": Field("the commit you approved", mark=ID), "base": Field("the base's commit merged in", mark=ID)}),
     "merged_early": Event("2026-12-22", "A PR merged while checks its base doesn't require were still going.", {"pr": Field("the PR's URL", mark=ID), "checks": Field("the names of those checks", mark=NAME)}),
-    "merge_held": Event("2026-12-14", "A go on a merge ended without a merge: it was given up, so you were told, or its run went back to work, or you cancelled it.", {"pr": Field("the PR's URL", mark=ID), "why": Field("why it wasn't merged")}),
+    "merge_held": Event("2026-12-14", "A go on a merge ended with no merge. The merge failed or you cancelled it. Or its run went back to work or ended, or workshop gave up.", {"pr": Field("the PR's URL", mark=ID), "why": Field("why it wasn't merged")}),
     "merge_refused": Event("2026-12-13", "A PR's head had moved past the commit you were shown, so it wasn't merged.", {"pr": Field("the PR's URL", mark=ID), "approved": Field("the commit you approved", mark=ID), "head": Field("its head when refused", mark=ID)}),
     "merged": Event(
         "2026-11-23",
@@ -367,7 +368,7 @@ EVENTS = {
             "peak_context": Field("the largest input to any one turn of an agent step's round, cache writes and reads included, subagents' turns left out", "2026-12-16", mark=NUMBER),
             "launch": Field("`trimmed` when the agent started with a launch profile: only the step's tools, no connectors it didn't name, skills only where used, no auto-memory", "2026-12-06", mark=NAME),
             "models": Field("every model a chat call, an Operator's look or a finding check used", "2026-11-29", mark=NAME),
-            "check": Field("`true` for the check of a review's blocking findings, a judging of fix premises, a scorer's grade, a `workshop rate` read or the reviewer panel, none of which is a round of a step", "2026-12-07", mark=NUMBER),
+            "check": Field("`true` for the test for repeated findings, an older version's check of new `blocking` findings, a judging of fix premises, a scorer's grade, a `workshop rate` read or the reviewer panel, none of which is a round of a step", "2026-12-07", mark=NUMBER),
             "scorer": Field("the scorer whose grade this paid for", "2026-12-14", mark=NAME),
             "panel": Field("`true` for what the reviewer panel cost, which the run's budget leaves out", "2026-12-24", mark=NUMBER),
         },
@@ -377,7 +378,7 @@ EVENTS = {
         "2026-10-31",
         "A step started or ended.",
         {"step": STEP, "state": Field("`running` or `done`", mark=NAME)},
-        {"verdict": Field("how it ended, which may be empty", mark=NAME), "usage": Field("the usage limits as they stood, by window", mark=NUMBER), "pr": Field("the PR's URL, from the step that opens it", mark=ID), "peak_context": Field("the largest `peak_context` of an agent step's rounds, on `done`", "2026-12-16", mark=NUMBER), "beside": Field("true where a failed check went back as the reviews ended, not at the last `ci`", "2026-12-27", mark=NAME), "arm": Field("`main` or `trial`, on a step with a trial", "2026-12-22", safe=True, mark=NAME), "model": Field("the model that arm was set to, empty for Claude Code's own", "2026-12-22", safe=True, mark=NAME, sent_as="arm_model"), "share": Field("the percentage of runs the trial takes", "2026-12-22", safe=True, mark=NUMBER), "effort": Field("the effort that arm started at, where the trial names one", "2026-12-25", safe=True, mark=NAME, sent_as="arm_effort"), "trial": Field("a short hash of the settings of the trial", "2026-12-25", safe=True, mark=ID), "decides": Field("the figure that decides the trial", "2026-12-25", safe=True, mark=NAME), "guards": Field("the figures that must not get worse", "2026-12-25", safe=True, mark=NAME), "later": Field("true where the trial draws at the second round", "2026-12-25", safe=True, mark=NUMBER), "together": Field("true on `done` of a review, where `security` reads before anything goes back", "2026-12-23", mark=NUMBER), "conflict": Field("true where an agent writes to get past a conflict", "2026-12-25", mark=NUMBER)},
+        {"verdict": Field("how it ended, which may be empty", mark=NAME), "usage": Field("the usage limits as they stood, by window", mark=NUMBER), "pr": Field("the PR's URL, from the step that opens it", mark=ID), "peak_context": Field("the largest `peak_context` of an agent step's rounds, on `done`", "2026-12-16", mark=NUMBER), "beside": Field("true where a failed check went back as the reviews ended, not at the last `ci`", "2026-12-27", mark=NAME), "arm": Field("`main` or `trial`, on a step with a trial", "2026-12-22", safe=True, mark=NAME), "model": Field("the model that arm was set to, empty for Claude Code's own", "2026-12-22", safe=True, mark=NAME, sent_as="arm_model"), "share": Field("the percentage of runs the trial takes", "2026-12-22", safe=True, mark=NUMBER), "effort": Field("the effort that arm started at, where the trial names one", "2026-12-25", safe=True, mark=NAME, sent_as="arm_effort"), "trial": Field("a short hash of the settings of the trial", "2026-12-25", safe=True, mark=ID), "decides": Field("the figure that decides the trial", "2026-12-25", safe=True, mark=NAME), "guards": Field("the figures that must not get worse", "2026-12-25", safe=True, mark=NAME), "later": Field("true where the trial draws at the second round", "2026-12-25", safe=True, mark=NUMBER), "together": Field("true on `done` of a review, where `security` reads before anything goes back", "2026-12-23", mark=NUMBER), "conflict": Field("true where an agent writes to get past a conflict", "2026-12-25", mark=NUMBER), "arm_settings": Field("what each arm of a trial starts on: its model and effort, and the prompt files where those are on trial", "2026-12-29"), "why": Field("`trial.why`, where the trial sets it", "2026-12-29")},
     ),
     "suite_hung": Event("2026-12-22", "`workshop suite` stopped a command that made no progress or ran past its total limit, and freed the line for full test suites.", {"command": Field("the program's name, or `qa`, without its arguments"), "held": Field("the seconds it had the line", mark=NUMBER)}, {"why": Field("`idle` for no progress, or `limit` for the total limit", "2026-12-23", mark=NAME)}),
     "swept": Event("2026-11-01", "A scheduled look at a repo ended.", optional=ENDED),
@@ -386,6 +387,7 @@ EVENTS = {
     "went_on": Event("2026-12-01", "A run held on a prompt in its agent's pane went on by itself, as the agent had since finished its step.", {"step": STEP, "reason": Field("why it had held")}),
     "unresolved": Event("2026-12-14", "A tick found a host that doesn't resolve, so it did nothing, or found that names resolve again. Logged when that changes, not every tick.", {"reason": Field("which hosts and nameservers, empty once names resolve again")}),
     "watch_stopped": Event("2026-11-30", "The watch on a delivery's PR ended.", {"reason": Field("`merged`, `closed`, `dropped`, `removed`, `turned off` or `days up`", mark=NAME)}),
+    "lock_held": Event("2026-12-29", "The tick had the lock for 50 seconds or more in one hold. A tick logs it once, for its longest hold.", {"seconds": Field("how long that hold was", mark=NUMBER), "parts": Field("the seconds of each part in that hold, by name and longest first", mark=NUMBER)}),
     "lock_waited": Event("2026-12-28", "A command got its turn at the lock of workshop, or gave up. The tick logs none for itself.", {"command": Field("the command, with the work item or PR it names"), "seconds": Field("how long it waited for the lock", mark=NUMBER)}),
     "looks_saved": Event("2026-12-28", "A timed tick ended with no lock or in a pause, so what the Operator found waits for a later tick.", {"looks": Field("how many looks this tick saved", mark=NUMBER)}),
     "looks_used": Event("2026-12-28", "A tick applied looks that an earlier tick saved.", {"looks": Field("how many it applied", mark=NUMBER)}),

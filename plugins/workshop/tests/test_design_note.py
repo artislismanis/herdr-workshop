@@ -39,7 +39,7 @@ class Rounds(Case):
         return self.finish_agent(run, run.step_agent, "build")
 
     def qa(self, run, code):
-        (self.kept() / "qa.exit").write_text(f"{code}\n")
+        (self.records() / "qa.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def review(self, run, found=ONE, verdict="CHANGES_NEEDED"):

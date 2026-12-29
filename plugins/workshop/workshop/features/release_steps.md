@@ -18,7 +18,7 @@ A step under a `Before the merge` or `By you:` heading counts too. `Before the m
 At low or medium risk, the Principal can settle a `release` gate. It can also settle the checks left after the merge. It runs `workshop prove <[repo/]key> "<proof>" ...`, with one proof for each step.
 
 - Workshop writes each proof on the work item. It also writes it in the event log and [the decision log](audit.md).
-- The board lists the gate under With people, and you get no notice.
+- While a Principal chat runs, the board lists the gate under With the Principal. You get no notice. With no chat, the gate is yours.
 - You keep the gate at high risk or with no risk label. You keep it for a `By you:` step or an unreadable list. A lower label changes nothing for a run prepared or started at high risk.
 - Workshop reads the risk and the steps again as the command runs. A stricter reading gives the gate back to you.
 - The first answer holds, whether you or the Principal gave it.

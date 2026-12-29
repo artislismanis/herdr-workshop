@@ -86,8 +86,8 @@ class Events(unittest.TestCase):
         logged["step"].add("peak_context")  # spread in only where a round recorded one
         logged["step"].add("together")  # spread in only for the two reviews
         logged["step"].add("conflict")  # the store adds this, for an agent on a conflict
-        logged["step"] |= {"arm", "model", "share", "effort", "trial", "decides", "guards", "later"}  # the store adds these, and `step` below, for a step on trial
-        logged["trial_verdict"] |= verdict.logged(verdict._judged(verdict.Trial("qa", "a1"))).keys()
+        logged["step"] |= {"arm", "model", "share", "effort", "trial", "decides", "guards", "later", "arm_settings", "why"}  # the store adds these, and `step` below, for a step on trial
+        logged["trial_verdict"] |= verdict.logged(verdict._judged(verdict.Trial("qa", "a1")), 0).keys()
         logged["week_figure"] |= week_figures.rows([], 0, WORK)[0].keys()
         logged["spend_day"] |= set(spend_day.MIX)
         logged["held"] = {"held_as", "step"}.union(*(logged.pop(kind) for kind in events.HELD_AS))

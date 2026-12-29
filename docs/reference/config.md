@@ -11,6 +11,10 @@ Workshop reads its keys from `~/.config/workshop/config.toml`. Each part of this
 
 Copy [`config.example.toml`](../../plugins/workshop/config.example.toml) to start, or [an example for your setup](../how-to/config-examples.md). After a change, run `workshop doctor --no-launch`.
 
+`workshop doctor` warns of each key it doesn't know, and a warning fails nothing. It checks the top level, `[repos.<name>]` and `[operator]`. The warning names a known key there that is close to yours.
+
+A command also stops at its start where one of these is wrong. `max_active` and `max_waiting` take a whole number, 0 or more. `done_hours`, `operator.stops_usd` and `operator.daily_usd` take a number, 0 or more.
+
 ## Top-level keys
 
 Put these at the top of the file, above each table.
@@ -21,15 +25,17 @@ Put these at the top of the file, above each table.
 | `max_waiting` | With this number of items waiting on you, no new work starts | `0`, off |
 | `max_load` | With the load on the machine above this, no new work starts | `0`, off |
 | `done_hours` | How long done work stays on the [board](board.md) | `24` |
+| `test_cores` | The cores that [all test runs share](commands.md#sharing-the-cores). A whole number from 1 to the cores of the machine | three quarters of them, rounded down, at least 1 |
 | `comment_prefix` | Starts each comment workshop posts. It can't be blank | `"[ai]"` |
-| `max_usd` | What one run may [spend](cost-and-trust.md#cost) before it stops for you. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
-| `budget_stop` | `false` gives a notice at the budget in place of a stop | `true` |
+| `max_usd` | The budget of one run. At 80% and 100% of it you get a [notice](cost-and-trust.md#cost). At 200% the run stops for you, once. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
+| `budget_stop` | `false` takes away the stop at twice the budget. The notices stay | `true` |
 | `prose_skill` | The skill agents load to write cards, PR text and replies | `"say-less:prose"` |
 | `update_checkouts` | `false` [leaves your main checkouts](../how-to/run-on-a-schedule.md#keep-checkouts-level) where they are | `true` |
 | `quiet_minutes` | An agent that shows nothing new for this long gets told to go on | `20` |
 | `herdr_socket` | The herdr server workshop runs on. Change it with no run live | `"~/.config/herdr/herdr.sock"` |
 | `prompt_minutes` | An agent at a prompt for this long stops the run for you | `10` |
 | `stall_minutes` | An agent with no commit for this long gets a mark on the board | `45` |
+| `agents_skip_memory` | [Memory files](../../plugins/workshop/workshop/features/agents_skip_memory.md) that the agents of a run leave out. What each imports with `@` goes too. Each is a full path or starts with `~/` | `[]` |
 
 ## `[focus]`
 
@@ -65,7 +71,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `scratch` | `true` lets a [live check](../how-to/deploy.md) run here. Keep real work out | off |
 | `sweeps.<sweep>` | How often a [sweep](../how-to/run-on-a-schedule.md#maintain) runs: `weekly`, `monthly` or `manual` | none |
 | `environments.<branch>` | The [place a merge to the branch goes to](../how-to/deploy.md), `prod` or `preprod`. Set it and the whole default goes, so list each branch | `prod` for `main` and `master`. `preprod` for `dev` and `preprod` |
-| `max_usd` | What one run here may spend. `0` is off | the top-level `max_usd` |
+| `max_usd` | The budget of one run here. `0` is off | the top-level `max_usd` |
 | `budget_stop` | The same as the top-level key, for this repo | the top-level `budget_stop` |
 | `prose_skill` | The same as the top-level key, for this repo | the top-level `prose_skill` |
 | `quarantine_after` | Failed runs in a row before workshop [sets a work item aside](../how-to/send-work-back.md#a-work-item-that-keeps-failing). `0` is off | `3` |
@@ -74,6 +80,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `never_holds` | Files and parts that never make a work item wait | `[]` |
 | `qa_minutes` | How long `qa` may take | the limit of the step, else `45` |
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
+| `test_runners` | More commands that run tests here, such as `["npx jest", "go test"]`. A hook [refuses an agent each one](safety.md#an-agents-test-commands) outside `workshop suite` | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |
 | `key_files` | Paths and patterns of [key files](../../plugins/workshop/workshop/features/key_files.md). A PR that changes one waits for you, not the Principal. Files that set rules or change checks always count | `[]` |
 | `second_check` | A [fresh agent checks the PR](../../plugins/workshop/workshop/features/second_check.md) at each risk you list. It takes `medium` and `high` | `[]`, no check |
@@ -105,6 +112,7 @@ Commands workshop runs [as you](pipelines.md#pipelines), with no agent. Each one
 | `<step>` | The command for a step of kind `command`, by its id | off |
 | `qa` | The [checks of the repo](../how-to/write-a-qa-command.md), as text or a list | off, and workshop skips `qa` |
 | `touched.<pattern>` | The command for [tests that match](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches), with `{files}` in it | off |
+| `whole_repo` | One command for [the tests that read the whole repo](../how-to/write-a-qa-command.md#tests-that-read-the-whole-repo). The builder and `qa` run it. Needs `qa` | off |
 | `test` | Runs one test, with its id in `$TEST` | off |
 | `preflight` | Runs before `qa`. If it fails, the run stops | off |
 | `logs` | Prints the logs for the `logs` sweep | off |
@@ -161,7 +169,7 @@ Replaces one [cell of the profile table](pipelines.md#pipelines), such as `S-low
 | `drop` | Steps to take out | `[]` |
 | `insert.<step>` | A step to add, with the step it goes after | none |
 | `rounds` | Times the work can go back to `build` | the limits of the pipeline |
-| `max_usd` | What a run may spend. A `max_usd` in the repo or at the top level goes first | off |
+| `max_usd` | The budget of a run. A `max_usd` in the repo or at the top level goes first | off |
 | `ladder` | The [efforts and models](../../plugins/workshop/workshop/features/ladder.md) a build climbs as it comes back | none |
 | `second_ai_review` | `true` has a fresh agent read each draft PR | `false` |
 | `reviewers` | The number of agents that [read the change](../../plugins/workshop/workshop/features/panel.md), from 1 to 3 | `1` |
@@ -228,6 +236,7 @@ An `agent` step takes most keys, and workshop refuses a key its kind can't take:
 | `trial.later` | `true` starts the trial at the second round | `false` |
 | `trial.decides` | The figure that decides it | `"cost"` |
 | `trial.guards` | The figures that must not get worse | `["later_bugs", "ci_failures"]` |
+| `trial.why` | One line on why you run it, of 200 characters at most. [It goes to your telemetry store](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine) | none |
 
 ## `[jira]`
 

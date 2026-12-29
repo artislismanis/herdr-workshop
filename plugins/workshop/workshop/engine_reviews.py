@@ -1,5 +1,6 @@
 """Reviews: of other people's PRs, your review of a delivery and its handover, replies to comments, and the shadow verdict."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -62,6 +63,13 @@ class Reviews:
             self.store.event(run, "check_failed", reason=str(failed))
         return run
 
+    def _open_review(self, run: Run, work: Path, against: str, reload: bool) -> list[dict[str, Any]]:
+        def made(pane: str) -> None:
+            run.review_panes.append(pane)
+            self.save(run)
+
+        return self.tools.open_review(run.pane, work, against, reload, made)
+
     def review(self, run: Run, fresh: bool = False) -> str:
         """Opens the change in hunk with the reviewer's notes on it."""
         if not run.pr and run.stands not in ("stop", "wait"):  # a stopped run's card opens its diff
@@ -71,7 +79,7 @@ class Reviews:
         if self.tools.review_open(work) and not fresh:  # reloading would drop what's been added since
             return "Already open in hunk."
         # A PR shows what GitHub shows: against where it branched, not against wherever its base has got to.
-        files = self.tools.open_review(run.pane, work, self.tools.fork_point(work, run.base), fresh)
+        files = self._open_review(run, work, self.tools.fork_point(work, run.base), fresh)
         self.tools.point_review(work, run.step_pane or run.pane)  # your comments go to whoever answers for the change
         written = []
         for name, mark in (("notes.json", ""), ("security-notes.json", "security: ")):
@@ -96,11 +104,11 @@ class Reviews:
             moved = run.judged_at and (not report.exists() or report.lstat().st_ctime_ns != run.judged_at)
             why = "it changed after the verdict was taken." if moved else ""
         else:
-            why = self._late_change(run, report) if report.exists() else ""
+            why = self._late_change(run, report, text) if report.exists() else ""
         return "" if why else text, why
 
-    def _late_change(self, run: Run, report: Path) -> str:
-        """Why a report, already read, gives no verdict, or nothing: features/second_check.md."""
+    def _late_change(self, run: Run, report: Path, text: str) -> str:
+        """Why a report, already read as `text`, gives no verdict, or nothing: features/second_check.md."""
         if report.parent.is_symlink() or report.is_symlink():
             return "it or its folder is a link."
         if report.parent.lstat().st_ino != run.folder_ino:
@@ -108,7 +116,7 @@ class Reviews:
         changed = report.lstat().st_ctime if report.exists() else 0.0  # before the transcripts, which take time to read
         if not (ended := self.tools.turn_end(Path(run.worktree), self.store.files(run), run.begun)):  # not `started_at`, which moves on once a turn's cost is logged
             return "the end of its agent's turn can't be read."
-        return "it changed after its agent ended the turn." if changed > ended else ""
+        return "it changed after its agent ended the turn." if changed > ended and hashlib.sha256(text.encode()).hexdigest() != run.noted_report else ""
 
     def _suite(self, run: Run) -> str:
         """What a second AI review is told to run: less where CI passed on the very files it reads."""
@@ -236,6 +244,10 @@ class Reviews:
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
         ]), "question")
 
+    def _gives_check(self, run: Run, step: dict[str, Any]) -> bool:
+        """Whether this step writes the report of a second check, which is the last step of its run."""
+        return bool(run.check_of) and step["id"] == run.pipeline["steps"][-1]["id"]
+
     def _finish_check(self, run: Run) -> None:
         """Writes what the second check said into the folder of the run it read, and records it, as only that lands the PR. The tick sends a not safe back."""
         from .features import blocking_lines, second_check  # here, as `workshop update` loads no feature file
@@ -244,14 +256,15 @@ class Reviews:
         report = self._report(run, step)
         text, late = self.reviewer_report(run)
         said, untested = check_verdict(text), "\n".join(section(text, "not tested")).strip()
+        layout = layout_fault(text)
         weighed = said == "NOT_SAFE" and blocking_lines.asked(self, run, step)  # a SAFE with a blocking finding stays unclear
         lacks = blocking_lines.lacking(text) if weighed else {}
         text = as_notes(text, lacks) if lacks else text  # never in the report itself, as one that changed gives no verdict
         found, blocks_of = findings(text) or [], finding_blocks(text)
         blocking = {f["id"]: blocks_of[f["id"]] for f in found if f["kind"] in BLOCKS}
         safe = said == "SAFE" or bool(weighed and found and all(f["kind"] == "note" for f in found))
-        why = "" if said else "it needs one verdict line outside code, and a `## Findings` section that holds findings alone."
-        if safe and (not untested or blocking):
+        why = layout.said if layout else ""
+        if safe and not layout and (not untested or blocking):
             why = "a SAFE needs nothing blocking, no `needs you` and a `## Not tested` section."
         why = late or why  # a refused report has no words, so what they lack says nothing
         if run.read_head != run.start:  # moved before the agent was first prompted
@@ -285,10 +298,10 @@ class Reviews:
 
     def _check_again(self, run: Run, what: str = "") -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
+        delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
         if what:
             self._intervened(run, what)
-        if self.store.exists(run.repo, run.check_of):
-            delivery = self.store.load(run.repo, run.check_of)
+        if delivery:
             delivery.check_tried = ""
             self.save(delivery)
         return self._drop(run, "A stopped check never carries on, so a new one starts.", person=False)

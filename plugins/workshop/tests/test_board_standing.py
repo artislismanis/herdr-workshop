@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import curses
 import unittest
 from unittest import mock
 
@@ -133,6 +134,7 @@ class Snoozing(Standing):
         self.board.press(ord("z"))
         text = joined(self.board.note(WIDE))
         self.assertTrue(all(word in text for word in ("hour", "working day", "changes")))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.waiting(), [])
 
@@ -142,7 +144,7 @@ class Folding(Standing):
         delivery = make("5", "finished", pr="u")
         helper = make("reply-5", "wait", pr="u", replying=True, reason="Which?")
         self.put(delivery, helper, prs=[pr("u", mine=True, state="draft")])
-        self.assertEqual(self.under(DELIVERY, "Needs you"), [("r", "reply-5")])
+        self.assertEqual(self.under(DELIVERY, "Needs you"), [("r", "reply-5"), ("r", "5")], "each asks, so each has a row")
         for width in (80, 120):
             self.board.tab = DELIVERY
             self.assertIn("[reply]", joined(self.board.lines(width)))

@@ -54,7 +54,9 @@ A checker gets [the deny list of every agent](../../../../docs/reference/safety.
 
 In auto mode, Claude Code sends the deny rules of a session to a server. Too long a list stops the checker at its first command. Claude Code does not say what the limit is.
 
-A settings file of 198,320 bytes worked, and one of 339,064 did not. Tests keep a sample checker under 200,000 bytes, inside a live check and outside. They count their temp folder as `/tmp`, as the rules repeat its path. Each open check adds to a real one.
+A settings file of 198,320 bytes worked, and one of 339,064 did not. Each open check makes the settings file of a checker longer.
+
+Tests hold the settings file of a sample checker under 200,000 bytes, inside a live check and outside. The rules repeat the path of the temp folder, so the tests measure as if it were `/tmp`. They leave out the rules that a temp folder deeper than `/tmp` adds.
 
 To refuse more, write one broad rule and not one for each command.
 
@@ -96,6 +98,22 @@ A broken `second-checks.json` stops every new check. One that holds `[]` or `nul
 
 A new commit gets a new check, unless a waiting merge made it by bringing in the base cleanly. The new check reads the lines added since the last check, and says whether each old fault holds. Lines from the base don't count. Where the old commit has left the history, it reads the whole change.
 
+### A report with the wrong layout
+
+Before it ends its turn, a checker runs `workshop check-layout <report>` on its own report. The command changes nothing. It tests these rules:
+
+- One line outside code starts with the word `verdict`, in any case. It reads `VERDICT: SAFE` or `VERDICT: NOT_SAFE`.
+- Each code block is closed. In code or not, the last `VERDICT:` line says `SAFE` or `NOT_SAFE`.
+- The report has one `## Findings` section. It holds findings alone, and no finding sits outside it.
+- Each finding has its own id and a heading such as `### F1 blocking: one line`.
+- Outside code, no line under `## Findings` starts with `blocking`.
+
+The command ends with 0 for a right layout and 2 for a report it can't read. For a wrong layout, it prints the rule and the line, then ends with 1. The checker mends its report and runs the command until it gets 0.
+
+Workshop tests the same rules once the turn has ended. A wrong layout then stops the check, and workshop never asks for a mend. The stop gives the rule and the line, but no text from the report.
+
+Lines count from 1. Where a part is missing, the line is the last one. A `SAFE` can pass the command and still lack [what it needs](#what-it-writes) to count.
+
 ### Who can write the report
 
 Deny rules let only the checker write in the run folder of its check. That folder holds its checkout and report. The run folder of a [second AI review](../../../../docs/reference/workflow.md) is guarded the same way. All agents can still read a report with `Read`.
@@ -113,6 +131,8 @@ Workshop reads that from its saved runs and never asks GitHub. Where no saved ru
 ### Workshop refuses a changed or swapped report
 
 Workshop takes no verdict from a report that changed after its agent ended the turn. It reads from the transcript when the agent last replied. It refuses a report whose change time is later than that.
+
+The tests of an agent can wait for [cores](../../../../docs/reference/commands.md#sharing-the-cores). Workshop then adds the length of that wait to the report. It keeps a hash of the whole report with that line in it. A report that still has that hash can be newer than the last reply. Workshop clears the hash before it gives the agent a new turn. The old report then has to pass the check on its change time.
 
 A reply in a talk or a session of yours never counts. `touch` can't set a change time back. A check also stops where workshop can't read the reply.
 
@@ -172,3 +192,7 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
 
 You can [stop a running check with a note](note.md#--stop-ends-a-check-or-a-review), then drop it.
+
+### A check that waits
+
+A check waits while workshop can't read the [run file](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read) of the run it checks. It keeps its report, and goes on once you mend the file. Until then, workshop refuses `retry`, `answer` and `override` on a stopped check.

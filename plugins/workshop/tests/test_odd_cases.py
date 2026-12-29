@@ -157,10 +157,11 @@ class Logged(Case):
         self.finish_agent(run, run.step_agent, "ai-review", f"{again}\n## Addressed\n\n- F1 fixed: app.py:1\n\nVERDICT: CHANGES_NEEDED\n")
         self.assertEqual([e["causes"] for e in self.events("send_back_cause")], [["plan"], ["build"]])
 
-    def test_a_finding_dropped_by_the_check_logs_the_cause_given(self):
-        self.tools.replies = ["F1 | DROP | app.py:1 handles it"]
-        run = self.reviewed("Traced to: build")
-        self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\nVERDICT: PASS\n")
+    def test_a_finding_an_older_version_dropped_logs_the_cause_given(self):
+        run = self.to_verify()
+        saved = {"id": "F1", "summary": "it breaks", "reason": "app.py:1 handles it", "cause": "build"}
+        (self.kept() / "checked.json").write_text(json.dumps([saved]), encoding="utf-8")
+        run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", f"{report()}VERDICT: PASS\n")
         self.assertEqual([(e["id"], e["outcome"], e["cause"]) for e in self.events("finding")], [("F1", "dropped", "build")])
 
     def test_no_cause_is_unknown_and_still_sends_the_work_back(self):
@@ -172,7 +173,7 @@ class Logged(Case):
     def test_a_ledger_from_before_causes_loads_and_logs_unknown(self):
         old = {"id": "F9", "kind": "blocking", "summary": "old", "files": [], "step": "ai-review", "round": 1, "model": "", "outcome": "", "reason": "", "settled": 0, "tree": "", "logged": False}
         run = self.to_verify()
-        (self.kept() / "findings.json").write_text(json.dumps({"F9": old}), encoding="utf-8")
+        (self.records() / "findings.json").write_text(json.dumps({"F9": old}), encoding="utf-8")
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "## Findings\n\n## Addressed\n\n- F9 fixed: app.py:1\n\nVERDICT: PASS\n")
         self.assertEqual([(e["id"], e["cause"]) for e in self.events("finding")], [("F9", "unknown")])
 

@@ -55,7 +55,6 @@ class Delivery(Prompts):
         return self.assert_packed(self, self.engine, self.run, name)
 
     def round_two(self):
-        self.tools.replies = ["F1 | KEEP | real"]
         self.finish("build", "Done\n")
         self.finish("ai-review")
         self.finish("security", "## Findings\n\n### F1 blocking: An injection\n\nIn a.py:3.\n\nVERDICT: CHANGES_NEEDED\n")
@@ -125,7 +124,6 @@ class Delivery(Prompts):
 
     def test_a_failed_build_logs_why_and_points_to_no_earlier_pack(self):
         self.start()
-        self.tools.replies = ["F1 | KEEP | real"]
         self.finish("build", "Done\n")
         self.finish("ai-review", "## Findings\n\n### F1 blocking: wrong\n\nVERDICT: CHANGES_NEEDED\n")
         self.finish("security")
@@ -171,7 +169,7 @@ class Someones(Prompts):
         with mock.patch.object(PullRequestSource, "details", return_value=self.details):
             run = self.engine.start("r", "pr-7", self.root, "main", load("review"), PullRequestSource(self.root), commands={"qa": "make test"}, pr=self.URL, restart=self.engine.store.exists("r", "pr-7"))
         files = self.engine.store.files(run)
-        (files / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         return run, files
 

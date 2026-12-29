@@ -232,7 +232,7 @@ class Lands(Case):
                         board = SimpleNamespace(store=self.engine.store, viewing=str(path))
                         self.assertIn(str(path), Board.reports(board, run))
                         self.assertTrue(Board.viewed(board, 80))
-                        list(_rounds(path.parent, run, []))
+                        list(_rounds(path.parent, self.engine.store.records(run), run, []))
                         with contextlib.redirect_stdout(io.StringIO()), mock.patch("workshop.finishing.pick", side_effect=AssertionError):
                             self.assertEqual(finish_reply(self.engine, run, str(self.root), self.root), 1)
 
@@ -967,15 +967,15 @@ class Lands(Case):
         self.tick()
         self.assertEqual((len(self.tools.notes), self.merged), (1, []))
 
-    def test_a_merge_of_yours_that_errors_after_landing_still_raises(self):
+    def test_a_merge_of_yours_that_errors_after_landing_is_told_as_merged_and_not_credited_to_the_tick(self):
         def merge_then_fail(url, admin, sha):
             self.tools.pr["state"] = "MERGED"
             raise ToolError("HTTP 502")
 
         self.tools.merge, self.engine.person, self.tools.pr["reviewDecision"] = merge_then_fail, True, "APPROVED"
         self.tools.pr["isDraft"] = False
-        with self.assertRaises(ToolError):
-            merge(self.engine, self.cfg(), URL)
+        self.assertIn(f"Merged {URL}", merge(self.engine, self.cfg(), URL))
+        self.assertEqual(self.kinds("merged_by_tick"), [])
 
 
 if __name__ == "__main__":

@@ -350,7 +350,7 @@ class StaysWhereItIs(EarlyReset):
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source, commands={"qa": "false"})
         run = self.finish_agent(run, AGENT, "tasks", "VERDICT: READY\n")
         run = self.finish_agent(run, run.step_agent, "build")
-        (self.engine.store.files(run) / "qa.exit").write_text("1\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("1\n", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.current["id"]), ("stop", "qa"), run.reason)
         self.assert_stays(run)

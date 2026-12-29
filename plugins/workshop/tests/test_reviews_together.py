@@ -1,5 +1,6 @@
 import isolation  # noqa: F401
 import json
+import random
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from workshop import operator, profiles  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import note  # noqa: E402
 from workshop.proof import disputed  # noqa: E402
+from workshop.said import PERSON, PRINCIPAL  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools  # noqa: E402
@@ -383,7 +385,7 @@ class OldState(Case):
         ai = self.run.pipeline["steps"][1]
         (self.files / "ai-review.md").unlink()
         self.engine._record_findings(self.run, ai, "waved", "x")
-        kept = [one["tree"] for one in ledger.load(self.files / ledger.FILE).values()]
+        kept = [one["tree"] for one in ledger.load(self.engine.store.record(self.run, ledger.FILE)).values()]
         self.assertTrue(kept and all(kept), kept)
 
     def test_a_run_on_a_pr_is_never_paired(self):
@@ -501,6 +503,47 @@ class Restacked(Case):
         self.assertNotIn(told, self.sent("restack"))
         self.moved()
         self.assertIn(told, self.sent("build"))
+
+    def restack_after_your_note(self, words="Do it the other way"):
+        self.stack()
+        self.through("Done\n", NEEDS, PASS)
+        self.clash_below()
+        self.run = self.engine.retry(self.run, words, to="build")
+        self.assertEqual(self.at(), "restack")
+
+    def test_the_step_after_restack_is_told_of_your_note(self):
+        self.restack_after_your_note()
+        self.assertNotIn("feedback.md", self.sent("restack"))
+        self.moved()
+        self.assertEqual(self.at(), "build")
+        self.assertIn("feedback.md", self.sent("build"))
+        self.finish()
+        self.assertFalse(self.run.heed_note)
+
+    def test_restack_is_never_told_of_a_note_and_never_clears_it(self):
+        for seed in range(40):
+            with self.subTest(seed=seed):
+                self.setUp()
+                rand = random.Random(seed)
+                self.restack_after_your_note("".join(rand.choices("abc .`{}\n#é", k=rand.randint(1, 60))) + "x")
+                self.run.sender_who = rand.choice((PERSON, PRINCIPAL, ""))
+                way = rand.choice(("at once", "gone", "late", "failed"))
+                if way == "gone":
+                    self.tools.statuses[self.run.step_agent] = "gone"
+                elif way == "late":
+                    self.engine.clock = lambda: 4000.0
+                if way in ("gone", "late"):
+                    self.run = self.engine.advance(self.run)
+                elif way == "failed":
+                    self.finish(report("FAILED"))
+                    self.run = self.engine.retry(self.run, rand.choice(("", "Take their side.")))
+                self.assertEqual((self.at(), self.run.heed_note), ("restack", True))
+                self.assertEqual(self.count("restack"), 1 if way == "at once" else 2)
+                for n in range(1, self.count("restack") + 1):
+                    self.assertNotIn("feedback.md", (self.files / f"prompt-restack-{n}.md").read_text())
+                self.moved()
+                self.assertEqual((self.at(), self.run.heed_note), ("build", True))
+                self.assertIn("feedback.md", self.sent("build"))
 
     def test_what_became_of_a_protected_diff_is_still_told_after_restack(self):
         self.goes_back(held="usage")

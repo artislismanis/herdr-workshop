@@ -12,11 +12,13 @@ Do not edit any file except your report. Files in your scratchpad are fine.
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 The work item is in `{run}/work-item.md`. The change is `git diff {from}`, which takes in what's committed and what isn't, and the new files `git status` lists. Review both. If `{run}/qa.md` exists, the repo's checks ran and passed, so read it rather than running them again. Otherwise run them.
 
 When `{run}/evidence.md` exists, judge every acceptance criterion yourself from the evidence there, rerunning what you can. An unmet criterion is `blocking`. Where it shows a bug's two test runs, read both and rerun the test with the change in place. A base run that is red for the wrong reason, such as an import error rather than the bug, is `blocking`.
+
+Where `{run}/evidence.md` has the builder's `Came back:` line, check it and any `Forms:` line against the test. Run the search of the git log again, for the functions the change edits, or its files where it edits none. Each of these is `blocking`, with the line `Always blocks: empty test`, as the test proves nothing of that form: `Came back:` says `no` and you find an earlier fix of this bug, `Forms:` lists a form that the test doesn't cover, or none of its forms is from the earlier fix.
 
 A finding is `blocking` only where its body has all three of these lines, each with words after the colon:
 
@@ -51,7 +53,7 @@ Workshop commits what's left and leaves generated files such as `__pycache__` ou
 
 Write your report to `{run}/ai-review.md`:
 
-Workshop checks each new `blocking` finding against the code before it sends work back, and moves one it drops to `## Checked and dropped`, with the reason. Write no such section yourself.
+Workshop moves only a finding settled in an earlier round to `## Checked and dropped`, with the reason. Write no such section yourself.
 
 - What you checked.
 - A `## Findings` section with what is wrong, or nothing under it. Each finding is a heading such as `### F1 blocking: one line`, with free text below that gives the file and line. Findings stand on their own. An id is `F` and a number, and each finding has its own. Put no other `###` heading in this section. The kinds are:

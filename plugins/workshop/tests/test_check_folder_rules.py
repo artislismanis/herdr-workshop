@@ -43,8 +43,18 @@ def writes(path):
 
 
 LIMIT = 200_000  # bytes. Auto mode refused a checker at 339,064 and took one at 198,320: features/second_check.md
-TEMP = os.fsencode(Path(isolation.ROOT).parent)  # its length would change the size of the file: features/second_check.md
+TEMP = Path(isolation.ROOT).parent  # its length and depth would change the size of the file: features/second_check.md
 WRAPS = ("env {}", "env GH_HOST=x {}", "sh -c '{}'", 'bash -c "{}"', "bash -lc '{}'", "zsh -c '{}'")
+
+
+def size_in_tmp(text, temp=TEMP):
+    """The bytes a settings file would have with its temp folder at `/tmp`, which has no folder above it to start a short path from."""
+    names = temp.parts[1:]
+    short = tuple(f"Bash(*{before}{'/'.join(names[start:])}/workshop-tests-" for start in range(1, len(names)) for before in ("./", " ", ">", "=", '"', "'"))
+    for rule in json.loads(text)["permissions"]["deny"]:
+        if rule.startswith(short):
+            text = re.sub(re.escape(json.dumps(rule)) + r",\s*", "", text)
+    return len(text.replace("/".join(names), "tmp").encode())
 
 
 class Folders(unittest.TestCase):
@@ -104,7 +114,7 @@ class Folders(unittest.TestCase):
             called.side_effect = lambda *a, **k: str(work / ".git") if a[0] == "git" else ""
             Tools().start_agent("a", "p1", files, work=work, launch=launch, before=before, flag=flag, **({"own": own} if own else {}))  # the base has no `own`
         local = work / ".claude" / "settings.local.json"
-        self.sizes = [len(path.read_bytes().replace(TEMP, b"/tmp")) for path in (flag, local)]
+        self.sizes = [size_in_tmp(path.read_text(encoding="utf-8")) for path in (flag, local)]
         return json.loads(flag.read_text()), json.loads(local.read_text())
 
     def assert_kept_out(self, settings):
@@ -187,6 +197,12 @@ class Folders(unittest.TestCase):
                 for command in (act, *(wrap.format(act) for wrap in WRAPS)):
                     self.assertTrue(refused(settings, f"workshop suite -- {command}"), command)
             self.assertLess(sum("env *gh " in rule for rule in settings["permissions"]["deny"]), 3)
+
+    def test_a_checker_may_test_the_layout_of_its_own_report(self):
+        words = ["check-layout", str(self.check / "check.md")]
+        self.assertFalse(tools.refuses_words(words))
+        for settings in self.checker():
+            self.assertFalse(refused(settings, " ".join(["workshop", *words])))
 
     def test_a_checker_is_refused_every_push_behind_a_wrapper(self):
         for settings in self.checker():
@@ -290,6 +306,17 @@ class Folders(unittest.TestCase):
         for name, size in zip(("flag file", "local file"), old):
             self.assertLess(size, LIMIT, f"the {name} of a checker is {size:,} bytes")
         self.assertEqual(old, none)
+
+    def test_the_size_is_the_same_wherever_the_temp_folder_is(self):
+        def saved(temp, indent):
+            folder = Path(temp, "workshop-tests-x", "runs", "repo--check-DE-1")
+            return json.dumps({"permissions": {"deny": [*tools._short_paths(folder), *tools._check_bash(f"{folder}/"), f"Edit(/{folder}/**)"]}}, indent=indent)
+
+        for indent in (None, 2):
+            whole = len(saved("/tmp", indent).encode())
+            for temp in ("/tmp", "/var/tmp", "/home/someone/.cache/agent-tmp", "/tmp/a/tmp"):
+                with self.subTest(temp, indent=indent):
+                    self.assertEqual(size_in_tmp(saved(temp, indent), Path(temp)), whole)
 
     def test_a_checker_inside_a_live_check_stays_under_the_limit(self):
         def old_checks():

@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .pipeline import OUTER_STATE, config_path, state_root
+from .pipeline import OUTER_STATE, config_path, state_root, whole
 from .store import Store
 
 LINE = re.compile(r"^\s*[-*+] Live check: `(?P<recipe>[^`]+)` on `(?P<repo>[^`]+)`, \$(?P<budget>\d+(?:\.\d+)?)(?P<spans>(?:, with(?: `[^`]+`(?:,| and)?)+)?)\s*$")
@@ -53,6 +53,8 @@ def overlay_of(spans: list[str]) -> dict[str, Any]:
         found |= one
     if "pipeline" in found and not re.fullmatch(r"[\w-]+", found["pipeline"]):
         raise ValueError(f"`pipeline = {found['pipeline']}` is not a pipeline name.")
+    if not whole(found.get("max_active", 0), 0):
+        raise ValueError(f"`max_active = {found['max_active']}` is not a whole number, 0 or more.")
     return found
 
 
@@ -123,10 +125,10 @@ GITHUB_KEYS = ("agent_token_file", "read_only_token_file")  # paths only, so age
 
 def write_config(where: Path, name: str, table: dict[str, Any], overlay: dict[str, Any], github: dict[str, Any] | None = None) -> Path:
     """The config of a check: one repo table, the scratch repo's, with no token, the `delivery` pipeline and one run at a time unless the overlay says more. It keeps the token file paths of `[github]`. Mode 600."""
-    kept = {k: v for k, v in table.items() if k not in ("token", "scratch")}
-    made = {**kept, "pipeline": "delivery", "max_active": 1, **overlay}
+    kept = {k: v for k, v in table.items() if k not in ("token", "scratch", "max_active")}
+    made = {**kept, "pipeline": "delivery", **{k: v for k, v in overlay.items() if k != "max_active"}}
     files = {k: v for k, v in (github or {}).items() if k in GITHUB_KEYS}
-    text = "\n".join(["max_active = 1", "", "[live_check]", "inside = true", "", *(_toml("github", files) if files else []), *_toml(f"repos.{_key(name)}", made)])
+    text = "\n".join([f"max_active = {overlay.get('max_active', 1)}", "", "[live_check]", "inside = true", "", *(_toml("github", files) if files else []), *_toml(f"repos.{_key(name)}", made)])
     where.mkdir(parents=True, exist_ok=True)
     path = where / "config.toml"
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -34,6 +35,7 @@ source = "github"
 merge = ["S-low"]
 """
 FOLLOW_UP = {"number": 1, "state": "waiting", "repo": "r", "key": "1", "title": "Tidy up", "problem": "It is untidy.", "fix": "Tidy it."}
+HOLDS_NOTHING = re.compile(r"(?m)^workshop: (No run `[^`\n]+`, so nothing holds it|Its `Holds up:` line holds no run)\. Name each run as `<repo>/<key>`\.\n")
 
 
 class Tonight(unittest.TestCase):
@@ -70,7 +72,7 @@ class Tonight(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(list(argv))
-        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertEqual((code, HOLDS_NOTHING.sub("", err.getvalue()) if argv[0] == "ask" else err.getvalue()), (0, ""))
         return out.getvalue()
 
     def tonight(self):

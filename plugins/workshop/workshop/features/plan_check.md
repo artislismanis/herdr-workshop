@@ -56,3 +56,18 @@ Any other line outside a name gives the bare path. These give the bare path too:
 `wrong_list` counts those where a plan missed a change in a shared file. In the rest, neither plan did when its PR opened.
 
 The count has gaps. A conflict you fix by hand logs nothing. Changes pushed after the PR opens are not checked. Where one plan adds to a class or dict the other names, no clash is counted. A run whose plan check failed is left out.
+
+## Waits on shared files
+
+`workshop stats` has one line on them, and `--json` has them under `file_waits`. The line shows only once a run has waited. It counts from the whole log, older waits included.
+
+A wait starts at a `files_held` event of a run. A new reason in the same wait adds nothing. The wait ends at the first of these:
+
+- An `intervened` event of that run with `override`, which ends it by hand.
+- A `step` event of that run.
+- A `held` event of that run with `held_as` of `stop` or `wait`, as it stops. With `limit`, for a usage limit or the hourly limit of GitHub, the wait goes on.
+- A drop or a restart of that run.
+
+`hours` adds up the ended waits. `by_hand` counts those you ended with `override`. `open` counts waits with no end yet, which add no hours.
+
+A wait can also let go by itself, such as when the PR it waits for merges. The waiting run logs nothing then. So `hours` for that wait runs on to the next event above.

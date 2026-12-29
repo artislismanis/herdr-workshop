@@ -17,6 +17,7 @@ from fakes import Case
 from workshop import __main__ as cli, open_prs, tick
 from workshop.engine_base import LANDING, MERGES, MERGING
 from workshop.features import asks, merge_clash, question_guard
+from workshop.prs import MINE
 from workshop.shell import Offline, ToolError
 from workshop.tools import NoCommit, Tools
 
@@ -493,6 +494,68 @@ class LeftBy(World):
         with mock.patch.object(self.tools, "health", side_effect=ToolError("HTTP 500")):
             self.tick()
         self.assertEqual(self.left(), [url(2)])
+
+
+class Listed(World):
+    """A clash against the list of PRs the board reads, which never holds a closed one."""
+
+    def setUp(self):
+        super().setUp()
+        self.pr(1)
+        self.pr(2)
+        self.clash(1, 2)
+        self.tick()
+
+    def read(self, *numbers, polled_at=200.0, error="", others=0, merged=0):
+        items = [{"url": url(n), "state": "approved", "mine": True} for n in (*numbers, *range(900, 900 + others))]
+        items += [{"url": url(n), "state": "merged", "mine": True} for n in range(800, 800 + merged)]
+        self.engine.store.write("board.json", {"prs": {"polled_at": polled_at, "error": error, "items": items}})
+
+    def named(self):
+        return [one["prs"] for one in self.current()[0]], merge_clash.left_by(self.engine, url(1))
+
+    def test_a_pr_that_left_the_list_is_left_by_no_merge_and_is_back_with_no_new_trial(self):
+        both = ([[url(1), url(2)]], [url(2)])
+        self.read(1)
+        self.assertEqual(self.named(), ([], []))
+        self.tried = []
+        self.tick()
+        self.read(1, 2)
+        self.assertEqual((self.named(), self.tried), (both, []))
+
+    def test_no_read_or_a_failed_read_hides_no_clash(self):
+        both = ([[url(1), url(2)]], [url(2)])
+        self.assertEqual(self.named(), both)
+        for how in ({"polled_at": 0.0}, {"error": "HTTP 502"}):
+            with self.subTest(how=how):
+                self.read(**how)
+                self.assertEqual(self.named(), both)
+
+    def test_a_list_at_its_cap_hides_no_clash_and_merged_prs_do_not_count(self):
+        for others, merged, hidden in ((MINE - 1, 0, True), (MINE, 0, False), (MINE - 1, MINE, True)):
+            with self.subTest(others=others, merged=merged):
+                self.read(others=others, merged=merged)
+                self.assertEqual(self.named() == ([], []), hidden)
+
+    def test_an_untested_pair_goes_with_a_pr_that_left_the_list(self):
+        self.pr(3)
+        self.clashes[frozenset(("h1", "h3"))] = ToolError("unread")
+        self.tick()
+        self.assertEqual(len(self.current()[1]), 1)
+        self.read(1, 2)
+        self.assertEqual(self.current()[1], [])
+
+    def test_a_clash_names_no_pr_that_left_a_good_whole_list_and_any_other_read_hides_none(self):
+        rng, saved = random.Random(1655), self.saved()
+        for case in range(200):
+            listed = [n for n in (1, 2) if rng.random() < 0.5]
+            how = {"polled_at": rng.choice((0.0, 200.0)), "error": rng.choice(("", "HTTP 502")), "others": rng.choice((0, MINE - 3, MINE)), "merged": rng.randrange(3)}
+            with self.subTest(case=case, listed=listed, **how):
+                self.read(*listed, **how)
+                good = how["polled_at"] and not how["error"] and len(listed) + how["others"] < MINE
+                clash = [] if good and len(listed) < 2 else [[url(1), url(2)]]
+                self.assertEqual(self.named(), (clash, [url(2)] if not good or 2 in listed else []))
+                self.assertEqual(self.saved(), saved)
 
 
 class First(World):

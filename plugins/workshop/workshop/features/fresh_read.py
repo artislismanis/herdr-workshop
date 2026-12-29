@@ -108,11 +108,11 @@ def _start(engine: Engine, run: Run) -> None:
 
 
 def _launch(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model: str) -> tuple[int, str]:
-    work, checkout, inputs, files = Path(run.worktree), folder / "checkout", folder / "in", engine.store.files(run)
+    work, checkout, inputs = Path(run.worktree), folder / "checkout", folder / "in"
     inputs.mkdir(parents=True)
     given, missing = {}, []
     for name in GIVEN:
-        if text := operator.read(files / name):
+        if text := operator.read(engine.store.file(run, name)):
             given[name] = inputs / name
             given[name].write_text(text, encoding="utf-8")
     reports, seen = [], set()
@@ -147,7 +147,7 @@ def _launch(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model:
     alone = {"id": STEP, "read_only": True, "tools": CHECK_TOOLS}
     launch = launch_profile(alone, checkout, skills=False, hidden_tests=engine._kept_from(run, alone), tags=_tags(run, alone))
     effort, _ = _effort_and_ttl(step, False)
-    return engine.tools.start_reviewer(folder, checkout, model, effort, run.base, [], launch, run.fresh_read["limit"], [files])
+    return engine.tools.start_reviewer(folder, checkout, model, effort, run.base, [], launch, run.fresh_read["limit"], [engine.store.files(run), engine.store.records(run).parent])
 
 
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:

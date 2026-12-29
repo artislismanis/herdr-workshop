@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ STATUSES = ("pass", "fail", "unverified")
 NOTHING = {"", "-", "–", "—", "n/a", "none"}  # evidence that is none
 HEADER = {"criterion", "status"}  # the columns that make a line a header, not a row
 NOT_PASSED = re.compile(r"[\W_]*(fail|failed|unverified)[\W_]*", re.IGNORECASE)  # a whole cell, with any marks round the word
+FAILED = re.compile(r"[\W_]*(fail|failed)[\W_]*", re.IGNORECASE)
 # A failed test's output where the test, or the code it calls, isn't there. A missing attribute of None is a fault of its own. Node indents an error and can put a word in brackets after its name.
 CANNOT_RUN = re.compile(
     r"^[ \t]*(?:E\s+)?(?:[\w.]+\.)?(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|NameError"
@@ -25,6 +26,9 @@ CANNOT_RUN = re.compile(
 )
 CELL = re.compile(r"(?<!\\)\|")  # an escaped pipe belongs to its cell
 BUG = re.compile(r"^[-*\s]*\**Bug\**\s*:\**\s*yes\b", re.IGNORECASE | re.MULTILINE)
+EARLIER = re.compile(r"^[-*+`_\s]*(came back|forms)[*`_\s]*:(.*)$", re.IGNORECASE)
+# What the builder is told of these two lines, where the repo can run a regression test.
+EARLIER_ASK = "For a bug fix, look for an earlier fix like it, as a bug can come back in another form. Search the git log for the functions your fix changes, or for its files where it changes no function. Under `## Regression test`, add a `Came back:` line: `Came back: no` and what you searched, or the earlier fix and its commit. Where you name a fix, the test covers the old form of the bug and the new one. Then add a `Forms:` line with each form the test covers, at least two, and `;` between them, as in `Forms: <the new form>; <the form of the earlier fix>`. At least one is from the earlier fix."
 # Ways to get a test past without fixing anything. Calls, decorators and raises only, as tests often say "skip" or "retry".
 WEAKENINGS = {
     "skip": re.compile(r"^\s*@(unittest\.)?skip|\bmark\.skip|\braise\s+(unittest\.)?SkipTest\b|\bpytest\.importorskip\(|\bpytest\.skip\(|\bself\.skipTest\(|\b(it|test|describe)\.skip\b\s*[.(`]|\b(xit|xdescribe|xtest)\(|\bt\.Skip(Now|f)?\("),
@@ -43,13 +47,16 @@ JS_LIKE = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 DOC_LINE = re.compile(r"\*(\s|/|$)")  # not `*p = 1`, which is code
 
 
-def table(text: str, heading: str, columns: list[str], others: bool = True) -> list[tuple[str, list[str]]] | None:
+def table(text: str, heading: str, columns: list[str], others: bool = True, counts: Callable[[str], object] = NOT_PASSED.fullmatch) -> list[tuple[str, list[str]]] | None:
     """The rows under this heading: each line as written, and its cells by `columns`, then any past its header. None where no header is `columns` exactly.
 
-    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell. With `others` off, a table whose header lacks a `HEADER` column is left out whole. Only the second line of a table is its separator, so a later line of dashes starts no table: docs/reference/pipelines.md, "The PR description".
+    A row straight below another needs no first `|`. A row is left out only where its table has a `Finding` column and `counts` takes none of its cells. A header counts as a row too, unless it has both `HEADER` columns and `counts` takes none of its cells. With `others` off, a table whose header lacks a `HEADER` column is left out whole. Only the second line of a table is its separator, so a later line of dashes starts no table: docs/reference/pipelines.md, "The PR description".
     """
     lines = [line.strip() for line in section(text, heading, blanks=True)]
-    cells = [[cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if line.startswith("|") else [] for line in lines]
+    cells: list[list[str]] = []
+    for line in lines:
+        is_row = line.startswith("|") or ("|" in line and bool(cells and cells[-1]))
+        cells.append([cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if is_row else [])
     rows: list[tuple[str, list[str]]] = []
     header, found, left_out, other = columns, False, False, False
     for line, above, row, below in zip(lines, [[], *cells], cells, [*cells[1:], []]):
@@ -61,7 +68,7 @@ def table(text: str, heading: str, columns: list[str], others: bool = True) -> l
             other = starts and not known
         if known:
             header, found = names, found or names == columns
-        if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(NOT_PASSED.fullmatch, row))):
+        if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(counts, row))):
             continue
         named = dict(zip(reversed(header), reversed([*row, *[""] * len(header)][: len(header)])))
         rows.append((line, [*(named.get(name, "") for name in columns), *row[len(header):]]))
@@ -89,6 +96,35 @@ def criteria(text: str, heading: str = "acceptance criteria", others: bool = Tru
 def regression(text: str) -> tuple[str, list[str]] | None:
     """The test and the files to lay over the base, from `## Regression test`. None unless both are there."""
     return _named_test(section(text, "regression test"))
+
+
+def earlier_fix(text: str) -> dict[str, tuple[str, str]]:
+    """The `Came back:` and `Forms:` lines under `## Regression test`, by name in lower case: each as written, and what follows its colon."""
+    return {match[1].lower(): (line.strip(), match[2]) for line in section(text, "regression test") if (match := EARLIER.match(line))}
+
+
+def earlier_fix_problems(text: str) -> list[str]:
+    """What a bug's report lacks on whether the bug came back, each as a line for the builder."""
+    said = earlier_fix(text)
+    came_back = _bare(said.get("came back", ("", ""))[1])
+    if no := re.match(r"no(?![\w-])", came_back, re.IGNORECASE):
+        return [] if _says(came_back[no.end():]) else ["`Came back: no` has nothing after it. What did you search? Add it after the `no`."]
+    if not _says(re.sub(r"^yes(?![\w-])", "", came_back, flags=re.IGNORECASE)):
+        return ["`## Regression test` needs a `Came back:` line: `Came back: no` and what you searched, or the earlier fix, by name."]
+    if "forms" not in said:
+        return ["`Came back:` names an earlier fix, so add a `Forms:` line under `## Regression test`: each form of the bug that the test covers, at least two, with `;` between them. One is from the earlier fix."]
+    forms = {" ".join(form.strip(" *`_.,:\"'").lower().split()) for form in said["forms"][1].split(";") if _says(form)}
+    return [] if len(forms) > 1 else [f"`Forms:` needs at least two different forms, one from the earlier fix, and has {len(forms)}. Put `;` between them, as a comma doesn't split them."]
+
+
+def _bare(text: str) -> str:
+    """The text less the marks and spaces round it."""
+    return re.sub(r"^[\W_]+|[\W_]+$", "", text)
+
+
+def _says(text: str) -> bool:
+    """Whether there's more here than marks or a filler."""
+    return _bare(text).lower() not in NOTHING
 
 
 def cannot_run(result: str, output: str) -> str:
@@ -242,7 +278,13 @@ def table_problems(rows: list[dict[str, str]] | None) -> list[str]:
     return found
 
 
+def proof_problems(text: str) -> list[str]:
+    """The `table_problems` of the report, with each `failed` or marked `fail` status read as `fail`."""
+    rows = criteria(text)
+    return table_problems(None if rows is None else [{**row, "status": "fail"} if FAILED.fullmatch(row["status"]) else row for row in rows])
+
+
 def form_problems(text: str) -> list[str]:
     """What's wrong with the table where only its form is. None where a row says fail, as that's a fault in the work."""
     rows = criteria(text)
-    return [] if any(row["status"] == "fail" for row in rows or []) else table_problems(rows)
+    return [] if any(FAILED.fullmatch(row["status"]) for row in rows or []) else table_problems(rows)

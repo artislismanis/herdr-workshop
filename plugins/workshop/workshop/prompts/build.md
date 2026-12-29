@@ -19,7 +19,7 @@ Don't skip a test, a check or a doc on one of these excuses:
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 Stop only the processes you started, by their process id. Never kill by name or pattern, or a process group: one such kill ends every other run on this machine.
 
@@ -33,7 +33,11 @@ Use the property library the repo already has, such as Hypothesis, fast-check or
 
 The rule of a refactor is that old and new code agree. Its property test is a differential test, which runs both on the same generated inputs. Even out only the differences that don't matter before comparing the results. Keep a small copy of the old code in the test file, so the test needs no git. The copy is there on purpose, so no standard on copied logic applies to it.
 
+Build what the `One answer:` line of the task list says, and nothing wider. It sets how wide the answer is, while the way there is yours. A plan with no such line is built as its `## Done when` says. A wider change the work can do without goes under `## Departures` as a follow-up of one line, with no code and no question. One the work can't be done without goes to `{run}/ask.md`.
+
 Where the code shows a better way than the task list's, take it, and say so under `## Departures`. A departure that changes the scope or what done looks like, or alters an `**Invariant:**`, is not yours to make: don't build it, and ask in `{run}/ask.md`.
+
+Anyone may read your report on the pull request. A security fault you leave open is never described there, `## Departures` included, nor in a commit or the code. Add it to `{run}/left-open.md` instead, with each place that has it. In the report, say only how many such faults there are.
 
 Write the PR description to `{run}/build.md`: what changed and why, and what a person still needs to check. If something must be done by hand when this ships, such as a data refresh, list it under a `## Release steps` heading. Anything the work item or task list says must be done by hand then is one, even when it's outside this repo and no code changes it. A `**Non-goal:**` rules out a code change, never a by-hand step. Put it under that heading, not only in what a person still needs to check. The task list may leave it out, so read the work item in `{run}/work-item.md` for one before you write the report, and list each one you find, with the file or place it names, even when the task list has no `## Release steps` and calls the code change for it a `**Non-goal:**`. A check that can only run once the PR has merged, such as reading the runs a config change starts, goes under a `## After merge` heading, as a command with the output it must give. An agent runs those checks after the merge. Leave each heading out when there's nothing.
 
@@ -43,6 +47,7 @@ The description also has these sections, which workshop reads, so keep their for
 
 - `## Departures`: a bullet for each place you knowingly left the surrounding code's way, a standard or the task list, with your reason. Name a standard by its ID. For the task list, say what it said, what you did instead and why. The reviewer weighs the reason. Leave the heading out when there are none.
 - `## Acceptance criteria`: a table with the columns `| Criterion | Status | Evidence |`, with a row for each item in the work item's Done when, or each requirement where it has none. Status is `pass`, `fail` or `unverified`. Evidence is something a person can rerun: a test's name, a command and what it printed, or a file and line. A `pass` needs evidence, and a `fail` sends the work back. Say `unverified` where you couldn't check.
+- `## Tests`: a line for each behaviour you changed, as `behaviour | the test that fails without it`. A behaviour with no test is not done. For a change to docs alone, write `None` and why in one line.
 - `## Regression test`, only where the task list says `Bug: yes`: a `Test:` line with the id the repo's test command takes, and a `Files:` line with the test files to lay over the base, comma separated. The test must fail without your fix, for the bug's own reason, and pass with it.{named-test}
 - `## How to revert`: usually `Revert the squash commit.` Say more where a data, schema or config change makes it more than that.
 

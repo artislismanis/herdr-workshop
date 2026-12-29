@@ -188,6 +188,11 @@ def run(*argv):
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
+def listed_forms(said):
+    """The forms in the list `workshop help` prints."""
+    return [line[2:] for line in said.splitlines() if line.startswith("  ")]
+
+
 class Added(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -201,7 +206,7 @@ class Added(unittest.TestCase):
     def test_its_command_runs_and_help_prints_its_usage(self):
         with added(echo=ECHO):
             self.assertEqual(run("echo", "hi"), (0, "echo hi", ""))
-            self.assertIn("echo <word>", cli.forms(run("help")[1]))
+            self.assertIn("echo <word>", listed_forms(run("help")[1]))
             code, out, err = run("echo")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("echo <word>", err)
@@ -278,7 +283,7 @@ class Added(unittest.TestCase):
     def test_it_is_asked_about_the_config_table_of_its_own_name_only(self):
         config = Path(os.environ["WORKSHOP_CONFIG"])
         with added(picky="def check_settings(table):\n    return f'picky got {table}'\n"):
-            self.assertEqual(run("status"), (0, "", ""))
+            self.assertEqual(run("status"), (0, "needs you: 0, see workshop needs-you\nwith the Principal: 0, see workshop needs-you", ""))
             config.write_text("[picky]\n", encoding="utf-8")
             self.assertEqual(run("status"), (1, "", f"workshop: {config}: picky got {{}}"))
 

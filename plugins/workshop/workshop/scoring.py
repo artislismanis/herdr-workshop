@@ -167,11 +167,12 @@ def grade(engine: Engine, cfg: dict[str, Any], scorer: Scorer, delivery: Deliver
         labels="\n".join(f"- {label}" for label in scorer.labels),
         rubric=_cut(rubric, RUBRIC_ROOM),
         folder=files,
+        records=engine.store.records(run),
         work_item=_cut((files / "work-item.md").read_text(encoding="utf-8", errors="replace"), WORK_ITEM_ROOM),
         reports=_reports(engine, run, scorer.target, delivery) or "None.",
         diff=_cut(engine.tools.patch(checkout, finished["fork"], finished["head"]), DIFF_ROOM),
     )
-    reply = engine.tools.claude(prompt, scorer.model, TOOLS, add_dirs=[files], user_settings_only=True, timeout=TIMEOUT, max_usd=scorer.max_usd, tags={"repo": run.repo, "work_item": run.key, "step": "score"})
+    reply = engine.tools.claude(prompt, scorer.model, TOOLS, add_dirs=[files, engine.store.records(run)], user_settings_only=True, timeout=TIMEOUT, max_usd=scorer.max_usd, tags={"repo": run.repo, "work_item": run.key, "step": "score"})
     engine.store.note(delivery.repo, delivery.key, "spent", step="score", check=True, scorer=scorer.name, **{k: v for k, v in reply.items() if k != "result"})
     if (reply["usd"] or 0) >= scorer.max_usd:  # what it says then may be cut short
         raise ToolError(f"it reached its cost cap of ${scorer.max_usd:.2f}")
