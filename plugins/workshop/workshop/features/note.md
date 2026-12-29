@@ -18,7 +18,7 @@ An `override` or `send-to` passes a step by hand. Where it leaves a run past its
 
 - Your command closes any note. That covers picks of the Principal and suggestions you took.
 - A command of the Principal closes only the notes it left. Yours still sends the run back.
-- The command prints the text of each note it closed. A command sent as a work item comment prints nothing.
+- The command prints the text of each note it closed. A command from the board leaves the text up until you press a key. A command sent as a work item comment prints nothing. Read the note in `answers.md`, or a suggestion you took in `work-item.md`.
 - Nothing closes while review findings still have to go back to the builder.
 - An `override` at a budget stop or on a wait for shared files closes nothing.
 

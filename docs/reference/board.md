@@ -132,7 +132,7 @@ A card stays until you close it or answer it. While a card is open, the next que
 
 `enter` sends your answer only while the run is still at that stop. Your answer waits its turn while another command runs. The board checks the stop again before it sends. That command then [checks under the lock](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) too, apart from a talk. If the run has moved on, the agent gets nothing and the board says so. The drop card from `d` follows the same rule on your turn. A new turn there counts as moved on. The message holds the words you typed, so you can copy them. If the run has stopped again, the board opens the card for that stop. That card waits while another card is open. Nothing is typed in it. A `You typed:` line shows your old words until the card closes. This can reopen a card you've closed.
 
-That message and a failure message stay until you press a key. Resizing the window leaves them up. Until you press a key, any later message is added to it. So you don't lose one you haven't read.
+That message and a failure message stay until you press a key. Resizing the window leaves them up. Until you press a key, any later message is added to it. So you don't lose one you haven't read. The text of [each note your answer closed](../../plugins/workshop/workshop/features/note.md#a-pass-by-hand-can-close-a-note) stays in the same way.
 
 Some cards ignore `enter` for one second, so a double press can't answer them unread. Each ignored `enter` restarts the wait. Holding `enter` down can't answer them either. Other keys work at once. These cards open by themselves and wait:
 
