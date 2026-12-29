@@ -5,7 +5,7 @@
 These features add their own lines:
 
 - [Minutes a slot stood free](slots.md)
-- [Clashes the file hold missed](plan_check.md), and [waits on shared files](plan_check.md#waits-on-shared-files)
+- [Clashes the file hold missed](plan_check.md) and [waits on shared files](plan_check.md#waits-on-shared-files)
 - [Chat cost per merged work item](principal_cost.md), by week
 - [Denied calls](denied.md)
 - [Soft limit messages](soft_limit.md), by step
