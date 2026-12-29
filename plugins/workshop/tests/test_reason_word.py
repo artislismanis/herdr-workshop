@@ -23,7 +23,7 @@ from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP, Stop, failed_wo
 from workshop.events import EVENTS, logged_as
 from workshop.features import hold, trial
 from workshop.launch import state_root
-from workshop.reason_codes import BY_CODE, CODES, ERROR_CODES, KINDS, ON_HOLD, PERSON, RETRIES, UNKNOWN, WORDS, at_round_cap, caps, error_word, is_cap, kind_of, wait_in_stops, wait_in_trial, waiting
+from workshop.reason_codes import BY_CODE, CODES, ERROR_CODES, KINDS, MOVED, ON_HOLD, PERSON, RETRIES, UNKNOWN, WORDS, at_round_cap, caps, error_word, is_cap, kind_of, wait_in_stops, wait_in_trial, waiting
 from workshop.shell import ToolError
 from workshop.stats import stats_data
 from workshop.store import Run, Store
@@ -207,11 +207,20 @@ class EveryStop(unittest.TestCase):
 
     def test_new_wording_changes_no_answer(self):
         for name, word in WORDS.items():
-            for code in word.codes:
-                said = next((text for one, two, text in stops() if two == name and one == code), "build failed: x")
-                with self.subTest(name, code=code):
+            real = next((text for _, one, text in stops() if one == name), "build failed: x")
+            for said in (real, "build still says NEEDS_WORK after 3 rounds. See r.", f"build failed: {MOVED}", ASK):
+                with self.subTest(name, said=said):
                     step = said.partition(" ")[0]
-                    self.assertEqual(answers(code, name, SAID, step), answers(code, name, said, step))
+                    self.assertEqual(answers(word.code, name, SAID, step), answers(word.code, name, said, step))
+
+    def test_a_note_on_a_round_cap_keeps_the_cap_at_its_own_step(self):
+        """A note takes the code of a stop and keeps its word, and it can move the run to another step."""
+        for step, cap in (("ai-review", True), ("acceptance-tests", False)):
+            for text in ("ai-review still says NEEDS_WORK after 3 rounds. See r.\n\nYou stopped it at ai-review with a note.", SAID):
+                with self.subTest(step, text=text):
+                    run = a_run(ON_HOLD, "round-cap", text, step=step)
+                    run.capped_by = "ai-review"
+                    self.assertEqual(at_round_cap(run), cap)
 
     def test_a_stop_at_a_prompt_is_told_by_its_word(self):
         self.assertTrue(waiting(a_run("question", "waiting", SAID)))
@@ -222,29 +231,28 @@ class EveryStop(unittest.TestCase):
         texts = [text for _, _, text in stops()]
         mine = {name: word for name, word in WORDS.items() if word.person}
         for name, word in mine.items():
-            for code in word.codes:
-                for text in pick.sample(texts, 40):
-                    with self.subTest(name, code=code, text=text[:60]):
-                        self.assertIsNone(rules.match(text, code, name))
-                        self.assertEqual(operator.stopped(a_run(code, name, text)), "")
+            for text in pick.sample(texts, 40):
+                with self.subTest(name, text=text[:60]):
+                    self.assertIsNone(rules.match(text, word.code, name))
+                    self.assertEqual(operator.stopped(a_run(word.code, name, text)), "")
 
     def test_each_word_has_a_code_and_a_group_and_a_rule_there_are(self):
         groups = {kind for kind, _ in KINDS} | {group for group, _ in BY_CODE.values()} | {"other"}
         for name, word in WORDS.items():
             with self.subTest(name):
-                self.assertTrue(set(word.codes) <= set(CODES))
+                self.assertIn(word.code, CODES)
                 self.assertIn(word.group, groups)
                 self.assertIn(word.rule, {"", *(rule.name for rule in rules.RULES)})
-                self.assertFalse(word.rule and (word.person or word.codes != (RETRIES[word.rule][0],)))
+                self.assertFalse(word.rule and (word.person or word.code != RETRIES[word.rule][0]))
 
     def test_an_error_gets_its_word_where_the_run_stops(self):
-        self.assertEqual(failed_word({"id": "open-pr"}, ToolError("gh pr failed: HTTP 502")), "raw-tool-error-github")
-        self.assertEqual(failed_word({"id": "build"}, Stop("It broke.", "broken", word="agent-gone")), "raw-tool-error")
-        self.assertEqual(failed_word({"id": "build"}, Shadowed("x")), "raw-tool-error")
+        self.assertEqual(failed_word({"id": "open-pr"}, ToolError("gh pr failed: HTTP 502")), "raw-broken-tool-error-github")
+        self.assertEqual(failed_word({"id": "build"}, Stop("It broke.", "broken", word="agent-gone")), "raw-broken-tool-error")
+        self.assertEqual(failed_word({"id": "build"}, Shadowed("x")), "raw-changed-tool-error")
         self.assertEqual(NeedsYes("x", "rule", word="work-item-changed").reason_word, "work-item-changed")
 
     def test_a_word_not_listed_or_for_another_code_is_refused(self):
-        for word, code in (("made-up", "broken"), ("agent-gone", "failed")):
+        for word, code in (("made-up", "broken"), ("agent-gone", "failed"), ("raw-broken-ci", "failed")):
             with self.subTest(word), self.assertRaisesRegex(ValueError, "isn't the word"):
                 Stop("Stop.", code, word=word)
 
@@ -253,7 +261,7 @@ class EveryStop(unittest.TestCase):
         listed = re.findall(r"^\| `([a-z0-9-]+)` \| (.+?) \| (.+?) \| (.+?) \| (yes|no) \|$", section, re.M)
         self.assertEqual(
             {name: tuple(rest) for name, *rest in listed},
-            {name: (f"`{word.codes[0]}`" if len(word.codes) == 1 else "any of an error", word.group, f"`{word.rule}`" if word.rule else "none", "yes" if word.person else "no") for name, word in WORDS.items()},
+            {name: (f"`{word.code}`", word.group, f"`{word.rule}`" if word.rule else "none", "yes" if word.person else "no") for name, word in WORDS.items()},
         )
 
 
@@ -362,15 +370,15 @@ class Words(Case):
 
     def test_a_denied_command_leaves_the_word_out_of_the_event(self):
         run = self.start()
-        self.engine._stopped(run, run.current, "tasks failed: x", "broken", word="raw-tool-error")
+        self.engine._stopped(run, run.current, "tasks failed: x", "broken", word="raw-broken-tool-error")
         self.assertIn("reason_word", self.last(run, "stop"))
         self.setUp()
         run = self.start()
         with mock.patch.object(self.engine, "_outward", return_value="git push --force"):
-            self.engine._stop_run(run, "tasks failed: x", "broken", word="raw-tool-error")
+            self.engine._stop_run(run, "tasks failed: x", "broken", word="raw-broken-tool-error")
         event = self.last(run, "stop")
         self.assertEqual(event["reason_word"], "")
-        self.assertEqual((run.reason_word, kind_of(event["reason"], event["reason_code"], event["round_cap"], event["reason_word"])), ("raw-tool-error", "other"))
+        self.assertEqual((run.reason_word, kind_of(event["reason"], event["reason_code"], event["round_cap"], event["reason_word"])), ("raw-broken-tool-error", "other"))
 
     def test_a_real_round_cap_names_the_step_that_hit_it(self):
         run = self.start()
@@ -419,7 +427,7 @@ class Files(unittest.TestCase):
         pick = random.Random(1279)
         for turn in range(300):
             name = pick.choice(list(WORDS))
-            code = pick.choice(WORDS[name].codes)
+            code = WORDS[name].code
             stopped, on_hold = pick.random() < 0.8, pick.random() < 0.3
             text = "".join(pick.choices("aé \n`\"\\{}", k=pick.randint(0, 30)))
             run = a_run(ON_HOLD if on_hold and stopped else code if stopped else "", name if stopped else "", text if stopped else "", pick.choice(["stop", "wait"]) if stopped else "working")
