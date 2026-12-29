@@ -11,6 +11,10 @@ Workshop reads its keys from `~/.config/workshop/config.toml`. Each part of this
 
 Copy [`config.example.toml`](../../plugins/workshop/config.example.toml) to start, or [an example for your setup](../how-to/config-examples.md). After a change, run `workshop doctor --no-launch`.
 
+`workshop doctor` warns of each key it doesn't know, and a warning fails nothing. It checks the top level, `[repos.<name>]` and `[operator]`. The warning names a known key there that is close to yours.
+
+A command also stops at its start where one of these is wrong. `max_active` and `max_waiting` take a whole number, 0 or more. `done_hours`, `operator.stops_usd` and `operator.daily_usd` take a number, 0 or more.
+
 ## Top-level keys
 
 Put these at the top of the file, above each table.

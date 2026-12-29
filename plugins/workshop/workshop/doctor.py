@@ -1230,6 +1230,9 @@ def doctor(cfg: dict[str, Any], launch: bool = True, runs: Path | None = None, t
     if runs:
         results.extend(saved_files(runs.parent))
     results.append(settings_check("your Claude settings", claude_settings()))
+    from .features.known_settings import unknown  # here, as this file loads no feature file at import: features/__init__.py
+
+    results.extend(Result("unknown setting", True, note=f"warning: {said}") for said in unknown(cfg))
     results.extend(temp_space(Path(folder)) for folder in dict.fromkeys(["/tmp", temp_folder()]) if folder)
     if token:
         results.append(token_file(Path(cfg["github"]["agent_token_file"]).expanduser()))

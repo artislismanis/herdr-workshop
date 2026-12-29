@@ -53,7 +53,11 @@ It then starts and merges nothing more, and runs no `tick_ended` hook. It counts
 
 ### What the logs say about the lock
 
-The log of the tick has one entry on the lock. It reads like `Held the lock for 12.0s, after a wait of 3.0s for it. Longest hold: 8.0s. Pauses: 1`. The first figure is the total time with the lock. `Pauses` counts each time it let go, at a safe point or for a merge.
+The log of the tick has one entry on the lock. It reads like `Held the lock for 12.0s, after a wait of 3.0s for it. Longest hold: 8.0s (advance_all 6.0s, resume_answers 2.0s). Pauses: 1`. The first figure is the total time with the lock. `Pauses` counts each time it let go, at a safe point or for a merge.
+
+The brackets list the parts of the longest hold, the longest first. Most are named after a call in `tick()`. `operator_resume` is the loop over `operator.resume`. `setup` runs up to the first call. `wrap_up` runs after the last safe point.
+
+A longest hold of 50 seconds or more also logs one [`lock_held`](events.md) event, with those parts.
 
 The [event log](events.md) has a `lock_waited` line for `advance` and most commands that wait. It gives the command and the seconds it waited, even where it gave up. `workshop finish` logs none, and nor does the tick.
 
