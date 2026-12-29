@@ -218,6 +218,31 @@ class ReviewPanes(leftovers_tests.World):
         self.stopped("8", stands="finished", fixing=True, pr=PR, worktree="", pane="", review_panes=["w5:4"])
         self.assert_stays(self.delivery(pr=PR), shell, hunk)
 
+    def merged(self, **start):
+        """The run as `start` makes it, once its PR has merged."""
+        self.engine.start("r", "7", self.repo, "main", load("delivery"), self.source, **start)
+        run = self.left()
+        run.stands, run.merged_by, run.left_as = "finished", "ann", "merged"
+        run.worktree, run.branch, run.pane = str(self.work), "workshop/7", "w5:1"
+        self.engine.save(run)
+        return run
+
+    def test_a_hunk_diff_you_typed_keeps_it_where_a_new_run_opened_no_review(self):
+        self.source.is_closed = True
+        shell, hunk = self.review_pane("w5:8", "origin/workshop/7")
+        for start in ({}, {"restart": True}):
+            with self.subTest(start):
+                run = self.merged(**start)
+                self.assertEqual(run.review_panes, [])
+                self.assert_stays(run, shell, hunk)
+                self.look()
+                self.assertEqual((self.work.exists(), self.tools.closed, self.tools.closed_workspaces), (True, [], []))
+
+    def test_a_run_from_before_the_fix_still_loses_its_review_pane_once_it_starts_again(self):
+        self.delivery()
+        self.review_pane()
+        self.assert_goes(self.merged(restart=True))
+
     def test_a_hunk_you_opened_by_key_keeps_it_where_workshop_used_that_review(self):
         node, hunk = self.program("node"), self.program("hunk", "diff", SHA)
         self.pane("w5:6", node, node, hunk)  # no shell in front: the plugin's pane runs `node` itself
@@ -352,8 +377,9 @@ class ReviewPanes(leftovers_tests.World):
         self.delivery()
         path = self.engine.store.path("r", "7")
         saved = json.loads(path.read_text())
-        del saved["review_panes"]
-        self.assertEqual((run_from(json.dumps(saved), path).review_panes, saved["format"]), ([], 3))
+        del saved["review_panes"], saved["saves_panes"]
+        run = run_from(json.dumps(saved), path)
+        self.assertEqual((run.review_panes, run.saves_panes, saved["format"]), ([], False, 3))
 
     def test_no_mix_of_programs_takes_the_worktree_from_under_one_of_yours(self):
         """It goes exactly where nothing but what workshop opened runs in it, by `_tidy` and by the hourly look."""

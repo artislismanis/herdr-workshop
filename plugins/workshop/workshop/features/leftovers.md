@@ -52,7 +52,9 @@ These don't count:
 
 Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it. Runs on one pull request share a worktree. Workshop reads the ids that each of them saved.
 
-Sometimes neither the run nor another on its pull request has saved an id. Workshop then reads each pane in the workspace of the run. It takes one for a review pane where both of these hold:
+The run file has `saves_panes` as `true` where the run saves each id. Workshop then goes by the saved ids alone. A restart copies the value.
+
+With `saves_panes` missing or `false`, a review pane can have no saved id. Workshop looks for one where neither the run nor another on its pull request saved an id. It reads each pane in the workspace of the run. It takes one for a review pane where both of these hold:
 
 - The folder of its shell is in the worktree.
 - It runs `hunk diff` with a full commit id or `origin/<branch of the run>`.
@@ -63,7 +65,7 @@ These keep the worktree:
 
 - Any other program in a review pane, whatever its folder. One that starts its own session, as `setsid` does, has left the pane. It counts only where its folder is in the worktree.
 - A `hunk` you opened with a key, even where workshop found it open and used it.
-- A `hunk diff` you typed in your own pane, where one of those runs saved an id.
+- A `hunk diff` you typed in your own pane, where `saves_panes` is `true` or one of those runs saved an id.
 - A shell in a pane with no saved id, once you quit `hunk`.
 
 ## Which commits are safe
