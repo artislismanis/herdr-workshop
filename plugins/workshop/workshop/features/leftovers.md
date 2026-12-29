@@ -36,6 +36,10 @@ Markdown work items and those of a `command` source always read as open. Their w
 
 The tick is one way a worktree goes. A merge, a close, a drop and `workshop tidy` look for processes too. They give the same reason as the tick. Once the process ends, run `workshop tidy <key>`. The tick also removes the worktree once the work item closes. A [second check](second_check.md) uses a checkout it throws away. Workshop removes that one without looking.
 
+A process can hold the worktree at a merge. The [steps after the merge](../../../../docs/how-to/deploy.md#deploy) then run in a new checkout of the base. Once all processes end, `workshop tidy <key>` removes every checkout of the run.
+
+A process can hold the new checkout too. The next time a step runs, workshop makes another. The hourly check removes one checkout each time, newest first.
+
 These don't count:
 
 - The shell of each pane of the run.

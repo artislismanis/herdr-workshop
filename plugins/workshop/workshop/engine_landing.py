@@ -462,6 +462,8 @@ class Landing:
             head = self.tools.pr_state(run.pr)["headRefOid"]
         if kept := self._tidy(run, head, dropped):
             raise ToolError(f"Kept {path}: {kept}")
+        if run.worktree:  # one set aside at the merge is back
+            return self.tidy(run)
         return f"Tidied {run.key}: worktree removed and workspace closed."
 
     def _sweep_scratchpads(self, run: Run) -> None:
@@ -539,6 +541,7 @@ class Landing:
 
     def _clear_dropped(self, run: Run) -> None:
         """A dropped run's checkout goes where it holds no work. One that another run records stays: a run on a PR only gives up its claim."""
+        self._bring_back(run)  # where a new checkout after the merge never got made
         try:
             if not run.worktree or not self._shares_checkout(run):
                 self._tidy(run, dropped=True)
@@ -668,9 +671,16 @@ class Landing:
                     self._delete_branch(run, checked)
             self._forget_checkout(run)
         except STOPS as failed:
+            run.unremoved = bool(run.merged_by)
             self._say_kept(run, str(failed))
             return str(failed)
         return ""
+
+    def _bring_back(self, run: Run) -> None:
+        """The checkout set aside last goes back on a run that has none, so tidy and the tick find it."""
+        if run.set_aside and not run.worktree:
+            one = run.set_aside.pop()
+            run.worktree, run.branch, run.pane, run.step_pane, run.unremoved = one["worktree"], one["branch"], one["pane"], one["step_pane"], True
 
     def _forget_checkout(self, run: Run, beside: bool = False) -> None:
         """Forgets a checkout that has gone, and closes its workspace. Where another pane is `beside` those of the run, only those close."""
@@ -678,6 +688,7 @@ class Landing:
         pane, panes = run.pane, [pane for pane in (run.step_pane, run.pane) if pane]
         run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
         self.store.event(run, "tidied", path=run.tidied_from)
+        self._bring_back(run)
         self.save(run)
         if beside:
             for one in panes:
