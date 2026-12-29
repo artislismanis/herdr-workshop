@@ -23,13 +23,17 @@ def look(engine: Engine, cfg: dict[str, Any]) -> tuple[str, str]:
     if active >= cfg.get("max_active", 2):
         return "full", ""
     limits = {"usage limits": engine.throttle.hold_new(active), "max_waiting": your_pile(engine, cfg), "max_load": load_held(cfg)}
-    if limit := next((name for name, held in limits.items() if held), ""):
+    queue = functools.cache(lambda: queue_of(engine, cfg))
+    if holding := [name for name, held in limits.items() if held]:
         repos = engine.store.read(SNAPSHOT).get("repos", {})
         queued = ((name, item["key"]) for name in cfg["repos"] for item in repos.get(name, {}).get("items", []) if item["column"] == "queued")
-        waits = any(not engine.store.exists(*work_item) and not being_prepared(engine, *work_item) for work_item in queued)
-        return ("held", limit) if waits else ("empty", "")
+        waiting = [f"{name}/{key}" for name, key in queued if not engine.store.exists(name, key) and not being_prepared(engine, name, key)]
+        if not waiting:
+            return "empty", ""
+        if holding == ["max_waiting"] and all(map(queue().wait, waiting)):
+            return "blocked", ""
+        return "held", holding[0]
     skipped = engine.store.read("skipped.json")
-    queue = functools.cache(lambda: queue_of(engine, cfg))
 
     def blocked(work_item: str, reason: str) -> bool:
         # A `max_open_prs` reason can hide a blocker, so check the links: features/slots.md

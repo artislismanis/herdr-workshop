@@ -12,7 +12,9 @@ The first held work item that isn't blocked gives the reason. A queue a tick can
 
 A `held` event with a `blocked by` reason counts as `blocked`. A ready work item can have waited behind it.
 
-A limit on all work items goes by name: `usage limits`, `max_waiting` or `max_load`. Under one, the tick looks for a waiting work item in the queue saved for the board. A blocked one still counts as `held` there.
+The tick logs a limit on all work items by name: `usage limits`, `max_waiting` or `max_load`. With a limit on, it checks the saved queue for waiting work items.
+
+With `max_waiting` alone, saved links can block all of them. The tick then reads `blocked`. With the other two, a blocked work item still counts as `held`.
 
 A wait of over 30 minutes between two ticks is left out. The machine was asleep, or the timer was off. A day has no line if no slot stood free, or if it came before the first `slots` event.
 
