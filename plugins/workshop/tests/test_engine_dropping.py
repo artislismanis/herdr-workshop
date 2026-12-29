@@ -20,7 +20,7 @@ from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
-from fakes import FakeSource, FakeThrottle, FakeTools, OnAPr, to_draft  # noqa: E402
+from fakes import FakeSource, FakeThrottle, FakeTools, OnAPr, to_draft, send_as_shown  # noqa: E402
 
 PR = "https://example.test/o/r/pull/9"
 
@@ -442,7 +442,7 @@ class Unpushed(OnAPr):
     def test_the_send_clears_it_even_once_origin_loses_the_branch(self):
         run = self.reply(2)
         with mock.patch.object(self.engine, "source_for", return_value=mock.Mock()):
-            run = self.engine.send_replies(run)
+            run = send_as_shown(self.engine, run)
         with mock.patch.object(self.tools, "unpushed", side_effect=ToolError("unknown revision")):
             self.assertEqual(self.engine.unpushed_left(run), "")
 

@@ -14,8 +14,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.engine import CI_SETTLE, Engine  # noqa: E402
+from workshop.engine_base import PR_BODY  # noqa: E402
 from workshop.features import plan_check  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
+from workshop.review import read_agent_file  # noqa: E402
 from workshop import shell, suite, transcripts  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 
@@ -23,6 +25,11 @@ Unanswered = getattr(shell, "Unanswered", ToolError)  # the base has no such cla
 from workshop.sources import MARKER, WorkItem  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import Conflict, Shadowed, Tools  # noqa: E402
+
+
+def send_as_shown(engine, run):
+    """Your go, with the drafts read off the disk as the popup reads them."""
+    return engine.send_replies(run, read_agent_file(engine.store.files(run) / PR_BODY), engine.replies(run))
 
 
 def tokens(build="", read="", lead="", text=""):
