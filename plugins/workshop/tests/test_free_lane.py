@@ -20,6 +20,7 @@ FREE = Path(__file__).resolve().parents[1] / "evals" / "free"
 sys.path.insert(0, str(FREE))
 
 import replay  # noqa: E402
+from workshop.review import findings  # noqa: E402
 from workshop.shell import run  # noqa: E402
 
 GH = FREE / "bin" / "gh"
@@ -128,6 +129,15 @@ class Driver(unittest.TestCase):
 class Shipped(unittest.TestCase):
     def test_every_case_passes(self):
         self.assertEqual({case.name: replay.run_case(case) for case in CASES}, {case.name: [] for case in CASES})
+
+    def test_each_review_report_is_one_workshop_can_read(self):
+        reports = []
+        for case in CASES:
+            for action in json.loads((case / "case.json").read_text(encoding="utf-8"))["actions"]:
+                written = [files for rounds in action.get("agent", {}).values() for files in rounds if files]
+                reports += [(case.name, text) for files in written for name, text in files.items() if name in ("ai-review.md", "security.md")]
+        self.assertTrue(reports)
+        self.assertEqual([(name, text) for name, text in reports if findings(text) is None], [])
 
     def test_there_are_at_least_five(self):
         self.assertGreaterEqual(len(CASES), 5)
