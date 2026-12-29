@@ -72,6 +72,7 @@ class Trial:
     moved: int = 0  # runs with rounds in both arms
     rank: int = 0  # 1 has the newest run
     set_up: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the draws said each arm runs on
+    others: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # the same, from runs that don't count
     seen: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the runs of each arm logged, for draws that said nothing
     first: str = ""  # when the first run that counts drew its arm
     newest: str = ""  # when the newest run started
@@ -97,8 +98,7 @@ def trials(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 newest[step, name], mine.line = order[id(lines[0])], lines[-1]
             mine.newest = max(mine.newest, one.events[0]["at"])
             moved = len({e["arm"] for e in lines}) > 1
-            if one.last and not moved:  # a run still going counts for the words
-                _describe(mine, lines)
+            _describe(mine, lines, one.last and not moved)  # a run still going counts for the words
             if not one.last or not any(e["type"] == "finished" or ended_as(e) for e in one.events):
                 continue  # a run still going looks cheap
             if moved:
@@ -124,12 +124,14 @@ def _joins(events: list[dict[str, Any]]) -> dict[str, str]:
     return {step: name for step, name in first.items() if not (old := models[step, ""]) or old & models[step, name]}
 
 
-def _describe(mine: Trial, lines: list[dict[str, Any]]) -> None:
-    line = lines[-1]
-    mine.first = min(mine.first or lines[0]["at"], lines[0]["at"])
-    for arm, setting in line.get("arm_settings", {}).items():
-        mine.set_up[arm][_setting(setting)] = None
-    mine.seen[line["arm"]][trial.on(line["model"], line.get("effort", ""))] = None
+def _describe(mine: Trial, lines: list[dict[str, Any]], counts: bool) -> None:
+    if counts:
+        mine.first = min(mine.first or lines[0]["at"], lines[0]["at"])
+    said = mine.set_up if counts else mine.others
+    for line in lines:
+        for arm, setting in line.get("arm_settings", {}).items():
+            said[arm][_setting(setting)] = None
+        mine.seen[line["arm"]][trial.on(line["model"], line.get("effort", ""))] = None
 
 
 def _setting(setting: dict[str, str]) -> str:
@@ -186,11 +188,11 @@ def _judged(one: Trial) -> dict[str, Any]:
 
 def _words(one: Trial, figures: dict[str, dict[str, Any]], decides: str, guards: list[str], verdict: str) -> dict[str, str]:
     """What the page says of a trial, from the log alone, so an ended trial keeps its words."""
-    on = {arm: " or ".join(one.set_up[arm] or one.seen[arm]) or "settings that weren't logged" for arm in ARMS}
+    on = {arm: " or ".join(one.set_up[arm] or one.others[arm] or one.seen[arm]) or "settings that weren't logged" for arm in ARMS}
     tests = f"The {one.step} step. The trial arm runs on {on['trial']}. The main arm runs on {on['main']}."
     if one.line.get("later"):
         tests += " The first round of each run is as the step sets it. The trial starts at round 2."
-    if not one.set_up["main"] and any(one.seen.values()):
+    if not (one.set_up["main"] or one.others["main"]) and any(one.seen.values()):
         tests += " Other settings of this trial weren't logged."
     wins = f"The whole 95% range of the gap in {SAID[decides]} is below 0."
     if guards:

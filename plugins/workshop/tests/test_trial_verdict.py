@@ -247,6 +247,23 @@ class Words(unittest.TestCase):
         self.assertEqual(judged(both)["started"], "none yet")
         self.assertNotIn("weren't logged", judged(both)["tests"].replace("settings that weren't logged", ""))
 
+    def test_a_trial_with_no_run_that_counts_still_says_what_each_arm_runs_on(self):
+        claimed, running = ev("claimed", "1"), lambda on: ev("step", "1", step="build", state="running", **on)
+        logged = "The build step. The trial arm runs on opus at medium. The main arm runs on sonnet at high."
+        to_main = drawn("trial") | trial.main_arm(STEP | {"trial": SETTINGS})  # as the engine writes a move
+        for name, log, words in (
+            ("a run moved to main", [claimed, running(drawn("trial")), running(to_main)], logged),
+            ("a start replaced before its draw", [claimed, running(drawn("trial")), claimed], logged),
+            ("a move from before the settings were logged", [claimed, running(old("trial")), running(old("main"))], "The build step. The trial arm runs on opus. The main arm runs on sonnet. Other settings of this trial weren't logged."),
+        ):
+            with self.subTest(name):
+                one = judged(log)
+                self.assertEqual((one["tests"], one["started"], one["runs"]), (words, "none yet", 0))
+
+    def test_the_settings_of_runs_that_count_go_before_those_of_runs_that_do_not(self):
+        replaced = run("900", "main", ended=False, on=drawn("main", step=STEP | {"model": "fable"})) + [ev("claimed", "900")]
+        self.assertEqual(judged(of() + replaced)["tests"], judged(of())["tests"])
+
     def test_why_comes_from_the_newest_run_and_leaves_the_trial_the_same(self):
         log = of(SETTINGS | {"why": "old words"})
         self.assertEqual(judged(log)["why"], "old words")
