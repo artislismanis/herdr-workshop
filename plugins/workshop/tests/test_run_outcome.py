@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from board_fakes import event  # noqa: E402
-from fakes import FakeSource, FakeThrottle, FakeTools, to_draft  # noqa: E402
+from fakes import FakeSource, FakeThrottle, FakeTools, to_draft, send_as_shown  # noqa: E402
 from test_move_state import moved_log  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop.boardview import WORK, doing, run_style, stage_state  # noqa: E402
@@ -169,7 +169,7 @@ class Ends(unittest.TestCase):
         self.engine.posted(run)
 
     def replied(self, run):
-        self.engine.send_replies(run)
+        send_as_shown(self.engine, run)
 
     def test_a_review_that_sent_nothing_ends_with_its_pr(self):
         self.merges()
