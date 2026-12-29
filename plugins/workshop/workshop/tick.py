@@ -10,7 +10,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, landing_reads, looks, operator, outcomes, pausing, reconcile, workstream_lead
+from . import features, followups, landing_reads, launch, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
 from .blocking import queue_of
 from .boardview import DONE_HOURS, Standing
@@ -36,6 +36,7 @@ from .without_me import reply_pushes
 
 APPROVALS_AFTER = 60  # seconds after a push before comparing, as GitHub takes a moment to dismiss an approval
 WATCH_CALLS = "watch_calls.json"  # each repo's totals since its last watch_read
+LONG_HOLD = 50  # seconds in one hold of the lock that log `lock_held`
 WATCH_READ_EVERY = 3600  # one event an hour, as a line a tick would soon be most of the log
 DNS = "dns.json"  # why ticks are doing nothing, empty once names resolve
 HOOKS = "hooks.json"  # the last error of each feature hook and each run on a tick, so each is logged once
@@ -919,7 +920,10 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
             except pausing.Ended:
                 through = False
             for one in turns:
-                print(f"Held the lock for {one.held:.1f}s, after a wait of {one.waited:.1f}s for it. Longest hold: {one.longest:.1f}s. Pauses: {one.pauses}")
+                parts = ", ".join(f"{name} {seconds:.1f}s" for name, seconds in one.parts)
+                print(f"Held the lock for {one.held:.1f}s, after a wait of {one.waited:.1f}s for it. Longest hold: {one.longest:.1f}s ({parts}). Pauses: {one.pauses}")
+                if one.longest >= LONG_HOLD:
+                    engine.store.note("workshop", "lock", "lock_held", seconds=round(one.longest, 1), parts={name: round(seconds, 1) for name, seconds in one.parts})
             if through:
                 got_through.append(True)
             else:
@@ -952,42 +956,43 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
         if not engine.store.across_held():
             act()
 
+    launch.part("retry_writes")
     engine.retry_writes()
-    pause()
+    pause("advance_all")
     advance_all(engine, between)
-    pause()
+    pause("resume_answers")
     resume_answers(engine)
-    pause()
+    pause("operator_resume")
     for run in engine.store.all():
         operator.resume(engine, run)
-    pause()
+    pause("ask_operator")
     ask_operator(engine, cfg, consulted)
-    pause()
+    pause("check_work_items")
     check_work_items(engine, between)
-    pause()
+    pause("check_approvals")
     before = Counter(engine.tools.reads)
     across(lambda: check_approvals(engine))
     approvals = Counter(engine.tools.reads) - before
-    pause()
+    pause("finish_merges")
     across(lambda: finish_merges(engine, cfg, pause))
-    pause()
+    pause("forget_updates")
     across(lambda: forget_updates(engine))
-    pause()
+    pause("restack_all")
     across(lambda: restack_all(engine))
-    pause()
+    pause("watch_prs")
     across(lambda: watch_prs(engine, cfg, batch, approvals))
-    pause()
+    pause("start_reviews")
     across(lambda: start_reviews(engine, cfg))
-    pause()
+    pause("check_chat" if consulted is None else "start_ready")
     if consulted is None:
         check_chat(engine, cfg)
-        pause()
+        pause("start_ready")
     ended = False
     try:
         across(lambda: start_ready(engine, cfg))
-        pause()
+        pause("start_sweeps")
         across(lambda: start_sweeps(engine, cfg))
-        pause()
+        pause("wrap_up")
     except pausing.Ended:
         ended = True
         raise
