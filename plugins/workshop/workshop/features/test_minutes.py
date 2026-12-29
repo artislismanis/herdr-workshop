@@ -1,15 +1,18 @@
 """Minutes on test calls, by step: test_minutes.md."""
 
+import json
 import re
 import shlex
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..events import ID, NUMBER, Event, Field
 
 RUNNERS = {"pytest", "bats", "unittest", "npm test"}
+RUNNERS_ENV = "WORKSHOP_RUNNERS"  # what a repo runs tests with beyond RUNNERS, in the settings of its agents, as a JSON list
+SHELLS = {"bash", "sh", "zsh"}
 TEST_FILE = re.compile(r"test_.*\.py|.*_test\.py")
 # Programs that run another one, named later in the same command.
 LAUNCHERS = {"env", "exec", "nice", "nohup", "npx", "pipx", "poetry", "stdbuf", "sudo", "timeout", "uv", "uvx", "workshop", "xargs"}
@@ -24,13 +27,52 @@ COMMENT = re.compile(r""" \\. | '[^']*' | "(?:\\.|[^"\\])*" | (?<![^\s;&|()])\#[
 
 def picker(commands: dict[str, Any]) -> Callable[[str], bool]:
     """Whether a shell command runs tests. The repo's own commands add their runners."""
+    runners = runners_of(commands)
+    return lambda command: any(_tests(_program(words), runners) for words in _calls(command))
+
+
+def runners_of(commands: dict[str, Any]) -> set[str]:
+    """The programs that run tests in this repo."""
     runners = set(RUNNERS)
     for command in (commands.get("touched") or {}).values():
         runners |= _named(command, lambda words, program: "{files}" in " ".join(words))
     runners |= _named(commands.get("test"), lambda words, program: "$TEST" in " ".join(words))
     runners |= _named(commands.get("qa"), lambda words, program: "test" in program)  # qa runs lint too
-    runners -= {"", "bash", "sh", "zsh"}  # a shell would make each script a test
-    return lambda command: any((program := _program(words)) in runners or TEST_FILE.fullmatch(program) for words in _calls(command))
+    return runners - {"", *SHELLS}  # a shell would make each script a test
+
+
+def _tests(program: str, runners: set[str]) -> bool:
+    return program in runners or bool(TEST_FILE.fullmatch(program))
+
+
+def unpooled(command: str, runners: set[str]) -> str:
+    """The program of the first call in a shell line that runs tests outside `workshop suite`, or nothing. What `bash -c` gets is read as a line of its own."""
+    for words in _calls(command):
+        names = [word.rsplit("/", 1)[-1] for word in words]
+        if "workshop" in names and "suite" in names[names.index("workshop"):]:
+            continue
+        string = next((at for at, word in enumerate(words) if re.fullmatch(r"-[a-z]*c[a-z]*", word)), len(words))
+        if string + 1 < len(words) and SHELLS & set(names[:string]) and (found := unpooled(words[string + 1], runners)):
+            return found
+        if _tests(program := _program(words), runners):
+            return program
+    return ""
+
+
+def unpooled_refusal(stdin: str, settings: Path) -> str:
+    """Why an agent can't make this Bash call, as it runs tests outside the pool of cores: docs/reference/safety.md, "An agent's test commands". Nothing where it can."""
+    event = json.loads(stdin or "{}")
+    command = (event.get("tool_input") or {}).get("command", "")
+    if event.get("tool_name") != "Bash" or not isinstance(command, str):
+        return ""
+    found = json.loads(settings.read_text(encoding="utf-8")).get("env", {}).get(RUNNERS_ENV, "[]") if settings.exists() else "[]"
+    runners = RUNNERS | set(json.loads(found))
+    # Most calls name no runner, so they are not taken apart, which needs more of workshop.
+    if "test" not in command and not any(name.split()[0] in command for name in runners):
+        return ""
+    if not (program := unpooled(command, runners)):
+        return ""
+    return f"Refused: `{program}` runs tests, and every test run takes its cores from one pool. Run named test files as `workshop suite --files -- <command>` and a full suite as `workshop suite -- <command>`. Put `cd`, variables and `timeout` before `workshop`. Where the wrapper refuses the command, put it in a script and run that with `bash`."
 
 
 def _named(command: str | list[str] | None, counts: Callable[[list[str], str], bool]) -> set[str]:

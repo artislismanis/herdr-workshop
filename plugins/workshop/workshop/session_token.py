@@ -90,13 +90,27 @@ def held(session: str, states: list[Path], cwds: list[str], refuses: Callable[[I
     return ""
 
 
+def run_agent(root: Path, stdin: str, environ: dict[str, str]) -> bool:
+    """Whether the record of this session says it is a run agent. A session of yours has none."""
+    session = str(json.loads(stdin or "{}").get("session_id", ""))
+    if not re.fullmatch(ID, session):
+        return False
+    record = Path(environ.get(OUTER_STATE) or root) / "agent-settings" / "sessions" / f"{session}.guard"
+    return record.exists() and json.loads(record.read_text(encoding="utf-8")).get("role") == "run"
+
+
 def guard_main(root: Path) -> int:
     """The hook in the local settings. It judges spacing by the deny rules there, which are all that a resume has."""
+    from .features.test_minutes import unpooled_refusal  # here, as `workshop update` loads no feature file
+
     def judge(stdin: str) -> str:
         if refused := acting_guard(root, stdin, dict(os.environ)):
             return refused
         local = Path(os.environ.get("CLAUDE_PROJECT_DIR") or json.loads(stdin or "{}").get("cwd") or "/") / LOCAL_SETTINGS
-        return spacing.refusal(stdin, local) if local.exists() else ""
+        if local.exists() and (refused := spacing.refusal(stdin, local)):
+            return refused
+        # A session of yours in a delivered worktree keeps these settings, and its tests are its own affair.
+        return unpooled_refusal(stdin, local) if run_agent(root, stdin, dict(os.environ)) else ""
 
     return spacing.answer(judge)
 

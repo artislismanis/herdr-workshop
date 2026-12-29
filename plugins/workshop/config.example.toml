@@ -18,6 +18,7 @@
 # max_waiting = 0             # 0 is off. At this many items waiting on you, no new work items or sweeps start
 # max_load = 0                # 0 is off. While the load on the machine over the last minute is above this, no new work items or sweeps start. The number of cores is a fair start
 # done_hours = 24             # how long finished work stays on Delivery and Review
+# test_cores = 12             # cores all test runs share. Default: three quarters of the machine's, so 12 of 16
 # comment_prefix = "[ai]"     # starts everything workshop posts, so it never reads as your comment. Can't be empty
 # max_usd = 0                 # 0 is off. Notices at 80% and 100% of this. One stop for you at 200%. docs/reference/cost-and-trust.md, Cost
 # budget_stop = true          # false: the notices and no stop. A repo's table can set it too

@@ -202,5 +202,7 @@ def answer(judge: Callable[[str], str]) -> int:
 
 
 def main(flag: str) -> int:
-    """The hook of a session that started with the settings in `flag`."""
-    return answer(lambda stdin: refusal(stdin, Path(flag)))
+    """The hook of a session that started with the settings in `flag`, which workshop starts for its agents alone."""
+    from .features.test_minutes import unpooled_refusal  # here, as most modules import this one and need no feature file
+
+    return answer(lambda stdin: refusal(stdin, Path(flag)) or unpooled_refusal(stdin, Path(flag)))

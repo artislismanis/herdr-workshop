@@ -154,6 +154,14 @@ These get past the hook:
 - Text in the body of a heredoc, even one that a shell runs
 - A command behind an option that takes a word, such as `sudo -u me`. Only Claude Code checks it
 
+### An agent's test commands
+
+A hook of workshop refuses a Bash call that runs tests outside the [pool of cores](commands.md#sharing-the-cores). The refusal gives the form to use, `workshop suite --files -- <command>`. Every agent that workshop starts has the hook. A run agent keeps it after a resume.
+
+It looks for `pytest`, `unittest`, `bats`, `npm test` and a test file run by its path. It also looks for the test runners named in the commands of the repo. It reads inside `bash -c '...'`.
+
+A script or `make` that runs tests can get past. Run a script as `workshop suite --files -- bash <script>`, with any `make` call inside it. The hook leaves a session of your own alone, even one you resume.
+
 ### Checks where the act happens
 
 These checks don't read the text of a shell command. So `env git` or a script meets the same check as the plain form.

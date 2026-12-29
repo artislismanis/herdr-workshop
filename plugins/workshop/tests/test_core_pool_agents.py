@@ -1,0 +1,175 @@
+"""How the pool of cores reaches workshop's own test commands and those of its agents: docs/reference/safety.md, "An agent's test commands"."""
+
+import isolation  # noqa: F401
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from workshop.engine_base import FULL_SUITE, NAMED_TESTS  # noqa: E402
+from workshop.features.test_minutes import RUNNERS_ENV, unpooled  # noqa: E402
+from workshop.tools import LOCAL_SETTINGS, with_guard  # noqa: E402
+import test_engine_proof  # noqa: E402  as modules, so their tests aren't collected here again
+import test_engine_steps  # noqa: E402
+
+PLUGIN = Path(__file__).resolve().parents[1]
+WORKSHOP = str(PLUGIN / "bin" / "workshop")
+PLAIN = "pytest -n 16 tests/test_x.py"
+SESSION = "11111111-2222-3333-4444-555555555555"
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.flag, self.state = self.tmp / "flag.json", self.tmp / "state" / "workshop"
+        self.env = {**os.environ, "HOME": str(self.tmp), "XDG_STATE_HOME": str(self.tmp / "state"), "CLAUDE_PROJECT_DIR": str(self.tmp)}
+        self.write(self.flag, {})
+
+    def write(self, path, settings):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(settings), encoding="utf-8")
+
+    def call(self, hook, command):
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": SESSION, "cwd": str(self.tmp)}
+        return subprocess.run(hook, input=json.dumps(event), env=self.env, capture_output=True, text=True, timeout=60)
+
+    def fresh(self, command):
+        """The hook that the flag settings of a new agent hold."""
+        hook = with_guard({}, self.flag)["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]
+        return self.call([WORKSHOP, "acting-guard", shlex.split(hook)[2]], command)
+
+    def resumed(self, command, role="run"):
+        """The hook in the local settings, which is all a resume has."""
+        if role:
+            self.write(self.state / "agent-settings" / "sessions" / f"{SESSION}.guard", {"role": role, "grant": []})
+        return self.call([WORKSHOP, "acting-guard"], command)
+
+    def test_a_plain_test_command_is_refused_on_a_fresh_start_and_after_a_resume(self):
+        for hook in (self.fresh, self.resumed):
+            with self.subTest(hook.__name__):
+                got = hook(PLAIN)
+                self.assertEqual(got.returncode, 2, got.stderr)
+                self.assertIn("`pytest` runs tests", got.stderr)
+                self.assertIn("workshop suite --files -- <command>", got.stderr)
+
+    def test_the_wrapped_form_and_other_commands_go_through(self):
+        for hook in (self.fresh, self.resumed):
+            for command in (f"workshop suite --files -- {PLAIN}", "git status", "grep -n pytest tests/test_x.py", "uv add pytest"):
+                with self.subTest(hook=hook.__name__, command=command):
+                    got = hook(command)
+                    self.assertEqual((got.returncode, got.stderr), (0, ""))
+
+    def test_your_own_session_is_left_alone_after_a_resume(self):
+        self.assertEqual(self.resumed(PLAIN, role="").returncode, 0)
+
+    def test_the_runners_of_the_repo_count(self):
+        settings = {"env": {RUNNERS_ENV: json.dumps(["cargo test"])}}
+        self.write(self.flag, settings)
+        self.write(self.tmp / LOCAL_SETTINGS, settings)
+        for hook in (self.fresh, self.resumed):
+            with self.subTest(hook.__name__):
+                self.assertEqual(hook("cargo test --all").returncode, 2)
+
+    def test_each_way_to_run_a_test_is_found(self):
+        runners = {"pytest", "bats", "unittest", "npm test"}
+        for command, program in (
+            (PLAIN, "pytest"),
+            ("cd /w && timeout 600 uvx --with pytest-xdist pytest -n 4 tests/test_x.py", "pytest"),
+            ("PYTHONPATH=. python3 -m unittest test_x", "unittest"),
+            ("bats --jobs 16 tests/", "bats"),
+            ("npm run test", "npm test"),
+            ("bash -c 'cd /w && pytest -n 16'", "pytest"),
+            ("workshop suite -- pytest a && pytest b", "pytest"),
+            ("/w/tests/test_x.py", "test_x.py"),
+            ("workshop suite -- pytest tests", ""),
+            ("/a/workshop suite --files -- bats tests", ""),
+            ("echo 'run pytest'", ""),
+            ("bash -c 'echo pytest'", ""),
+        ):
+            with self.subTest(command):
+                self.assertEqual(unpooled(command, runners), program)
+
+    def test_each_prompt_on_a_full_suite_says_how_to_run_named_files(self):
+        for text in (FULL_SUITE, NAMED_TESTS, (PLUGIN.parents[1] / "claude" / "rules" / "workbench.md").read_text(encoding="utf-8")):
+            self.assertIn("workshop suite --files -- <command>", text)
+        said = [path for path in (PLUGIN / "workshop" / "prompts").glob("*.md") if "workshop suite -- <command>" in path.read_text(encoding="utf-8")]
+        self.assertGreater(len(said), 15)
+        for path in said:
+            with self.subTest(path.name):
+                self.assertIn(FULL_SUITE, path.read_text(encoding="utf-8"))
+
+
+class Qa(unittest.TestCase):
+    setUp, at_qa = test_engine_steps.Commands.setUp, test_engine_steps.Commands.at_qa
+
+    def test_qa_with_touched_takes_cores_and_no_place_in_the_line(self):
+        asked = []
+        real = self.tools.start_command
+        self.tools.start_command = lambda *args, **more: asked.append((more.get("line") is not None, more.get("full"))) or real(*args, **more)
+        run = self.at_qa({"qa": "x"})
+        files = self.engine.store.files(run)
+        run.commands = {"qa": "x", "touched": {"*.bats": "bats {files}"}}
+        self.tools.listed = lambda work, pattern: []
+        self.engine._start_step_command(run, run.current, files / "qa.md", files / "qa.exit")
+        self.assertEqual(asked, [(True, True), (True, False)])
+
+    def test_a_qa_that_waits_for_cores_is_not_behind_a_full_suite(self):
+        run = self.at_qa({"qa": "x"})
+        files = self.engine.store.files(run)
+        (files / "qa.line").write_text("", encoding="utf-8")
+        self.assertTrue(self.engine.qa_waits(run))
+        (files / "qa.cores").write_text("", encoding="utf-8")
+        self.assertFalse(self.engine.qa_waits(run))
+
+
+class Proof(test_engine_proof.Proving):
+    def test_each_test_command_of_proof_takes_cores_and_no_place_in_the_line(self):
+        asked = []
+        real = self.tools.start_command
+        self.tools.start_command = lambda *args, **more: asked.append((more.get("line") is not None, more.get("full"))) or real(*args, **more)
+        self.proved(1, 0)  # hidden and finding tests start through the same call
+        self.assertEqual([one for one in asked if one[1] is False], [(True, False), (True, False)])
+
+    def test_a_long_wait_for_cores_is_no_time_against_the_limit_of_a_proof_run(self):
+        run = self.to_proof()
+        started = self.kept() / "proof-base.line"
+        started.write_text("", encoding="utf-8")  # no core is free
+        run = self.past_the_limit(run)
+        self.assertEqual((run.current["id"], run.phase, self.tools.stopped), ("proof", "proof-base", []))
+        started.write_text(str(self.now), encoding="utf-8")
+        self.past_the_limit(run)
+        self.assertEqual(self.tools.stopped, [4242])
+
+    def test_the_proof_report_says_how_long_its_runs_waited_for_cores(self):
+        run = self.to_proof()
+        (self.kept() / "proof-base.cores").write_text("90", encoding="utf-8")
+        run = self.ran(run, "base", 1)
+        self.ran(run, "head", 0)
+        said = self.file("proof.md")
+        self.assertIn("Test runs waited for cores for 90 seconds.", said)
+        self.assertTrue(said.rstrip().endswith("VERDICT: PASS"), said)
+
+
+class AgentStep(test_engine_proof.Proving):
+    def test_the_report_of_an_agent_step_says_it_waited_for_cores_and_keeps_its_verdict(self):
+        run = self.start()
+        self.tools.statuses["ws-fd420d-de-1"] = "working"
+        run = self.engine.advance(run)
+        self.tools.cored = [(self.now, self.now + 3600)]
+        self.tools.lined = list(self.tools.cored)
+        self.now += 3600  # past twice the limit of the step, but for the wait
+        run = self.engine.advance(run)
+        self.assertEqual(run.stands, "working")
+        run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: no\nVERDICT: READY\n")
+        self.assertIn("## Waiting for cores\n\nTest runs waited for cores for 60 minutes.\n", self.file("tasks.md"))
+        self.assertNotEqual(run.current["id"], "tasks")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -339,8 +339,8 @@ def holds_principal_words(folder: str, *names: str) -> bool:
 
 
 # Every prompt that speaks of a full suite holds this line, so one swap covers them all.
-FULL_SUITE = "Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper."
-NAMED_TESTS = "Never run the full test suite or a full lint on this machine, whatever else here or in the repo's docs tells you to: CI runs them all on the PR. Where you're told to run the repo's checks, run the test files that cover the change, by name."
+FULL_SUITE = "Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too."
+NAMED_TESTS = "Never run the full test suite or a full lint on this machine, whatever else here or in the repo's docs tells you to: CI runs them all on the PR. Where you're told to run the repo's checks, run the test files that cover the change, by name, as `workshop suite --files -- <command>`."
 
 OWN_TESTS = (
     "Run a small set of tests. These are the ones you wrote or changed, and any a report says failed. "

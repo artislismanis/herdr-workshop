@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import suite, tools as workshop_tools, usage  # noqa: E402
+from workshop import cores, suite, tools as workshop_tools, usage  # noqa: E402
 from workshop.board import Board  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.tools import Tools, agent_settings, launch_profile, protected_edits  # noqa: E402
@@ -56,8 +56,10 @@ class Line(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        (self.tmp / "home").mkdir()
-        self.env = {name: value for name, value in os.environ.items() if name not in (suite.HELD, "LINT_IN_LINE")} | {"HOME": str(self.tmp / "home"), "XDG_STATE_HOME": str(self.tmp / "home" / ".local" / "state")}
+        config = self.tmp / "home" / ".config" / "workshop" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text("", encoding="utf-8")  # without one, each suite says it takes the default for test_cores
+        self.env = {name: value for name, value in os.environ.items() if name not in (suite.HELD, cores.HELD, "LINT_IN_LINE")} | {"HOME": str(self.tmp / "home"), "XDG_STATE_HOME": str(self.tmp / "home" / ".local" / "state")}
         self.started: list[subprocess.Popen] = []
         self.addCleanup(self.stop)
 
@@ -136,7 +138,7 @@ class Line(unittest.TestCase):
     def test_the_environment_of_the_caller_reaches_the_suite(self):
         self.env["PYTHONPATH"] = "mine"
         got = self.wrap_code("import os; print(os.environ['PYTHONPATH'])")
-        self.assertEqual(got.communicate(timeout=PATIENCE)[0], "mine\n")
+        self.assertEqual(got.communicate(timeout=PATIENCE)[0], f"mine{os.pathsep}{cores.CAPPED}\n")  # theirs first, then the pytest plugin of the cap
 
     def test_a_suite_started_by_the_holder_runs_at_once(self):
         outer = f"import subprocess, sys\nsys.exit(subprocess.run([{WORKSHOP!r}, 'suite', '--', *{scripted(self.tmp, 'pass')}]).returncode)\n"

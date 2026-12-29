@@ -84,7 +84,12 @@ class Steps:
         before, wrote = self._keeping(run)
         effort, ttl = _effort_and_ttl(step, run.reviewing)
         mark = self._mark(run, name) if step.get("id") == app_evidence.STEP else ""
-        launch = launch_profile(step | {"workshop_commands": LIVE_CHECK_STEP["workshop_commands"]} if step.get("id") == LIVE_CHECK_STEP["id"] else step, Path(run.worktree), skills=self._keeps_skills(run, step), hidden_tests=self._kept_from(run, step), mark=mark, tags=_tags(run, step), env=livecheck.env_of(livecheck.folder(self.store, run.repo, run.key)) if step.get("id") == "live-check" else None)
+        from .features import test_minutes  # here, as `workshop update` loads no feature file
+
+        env = livecheck.env_of(livecheck.folder(self.store, run.repo, run.key)) if step.get("id") == "live-check" else {}
+        if more := sorted(test_minutes.runners_of(run.commands) - test_minutes.RUNNERS):  # for the guard on its test commands
+            env = env | {test_minutes.RUNNERS_ENV: json.dumps(more)}
+        launch = launch_profile(step | {"workshop_commands": LIVE_CHECK_STEP["workshop_commands"]} if step.get("id") == LIVE_CHECK_STEP["id"] else step, Path(run.worktree), skills=self._keeps_skills(run, step), hidden_tests=self._kept_from(run, step), mark=mark, tags=_tags(run, step), env=env or None)
         self._guard_pane(run, pane)
         run.launched_at = self.clock()
         self._wrote_kind(run, self.tools.kind(bool(step.get("read_only"))), name == run.agent)
@@ -446,7 +451,7 @@ class Steps:
         said = status
         if not run.deadline_from:  # kept over a rule's restart, and set afresh after a stop or a finished step
             run.deadline_from, run.soft_spent, run.soft_told, seen = self.clock(), 0.0, False, 0.0
-            run.line_seen = self.clock()
+            run.line_seen = run.step_began = self.clock()
         now, work = self.clock(), Path(run.worktree)
         if not run.resumes_at:  # that whole wait comes off when it ends
             run.deadline_from += self.tools.in_line(work, run.line_seen, now)
@@ -864,7 +869,7 @@ class Steps:
         return True
 
     def _line_taken(self, run: Run, report: Path) -> float | None:
-        """When qa's time limit starts: when it got the line for full test suites. None while it waits."""
+        """When the time limit of a test command starts: when it got its cores, and the line for full test suites where it needs that. None while it waits."""
         try:
             taken = float(report.with_suffix(".line").read_text(encoding="utf-8"))
         except FileNotFoundError:  # started by a workshop with no line
@@ -879,7 +884,7 @@ class Steps:
         if not step or step["id"] != "qa" or (run.stands, run.phase) != ("working", "prompted") or run.preflighting or self._gone(run):
             return False
         report = self._report(run, step)
-        return not report.with_suffix(".exit").exists() and self._line_taken(run, report) is None
+        return not any(report.with_suffix(suffix).exists() for suffix in (".exit", ".cores")) and self._line_taken(run, report) is None
 
     def _log_qa_tests(self, run: Run, since: float | None, finished: Path) -> None:
         """qa's own run, from when it left the line. It ends when its exit code was written, as a tick can come late."""
@@ -899,10 +904,11 @@ class Steps:
         limit = self._time_limit(run, step)
         stack_dump = max(1, min(120, int(limit / 4))) if step["id"] == "qa" else 0
         line = {}
-        report.with_suffix(".line").unlink(missing_ok=True)
-        if step["id"] == "qa" and not run.commands.get("touched"):  # a few tests need no turn in the line for full suites
-            report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a qa with no line
-            line = {"line": report.with_suffix(".line")}
+        for suffix in (".line", ".cores"):
+            report.with_suffix(suffix).unlink(missing_ok=True)
+        if step["id"] == "qa":
+            report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a command that waits for nothing
+            line = {"line": report.with_suffix(".line"), "full": not run.commands.get("touched")}  # a few tests need no turn in the line for full suites
         # No agent event will wake the run.
         run.set_command(*self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line))
         run.phase, run.started_at = "prompted", self.clock()
@@ -1292,6 +1298,7 @@ class Steps:
             said, block = report.read_text(encoding="utf-8", errors="replace"), f"## Scanners\n\n{run.scanned}\n"
             if block not in said:
                 report.write_text(f"{said.rstrip()}\n\n{block}", encoding="utf-8")
+        self._note_cores(run, report)
         if spend := self._over_budget(run, step, verdict):
             run.phase = "finished"
             self._wait(run, spend, "budget")
@@ -1503,6 +1510,16 @@ class Steps:
                 self.store.event(run, "check_failed", reason=f"closing the agent of {step['id']}: {failed}")  # the missing report is the stop, and its rule closes the agent again
         return denied
 
+    def _note_cores(self, run: Run, report: Path) -> None:
+        """Says in the report how long the test runs of the step waited for cores. The verdict is read from its own line, so a section after it changes none."""
+        from . import cores  # here, as it imports this file
+
+        if not run.step_began or not (said := cores.waited(self.tools.waited_for_cores(Path(run.worktree), run.step_began, self.clock()))):
+            return
+        text = report.read_text(encoding="utf-8", errors="replace")
+        if said not in text:
+            report.write_text(f"{text.rstrip()}\n\n## Waiting for cores\n\n{said}\n", encoding="utf-8")
+
     def _verdict_missing(self, run: Run, step: dict[str, Any]) -> bool:
         """A report whose last verdict line is absent or not one the step allows. A step with rows that decide has no line to ask for."""
         report = self._report(run, step)
@@ -1574,7 +1591,7 @@ class Steps:
         return {"peak_context": max(peaks)} if peaks else {}
 
     def _step_done(self, run: Run, step: dict[str, Any], report: Path, verdict: str) -> None:
-        run.cut_step, run.deadline_from, run.limit_cut = "", 0.0, {}
+        run.cut_step, run.deadline_from, run.step_began, run.limit_cut = "", 0.0, 0.0, {}
         if step["id"] == "live-check":
             self._live_done(run, step)  # the runs inside decide the verdict, not the agent
             return

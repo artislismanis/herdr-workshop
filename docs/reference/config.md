@@ -21,6 +21,7 @@ Put these at the top of the file, above each table.
 | `max_waiting` | With this number of items waiting on you, no new work starts | `0`, off |
 | `max_load` | With the load on the machine above this, no new work starts | `0`, off |
 | `done_hours` | How long done work stays on the [board](board.md) | `24` |
+| `test_cores` | The cores that [all test runs share](commands.md#sharing-the-cores). A whole number from 1 to the cores of the machine | three quarters of them, rounded down, at least 1 |
 | `comment_prefix` | Starts each comment workshop posts. It can't be blank | `"[ai]"` |
 | `max_usd` | The budget of one run. At 80% and 100% of it you get a [notice](cost-and-trust.md#cost). At 200% the run stops for you, once. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
 | `budget_stop` | `false` takes away the stop at twice the budget. The notices stay | `true` |
