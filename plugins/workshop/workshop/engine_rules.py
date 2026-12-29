@@ -16,23 +16,37 @@ from .tools import KILL_GRACE
 class Rules:
     """The part of the engine that applies rule retries to a stop."""
 
-    def _stopped(self, run: Run, step: dict[str, Any], reason: str, code: str) -> None:
-        """A stop a rule can clear is tried again, and nobody hears of it. Any other stops the run, unless GitHub's limit caused it."""
+    def _stopped(self, run: Run, step: dict[str, Any], reason: str, code: str, ran: bool = False) -> None:
+        """A stop a rule can clear is tried again, and nobody hears of it. Any other stops the run, unless GitHub's limit caused it. `ran` says the step was under way, so its spend is looked at too."""
         if limit := limited_by(sys.exception()):
             self._wait_for_github(run, limit)
             return
+        rule = None
         if run.restarted[:1] == [step["id"]] and isinstance(sys.exception(), STOPS) and not isinstance(sys.exception(), Stop):  # the restart itself failed, so the rule hasn't had its go
             _, name, first = run.restarted
             logged = run.ruled.pop(f"{step['id']}:{name}", None)
             self.store.event(run, "check_failed", reason=f"{name} rule: {reason}", rule=name if logged else "")
             reason, code = first, RETRIES[name][0]
-        elif rule := self._rule_for(run, step, reason, code):
+        else:
+            rule = self._rule_for(run, step, reason, code)
+        if ran and step["kind"] == "agent" and rule != QUIET and (spend := self._ended_badly(run, step)):
+            rule, reason = None, f"{reason}\n\n{spend}"
+        if rule:
             try:
                 self._apply_rule(run, step, rule, reason)
                 return
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=f"{rule.name} rule: {failed}")
         self._stop_run(run, reason, code)
+
+    def _ended_badly(self, run: Run, step: dict[str, Any]) -> str:
+        """Logs what a turn cut short has spent, or a restarted step's cost would never count towards the budget. Gives the words of a stop for spend, or nothing."""
+        if run.phase == "prompted":
+            try:
+                self._log_spent(run, step)
+            except STOPS as failed:
+                self.store.event(run, "check_failed", reason=f"the spend of {step['id']}: {failed}")
+        return self._over_budget(run, step, None)
 
     def _rule_for(self, run: Run, step: dict[str, Any], reason: str, code: str) -> Rule | None:
         rule = match(reason, code)
@@ -68,8 +82,6 @@ class Rules:
         if rule == QUIET:
             self._nudge(run, step, rule, reason)
             return
-        if step["kind"] == "agent" and run.phase == "prompted":
-            self._log_spent(run, step)  # or the restarted step's cost would never count towards the budget
         if rule == GONE:
             self._pane_kept(run)
         if rule in (TIME, MISSING) and step.get("fresh"):

@@ -40,7 +40,7 @@ An entry says `Needs a desk` for these:
 
 - A choice that waits for your own key, or a [protected edit](protected_edit.md).
 - A talk, a red base, a review or a draft of a run.
-- A stop for changed hooks or for files changed by a read-only step.
+- A stop for spend, changed hooks or files a read-only step changed.
 - A stop with a broken card, or one that takes no answer.
 - A merge with no head commit, or one your config bars for the Principal.
 - A gate with more than four questions, or a question with no options.

@@ -189,19 +189,19 @@ class Keys(unittest.TestCase):
         return next((left, top) for top, left, _, action in self.board.regions if action == wanted)
 
     def test_a_budget_stop_shows_the_spend_not_the_finished_report(self):
-        found = run("1", stands="wait", over_budget=True, reason="It has spent $23.10 of its $20.00 budget: plan $23.10.", pane="w1:p1")
+        found = run("1", stands="wait", over_budget=True, spend_stopped=True, reason="It has spent $43.10, at least twice its first budget of $20.00.", pane="w1:p1")
         self.store.save(found)
         report = self.store.files(found) / f"{found.current['id']}.md"
         report.write_text("## Needs you\n\n- Something from the report\n", encoding="utf-8")
-        self.board.engine.budget.return_value = (23.1, 20.0)
+        self.board.engine.budget.return_value = (43.1, 20.0)
         self.board.reload()
         self.board.unfolded = (found.repo, found.key)
         text = joined(self.board.detail((found.repo, found.key), 100))
-        self.assertIn("It has spent $23.10 of its $20.00 budget", text)
-        self.assertIn("$23.10 of $20.00 budget", text.replace("It has spent $23.10 of its $20.00 budget", ""))
+        self.assertIn("It has spent $43.10, at least twice", text)
+        self.assertIn("$43.10 of $20.00 budget", text)
         self.board.engine.budget_for.return_value = 20
         [card] = self.board.cards(found)
-        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, (), ("Carry on, with another $20.00 (recommended): keeps the work, spends more", "override", "")))
+        self.assertEqual((card.question, card.context, card.options[0]), (found.reason, (), ("Carry on, with no more stops for spend (recommended): keeps the work, spends more", "override", "")))
         self.assertEqual(self.board.stop_report(found), ("", ""))
 
     def notified(self, key, at):

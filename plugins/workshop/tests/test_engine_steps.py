@@ -1091,7 +1091,7 @@ class CutOff(Case):
         self.assertEqual(self.cut(run=run).resumes_at, self.RESET + RETRY_AFTER)
 
     def test_what_it_spent_before_the_wait_counts_towards_the_budget(self):
-        self.engine.budget_for = lambda run: 0.4  # each of the two parts costs 0.25
+        self.engine.budget_for = lambda run: 0.25  # each of the two parts costs 0.25, so both reach twice this
         run = self.after_reset(self.cut())
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertEqual((run.stands, run.over_budget, len(self.spends(run))), ("wait", True, 2))

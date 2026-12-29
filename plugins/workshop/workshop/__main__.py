@@ -113,7 +113,7 @@ from .without_me import by_person, off_list, start_check
 # Commands here that print JSON on --json. Only these, and a feature command with `json=True`, take the flag out of argv: retry, pass and drop join the rest into a note, which the flag mustn't lose a word from.
 JSON_COMMANDS = {"needs-you", "explain", "list", "follow-ups"}
 WORDED_COMMANDS = {"approve", "note", "override", "answer", "retry", "rethink", "send-to"}
-SETS_GOING = {"resume", "start"}  # these hold no words, yet clear a stop all the same
+SETS_GOING = {"resume", "start", "merge-listed"}  # these hold no words, yet clear a stop all the same
 SIZE_FLAGS = {"--small": "S", "--medium": "M", "--large": "L"}
 RISK_FLAGS = {f"--{level}-risk": level for level in RISKS}
 # Each command and how many arguments it needs.
@@ -575,7 +575,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
     engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
-    by_principal = command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person and acting.sent_by_principal(root)
+    sender = acting.agent_sender(root) if command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person else ""
+    by_principal = sender == acting.THE_PRINCIPAL
     engine.principal = by_principal and not decided and command in WORDED_COMMANDS | {"drop"}
     engine.deciding = decided
 
@@ -591,10 +592,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
 
         return question_guard.settle(engine, cfg, run, sent, words, act)
 
-    def yours(run: Run) -> Run:
+    def yours(run: Run, spend_only: bool = False) -> Run:
         """The run, where its stop isn't the person's alone to clear."""
-        if by_principal:
-            stops.only_the_persons(run)
+        if sender:
+            stops.only_the_persons(run, spend_only, sender)
         return run
 
     def begun(key: str) -> None:
@@ -731,7 +732,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "merge-listed":
                 from .features import land_soon  # here, as `workshop update` loads no feature file
 
-                waited(root, lambda: print(merge_listed(engine, cfg, engine.store.find(argv[1]))))
+                waited(root, lambda: print(merge_listed(engine, cfg, yours(engine.store.find(argv[1]), spend_only=True))))
                 land_soon.after_merge(engine, cfg)
             case "merge-cancel":
                 waited(root, lambda: print(cancel(engine, cfg, argv[1])))
@@ -764,7 +765,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "override":
                 waited(root, lambda: print(engine.explain(engine.accept(fitting("override"), " ".join(argv[2:])))))
             case "drop":
-                waited(root, lambda: print(engine.explain(engine.drop(engine.store.find(argv[1]), " ".join(argv[2:])))))
+                waited(root, lambda: print(engine.explain(engine.drop(yours(engine.store.find(argv[1]), spend_only=True), " ".join(argv[2:])))))
             case "tidy":
                 waited(root, lambda: print(engine.tidy(engine.store.find(argv[1]))))
             case "list":
