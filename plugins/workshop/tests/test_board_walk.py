@@ -148,6 +148,7 @@ class TheWalk(Walked):
         board = self.walking()
         self.press(board, Z)
         self.assertEqual((board.asking.command, self.on(board)), ("snooze", "r/101"))
+        board.press(curses.KEY_DOWN, WIDTH)
         board.press(ENTER, WIDTH)  # you opened it, so it takes `enter` at once
         self.assertEqual((self.on(board), board.pending, self.group(board, "101")), ("r/102", [], "Snoozed"))
 
@@ -171,7 +172,7 @@ class TheWalk(Walked):
     def test_a_stop_with_several_questions_is_one_place(self):
         self.asked("101", reason=TWO)
         self.asked("102")
-        for keys, then, sends in (((ENTER,), "r/102", 1), ((S,), "r/102", 0), ((ESC,), None, 0), ((Z, ENTER), "r/102", 0)):
+        for keys, then, sends in (((ENTER,), "r/102", 1), ((S,), "r/102", 0), ((ESC,), None, 0), ((Z, curses.KEY_DOWN, ENTER), "r/102", 0)):
             board = self.walking()
             self.assertIn("─ Decision 1 of 2, question 1 of 2 ", joined_note(board))
             self.press(board, ENTER)
@@ -188,7 +189,7 @@ class TheWalk(Walked):
             second = board.asking
             board.press(ENTER, WIDTH)  # it ignores this one
             self.assertEqual((board.asking is second, self.on(board), board.pending), (True, "r/101", []))
-            self.press(board, ENTER)
+            self.press(board, curses.KEY_DOWN, ENTER)
             self.assertEqual((self.on(board), self.sent(board)), ("r/102", [(sends, "r/101")]))
 
     def test_the_walk_holds_no_merge(self):
@@ -246,7 +247,7 @@ class TheWalk(Walked):
         self.assertIn(f"Decision {number} was settled or put off elsewhere, so that answer wasn't sent. You typed: mind the gap", board.message)
         self.press(board, Z)
         self.change("102", reason=OTHER)
-        self.press(board, ENTER)
+        self.press(board, curses.KEY_DOWN, ENTER)
         self.assertEqual((self.on(board), self.group(board, "102")), ("r/103", "Needs you"))
         self.assertIn("so nothing was put off.", board.message)
 
@@ -345,7 +346,7 @@ class Before(Board):
             self.next_stop(asking, 1 if key == TAB else -1)
         elif key in (S, Z):
             self.insert(chr(key))
-        elif key in ENTERS and asking.command == SNOOZE_NOW and not self.cramped:
+        elif key in ENTERS and asking.command == SNOOZE_NOW and not self.cramped and self.choice is not None:
             self.asking = None
             self.snooze(self.snoozing, asking.options[self.choice][2])
         else:

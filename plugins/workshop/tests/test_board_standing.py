@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import curses
 import unittest
 from unittest import mock
 
@@ -133,6 +134,7 @@ class Snoozing(Standing):
         self.board.press(ord("z"))
         text = joined(self.board.note(WIDE))
         self.assertTrue(all(word in text for word in ("hour", "working day", "changes")))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.waiting(), [])
 
