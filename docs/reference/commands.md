@@ -194,6 +194,7 @@ There is one exception, at the gate of a plan. The option the plan is built on c
 | `approve` | Refused | Refused |
 | `send-to` and the board | Sent as a change | Sent as a change |
 | The question box | Nothing is saved, unless they start `Send back:` or `places:` | Nothing is saved |
+| The Principal chat, as [`#12 <option>`](../../plugins/workshop/workshop/features/typed_go.md) | Nothing is saved | Nothing is saved |
 
 - What `decide` does with your words is under [Answering by number](../../plugins/workshop/workshop/features/asks.md#answering-by-number).
 - In the question box, start a change with `Send back:`. [Settling a gate on your click](../../plugins/workshop/workshop/features/without_me.md#settling-a-gate-on-your-click) has the whole rule.

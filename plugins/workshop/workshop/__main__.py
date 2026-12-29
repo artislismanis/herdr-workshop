@@ -653,9 +653,13 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 waited(root, lambda: rerequest(engine, cfg, argv[1]))
             case "merge":
                 shas = dict(merge_asks(argv[1:]))
-                from .features import land_soon  # here, as `workshop update` loads no feature file
+                from .features import land_soon, typed_go  # here, as `workshop update` loads no feature file
 
-                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), engine.log_go(url), print(merge(engine, cfg, url, shas[url]))))
+                def go(url: str, **bound: Any) -> None:
+                    engine.log_go(url)
+                    print(merge(engine, cfg, url, shas[url], **bound))
+
+                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), typed_go.merges(engine, cfg, url, partial(go, url))))
                 land_soon.after_merge(engine, cfg)
                 return code
             case "reply":

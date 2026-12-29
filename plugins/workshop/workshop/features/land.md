@@ -103,7 +103,11 @@ The base can also turn green after a rerun of its own check. The PR isn't blamed
 
 Where the base has a new commit, the tick updates the PR. That update doesn't count. Without a new commit, it reruns the failed checks of the PR. It does so once for each head, after the other checks end.
 
-A second failure belongs to the PR. Some checks [can't be rerun](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require). The tick then gives the merge up and says why.
+A second failure belongs to the PR. The tick then gives the merge up. Where GitHub refuses the rerun, it gives up too and says why.
+
+The tick reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require) in the repo of the PR, on its newest commit. Any other red check needs a rerun by hand, such as one on Azure Pipelines. With one of those, the tick reruns nothing. It gives the merge up and says why.
+
+To merge a PR the tick gave up here, rerun its red checks by hand. Once they pass, give [a new go](#your-own-go).
 
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
@@ -248,3 +252,7 @@ You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 
 `merge-listed` reads the head of every PR the tick waits on before it ends any of those merges. Where GitHub is offline then, it keeps the list for your next go. Once it takes your go, the run that listed the PRs gets an answer.
+
+GitHub can answer a merge with an error though the PR merged. Workshop then reads the PR once more. Where GitHub says it merged, workshop counts it as merged. Otherwise you get the first error. After a failed read, the PR can still have merged.
+
+`merge-listed` answers the run once each PR has merged or been refused. A moved head can get you asked again first. Workshop saves the answer until the run has it. Where sending it fails, you get an error or a `needs you` notice. While the run waits or is stopped, run `workshop merge-listed <[repo/]key>` again. That sends the saved answer and merges nothing. Workshop drops it when the run next stops or asks you something. Where workshop can't save, read or drop it, the run still stops, asks or gets its answer. Workshop then logs a `check_failed` event. An answer that it can neither save nor send is lost.

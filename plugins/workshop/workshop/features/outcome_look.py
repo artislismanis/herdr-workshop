@@ -5,17 +5,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .. import outcomes
+from .. import launch, outcomes
 from ..engine import Engine
 from ..finishing import on_its_own
-from ..tick import check_outcomes, look_again, look_outcomes, outcomes_waiting
+from ..tick import check_outcomes, log_saved_look, look_again, look_outcomes, outcomes_waiting, save_look
 from . import Command
 
 USAGE = "outcome-look"
 
 
 def outcome_look(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
-    before = engine.store.read(outcomes.STATE).get("looked", 0)
+    if engine.store.state_path(outcomes.SAVED).exists():
+        locked(lambda: log_saved_look(engine, cfg))
+        return
     signal.alarm(outcomes.EVERY)  # a read that never returns ends before the next look is due
     try:
         looked = look_outcomes(engine, cfg)
@@ -26,12 +28,15 @@ def outcome_look(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
     try:
         locked(lambda: check_outcomes(engine, cfg, looked))
     except BaseException:
-        look_again(engine, before, looked)
+        if launch.code_commit() != launch.STARTED:            save_look(engine, looked)
+        else:
+            look_again(engine, looked)
         raise
 
 
 def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
-    if not engine.github_meter().held() and outcomes_waiting(engine, cfg):
+    # A kept look reads nothing on GitHub, so the hourly limit doesn't hold it.
+    if engine.store.state_path(outcomes.SAVED).exists() or not engine.github_meter().held() and outcomes_waiting(engine, cfg):
         on_its_own("outcome-look")
 
 

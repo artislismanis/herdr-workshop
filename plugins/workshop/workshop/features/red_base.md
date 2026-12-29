@@ -49,7 +49,7 @@ A PR can open before the reviews. Workshop then compares it with the base as the
 Each tick looks for a green base, where the required checks pass. With none required, every check must pass. Until then, the wait goes on while the newest commit has checks running.
 
 - Workshop merges a green base in, pushes and waits for the new checks. A PR out of draft waits for your go before that push.
-- Where the branch already has the newest commit of the base, workshop reruns the failed checks of the PR.
+- Where the branch already has the newest commit of the base, workshop reruns the failed checks of the PR. It reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require) in the repo of the PR, on its newest commit. Any other red check needs a rerun by hand, such as one on Azure Pipelines. Until that passes, `ci` counts the check as red.
 - Where the merge clashes, see [a clash at `ci`](../../../../docs/reference/pipelines.md#a-clash-at-ci).
 - A newer commit on a red base can pass one of the failed tests. That ends the wait, and going back counts as a round. So can a cancelled check, where no other check there fails that test.
 - The wait has no time limit. `workshop drop` ends the run.
