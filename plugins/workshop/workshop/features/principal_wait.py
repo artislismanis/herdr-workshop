@@ -59,6 +59,8 @@ def told_of(engine: Engine, event: dict[str, Any], lead: bool = False) -> str:
         said = f"The board saved a new error in {event['file']}: {quoted(event['error'])}"
     elif kind == "decided" and event["via"] != "chat":  # the Principal sent an answer given in the chat
         said = f"{ref}: the person answered {quoted(event['ask'])} with {quoted(event['choice'])}"
+    elif kind == "private_fault" and not lead:
+        said = f"{ref}: a new entry is on the private list, which has {event['open']} open from this run. Read it with `workshop private-faults`, and write no word of it where others can read."
     else:
         return ""
     return " ".join(said.split())
@@ -144,7 +146,8 @@ def logged(engine: Engine, events: list[Any], name: str) -> Iterator[tuple[str, 
     ours = names(engine, name) if name and events else set()
     for event in events:
         if isinstance(event, dict) and (not name or f"{event.get('repo')}/{event.get('key')}" in ours) and (text := told_of(engine, event, bool(name))):
-            yield f"{event['type']} {COUNT.sub('N', text) if event['type'] in COUNTED else text}", text
+            own = f" {event['number']} {event['at']}" if event["type"] == "private_fault" else ""  # two entries can read alike, and each is told
+            yield f"{event['type']}{own} {COUNT.sub('N', text) if event['type'] in COUNTED else text}", text
 
 
 def held(home: Path) -> int:

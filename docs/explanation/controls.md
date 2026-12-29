@@ -23,6 +23,7 @@ status: draft
 | [Auto-approve](../reference/cost-and-trust.md#auto-approve-eligibility) | Ready without your review | `autoapprove.py` | Off | `auto_approve`, `workshop reset-auto` | `auto_approved`, `auto_reset` |
 | [Sweep proposals](../how-to/run-on-a-schedule.md#maintain) | Work items made or closed | `engine_planning.py` | None set, and each needs your go | `sweeps` | `created`, `skipped` |
 | [Old faults](../../plugins/workshop/workshop/features/pre_existing.md#the-check-of-pre-existing-findings) | Work items filed for you | `features/pre_existing.py` | On, with a `test` command and a `qa` step | No setting | `follow_up_filed`, `blamed` |
+| [Private list](../../plugins/workshop/workshop/features/private_faults.md) | Old security faults a public repo would give away | `features/private_faults.py` | On, in a public repo | No setting | `private_fault`, `blamed` |
 | [Diff rules](../../plugins/workshop/workshop/features/diff_rules.md#diff-rules) | Risky files and commands | `features/diff_rules.py` | Off | `diff-rules.toml` | `rule_hit` |
 | [Protected files](../../plugins/workshop/workshop/features/protected_edit.md#changing-a-protected-file) | The rights of an agent | `features/protected_edit.py` | Your yes | No setting | `protected_edit_applied` |
 | [Rules and checks list](../reference/safety.md#safety) | Weakened rules or tests | `engine_safety.py` | On | No setting | `committed` |

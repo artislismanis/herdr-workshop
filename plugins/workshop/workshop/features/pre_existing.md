@@ -6,16 +6,25 @@
 
 | Rule | What happens |
 |---|---|
-| It is a security fault and the repo is public | It becomes `blocking`. No test runs and no work item is filed |
 | Its `Breaks:` line names something, or is missing | It becomes `blocking`. No test runs |
 | It has a work item from an earlier check | It keeps its label and that work item |
 | Its test passes where the branch began and fails on the branch | It becomes `blocking` |
 | Its test fails on both sides for the reason in the finding | It gets [a work item](#the-work-item-for-an-old-fault) and keeps its label |
 | None of these | [`git blame`](#three-answers-old-touched-or-unchecked) decides |
 
+A prompt of your own may not ask for the `Breaks:` line. Its findings then get `git blame` alone.
+
+## An old security fault in a public repo
+
 Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public.
 
-A prompt of your own may not ask for the `Breaks:` line. Its findings then get the first rule and `git blame` alone.
+Such a fault goes through the same rules, with these changes:
+
+- It never gets a work item, or keeps one from an earlier check
+- Where it stays old, workshop puts it on [the private list](private_faults.md) and sends nothing back
+- It becomes `blocking` where `git blame` can't check it, or where workshop can't save it
+
+The line under its heading says why it blocks. An entry on the list lets no later finding skip a check.
 
 ## The Breaks line of a finding
 
@@ -85,7 +94,7 @@ Workshop reads the lines from the heading of the finding, as in `### F1 (a.py:3-
 
 A finding can give the end of a path, such as `a.py` for `pkg/a.py`. Workshop takes it where one file in the worktree matches.
 
-It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. Edits with no commit count too.
+It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. A security fault in a public repo is always compared with where the branch left its base. One that the PR added then blocks. Edits with no commit count too.
 
 ## A number workshop did not read makes the finding unchecked
 
@@ -114,6 +123,8 @@ A line with no file belongs to the last file given with a line. If the same sent
 | one or more changed since, `touched` | The finding becomes `blocking`. Its text names the first changed line of each place |
 | not checked, `unchecked` | The finding keeps its label, and gets a follow-up work item as an `old` finding does. The handover says workshop could not check it |
 
+[A security fault in a public repo](#an-old-security-fault-in-a-public-repo) goes on the private list where it is `old`. It becomes `blocking` where it is `unchecked`.
+
 One changed line is enough to block, even where workshop can't check another. Lines in a new file are `touched`. Moved lines can be too. Renaming a whole file leaves its lines `old`.
 
 Workshop can't check these:
@@ -136,7 +147,11 @@ At `ai-review` it writes `NEEDS_YOU` instead where another finding is `needs you
 
 The test of the finding goes to the builder. `qa` then holds the rework to it, for `security` as for `ai-review`.
 
-Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test`, `by_line` and `by_public` name the rule that decided first.
+Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test` and `by_line` name the rule that decided first.
+
+`faults` has the old security faults of a public repo, and each is in one of those lists too. `listed` has those on the private list. `unblamed` has those `git blame` couldn't check. `unsaved` has those workshop couldn't save. A fault in none of these three blocks, as the change caused it or made it worse.
+
+`by_public` is empty. Checks from before the private list have ids there.
 
 ## Why it reads git blame as bytes
 

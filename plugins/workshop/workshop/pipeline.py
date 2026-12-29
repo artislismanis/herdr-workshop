@@ -39,6 +39,7 @@ ACTING = {
     "focus": " *--top*",  # `--top` sets the top item, wherever it stands. The rest reads
     "lead": " *--fresh*",  # it closes the chat the Principal has open. The bare form goes to the tab
     "wait": "*",  # one that a run agent ran would keep from the Principal or a Lead what it was told: features/principal_wait.md
+    "private-faults": "*",  # the bare form too, as an agent can post what it reads: features/private_faults.md
 }
 STEP_KEYS = {"id", "stage", "queues", "parts", "kind", "prompt", "again", "read_only", "fresh", "verdict", "then", "model", "effort", "advisor", "minutes", "soft_minutes", "output", "publish", "report", "interactive", "section", "label", "proposes", "learns", "proposals", "ask", "go", "change", "mcp", "workshop_commands", "tools", "skills", "subagent_model", "rubric", "own", "trial", "no_writes", "panel"}
 GATE_KEYS = {"id", "stage", "kind", "report", "section", "label", "proposals", "ask", "go", "change", "then"}

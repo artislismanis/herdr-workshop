@@ -94,6 +94,7 @@ Known limits:
 | Deleting on GitHub | `gh repo delete`, `gh release delete`, and writes through `gh api` |
 | Changing what workshop decides from | writes to workshop's config folder, to its state folder except the run folders under `runs/`, to `work-item.json` in a run folder, and to `~/.local/state/workshop-suite`. The Bash part is best-effort |
 | Writing the verdict of a check | writes to the run folder of a second check or a second AI review, by all but its own agent. The Bash part is best-effort |
+| Reading the private list | `workshop private-faults`, a `Read` of `private-faults.json` and any Bash command with that name. The Principal is spared these. A script can still read [the list](../../plugins/workshop/workshop/features/private_faults.md#what-gets-past) |
 | Clicking for you | the Principal is refused `workshop question-guard`. It is also refused `herdr agent send-keys`, `herdr agent prompt`, `herdr pane run` and `herdr pane send*` to its own pane. [Your click](../../plugins/workshop/workshop/features/without_me.md#what-proves-the-click) lets it queue a work item the list leaves out. No Claude session settles a gate without that click, with one exception. At low or medium risk, the Principal can [settle a gate after the merge](../../plugins/workshop/workshop/features/release_steps.md#the-principal-settles-a-gate) with proof |
 | Lifting this list | edits to Claude's settings files |
 | Widening its own rights | edits by the file tools of a run agent to any `.mcp.json` and any file in a `.claude` folder, at any depth in the worktree |

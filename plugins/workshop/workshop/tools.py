@@ -30,6 +30,7 @@ from urllib.parse import quote
 
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
+from .findings import PRIVATE_FAULTS
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
@@ -826,6 +827,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", f"runs/*/{work_item_copy.FILE}*")),
         *(f"Read(/{state}/runs/*/{work_item_copy.FILE})" for state in states),
+        *([] if principal else [f"Bash(*{PRIVATE_FAULTS}*)", *(f"Read(/{state}/{PRIVATE_FAULTS})" for state in states)]),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),

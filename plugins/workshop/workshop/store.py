@@ -97,6 +97,7 @@ class Run:
     heed_note: bool = False  # you sent the work back to a step you chose, so prompts point at your note until an agent's step passes
     sender_who: str = ""  # who sent the work back last, set in `_take_back` alone: features/note.md
     loops: dict[str, int] = field(default_factory=dict)
+    quiet: list[str] = field(default_factory=list)  # the reviewers whose free text goes nowhere, as one found a private fault: features/private_faults.md
     arms: dict[str, dict[str, Any]] = field(default_factory=dict)  # by step id, the arm, model and share of its trial
     model_refused: dict[str, str] = field(default_factory=dict)  # by step id, Claude Code's words where it can't use the trial model
     panel: dict[str, Any] = field(default_factory=dict)  # the extra reviewers of a high-risk change: features/panel.md

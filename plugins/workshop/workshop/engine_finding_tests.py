@@ -77,6 +77,11 @@ class FindingTests:
         if (copies := self.store.files(run) / COPIES).exists():
             shutil.rmtree(copies)
 
+    def _forget_copy(self, run: Run, key: str) -> None:
+        """One finding's, by `record_key`."""
+        if (copy := self._copy_folder(run, key)).exists():
+            shutil.rmtree(copy)
+
     def _forget_own_copies(self, run: Run, step: dict[str, Any]) -> None:
         """This reviewer's alone, less those of its findings still `pre-existing`, as an open one keeps its test."""
         report = self._report(run, step)

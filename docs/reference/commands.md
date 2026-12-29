@@ -229,6 +229,8 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop follow-ups`: The follow-up work items the Operator drafted from the findings of merged runs: see [Follow-up work items](operator.md#follow-up-work-items).
 
+Old security faults of public repos are on a list that `workshop private-faults` prints. [Its page](../../plugins/workshop/workshop/features/private_faults.md) says how to close one.
+
 `workshop workstream`: The Lead for the workstream a work item is in, with a cap of 5 dollars by default: see [The Lead](operator.md#the-lead).
 
 ### This machine
@@ -258,7 +260,7 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 ### JSON output
 
-`needs-you`, `explain` and `list` take `--json`, before or after their other words, and print one JSON object. So do [`status`](../../plugins/workshop/workshop/features/status.md#json-output), [`stats`](../../plugins/workshop/workshop/features/stats.md#json-output) and [`catch-up`](../../plugins/workshop/workshop/features/catch_up.md#json-output), with their fields on their own pages. A session that drives workshop reads these rather than the text, which changes its wording. The `use-workshop` skill (see [Install](install.md#claude-code)) tells such a session which commands only read and which act for you. New fields may be added. A field changes name only when workshop renames the thing it holds. The old name then stops working. Every other field stays.
+`needs-you`, `explain` and `list` take `--json`, before or after their other words, and print one JSON object. So do [`status`](../../plugins/workshop/workshop/features/status.md#json-output), [`stats`](../../plugins/workshop/workshop/features/stats.md#json-output) and [`catch-up`](../../plugins/workshop/workshop/features/catch_up.md#json-output), with their fields on their own pages. [`private-faults`](../../plugins/workshop/workshop/features/private_faults.md#json-output) prints a list. A session that drives workshop reads these rather than the text, which changes its wording. The `use-workshop` skill (see [Install](install.md#claude-code)) tells such a session which commands only read and which act for you. New fields may be added. A field changes name only when workshop renames the thing it holds. The old name then stops working. Every other field stays.
 
 Every run has the same fields wherever it appears: `repo`, `key`, `label`, `state`, `held_as`, `step`, `reason`, `held`, `pr`, `outcome`, `outcome_text`, `left_as`, `branch`, `worktree`, `begun`, `your_turn`, `waits_on`, `held_since`, `hold_reason`, `unread_note`, `waiting_for`, `progress` and `next_look`. The last three are for a run that [waits for data](board.md#what-waits-but-not-for-you). `next_look` is in seconds since 1970. Any other run has `""`, `""` and `0.0`.
 

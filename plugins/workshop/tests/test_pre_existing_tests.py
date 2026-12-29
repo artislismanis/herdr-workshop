@@ -12,7 +12,7 @@ import test_follow_ups_acceptance as filing
 from test_pre_existing import finding, pipeline
 from workshop import followups
 from workshop.engine_base import CHECKED
-from workshop.features import note, pre_existing
+from workshop.features import note, pre_existing, private_faults
 from workshop.pipeline import load
 from workshop.proof import cannot_run, disputed, from_another
 from workshop.review import findings
@@ -136,12 +136,12 @@ class Asked(Old):
         for name in ("ai-review.md", "ai-re-review.md", "ai-review-light.md", "ai-re-review-light.md", "security.md", "security-re-review.md"):
             text = (filing.PLUGIN / "workshop" / "prompts" / name).read_text(encoding="utf-8")
             bullet = next(line for line in text.splitlines() if line.startswith("  - `pre-existing`:"))
-            public = "A security fault blocks" if name.startswith("ai-") else "The finding blocks"
             with self.subTest(name):
-                self.assertNotIn("sends nothing back", bullet)
+                self.assertNotIn("sends nothing back", bullet.partition("An old security fault gets")[0])
                 for words in (
                     "turn the finding into `blocking`",
-                    f"{public} where the repo is public or workshop can't tell.",
+                    "An old security fault gets no work item where the repo is public or workshop can't tell. Workshop puts it on a private list, takes it out of your report and sends nothing back. It blocks if workshop can't check its lines or can't save it.",
+                    "Write about an old security fault only under its own heading",
                     "lacks a single `Breaks: none` line",
                     "keeps its label if it has one from an earlier round",
                     "passes at the base but fails on the branch",
@@ -478,21 +478,25 @@ class Tests(Old):
 class Public(Old):
     VISIBILITY = "PUBLIC"
 
-    def test_a_security_fault_blocks_first_and_no_other_does(self):
-        for step, summary, want in (("security", "A hole", "blocking"), ("ai-review", "Security: a hole", "blocking"), ("ai-review", "Unconfirmed: security: a hole", "blocking"), ("ai-review", "Securityless", "pre-existing")):
+    def listed(self):
+        return [entry["summary"] for entry in private_faults.load(self.engine.store)]
+
+    def test_an_old_security_fault_goes_on_the_private_list_and_no_other_does(self):
+        for step, summary, want in (("security", "A hole", True), ("ai-review", "Security: a hole", True), ("ai-review", "Unconfirmed: security: a hole", True), ("ai-review", "Securityless", False)):
             with self.subTest(step, summary=summary):
                 self.setUp()
                 self.start(step).review(finding(summary=summary))
-                self.assertEqual((self.kind(step), self.tools.commands, self.held()), (want, [], []))
-                self.assertEqual(self.by(), [{"by_public": ["F1"]} if want == "blocking" else {"old": ["F1"]}])
+                self.assertEqual((self.listed(), self.tools.commands, self.held(), self.by()), ([summary] * want, [], [], [{"old": ["F1"]}]))
+                self.assertEqual([f["kind"] for f in findings(self.said(step))], [] if want else ["pre-existing"])
 
-    def test_one_with_a_test_is_not_run_or_filed_and_hands_the_test_on(self):
-        self.start("security").raised().raised()
-        self.assertEqual((self.tools.commands, self.held(), self.by()), ([], [], [{"by_public": ["F1"]}]))
+    def test_one_whose_test_fails_on_the_branch_alone_blocks_and_hands_the_test_on(self):
+        self.start("security").raised().ran(0).ran(1)
+        self.assertEqual((self.kind("security"), self.held(), self.by(), self.listed()), ("blocking", [], [{"by_test": ["F1"]}], []))
+        self.raised()
         self.assertIn("security:F1", self.engine._held_tests(self.run_))
 
     def test_a_fixed_one_leaves_no_line_in_the_handover(self):
-        self.start("security", lint="make").review(finding(summary="A hole")).review(finding(summary="A hole"))
+        self.start("security", lint="make").review(finding("(a.py:2) ", summary="A hole")).review(finding("(a.py:2) ", summary="A hole"))
         self.assertEqual(self.run_.current["id"], "build")
         self.turn("done")
         while self.run_.current["id"] != "pr-text":
@@ -502,7 +506,7 @@ class Public(Old):
     def test_a_repo_that_wont_say_counts_as_public(self):
         with mock.patch("workshop.followups.public", side_effect=ToolError("HTTP 502")):
             self.start("security").review(finding())
-        self.assertEqual(self.kind("security"), "blocking")
+        self.assertEqual((self.listed(), self.held()), (["An old fault"], []))
 
     def test_nothing_private_is_filed(self):
         for said in (filing.TOKEN, filing.HOME_PATH, filing.EMAIL):
@@ -537,16 +541,16 @@ class Public(Old):
     def test_the_title_workshop_drafted_is_in_the_pr(self):
         self.assertTrue(self.pr_line().endswith(": Keep the last row"))
 
-    def test_no_security_fault_stays_pre_existing(self):
+    def test_no_security_fault_stays_pre_existing_without_an_entry(self):
         rng = random.Random(1255)
         run, step = Run(repo="r", key="1", repo_path=".", base="main", worktree=str(self.work), pipeline={"steps": []}), {"id": "ai-review"}
         with mock.patch("workshop.followups.public", side_effect=[rng.choice([True, KeyError("visibility"), ToolError("no")]) for _ in range(100)]):
             for case in range(100):
-                summary = "".join(rng.choice([str.upper, str.lower])(c) for c in "security") + rng.choice([": x", " x", ": "])
+                summary = "".join(rng.choice([str.upper, str.lower])(c) for c in "security") + rng.choice([f": x{case}", f" x{case}", f": {case}"])
                 asks, body = rng.random() < 0.5, rng.choice(["Breaks: none", "Breaks: x", "At a.py:3.", f"Breaks: none\nTest: {TEST}\nFiles: {PATH}"])
                 with self.subTest(case=case), mock.patch.object(pre_existing, "asked", return_value=asks):
                     text, _ = pre_existing.checked(self.engine, run, step, f"## Findings\n\n{finding(rng.choice(['', '(a.py:1) ']), summary=summary, body=body)}VERDICT: PASS\n", [])
-                    self.assertEqual(findings(text)[0]["kind"], "blocking")
+                    self.assertEqual(findings(text)[0]["kind"], "pre-existing" if summary in self.listed() else "blocking")
 
 
 class Private(Old):

@@ -52,6 +52,8 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 `looks.json` sits in the state folder, not in the folder of a run. It holds [the saved looks](operator.md#saved-looks) of the Operator until a tick applies them. `looks.lock` beside it stops two ticks writing it at once.
 
+`private-faults.json` sits in the state folder too. It holds [the old security faults of public repos](../../plugins/workshop/workshop/features/private_faults.md), and only you can read it. `private-faults.lock` beside it lets one command at a time change it. You can pass or drop a run whose report has such a fault. If workshop can't save it then, the report moves to a name that ends in `.unsaved`.
+
 `protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. The last one not applied is `refused-edit.md`. An applied one stays as `protected-edit-<n>.md`. That copy has the text you said yes to, even if a stop made you say it twice. The SHA-256 of the copy is the `digest` in the `protected_edit_applied` event. A folder can't replace a file, nor a file a folder. In that case workshop renames the old `refused-edit.md` to `stale-<n>.refused-edit.md`.
 
 ## The decision log

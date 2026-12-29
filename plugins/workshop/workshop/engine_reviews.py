@@ -496,7 +496,7 @@ class Reviews:
         said: list[str] = []
         for step in reversed(run.pipeline["steps"]):
             report = self._report(run, step)
-            if step["kind"] == "agent" and report.exists() and (said := section(report.read_text(encoding="utf-8", errors="replace"), "handover")):
+            if step["kind"] == "agent" and step["id"] not in run.quiet and report.exists() and (said := section(report.read_text(encoding="utf-8", errors="replace"), "handover")):
                 break
         if run.replying and run.left_unpushed:
             said = [f"- When it ended: {unpushed_line(run.left_unpushed, run.branch)} {run.push_waits} prefix+shift+u pushes what's left with the replies.", *said]

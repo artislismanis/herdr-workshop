@@ -8,6 +8,7 @@ from typing import Any
 
 FILE = "findings.json"
 OLD_FAULTS = "old-faults.json"  # each work item filed or linked for a `pre-existing` finding: features/pre_existing.md
+PRIVATE_FAULTS = "private-faults.json"  # in the state folder, the old security faults of public repos: features/private_faults.md
 SETTLED = ("fixed", "dropped", "disputed", "accepted")
 OUTCOMES = (*SETTLED, "open")
 FINDING_CAUSES = ("plan", "build", "test", "work item", "narrow format")  # what caused a blocking finding, as its reviewer says: features/odd_cases.md

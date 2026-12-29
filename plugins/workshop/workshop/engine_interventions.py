@@ -407,6 +407,12 @@ class Interventions:
             self._check_secrets(run, step, told=run.reason)  # passing a step that stopped partway ends it too
             self._check_rules(run, step, passing=True, quiet=quiet)
 
+    def _put_by(self, run: Run, step: dict[str, Any]) -> None:
+        """Before a report that a check may not have finished is read as it is."""
+        from .features import pre_existing  # here, as `workshop update` loads no feature file
+
+        pre_existing.put_by(self, run, step)
+
     def _pass_step(self, run: Run, step: dict[str, Any], note: str) -> None:
         """All that a pass by hand records for one step, whether the run stopped there or was sent on past it."""
         if step["kind"] == "proof" or step["id"] == "qa" and (run.on_a_pr or run.base_tip) and not run.reviewing:  # by step, or a later one's pass would wave these
@@ -430,6 +436,7 @@ class Interventions:
         if _sorts_findings(step):
             try:
                 self._restore_proof(run)  # a pass can land while a finding's test runs
+                self._put_by(run, step)
                 self._record_findings(run, step, "waved", self._said(note or "passed by hand"), theirs=note)
                 self._forget_tests(run, step)
             except STOPS as failed:  # the numbers never stop a pass
@@ -582,6 +589,7 @@ class Interventions:
             fresh_read.chose(self, run, "drop")
         try:
             if run.current and _sorts_findings(run.current):  # what a round that stopped partway raised
+                self._put_by(run, run.current)
                 self._record_findings(run, run.current)
             self._close_findings(run, reason or "the run was dropped", theirs=reason if person else "")
         except STOPS as failed:  # the numbers never stop a drop
@@ -997,6 +1005,8 @@ class Interventions:
         # A chosen agent step keeps its report, which it starts from. A reviewer starts over, and any other step writes its own again or leaves none.
         keeps = keep and steps[at]["kind"] == "agent" and not (steps[at].get("again") or _sorts_findings(steps[at]))
         for step in steps[at + keeps:]:
+            if _sorts_findings(step):
+                self._put_by(run, step)
             report = self._report(run, step)
             names += [report, *(folder / name for name in SIDE_FILES.get(step["id"], ()))]
             if step["id"] == "write-up":

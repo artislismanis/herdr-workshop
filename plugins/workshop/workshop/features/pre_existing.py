@@ -15,6 +15,7 @@ from ..pipeline import is_security
 from ..proof import cannot_run, finding_tests
 from ..review import as_kind, fenced, finding_blocks, findings, review_report, with_own_lines
 from ..store import Run
+from . import private_faults
 
 SPAN = r"\d+(?:[-–]\d+)?(?![\w%]|[.–-]\d)"
 JOIN = r"(?: *[,;] *(?:and +)?| +and +)"
@@ -27,7 +28,8 @@ FILE = re.compile(r"(?<![\w.@+/-])[\w.@+/-]*\w\.[a-z]\w*")
 BETWEEN = re.compile(rf"(?<=[\d`]){JOIN}")
 PLACE = re.compile(r"(.+?):(\d+)(?:[-–](\d+))?")
 OLD, TOUCHED, UNCHECKED = "old", "touched", "unchecked"
-BY = BY_TEST, BY_LINE, BY_PUBLIC = "by_test", "by_line", "by_public"
+BY = BY_TEST, BY_LINE, BY_PUBLIC = "by_test", "by_line", "by_public"  # the last is on answers from before the private list
+APART = FAULTS, LISTED, UNBLAMED, UNSAVED = "faults", "listed", "unblamed", "unsaved"
 # The words of a prompt that say it asks for the line. A prompt sent before it did must turn nothing on a missing one.
 ASKED = "Workshop reads the `Breaks:` line, and turns a `pre-existing` finding that lacks it into `blocking`."
 LABEL = r"\s*(?:[-*+]\s+|\d+[.)]\s+)?[*_`]*(?:{})[*_`]*\s*:"
@@ -77,12 +79,12 @@ def checked(engine: Engine, run: Run, step: dict[str, Any], text: str, saved: li
     blocks, new, why, notes = finding_blocks(text), [], {}, {}
     asks, public = asked(engine, run, step), _exposed(run, step, old)
     known = {(d["id"], d["summary"], d["lines"]): d for d in saved if "lines" in d}
-    settled = {(d["id"], d["summary"]): d for d in known.values() if d["said"] or d["lines"] in BY}
+    settled = {(d["id"], d["summary"]): d for d in known.values() if d["said"] or d["lines"] in BY or d.get(LISTED)}
     for finding in old:
         name = finding["id"], finding["summary"]
         answer = settled.get(name)
         if answer and not answer["said"] and asks and _breaks(blocks[finding["id"]]):
-            answer = None  # a work item gives way to the line, whichever turn it came in
+            answer = None  # a work item or an entry gives way to the line, whichever turn it came in
         answer = answer or dict(zip(("id", "summary"), name)) | _decided(engine, run, step, finding, blocks[finding["id"]], saved, asks, public)
         if answer["said"]:
             why[finding["id"]] = answer["said"]
@@ -108,6 +110,71 @@ def _is_fault(step: dict[str, Any], finding: dict[str, str]) -> bool:
     return is_security(step) or bool(SECURITY_NOTE.match(finding["summary"]))
 
 
+def apart(run: Run, step: dict[str, Any], found: list[dict[str, str]]) -> set[str]:
+    """The ids of the old security faults in a public repo, which go to no work item."""
+    old = [f for f in found if f["kind"] == "pre-existing" and _is_fault(step, f)]
+    return {f["id"] for f in old} if not run.reviewing and _exposed(run, step, old) else set()
+
+
+def _list(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], whole: str, block: str, saved: list[dict[str, Any]]) -> None:
+    """Puts the finding on the private list, with its test whether or not that ran. Raises where it can't."""
+    tested = _run_of(saved, finding)
+    if not tested and (named := finding_tests(f"## Findings\n\n{whole}\n", "pre-existing").get(finding["id"])):
+        tested = {"test": named[0], "files": engine._copies(run, record_key(step, finding["id"]), named[1])[0]}
+    fault = {
+        "step": step["id"],
+        "summary": finding["summary"],
+        "place": finding["location"] or ", ".join(places(finding, block)),
+        "text": "\n".join(block.splitlines()[1:]).strip(),
+        "test": tested.get("test", ""),
+        "files": {path: text for path, text in tested.get("files", {}).items() if text is not None},
+    }
+    private_faults.save(engine, run, fault, lambda known: engine._judge(run, step, "same-finding.md", old=known, new=block)[0] == "SAME")
+    if step["id"] not in run.quiet:
+        run.quiet.append(step["id"])
+        engine.save(run)
+
+
+def hush(engine: Engine, run: Run, step: dict[str, Any]) -> None:
+    """Takes each finding with an entry out of the report of a reviewer in `run.quiet`, and the reviewer's free text."""
+    report = engine._report(run, step)
+    if step.get("id") not in run.quiet or not report.exists():
+        return
+    text = report.read_text(encoding="utf-8", errors="replace")
+    there = {f["id"]: (f["summary"], f["kind"]) for f in findings(text) or []}
+    held = {d["id"]: (d["summary"], "pre-existing") for d in _review_record(engine.store.files(run), step)[1] if d.get(LISTED)}
+    if (left := private_faults.quiet(engine, run, step, text, {id for id, was in held.items() if there.get(id, was) == was})) != text:
+        report.write_text(left, encoding="utf-8")
+
+
+def put_by(engine: Engine, run: Run, step: dict[str, Any]) -> None:
+    """Lists the old security faults no check has read, as others read a report from here on. Where that fails, the report goes under a name that nothing reads."""
+    report = engine._report(run, step)
+    if run.reviewing or not _sorts_findings(step) or not report.exists():
+        return
+    text = report.read_text(encoding="utf-8", errors="replace")
+    saved = _review_record(engine.store.files(run), step)[1]
+    answered = {(d["id"], d["summary"]) for d in saved if "lines" in d}
+    unread = [f for f in findings(text) or [] if (f["id"], f["summary"]) not in answered]
+    gone, blocks = apart(run, step, unread), finding_blocks(text)
+    try:
+        for finding in (f for f in unread if f["id"] in gone):
+            _list(engine, run, step, finding, blocks[finding["id"]], _bare(blocks[finding["id"]], saved), saved)
+    except STOPS as failed:
+        kept = report.rename(report.with_name(f"{report.name}.unsaved"))
+        engine.store.event(run, "check_failed", reason=f"private list: {failed} The report is in {kept}.")
+        return
+    if gone:
+        report.write_text(private_faults.quiet(engine, run, step, text, gone), encoding="utf-8")
+    hush(engine, run, step)
+
+
+def _bare(block: str, saved: list[dict[str, Any]]) -> str:
+    """The finding without its labelled lines, or workshop's own from an earlier turn."""
+    ours = {d.get("note") for d in saved} - {None, ""}  # whole, as a reviewer can start a line with the same words
+    return "\n".join(line for line in block.splitlines() if line not in ours and not LABELLED.match(line))
+
+
 def _breaks(block: str) -> str:
     """Why the `Breaks:` line of a finding has it block. Nothing where it says `none`."""
     lines = block.splitlines()
@@ -121,22 +188,30 @@ def _breaks(block: str) -> str:
 
 def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], block: str, saved: list[dict[str, Any]], asks: bool, public: bool) -> dict[str, Any]:
     """What decided on a finding, and what it is told under its heading: `said` where it blocks, or `note` where it keeps its label. The order is in pre_existing.md."""
-    def answer(lines: str, why: str = "", note: str = "", failed: str = "") -> dict[str, Any]:
-        return {"lines": lines, "said": f"Workshop turned this from `pre-existing` into `blocking`, as {why}." if why else "", "note": note, "failed": failed}
+    fault, whole, note = public and _is_fault(step, finding), block, ""
 
-    if public and _is_fault(step, finding):
-        return answer(BY_PUBLIC, "it is a security fault, and the repo is public or workshop can't tell")
-    note = ""
+    def answer(lines: str, why: str = "", note: str = "", failed: str = "", **more: Any) -> dict[str, Any]:
+        said = f"Workshop turned this from `pre-existing` into `blocking`, as {why}." if why else ""
+        return {"lines": lines, "said": said, "note": note, "failed": failed} | ({FAULTS: True} | more if fault else {})
+
+    def stays(lines: str) -> dict[str, Any]:
+        try:
+            _list(engine, run, step, finding, whole, block, saved)
+        except (*STOPS, TypeError, AttributeError) as failed:
+            return answer(lines, "it is a security fault and workshop can't save it", failed=f"private list: {failed}", **{UNSAVED: True})
+        return answer(lines, **{LISTED: True})
+
     if asks:
         if why := _breaks(block):
             return answer(BY_LINE, why)
-        ours = {d.get("note") for d in saved} - {None, ""}  # whole, as a reviewer can start a line with the same words
-        block = "\n".join(line for line in block.splitlines() if line not in ours and not LABELLED.match(line))
-        if work_item := _work_item(engine, run, step, finding, block):
+        block = _bare(block, saved)
+        if not fault and (work_item := _work_item(engine, run, step, finding, block)):
             return answer(BY_TEST, note=f"Workshop has {work_item['link']} for this, so it keeps its label.")
         shown, note = _shown(engine, run, step, finding, block, saved)
         if shown == "new":
             return answer(BY_TEST, note)
+        if shown == "old" and fault:
+            return stays(BY_TEST)
         if shown == "old":
             place, test = finding["location"] or ", ".join(places(finding, block)), _run_of(saved, finding)
             try:
@@ -144,7 +219,11 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
             except (*STOPS, TypeError, AttributeError) as failed:
                 return answer(BY_TEST, f"its test fails where the branch began too, and workshop has no work item for it: {failed}", failed=f"no work item: {failed}")
             return answer(BY_TEST, note=f"Workshop has {work_item['link']} for this, as its test fails where the branch began too.")
-    lines, touched, failed = _look(engine, run, places(finding, block))
+    lines, touched, failed = _look(engine, run, places(finding, block), whole_branch=fault)
+    if fault and lines == UNCHECKED:
+        return answer(lines, "it is a security fault and workshop can't check whether its lines are old", failed=failed, **{UNBLAMED: True})
+    if fault and lines == OLD:
+        return stays(lines)
     return answer(lines, f"the branch changed {', '.join(f'`{place}`' for place in touched)}" if touched else "", note, failed)
 
 
@@ -194,8 +273,8 @@ def begins(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     answered = {(d["id"], d["summary"]) for d in saved if "reason" in d or "lines" in d}
     blocks = finding_blocks(text)
     due = [f for f in findings(text) or [] if f["id"] in named and (f["id"], f["summary"]) not in answered and not _breaks(blocks[f["id"]])]
-    public = _exposed(run, step, due)
-    due = [f for f in due if not (public and _is_fault(step, f)) and not _work_item(engine, run, step, f, blocks[f["id"]])]
+    faults = apart(run, step, due)
+    due = [f for f in due if f["id"] in faults or not _work_item(engine, run, step, f, blocks[f["id"]])]
     if not due or step.get("read_only") and engine._kept_edits(run, step) and (engine._owned(run) or not _only_new_files(engine, run)):
         return False
     started: list[bool] = []
@@ -277,14 +356,15 @@ def with_lines(text: str, found: dict[str, str]) -> str:
     return with_own_lines(text, "Old faults", lambda line: line.strip().startswith(tuple(found)), list(found.values())) if found else text
 
 
-def _look(engine: Engine, run: Run, named: list[str]) -> tuple[str, list[str], str]:
-    """Whether the lines are old, touched or not checked, the first touched line of each place, and why a look failed."""
+def _look(engine: Engine, run: Run, named: list[str], whole_branch: bool = False) -> tuple[str, list[str], str]:
+    """Whether the lines are old, touched or not checked, the first touched line of each place, and why a look failed. `whole_branch` counts the earlier commits of an open PR too."""
     work, touched, failed, unread = Path(run.worktree), [], "", not named
     for place in named:
         changed = None
         if at := PLACE.fullmatch(place):
             try:
-                changed = engine.tools.blamed(work, engine._judged_from(run), at[1], int(at[2]), int(at[3] or at[2]))
+                since = engine.tools.fork_point(work, run.base) if whole_branch else engine._judged_from(run)
+                changed = engine.tools.blamed(work, since, at[1], int(at[2]), int(at[3] or at[2]))
             except STOPS as broke:
                 failed = str(broke)
         if changed:
@@ -295,7 +375,8 @@ def _look(engine: Engine, run: Run, named: list[str]) -> tuple[str, list[str], s
 
 def log(engine: Engine, run: Run, step: dict[str, Any], new: list[dict[str, Any]]) -> None:
     old, touched, unchecked, by_test, by_line, by_public = ([d["id"] for d in new if d["lines"] == lines] for lines in (OLD, TOUCHED, UNCHECKED, *BY))
-    engine.store.event(run, "blamed", step=step["id"], old=old, touched=touched, unchecked=unchecked, by_test=by_test, by_line=by_line, by_public=by_public)
+    faults, listed, unblamed, unsaved = ([d["id"] for d in new if d.get(mark)] for mark in APART)
+    engine.store.event(run, "blamed", step=step["id"], old=old, touched=touched, unchecked=unchecked, by_test=by_test, by_line=by_line, by_public=by_public, faults=faults, listed=listed, unblamed=unblamed, unsaved=unsaved)
     for reason in dict.fromkeys(d["failed"] for d in new if d["failed"]):
         engine.store.event(run, "check_failed", reason=f"pre-existing finding: {reason}")
 
@@ -335,7 +416,11 @@ EVENTS = {
         {
             BY_TEST: Field("the ids their test decided, or a work item from an earlier round", "2026-12-25", mark=ID),
             BY_LINE: Field("the ids their `Breaks:` line turned `blocking`", "2026-12-25", mark=ID),
-            BY_PUBLIC: Field("the ids of the security faults that became `blocking`, as the repo is public", "2026-12-25", mark=ID),
+            BY_PUBLIC: Field("the ids of the security faults that became `blocking`, as the repo is public. Empty on a check since 28 December 2026", "2026-12-25", mark=ID),
+            FAULTS: Field("the ids of the old security faults in a public repo. Each is in one of the lists above too. This field and the next three stay on this machine", "2026-12-28"),
+            LISTED: Field("those that got an entry on the private list, so they sent nothing back", "2026-12-28"),
+            UNBLAMED: Field("those that became `blocking` as `git blame` couldn't check them", "2026-12-28"),
+            UNSAVED: Field("those that became `blocking` as workshop couldn't save them", "2026-12-28"),
         },
     )
 }

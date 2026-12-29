@@ -172,6 +172,24 @@ class Stops(Wait):
         self.assertGreater(self.now - NOW, 600)
 
 
+class PrivateFaults(Wait):
+    def entry(self, number):
+        self.event("private_fault", 0, number=number, open=number)
+
+    def test_a_second_entry_of_a_run_wakes_the_principal_within_30_minutes(self):
+        self.later(1, lambda: self.entry(1))
+        self.assertIn("r/1: a new entry is on the private list, which has 1 open from this run", self.wait())
+        self.later(1, lambda: self.entry(2))
+        self.assertIn("2 open from this run", self.wait())
+        self.assertLess(self.now - NOW, 30 * 60)
+
+    def test_a_lead_gets_no_line_for_an_entry_of_its_own_run(self):
+        workstreams.split(self.store, "r", [("1", "")], "The design.")
+        self.later(1, lambda: self.entry(1))
+        self.later(20, lambda: self.fake.append(("held", "r/1 is held", False)))
+        self.assertEqual(self.wait("r/1"), "r/1 is held")
+
+
 class Once(Wait):
     def test_the_same_thing_is_told_once_in_30_minutes_across_restarts(self):
         self.fake = [("held", "r/1 is held", False)]
