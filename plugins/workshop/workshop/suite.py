@@ -143,6 +143,9 @@ def _wait(argv: list[str], started: str, what: str, full: bool) -> list[IO]:
                 sidecar.touch() if want.short else sidecar.unlink(missing_ok=True)
             Path(os.devnull).write_text(".", encoding="utf-8")  # a byte written, so the watch of a suite above doesn't take this wait for a hang
             time.sleep(0.2)
+    if looked:  # from the last look to the cores it got
+        short_for += time.monotonic() - looked
+        _mark_wait(root / CORES_WAITS / short_since, folder)
     if said := cores.waited(short_for):
         print(f"workshop suite: {said}", file=sys.stderr, flush=True)
     if sidecar:

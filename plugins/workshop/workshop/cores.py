@@ -47,10 +47,10 @@ def asked(argv: list[str]) -> int:
 
 
 def waited(seconds: float) -> str:
-    """What a report says of a wait for cores, or nothing where there was none to speak of."""
-    if seconds < 0.5:
+    """What a report says of a wait for cores, or nothing where there was none."""
+    if seconds <= 0:
         return ""
-    span = f"{seconds:.0f} seconds" if seconds < 120 else f"{seconds / 60:.0f} minutes"
+    span = f"{max(1, round(seconds))} seconds" if seconds < 120 else f"{seconds / 60:.0f} minutes"
     return f"Test runs waited for cores for {span}."
 
 

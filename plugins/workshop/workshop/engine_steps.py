@@ -451,7 +451,7 @@ class Steps:
         said = status
         if not run.deadline_from:  # kept over a rule's restart, and set afresh after a stop or a finished step
             run.deadline_from, run.soft_spent, run.soft_told, seen = self.clock(), 0.0, False, 0.0
-            run.line_seen = run.step_began = self.clock()
+            run.line_seen = self.clock()
         now, work = self.clock(), Path(run.worktree)
         if not run.resumes_at:  # that whole wait comes off when it ends
             run.deadline_from += self.tools.in_line(work, run.line_seen, now)
@@ -1185,6 +1185,8 @@ class Steps:
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
         if run.limit_cut.get("wake"):  # a restart that waited on the limit, taken off while `started_at` still says when that began
             self._wait_off_deadline(run)
+        if run.step_began[:1] != [step["id"]]:
+            run.step_began = [step["id"], self.clock()]
         looked_at = step.get("read_only") and not step.get("interactive")
         if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
             run.phase, run.started_at = "prompted", self.clock()
@@ -1514,11 +1516,14 @@ class Steps:
         """Says in the report how long the test runs of the step waited for cores. The verdict is read from its own line, so a section after it changes none."""
         from . import cores  # here, as it imports this file
 
-        if not run.step_began or not (said := cores.waited(self.tools.waited_for_cores(Path(run.worktree), run.step_began, self.clock()))):
+        if not run.step_began or not (said := cores.waited(self.tools.waited_for_cores(Path(run.worktree), run.step_began[1], self.clock()))):
             return
         text = report.read_text(encoding="utf-8", errors="replace")
-        if said not in text:
-            report.write_text(f"{text.rstrip()}\n\n## Waiting for cores\n\n{said}\n", encoding="utf-8")
+        if said in text or run.independent and self._late_change(run, report, text):  # a late one is refused at the end, and the line would hide that
+            return
+        text = f"{text.rstrip()}\n\n## Waiting for cores\n\n{said}\n"
+        run.noted_report = hashlib.sha256(text.encode()).hexdigest()
+        report.write_text(text, encoding="utf-8")
 
     def _verdict_missing(self, run: Run, step: dict[str, Any]) -> bool:
         """A report whose last verdict line is absent or not one the step allows. A step with rows that decide has no line to ask for."""
@@ -1591,7 +1596,7 @@ class Steps:
         return {"peak_context": max(peaks)} if peaks else {}
 
     def _step_done(self, run: Run, step: dict[str, Any], report: Path, verdict: str) -> None:
-        run.cut_step, run.deadline_from, run.step_began, run.limit_cut = "", 0.0, 0.0, {}
+        run.cut_step, run.deadline_from, run.step_began, run.limit_cut = "", 0.0, [], {}
         if step["id"] == "live-check":
             self._live_done(run, step)  # the runs inside decide the verdict, not the agent
             return

@@ -346,6 +346,21 @@ class Freed(Pool):
             for seconds in (workshop_tools.Tools().in_line(work, began, time.time()), workshop_tools.Tools().waited_for_cores(work, began, time.time())):
                 self.assertGreater(seconds, 0.5)
 
+    def test_a_wait_of_one_look_is_said_too(self):
+        looks = iter([False, True])
+
+        def take(want):
+            want.short = True
+            return next(looks)
+
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(cores.Want, "take", take), redirect_stderr(io.StringIO()) as said:
+            began = time.time()
+            suite._wait(["pytest"], str(self.tmp / "qa.line"), "pytest", False)
+            noted = workshop_tools.Tools().waited_for_cores(Path.cwd(), began, time.time())
+        self.assertIn("Test runs waited for cores for 1 seconds.", said.getvalue())
+        self.assertEqual(cores.waited(noted), cores.waited_in([self.tmp / "qa.cores"]))
+        self.assertEqual(cores.waited(0), "")
+
     def test_a_qa_that_waits_for_cores_does_not_start_its_clock_or_its_time_limit(self):
         self.hold("a")
         self.has("a")

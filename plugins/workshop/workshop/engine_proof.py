@@ -353,10 +353,12 @@ class Proof:
             for at, entry in enumerate(self._hidden_tests(run))
             if _exit_result(hidden.command_file(files, f"proof-hidden-{at}", "exit")) == "0"
         ]
+        said = self._cores_said(run, [f"proof-hidden-{at}" for at in range(len(self._hidden_tests(run)))])
+        waited = [f"Hidden tests: {said}"] if said else []
         if not run.bug:
             failed, waved = self._hidden_failures(run)
             problems, wrong = hidden_check.judge(self, run, step, failed)
-            self._proof_done(run, step, problems, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
+            self._proof_done(run, step, problems, runs=waited, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
             return
         results = {name: _exit_result(files / f"proof-{name}.exit") for name in ("base", "head")}
         if not results["base"]:  # read again, as a crash since can have emptied it
@@ -365,9 +367,7 @@ class Proof:
         if results["head"] != "0":
             problems.append("With the change the test " + ("ran past its time limit." if results["head"] == "timeout" else f"fails, with exit code {results['head']}."))
         at_base = "ran past its time limit at the base" if results["base"] == "timeout" else "red at the base"
-        runs = [self._run_report(run, name, results[name]) for name in ("base", "head")]
-        if said := self._cores_said(run, [f"proof-hidden-{at}" for at in range(len(self._hidden_tests(run)))]):
-            runs.append(f"Hidden tests: {said}")
+        runs = [self._run_report(run, name, results[name]) for name in ("base", "head")] + waited
         failed, waved = self._hidden_failures(run)
         kept, wrong = hidden_check.judge(self, run, step, failed)
         self._proof_done(run, step, [*problems, *kept], f"{at_base}, green with the change.", runs=runs, results=results, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)

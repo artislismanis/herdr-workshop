@@ -7,16 +7,21 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from workshop import hidden  # noqa: E402
 from workshop.engine_base import FULL_SUITE, NAMED_TESTS  # noqa: E402
 from workshop.features.test_minutes import RUNNERS_ENV, unpooled  # noqa: E402
 from workshop.tools import LOCAL_SETTINGS, with_guard  # noqa: E402
 import test_engine_proof  # noqa: E402  as modules, so their tests aren't collected here again
+import test_engine_proof_hidden  # noqa: E402
 import test_engine_steps  # noqa: E402
+import test_second_check  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
 WORKSHOP = str(PLUGIN / "bin" / "workshop")
@@ -169,6 +174,90 @@ class AgentStep(test_engine_proof.Proving):
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: no\nVERDICT: READY\n")
         self.assertIn("## Waiting for cores\n\nTest runs waited for cores for 60 minutes.\n", self.file("tasks.md"))
         self.assertNotEqual(run.current["id"], "tasks")
+
+    def waits(self, seconds):
+        self.tools.cored.append((self.now, self.now + seconds))
+        self.now += seconds
+
+    def test_a_step_that_ended_before_the_first_look_at_its_agent_says_it_waited(self):
+        run = self.start()
+        self.waits(90)
+        run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: no\nVERDICT: READY\n")
+        self.assertIn("Test runs waited for cores for 90 seconds.", self.file("tasks.md"))
+        self.assertNotEqual(run.current["id"], "tasks")
+
+    def test_a_wait_before_a_question_is_in_the_report_and_not_in_that_of_the_next_step(self):
+        run = self.start()
+        self.waits(90)
+        (self.kept() / "ask.md").write_text("Ask: Which one?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n", encoding="utf-8")
+        self.tools.statuses["ws-fd420d-de-1"] = "idle"
+        run = self.engine.advance(run)
+        self.assertEqual(run.stands, "wait")
+        self.now += 10
+        run = self.engine.answer(run, "Yes")
+        self.now += 10
+        run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "Bug: no\nVERDICT: READY\n")
+        self.assertIn("Test runs waited for cores for 90 seconds.", self.file("tasks.md"))
+        self.now += 10
+        self.finish_agent(run, run.step_agent, "build", test_engine_proof.built())
+        self.assertNotIn("waited for cores", self.file("build.md"))
+
+
+class HiddenTests(test_engine_proof_hidden.Hidden):
+    def test_the_proof_of_work_that_is_no_bug_says_how_long_its_hidden_tests_waited(self):
+        run = self.to_proof()
+        hidden.command_file(self.kept(), "proof-hidden-0", "cores").write_text("40", encoding="utf-8")
+        run = self.ran(run, "hidden-0", 0)
+        hidden.command_file(self.kept(), "proof-hidden-1", "cores").write_text("50", encoding="utf-8")
+        self.ran(run, "hidden-1", 0)
+        said = self.file("proof.md")
+        self.assertIn("Test runs waited for cores for 90 seconds.", said)
+        self.assertTrue(said.rstrip().endswith("VERDICT: PASS"), said)
+
+
+class SecondCheck(test_second_check.Checks):
+    """Its report counts only as its agent left it, and the line on the wait comes after that."""
+
+    def waited(self, text, later=""):
+        self.delivery()
+        self.tick()
+        (check,) = self.checks()
+        self.tools.cored = [(self.now, self.now + 90)]
+        self.now += 90
+        report = self.engine.store.files(check) / "check.md"
+        report.write_text(text, encoding="utf-8")
+        self.tools.turn_over = report.stat().st_ctime
+        if later:
+            self.change_later(report, later)
+        self.tools.statuses[check.step_agent] = "idle"
+        time.sleep(0.02)  # past one step of the clock that stamps a file
+        return self.engine.advance(check), report
+
+    def test_a_check_that_waited_says_so_and_its_verdict_counts(self):
+        for text, verdict in ((test_second_check.SAFE, "safe"), (test_second_check.NOT_SAFE, "not safe")):
+            with self.subTest(verdict):
+                self.setUp()
+                check, report = self.waited(text)
+                self.assertIn("Test runs waited for cores for 90 seconds.", report.read_text(encoding="utf-8"))
+                self.assertEqual((check.reason_code, self.verdicts()["o/r#9"]["verdict"]), ("", verdict))
+
+    def test_a_check_that_waited_and_changed_after_its_turn_gives_no_verdict(self):
+        check, _ = self.waited(test_second_check.NOT_SAFE, later=test_second_check.SAFE)
+        self.assertEqual(check.stands, "stop")
+        self.assertIn("changed after its agent ended the turn", check.reason)
+        self.assertNotIn("verdict", self.verdicts()["o/r#9"])
+
+    def test_a_check_changed_after_workshop_added_its_line_gives_no_verdict(self):
+        note = self.engine._note_cores
+
+        def then_changed(run, report):
+            note(run, report)
+            report.write_text(report.read_text(encoding="utf-8").replace("NOT_SAFE", "SAFE"), encoding="utf-8")
+
+        with mock.patch.object(self.engine, "_note_cores", then_changed):
+            check, _ = self.waited(test_second_check.NOT_SAFE)
+        self.assertEqual(check.stands, "stop")
+        self.assertIn("changed after its agent ended the turn", check.reason)
 
 
 if __name__ == "__main__":

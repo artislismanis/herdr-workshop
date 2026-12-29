@@ -200,6 +200,7 @@ class Run:
     check_of: str = ""  # a second check: the key of the run whose commit it reads
     judged_at: int = 0  # the change time, in ns, of a second AI review's report as its verdict was taken
     folder_ino: int = 0  # the inode of the run folder, as an agent was last given a step
+    noted_report: str = ""  # the hash of a reviewer's report once workshop added its wait for cores: features/second_check.md
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show
     check_tried: str = ""  # the commit its last second check started on, so each gets one
     offered: bool = False  # its clean verdict was put to you as a merge offer
@@ -234,7 +235,7 @@ class Run:
     seen_since: float = 0.0  # when it first gave it, or a blocked pane last moved
     deadline_from: float = 0.0  # when the step was first prompted, less any usage limit's wait and any wait in line. Twice its time limit after, it stops
     line_seen: float = 0.0  # the time up to which its waits in line for a full suite are taken off that deadline
-    step_began: float = 0.0  # when the step was first prompted, and its waits for cores are counted from
+    step_began: list[Any] = field(default_factory=list)  # the step last prompted and when it first was, kept over a stop, as its report says how long it waited for cores since
     soft_spent: float = 0.0  # seconds its agent has worked on the step, which the soft limit counts
     soft_seen: float = 0.0  # when the last look found its agent working on the step, or 0
     soft_told: bool = False  # its agent has been told it passed the soft limit
