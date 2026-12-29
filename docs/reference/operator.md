@@ -165,7 +165,7 @@ When a run merges, the next `tick` makes one model call about its findings, and 
 
 - A follow-up work item that repeats an open work item is left out. A key that names no open work item changes nothing, so the follow-up work item stays.
 - Nothing is drafted for a repo while any of its work item sources can't be read. A finding gets one follow-up work item.
-- A run that answers comments on a PR can find an old fault. It files no work item for it where workshop filed [the work item of the PR](../../plugins/workshop/workshop/features/pre_existing.md#a-run-on-an-old-fault-files-no-new-work-item) for one too. That fault gets a draft. The other findings of that run get none. `workshop follow-ups` lists that draft under the work item of the PR. If workshop can't read a file of that run, the next `tick` tries again.
+- A run that answers comments on a PR can find an old fault. It files no work item for it where workshop filed [the work item of the PR](../../plugins/workshop/workshop/features/pre_existing.md#a-run-on-an-old-fault-files-no-new-work-item) for one too. That fault waits as a follow-up work item. The other findings of that run get no follow-up. `workshop follow-ups` lists the fault under the work item of the PR. If workshop can't read a file of that run, the next `tick` tries again.
 - Only a merge after the feature first ran counts. The first `tick` marks the start.
 - `workshop follow-ups` lists the follow-up work items that wait, and `--json` lists every one with its `state`: `waiting`, `filed`, `skipped` or `refused`, with `work_item` or `why`. They are under the key `drafts` there. `workshop status` counts the waiting ones.
 - You get a notice when workshop drafts them.

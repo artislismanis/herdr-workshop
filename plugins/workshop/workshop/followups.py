@@ -270,7 +270,7 @@ def _save_filings(engine: Engine, run: Run, filings: list[dict[str, Any]]) -> No
 
 
 def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], place: str, said: str, test: str, files: dict[str, str]) -> dict[str, Any] | None:
-    """The work item for a fault its test shows on both sides: an open one that holds it, or a new one. None where the run works on such a work item itself, as a draft follows. Raises where it gets none. The filing is saved before the tracker is asked, so the next try finds a work item that a killed tick left."""
+    """The work item for a fault its test shows on both sides: an open one that holds it, or a new one. None where the run works on such a work item itself, as a follow-up waits after the merge. Raises where it gets none. The filing is saved before the tracker is asked, so the next try finds a work item that a killed tick left."""
     from .features.own_rework import _deliveries  # here, as `workshop update` loads no feature file
 
     key, filings = ledger.key(step["id"], finding["id"]), _filings(engine, run)
