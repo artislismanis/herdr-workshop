@@ -173,7 +173,7 @@ class Logged(Case):
     def test_a_ledger_from_before_causes_loads_and_logs_unknown(self):
         old = {"id": "F9", "kind": "blocking", "summary": "old", "files": [], "step": "ai-review", "round": 1, "model": "", "outcome": "", "reason": "", "settled": 0, "tree": "", "logged": False}
         run = self.to_verify()
-        (self.kept() / "findings.json").write_text(json.dumps({"F9": old}), encoding="utf-8")
+        (self.records() / "findings.json").write_text(json.dumps({"F9": old}), encoding="utf-8")
         self.finish_agent(run, "ws-fd420d-de-1-ai-review-1", "ai-review", "## Findings\n\n## Addressed\n\n- F9 fixed: app.py:1\n\nVERDICT: PASS\n")
         self.assertEqual([(e["id"], e["cause"]) for e in self.events("finding")], [("F9", "unknown")])
 

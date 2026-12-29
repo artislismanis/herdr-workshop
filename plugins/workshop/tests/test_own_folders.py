@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_one_off_settings import reading  # noqa: E402
 from workshop.pipeline import blocks  # noqa: E402
-from workshop.tools import Tools, agent_settings, launch_profile, own_folder_rules  # noqa: E402
+from workshop.tools import RunFolder, Tools, agent_settings, launch_profile, own_folder_rules  # noqa: E402
 
 
 @functools.cache
@@ -72,6 +72,21 @@ class Folders(unittest.TestCase):
 
 
 class Rules(Folders):
+    def test_no_tool_writes_the_records_of_a_run_not_even_its_own(self):
+        records = self.state / "records" / "my.repo--5"
+        for deny in (self.deny(), agent_settings(self.work, run_folder=RunFolder(self.run_folder, records=records))["permissions"]["deny"]):
+            self.assertTrue(refused(deny, "Write", str(records / "qa.exit")))
+            self.assertTrue(refused(deny, "Edit", str(records / "answers.md")))
+            self.assert_refused(deny, f"echo 0 > {records / 'qa.exit'}", "rm ~/.local/state/workshop/records/my.repo--5/findings.json")
+            self.assert_allowed(deny, f"cat {records / 'answers.md'}")
+
+    def test_a_live_check_refuses_writes_to_the_records_outside_it_and_beside_it(self):
+        outer = {"WORKSHOP_OUTER_CONFIG": str(self.config / "config.toml"), "WORKSHOP_OUTER_STATE_ROOT": str(self.state)}
+        with mock.patch.dict(os.environ, outer | {"XDG_STATE_HOME": str(self.state / "live-checks" / "mine" / "state")}):
+            deny = self.deny()
+        for state in (self.state, self.state / "live-checks" / "other" / "state" / "workshop"):
+            self.assertTrue(refused(deny, "Write", str(state / "records" / "r--1" / "qa.exit")), state)
+
     def test_no_tool_writes_the_line_for_full_test_suites(self):
         deny, note = self.deny(), self.state.parent / "workshop-suite" / "waits" / "1-1"
         self.assertTrue(refused(deny, "Write", str(note)))

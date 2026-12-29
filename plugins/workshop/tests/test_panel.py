@@ -90,7 +90,7 @@ class Starting(Panel):
         self.assertIn(str(first["folder"] / "in" / "standards.md"), prompt)
         self.assertTrue((first["folder"] / "in" / "work-item.md").exists())
         self.assertEqual([p.name for p in (first["folder"] / "in").glob("*review*")], [])
-        self.assertEqual(first["closed"], [self.engine.store.files(run), second["folder"]])
+        self.assertEqual(first["closed"], [self.engine.store.files(run), self.engine.store.records(run).parent, second["folder"]])
 
     def test_a_later_round_starts_none(self):
         run = self.first_done(report(("blocking", "it breaks")) + "VERDICT: CHANGES_NEEDED\n")

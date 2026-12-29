@@ -116,7 +116,7 @@ class Runs(Case):
                 self.assertEqual((run.current["id"], self.looks()), ("pr-text", [("ai-review", [], [], ["F1"])]))
                 self.assertIn("- ai-review F1 pre-existing, but workshop could not check its lines: An old fault", self.engine.handover(run))
                 self.assertEqual([e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed"], failed)
-                (entry,) = json.loads((self.kept() / "findings.json").read_text()).values()
+                (entry,) = json.loads((self.records() / "findings.json").read_text()).values()
                 self.assertEqual((entry["kind"], entry["outcome"]), ("pre-existing", "open"))  # what a draft is made from
 
     def test_a_tick_killed_before_the_turn_is_sent_still_sends_it_back(self):

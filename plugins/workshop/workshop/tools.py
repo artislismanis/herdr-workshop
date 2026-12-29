@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
@@ -719,6 +719,7 @@ class RunFolder(NamedTuple):
     path: Path
     checker: bool = False
     check: str = ""  # the folder name of this run's own second check
+    records: Path | None = None  # the folder of the files workshop decides from, which it may read
 
 
 def _checks_over(state: Path) -> set[str]:
@@ -803,7 +804,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
                 folders.append(folder)
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
-        folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER]
+        folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER, state / record_files.FOLDER]
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -812,7 +813,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             here = Path(os.path.abspath(state_root())).parent.parent
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
-            folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER]
+            folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER, other / record_files.FOLDER]
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -1031,7 +1032,13 @@ def agent_settings(work: Path | None = None, servers: list[str] | None = None, b
     gh = [*DENY, *GH_GROUPED, *(ISSUE_WRITES if issues else ())]
     rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, principal)]
     deny = behind_suite(uncovered(unlifted(rules, AGENT_ALLOW))) + token_file_rules() + ([] if servers else ["mcp__*"])
-    return {"permissions": {"deny": deny}, "hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+    allow = {"allow": [read_rule(run_folder.records)]} if run_folder and run_folder.records else {}
+    return {"permissions": {"deny": deny} | allow,"hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+
+
+def read_rule(folder: Path) -> str:
+    """Lets an agent read all under a folder outside its checkout, with no `--add-dir` and so no trust question."""
+    return f"Read(/{folder}/**)"
 
 
 def token_file_rules() -> list[str]:
@@ -1227,7 +1234,10 @@ def keep_on_resume(work: Path, model: str, advisor: str, before: str | None = No
     named = _folder_rules(run_folder.path, Path()) if run_folder else []  # as an agent with a mark in its own folder name was refused it
     spared = {*own_folder_rules(work), *named} - set(own_folder_rules(work, run_folder=run_folder))
     kept = [rule for rule in kept if rule not in acting | spared]
-    rules["deny"] = list(dict.fromkeys([*kept, *agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]["deny"]]))
+    made = agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]
+    rules["deny"] = list(dict.fromkeys([*kept, *made["deny"]]))
+    if "allow" in made:
+        rules["allow"] = list(dict.fromkeys([*rules.get("allow", []), *made["allow"]]))
     found["allowedMcpServers"] = []
     found = with_session_hook(with_token(with_launch(found, launch), env or {}, new_session), hook)
     found.get("env", {}).pop(system.MARK, None)  # for the agent as started only: here it would reach the worktree's other agents
@@ -2565,13 +2575,15 @@ class Tools:
         path.rename(aside)
         return subprocess.Popen(["rm", "-rf", "--", str(aside)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
-    def talk(self, pane: str, files: Path, text: str) -> None:
+    def talk(self, pane: str, files: Path, text: str, records: Path | None = None) -> None:
         """A plain Claude session for you to talk to, not a step agent, so the run never waits on it."""
         # The prompt first: --add-dir takes several folders, and would take the prompt for one.
         # Flags only: this can run in your main checkout, whose settings are yours.
         extra = "".join(f" {part}" for part in self.record_session(True, role="talk"))
         flag = files / "talk-settings.json"
         settings = with_guard(with_token(agent_settings(prepare=False, acting=False), self.env_for(True), self.new_session), flag)
+        if records:
+            settings["permissions"]["allow"] = [read_rule(records)]
         run("herdr", "pane", "run", pane, f"claude {shlex.quote(text)} --add-dir {shlex.quote(str(files))} --settings {settings_file(flag, settings)}{extra}", env=clean_env())
 
     def _clear_offer(self, name: str) -> None:

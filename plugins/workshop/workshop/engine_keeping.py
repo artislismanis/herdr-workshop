@@ -251,7 +251,7 @@ class Keeping:
         named = {"stop": f"A conflict needs your call: {', '.join(files)}."} if files else unnamed  # else a step run before names old files
         steps[start]["then"] = steps[start].get("then", {}) | {"NEEDS_YOU": named}
         for name in (self._report(run, steps[start]).name, "qa.md", "ci.md", "feedback.md"):
-            self._keep_earlier(self.store.files(run) / name)
+            self._keep_earlier(self.store.file(run, name))
         run.base_tip, run.clash_head, run.clashes = tip, self.tools.head(work), run.clashes + 1
         run.step, run.phase, run.next_prompt, run.sender, run.rerun_red, run.qa_failed_tree = start, "", "", "", "", ""
         run.loops.pop("qa", None)  # rounds the build used up aren't this merge's

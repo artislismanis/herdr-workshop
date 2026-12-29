@@ -278,8 +278,9 @@ class Interventions:
             report = self._report(run, step)
             self._set_unfinished_aside(run, step, old.cut_report == step["id"])
             self._keep_earlier(report)
-            for suffix in (".exit", ".preflight"):
-                report.with_suffix(suffix).unlink(missing_ok=True)
+        for code in self.store.records(run).glob("*"):
+            if code.suffix in (".exit", ".preflight") and not code.name.startswith("stale-"):
+                code.unlink()
         self._keep_earlier(files / PAGE)
         forget_principal_links(files, self.publishers)
         hidden.set_aside(files / hidden.FOLDER)
@@ -751,7 +752,7 @@ class Interventions:
                 run.agreed.append(_agreed_as(found))
             return self._decided(run, "do")
         self._post(run, "Approved.")
-        said, answer = self.store.files(run) / "answers.md", "\n\n".join(f"Q: {ask}\n\nA: {words}" for ask, words in picks)
+        said, answer = self.store.record(run, "answers.md"),"\n\n".join(f"Q: {ask}\n\nA: {words}" for ask, words in picks)
         if answer and not (said.exists() and said.read_text(encoding="utf-8").endswith(f"{answer}\n\n")):
             self._note(run, "answers.md", answer)  # before the run moves on, so a kill between them loses nothing: features/gate_pick.md
         run.stands, run.reason = "working", ""
@@ -965,7 +966,7 @@ class Interventions:
             self._take_out_hidden(run)
         if any(_sorts_findings(s) for s in later):  # a new round's F1 isn't the old one, so the ledger starts over
             self._close_findings(run, f"sent back to {to}")
-            self._set_aside(run, at, self.store.files(run) / FINDINGS, keep=not afresh)
+            self._set_aside(run, at, self.store.record(run, FINDINGS), keep=not afresh)
         elif not found:
             self._set_aside(run, at, keep=not afresh)
         for s in later:
@@ -1026,7 +1027,7 @@ class Interventions:
             if step["id"] == "write-up":
                 names.append(folder / PAGE)
             if step["kind"] == "command":
-                names += [report.with_suffix(".exit"), report.with_suffix(".preflight")]
+                names += [self._exit_file(run, report), self._exit_file(run, report, ".preflight")]
             if step.get("prompt") == "ai-review.md":
                 names += [folder / DEPARTURES, folder / DISPUTED]
             if step.get("prompt") == "ai-review.md" or _sorts_findings(step):
@@ -1034,8 +1035,9 @@ class Interventions:
         self._to_stale(folder, [path for name in dict.fromkeys(names) for path in [*self._numbered(name).values(), name]])
 
     def _to_stale(self, folder: Path, paths: list[Path]) -> dict[Path, Path]:
-        """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches."""
-        nth = next_number(int(found[1]) for path in folder.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
+        """Renames each one there is to `stale-<n>.<name>`, which no prompt's or engine's glob matches. `n` is new to each folder, the records' too."""
+        held = {folder, *(path.parent for path in paths)}
+        nth = next_number(int(found[1]) for one in held for path in one.glob("stale-*") if (found := re.match(r"stale-(\d+)\.", path.name)))
         return {path: path.rename(path.with_name(f"stale-{nth}.{path.name}")) for path in paths if os.path.exists(path)}
 
     def _is_question(self, run: Run) -> bool:
@@ -1079,7 +1081,7 @@ class Interventions:
             run.loops.pop(f"{run.current['id']}!!", None)  # the next ask in the step is checked too
         run.stands, run.reason, run.blocked_at = "working", "", 0.0
         self.store.event(run, "answered", by=by)
-        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.files(run)}/answers.md`. Carry on with the same step."
+        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.record(run, 'answers.md')}`. Carry on with the same step."
         if self.full() and not self._open_to_a_note(run, step):  # the run takes no slot until a tick finds one: the answer is in answers.md and the agent hears it then
             run.queued_at, run.queued_prompt, run.queued_question = self.clock(), prompt, settles
             self.save(run)
@@ -1197,7 +1199,7 @@ class Interventions:
             self.save(run)
         step = run.current
         report = step.get("output", f"{step['id']}.md") if step["kind"] != "gate" else run.pipeline["steps"][run.index_of(step["report"])].get("output", f"{step['report']}.md")
-        self.tools.talk(pane, files, f"The workshop run {run.repo}/{run.key} stopped at its {step['id']} step: {run.reason.splitlines()[0] if run.reason else 'no reason given'}. The work item is in {files / 'work-item.md'} and the step's report in {files / report}, with the other reports beside them. Read them, then talk it through with me: what went wrong or what's being asked, and the options, with your recommendation. Don't commit, push or post anything. When we've decided, I'll answer the run from the board.")
+        self.tools.talk(pane, files, f"The workshop run {run.repo}/{run.key} stopped at its {step['id']} step: {run.reason.splitlines()[0] if run.reason else 'no reason given'}. The work item is in {files / 'work-item.md'} and the step's report in {files / report}, with the other reports beside them. The answers, notes and findings are in {self.store.records(run)}. Read them, then talk it through with me: what went wrong or what's being asked, and the options, with your recommendation. Don't commit, push or post anything. When we've decided, I'll answer the run from the board.", records=self.store.records(run))
         self._intervened(run, "talk")
         self.tools.focus(pane)
         return pane

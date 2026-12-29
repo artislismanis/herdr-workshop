@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import adr, app_evidence, cost, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
+from . import adr, app_evidence, cost, covering, features, findings as ledger, hidden, learn, livecheck, pack, record_files, rules, work_item_copy, workstreams
 from .card import parse, shaped
 from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
@@ -23,7 +23,7 @@ from .reason_codes import code_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, layout_fault, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
-from .store import Run
+from .store import Run, report_name
 from .tools import HUNG, PREFLIGHT_SECONDS, RunFolder, denied_label, launch_profile
 
 
@@ -77,7 +77,7 @@ class Steps:
             return None
 
     def _run_folder(self, run: Run) -> RunFolder:
-        return RunFolder(self.store.files(run), run.independent, f"{run.repo}--check-{run.key}")
+        return RunFolder(self.store.files(run), run.independent, f"{run.repo}--check-{run.key}", self.store.records(run))
 
     def _start_agent(self, run: Run, name: str, pane: str, step: dict[str, Any], handover: bool = False) -> None:
         step = _armed(run, step)
@@ -391,7 +391,15 @@ class Steps:
             (self.store.files(run) / "context.md").write_text(f"{OTHERS}{work_item.context}\n", encoding="utf-8")
 
     def _report(self, run: Run, step: dict[str, Any]) -> Path:
-        return self.store.files(run) / step.get("output", f"{step['id']}.md")
+        return self.store.files(run) / report_name(step)
+
+    def _exit_file(self, run: Run, report: Path, suffix: str = ".exit") -> Path:
+        """Where the exit code of the command with this report lands."""
+        return self.store.record(run, f"{report.stem}{suffix}")
+
+    def _in_run(self, run: Run, text: str) -> str:
+        """`text` with the folders of the run filled in."""
+        return record_files.placed(text, str(self.store.records(run))).replace("{run}", str(self.store.files(run)))
 
     def _rules(self, run: Run, step: dict[str, Any]) -> str:
         """How workshop runs a step of your own, from its settings, so its prompt need only say what to do."""
@@ -764,7 +772,7 @@ class Steps:
     def _command(self, run: Run, step: dict[str, Any]) -> None:
         """Runs the repo's command for this step. A repo without one skips it, and the timeline says so."""
         report = self._report(run, step)
-        finished, checked = report.with_suffix(".exit"), report.with_suffix(".preflight")
+        finished, checked = self._exit_file(run, report), self._exit_file(run, report, ".preflight")
         qa = step["id"] == "qa"
         if run.phase.startswith("proof-"):
             self._finding_tests(run, step)
@@ -879,7 +887,7 @@ class Steps:
         if not step or step["id"] != "qa" or (run.stands, run.phase) != ("working", "prompted") or run.preflighting or self._gone(run):
             return False
         report = self._report(run, step)
-        return not report.with_suffix(".exit").exists() and self._line_taken(run, report) is None
+        return not self._exit_file(run, report).exists() and self._line_taken(run, report) is None
 
     def _log_qa_tests(self, run: Run, since: float | None, finished: Path) -> None:
         """qa's own run, from when it left the line. It ends when its exit code was written, as a tick can come late."""
@@ -1122,7 +1130,7 @@ class Steps:
         if _is_security(step):
             run.scanned = self.tools.scan(work, since or self.tools.fork_point(work, run.base))
             (self.store.files(run) / "scanners.md").write_text(f"## Scanners\n\n{run.scanned}\n", encoding="utf-8")
-        fills = {"{commits}": commit_rules(run, step), "{from}": since, "{run}": str(self.store.files(run)), "{base}": run.base, "{since}": self._last_seen(run, step), "{now}": run.checking, "{pr}": run.pr, "{queued}": self._queue_list(run) if step.get("queues") else "", "{sender}": run.sender, "{report}": str(self._report(run, sender)) if sender else "", "{out}": str(self._report(run, step)), "{pane}": run.step_pane or run.pane} | (self.live_fills(run) if step["id"] == "live-check" else {})
+        fills = {"{commits}": commit_rules(run, step), "{from}": since, "{run}": str(self.store.files(run)), "{records}": str(self.store.records(run)), "{base}": run.base, "{since}": self._last_seen(run, step), "{now}": run.checking, "{pr}": run.pr, "{queued}": self._queue_list(run) if step.get("queues") else "", "{sender}": run.sender, "{report}": str(self._report(run, sender)) if sender else "", "{out}": str(self._report(run, step)), "{pane}": run.step_pane or run.pane} | (self.live_fills(run) if step["id"] == "live-check" else {})
         command = run.commands.get("test")
         shown = " then ".join(f"`{part}`" for part in ([command] if isinstance(command, str) else command)) if command else ""
         if step["id"] == hidden.STEP:  # only its prompt has the mark, and another's text may hold those letters
@@ -1239,7 +1247,7 @@ class Steps:
     def _gaps(self, run: Run) -> list[str]:
         """The notes that reviews on a trial prompt left open, a line each, for the PR text to list. A security one is only counted."""
         lines, held = [], 0
-        found = ledger.load(self.store.files(run) / ledger.FILE).values()
+        found = ledger.load(self.store.record(run, ledger.FILE)).values()
         for step in filter(_sorts_findings, run.pipeline["steps"]):
             # The rounds before the draw, and those before the run left, as the full prompts mark no security note.
             full, light = run.loops.get(f"{step['id']}@", 0), run.off_trial.get(step["id"], 0)
@@ -1449,7 +1457,7 @@ class Steps:
             return
         if told := self._work_item_missing(run, step):
             run.started_at = self.clock()
-            self._new_turn(run, run.step_agent or run.agent, f"{told}{contract_text('decision.md', run.repo).replace('{run}', str(self.store.files(run)))}")
+            self._new_turn(run, run.step_agent or run.agent, f"{told}{self._in_run(run, contract_text('decision.md', run.repo))}")
             return
         if wanted := self._verdict_disagrees(run, step):
             run.started_at = self.clock()
@@ -1734,7 +1742,7 @@ class Steps:
         if run.loops.get(asked) or not (problems := parse(ask.read_text(encoding="utf-8"))[2]):
             return ""
         run.loops[asked] = 1
-        return f"A person decides from the card in `{ask}`, and it breaks these limits: {' '.join(problems)} Write the whole card again in that file.{contract_text('asking.md', run.repo).replace('{run}', str(self.store.files(run)))}"
+        return f"A person decides from the card in `{ask}`, and it breaks these limits: {' '.join(problems)} Write the whole card again in that file.{self._in_run(run, contract_text('asking.md', run.repo))}"
 
     def _judged_from(self, run: Run) -> str:
         """The commit a review reads the change from. A fix on an open PR is reviewed on its own."""
@@ -1857,7 +1865,7 @@ class Steps:
 
     def _repeats(self, run: Run, step: dict[str, Any], text: str) -> list[dict[str, Any]]:
         """The findings raised again after an earlier round settled them, on code that hasn't changed since. A finding is the same one by id, or, under a new id, by a file it shares with a settled one and a claim the judge calls the same."""
-        known = ledger.load(self.store.files(run) / ledger.FILE)
+        known = ledger.load(self.store.record(run, ledger.FILE))
         round_ = self._round(run, step)
         light = run.off_trial.get(step["id"], 0)  # a note the trial prompt filed may be raised again, as blocking
         settled = [e for e in known.values() if e["step"] == step["id"] and e["outcome"] in ledger.SETTLED and e["settled"] < round_ and e["tree"] and not (e["kind"] == "note" and e["round"] <= light)]
@@ -1899,7 +1907,7 @@ class Steps:
 
     def _record_findings(self, run: Run, step: dict[str, Any], how: str = "", reason: str = "", theirs: str = "") -> None:
         """Takes the review's report into the ledger, and settles what's left where `how` says the run is moving on."""
-        path = self.store.files(run) / ledger.FILE
+        path = self.store.record(run, ledger.FILE)
         known = ledger.load(path)
         report = self._report(run, step)
         round_, tree = self._round(run, step), run.checking or run.reviewed
@@ -1918,7 +1926,7 @@ class Steps:
 
     def _close_findings(self, run: Run, reason: str, theirs: str = "") -> None:
         """A run that ends here leaves what's unsettled open."""
-        known = ledger.load(self.store.files(run) / ledger.FILE)
+        known = ledger.load(self.store.record(run, ledger.FILE))
         ledger.finish(known, "ended", reason)
         self._log_findings(run, known, theirs)
 
@@ -1927,7 +1935,7 @@ class Steps:
         if not known:
             return
         due = ledger.unlogged(known)
-        ledger.save(self.store.files(run) / ledger.FILE, known)  # first, so a tick killed here loses an event and never logs it twice
+        ledger.save(self.store.record(run, ledger.FILE), known)  # first, so a tick killed here loses an event and never logs it twice
         for entry in due:
             why = {"reason": spoken(theirs) if entry["reason"] == theirs else entry["reason"]} if entry["reason"] else {}
             if entry["kind"] == "blocking":
@@ -2015,7 +2023,7 @@ class Steps:
         files = self.store.files(run)
         told = len([*files.glob("prompt-your-review-*.md")])
         sent = files / f"prompt-your-review-{told + 1}.md"
-        text = prompt_text("your-review.md", Path(run.repo_path), run.repo).replace("{run}", str(self.store.files(run))).replace("{pr}", run.pr).replace("{key}", f"{run.repo}/{run.key}")
+        text = self._in_run(run, prompt_text("your-review.md", Path(run.repo_path), run.repo)).replace("{pr}", run.pr).replace("{key}", f"{run.repo}/{run.key}")
         if not gone and run.reworked:
             text = f"{self._reworked(run)}\n\n{text}"
         run.reworked = False

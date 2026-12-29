@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import old_names
+from . import old_names, record_files
 from .events import STOPS, check, logged_as
 from .pipeline import moves_branch, read_together, reviewed_at
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
@@ -695,6 +695,21 @@ def check_format(saved: Any, path: Path) -> None:
         raise UnknownFormat(f"{path} has run format {found!r}, which this workshop doesn't know. Run `workshop update`.")
 
 
+def report_name(step: dict[str, Any]) -> str:
+    return step.get("output", f"{step['id']}.md")
+
+
+def _under_way(run: Run) -> str:
+    """The name of the exit code file of the command now running, or nothing."""
+    if not run.command_pid or not run.current:
+        return ""
+    if run.phase.startswith("proof-"):
+        return f"{run.phase}.exit"
+    if run.phase != "prompted" or run.current["kind"] != "command":
+        return ""
+    return f"{Path(report_name(run.current)).stem}.{'preflight' if run.preflighting else 'exit'}"
+
+
 def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
     saved, known = json.loads(text), {f.name for f in fields(Run)}
@@ -822,8 +837,9 @@ def _current(kept: dict[str, tuple[Mark, Any]], path: str, info: os.stat_result,
 class Store:
     def __init__(self, root: Path, make: bool = True) -> None:
         """With `make` off it leaves a missing folder missing, for the doctor, which writes nothing."""
-        self.root, self.moved = root, False
+        self.root, self.moved, self.make = root, False, make
         self.kept: dict[str, tuple[Mark, bytes]] = {}  # each run as last parsed
+        self.uncopied: dict[str, str] = {}  # why, for each run whose records didn't copy
         self.reading = threading.RLock()  # for `kept`, as two threads can read one store
         self.log = Log(root / "events.jsonl")
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
@@ -849,6 +865,18 @@ class Store:
         path.mkdir(exist_ok=True)
         return path
 
+    def records(self, run: Run) -> Path:
+        """The folder of the files workshop decides from, which agents only read."""
+        return self.root / record_files.FOLDER / f"{run.repo}--{run.key}"
+
+    def record(self, run: Run, name: str) -> Path:
+        """Where one of those files is."""
+        return self.records(run) / name
+
+    def file(self, run: Run, name: str) -> Path:
+        """A file of the run by its name, a record or not."""
+        return self.record(run, name) if record_files.is_record(name) else self.files(run) / name
+
     def parts(self, repo: str, key: str) -> list[str]:
         """The work items split off from this one at its sign-off, from the log, as agents can write the run's folder."""
         logged = [e for e in self.history() if e["type"] in ("part_filed", "split") and e["repo"] == repo and e["key"] == f"prep-{key}"]
@@ -865,6 +893,10 @@ class Store:
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
+        if (why := self.uncopied.get(str(path))) and run.stands != "stop" and not run.over:
+            raise ToolError(why)  # it can't go on without its records; a drop still can
+        if self.make and not path.exists():  # a new run, before its first agent, so nothing its folder gets is copied
+            record_files.begin(self.records(run))
         with self.reading:  # or a read under way could keep the old file again
             write_json(path, {"format": FORMAT} | run.saved())
             self.kept.pop(str(path), None)  # the new file can have the mark of the old one
@@ -886,6 +918,8 @@ class Store:
         path = self.path(repo, key)
         with self.reading:
             self.kept[str(path)] = found = _current(self.kept, str(path), path.stat(), self._packed)
+            if str(path) in self.uncopied:
+                del self.kept[str(path)]
         return pickle.loads(found[1])
 
     def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
@@ -904,7 +938,7 @@ class Store:
             for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
                 found[file.path] = _current(kept, file.path, file.stat(), read)
         kept.clear()
-        kept.update(found)
+        kept.update((path, one) for path, one in found.items() if path not in self.uncopied)
         return [value for _, value in found.values()]
 
     def _packed(self, path: Path) -> bytes:
@@ -921,7 +955,29 @@ class Store:
     def _run(self, path: Path) -> Run:
         run = run_from(path.read_text(encoding="utf-8"), path)
         run.folder = str(path.with_suffix(""))
+        self._copy_records(run)
         return run
+
+    def _copy_records(self, run: Run) -> None:
+        """At the first load of a run from before the records folder. A copy that fails stops this run alone, in memory, so a later load tries again."""
+        folder = self.records(run)
+        if not self.make or record_files.ready(folder):
+            return
+        try:
+            self.check_moved()
+        except UnknownFormat:
+            return  # move_state.py goes first
+        state = str(self.path(run.repo, run.key))
+        try:
+            record_files.copy(self.folder(run), folder, _under_way(run))
+            self.uncopied.pop(state, None)
+        except OSError as failed:
+            why = f"Workshop can't copy the records of this run to {folder}: {failed}. The files in its run folder stay as they are. Fix that. Retry the run if it stays stopped."
+            self.uncopied[state] = why
+            if run.over:
+                print(f"workshop: {run.repo}/{run.key}: {why}", file=sys.stderr)
+            else:
+                run.stands, run.reason, run.reason_code = "stop", why, "broken"
 
     def stacked_on(self, run: Run) -> Iterator[Run]:
         """The runs below a stacked one, the nearest first, as far as their run files go."""

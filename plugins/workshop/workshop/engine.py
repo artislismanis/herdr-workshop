@@ -167,7 +167,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.loops = {step: used for step, used in old.loops.items() if step.endswith("#")}
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):
-                    self._keep_earlier(self.store.files(run) / name)
+                    self._keep_earlier(self.store.file(run, name))
             if run.reviewing and not check_of:  # a check starts its clock and its commit afresh
                 if run.worktree:
                     self._catch_up(run, old.reviewed)
@@ -189,7 +189,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if below:
             workstreams.stacked(self.store, run)  # before its first `work-item.md`
         self._close_findings(run, "the run was restarted")
-        self._keep_earlier(self.store.files(run) / FINDINGS)  # a new claim settles nothing from the last
+        self._keep_earlier(self.store.record(run, FINDINGS))  # a new claim settles nothing from the last
         self._keep_earlier(self.store.files(run) / OLD_FAULTS)
         self._keep_earlier(self.store.files(run) / FINDING_TESTS)  # nor holds it to the last one's tests
         self._keep_earlier(self.store.files(run) / FINDING_TESTS_REPORT)
@@ -419,7 +419,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.store.event(run, "committed", rules=self.tools.rule_changes(work, run.base), checks=self.tools.check_changes(work, run.base), held=held, secrets=self.tools.branch_secrets(work, run.base))
 
     def _note(self, run: Run, name: str, text: str) -> None:
-        with (self.store.files(run) / name).open("a", encoding="utf-8") as notes:
+        with self.store.file(run, name).open("a", encoding="utf-8") as notes:
             notes.write(f"{text}\n\n")
 
     def _regrow(self, run: Run) -> None:
@@ -512,7 +512,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])
             elif step["id"] == "ai-review":
-                self.store.event(run, "send_back_cause", source="ai-review", causes=causes.from_findings(self.store.files(run) / FINDINGS, "ai-review"))
+                self.store.event(run, "send_back_cause", source="ai-review", causes=causes.from_findings(self.store.record(run, FINDINGS), "ai-review"))
             run.rounds += 1
             run.reworking = [step["id"], rule["goto"], str(run.loops.get(step["id"], 0))]
         elif owed:  # a no whose route goes on still names its step

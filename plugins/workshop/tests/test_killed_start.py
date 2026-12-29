@@ -163,7 +163,7 @@ class KilledStart(Case):
         self.source, self.key, self.step = PullRequestSource(self.root), "pr-7", "ai-review"
         with mock.patch.object(PullRequestSource, "details", return_value=PR):
             run = self.engine.start("repo", self.key, self.root, "main", load("review"), self.source, commands={"qa": "make test"}, pr=URL)
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
 
     def trial_step(self):
         run = self.engine.start("repo", "DE-1", self.root, "main", reviewed(), self.source)

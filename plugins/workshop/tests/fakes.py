@@ -640,7 +640,7 @@ class FakeTools:
     def workspace(self, path, label):
         return "w9:p1"
 
-    def talk(self, pane, files, text):
+    def talk(self, pane, files, text, records=None):
         self.talks.append((pane, files, text))
 
     def open_edit(self, key):
@@ -1144,6 +1144,11 @@ class Case(unittest.TestCase):
     def kept(self):
         path = self.engine.store.root / "runs" / "repo--DE-1"
         path.mkdir(exist_ok=True)
+        return path
+
+    def records(self):
+        path = self.engine.store.root / "records" / "repo--DE-1"
+        path.mkdir(parents=True, exist_ok=True)
         return path
 
     def start(self):

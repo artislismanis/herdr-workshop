@@ -320,9 +320,9 @@ class Verdicts(Checks):
         self.delivery()
         self.tick()
         (check,) = self.checks()
-        self.assertEqual(self.tools.owns[check.step_agent], tools.RunFolder(self.engine.store.files(check), True, "repo--check-check-DE-1"))
+        self.assertEqual(self.tools.owns[check.step_agent], tools.RunFolder(self.engine.store.files(check), True, "repo--check-check-DE-1", self.engine.store.records(check)))
         builders = [own for own in self.tools.owns.values() if not own.checker]
-        self.assertIn(tools.RunFolder(self.engine.store.files(self.run_()), False, "repo--check-DE-1"), builders)
+        self.assertIn(tools.RunFolder(self.engine.store.files(self.run_()), False, "repo--check-DE-1", self.engine.store.records(self.run_())), builders)
 
     def test_where_the_end_of_the_turn_cant_be_read_there_is_no_verdict(self):
         for text in (SAFE, WRONG):

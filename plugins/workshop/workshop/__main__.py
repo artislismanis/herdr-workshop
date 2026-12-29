@@ -229,7 +229,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
 def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     """A cheap read of your latest note, to suggest why the work came back. With no suggestion you still choose."""
     files = engine.store.files(run)
-    notes = [path for path in (files / "feedback.md", files / "rework-plan.md") if path.exists()]
+    notes = [path for path in (engine.store.record(run, "feedback.md"), files / "rework-plan.md") if path.exists()]
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
