@@ -16,7 +16,8 @@ from unittest import mock
 from test_acting_commands import typed  # noqa: E402
 from test_command_help import ACTS, snapshot  # noqa: E402
 from test_first_use import STOPPED, FirstUse  # noqa: E402
-from workshop import stats  # noqa: E402
+from test_principal_work_items import opened  # noqa: E402
+from workshop import stats, transcripts  # noqa: E402
 from workshop.__main__ import help_text  # noqa: E402
 from workshop.command_list import OLD_NAMES  # noqa: E402
 from workshop.features import first_use, first_use_trial  # noqa: E402
@@ -136,6 +137,17 @@ class Trial(unittest.TestCase):
             found.append([self.guard(command) for command in calls])
         self.assertEqual((self.version(), found[0]), ("lighter", found[1]))
         self.assertEqual({code for code, _, _ in found[0]}, {2})
+
+    def test_the_principal_has_the_same_deny_rules_with_the_trial_on_and_off(self):
+        found = []
+        for on in (True, False):
+            self.turn(on)
+            homes = []
+            files, _ = opened(lambda tools, home, homes=homes: homes.append(home) or tools.open_principal(home))
+            top, chats = str(homes[0].parent), transcripts.transcripts(homes[0]).name  # each opening has a throwaway folder of its own
+            found.append([[rule.replace(top, "").replace(chats, "") for rule in one["permissions"]["deny"]] for one in files])
+        self.assertTrue(all(found[0]))
+        self.assertEqual(found[0], found[1])
 
     def test_off_the_hook_answers_and_writes_as_the_old_one_did(self):
         def old(event):
