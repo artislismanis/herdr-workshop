@@ -34,10 +34,10 @@ Here `42` is a decision and `#12` is a work item or a PR. [What each number mean
 
 A bare number stands for the decision as it read when it got that number. [A change gives it a new one](asks.md#when-a-number-changes). Workshop saves no go in these cases, and the reply says why:
 
-- No open decision has the number. Where the decision changed, the reply gives its new number and title.
+- No open decision has the number. The reply says what it stood for, where workshop still knows. Where the decision changed, the reply gives its new number and title.
 - The decision is of another kind, such as `merge 42` for a gate. The reply says which words fit, or that no typed go does.
 - GitHub has a newer commit, title, size or risk than the list.
-- The number was given out as your message was read. You can't have seen it yet.
+- Workshop gave the number out while it read your message. You can't have seen it on this decision.
 - Workshop can't read the list, or an older version saved that decision. Type the go with `#` then, such as `approve #12` or `merge #12`.
 
 ### Each line has to count

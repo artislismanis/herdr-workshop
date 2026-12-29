@@ -56,20 +56,6 @@ class Numbers(unittest.TestCase):
     def saved(self):
         return (cli.state_root() / "asks.json").read_bytes()
 
-    def fake_clock(self):
-        """The time each command then reads, as a list of one to change."""
-        clock, real = [5_000_000.0], cli.Engine
-
-        def engine(*args, **kwargs):
-            made = real(*args, **kwargs)
-            made.clock = lambda: clock[0]
-            return made
-
-        fake = mock.patch.object(cli, "Engine", side_effect=engine)
-        fake.start()
-        self.addCleanup(fake.stop)
-        return clock
-
     def write_rows(self, rows, **state):
         (cli.state_root() / "asks.json").write_text(json.dumps({"rows": rows, "next": 1} | state), encoding="utf-8")
 
@@ -202,54 +188,71 @@ class Numbers(unittest.TestCase):
         self.assertEqual((one["number"], self.renumbered()), (number, []))
         self.assertIn("r/2", one["holds_up"])
 
-    def test_a_question_that_was_dropped_or_answered_rests_its_number_for_a_day(self):
-        clock = self.fake_clock()
-        for end in (("ask", "drop"), ("decide",)):
-            number = self.ask()
-            self.assertEqual(self.run_main(*end, str(number), *["yes"] * (end[0] == "decide"))[0], 0)
-            for later, free in ((0, False), (-9 * asks.RESTS, False), (asks.RESTS - 1, False), (asks.RESTS, True)):
-                state = json.loads(self.saved()) | {"next": number}
-                self.assertEqual(asks.give_number(state, clock[0] + later) == number, free, (end, later))
-
-    def after_a_rest(self, clock, times):
-        """The number a new stop gets on an almost full list, at the last of `times` after number 999 left it. The list is read at each one."""
-        shutil.rmtree(self.store.root, ignore_errors=True)
-        self.store = Store(cli.state_root())
-        self.write_rows({f"lead|{n}|x": card(n) for n in range(1, 1000)})
-        self.assertEqual(self.run_main("ask", "drop", "999")[0], 0)
-        start = clock[0]
-        for later in times:
-            clock[0] = start + later
+    def test_a_closed_number_says_what_it_stood_for_until_another_gets_it(self):
+        """Whatever the clock says, and with the count one step before it."""
+        def change():
+            self.stop("1")
+            self.titled("1", "Fix it")
+            number = self.only()["number"]
+            self.titled("1", "Drop it")
             self.listed()
-        self.write_rows(**json.loads(self.saved()) | {"next": 999})
+            return number, 'r/1 "Drop it"'
+
+        def end(*argv):
+            number = self.ask()
+            self.assertEqual(self.run_main(*argv[:-1], str(number), *argv[-1])[0], 0)
+            return number, "Which table holds widgets?"
+
+        for name, close in (("change", change), ("drop", lambda: end("ask", "drop", [])), ("answer", lambda: end("decide", ["yes"]))):
+            number, called = close()
+            for days in (0, 9, -9):
+                with self.subTest(name, days=days), mock.patch("time.time", return_value=time.time() + days * 86400):
+                    self.write_rows(**json.loads(self.saved()) | {"next": number})
+                    self.assertNotEqual(self.ask(), number)
+                    code, _, err = self.run_main("decide", str(number), "yes")
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"Decision {number} is gone", err)
+                    self.assertIn(called, err)
+
+    def test_a_closed_number_goes_out_last_and_the_one_closed_longest_ago_first(self):
+        """A rule that always holds, over made-up gives and closes on a short count, against a list of the numbers in the order they closed."""
+        for seed in range(40):
+            draw, state, closed, step = random.Random(seed), {"rows": {}, "next": 1}, [], 1
+            with self.subTest(seed=seed), mock.patch.object(asks, "TOP", 9):
+                for _ in range(80):
+                    rows = state["rows"]
+                    if rows and draw.random() < 0.45:
+                        ident = draw.choice(sorted(rows))
+                        closed.append(rows[ident]["number"])
+                        asks.close(state, ident)
+                    else:
+                        opened = {row["number"] for row in rows.values()}
+                        ring = [(step - 1 + n) % 9 + 1 for n in range(9)]
+                        expected = [*(n for n in ring if n not in opened and n not in closed), *(n for n in closed if n < 10), *(n for n in range(10, 99) if n not in opened)][0]
+                        number = asks.give_number(state)
+                        self.assertEqual(number, expected)
+                        step = number % 9 + 1
+                        closed = [n for n in closed if n != number]
+                        rows[f"lead|{number}|x"] = card(number)
+                    self.assertEqual(list(state.get("closed", {})), [str(n) for n in closed])
+
+    def test_a_full_list_gives_a_change_no_number_it_had(self):
         self.stop("1")
-        [number] = [one["number"] for one in self.listed() if one["ref"] == "r/1"]
-        return number
+        self.titled("1", "Fix it")
+        self.listed()
+        [(ident, held)] = json.loads(self.saved())["rows"].items()
+        self.write_rows({f"lead|{n}|x": card(n) for n in range(1, 1000) if n != held["number"]} | {ident: held}, next=held["number"])
 
-    def test_a_new_stop_takes_a_number_once_its_day_of_rest_is_over(self):
-        clock, day = self.fake_clock(), asks.RESTS
-        for times, number in (((0,), 1000), ((day - 1,), 1000), ((day,), 999)):
-            with self.subTest(times=times):
-                self.assertEqual(self.after_a_rest(clock, times), number)
+        def number():
+            return next(one["number"] for one in self.listed() if one["ref"] == "r/1")
 
-    def test_a_clock_that_moves_back_makes_a_rest_no_shorter_and_ends_it_a_day_later(self):
-        clock, day = self.fake_clock(), asks.RESTS
-        cases = {
-            "back": ((-9 * day,), 1000),
-            "back, less than a day ago": ((-9 * day, -8 * day - 1), 1000),
-            "back, a day ago": ((-9 * day, -8 * day), 999),
-            "back, then right again": ((-9 * day, 1), 1000),
-            "back, right again, then back once more": ((-9 * day, 1, -1), 1000),
-            "back, right again, and a day over": ((-9 * day, 1, day), 999),
-        }
-        for name, (times, number) in cases.items():
-            with self.subTest(name):
-                self.assertEqual(self.after_a_rest(clock, times), number)
-
-    def test_an_almost_full_list_with_resting_numbers_goes_past_999(self):
-        state = {"rows": {f"lead|{n}|x": card(n) for n in range(1, 999)}, "next": 999, "closed": {"999": {"at": 100.0, "ident": "run|r/1|1", "read": {}, "called": ""}}}
-        self.assertEqual(asks.give_number(state, 200.0), 1000)
-        self.assertEqual(asks.give_number(state | {"next": 999}, 100.0 + asks.RESTS), 999)
+        self.assertEqual(number(), held["number"])
+        for title, expected in (("Drop it", 1000), ("Keep it", 1001), ("Fix it", 1002)):
+            self.titled("1", title)
+            self.assertEqual((number(), number()), (expected, expected))
+        self.assertEqual(self.ask(), held["number"])  # free for any other decision
+        self.assertEqual(self.run_main("ask", "drop", "7")[0], 0)
+        self.assertEqual(self.ask(), 7)
 
     def test_a_board_with_older_files_moves_no_number_back(self):
         self.stop("1")

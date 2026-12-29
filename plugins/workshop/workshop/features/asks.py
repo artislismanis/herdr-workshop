@@ -5,12 +5,12 @@ import json
 import re
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Set
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 from hashlib import sha256
-from itertools import chain, count
+from itertools import count
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -36,7 +36,6 @@ STATE, LOCK = "asks.json", "asks.lock"
 QUEUE_ROW = "queue|"  # what starts the ident of a question on the queue
 SUGGESTION_ROW = "suggestion|"  # and of a sum-up of a comment: features/other_comments.md
 TOP = 999
-RESTS = 24 * 3600  # seconds a number stays out of use once its decision has left it, which is how long a typed go lasts
 TITLE = 12  # the most words of a title beside a number
 YOUR_REVIEW_KEY, MERGE_KEY, ANSWER_KEY = "prefix+shift+u", "M", "a"
 RUN_ANSWERS = ("approve", "send-to", "answer", "retry", "rethink", "override", "drop", "merge-listed", "published", APPLY_EDIT)
@@ -64,7 +63,7 @@ SAYS = {  # what a pick does and costs, by the text of an option that has no car
     "Leave it designed": "starts nothing, the plan waits",
 }
 FOLLOW_UP = {"number": int} | dict.fromkeys(("state", "repo", "key", "title"), str)
-CLOSED = {"at": (int, float), "ident": str, "read": dict, "called": str}
+CLOSED = {"ident": str, "read": dict, "called": str}
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
@@ -221,32 +220,30 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
         fcntl.flock(held, fcntl.LOCK_EX)
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
-        note_clock(mend(state), engine.clock())
-        yield state
+        yield mend(state)
         if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
             at = engine.store.write(STATE, state)
             if wrote is not None:
                 wrote.append(at)
 
 
-def note_clock(state: dict[str, Any], at: float) -> None:
-    """Where the clock moved back past the time a number was closed, its entry keeps the time of the new clock as `back`."""
-    for entry in state.get("closed", {}).values():
-        back = min(at, entry.pop("back", at))
-        if at < entry["at"]:
-            entry["back"] = back
+def entry_of(ident: str, row: dict[str, Any]) -> dict[str, Any]:
+    """What the number of a row stands for, as its entry says once it is closed."""
+    called = row.get("called") or json.dumps(short.clip(short.cleaned([row["card"]["ask"]])[0], TITLE), ensure_ascii=False) if "card" in row else row.get("called", "")
+    return {"ident": ident, "read": row.get("read", {}), "called": called}
 
 
-def resting(state: dict[str, Any], at: float) -> dict[str, Any]:
-    """Each number that left the list lately, with what it stood for. One from the future rests a day from its `back`."""
-    return {number: entry for number, entry in state.get("closed", {}).items() if at - (entry.get("back", at) if at < entry["at"] else entry["at"]) < RESTS}
+def stood_for(state: dict[str, Any], number: str) -> dict[str, Any] | None:
+    """The entry of a number, open or closed, or None where STATE has none."""
+    return next((entry_of(ident, row) for ident, row in state["rows"].items() if str(row["number"]) == number), None) or state.get("closed", {}).get(number)
 
 
-def close(state: dict[str, Any], ident: str, at: float) -> dict[str, Any] | None:
-    """Takes a decision off the list, and gives its row. Its number then rests."""
+def close(state: dict[str, Any], ident: str) -> dict[str, Any] | None:
+    """Takes a decision off the list, and gives its row. The entry of its number goes last, as `give_number` goes by the order they closed in."""
     if row := state["rows"].pop(ident, None):
-        called = row.get("called") or json.dumps(short.clip(short.cleaned([row["card"]["ask"]])[0], TITLE), ensure_ascii=False) if "card" in row else row.get("called", "")
-        state["closed"] = resting(state, at) | {str(row["number"]): {"at": at, "ident": ident, "read": row.get("read", {}), "called": called}}
+        closed = state.setdefault("closed", {})
+        closed.pop(str(row["number"]), None)
+        closed[str(row["number"])] = entry_of(ident, row)
     return row
 
 
@@ -262,10 +259,10 @@ def reads_as(row: dict[str, Any], one: Found) -> bool:
 
 
 def renumber(engine: Engine, state: dict[str, Any], one: Found, was: str | None, log: bool) -> dict[str, Any]:
-    """Gives a decision its number, and closes the one it had under the ident `was`."""
-    at = engine.clock()
-    old = close(state, was, at) if was else None
-    row = state["rows"][one.ident] = {"number": give_number(state, at), "since": one.since, "read": one.read, "called": one.called}
+    """Gives a decision its number, and closes the one it had under the ident `was`. A change gives it no number it had before."""
+    old = close(state, was) if was else None
+    had = {int(number) for number, entry in state["closed"].items() if same_decision(entry["ident"]) == same_decision(one.ident)} if old else set()
+    row = state["rows"][one.ident] = {"number": give_number(state, had), "since": one.since, "read": one.read, "called": one.called}
     if old:
         row |= {key: old[key] for key in ("choice", "your_key") if was == one.ident and key in old}
         if log:
@@ -278,14 +275,18 @@ def number_read(state: dict[str, Any], one: Found) -> int:
     """The number of this very text, which can be closed by now, or 0 where it never had one."""
     if (row := state["rows"].get(one.ident)) and reads_as(row, one):
         return row["number"]
-    closed = sorted(state.get("closed", {}).items(), key=lambda pair: pair[1]["at"], reverse=True)
+    closed = reversed(state.get("closed", {}).items())
     return next((int(number) for number, entry in closed if (entry["ident"], entry["read"]) == (one.ident, one.read)), 0)
 
 
-def give_number(state: dict[str, Any], at: float | None = None) -> int:
-    used = {row["number"] for row in state["rows"].values()} | set(map(int, resting(state, time.time() if at is None else at)))
+def give_number(state: dict[str, Any], had: Set[int] = frozenset()) -> int:
+    """The next free number of the count, and never one of `had`. A closed one goes out after all the others, the one closed longest ago first. Its entry goes then."""
+    closed = state.get("closed", {})
+    used = {row["number"] for row in state["rows"].values()} | had
     ring = ((state["next"] - 1 + step) % TOP + 1 for step in range(TOP))
-    number = next(number for number in chain(ring, count(TOP + 1)) if number not in used)
+    turn = {number: place for place, number in enumerate(closed, 1)}
+    number = min((number for number in ring if number not in used), key=lambda number: turn.get(str(number), 0), default=0) or next(number for number in count(TOP + 1) if number not in used)
+    closed.pop(str(number), None)
     state["next"] = number % TOP + 1
     return number
 
@@ -320,7 +321,7 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save:
         found.sort(key=lambda one: (one.order[0], -len(one.holds), one.order[1], one.since))
         # A suggestion keeps its number while off the list, as it can come back: features/other_comments.md
         for ident in [] if seen else [ident for ident in rows if ident not in mine.values() and not ident.startswith(SUGGESTION_ROW)]:
-            close(state, ident, engine.clock())
+            close(state, ident)
         moved = []
         for place, one in enumerate(found, 1):
             one.place = place
@@ -382,9 +383,8 @@ def about(store: Store, number: str) -> list[str]:
 
 
 def ident_of(store: Store, number: str) -> str:
-    """The decision that a number stands for, or stood for within the time it rests. Read with no lock."""
-    state = mend(read_state(store, STATE))
-    return next((ident for ident, row in state["rows"].items() if str(row["number"]) == number), "") or state.get("closed", {}).get(number, {}).get("ident", "")
+    """The decision that a number stands for, or stood for where no other has it yet. Read with no lock."""
+    return (stood_for(mend(read_state(store, STATE)), number) or {}).get("ident", "")
 
 
 def held_up(store: Store) -> set[str]:
@@ -857,49 +857,58 @@ def hold(engine: Engine, one: Found, choice: str, key: str) -> None:
             row |= {"choice": choice, "your_key": key}
 
 
-def gone(number: int | str, engine: Engine | None = None, found: Iterable[Found] = ()) -> ToolError:
-    """Why a number answers nothing. With the list, it says what the number stood for and its new number."""
-    was = mend(read_state(engine.store, STATE)).get("closed", {}).get(str(number)) if engine else None
-    if was and (one := next((one for one in found if same_decision(one.ident) == same_decision(was["ident"])), None)):
+def same_text(was: dict[str, Any], one: Found) -> bool:
+    """Whether a number that had the entry `was` stood for this decision as it reads now. A question from the Principal has no marks, as it never changes."""
+    return (was["ident"], was["read"]) == (one.ident, {} if one.kind == "lead" else one.read)
+
+
+def gone(number: int | str, was: dict[str, Any] | None = None, found: Iterable[Found] = ()) -> ToolError:
+    """Why a number answers nothing. With its entry and the list, it says what the number stood for, its new number and which decision has the old one."""
+    holder = next((one for one in found if str(one.number) == str(number)), None)
+    given = f" The number {number} went to another decision: {holder.called}." if holder else ""
+    if was and (one := next((one for one in found if one is not holder and same_decision(one.ident) == same_decision(was["ident"])), None)):
         why = "it changed" if was["read"] else "an older version of workshop saved it without what it read"
-        return ToolError(f"Decision {number} is gone, as {why}. It is decision {one.number} now: {one.called}. Read it again before you answer.")
+        return ToolError(f"Decision {number} is gone, as {why}. It is decision {one.number} now: {one.called}. Read it again before you answer.{given}")
     stood = f" It stood for {was['called']}." if was and was["called"] else ""
-    return ToolError(f"Decision {number} is gone.{stood} `workshop needs-you` lists what waits now.")
+    return ToolError(f"Decision {number} is gone.{stood} `workshop needs-you` lists what waits now.{given}")
 
 
 def by_number(engine: Engine, cfg: dict[str, Any]) -> Callable[[str], Found]:
     """Finds an open decision by a number the person typed. Raises where it isn't the text they can have read. The numbers are read before the list, as the list can give one out."""
     try:
-        rows = engine.store.read(STATE).get("rows", {})
-        if not all(map(sound_row, rows.values())):
+        before = engine.store.read(STATE)
+        if not all(map(sound_row, before.get("rows", {}).values())):
             raise ValueError("a row has the wrong shape")
-        before = {str(row["number"]) for row in rows.values()}
+        opened = {str(row["number"]) for row in mend(before)["rows"].values()}
         found = listing(engine, cfg)
     except UNREADABLE as failed:
         raise ToolError(f"the list of decisions can't be read: {failed}") from failed
 
     def find(number: str) -> Found:
         one = next((one for one in found if str(one.number) == number), None)
-        if one and number in before:
+        was = stood_for(before, number)
+        if one and was and number in opened and same_text(was, one):
             return one
+        if was and not (one and same_text(was, one)):
+            raise gone(number, was, found)
         if one:
             raise ToolError(f"{number} names no open decision that the person can have read, as its number was given out just now. It is {one.called}")
-        if number in mend(read_state(engine.store, STATE)).get("closed", {}):
-            raise gone(number, engine, found)
         raise ToolError(f"{number} names no open decision. `workshop needs-you` lists what waits now. A work item or a PR takes a `#`, such as `#{number}`")
 
     return find
 
 
 def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int:
+    was = stood_for(mend(read_state(engine.store, STATE)), number)  # before the list, as the list can give the number to another
     found = listing(engine, cfg)
     one = next((one for one in found if str(one.number) == number), None)
     if one is None:
         from . import other_comments  # here, as that file loads this one
 
         other_comments.refuse_ended(engine, question(engine.store, number))
-    if one is None or engine.expected not in (None, one.ident):  # its number can go to another question
-        raise gone(number, engine, found)
+    known = bool(one and was and same_text(was, one))
+    if one is None or was and not known or engine.expected not in (None, one.ident):  # its number can go to another question
+        raise gone(number, None if known else was, found)
     engine.deciding = True  # what this sends is what the person said
     try:
         return decide_one(engine, cfg, number, one, choice.strip())
@@ -1023,7 +1032,7 @@ def decide_principal(engine: Engine, one: Found, choice: str) -> int:
     found = option(one, "yes" if plain(choice) == "yes" else spelled(one, choice))
     said = found[1] if found else choice
     with locked_state(engine) as state:
-        if not close(state, one.ident, engine.clock()):
+        if not close(state, one.ident):
             raise gone(one.number)
         record(engine, one, said, engine.via)
     print(f"{one.ask}\n{said}")
@@ -1060,7 +1069,7 @@ def add(engine: Engine, file: str, warned: list[str] | None = None) -> str:
     card = found[0]
     held = {"ask": card.ask, "why_now": list(card.why_now), "options": [list(o) for o in card.options], "picked": card.picked(), "why": card.reason(), "holds_up": holds[1].strip()}
     with locked_state(engine) as state:
-        number = give_number(state, engine.clock())
+        number = give_number(state)
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
         named = refs_of(held["holds_up"])
         engine.store.note("workshop", "asks", "asked", decision=number, runs=named)
@@ -1075,7 +1084,7 @@ def drop(engine: Engine, number: str) -> str:
         ident = next((ident for ident, row in state["rows"].items() if "card" in row and str(row["number"]) == number), None)
         if ident is None:
             raise ToolError(f"Decision {number} isn't a question from the Principal.")
-        close(state, ident, engine.clock())
+        close(state, ident)
     return f"Dropped decision {number}."
 
 

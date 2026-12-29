@@ -5,6 +5,7 @@ import json
 import random
 import re
 import unittest
+from unittest import mock
 
 import test_asks
 import test_typed_go as base
@@ -142,6 +143,35 @@ class Refused(Decisions):
         self.gate()
         self.saves_nothing("approve 1", "given out just now")
         self.assertEqual(self.line(self.type("approve 1")), ["approve", "r/1"])
+
+    def test_a_number_that_the_same_read_moves_to_another_gate(self):
+        """The count has one number, so the read that closes it on `r/1` gives it to `r/2`."""
+        def settled():
+            self.save("1", stands="working", reason="")
+
+        def changed():
+            self.titled(title="Drop it all")
+
+        def decided(why):
+            code, _, err = self.run_main("decide", "1", "yes")
+            self.assertEqual(code, 1)
+            self.assertIn(why, err)
+            self.assertIn('went to another decision: r/2 "Fix it"', err)
+
+        def typed(why):
+            self.saves_nothing("approve 1", why, 'went to another decision: r/2 "Fix it"')
+
+        for change, why in ((settled, 'It stood for r/1 "Fix it"'), (changed, "It is decision 2 now: r/1")):
+            for answer in (typed, decided):
+                with self.subTest(change.__name__, answer=answer.__name__), mock.patch.object(asks, "TOP", 1):
+                    self.save("2", stands="working", reason="")
+                    self.store.write(asks.STATE, {})
+                    self.gate()
+                    self.assertEqual(self.number("1"), "1")
+                    change()
+                    self.gate("2")
+                    answer(why)
+                    self.assertEqual((self.number("2"), self.store.find("r/2").stands), ("1", "wait"))
 
     def test_a_changed_decision_answers_to_its_new_number_alone(self):
         """Before and after another reader has seen the change."""
@@ -339,35 +369,42 @@ class SameAsBefore(unittest.TestCase):
 
 class NeverAnother(Decisions):
     def test_a_go_is_only_for_the_text_its_number_was_given_to(self):
-        """A rule that always holds, over made-up changes, reads and goes."""
-        texts, shown = {}, {}
-        for seed in range(4):
+        """A rule that always holds, over made-up changes, reads and goes. The count is short, so a number comes round again. The person sees each list that `needs-you` gives."""
+        short_count = mock.patch.object(asks, "TOP", 2)
+        short_count.start()
+        self.addCleanup(short_count.stop)
+        texts, shown, goes, moved = {}, {}, 0, 0
+        for seed in range(10):
             draw = random.Random(seed)
             for step in range(25):
                 key = draw.choice("123")
-                move = draw.choice(("change", "change", "read", "go", "go"))
-                if move == "change" or key not in texts:
+                move = draw.choice(("change", "change", "change", "leave", "leave", "read", "go", "go"))
+                if move == "leave" and key in texts:
+                    del texts[key]
+                    self.save(key, stands="working", reason="")
+                elif move == "change" or key not in texts:
                     texts[key] = f"Plan {seed}.{step}"
                     run = self.save(key, stands="wait", step=1, reason=f"Accept {texts[key]}?")
                     if not any(e["key"] == key for e in self.store.history()):
                         self.store.event(run, "wait", reason=run.reason)
                     self.titled(key)
                 elif move == "read":
-                    for one in self.listed():
-                        shown.setdefault(one["number"], (one["ref"], texts[one["ref"][2:]]))
+                    shown |= {one["number"]: (one["ref"], texts[one["ref"][2:]]) for one in self.listed()}
                 elif shown:
-                    number = draw.choice(sorted(shown))
+                    number = draw.choice(sorted(shown)[:3])
                     said = self.type(f"approve {number}")
                     ref, text = shown[number]
                     if "Run `" in said:
-                        self.assertEqual((self.line(said), texts[ref[2:]]), (["approve", ref], text))
+                        goes += 1
+                        self.assertEqual((self.line(said), texts.get(ref[2:])), (["approve", ref], text))
                         self.type(f"no {number}")
+                    moved += "went to another decision" in said
                     self.assertEqual(self.files(), [])
-                    for one in self.listed():
-                        shown.setdefault(one["number"], (one["ref"], texts[one["ref"][2:]]))
+                    shown |= {one["number"]: (one["ref"], texts[one["ref"][2:]]) for one in self.listed()}
                 rows = json.loads((self.store.root / asks.STATE).read_text())["rows"] if (self.store.root / asks.STATE).exists() else {}
                 numbers = [row["number"] for row in rows.values()]
                 self.assertEqual(len(numbers), len(set(numbers)))
+        self.assertTrue(goes and moved, (goes, moved))  # else the runs above prove nothing
 
 
 if __name__ == "__main__":
