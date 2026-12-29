@@ -12,6 +12,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import DONE_HOURS, Standing, heading, name, stamp
 from ..engine import Engine
 from ..operator import suggestion
+from ..reason_codes import with_principal
 from ..said import said_by
 from ..store import Run, read_state, run_from, utc
 from ..tools import HANDED_ON, handover
@@ -163,7 +164,7 @@ def stuck(engine: Engine, cfg: dict[str, Any], events: list[dict[str, Any]], run
             continue
         if run.on_hold:
             found.append({"ref": ref, "at": utc(run.held_since), "why": run.reason})
-        elif heading(run) == "Needs you" and run.stands != "finished":  # a draft to your-review is delivered, not stuck
+        elif heading(run) == "Needs you" and run.stands != "finished" and not run.for_principal and not with_principal(run):  # a draft to your-review is delivered, not stuck
             why = run.reason or (f"waits for you to talk at {run.current['id'] if run.current else 'its step'}" if run.your_turn else "")
             stopped = run.stands in ("stop", "wait")  # a talk is no stop, so it has its own start and no suggestion
             at = stops.get(ref) if stopped else ""

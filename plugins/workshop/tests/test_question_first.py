@@ -178,7 +178,7 @@ class Side(World):
                     if board.asking:
                         board.press(27, WIDE)
         self.assertGreater(opened, 20)
-        self.assertGreater(none, 5)
+        self.assertGreater(none, 0)  # rare, as two decisions have a row each
 
     def test_a_fix_at_work_hides_the_question_of_its_work_item(self):
         self.add("1", stands="stop", step=1, reason="The delivery broke.", opened=True, pr=url(7))
@@ -225,13 +225,15 @@ class Side(World):
         self.assertIn(("#pr", url(8)), [row.ref for row in board.standing().rows if row.group == "Needs you"])
         self.assertNotRegex(self.question(board, ("#pr", url(8))), r"Store widgets|(?m:^[› ] \d+\. )")
 
-    def test_a_drafted_reply_comes_before_the_stop_of_its_work_item(self):
+    def test_a_drafted_reply_and_the_stop_of_its_work_item_have_a_row_each(self):
         self.add("1", stands="stop", reason="The delivery broke.", opened=True, pr=url(7))
         self.add("reply-7", stands="finished", replying=True, pr=url(7))
         self.pr(7, mine=True, state="open")
         board = self.board()
         self.assertEqual(board.run_of(("#pr", url(7))).key, "reply-7")
-        self.assertIn("reply-7 has a draft waiting for you to post", self.question(board, ("#pr", url(7))))
+        self.assertEqual({row.ref for row in board.standing().rows if row.group == "Needs you"}, {("r", "1"), ("r", "reply-7")})
+        self.assertIn("reply-7 has a draft waiting for you to post", self.question(board, ("r", "reply-7")))
+        self.assertIn("The delivery broke.", self.question(board, ("r", "1")))
 
     def test_a_card_that_did_not_parse_points_to_the_report_below(self):
         run = self.add("1", stands="stop", step=1, reason="It broke.")

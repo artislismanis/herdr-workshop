@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from .. import cost, features, transcripts, updates, workstream_lead, workstreams
+from .. import cost, features, owners, stops, transcripts, updates, workstream_lead, workstreams
 from ..engine import Engine
 from ..launch import config, config_path
 from ..merging import left_to_person, principal_hold
@@ -39,12 +39,14 @@ def told_of(engine: Engine, event: dict[str, Any], lead: bool = False) -> str:
     """What to tell of an event, or nothing. Any event not named here is quiet. A Lead hears nothing of what only the Principal can do."""
     ref, kind = f"{event['repo']}/{event['key']}", event.get("held_as", event["type"])
     if kind in ("wait", "hold_ended") and still(engine, event, "wait"):
-        if not for_principal(engine, event):
+        if not (run := principals(engine, event)):
             said = f"{ref} waits for the person: {quoted(event['reason'])}"
         elif lead:
             return ""
-        else:
+        elif run.for_principal:
             said = f"{ref} waits at a gate you can settle: {quoted(event['reason'])}. `workshop prove {ref}` lists its steps, and takes a proof of each."
+        else:
+            said = f"{ref} waits for you to settle: {quoted(event['reason'])}. Settle it with {stops.ways(engine, run)}."
     elif kind == "data_in" and not lead and still(engine, event, "working"):
         said = f"{ref}: the data is in for its `Measure:` steps: {quoted(' '.join(event['steps']))}. Read each figure, then run `workshop figure {ref} <figure> met|missed`, with a pair for each step."
     elif kind == "stop" and event.get("reason_code") == FRESH_READ and (reason := advice_of(engine, event)):  # the Operator never looks at one
@@ -81,11 +83,13 @@ def advice_of(engine: Engine, event: dict[str, Any]) -> str:
     return run.reason if read_waits(run) else ""
 
 
-def for_principal(engine: Engine, event: dict[str, Any]) -> bool:
+def principals(engine: Engine, event: dict[str, Any]) -> Run | None:
+    """The run of a wait, where the Principal settles it."""
     try:
-        return engine.store.load(event["repo"], event["key"]).for_principal
+        run = engine.store.load(event["repo"], event["key"])
+        return run if owners.principals_now(engine, run) else None
     except focus.BROKEN:
-        return False  # it goes to the person where nothing says otherwise
+        return None  # it goes to the person where nothing says otherwise
 
 
 def names(engine: Engine, name: str) -> set[str]:

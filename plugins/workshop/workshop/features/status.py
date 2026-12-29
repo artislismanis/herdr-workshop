@@ -2,10 +2,11 @@
 
 import json
 import time
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from .. import followups, operator, reconcile, suite, where
+from .. import followups, operator, owners, reconcile, suite, where
 from ..blocking import queue_of
 from ..boardview import ago, data_line
 from ..engine import Engine
@@ -13,7 +14,23 @@ from ..engine_base import LANDING_HELD
 from ..launch import load_held, running, state_root, your_pile
 from ..merging import landing_on
 from ..store import run_fields
-from . import Command, leftovers
+from . import Command, asks, leftovers
+
+
+def _counts(engine: Engine, cfg: dict[str, Any]) -> tuple[dict[str, int], str]:
+    """The decisions of the person and of the Principal, or what to check where they can't be read."""
+    file = engine.store.state_path(asks.STATE)
+    try:
+        if file.is_symlink():
+            file.stat()  # a broken link reads as no list, and so would count nothing: status.md
+        asks.open_question(engine.store)
+    except asks.UNREADABLE:
+        return {}, str(file)
+    try:
+        found = Counter(one.owner for one in asks.listing(engine, cfg, save=False))
+    except asks.UNREADABLE:
+        return {}, "workshop needs-you"
+    return {owner: found[owner] for owner in (owners.PERSON, owners.PRINCIPAL)}, ""
 
 
 def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> None:
@@ -30,8 +47,10 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
         owner = suite.run_in(runs, line["folder"])
         line["run"] = f"{owner.repo}/{owner.key}" if owner else ""
     waits = [{"run": f"{run.repo}/{run.key}", "since": run.started_at, "behind": line.get("run") or line.get("folder", ""), "command": line.get("command", "")} for run in runs if engine.qa_waits(run)]
+    theirs = owners.gates_now(engine, cfg, runs)
+    counts, check = _counts(engine, cfg)
     if as_json:
-        print(json.dumps({"runs": [run_fields(run) for run in runs], "held": held, "skipped": skipped, "kept": kept, "unpushed": unpushed, "suite": line, "suite_waits": waits, "copies": copies}, indent=2))
+        print(json.dumps({"runs": [run_fields(run) for run in runs], "held": held, "skipped": skipped, "kept": kept, "unpushed": unpushed, "suite": line, "suite_waits": waits, "copies": copies, "needs_you": counts.get(owners.PERSON), "with_principal": counts.get(owners.PRINCIPAL)}, indent=2))
         return
     for run in runs:
         step = run.current["id"] if run.current else "-"
@@ -41,7 +60,7 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
             continue
         queued = f"answer queued, {where.state(run)}" if run.stands == "working" and run.queued_at else ""
         aside = f" On hold: {run.hold_reason}" if run.hold_reason else ""
-        waiting = f"Waiting for data: {data_line(run, engine.clock())}" if run.waits_for_data else "waits for the Principal" if run.for_principal else ""
+        waiting = f"Waiting for data: {data_line(run, engine.clock())}" if run.waits_for_data else "waits for the Principal" if (run.repo, run.key) in theirs else ""
         print(f"{run.label:9} {run.repo}/{run.key} {step} {queued or run.held or waiting or run.reason or run.pr}{aside}{unread}")
     for run in runs:
         if run.stands == "finished" and not (run.outcome or run.on_a_pr or run.independent) and (why := holds.get(run.pr)):
@@ -59,6 +78,11 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     for one in waits:
         behind = f", behind {one['behind']} with {one['command']}" if one["behind"] else ""
         print(f"waits    {one['run']} qa has waited {ago(engine.clock() - one['since'])} in the line for full test suites{behind}")
+    if check:
+        print(f"counts   the counts of what waits can't be read, check {check}")
+    else:
+        print(f"needs you: {counts[owners.PERSON]}, see workshop needs-you")
+        print(f"with the Principal: {counts[owners.PRINCIPAL]}, see workshop needs-you")
     if proposed := operator.pending(engine):
         print(f"proposed standing decisions: {len(proposed)}, see workshop decisions")
     if proposed := reconcile.pending(engine):

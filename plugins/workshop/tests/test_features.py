@@ -278,7 +278,7 @@ class Added(unittest.TestCase):
     def test_it_is_asked_about_the_config_table_of_its_own_name_only(self):
         config = Path(os.environ["WORKSHOP_CONFIG"])
         with added(picky="def check_settings(table):\n    return f'picky got {table}'\n"):
-            self.assertEqual(run("status"), (0, "", ""))
+            self.assertEqual(run("status"), (0, "needs you: 0, see workshop needs-you\nwith the Principal: 0, see workshop needs-you", ""))
             config.write_text("[picky]\n", encoding="utf-8")
             self.assertEqual(run("status"), (1, "", f"workshop: {config}: picky got {{}}"))
 

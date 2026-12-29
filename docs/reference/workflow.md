@@ -85,7 +85,7 @@ Anything that needs you says what you do next. The Principal asks you only for [
 
 A comment from someone off the `steers` list can reach you too, as a [suggestion](../../plugins/workshop/workshop/features/other_comments.md) on `workshop needs-you`. No run and no merge waits for it. You get a notice for each comment that workshop [gives up on](../../plugins/workshop/workshop/features/other_comments.md#you-get-a-notice-when-workshop-gives-up-on-a-comment).
 
-On the board, each row under Needs you starts with the number of its decision. A finished work item that workshop merges goes under Merging by itself. A run on hold goes under On hold. See [the groups on the board](board.md#groups-and-tabs).
+On the board, each row under Needs you starts with the number of its decision. Needs you holds only [what you settle](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one). While a Principal chat runs, the decisions the Principal settles go under With the Principal. A finished work item that workshop merges goes under Merging by itself. A run on hold goes under On hold. See [the groups on the board](board.md#groups-and-tabs).
 
 Everything else says `working` with an agent, `waiting` on people, or how it ended: `merged`, `closed`, `dropped` or `done`.
 

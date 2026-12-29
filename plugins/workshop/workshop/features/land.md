@@ -233,6 +233,7 @@ Each tick saves what it made of each finished PR in `landing-verdicts.json`, in 
 
 - **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events or comments of the PR counts the same.
 - **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR held for a [key file](key_files.md) is here as well, even on a draft the tick never marked. A PR stays here while another in its repo merges first.
+- **With the Principal**: while a Principal chat runs, a row under Needs you moves here if the Principal can merge it. See [who settles each one](asks.md#who-settles-each-one).
 
 Without your go, Merging by itself takes only what [`without_me.merge`](without_me.md) allows. That holds whatever verdict the last tick saved. The board goes by the cell each tick saves in `landing-verdicts.json`.
 
@@ -240,7 +241,7 @@ The tick rates finished PRs where it can merge, held ones too. It counts prepare
 
 With no saved cell, the board rates the PR from the log. It counts prepare, the labels at the start and a higher run cell. With no size or risk there, the row goes to Needs you.
 
-A work item that finished since the last tick is under Merging by itself. That needs `merge-finished` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
+A work item that finished since the last tick is under Merging by itself. That needs `merge-finished` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go leaves Merging by itself. It goes to Needs you or With the Principal. That way a stopped schedule can't hide it.
 
 ### Your own go
 

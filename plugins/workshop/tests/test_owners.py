@@ -7,6 +7,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ from workshop import owners, reason_codes, transcripts  # noqa: E402
 from workshop.boardview import LISTED, Standing  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, fresh_read  # noqa: E402
+from workshop.features.release_steps import AIM_MISSED  # noqa: E402
 from workshop.merging import saved_landing  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
@@ -32,7 +34,20 @@ CARD = "Ask: Which table holds widgets?\nWhy now: Two tables could hold them.\nO
 PROOF = "The proof's base run can't be trusted, as the files under it changed. Retry to run it again."
 LOCKS = "build changed lockfiles: a/uv.lock, package-lock.json. Workshop put them back."
 CAPPED = "ai-review still says CHANGES_NEEDED after 2 rounds. See x."
-TO_PRINCIPAL = {"failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict"}
+TO_PRINCIPAL = {"failed", "broken", "report", "denied", "files", "base", "usage", "github", "question", "rounds", "conflict", "fresh-read"}
+YOUR_STARTS = (  # at least one for each entry of owners.YOURS
+    "Agent build-1 is waiting for an answer in its pane. Look.",
+    "build failed: x. The agent sits at the auto-mode settings dialog. Press esc in its pane, then retry.",
+    "build failed: herdr agent failed:\nagent_blocked. Look in the agent's pane for what it shows.",
+    "build is blocked at Claude Code's trust prompt, so it can't start. Run `claude`.",
+    "login: preflight failed, so build didn't run. See x.",
+    "The AI review needs your call. See x.",
+    *(f"{call}: x." for call in reason_codes.CONFLICT_CALLS),
+    "Merging the PR's head, abc1234, it has commits that aren't merged, so nothing was pushed.",
+    "The diff you said yes to may be only partly applied, and workshop can't finish it: x.",
+    f"{AIM_MISSED} See x.",
+)
+THEIR_STARTS = {"rule": LOCKS, "changed": PROOF}  # by code, as in owners.THEIRS
 
 
 class Owned(unittest.TestCase):
@@ -95,6 +110,8 @@ class Owned(unittest.TestCase):
         standing = Standing.of(self.store, self.engine.reviewable, time.time(), landing=saved_landing(self.store, self.cfg)).take(self.cards())
         rows = [row for row in standing.rows if row.group in LISTED]
         self.assertTrue(rows)
+        groups = {row.group for row in rows}
+        self.assertEqual(("Needs you" in groups, "With the Principal" in groups), (one.owner == "person", one.owner == "principal"), groups)
         for row in rows:
             for seen in (row, row if row.ref[0] == "#ask" else dataclasses.replace(row, asked=None)):
                 self.assertEqual(owners.owner_of(saved, seen), (one.owner, one.owner_why), seen)
@@ -134,29 +151,18 @@ class Owned(unittest.TestCase):
         self.assertEqual(set(owners.CODE_OWNERS), set(reason_codes.CODES))
         with mock.patch.dict(reason_codes.CODES, {"made-up": "x"}):
             self.assertNotEqual(set(owners.CODE_OWNERS), set(reason_codes.CODES))
-        cases = [({"reason_code": code}, "principal" if code in TO_PRINCIPAL else "person") for code in [*reason_codes.CODES, "", "made-up"] if code != "fresh-read"]  # on no list with a chat, as the next test shows
-        cases += [({"reason": reason, "reason_code": "failed"}, "person") for reason in (
-            "build is blocked at Claude Code's trust prompt, so it can't start. Run `claude`.",
-            "login: preflight failed, so build didn't run. See x.",
-            "The AI review needs your call. See x.",
-            "A conflict needs your call: the PR clashes with main again.",
-            "Merging the PR's head, abc1234, it has commits that aren't merged, so nothing was pushed.",
-            "The diff you said yes to may be only partly applied, and workshop can't finish it: x.",
-        )]
+        cases = [({"reason_code": code}, "principal" if code in TO_PRINCIPAL else "person") for code in [*reason_codes.CODES, "", "made-up"]]
         cases += [({"reason": reason, "reason_code": code}, owner) for code, reason, owner in (
             ("rounds", "CI still fails after 2 fixes.", "principal"),
-            ("rule", LOCKS, "principal"),
             ("rule", f"build is read-only but changed files. Look in /x. {LOCKS}", "person"),
             ("rule", f"{LOCKS} build left processes running. Stop them, then retry: echo Workshop put them back.", "person"),
             ("rule", f"build went against the diff rules: {LOCKS}", "person"),
-            ("changed", PROOF, "principal"),
             ("changed", "The worktree is on x, not y.", "person"),
             ("changed", f"build failed: {PROOF}", "person"),
-            ("broken", "build failed: herdr agent failed:\nagent_blocked. Look in the agent's pane for what it shows.", "person"),
             ("broken", "ci failed: gh pr timed out. Look in the agent's pane for what it shows.", "principal"),
         )]
         cases += [({"reason": CAPPED, "reason_code": "rounds", "risk": risk}, owner) for risk, owner in (("", "person"), ("high", "person"), ("medium", "principal"), ("low", "principal"))]
-        cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "principal")]
+        cases += [({"reason_code": "on-hold", "code_before_hold": "failed", "hold_reason": "later"}, "none")]
         cases += [({"stands": "wait", "step": 3, "reason": "Publish `artifact` from the Principal?", "reason_code": code, "pipeline": PIPELINE | {"name": "analysis"}}, "person") for code in [*reason_codes.CODES, "", "made-up"]]
         for fields, owner in cases:
             with self.subTest(**fields):
@@ -164,13 +170,34 @@ class Owned(unittest.TestCase):
                 self.session()
                 self.save(**fields)
                 self.assertEqual(self.owner()[0], owner)
+                (self.sessions / "1.json").unlink()
+                self.assertEqual(self.owner()[0], "none" if owner == "none" else "person")
 
-    def test_a_stop_for_a_fresh_read_is_the_principals_and_on_no_list(self):
-        self.session()
-        run = self.save(reason="The fresh read of this run advises to drop.", reason_code="fresh-read")
-        fresh_read.tick_ended(self.engine, self.cfg)
-        self.assertEqual(self.cards(), [])
-        self.assertEqual(owners.owner_of(self.saved(), asks.Found("run|r/1|", "stop", "?", run=run))[0], "principal")
+    def test_each_special_start_gives_its_owner_with_every_code(self):
+        for words, why in owners.YOURS:
+            self.assertTrue(any(re.match(words, start) for start in YOUR_STARTS), f"no start here for: {why}")
+        self.assertEqual(set(THEIR_STARTS), set(owners.THEIRS))
+        starts = [(start, None) for start in YOUR_STARTS] + [(start, code) for code, start in THEIR_STARTS.items()]
+        for start, theirs in starts:
+            for code in [*reason_codes.CODES, "", "made-up"]:
+                with self.subTest(start=start, code=code):
+                    self.fresh()
+                    self.session()
+                    self.save(reason=start, reason_code=code)
+                    self.assertEqual(self.owner()[0], "principal" if theirs and code in TO_PRINCIPAL | {theirs} else "person")
+                    (self.sessions / "1.json").unlink()
+                    self.assertEqual(self.owner(), ("person", owners.NO_CHAT))
+
+    def test_a_stop_for_a_fresh_read_is_the_principals_on_the_list_and_on_the_row_of_its_pr(self):
+        for name, pr in (("with no PR", ""), ("with a PR out of draft", PR)):
+            with self.subTest(name):
+                self.fresh()
+                self.session()
+                self.save(reason="The fresh read of this run advises to drop.", reason_code="fresh-read", pr=pr, opened=bool(pr))
+                if pr:
+                    self.pr(state="needs review", move="others")
+                fresh_read.tick_ended(self.engine, self.cfg)
+                self.assertEqual(self.owner()[0], "principal")
 
     def test_a_stop_for_a_fresh_read_is_yours_and_on_the_list_from_the_tick_after_the_chat_closes(self):
         self.session()
