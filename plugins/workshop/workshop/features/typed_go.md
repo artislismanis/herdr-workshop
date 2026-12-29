@@ -9,7 +9,7 @@ Type the action and the item in the Principal chat, and that is your go. A hook 
 | `send back 42: <change>` or `send back #12: <change>` | Send the gate back with your change, which runs to the end of the message |
 | `42 waiting on data` or `#12 waiting on data` | Pick that option of the gate, by [the rules for typed words](../../../../docs/reference/commands.md#how-typed-words-pick-an-option) |
 | `merge 42` or `merge #12` | `merge 42` merges the PR of decision 42. `merge #12` merges PR 12, or the one open PR of work item 12. Both go by [the rules below](#a-merge-you-type) |
-| `no 42`, `please don't merge #12` or `wait with #12 and #13` | Nothing. [It takes back](#taking-a-go-back) each unused go for those items, a click too |
+| `no 42`, `please don't merge #12` or `stop` | Nothing. [It takes back](#taking-a-go-back) unused goes, a click too |
 
 Here `42` is a decision and `#12` is a work item or a PR. [What each number means](#what-each-number-means) has the rest.
 
@@ -68,16 +68,26 @@ Plain talk gets no reply, such as `#12 is broken` with no gate on 12. Nor does `
 
 ### Taking a go back
 
-Name the item, with one word of refusal or delay anywhere in the message. Workshop then takes back the unused go of each item named. The reply lists them. A go taken back by mistake costs you one more message.
+One word of refusal or delay takes back unused goes, a click too. The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`. The rest of the message decides which goes end:
 
-- The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
-- Name an item as `42`, `#12`, `my-app#12`, `my-app/12` or by its link. `no 42` takes back a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
-- `no 42/43` takes back both. `no 41-43` takes back 42 too. A range can have any width.
-- `no 42- it breaks` takes back 42, as a space comes after the mark. A number in `3-way`, `2026-12-29`, a version or a path doesn't count.
-- A number in plain talk counts as a decision number too. With a go waiting on decision 5, `wait 5 minutes` takes it back. `stop` with no item takes nothing back, and the hook says nothing.
+| You type | What ends |
+| --- | --- |
+| `no 42`, `stop 42`, `no 42 and 43` or `no 5-7`, alone on a line | The goes on those decisions |
+| `don't merge #12`, `my-app/12 is not ready` or `not` beside a link, with no other number | The goes on those work items or PRs |
+| Any other no, such as `stop`, `don't merge 42` or `wait 5 minutes` | Every unused go |
+
+The reply lists each go that ended. A go taken back by mistake costs you one more message. With no unused go, `wait 5 minutes` gets a reply only where decision 5 waits at a gate.
+
+- `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
-- An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.
-- A go that was used already stays used, and the reply says so.
+- An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every unused go first.
+- A go that was used already stays used. The reply says so where you name its item or its open gate.
+
+### A no in a change
+
+A line of a change after `send back` can hold a word such as `not`, as in `port:80 not 443`. It stays part of the change.
+
+A later line that is a go or a no alone is different, such as `approve 43`, `no 42` or `stop`. Workshop then saves nothing and ends no go. Send that line in a message of its own.
 
 ### A `#` number has to fit one repo
 

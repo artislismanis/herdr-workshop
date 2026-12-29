@@ -50,15 +50,12 @@ BY_NAME = {"queue": "queue {0}", "approve": "approve {0}", "send back": "send ba
 PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
 LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
 NAMED = re.compile(ITEM)
-DAY, YEAR = r"\d\d?(?!\d)", r"(?:19|20)\d\d(?!\d)"
-DATE = re.compile(rf"(?<![\w#/-])(?:{YEAR}(?:[/-]{DAY})+|{DAY}(?:/{DAY})?/{YEAR}|{DAY}-{DAY}-{YEAR})")  # and `1-2000` is a range
-MARK, COUNT = r"[^\S\n]*[/\u2013\u2014-]+[^\S\n]*", rf"(?!{DATE.pattern})#?[1-9]\d*"
-FREE = r"(?<![\w#])(?<!\w[./:-])"
-SPAN = rf"({COUNT}(?:{MARK}{COUNT})*)(?:{MARK}(?!\w))?(?![\w#]|[./:-]\w)"  # `42`, `42/43` or `41-43`, where no mark ties it to a letter or another digit
-LOOSE = rf"(?:{FREE}|(?<![\w./:#-])[^\W\d]+:){SPAN}"
 REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
 REFUSED = re.compile(REFUSAL, re.I)
-BARE = re.compile(rf"(?:{FREE}|(?<=[^\W\d]):){SPAN}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone. A date or the word in `port:80` stays, so that line is no order
+SPAN = r"[1-9]\d*(?:-[1-9]\d*)?"  # `42` or `41-43`
+SPANS = rf"{SPAN}(?:(?:\s*,\s*|\s+)(?:(?:and|or)\s+)?{SPAN})*"
+CLEAR = re.compile(rf"\w*(?:{REFUSAL})(?:\s*[,:]\s*|\s+){SPANS}[.!]*|{SPANS}(?:\s*,\s*|\s+)\w*(?:{REFUSAL})[.!]*", re.I)  # a line such as `no 42`, the one no that ends the goes on its numbers alone
+BARE = re.compile(rf"(?<![\w.#/:-]){SPAN}(?![\w#/-]|[.:]\d)|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
 
 
 class Go(NamedTuple):
@@ -86,6 +83,7 @@ class Message(NamedTuple):
     backs: list[Go]  # each item whose unused go it takes back
     lost: str  # why none of them is saved, or empty where each line is one
     order: bool  # whether it is goes or a no and nothing else, which a later line of a change can't be
+    loose: str  # what it says beside each clear no, where that refuses too, or empty
 
 
 # The words
@@ -127,14 +125,18 @@ def read(text: str) -> Message:
         if line and len(goes) == before:  # a line of easy words alone is no go
             other.append(line)
     goes = list(dict.fromkeys(goes))
-    backs = named_in("\n".join(lines)) if any(map(refuses, [*other, *(one.words for one in goes if one.act == "option")])) else []
+    clear = [line for line in lines if CLEAR.fullmatch(line.strip())]
+    rest = "\n".join(line for line in lines if line not in clear)
+    loose = rest if refuses(rest) else ""
+    backs = [*(one for one in named_in(rest) if loose or not one.decision), *map(no_on, re.findall(SPAN, "\n".join(clear)))] if clear or loose else []
     if PASTED in text:
         lost = "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."
-    elif any(not one.decision for one in backs) and other or backs and len(goes) > 1:  # one option alone can hold a word such as `not`
+    elif (clear or loose) and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
         lost = "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."
     elif other:
         lost = "No go was saved, as the message holds other words too. If the person gave a go in it, ask them to type it in a message of its own."
-    return Message(goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
+    order = any(one.act != "option" for one in goes) and not other or bool(clear or loose) and not BARE.sub("", rest)
+    return Message(goes, list(dict.fromkeys(backs)), lost, order, loose)
 
 
 def refuses(words: str) -> bool:
@@ -143,23 +145,19 @@ def refuses(words: str) -> bool:
 
 
 def named_in(text: str) -> list[Go]:
+    return [go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))]
+
+
+def no_on(numbers: str) -> Go:
+    """A no on one decision, or on a range of them, whose width must cost nothing."""
+    return Go("no", "", "-".join(sorted(numbers.split("-"), key=size)), "", decision=True)
+
+
+def names_all(text: str, repos: set[str]) -> bool:
+    """Whether a refusal is about items such as `#12` alone, so it ends no go but theirs. Any other number can be a decision, so it has to have none. The `-` in `r/1- wait` is no part of a key, so that names no item for sure."""
     text = LINK.sub(r"#\1", text)
-    found = [go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(text)]
-    return list(dict.fromkeys([*found, *(Go("no", "", key, "", decision=True) for key in decisions_in(text))]))
-
-
-def decisions_in(text: str) -> list[str]:
-    """Each number of a decision, and each range of them whole, as its width must cost nothing. For a no alone: it has to miss none, where a go has to be plain."""
-    found = []
-    for one in re.finditer(LOOSE, DATE.sub("x", text)):
-        last = ""
-        for mark, number in re.findall(rf"({MARK})?({COUNT})", one[1]):
-            if number.isdecimal():
-                found.append(number)
-                if last.isdecimal() and "/" not in mark:
-                    found.append("-".join(sorted((last, number), key=size)))
-            last = number
-    return found
+    left = NAMED.sub(lambda one: "" if one["number"] or (one["named"] or "").casefold() in repos and not one["key"].endswith("-") else one[0], text)
+    return left != text and not re.search(r"\d", left)
 
 
 # The item
@@ -365,7 +363,8 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
     now = Now(engine)
-    said = taken_back(now, [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos])  # else words such as `and/or`
+    backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos]  # else words such as `and/or`
+    said = taken_back(now, backs, every=bool(message.loose) and not names_all(message.loose, repos))
     if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
         return said
     if message.lost:
@@ -417,15 +416,29 @@ def used_goes(engine: Engine) -> list[dict[str, Any]]:
     return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
 
 
-def taken_back(now: Now, backs: list[Go]) -> list[str]:
-    """What a no did to each item it names. A range is asked of the numbers that the list and the goes hold, and never written out. A go taken back leaves `clicks`, so each file is read once."""
-    if not backs:
+def commands_of(clicks: list[dict[str, Any]]) -> str:
+    return " and ".join(f"`{hide(question_guard.line_of(click))}`" for click in clicks)
+
+
+def in_use(what: str) -> str:
+    return f"The go for {what} is in use, or its command was killed. It doesn't count again. Tell the person."
+
+
+def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
+    """What a no did to each item it names, then to every other go where it is no clear one. A range is asked of the numbers that the list and the goes hold, and never written out. A go taken back leaves `clicks`, so each file is read once."""
+    if not (backs or every):
         return []
     files = [path for path in question_guard.goes_folder(now.engine).glob("*.json") if not path.name.startswith("asked-")]
     clicks = [click for path in files if asks.sound(click := read_state(now.engine.store, f"{question_guard.GOES}/{path.name}"), question_guard.CLICK)]
     numbers = sorted({*now.idents, *(str(click["decision"]) for click in clicks if "decision" in click)}, key=size) if any(one.decision for one in backs) else []
     each = dict.fromkeys(item for one in backs for item in ([one._replace(key=number) for number in numbers if one.spans(number)] if one.decision else [one]))
-    return [*filter(None, (said_no(now, clicks, one) for one in each))]
+    said = [*filter(None, (said_no(now, clicks, one) for one in each))]
+    if every:
+        if back := [click for click in clicks if question_guard.take_back(now.engine, click["kind"], click["ref"])]:
+            said.append(f"Taken back: the go for {commands_of(back)}.")
+        if left := [click for click in clicks if click not in back and question_guard.in_time(now.engine, click)]:
+            said.append(in_use(commands_of(left)))
+    return said
 
 
 def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
@@ -444,9 +457,9 @@ def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
     ours = [click for click in clicks if its_go(click)]
     clicks[:] = [click for click in clicks if click not in ours]
     if back := [click for click in ours if question_guard.take_back(now.engine, click["kind"], click["ref"])]:
-        return f"Taken back: the go for {' and '.join(f'`{hide(question_guard.line_of(click))}`' for click in back)}."
+        return f"Taken back: the go for {commands_of(back)}."
     if ours:  # a command has it now, or died with it
-        return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
+        return in_use(one.item)
     if one.decision and not now.at_gate(one):
         return ""
     if used := [e for e in now.used if fits(e.get("items"))][-1:]:

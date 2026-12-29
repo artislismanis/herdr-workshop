@@ -307,50 +307,70 @@ class TakenBack(Decisions):
         self.type(f"no {self.number('2')}")
         self.assertEqual(len(self.files()), 1)
 
-    def test_a_no_on_joined_numbers_ends_the_go_of_each(self):
-        self.gate()
-        self.gate("2")
-        self.gate("3")
-        first, inside, last = sorted((self.number(key) for key in "123"), key=int)
-        for no, ended in (("no {0}/{2}", {first, last}), ("wait with {0}/{1}/{2}.", {first, inside, last}), ("don't approve {0}-{2}", {first, inside, last}), ("{2}-{0} no", {first, inside, last}), ("no {0}/#99", {first}), ("no {0} / {2}", {first, last})):
-            with self.subTest(no):
-                self.type(f"approve {first}\napprove {inside}\napprove {last}")
-                self.assertEqual(len(self.files()), 3)
-                self.assertIn("Taken back", self.type(no.format(first, inside, last)))
-                left = {json.loads(path.read_text())["decision"] for path in self.files()}
-                self.assertEqual(left, {first, inside, last} - ended)
-        self.type(f"approve {first}")
-        for text in (f"approve {first}/{last}", f"approve {first}-{last}"):  # joined numbers are no go
-            with self.subTest(text):
-                self.assertNotIn("Run `", self.type(text))
-        self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-{inside}"))
+    def three(self):
+        """Three gates, their numbers in order and a go on each."""
+        for key in "123":
+            self.gate(key)
+        numbers = sorted((self.number(key) for key in "123"), key=int)
+        self.type("\n".join(f"approve {number}" for number in numbers))
+        self.assertEqual(len(self.files()), 3)
+        return numbers
 
-    def test_a_later_line_is_an_order_only_where_it_holds_nothing_else(self):
+    def test_a_clear_no_ends_the_goes_on_its_numbers_alone(self):
+        for no, ended in (("no {0}", [0]), ("No, {0}.", [0]), ("no:{0}", [0]), ("{0} no", [0]), ("don't {0}", [0]), ("wait {0}!", [0]), ("no {0}\nthanks", [0]), ("no {0}\nis {1} ready?", [0]), ("no {0}, {2}", [0, 2]), ("no {0} and {2}", [0, 2]), ("no {0}\nno {2}", [0, 2]), ("no {0}-{2}", [0, 1, 2]), ("no {2}-{0}", [0, 1, 2]), ("{0}-{1} no", [0, 1])):
+            with self.subTest(no):
+                numbers = self.three()
+                self.assertIn("Taken back", self.type(no.format(*numbers)))
+                self.assertEqual({json.loads(path.read_text())["decision"] for path in self.files()}, {*numbers} - {numbers[at] for at in ended})
+
+    def test_any_other_no_ends_every_unused_go_and_lists_each(self):
+        for no in ("wait 5 minutes", "not ready, see 15/2026", "stop", "I can't say yet", "don't approve {0}", "no {0} it breaks the build", "no {0}- it breaks", "no {0}-it breaks", "no r/1- wait", "no {0}/{2}", "no {0}\nstop {2}- it breaks", "wait with #1 and {2}- it breaks"):
+            with self.subTest(no):
+                self.source.held = ["size-s", "risk-high"]
+                numbers = self.three()
+                self.type("queue #7")
+                said = self.type(no.format(*numbers))
+                self.assertEqual(self.files(), [])
+                for line in ("approve r/1", "approve r/2", "approve r/3", "queue r/7"):
+                    self.assertEqual(said.count(f"`workshop {line}`"), 1, said)
+        self.assertEqual((self.type("wait 50 minutes"), self.type("stop")), ("", ""))  # with no unused go
+
+    def test_a_no_on_named_items_alone_leaves_the_other_goes(self):
+        for no in ("no #1", "don't approve r/1, it is late", "hold on.\nIs #1 ready?", "wait with https://github.com/o/r/issues/1"):
+            with self.subTest(no):
+                self.three()
+                self.assertIn("Taken back: the go for `workshop approve r/1`.", self.type(no))
+                self.assertEqual(len(self.files()), 2)
+
+    def test_any_other_no_ends_a_go_in_use_so_a_failed_command_brings_none_back(self):
+        def stops(*_):
+            self.assertIn("The go for `workshop queue r/7` is in use", self.type("stop, that is wrong"))
+            raise ToolError("no such move")
+
+        self.type("queue #7")
+        with mock.patch.object(self.source, "move", side_effect=stops):
+            self.assertIn("no such move", self.queue())
+        self.assertEqual(self.files(), [])
+        self.type("queue #7")
+        self.now += 24 * HOUR
+        self.assertEqual(self.type("stop"), "")  # a go that lapsed is no news
+
+    def test_a_later_line_is_an_order_only_where_it_is_a_go_or_a_no_alone(self):
         self.gate()
-        for line in ("2026-12-29, not 5", "not #5 29/12/2026", "not 5 - 2026-12-29", "not 5 since:2026-12-29", "x.py:80 not 5", ":80 not 443"):
+        for line in ("2026-12-29, not 5", "not 5 - 2026-12-29", "x.py:80 not 5", ":80 not 443", "wait 5 minutes", "not ready, see 15/2026", "and never do it twice"):
             with self.subTest(line):
                 self.assertEqual(self.line(self.type(f"send back #1: fix the config\n{line}")), ["send-to", "r/1", f"fix the config\n{line}"])
                 self.type("no #1")
-        for line in ("no:2", "don't approve:1-3", "no 2/3", "no 2-", "no:#2", "no 1/2026"):
+        for line in ("no 2", "no:2", "2-3 no", "don't approve 1-3", "approve 2", "no #2", "stop", "not now"):
             with self.subTest(line):
                 self.assertIn("reads as a go of its own", self.type(f"send back #1: fix the config\n{line}"))
 
-    def test_a_no_on_a_number_beside_a_loose_mark_ends_its_go(self):
-        for key in "123":
-            self.gate(key)
-        first, inside, last = sorted((self.number(key) for key in "123"), key=int)
-        one, both, all_three = {first}, {first, last}, {first, inside, last}
-        for no, ended in (("don't approve {0}- it breaks the build", one), ("stop {0}- it's broken", one), ("no {0}/", one), ("no {0} -", one), ("no {0}\u2014 it breaks", one), ("no:{0}", one), ("don't approve:{0}", one), ("no {0}/{2}- wait", both), ("no {0}/{2}/", both), ("no {0}/ {2}", both), ("no {0} /{2}", both), ("no {0}..{2}", both), ("no {0}/{2} - 2026 is too soon", both), ("no {0}- {2}", all_three), ("no {0} - {2}", all_three), ("no {0}--{2}", all_three), ("no {0}\u2013{2}", all_three), ("no {0}\n- {2} is fine", both)):
-            with self.subTest(no):
-                self.type(f"approve {first}\napprove {inside}\napprove {last}")
-                self.assertEqual(len(self.files()), 3)
-                self.assertIn("Taken back", self.type(no.format(first, inside, last)))
-                self.assertEqual({json.loads(path.read_text())["decision"] for path in self.files()}, all_three - ended)
-        for text in (f"approve {first}-", f"approve {first}/", f"approve {first} - {last}"):  # a go stays plain
+    def test_joined_numbers_are_no_go(self):
+        self.gate()
+        number = self.number("1")
+        for text in (f"approve {number}/9", f"approve {number}-9", f"approve {number}-", f"approve {number}/", f"approve {number} - 9"):
             with self.subTest(text):
-                self.type(f"no {first}-{last}")
                 self.assertNotIn("Run `", self.type(text))
-        self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-"))
 
     def test_a_no_on_a_range_past_999_ends_each_go_in_it(self):
         self.gate()
@@ -383,7 +403,7 @@ class TakenBack(Decisions):
             return every.call_count, files.count(asks.STATE), len([file for file in files if question_guard.GOES in str(file)])
 
         self.assertEqual(reads("no 1-5000"), reads(f"no {number}, 100"))
-        self.assertEqual(reads("don't touch lines 100-199"), reads("don't touch line 100"))
+        self.assertEqual(reads("no 100-199"), reads("no 100"))
         self.assertEqual(reads("no " + ", ".join(closed)), reads("no 100"))
         self.assertEqual(reads("\n".join(f"{n} runs look stuck" for n in closed)), reads("100 runs look stuck"))
 
@@ -471,8 +491,19 @@ class SameAsBefore(unittest.TestCase):
                 self.assertEqual(goes, [old] if old else [])
                 self.assertFalse(any(one.decision for one in new.goes))
 
+    def test_old_and_new_take_the_same_named_items_back(self):
+        draw = random.Random(1730)
+        items = ("#42", "my-app#42", "my-app/42", "r/DE-1", "r/prep-7", "#7", "https://github.com/o/r/pull/9")
+        for _ in range(2000):
+            line = draw.choice(("no {}", "don't merge {}", "Wait with {} and {}", "{} no", "{} is late, so not {}", "no. Is {} in?", "never {}\n{} is late", "stop")).format(*draw.choices(items, k=2))
+            new = typed_go.read(line)
+            with self.subTest(line):
+                old = [(one["repo"] or one["named"] or "", one["number"] or one["key"]) for one in re.finditer(OLD_ITEM, typed_go.LINK.sub(r"#\1", line))]
+                self.assertEqual({(one.repo, one.key) for one in new.backs}, {*old})
+                self.assertEqual(typed_go.names_all(new.loose, {"my-app", "r"}), bool(old))
+
     def test_a_link_or_a_name_holds_no_decision(self):
-        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no 29/12/2026", "no 2026-12", "no v2", "no 10:30", "no 1.5-2", "no a/12/13", "no 12/13.py", "no 3-way", "no 2/3rds", "no v2-", "no x.py:12", "no r/x:12", "no 2026-12-29- too late", "no 12/2026", "no 29-12-2026", "no 2026/12/29", "no 2026-12-29T10:30"):
+        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no v2", "no 10:30", "no 3-way"):
             with self.subTest(text):
                 self.assertFalse([one for one in typed_go.read(text).backs if one.decision])
 
