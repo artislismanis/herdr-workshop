@@ -17,6 +17,10 @@ PLACE = {**dict.fromkeys(OWN_CLASSES, 0), "Stop": 0, "_stop_run": 1, "_stopped":
 PASSED_ON = {"str(stop)", "reason"}  # a reason raised elsewhere, which is checked there
 GUARDED = [opened("eve", [], [], "ai"), edited([Change("2026-01-02T00:00:00Z", "Eve Low (eve)")], ["2026-01-01T00:00:00Z"], "ai"), check([Change("2026-01-02T00:00:00Z", "eve")], "me", [])]
 DYNAMIC = {
+    "died": ["The proof's base run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again."],
+    'f"{died}{lost': ["The proof's base run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again.\n\nThese files changed while the base's were laid: x."],
+    'f"{died} Workshop': ["The proof's base run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again. Workshop couldn't check whether it changed files, which would land in the PR: x"],
+    'f"preflight process died without an exit code{also': ["preflight process died without an exit code and changed files, which would land in the PR, so qa never ran. See r."],
     "self._prompt_failed(": ["build failed: x", "build failed: x. The agent sits at the auto-mode settings dialog. Press esc in its pane, then retry.", "build failed: x. The agent sits at the offer to teach auto mode. Press esc in its pane, then retry.", "build failed: x. The pane shows: y"],
     "str(found)": ["The clone at /c has a tag named `origin/main`, which git reads in place of the branch on origin. Workshop leaves it for you."],
     "str(missing)": ["no prompt called x: put one in y"],

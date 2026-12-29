@@ -43,7 +43,7 @@ class Hooks(unittest.TestCase):
         return [(line["key"], line["reason"]) for line in self.engine.store.history() if line["type"] == "check_failed"]
 
     def consult(self):
-        with mock.patch.object(tick.operator, "consult_proposals", return_value=None), mock.patch("workshop.features.digest.consult", return_value=None), mock.patch.object(tick.reconcile, "consult", return_value=[]), mock.patch.object(tick.followups, "consult", return_value=[]), redirect_stdout(io.StringIO()) as out:
+        with mock.patch.object(tick.operator, "consult_proposals", return_value=None), mock.patch("workshop.features.digest.consult", return_value=None), mock.patch("workshop.features.machine.consult", return_value=None), mock.patch.object(tick.reconcile, "consult", return_value=[]), mock.patch.object(tick.followups, "consult", return_value=[]), redirect_stdout(io.StringIO()) as out:
             found = tick.consult_operator(SimpleNamespace(store=self.engine.store), {})
         return found, out.getvalue()
 

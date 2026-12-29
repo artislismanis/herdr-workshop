@@ -75,7 +75,7 @@ class Events(unittest.TestCase):
                 else:
                     self.store.note("r", "1", kind, **dict.fromkeys(given))
                 logged[kind] |= set(given)
-        self.assertEqual(spread, {"spent", "finding", "decided", "step", "sent_to", "trial_verdict", "week_figure", "spend_day", *ending}, "log what a new ** passes here too")
+        self.assertEqual(spread, {"spent", "finding", "decided", "step", "sent_to", "trial_verdict", "week_figure", "spend_day", "machine", *ending}, "log what a new ** passes here too")
         for kind in ending:
             logged[kind].add("outcome")  # spread in by `Run.conclude`, only where the event ended the run
         logged["sent_to"].add("note")  # spread in only for a no at a gate
@@ -90,6 +90,7 @@ class Events(unittest.TestCase):
         logged["trial_verdict"] |= verdict.logged(verdict._judged(verdict.Trial("qa", "a1")), 0).keys()
         logged["week_figure"] |= week_figures.rows([], 0, WORK)[0].keys()
         logged["spend_day"] |= set(spend_day.MIX)
+        logged["machine"] |= {*events.table()["machine"].required, *events.table()["machine"].optional}  # test_machine.py holds a real event to these
         logged["held"] = {"held_as", "step"}.union(*(logged.pop(kind) for kind in events.HELD_AS))
         self.store.event(self.run_, "spent", step="plan", asked=False, **self.spent_by_a_step())
         for line in (self.store.history()[-1], self.spent_by_one_call()):

@@ -3,7 +3,6 @@
 import fcntl
 import os
 import re
-import socket
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -19,7 +18,7 @@ from ..shell import ToolError
 from ..store import read_state, stamp
 from ..tools import claude_settings
 from . import Command
-from .otel import host_of
+from .otel import host_name
 
 STATE, LOCK = "spend-day.json", "spend-day.lock"  # the state has the days that are done
 AFTER = 60 * 60  # seconds past midnight before a day is read, as a late line can still arrive
@@ -201,7 +200,7 @@ def fill(engine: Engine, asked: bool) -> list[str]:
         now, state, settings = engine.clock(), read_state(engine.store, STATE), claude_settings()
         if not asked and "failed" in state and 0 <= now - state["failed"] < AGAIN:
             return []
-        host = host_of(settings.get("env") or {}) or socket.gethostname()
+        host = host_name(settings.get("env") or {})
         events = engine.store.history()
         logged = [e for e in events if e["type"] == "spend_day" and e["host"] == host]
         done = set(state.get("done", []))
