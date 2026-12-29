@@ -139,7 +139,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         queued_at = None if pr or replying or fixing or preparing or sweeping else self._queued_at(repo, key, source)
         read = work_item_copy.live(source, key) if old else None  # before anything changes, so a work item that can't be read leaves the run as it was
         source.claim(key)
-        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, body_begun=body_begun, check_of=check_of, start=commit, together=True, tag_cell=tag_cell, ladder=ladder or [])
+        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, body_begun=body_begun, check_of=check_of, start=commit, together=True, saves_panes=True, tag_cell=tag_cell, ladder=ladder or [])
         if old:
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
@@ -166,6 +166,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.worktree, run.pane, run.agent = "", "", ""
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
+            run.review_panes, run.saves_panes = old.review_panes, old.saves_panes
             run.loops = {step: used for step, used in old.loops.items() if step.endswith("#")}
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):

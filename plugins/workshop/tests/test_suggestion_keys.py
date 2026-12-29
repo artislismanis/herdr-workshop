@@ -1,6 +1,7 @@
 """A suggestion answered by keys on a real board, in a window of any height: features/other_comments.md."""
 
 import isolation  # noqa: F401
+import curses
 import unittest
 
 from board_acceptance_world import NOW, WIDTH, WORK_ITEM, World
@@ -61,7 +62,9 @@ class SuggestionKeys(World):
         (self.store.files(self.run_) / "work-item.md").write_text(f"# 101: {' '.join(['long'] * 90)}\n", encoding="utf-8")
         for width, height in ((120, 8), (80, 8), (50, 10)):
             with self.subTest(width=width, height=height):
-                lines = self.opened(width).note(width, height)
+                board = self.opened(width)
+                board.press(curses.KEY_DOWN, width)
+                lines = board.note(width, height)
                 self.assertEqual(len(lines), height)
                 self.assertIn(SUM, self.text(lines))
                 self.assertIn("› 1. Add it", self.text(lines))
@@ -86,6 +89,7 @@ class SuggestionKeys(World):
         board = self.opened()
         board.note(WIDTH, 2)
         board.note(WIDTH, 30)  # the window grew
+        board.press(ord("1"), WIDTH)
         board.press(10, WIDTH)
         self.finish(board)
         self.assertIn(SUM, self.brief())

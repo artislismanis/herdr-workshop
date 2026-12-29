@@ -13,7 +13,7 @@ One call rates one work item at most. A closed work item is not rated. The last 
 - one that has a run, or one you are preparing
 - one with two labels of one kind, as adding can't fix that
 - one the guard refuses, such as after another person's edit
-- one that has failed three times
+- one with three reads and no success
 - one that lacks your delivery label on GitHub
 
 A run agent can't use this command.
@@ -53,9 +53,18 @@ A failed read leaves the work item on hold. A size answer in the wrong form coun
 - `workshop rate <repo> <key>` skips that wait, the hourly cap and the guard.
 - After the hour, a work item that hasn't failed goes first.
 - A success ends the wait.
-- The third failure sends you one notice with the name of the work item.
 
 A job that you kill during its read counts as failed.
+
+## After three reads with no success, you're told once
+
+The tick and `workshop rate <repo>` then skip the work item. You get one notice with its name and the reason. The same reason stays beside the hold.
+
+- From the third read on, a failed read sends the notice as it ends.
+- A killed read can't send it. The next `workshop rate` with no repo does, often from the tick.
+- That run sends it only for a queued work item with no run that needs labels.
+- Once you've had the notice, no later read sends another.
+- A success starts the count again.
 
 ## The log says who settled each label
 

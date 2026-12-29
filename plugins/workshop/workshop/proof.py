@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ STATUSES = ("pass", "fail", "unverified")
 NOTHING = {"", "-", "–", "—", "n/a", "none"}  # evidence that is none
 HEADER = {"criterion", "status"}  # the columns that make a line a header, not a row
 NOT_PASSED = re.compile(r"[\W_]*(fail|failed|unverified)[\W_]*", re.IGNORECASE)  # a whole cell, with any marks round the word
+FAILED = re.compile(r"[\W_]*(fail|failed)[\W_]*", re.IGNORECASE)
 # A failed test's output where the test, or the code it calls, isn't there. A missing attribute of None is a fault of its own. Node indents an error and can put a word in brackets after its name.
 CANNOT_RUN = re.compile(
     r"^[ \t]*(?:E\s+)?(?:[\w.]+\.)?(ImportError|ModuleNotFoundError|SyntaxError|IndentationError|NameError"
@@ -43,13 +44,16 @@ JS_LIKE = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
 DOC_LINE = re.compile(r"\*(\s|/|$)")  # not `*p = 1`, which is code
 
 
-def table(text: str, heading: str, columns: list[str], others: bool = True) -> list[tuple[str, list[str]]] | None:
+def table(text: str, heading: str, columns: list[str], others: bool = True, counts: Callable[[str], object] = NOT_PASSED.fullmatch) -> list[tuple[str, list[str]]] | None:
     """The rows under this heading: each line as written, and its cells by `columns`, then any past its header. None where no header is `columns` exactly.
 
-    A row is left out only where its table has a `Finding` column and none of its cells is `NOT_PASSED`. A header counts as a row too, unless it has both `HEADER` columns and no such cell. With `others` off, a table whose header lacks a `HEADER` column is left out whole. Only the second line of a table is its separator, so a later line of dashes starts no table: docs/reference/pipelines.md, "The PR description".
+    A row straight below another needs no first `|`. A row is left out only where its table has a `Finding` column and `counts` takes none of its cells. A header counts as a row too, unless it has both `HEADER` columns and `counts` takes none of its cells. With `others` off, a table whose header lacks a `HEADER` column is left out whole. Only the second line of a table is its separator, so a later line of dashes starts no table: docs/reference/pipelines.md, "The PR description".
     """
     lines = [line.strip() for line in section(text, heading, blanks=True)]
-    cells = [[cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if line.startswith("|") else [] for line in lines]
+    cells: list[list[str]] = []
+    for line in lines:
+        is_row = line.startswith("|") or ("|" in line and bool(cells and cells[-1]))
+        cells.append([cell.strip() for cell in CELL.split(line.removeprefix("|").removesuffix("|"))] if is_row else [])
     rows: list[tuple[str, list[str]]] = []
     header, found, left_out, other = columns, False, False, False
     for line, above, row, below in zip(lines, [[], *cells], cells, [*cells[1:], []]):
@@ -61,7 +65,7 @@ def table(text: str, heading: str, columns: list[str], others: bool = True) -> l
             other = starts and not known
         if known:
             header, found = names, found or names == columns
-        if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(NOT_PASSED.fullmatch, row))):
+        if not row or _rule(row) or (other and not others) or ((known or left_out) and not any(map(counts, row))):
             continue
         named = dict(zip(reversed(header), reversed([*row, *[""] * len(header)][: len(header)])))
         rows.append((line, [*(named.get(name, "") for name in columns), *row[len(header):]]))
@@ -242,7 +246,13 @@ def table_problems(rows: list[dict[str, str]] | None) -> list[str]:
     return found
 
 
+def proof_problems(text: str) -> list[str]:
+    """The `table_problems` of the report, with each `failed` or marked `fail` status read as `fail`."""
+    rows = criteria(text)
+    return table_problems(None if rows is None else [{**row, "status": "fail"} if FAILED.fullmatch(row["status"]) else row for row in rows])
+
+
 def form_problems(text: str) -> list[str]:
     """What's wrong with the table where only its form is. None where a row says fail, as that's a fault in the work."""
     rows = criteria(text)
-    return [] if any(row["status"] == "fail" for row in rows or []) else table_problems(rows)
+    return [] if any(FAILED.fullmatch(row["status"]) for row in rows or []) else table_problems(rows)

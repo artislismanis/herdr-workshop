@@ -91,7 +91,7 @@ class Walk:
         return f"{title}, question {place}" if place else title, f"{self.place.number}  {question}"
 
 
-def key_lines(asking: Ask, choice: int, snoozing: bool) -> list[str]:
+def key_lines(asking: Ask, choice: int | None, snoozing: bool) -> list[str]:
     """The keys of the walk, as they act on the row that's picked."""
     send = "enter send and go to the next"
     if snoozing:
