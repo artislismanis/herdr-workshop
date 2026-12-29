@@ -18,6 +18,8 @@ The work item is in `{run}/work-item.md`. If `{run}/qa.md` exists, the repo's ch
 
 When `{run}/evidence.md` exists, judge every acceptance criterion yourself from the evidence there, rerunning what you can. An unmet criterion is `blocking`. Where it shows a bug's two test runs, read both and rerun the test with the change in place. A base run that is red for the wrong reason, such as an import error rather than the bug, is `blocking`.
 
+Where `{run}/evidence.md` has the builder's `Came back:` line, check it and any `Forms:` line against the test. Run the search of the git log again, for the functions the change edits, or its files where it edits none. Each of these is `blocking`, with the line `Always blocks: empty test`, as the test proves nothing of that form: `Came back:` says `no` and you find an earlier fix of this bug, `Forms:` lists a form that the test doesn't cover, or none of its forms is from the earlier fix.
+
 A finding is `blocking` only where its body has all three of these lines, each with words after the colon:
 
 - `Reached by:` how a person or a run meets the fault in normal use.

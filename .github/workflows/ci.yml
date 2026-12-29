@@ -11,6 +11,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-24.04
+    timeout-minutes: 6
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +43,7 @@ jobs:
   # The split follows the matrix: to change the number of parts, change `part`.
   bats:
     runs-on: ubuntu-24.04
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +83,7 @@ jobs:
 
   workshop:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +112,7 @@ jobs:
     if: always()
     needs: [checks, bats, workshop]
     runs-on: ubuntu-24.04
+    timeout-minutes: 1
     steps:
       - name: every part passed
         env:

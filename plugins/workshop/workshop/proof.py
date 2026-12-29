@@ -26,6 +26,9 @@ CANNOT_RUN = re.compile(
 )
 CELL = re.compile(r"(?<!\\)\|")  # an escaped pipe belongs to its cell
 BUG = re.compile(r"^[-*\s]*\**Bug\**\s*:\**\s*yes\b", re.IGNORECASE | re.MULTILINE)
+EARLIER = re.compile(r"^[-*+`_\s]*(came back|forms)[*`_\s]*:(.*)$", re.IGNORECASE)
+# What the builder is told of these two lines, where the repo can run a regression test.
+EARLIER_ASK = "For a bug fix, look for an earlier fix like it, as a bug can come back in another form. Search the git log for the functions your fix changes, or for its files where it changes no function. Under `## Regression test`, add a `Came back:` line: `Came back: no` and what you searched, or the earlier fix and its commit. Where you name a fix, the test covers the old form of the bug and the new one. Then add a `Forms:` line with each form the test covers, at least two, and `;` between them, as in `Forms: <the new form>; <the form of the earlier fix>`. At least one is from the earlier fix."
 # Ways to get a test past without fixing anything. Calls, decorators and raises only, as tests often say "skip" or "retry".
 WEAKENINGS = {
     "skip": re.compile(r"^\s*@(unittest\.)?skip|\bmark\.skip|\braise\s+(unittest\.)?SkipTest\b|\bpytest\.importorskip\(|\bpytest\.skip\(|\bself\.skipTest\(|\b(it|test|describe)\.skip\b\s*[.(`]|\b(xit|xdescribe|xtest)\(|\bt\.Skip(Now|f)?\("),
@@ -93,6 +96,35 @@ def criteria(text: str, heading: str = "acceptance criteria", others: bool = Tru
 def regression(text: str) -> tuple[str, list[str]] | None:
     """The test and the files to lay over the base, from `## Regression test`. None unless both are there."""
     return _named_test(section(text, "regression test"))
+
+
+def earlier_fix(text: str) -> dict[str, tuple[str, str]]:
+    """The `Came back:` and `Forms:` lines under `## Regression test`, by name in lower case: each as written, and what follows its colon."""
+    return {match[1].lower(): (line.strip(), match[2]) for line in section(text, "regression test") if (match := EARLIER.match(line))}
+
+
+def earlier_fix_problems(text: str) -> list[str]:
+    """What a bug's report lacks on whether the bug came back, each as a line for the builder."""
+    said = earlier_fix(text)
+    came_back = _bare(said.get("came back", ("", ""))[1])
+    if no := re.match(r"no(?![\w-])", came_back, re.IGNORECASE):
+        return [] if _says(came_back[no.end():]) else ["`Came back: no` has nothing after it. What did you search? Add it after the `no`."]
+    if not _says(re.sub(r"^yes(?![\w-])", "", came_back, flags=re.IGNORECASE)):
+        return ["`## Regression test` needs a `Came back:` line: `Came back: no` and what you searched, or the earlier fix, by name."]
+    if "forms" not in said:
+        return ["`Came back:` names an earlier fix, so add a `Forms:` line under `## Regression test`: each form of the bug that the test covers, at least two, with `;` between them. One is from the earlier fix."]
+    forms = {" ".join(form.strip(" *`_.,:\"'").lower().split()) for form in said["forms"][1].split(";") if _says(form)}
+    return [] if len(forms) > 1 else [f"`Forms:` needs at least two different forms, one from the earlier fix, and has {len(forms)}. Put `;` between them, as a comma doesn't split them."]
+
+
+def _bare(text: str) -> str:
+    """The text less the marks and spaces round it."""
+    return re.sub(r"^[\W_]+|[\W_]+$", "", text)
+
+
+def _says(text: str) -> bool:
+    """Whether there's more here than marks or a filler."""
+    return _bare(text).lower() not in NOTHING
 
 
 def cannot_run(result: str, output: str) -> str:

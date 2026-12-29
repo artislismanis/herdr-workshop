@@ -188,6 +188,12 @@ def go_back(checkout: Path, old: str, new: str, why: str) -> str:
     return f"{why} Went back to {old[:7]} and installed it."
 
 
+def reads_format(checkout: Path, commit: str, number: int) -> bool:
+    """Whether the workshop at `commit` reads run files of format `number`, by the `FORMAT` line of its `store.py`."""
+    shown = subprocess.run(["git", "-C", str(checkout), "show", f"{commit}:plugins/workshop/workshop/store.py"], capture_output=True, text=True, errors="replace").stdout
+    return bool(re.search(rf"^FORMAT = {number}\b", shown, re.MULTILINE))
+
+
 def cut_off(root: Path, checkout: Path) -> tuple[str, str] | None:
     """The commit from before an install that was cut off, or that still runs, and the one it was at. It writes nothing."""
     record = Store(root, make=False).read(INSTALLED_STATE)
@@ -266,7 +272,7 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
     how = guard_checks(tools, checkout, new)
     if by_tick:
         by_tick()
-    store.write(INSTALLED_STATE, {"commit": installed or head, "trying": new})
+    store.write(INSTALLED_STATE, record | {"commit": installed or head, "trying": new})
     try:
         fast_forward(checkout, head, new)
     except Waiting:
@@ -282,7 +288,7 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
         fail(f"The install of {new[:7]} failed: {bad}.")
     if lines := doctor_faults(checkout):
         fail(f"The doctor failed on {new[:7]}: {'; '.join(lines)}.", partial(DoctorFailed, lines=lines))
-    store.write(INSTALLED_STATE, {"commit": new})
+    store.write(INSTALLED_STATE, {"commit": new} | ({"was": old} if by_tick else {}))  # `was` marks an install by the tick: features/install.md
     try:
         store.note("workshop", "install", "installed", was=old, now=new, by="tick" if by_tick else "person")
     except Exception as failed:  # any error, or a good install counts as failed: features/install.md
