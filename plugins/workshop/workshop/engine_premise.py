@@ -67,7 +67,7 @@ class Premise:
         text = contract_text("premise-reset.md")
         for mark, value in {"{first}": failed[-2]["premise"], "{second}": failed[-1]["premise"]}.items():
             text = text.replace(mark, value or "(none given)")
-        return text.replace("{where}", where).replace("{run}", str(self.store.files(run))).replace("{own-tests}", own_tests(run.commands))
+        return self._in_run(run, text.replace("{where}", where)).replace("{own-tests}", own_tests(run.commands))
 
     def _same_premise(self, run: Run, step: dict[str, Any], first: str, second: str) -> bool:
         """Anything but a clear DIFFERENT is a match, as a wrong match costs one diagnostic and a wrong difference a blind try."""

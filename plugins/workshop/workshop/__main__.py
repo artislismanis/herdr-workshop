@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, acting_guard, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, acting_guard, answers, autoapprove, causes, command_list, effects, events,features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -101,7 +101,7 @@ from .said import PRINCIPAL
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
-from .store import FORMAT, SIZING, Run, Store, UnknownFormat, read_state, run_fields
+from .store import FORMAT, SIZING, Run, Store, UnknownFormat, Waits, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
@@ -113,7 +113,8 @@ from .without_me import by_person, off_list, start_check
 # Commands here that print JSON on --json. Only these, and a feature command with `json=True`, take the flag out of argv: retry, pass and drop join the rest into a note, which the flag mustn't lose a word from.
 JSON_COMMANDS = {"needs-you", "explain", "list", "follow-ups"}
 WORDED_COMMANDS = {"approve", "note", "override", "answer", "retry", "rethink", "send-to"}
-SETS_GOING = {"resume", "start"}  # these hold no words, yet clear a stop all the same
+SETS_GOING = {"resume", "start", "merge-listed"}  # these hold no words, yet clear a stop all the same
+ACROSS = {"start", "pr", "reply", "fix-ci", "fix-conflict", "prepare", "sweep", "merge", "merge-listed"}  # refused while a run file can't be read: docs/reference/run-files.md
 SIZE_FLAGS = {"--small": "S", "--medium": "M", "--large": "L"}
 RISK_FLAGS = {f"--{level}-risk": level for level in RISKS}
 # Each command and how many arguments it needs.
@@ -229,7 +230,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
 def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     """A cheap read of your latest note, to suggest why the work came back. With no suggestion you still choose."""
     files = engine.store.files(run)
-    notes = [path for path in (files / "feedback.md", files / "rework-plan.md") if path.exists()]
+    notes = [path for path in (engine.store.record(run, "feedback.md"), files / "rework-plan.md") if path.exists()]
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
@@ -264,8 +265,9 @@ def keep(engine: Engine, run: Run, text: str) -> str:
 
 
 def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> None:
-    """The runs the board lists under Needs you, Merging by itself, On hold and Snoozed, as you asked for the full list: stopped ones, and ones waiting for you to finish them, such as a review for prefix+shift+u. A settled run is left out. Then each go on a merge that ended without you asking."""
-    from .features import asks, merge_clash  # here, as `workshop update` loads no feature file
+    """The runs the board lists under Needs you, With the Principal, Merging by itself, On hold and Snoozed, as you asked for the full list: stopped ones, and ones waiting for you to finish them, such as a review for prefix+shift+u. A settled run is left out. Then each go on a merge that ended without you asking."""
+    from . import owners  # here, as `workshop update` loads no feature file
+    from .features import asks, merge_clash
 
     standing = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS))
     runs = [run for row in standing.rows if row.group in LISTED for run in row.people if heading(run) == "Needs you"]
@@ -277,10 +279,13 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
     found = asks.listing(engine, cfg)
-    listed = {(one.repo, one.key) for one in found if one.run}
+    owned = {(one.repo, one.key): one.owner for one in found if one.run}
+    lines: dict[str, list[str]] = {owner: [] for owner in (owners.PERSON, owners.PRINCIPAL, owners.NOBODY)}
     for run in runs:
-        why = "" if (run.repo, run.key) in listed else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
-        print(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
+        why = "" if (run.repo, run.key) in owned else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
+        lines[owned.get((run.repo, run.key), owners.PERSON)].append(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
+    for line in lines[owners.PERSON]:
+        print(line)
     for url, notice in dropped.items():
         print(f"{'dropped':9} {url} {notice['why']}")
     for url, entry in red.items():
@@ -289,8 +294,11 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
         print(f"{'clash':9} {merge_clash.said(clash)}")
     for pair in untested:
         print(f"{'untested':9} {merge_clash.said_untested(pair)}")
-    if found:
-        print("\n".join(["Decisions:", *map(asks.text_of, found)]))
+    for owner, title in ((owners.PERSON, "Decisions:"), (owners.PRINCIPAL, "With the Principal:"), (owners.NOBODY, "Waiting, with nothing to do yet:")):
+        texts = [asks.text_of(one) + (f"\n     {one.owner_why}" if owner == owners.NOBODY else "") for one in found if one.owner == owner]
+        above = [] if owner == owners.PERSON else lines[owner]
+        if texts or above:
+            print("\n".join([title, *above, *texts]))
 
 
 def show_list(cfg: dict[str, Any], as_json: bool) -> None:
@@ -403,6 +411,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     command = argv[0] if argv else ""
     via = os.environ.pop("WORKSHOP_VIA", "")  # popped, so nothing this run starts inherits it
     expected = os.environ.pop(tools.STOP_ENV, None)
+    if command in ("--help", "-h"):
+        command, argv = "help", ["help", *argv[1:]]
     if argv[1:2] in (["--help"], ["-h"]):  # ahead of everything a command does, the hooks and the config included
         try:
             said = help_text(command)
@@ -453,12 +463,15 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if as_json:
         argv = [argv[0], *(word for word in argv[1:] if word != "--json")]
     needs = COMMANDS | {name: one.needs for name, one in added.items()}
-    usage = full_usage(added)
+    each_form = forms(full_usage(added))
+    if not command:
+        print(command_list.listed(each_form), file=sys.stderr)
+        return 2
     if command not in needs or len(argv) <= needs[command]:
-        print(usage, file=sys.stderr)
+        print(help_text(command) or command_list.unknown(command, each_form), file=sys.stderr)
         return 2
     if command == "help":
-        print(usage)
+        print(command_list.listed(each_form))
         return 0
     if command == "events":
         print(events.render(), end="")
@@ -520,7 +533,12 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     what = f"{command} {argv[1]}" if named and len(argv) > 1 else command
 
     def waited(root: Path, work: Callable[[], None]) -> None:
-        take_turn(root, lambda: (engine.store.all(), still(), unmoved(), work()), what=what)  # one run file in an unknown format stops it: docs/reference/run-files.md
+        take_turn(root, lambda: (readable(), still(), unmoved(), work()), what=what)
+
+    def readable() -> None:
+        engine.store.all()  # one run file in an unknown format stops it: docs/reference/run-files.md
+        if command in ACROSS and (why := engine.store.across_held()):
+            raise Waits(why)
 
     def unmoved() -> None:
         if expected is None or engine.stop_mark(argv[1]) == expected:
@@ -568,7 +586,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     set_room(engine, cfg)
     engine.via, engine.environ, engine.expected = via, os.environ, expected
     engine.claude = via != "board" and bool(os.environ.get("CLAUDECODE") or acting.sessions())
-    by_principal = command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person and acting.sent_by_principal(root)
+    sender = acting.agent_sender(root) if command in WORDED_COMMANDS | SETS_GOING | {"drop"} and not engine.person else ""
+    by_principal = sender == acting.THE_PRINCIPAL
     engine.principal = by_principal and not decided and command in WORDED_COMMANDS | {"drop"}
     engine.deciding = decided
 
@@ -584,14 +603,14 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
 
         return question_guard.settle(engine, cfg, run, sent, words, act)
 
-    def yours(run: Run) -> Run:
+    def yours(run: Run, spend_only: bool = False) -> Run:
         """The run, where its stop isn't the person's alone to clear."""
-        if by_principal:
-            stops.only_the_persons(run)
+        if sender:
+            stops.only_the_persons(run, spend_only, sender)
         return run
 
     def begun(key: str) -> None:
-        engine.store.all()
+        readable()
         if engine.store.exists(argv[1], key):
             yours(engine.store.load(argv[1], key))
         print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))
@@ -646,9 +665,13 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 waited(root, lambda: rerequest(engine, cfg, argv[1]))
             case "merge":
                 shas = dict(merge_asks(argv[1:]))
-                from .features import land_soon  # here, as `workshop update` loads no feature file
+                from .features import land_soon, typed_go  # here, as `workshop update` loads no feature file
 
-                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), engine.log_go(url), print(merge(engine, cfg, url, shas[url]))))
+                def go(url: str, **bound: Any) -> None:
+                    engine.log_go(url)
+                    print(merge(engine, cfg, url, shas[url], **bound))
+
+                code = each(root, "merge", list(shas), lambda url: (readable(), typed_go.merges(engine, cfg, url, partial(go, url))))
                 land_soon.after_merge(engine, cfg)
                 return code
             case "reply":
@@ -681,6 +704,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "update":
                 run_update(engine, root)
             case "sweep":
+                readable()
                 if no_room(engine, cfg):
                     raise Stop("Not now: every slot is busy, or the limits are holding new work.")
                 waited(root, lambda: print(engine.explain(begin_sweep(engine, cfg, argv[1], argv[2]))))
@@ -720,7 +744,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "merge-listed":
                 from .features import land_soon  # here, as `workshop update` loads no feature file
 
-                waited(root, lambda: print(merge_listed(engine, cfg, engine.store.find(argv[1]))))
+                waited(root, lambda: print(merge_listed(engine, cfg, yours(engine.store.find(argv[1]), spend_only=True))))
                 land_soon.after_merge(engine, cfg)
             case "merge-cancel":
                 waited(root, lambda: print(cancel(engine, cfg, argv[1])))
@@ -753,7 +777,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "override":
                 waited(root, lambda: print(engine.explain(engine.accept(fitting("override"), " ".join(argv[2:])))))
             case "drop":
-                waited(root, lambda: print(engine.explain(engine.drop(engine.store.find(argv[1]), " ".join(argv[2:])))))
+                waited(root, lambda: print(engine.explain(engine.drop(yours(engine.store.find(argv[1]), spend_only=True), " ".join(argv[2:])))))
             case "tidy":
                 waited(root, lambda: print(engine.tidy(engine.store.find(argv[1]))))
             case "list":
@@ -775,7 +799,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 engine.tools.open_board()
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 try:
                     cap = float(argv[3]) if len(argv) > 3 else None
@@ -786,7 +810,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 from .features import principal_wait  # here, so a feature that won't import stops no other command
 
                 if sorted(argv[1:]) not in ([], ["--fresh"], ["--fresh", "--now"]):
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")

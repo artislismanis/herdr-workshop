@@ -42,6 +42,7 @@ sys.exit(not all(one.ok for one in found))' "$(dirname "$0")/.."
 """
 OLD_CONFIG = '[repos]\n[lead]\nact = ["install"]\n'
 NEW_CONFIG = '[repos]\n[operator]\nact = ["install"]\n'
+COPIED = dict.fromkeys(("records/.lock", "records/shop--K-1.copied", "records/shop--K-2.copied"), b"")  # what the first load by this version adds
 
 
 class Machine(Ticking):
@@ -95,8 +96,8 @@ class Machine(Ticking):
 
     @contextlib.contextmanager
     def old_version(self, number=2):
-        """This process as the version that reads that format."""
-        with mock.patch.object(store_module, "FORMAT", number), mock.patch.object(Store, "check_moved", lambda self: None):
+        """This process as the version that reads that format, which has no records folder."""
+        with mock.patch.object(store_module, "FORMAT", number), mock.patch.object(Store, "check_moved", lambda self: None), mock.patch.object(Store, "_copy_records", lambda self, run: None):
             yield
 
     def tick(self, number=2):
@@ -276,7 +277,7 @@ class Sitting(Machine):
         self.assertEqual({run.key: run.stands for run in Store(self.state).all()}, {"K-1": "working", "K-2": "finished"})
         self.assertEqual(Store(self.state).load("shop", "K-1").sender, "build")
         after = {name for name in self.saved() if not name.startswith("before-move-")}
-        self.assertEqual(after, {"runs/shop--K-1.json", "runs/shop--K-2.json", "runs/shop--K-1/work-item.json", "events.jsonl", "merged-prs.json", "principal/CLAUDE.md", "moved.json"})
+        self.assertEqual(after, {"runs/shop--K-1.json", "runs/shop--K-2.json", "runs/shop--K-1/work-item.json", "events.jsonl", "merged-prs.json", "principal/CLAUDE.md", "moved.json", *COPIED})
 
     def test_the_whole_sitting_ends_on_the_new_version_with_a_doctor_that_passes(self):
         for number in (1, 2):
@@ -339,7 +340,7 @@ class Sitting(Machine):
                 fail.write_text("", encoding="utf-8")
                 with self.assertRaisesRegex(ToolError, "Went back to"):
                     self.update()
-                self.assertEqual((self.head(self.clone), self.saved()), (self.first, moved))
+                self.assertEqual((self.head(self.clone), self.saved()), (self.first, moved | COPIED))
                 fail.unlink()
                 self.assertIn(updates.INSTALLED, self.update())
                 self.ends_well()

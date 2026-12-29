@@ -58,7 +58,7 @@ class Operator(Case):
     def test_a_question_the_decisions_settle_is_answered(self):
         run = operator.look(self.engine, self.asking(), {})
         self.assertEqual(run.stands, "working")
-        self.assertIn("Use `dev`.", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Use `dev`.", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertIn("From: " + DECIDED, self.source.reports[-1])
         self.assertIn(DECIDED, self.calls[0])
         self.assertEqual(self.tagged, [{"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"}])
@@ -274,6 +274,13 @@ class OperatorOnStops(Operator):
         self.assertIn("has gone", self.calls[0])
         self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"].startswith("operator_")], ["operator_retried"])
         self.assertNotIn("intervened", [e["type"] for e in self.engine.store.history()])
+
+    def test_a_stop_for_spend_that_a_note_made_a_plain_stop_gets_no_look(self):
+        self.reply = {"retry": True, "note": "", "why": "Gone."}
+        run = self.held()
+        run.over_budget = True
+        run = operator.look_stopped(self.engine, run, {})
+        self.assertEqual((self.calls, run.stands, run.over_budget), ([], "stop", True))
 
     def test_it_retries_a_step_once_for_a_reason(self):
         self.reply = {"retry": True, "note": "", "why": "Gone."}

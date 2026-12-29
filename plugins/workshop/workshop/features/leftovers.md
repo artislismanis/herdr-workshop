@@ -28,11 +28,45 @@ Any other stopped or finished run keeps its worktree for one of these:
 - It holds [work `git status` can't see](../../../../docs/reference/workflow.md#answering), or a commit found nowhere else.
 - A process of yours runs in it. One of yours that hides its folder counts wherever it runs. `ssh-agent` does that, and keeps every worktree while it runs.
 
-The shell of the pane and its idle agent don't count. What they started does. The `systemd` manager of your login doesn't count either, as it hides its folder on every machine.
-
 A check that can't run keeps the worktree, as does a refusal from `wt`. Workshop reads the work item again right before it ends a run. If you have opened it again, the run stays.
 
 Markdown work items and those of a `command` source always read as open. Their worktrees can go when the PR merges or closes, or at a drop.
+
+## Processes in a worktree
+
+The tick is one way a worktree goes. A merge, a close, a drop and `workshop tidy` look for processes too. They give the same reason as the tick. Once the process ends, run `workshop tidy <key>`. The tick also removes the worktree once the work item closes. A [second check](second_check.md) uses a checkout it throws away. Workshop removes that one without looking.
+
+A process can hold the worktree at a merge. The [steps after the merge](../../../../docs/how-to/deploy.md#deploy) then run in a new checkout of the base. Once all processes end, `workshop tidy <key>` removes every checkout of the run.
+
+A process can hold the new checkout too. The next time a step runs, workshop makes another. The hourly check removes one checkout each time, newest first.
+
+These don't count:
+
+- The shell of each pane of the run.
+- The idle agent in that pane, though what it started does. A working or waiting agent counts.
+- In a [review pane](#review-panes): its shell, `hunk` in front and `hunk daemon serve` started there.
+- The `workshop` command that removes the worktree, and what launched it.
+- The `systemd` manager of your login, which hides its folder on every machine.
+
+## Review panes
+
+Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it. Runs on one pull request share a worktree. Workshop reads the ids that each of them saved.
+
+The run file has `saves_panes` as `true` where the run saves each id. Workshop then goes by the saved ids alone. A restart copies the value.
+
+With `saves_panes` missing or `false`, a review pane can have no saved id. Workshop looks for one where neither the run nor another on its pull request saved an id. It reads each pane in the workspace of the run. It takes one for a review pane where both of these hold:
+
+- The folder of its shell is in the worktree.
+- It runs `hunk diff` with a full commit id or `origin/<branch of the run>`.
+
+That takes in a pane where you typed such a command yourself.
+
+These keep the worktree:
+
+- Any other program in a review pane, whatever its folder. One that starts its own session, as `setsid` does, has left the pane. It counts only where its folder is in the worktree.
+- A `hunk` you opened with a key, even where workshop found it open and used it.
+- A `hunk diff` you typed in your own pane, where `saves_panes` is `true` or one of those runs saved an id.
+- A shell in a pane with no saved id, once you quit `hunk`.
 
 ## Which commits are safe
 

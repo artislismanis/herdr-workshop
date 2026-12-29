@@ -97,7 +97,7 @@ def others(engine: Engine, cfg: dict[str, Any], record: dict[str, Any], ref: str
     for work_item in record["work_items"]:
         repo, _, key = work_item["work_item"].partition("/")
         if work_item["work_item"] != ref and repo in cfg.get("repos", {}):
-            found.append((work_item, engine.store.load(repo, key) if engine.store.exists(repo, key) else None))
+            found.append((work_item, engine.store.peek(repo, key)))  # one that can't be read counts as open
     return found
 
 
@@ -228,7 +228,7 @@ def closed(engine: Engine, looked: list[str], history: list[dict[str, Any]], sin
         if e["type"] == "dropped" or (e["type"] == "ended" and e.get("state") == "closed"):
             at[(e["repo"], e["key"], "dropped" if e["type"] == "dropped" else "closed")] = e["at"]
     for run in engine.store.all():
-        lower = engine.store.load(run.repo, run.below) if run.below and engine.store.exists(run.repo, run.below) else None
+        lower = engine.store.peek(run.repo, run.below) if run.below else None
         if lower and lower.how in ("closed", "dropped") and (ref := f"{lower.repo}/{lower.key}") and f"{ref}:{lower.how}" not in looked and at.get((lower.repo, lower.key, lower.how), "") > since and (name := workstreams.find(engine.store, ref)[0]):
             found.append({"id": f"{ref}:{lower.how}", "layer": ref, "name": name, "pr": lower.pr, "closed": lower.how})
     return found
@@ -259,7 +259,7 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
         else:
             continue
         name, record = workstreams.find(engine.store, lower)
-        if not name or id in looked or id in seen or not engine.store.exists(*lower.split("/", 1)):
+        if not name or id in looked or id in seen or not engine.store.peek(*lower.split("/", 1)):
             continue
         seen.add(id)  # a push to a layer is one look, whatever sits above it, and a conflict's move is the same move as the restack after it
         if how == "moved" and unchanged(engine, event, engine.store.load(*lower.split("/", 1))):

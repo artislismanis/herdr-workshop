@@ -8,7 +8,7 @@ import shlex
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -64,6 +64,19 @@ def unmarked(label: object) -> str:
 def file_of(kind: str, ref: str) -> str:
     """One file for each work item or gate, so a new click takes the place of the last."""
     return f"{GOES}/{kind}-{hashlib.sha256(ref.encode()).hexdigest()[:24]}.json"
+
+
+def goes_folder(engine: Engine) -> Path:
+    """Where the clicks are, less those too old to count or to tell of."""
+    folder = Path(engine.store.root) / GOES
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.json"):
+        try:
+            if time.time() - old.stat().st_mtime > 2 * LASTS:
+                old.unlink()
+        except FileNotFoundError:  # the other copy of this hook took it
+            continue
+    return folder
 
 
 def noted(call: object) -> str:
@@ -311,7 +324,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     if not blocks and not questions:
         return 0, ""
     try:
-        runs = engine.store.all()
+        runs = engine.store.every()
         live = [f"{run.repo}/{run.key}" for run in runs if run.stands == "working"]
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as failed:
         print(f"workshop question-guard: the runs can't be read, so the dialog goes through: {failed}", file=sys.stderr)
@@ -340,14 +353,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     if not (file := noted(event.get("tool_use_id"))):
         print("workshop question-guard: the call has no id to tie a click to, so no click is saved", file=sys.stderr)
         return 1, ""
-    folder = Path(engine.store.root) / GOES
-    folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("*.json"):
-        try:
-            if time.time() - old.stat().st_mtime > 2 * LASTS:
-                old.unlink()
-        except FileNotFoundError:  # the other copy of this hook took it
-            continue
+    goes_folder(engine)
     engine.store.write(file, {"boxes": notes})
     return 0, ""
 
@@ -424,18 +430,22 @@ def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: lis
     one = gate_row(engine, engine.store.find(ref))
     if (one.ident, card_hash(one)) != (boxes[0].get("stop"), boxes[0].get("card")):
         raise ToolError("it was already settled, or its question or options changed since the box opened")
-    cards = gate_cards(one)
+    return click_of(engine, one.run, gate_cards(one), given)
+
+
+def click_of(engine: Engine, run: Run, cards: list[asks.Found], given: list[str]) -> dict[str, str]:
+    """The command, its words and what was picked, for one answer to each of these questions of a gate."""
     chosen = [picked(card, said) for card, said in zip(cards, given)]
     if len(chosen) == 1:
         [(shown, command, words)] = chosen
         if command == cards[0].cards[0].command:
-            meant, its_words = stops.meant(engine, one.run, words)
+            meant, its_words = stops.meant(engine, run, words)
             if words != note_of(given[0]):
                 command, words = meant, its_words
             elif meant == "approve":  # a note goes as typed, and never as a yes
                 raise ToolError(SAYS_YES)
             if command == "send-to":  # the words the saved line sends. Raises where it would be refused
-                _, words = stops.change(engine, one.run, words, "")
+                _, words = stops.change(engine, run, words, "")
     else:
         command, words = joined(cards[0].cards[0].command, [(card.cards[0].asked, command, words) for card, (_, command, words) in zip(cards, chosen)])
         shown = "; ".join(label for label, _, _ in chosen)
@@ -443,7 +453,7 @@ def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: lis
 
 
 def line_of(click: dict[str, Any]) -> str:
-    return shlex.join(["workshop", *spell(click["command"], click["ref"], click["words"])])
+    return shlex.join(["workshop", *spell(click["command"], click.get("url", click["ref"]), click["words"])])
 
 
 def after(engine: Engine, event: dict[str, Any]) -> list[str]:
@@ -477,7 +487,7 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
             else:
                 raise ToolError("the person didn't pick it")
         except STOPS as why:
-            (Path(engine.store.root) / target).unlink(missing_ok=True)  # a later no takes back a click not used yet
+            take_back(engine, kind, ref)  # a later no takes back a click not used yet
             said.append(f"Nothing was saved for {name}: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
             continue
         entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | click
@@ -489,12 +499,55 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
 # When the Principal runs a command
 
 
-def saved(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
-    """The click on this work item or gate, or nothing where there is none, it lapsed or it can't be read."""
+def kept(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
+    """The click or the typed go on this item, or nothing where there is none, it lapsed or it can't be read."""
     click = read_state(engine.store, file_of(kind, ref))
-    at = click.get("at")
-    sound = asks.sound(click, CLICK) and (click["kind"], click["ref"]) == (kind, ref) and isinstance(at, (int, float))
-    return click if sound and 0 <= engine.clock() - at < LASTS else {}
+    return click if in_time(engine, click) and (click["kind"], click["ref"]) == (kind, ref) else {}
+
+
+def in_time(engine: Engine, click: dict[str, Any]) -> bool:
+    return asks.sound(click, CLICK | {"at": (int, float)}) and 0 <= engine.clock() - click["at"] < LASTS
+
+
+def saved(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
+    """What kept() gives, less a typed go that nothing proves."""
+    click = kept(engine, kind, ref)
+    return {} if click and unproven(engine, click) else click
+
+
+def unproven(engine: Engine, click: dict[str, Any]) -> str:
+    from . import typed_go  # here, as it imports this file
+
+    return typed_go.unproven(engine, click)
+
+
+def doubt(engine: Engine, kind: str, ref: str) -> str:
+    """What to say of a typed go that nothing proves, or nothing."""
+    why = unproven(engine, go) if (go := kept(engine, kind, ref)) else ""
+    return f"The typed go there does not count, as {why}. " if why else ""
+
+
+def take_back(engine: Engine, kind: str, ref: str) -> bool:
+    """Whether there was a go that still counted. One in use goes too, so an act that fails brings none back."""
+    path, click = Path(engine.store.root) / file_of(kind, ref), {}
+    with suppress(OSError, ValueError):
+        click = engine.store.read(file_of(kind, ref))
+    path.unlink(missing_ok=True)
+    path.with_name(f"used-{path.name}").unlink(missing_ok=True)
+    if counted := in_time(engine, click):
+        log_go(engine, "taken back", click)
+    return counted
+
+
+def names_of(click: dict[str, Any]) -> list[str]:
+    """Each `<repo>/<key>` a person can call the item of a go."""
+    return click.get("names") or [click["ref"], click["ref"].replace("/prep-", "/", 1)]
+
+
+def log_go(engine: Engine, how: str, click: dict[str, Any]) -> None:
+    if click["kind"] != "suggestion":  # its ref names no work item: other_comments.md
+        name, _, key = click.get("under", click["ref"]).partition("/")
+        engine.store.note(name, key, "go_ended", how=how, act=click["command"], words=click["said"], source=click.get("source", "click"), items=names_of(click), go=click.get("go", ""))
 
 
 def work_item_click(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> dict[str, Any]:
@@ -520,9 +573,11 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
         yield
     except Exception:
         for path, used in moved:
-            os.rename(used, path)
+            with suppress(FileNotFoundError):  # the person took it back meanwhile
+                used.unlink() if path.exists() else os.rename(used, path)
         raise
-    for _, used in moved:
+    for click, (_, used) in zip(clicks, moved):
+        log_go(engine, "used", click)
         used.unlink(missing_ok=True)
 
 
@@ -542,14 +597,14 @@ def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: s
     ref = asks.name(run)
     box = to_the_box(ref)
     if not (click := saved(engine, "gate", ref)):
-        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it. {box}")
+        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it, or their typed go in the Principal chat. {doubt(engine, 'gate', ref)}{box}")
     if click["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
         raise ToolError(f"The click on {ref} holds a command that workshop has dropped, so that click doesn't count. {box}")
     if not gate_facts(engine, cfg, run, gate_row(engine, run)).items() <= click.items():
         raise ToolError(f"{ref} has changed since the person clicked, so that click doesn't count. {box}")
     if (command, hide(words.strip())) != (click["command"], click["words"]):
         raise ToolError(f"The person picked `{click['said']}` for {ref}, and this command sends something else. Run `{line_of(click)}`. For any other answer they click again. {box}")
-    engine.principal, engine.clicked = False, True  # the click holds what the person picked
+    engine.principal, engine.clicked = False, click.get("source", "click")  # the click holds what the person picked
     with using(engine, [click]):
         return act(run)
 

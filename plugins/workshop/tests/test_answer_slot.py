@@ -86,7 +86,7 @@ class AnswerWaitsForASlot(Case):
         run = self.held()
         before = len(self.tools.prompts)
         self.assert_sent(self.engine.retry(run, "Keep both sides"), before, "answers.md")
-        self.assertIn("A: Keep both sides", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Keep both sides", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_a_note_for_a_fresh_step_with_no_agent_of_its_own_queues(self):
         run = self.held()
@@ -113,7 +113,7 @@ class AnswerWaitsForASlot(Case):
         before = len(self.tools.prompts)
         run = self.engine.answer(run, "Use v2")
         self.assertEqual(len(self.tools.prompts), before)
-        self.assertIn("A: Use v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Use v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertEqual((run.stands, bool(run.queued_at), running(self.engine), doing(run)), ("working", True, [], "waiting"))
         self.assertTrue(any(e["type"] == "answered" for e in self.engine.store.events(run)))
 

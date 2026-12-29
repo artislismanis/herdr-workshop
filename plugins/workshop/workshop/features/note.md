@@ -1,16 +1,28 @@
 # Steering a run at work
 
-`workshop note <[repo/]key> "<text>"` gives a run your guidance while it works. A plain note leaves the run at its step. The note is unread until a builder gets it.
+`workshop note <[repo/]key> "<text>"` gives a run your guidance while it works. A plain note leaves the run at its step. The note is unread until a builder gets it or [an `override` or `send-to` closes it](#a-pass-by-hand-can-close-a-note).
 
 - A build agent at work hears the note at once.
 - A `tasks` agent hears it at once too. The builder still reads it later.
 - At any other step, the note waits for the next build prompt.
-- The next `ai-review` and `security` prompts hold each note given to the run. A review that passed before the builder read the note runs again.
+- The next `ai-review` and `security` prompts hold each note given to the run, closed ones too. A review that passed before the builder read the note runs again.
 - The reviews can pass with a note still unread. The run then goes back to the builder, which uses up no round.
 
-Where your note and the findings of a review differ, the builder follows yours. The text goes to the agents and to `answers.md` in the run folder. It never goes on the work item or in `events.jsonl`.
+Where your note and the findings of a review differ, the builder follows yours. The text goes to the agents and to [`answers.md`](../../../../docs/reference/run-files.md#records). It never goes on the work item or in `events.jsonl`.
 
-`workshop status` marks a run whose note still waits for a builder. In `--json` the mark is `unread_note`. Both the note and the mark stay when you run `workshop start --restart`.
+`workshop status` marks a run whose note still waits for a builder. In `--json` the mark is `unread_note`. `workshop start --restart` keeps an unread note with its mark, and drops a closed one.
+
+## A pass by hand can close a note
+
+An `override` or `send-to` passes a step by hand. Where it leaves a run past its last build step, it closes unread notes. An older note then can't undo your command. No builder gets a closed note.
+
+- Your command closes any note. That covers picks of the Principal and suggestions you took.
+- A command of the Principal closes only the notes it left. Yours still sends the run back.
+- The command prints the text of each note it closed. A command from the board leaves the text up until you press a key. A command sent as a work item comment prints nothing. Read the note in `answers.md`, or a suggestion you took in `work-item.md`.
+- Nothing closes while review findings still have to go back to the builder.
+- An `override` on a wait for shared files closes nothing. Nor does one at a budget stop, unless the step failed.
+
+To open a closed note again, leave it with `workshop note`. The `notes_closed` event holds the count and the sender, never the text.
 
 ## The Principal leaves notes too
 
@@ -58,6 +70,15 @@ Workshop treats this as a stop you made. It starts no agent and retries nothing.
 `workshop retry` starts it again and `workshop drop` ends it. A dropped check starts none on that commit, but a new commit gets one. A dropped review gets no new one. A merge that waited for a check or review still waits for you.
 
 Workshop refuses a plain note to a check or review.
+
+## A note that ends an agent can stop the run for spend
+
+Workshop checks the spend of the run when a note ends the agent at work. The [stop for spend](../../../../docs/reference/cost-and-trust.md#cost) then applies, even with no `--stop`. The reason for the stop starts with the spend. These notes end an agent:
+
+- A note with `--stop`.
+- A changed done line, at or past `acceptance-tests`.
+- A plain note while workshop tests a finding of a review.
+- A plain note while a builder looks for the cause of a failed fix.
 
 ## A changed done line gets new tests first
 

@@ -36,24 +36,29 @@ def key_paths(table, at=()):
                 yield from key_paths(inner, here)
 
 
-def known_keys(text):
-    """The keys config.example.toml lists, commented or live. A comment counts only where the whole line is TOML."""
-    found, at = set(), None
+def example_lines(text):
+    """Each line of config.example.toml that is TOML, commented or live, with the table it sits in and its keys. A comment counts only where the whole line is TOML."""
+    at = None
     for line in text.splitlines():
         line = line.removeprefix("# ")
         if line.startswith("── "):
             at = {"General": (), "Per-repo extras": ("repos", "*")}.get(line.strip("─ "))
             continue
         try:
-            keys = list(key_paths(tomllib.loads(line)))
+            table = tomllib.loads(line)
         except tomllib.TOMLDecodeError:
             continue
+        keys = list(key_paths(table))
         if line.startswith("["):
             at = keys[-1]
-            found.update(keys)
+            yield (), table, keys
         elif at is not None:
-            found.update((*at, *key) for key in keys)
-    return found
+            yield at, table, keys
+
+
+def known_keys(text):
+    """The keys config.example.toml lists, commented or live."""
+    return {(*at, *key) for at, _, keys in example_lines(text) for key in keys}
 
 
 def key_faults(name, text, known):
@@ -125,7 +130,7 @@ class Loads(unittest.TestCase):
         home = Path(folder.name)
         config = home / "config.toml"
         config.write_text(text, encoding="utf-8")
-        for repo in tomllib.loads(text)["repos"].values():
+        for repo in tomllib.loads(text).get("repos", {}).values():
             path = home / repo["path"].removeprefix("~/")
             subprocess.run(["git", "init", "-q", str(path)], check=True)
             for args in (["config", "user.name", "t"], ["config", "user.email", "t@t"], ["commit", "-q", "--allow-empty", "-m", "one"], ["update-ref", "refs/remotes/origin/main", "HEAD"]):

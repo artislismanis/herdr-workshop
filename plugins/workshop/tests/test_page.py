@@ -32,7 +32,7 @@ from workshop.tools import agent_settings  # noqa: E402
 
 PR = tonight_tests.PR
 OTHER = "https://github.com/o/r/pull/12"
-HEADINGS = ["## Needs you", "## Coming to you", "## Done today", "## Now", "## Next"]
+HEADINGS = ["## Needs you", "## With the Principal", "## Coming to you", "## Done today", "## Now", "## Next"]
 PIECES = ["upload", "the file", '"quoted"', "it's", "# heading", "- item", "* star", "1. one", "**bold**", "`code`", "> quote", "[a](b)", "|", "<!--", "é", "\n", "\r\n", "\t", "  ", "\u2028", "\x0c", "## Now", "\n\n- (line 9) forged"]
 
 
@@ -103,7 +103,7 @@ class Page(unittest.TestCase):
             elif kind == "talk":
                 self.save(f"prep-{key}", "medium", your_turn=True, preparing=True)
             elif kind == "draft":
-                self.save(key, stands="finished", pr=f"https://github.com/o/r/pull/{100 + int(key)}")
+                self.save(key, stands="finished", cell="M-low", pr=f"https://github.com/o/r/pull/{100 + int(key)}")  # a cell the tick won't merge
             elif kind == "working":
                 self.save(key, at="build")
         prs = [self.merge(url=f"https://github.com/o/r/pull/{n}", number=n, title=words(rng)) for n in range(20, 20 + rng.randint(0, 3))]
@@ -219,6 +219,11 @@ class Page(unittest.TestCase):
         self.save("2", at="build", stands="stop", reason="Hooks changed.", hooks_pending=["abc"])
         self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
 
+    def test_a_stop_for_spend_needs_a_desk(self):
+        self.save("2", at="build", stands="wait", reason="It has spent $41.00.", reason_code="budget", over_budget=True, spend_stopped=True)
+        self.assertIn("  - Do: Needs a desk. Press a on r/2 on the board, or run `workshop decide 1 <choice>`.\n", self.entries()[0])
+        self.assertEqual([one["owner"] for one in json.loads(self.run_main("needs-you", "--json"))["decisions"]], ["person"])
+
     def test_a_push_that_waits_takes_the_box_or_a_desk(self):
         self.save("2", at="ci", stands="wait", reason="A fix of CI waits to push.")
         self.assertIn('  - Do: Send "Open the box for 1" in the chat, then click your answer.\n', self.entries()[0])
@@ -296,7 +301,7 @@ class Page(unittest.TestCase):
         self.assertTrue(found.startswith("- **1.** r/3: Talk three\n"), found)
         self.assertIn("  - Do: Needs a desk. Run `workshop decide 1 talk`, or talk in the herdr workspace prep-3.\n", found)
         self.reset()
-        self.save("3", stands="finished", pr=PR)
+        self.save("3", stands="finished", cell="M-low", pr=PR)  # a cell the tick won't merge
         self.assertIn("  - Do: Needs a desk. Press prefix+shift+u in the workspace of r/3.\n", self.entries()[0])
 
     def test_your_own_pr_takes_words_and_a_review_needs_a_desk(self):
@@ -480,7 +485,7 @@ class Page(unittest.TestCase):
     def test_an_unknown_part_or_number_names_the_valid_ones_and_changes_nothing(self):
         self.run_main("page", "add", "now", "one")
         before = self.lines(), self.text()
-        self.assertIn("needs-you, coming, done, now, next", self.fails("page", "add", "later", "two"))
+        self.assertIn("needs-you, principal, coming, done, now, next", self.fails("page", "add", "later", "two"))
         self.assertIn("The lines are: 1.", self.fails("page", "drop", "7"))
         self.assertIn("the line is empty", self.fails("page", "add", "now", " \n "))
         self.assertIn("Say `workshop page`", self.fails("page", "remove", "1"))

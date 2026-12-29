@@ -625,6 +625,8 @@ class Filling(unittest.TestCase):
         started = []
         engine = mock.Mock()
         engine.store.all.return_value = list(pile)
+        engine.store.left_out = engine.store.missing.return_value = []
+        engine.store.across_held.return_value = ""
         engine.tools.reads = Counter()
         engine.store.read.return_value = {}
         engine.store.history.return_value = []
@@ -661,7 +663,7 @@ class Filling(unittest.TestCase):
         mine.mkdir(parents=True)
         (mine / "delivery.toml").write_text("# mine\nsteps = \n")
         engine = mock.Mock()
-        engine.store.all.return_value = []
+        engine.store.all.return_value = engine.store.left_out = []
         engine.store.read.return_value = {}
         engine.store.exists.return_value = False
         engine.store.rated.return_value = "low"
@@ -693,7 +695,7 @@ class Filling(unittest.TestCase):
 
     def test_a_floor_that_isnt_a_cell_holds_its_work_item_and_the_next_one_starts(self):
         engine = mock.Mock()
-        engine.store.all.return_value = []
+        engine.store.all.return_value = engine.store.left_out = []
         engine.store.read.return_value = {}
         engine.store.exists.return_value = False
         engine.store.sized.return_value = "S"

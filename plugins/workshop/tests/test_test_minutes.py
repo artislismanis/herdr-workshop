@@ -165,7 +165,7 @@ class Figures(Case):
         run = self.engine.advance(self.at("qa"))
         files = self.engine.store.files(run)
         (files / "qa.line").write_text("1060", encoding="utf-8")
-        (files / "qa.exit").write_text("0", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("0", encoding="utf-8")
         self.now = 1180.0
         self.engine.advance(run)
         events = self.engine.store.history()
@@ -182,8 +182,8 @@ class Figures(Case):
                 files = self.engine.store.files(run)
                 (files / "qa.line").write_text("1060", encoding="utf-8")
                 if code:
-                    (files / "qa.exit").write_text(code, encoding="utf-8")
-                    os.utime(files / "qa.exit", (1180, 1180))
+                    self.engine.store.record(run, "qa.exit").write_text(code, encoding="utf-8")
+                    os.utime(self.engine.store.record(run, "qa.exit"), (1180, 1180))
                     self.now = 1500.0
                 else:
                     self.now = 100000.0

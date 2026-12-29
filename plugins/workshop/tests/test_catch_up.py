@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop.events import logged_as
 from workshop import __main__ as cli  # noqa: E402
 from workshop import transcripts  # noqa: E402
-from workshop.features import catch_up  # noqa: E402
+from workshop.features import asks, catch_up  # noqa: E402
+from workshop.stopcards import MERGE_LISTED  # noqa: E402
 from workshop.store import Run, Store, utc  # noqa: E402
 from workshop.tools import HANDED_ON, handover  # noqa: E402
 
@@ -210,6 +211,146 @@ class Caught(unittest.TestCase):
         self.assertIn("Follow-up work items: 1 filed, 2 skipped.", text)
         self.assertNotIn("Tidy up", text)
 
+    def test_each_pass_by_hand_is_one_answer(self):
+        self.log("intervened", "1", what="override", step="plan")
+        self.log("overridden", "1", step="plan", note="", by="person", passed_by="person")
+        self.log("intervened", "2", what="override", step="plan")  # sent on past two steps
+        for step in ("plan", "build"):
+            self.log("overridden", "2", step=step, note="", by="principal", passed_by="principal")
+        self.log("sent_to", "2", step="qa", sender="plan", verdict="PASSED", by="session", who="")
+        self.log("stop", "2", reason="The next step failed.")
+        self.log("intervened", "3", what="override", step="plan")  # a budget stop
+        self.log("budget", "3", step="plan", passed=True, note="", by="person")
+        self.log("files_held", "4", when=at(0, "01"), reason="Waits for r/1.")
+        self.log("intervened", "4", what="override", step="build", source="terminal")
+        self.log("intervened", "5", what="override", step="plan")  # by `workshop decide`
+        self.log("overridden", "5", step="plan", note="", by="person", passed_by="person")
+        self.log("stop", "5", reason="The next step failed.")
+        self.log("decided", "5", ask="Run it again?", choice="override", via="chat")
+        self.log("intervened", "6", what="override", step="plan")  # refused, so no pass
+        self.log("stop", "6", reason="A secret is in the branch.")
+        self.assertEqual(
+            [(one["ref"], one["choice"], one["via"]) for one in self.caught()["answered"]],
+            [("r/1", "pass plan", "person"), ("r/2", "pass plan", "the Principal, an agent"), ("r/3", "pass plan", "person"), ("r/4", "pass the wait on shared files", "terminal"), ("r/5", "override", "chat")],
+        )
+
+    def test_a_wait_on_files_that_has_ended_is_no_pass(self):
+        self.log("files_held", "1", when=at(0, "01"), reason="Waits for r/2.")
+        self.log("step", "1", when=at(0, "01"), step="build", state="done")
+        self.log("intervened", "1", what="override", step="build", source="terminal")
+        self.log("stop", "1", reason="A secret is in the branch.")
+        self.assertEqual(self.caught()["answered"], [])
+
+    def test_a_slow_pass_of_each_kind_is_one_line(self):
+        self.log("intervened", "1", what="override", step="plan")  # a budget stop
+        self.log("budget", "1", step="plan", passed=True, note="", by="person")
+        self.log("files_held", "2", when=at(0, "01"), reason="Waits for r/9.")
+        self.log("intervened", "2", what="override", step="build", source="terminal")
+        self.log("intervened", "3", what="override", step="plan")  # sent on past two steps
+        self.log("overridden", "3", step="plan", note="", by="person", passed_by="person")
+        self.log("overridden", "3", when=at(3), step="build", note="", by="person", passed_by="person")
+        for key in "123":
+            self.log("step", key, when=at(4), step="qa", state="running")
+            self.log("decided", key, when=at(5), ask="Carry on?", choice="override", via="chat")
+        self.assertEqual([(one["ref"], one["via"]) for one in self.caught()["answered"]], [("r/1", "chat"), ("r/2", "chat"), ("r/3", "chat")])
+
+    def test_a_later_decided_leaves_a_pass_line(self):
+        for key in "12":
+            self.log("intervened", key, what="override", step="plan")
+            self.log("overridden", key, step="plan", note="", by="person", passed_by="person")
+        self.log("decided", "1", when=at(12), ask="Merge it?", choice="merge", via="card")
+        self.log("intervened", "2", when=at(3), what="approve", step="approve")  # the next command
+        self.log("decided", "2", when=at(4), ask="Approve it?", choice="approve", via="card")
+        self.assertEqual(
+            [(one["ref"], one["choice"]) for one in self.caught()["answered"]],
+            [("r/1", "pass plan"), ("r/2", "pass plan"), ("r/2", "approve"), ("r/1", "merge")],
+        )
+
+    def test_an_answer_that_makes_no_pass_leaves_the_pass_line(self):
+        run = Run("r", "1", "/x", "main", PIPELINE, stands="finished", pr=PR)
+        drafts = [asks.run_row(mock.Mock(**{"reviewable.return_value": mine, "next_action.return_value": ""}), run, [], [run], False).ask for mine in (True, False)]
+        for ask, choice in ((drafts[0], "finish"), (drafts[1], "finish"), (f"{asks.SUGGESTION_ASK}r/1?", "Leave it"), (f"{asks.FOLLOW_ASK}Tidy up?", "skip"), ("Merge them?", "merge-listed"), ("Merge them?", f"{MERGE_LISTED}2 PRs listed")):
+            for minute in (1, 5):
+                for slow in (False, True):  # with the pass sent by a `workshop decide` that is still under way
+                    with self.subTest(ask=ask, choice=choice, minute=minute, slow=slow):
+                        (self.store.root / "events.jsonl").unlink(missing_ok=True)
+                        self.log("intervened", "1", what="override", step="ci")
+                        self.log("overridden", "1", step="ci", note="", by="person", passed_by="person")
+                        self.log("decided", "1", when=at(minute), ask=ask, choice=choice, via="card")
+                        if slow:
+                            self.log("decided", "1", when=at(6), ask="The ci step failed. Carry on?", choice="override", via="chat")
+                        self.assertEqual([one["choice"] for one in self.caught()["answered"]], [choice, "override"] if slow else ["pass ci", choice])
+
+    def test_each_work_item_queued_on_your_go_comes_once(self):
+        self.log("queued_by_go", "1", when=at(0, "01"), words="Queue it?")
+        self.log("queued_by_go", "2", when=at(1), words="Queue it?")
+        self.log("queued_by_go", "2", when=at(2), words="Queue it?")
+        self.assertEqual(self.seen("queued"), [("r/2", at(2))])
+        self.assertIn(f"Queued on your go:\n  r/2 at {at(2)}", self.run_main("catch-up"))
+
+    def test_a_stopped_merge_gives_its_pr_and_last_reason(self):
+        self.log("merge_held", "1", when=at(0, "01"), pr=PR.replace("9", "1"), why="Old.")
+        self.log("merge_held", "1", pr=PR, why="You cancelled it.")
+        self.log("merge_refused", "1", when=at(2), pr=PR, approved="a", head="b")
+        other = PR.replace("9", "10")
+        self.log("merge_refused", "merge", pr=other, approved="a", head="b")
+        self.log("merge_held", "merge", when=at(3), pr=other, why='It said "no".\nTwice.')
+        self.assertEqual(
+            self.caught()["stopped_merges"],
+            [{"ref": "r/1", "at": at(2), "pr": PR, "why": "The head of the PR had moved past the commit that was to merge."}, {"ref": "r/merge", "at": at(3), "pr": other, "why": 'It said "no".\nTwice.'}],
+        )
+        self.assertIn(f'Stopped merges:\n  r/1 at {at(2)}: {PR} "The head', self.run_main("catch-up"))
+        self.assertIn(f'{other} "It said \\"no\\". Twice."', self.run_main("catch-up"))
+
+    def test_a_pr_merged_since_is_no_stopped_merge(self):
+        prs = [f"https://github.com/o/r/pull/{number}" for number in range(6)]
+        for number, pr in enumerate(prs):
+            self.log("merge_held", str(number), pr=pr, why="It failed.")
+        self.log("merged", "0", when=at(2), by="me", approved=1)
+        self.log("merged_by_tick", "1", when=at(2), pr=prs[1])
+        self.log("merged_early", "2", when=at(2), pr=prs[2], checks=["e2e"])
+        self.log("ended", "3", when=at(2), state="merged")
+        self.store.write("merged-prs.json", {prs[4]: "abc"})  # merged by hand, with no line in the log
+        self.store.write("board.json", {"prs": {"items": [{"url": prs[5], "state": "merged"}]}})
+        self.assertEqual(self.caught()["stopped_merges"], [])
+
+    def test_a_pr_is_stopped_once_at_most_and_never_after_it_merged(self):
+        rand = random.Random(1663)
+        for case in range(60):
+            with self.subTest(case=case):
+                (self.store.root / "events.jsonl").unlink(missing_ok=True)
+                last, merged = {}, set()
+                for minute in range(1, rand.randint(2, 30)):
+                    number = rand.randint(1, 5)
+                    pr, kind = f"https://github.com/o/r/pull/{number}", rand.choice(["merge_held", "merge_refused", "merge_held", "merged_by_tick"])
+                    fields = {"merge_held": {"why": f"why {minute}"}, "merge_refused": {"approved": "a", "head": "b"}, "merged_by_tick": {}}[kind]
+                    self.log(kind, str(number), when=at(minute), pr=pr, **fields)
+                    if kind == "merged_by_tick":
+                        merged.add(pr)
+                    else:
+                        last[pr] = at(minute)
+                found = self.caught()["stopped_merges"]
+                self.assertEqual(sorted((one["pr"], one["at"]) for one in found), sorted((pr, when) for pr, when in last.items() if pr not in merged))
+
+    def test_each_open_question_is_listed_however_old(self):
+        card = {"ask": 'Ship "it"?\nNow?', "why_now": [], "options": [], "picked": None, "why": "", "holds_up": "r/1"}
+        self.store.write("asks.json", {"rows": {"lead|2|x": {"number": 2, "since": "2026-10-01T09:00:00Z", "card": card}, "queue|r/1": {"number": 3, "since": SPOKE}}, "next": 4})
+        self.assertEqual(self.caught()["questions"], [{"number": 2, "at": "2026-10-01T09:00:00Z", "ask": card["ask"]}])
+        self.assertIn('Open questions:\n  2 asked at 2026-10-01T09:00:00Z: "Ship \\"it\\"? Now?"', self.run_main("catch-up"))
+
+    def test_a_dropped_or_answered_question_is_not_listed(self):
+        ask = self.tmp / "ask.md"
+        ask.write_text("Ask: Ship it?\nWhy now: It is ready.\nOption 1: Ship, which is quick.\nOption 2: Wait, which is slow.\nRecommendation: 1, the tests pass.\nHolds up: r/1\n", encoding="utf-8")
+        for answer in (("ask", "drop", "1"), ("decide", "2", "yes")):
+            self.run_main("ask", str(ask))
+            self.run_main(*answer)
+        self.assertEqual(self.caught()["questions"], [])
+
+    def test_with_nothing_new_the_text_has_the_old_parts_alone(self):
+        self.assertEqual(self.run_main("catch-up").splitlines()[1:], [f"{part}: none." for part in ("Merged", "Retried", "Answered", "Still stuck", "Waiting for data")])
+        found = self.caught()
+        self.assertEqual([found["queued"], found["stopped_merges"], found["questions"]], [[], [], []])
+
     def test_stuck_has_each_stop_and_file_hold_whenever_it_began(self):
         self.save("1")
         self.log("stop", "1", when=at(0, "01"), reason="The plan step failed.")
@@ -283,6 +424,11 @@ class Caught(unittest.TestCase):
                 [("intervened", {"what": "answer"}), ("guided", {"comments": 1}), ("answered", {})],
                 [("operator_answered", {"rule": "rule"}), ("answered", {})],
                 [("intervened", {"what": "approve"}), ("approved", {}), ("decided", {"ask": "?", "choice": "approve", "via": "card"}), ("answered", {})],
+                [("intervened", {"what": "override"}), ("overridden", {})],
+                [("intervened", {"what": "override"}), ("overridden", {}), ("overridden", {}), ("stop", {})],
+                [("intervened", {"what": "override"}), ("overridden", {}), ("decided", {"ask": "?", "choice": "override", "via": "chat"})],
+                [("intervened", {"what": "override"}), ("budget", {"passed": True})],
+                [("files_held", {}), ("intervened", {"what": "override"})],
             ],
             "merged": [[("merged_by_tick", {"pr": True}), ("merged", {}), ("ended", {"state": "merged"})], [("merged_by_tick", {"pr": True})]],
         }

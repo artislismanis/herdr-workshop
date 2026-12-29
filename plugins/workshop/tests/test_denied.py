@@ -339,7 +339,7 @@ class Outlets(Case):
                         run.pipeline["steps"].insert(1, {"id": "ai-review", "kind": "agent", "prompt": "ai-review.md", "verdict": ["PASS", "NEEDS_YOU"]})
                         known = {}
                         findings.take(known, "ai-review", 1, "", "tree", [{"id": "F1", "kind": "blocking", "summary": "x"}], {}, {}, [])
-                        findings.save(self.engine.store.files(run) / findings.FILE, known)
+                        findings.save(self.engine.store.record(run, findings.FILE), known)
                     run.step = 1
                     self.engine._stop_run(run, "stopped", "broken")
                 act(run)

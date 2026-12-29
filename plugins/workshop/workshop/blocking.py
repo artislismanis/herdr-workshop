@@ -39,7 +39,7 @@ def merged(repo: str, key: str) -> bool:
     """Whether a blocker has merged. The repos are read from the config here, so no caller of `make_source` can miss them."""
     store = Store(state_root(), make=False)
     repos = config().get("repos", {}) if config_path().is_file() else {}
-    run = blocker_run(repos, lambda name, one: store.load(name, one) if store.exists(name, one) else None, repo, key)
+    run = blocker_run(repos, store.peek, repo, key)  # one that can't be read hasn't merged
     return run is not None and has_merged(run)
 
 

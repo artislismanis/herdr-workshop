@@ -28,7 +28,7 @@ class PostedMidRound(unittest.TestCase):
 
     def to_review(self, run):
         files = self.engine.store.files(run)
-        (files / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         (files / "ai-review.md").write_text("VERDICT: COMMENT\n")
         self.tools.statuses[run.step_agent] = "idle"

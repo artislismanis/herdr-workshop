@@ -69,8 +69,7 @@ def written(engine: Any, repo: str) -> Counter[str]:
 def design_of(engine: Any, run: Run) -> Path | None:
     """The design a talk wrote, beside the run or in the folder of its planning run."""
     found = [engine.store.files(run) / "design.md"]
-    if engine.store.exists(run.repo, f"prep-{run.key}"):
-        prep = engine.store.load(run.repo, f"prep-{run.key}")
+    if prep := engine.store.peek(run.repo, f"prep-{run.key}"):
         found += [engine._report(prep, step) for step in prep.pipeline["steps"] if step.get("section") == "Design"]
     return next((path for path in found if operator.read(path).strip()), None)
 

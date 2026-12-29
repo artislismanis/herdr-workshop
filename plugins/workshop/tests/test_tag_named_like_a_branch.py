@@ -226,7 +226,7 @@ class Steps(Case):
         self.tools.shadow = WHY
         run = self.engine.advance(run)
         self.assertEqual((run.stands, self.tools.stopped), ("working", []))
-        (self.kept() / "qa.exit").write_text("0\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("0\n", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.reason, self.tools.prompts), ("stop", WHY, []))
 

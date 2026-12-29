@@ -18,18 +18,21 @@ class Ended(BaseException):
     """The tick is over in a pause. Not an Exception, so no handler takes it for a failure."""
 
 
-def safe_points(engine: Engine, cfg: dict[str, Any]) -> Callable[[], None]:
-    """What the tick calls at each safe point. With no lock held it does nothing."""
+def safe_points(engine: Engine, cfg: dict[str, Any]) -> Callable[..., None]:
+    """What the tick calls at each safe point, with the part that comes next where one does. With no lock held it does nothing."""
     if not launch.HOLDING:
-        return lambda: None
+        return lambda following="": None
     turn = launch.HOLDING[-1]
     turn.away = partial(_away, engine)
 
-    def pause() -> None:
+    def pause(following: str = "") -> None:
         if not turn.wanted(HELD):
+            if following:
+                turn.at(following)
             return
         with turn.away():
             turn.pause()
+            turn.part = following or turn.part  # after the release, so the hold that ends here leaves it out
             if not turn.take(launch.TICK_WAIT) or _changed(cfg):
                 raise Ended
 

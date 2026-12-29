@@ -93,7 +93,7 @@ class Rules(Case):
             run = self.engine.reject(self.built(rule()), "Not this table")
             self.assertEqual((run.stands, run.current["id"], run.phase), ("working", "build", "prompted"))
             self.assertNotIn("build-rules", self.steps(run))
-            self.assertIn("Not this table", (self.kept() / "feedback.md").read_text())
+            self.assertIn("Not this table", (self.records() / "feedback.md").read_text())
             self.assertIn("feedback.md", max(self.kept().glob("prompt-build-*.md")).read_text())
             self.tools.touched_files = [SQL] * left
             run = self.finish(run)

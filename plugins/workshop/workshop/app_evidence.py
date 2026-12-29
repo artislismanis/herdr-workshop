@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .hidden import done_lines, file_in
-from .proof import criteria, table
+from .proof import NOT_PASSED, criteria, table
 from .review import section
 
 STEP = "evidence"
@@ -33,14 +33,23 @@ def lockfiles(paths: list[str]) -> list[str]:
     return [path for found in paths for path in found.split(" -> ") if Path(path.strip('"')).name in LOCKFILES]
 
 
+def _word(status: str) -> str:
+    return re.sub(r"[^a-z]", "", status.lower())
+
+
+def _counts(cell: str) -> bool:
+    """Whether this cell keeps its row in a table with a `Finding` column. Only this report gives `not shown` and `couldn't run` a meaning."""
+    return bool(NOT_PASSED.fullmatch(cell)) or STATUSES.get(_word(cell), "PASS") != "PASS"
+
+
 def _rows(report: str) -> list[dict[str, str]] | None:
-    found = table(report, "criteria", COLUMNS)
+    found = table(report, "criteria", COLUMNS, counts=_counts)
     if found is None:
         return None
     rows = []
     for line, cells in found:
         number, _, status, capture = [*cells, "", "", "", ""][:4]
-        rows.append({"line": line, "number": number.strip("*`#. "), "status": re.sub(r"[^a-z]", "", status.lower()), "capture": capture})
+        rows.append({"line": line, "number": number.strip("*`#. "), "status": _word(status), "capture": capture})
     return rows
 
 

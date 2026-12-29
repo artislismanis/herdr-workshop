@@ -157,8 +157,8 @@ def _peak_context(events: list[dict[str, Any]]) -> list[str]:
     return ["Peak context by step, input tokens:", *lines] if lines else []
 
 
-def _waits(events: list[dict[str, Any]], work: Work) -> list[tuple[float, bool]]:
-    """From each stop to the first thing you did about it: the working seconds, and whether all of it was out of hours."""
+def _waits(events: list[dict[str, Any]], work: Work) -> list[float]:
+    """From each stop to the first thing you did about it, in working seconds."""
     stopped: dict[tuple[str, str], float] = {}
     found = []
     for e in events:
@@ -168,9 +168,7 @@ def _waits(events: list[dict[str, Any]], work: Work) -> list[tuple[float, bool]]
         elif e["type"] in ("operator_answered", "operator_retried", "merged") or ended_as(e) in ("merged", "released", "dropped"):  # it moved on without you
             stopped.pop(run, None)
         elif e["type"] == "intervened" and run in stopped:
-            start, end = stopped.pop(run), spent_at(e)
-            waited = working(start, end, work)
-            found.append((waited, end > start and not waited))
+            found.append(working(stopped.pop(run), spent_at(e), work))
     return found
 
 
@@ -180,28 +178,30 @@ def _work_items(events: list[dict[str, Any]]) -> set[tuple[str, str]]:
     return {(e["repo"], e["key"].removeprefix("prep-")) for e in ran if e["repo"] != "chat" and (e["repo"], e["key"]) != ("workshop", "lead")}
 
 
-def _intervention_figures(events: list[dict[str, Any]], work: Work) -> tuple[dict[str, Any], int]:
-    """How often you stepped in, where, and how long stops waited for you. Also how many of those waits were wholly out of hours."""
+def _intervention_figures(events: list[dict[str, Any]], work: Work) -> dict[str, Any]:
+    """How often you stepped in, where, and how long stops waited for you."""
     acted = [e for e in events if e["type"] == "intervened"]
     if not acted:
-        return {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0}, 0
+        return {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0, "waits_left_out": 0}
     # Nothing was recorded before the first one, so work items that were over by then would only dilute the figure.
     since = events[events.index(acted[0]):]
     work_items = len(_work_items([e for e in since if e["type"] in ("spent", "intervened")]))
     where = Counter(f"{e['what']} at {e['step']}" if e["step"] else e["what"] for e in acted)
     waits = _waits(events, work)
-    found = {"count": len(acted), "per_work_item": len(acted) / work_items, "where": dict(where.most_common()), "median_wait_minutes": median(waited for waited, _ in waits) / 60 if waits else None, "stops_measured": len(waits)}
-    return found, sum(out for _, out in waits)
+    worked = [waited for waited in waits if waited]
+    return {"count": len(acted), "per_work_item": len(acted) / work_items, "where": dict(where.most_common()), "median_wait_minutes": median(worked) / 60 if worked else None, "stops_measured": len(waits), "waits_left_out": len(waits) - len(worked)}
 
 
 def _interventions(events: list[dict[str, Any]], work: Work) -> list[str]:
-    found, out_of_hours = _intervention_figures(events, work)
+    found = _intervention_figures(events, work)
     if not found["count"]:
         return []
     lines = [f"Interventions per work item: {found['per_work_item']:.2f} ({found['count']} in all)"]
     lines += ["Where you stepped in:", *(f"  {n} x {what}" for what, n in list(found["where"].items())[:5])]
     if found["stops_measured"]:
-        lines.append(f"Median wait on you: {found['median_wait_minutes']:.0f} min of working time, over {found['stops_measured']} stops, {out_of_hours} of them wholly out of hours")
+        median_wait, left_out = found["median_wait_minutes"], found["waits_left_out"]
+        said = f"none, as no stop has any working time ({left_out} left out)" if median_wait is None else f"{median_wait:.0f} min of working time, over {found['stops_measured'] - left_out} stops, {left_out} more left out with no working time"
+        lines.append(f"Median wait on you: {said}")
     return lines
 
 
@@ -652,7 +652,7 @@ def stats_data(events: list[dict[str, Any]], work: Work = WORK) -> dict[str, Any
     """The headline figures as data, for a session that drives workshop. The text of `stats` renders from the same helpers. Sections for tuning by a person (shadow verdicts, outcomes by month, cache writes, setup tokens, peak context, cost split, prepare cost by size) stay text only. The findings' outcomes, which later changes to review are judged on, the scorers' grades, and the rated risk against review's come with both."""
     spent = [e for e in events if e["type"] == "spent"]
     head, _, _ = _headline(events, spent)
-    interventions, _ = _intervention_figures(events, work)
+    interventions = _intervention_figures(events, work)
     tables = {name: {row: _rounded(rows) for row, rows in sorted(_by(spent, key).items())} for name, key in (("by_step", _step_of), ("by_model", _model_of), ("by_repo", _repo_of), ("by_work_item", _work_item_of))}
     return {
         "work_items_finished": head["finished"],

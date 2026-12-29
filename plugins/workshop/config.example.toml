@@ -19,14 +19,15 @@
 # max_load = 0                # 0 is off. While the load on the machine over the last minute is above this, no new work items or sweeps start. The number of cores is a fair start
 # done_hours = 24             # how long finished work stays on Delivery and Review
 # comment_prefix = "[ai]"     # starts everything workshop posts, so it never reads as your comment. Can't be empty
-# max_usd = 0                 # 0 is off. A run that has spent this stops for you, with a notice at 80%. docs/reference/cost-and-trust.md, Cost
-# budget_stop = true          # false: a notice at 100% instead of the stop. A repo's table can set it too
+# max_usd = 0                 # 0 is off. Notices at 80% and 100% of this. One stop for you at 200%. docs/reference/cost-and-trust.md, Cost
+# budget_stop = true          # false: the notices and no stop. A repo's table can set it too
 # prose_skill = "say-less:prose"  # the skill the prompts tell agents to load for cards, PR text and replies. A repo's table can set it too. Doctor warns where it isn't installed
 # update_checkouts = true    # false: the tick fetches each repo but never moves its main checkout. See the how-to: Run on a schedule
 # quiet_minutes = 20          # a working agent whose pane and branch show nothing new this long is told to carry on, once
 # herdr_socket = "~/.config/herdr/herdr.sock"  # the herdr server workshop lives on: `herdr session list` prints a named session's path. Change it only with no run in progress, as the new server doesn't know their agents. Never taken from HERDR_SOCKET_PATH, and doctor warns when it differs from the shell's
 # prompt_minutes = 10         # an agent at a prompt in its pane this long stops the run for you
 # stall_minutes = 45          # a working agent with no new commit this long gets a stalled mark on the board. It never stops the run
+# agents_skip_memory = ["~/MASTER_PROMPT.md"]  # memory files that agents of a run leave out. Their @ imports go too. Full paths, or paths that start with ~/. The Principal, lead chats and `workshop talk` still load them
 
 
 # ══ 1. Required ══════════════════════════════════════════════════════════════════════════════════

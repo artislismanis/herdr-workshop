@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from ..cost import RATES, breakdown, by_step, total
+from ..cost import RATES, by_step, total
 from ..events import ID, NAME, NUMBER, Event, Field, came_back
 from ..pipeline import EFFORT, EFFORTS
 from ..profiles import MODELS, model_rank
@@ -54,44 +54,42 @@ def forget(run: Run, step: dict[str, Any]) -> None:
         run.rungs.get(step["id"], {}).pop(key, None)
 
 
-def climbs(run: Run, step: dict[str, Any], retry: bool = False) -> bool:
+def _costed(entry: dict[str, Any], of_step: float) -> dict[str, float]:
+    """The dearest round of a step so far, and the spend that says so."""
+    return {"dearest": max(entry.get("dearest", 0.0), of_step - entry.get("counted", 0.0)), "counted": of_step}
+
+
+def _fitting(engine: Any, run: Run, step: dict[str, Any]) -> tuple[str, str, tuple[int, str] | None]:
+    """As `_next`, with no rung where the spend and a guess at the round don't fit: ladder.md, The budget."""
+    model, effort, rung = _next(run, step)
+    if rung is None or run.spend_stopped or not (limit := engine.budget_for(run)):
+        return model, effort, rung
+    events, word = engine.store.events(run), rung[1]
+    cost = _costed(run.rungs.get(step["id"], {}), by_step(events).get(step["id"], 0.0))["dearest"] * (1 if word in EFFORTS else _price(word) / _price(model))
+    spent, cap = total(events), limit * (2 if engine.budget_stops(run) else 1)
+    return model, effort, rung if (spent + cost <= cap if cost else spent < cap) else None
+
+
+def climbs(engine: Any, run: Run, step: dict[str, Any], retry: bool = False) -> bool:
     """Whether the next prompt of this step takes a rung, which needs a new agent. With `retry`, whether it would after one."""
     entry = run.rungs.get(step["id"], {})
-    return bool(entry.get("due") or retry and entry.get("given")) and _next(run, step)[2] is not None
+    return bool(entry.get("due") or retry and entry.get("given")) and _fitting(engine, run, step)[2] is not None
 
 
-def stops(engine: Any, run: Run, step: dict[str, Any]) -> bool:
-    """Takes the next rung where a build is due one, as it is about to be prompted. True where that didn't fit the budget, so the run stopped."""
+def climb(engine: Any, run: Run, step: dict[str, Any]) -> None:
+    """Takes the next rung where a build is due one that fits, as it is about to be prompted."""
     entry = run.rungs.get(step["id"], {})
     if not (by := entry.get("due")):
-        return False
-    events = engine.store.events(run)
-    of_step = by_step(events).get(step["id"], 0.0)
-    entry["dearest"] = max(entry.get("dearest", 0.0), of_step - entry.get("counted", 0.0))
-    entry["counted"] = of_step
-    model, effort, rung = _next(run, step)
-    bought = entry.pop("bought", False)  # you've answered the stop for this rung
+        return
+    model, effort, rung = _fitting(engine, run, step)
+    entry |= _costed(entry, by_step(engine.store.events(run)).get(step["id"], 0.0))
     if rung:
         number, word = rung
         key = "effort" if word in EFFORTS else "model"
-        onto = {"model": model, "effort": effort} | {key: word}
-        if (limit := engine.budget_for(run)) and not bought:
-            cost = entry["dearest"] * (_price(word) / _price(model) if key == "model" else 1)
-            spent, cap = total(events), run.budget_from + limit
-            if not (spent + cost <= cap if cost else spent < cap):
-                if engine.budget_stops(run):
-                    entry["bought"] = run.over_budget = True
-                    more = f", about ${cost:.2f} more," if cost else ""
-                    engine._wait(run, f"It has spent ${spent:.2f} of its ${cap:.2f} budget, and {step['id']} on rung {number}, {onto['model']} at {onto['effort']}{more} does not fit: {breakdown(events)}.", "budget")
-                    engine._block(run)
-                    return True
-                rung = None
-    if rung:
         entry[key] = word
-        entry["event"] = {"rung": number, **onto, "by": by}  # logged once the agent has its prompt
+        entry["event"] = {"rung": number, "model": model, "effort": effort, key: word, "by": by}  # logged once the agent has its prompt
         entry["stale"] = not step.get("fresh")
     entry["due"], entry["given"] = "", False
-    return False
 
 
 def _price(model: str) -> float:

@@ -6,7 +6,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 from hashlib import sha256
@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from .. import followups, short, stops, workstreams
 from ..backlog import SNAPSHOT
-from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
+from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
 from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
@@ -25,6 +25,7 @@ from ..finishing import here
 from ..launch import repo_of
 from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
+from ..prs import MINE
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
@@ -41,6 +42,9 @@ ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command bes
 NAMED = re.compile(r"[\w.-]+/[\w.:-]+")
 LINK = re.compile(r"https?://\S+")
 FOLLOW_ASK = "File a follow-up work item: "
+DRAFT_ASK = "A draft PR waits for your review: "
+POST_ASK = " has a draft waiting for you to post: "
+SUGGESTION_ASK = "Add this suggestion to "
 HOLDS = re.compile(r"^[-*\s]*\**Holds up:[ \t*]*([^\s*].*)$", re.MULTILINE)
 UNREADABLE = (Stop, PipelineError, ToolError, AttributeError, KeyError, IndexError, OSError, TypeError, ValueError)
 CLEAR_YES = frozenset("accept accepted agree agreed approve approved confirm confirmed lgtm ok okay y yeah yep yes yup".split())  # one of these first is a yes, whatever follows
@@ -161,6 +165,19 @@ def listed(folder: Path, runs: list[Run]) -> list[str]:
         return []
 
 
+def mend(state: dict[str, Any]) -> dict[str, Any]:
+    """STATE as read, with what isn't sound taken out."""
+    rows = state.get("rows")
+    state["rows"] = {ident: row for ident, row in rows.items() if sound_row(row)} if isinstance(rows, dict) else {}
+    for row in state["rows"].values():
+        row["since"] = row["since"] if dated(row.get("since")) else now()
+    if "merged" in state:
+        merged = state["merged"]
+        state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
+    state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
+    return state
+
+
 @contextmanager
 def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dict[str, Any]]:
     """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
@@ -168,15 +185,7 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
         fcntl.flock(held, fcntl.LOCK_EX)
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
-        rows = state.get("rows")
-        state["rows"] = {ident: row for ident, row in rows.items() if sound_row(row)} if isinstance(rows, dict) else {}
-        for row in state["rows"].values():
-            row["since"] = row["since"] if dated(row.get("since")) else now()
-        if "merged" in state:
-            merged = state["merged"]
-            state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
-        state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
-        yield state
+        yield mend(state)
         if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
             at = engine.store.write(STATE, state)
             if wrote is not None:
@@ -199,14 +208,15 @@ class Seen(NamedTuple):
     log: list[dict[str, Any]]
     logged: dict[tuple[str, str], list[dict[str, Any]]]
     wrote: list[int]
+    saved: Any = None  # the `owners.Saved` of that read
 
 
-def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> list[Found]:
-    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away."""
+def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save: bool = True) -> list[Found]:
+    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away. Without `save`, it writes nothing and takes no lock."""
     from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
-    with locked_state(engine, seen.wrote if seen else None) as state:
+    with locked_state(engine, seen.wrote if seen else None) if save else nullcontext(mend(read_state(engine.store, STATE))) as state:
         runs = seen.runs if seen else engine.store.all()
         asked = [principal_row(ident, row) for ident, row in state["rows"].items() if "card" in row]
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked, *other_comments.rows(engine, runs)]
@@ -224,10 +234,25 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None) -> li
             row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
             one.number = row["number"]
             one.choice, one.your_key = row.get("choice", ""), row.get("your_key", "")
-    saved = owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    saved = seen.saved if seen and seen.saved else owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
     for one in found:
         one.owner, one.owner_why = owners.owner_of(saved, one)
     return found
+
+
+def checked(engine: Engine, cfg: dict[str, Any]) -> tuple[list[Found], str]:
+    """Each open decision for a count, or what to check where they can't be read. It writes nothing and takes no lock."""
+    file = engine.store.state_path(STATE)
+    try:
+        if file.is_symlink():
+            file.stat()  # a broken link reads as no list, and so would count nothing: status.md
+        open_question(engine.store)
+    except UNREADABLE:
+        return [], str(file)
+    try:
+        return listing(engine, cfg, save=False), ""
+    except UNREADABLE:
+        return [], "workshop needs-you"
 
 
 def named_in(holds_up: str) -> set[str]:
@@ -274,7 +299,7 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
 
 
-def holding(engine: Engine, strict: bool) -> list[Found]:
+def holding(engine: Engine, strict: bool, runs: list[Run] | None = None) -> list[Found]:
     """Each open gate and question from the Principal, for the holds of a merge in merging.py. It takes no lock and writes nothing, unlike `listing`. With `strict`, a STATE that can't be read raises, as it can't tell there is no question. Without, it counts as empty."""
     store = engine.store
     path = store.state_path(STATE)
@@ -287,8 +312,8 @@ def holding(engine: Engine, strict: bool) -> list[Found]:
     except (OSError, ValueError, AttributeError) as failed:
         raise ToolError(f"{STATE} can't be read, so nothing merges: {failed}") from failed
     asked = [principal_row(ident, {"since": "", **row}) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and "card" in row]
-    runs = store.all()
-    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you"]
+    runs = store.all() if runs is None else runs
+    gates = [run for run in runs if not run.over and run.stands == "wait" and run.current and run.current["kind"] == "gate" and heading(run) == "Needs you" and not run.for_principal]
     if not gates:
         return asked
     log = by_run(store.history())
@@ -345,6 +370,14 @@ def ended_prs(store: Store) -> dict[str, str]:
     return seen | dict.fromkeys(read_state(store, MERGED_PRS), "merged")
 
 
+def gone_prs(store: Store, urls: set[str]) -> set[str]:
+    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    prs = read_state(store, SNAPSHOT).get("prs", {})
+    items = prs.get("items", [])
+    whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
+    return urls & set(ended_prs(store)) | (urls - {p["url"] for p in items} if whole else set())
+
+
 def work_items_of(runs: list[Run]) -> dict[str, str]:
     """The work item each run is about, by the run's name. A run from a PR is about the work item of its delivery."""
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
@@ -394,7 +427,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     if not seen:
         events = engine.store.history()
         seen = Seen(Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)), engine.store.all(), events, by_run(events), [])
-    standing, runs, log, logged, _ = seen
+    standing, runs, log, logged, *_ = seen
     waits = waiting_on(runs)
     in_already, dropped = (read_state(engine.store, file) for file in (MERGED_PRS, DROPPED))
     merging = entries(engine, MERGING)
@@ -423,7 +456,8 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             folder = engine.store.files(run)
             if (folder / MERGES).exists() and (urls := listed(folder, runs)) and any(merging.get(url, {}).get("run") == name(run) for url in urls):
                 continue  # your go is given, and one of them still waits for checks
-            one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, row.group != "Needs you", waits, logged)
+            aside = row.group != "Needs you" if run is row.run else row.group not in ("Needs you", "Snoozed") or standing.dozes(name(run), name(run), change_of(run), run)
+            one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, aside, waits, logged)
             names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
             one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
@@ -480,7 +514,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
         one.why_now = [engine.next_action(run)]
     elif run.stands not in ("stop", "wait"):
         one.kind = "draft"
-        one.ask = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f"{run.key} has a draft waiting for you to post: {run.pr}"
+        one.ask = f"{DRAFT_ASK}{run.pr}" if engine.reviewable(run) else f"{run.key}{POST_ASK}{run.pr}"
         one.why_now = [engine.next_action(run)]
     else:
         gate = run.stands == "wait" and bool(run.current) and run.current["kind"] == "gate"

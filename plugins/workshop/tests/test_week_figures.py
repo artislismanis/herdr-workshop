@@ -88,7 +88,7 @@ class Figures(unittest.TestCase):
                 ends = {f"a/{e['key'].removeprefix('prep-')}": (e["type"], e["at"][:10]) for e in past if e["type"] in ("claimed", "dropped") and not e["key"].startswith(("rev-", "ci-"))}
                 dropped = {name for name, end in ends.items() if end[0] == "dropped" and end[1] >= days[0]} - work_items
                 paid, lost = sum(e["usd"] or 0 for m in merges for e in m.spent), sum(whole["by_work_item"].get(name, {"usd": 0})["usd"] for name in dropped)
-                waited = sum(seconds for seconds, _ in _waits(same, WORK)) / 60
+                waited = sum(_waits(same, WORK)) / 60
                 causes = {f"{source}: {cause}": n for source, some in data["send_back_causes"].items() for cause, n in some.items()}
                 step = found["cost", 3]["figure"].removeprefix("Dearest step: ")
 
@@ -110,6 +110,18 @@ class Figures(unittest.TestCase):
                 compared += merged
                 self.assertEqual({place: found[place][side] for place in wanted}, wanted)
         self.assertGreater(compared, 200)
+
+    def test_your_review_is_in_no_time_row_and_stays_in_the_cost_rows(self):
+        at = MONDAY - 3 * DAY + 12 * 3600  # a Friday, in working hours
+        steps =(("your-review", 500, 9.0), ("build", 30, 2.0), ("qa-fix", 20, 1.0), ("ai-review", 10, 1.0))
+        stopped = [ev(at, "stop", "50", reason="x", reason_code="question"), ev(at + 3600, "intervened", "50", what="retry", step="")]
+        found = rows([*weeks(1, 0), *(spent(at, "000", usd, step, minutes) for step, minutes, usd in steps), *stopped])
+        self.assertEqual([found["time", n]["figure"] for n in (1, 2, 3)], ["waits on you", "build", "qa-fix"])
+        waited = sum(_waits(stopped, WORK)) / 60
+        self.assertEqual(found["time", 1]["now"], waited)
+        self.assertEqual(found["cost", 1]["now"], 1.0)
+        merged = rows([*(spent(at, "50", usd, step) for step, _, usd in steps), ev(at + 9, "merged", "50")])
+        self.assertEqual((merged["cost", 1]["now"], merged["cost", 3]["figure"], merged["cost", 3]["now"]), (13.0, "Dearest step: your-review", 9.0))
 
     def test_the_same_log_gives_the_same_rows_and_no_text_and_a_thin_week_is_never_amber(self):
         places = rows([]).keys()

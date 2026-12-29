@@ -16,17 +16,18 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
-from . import followups, hidden, stopcards, work_item_copy
+from . import followups, hidden, record_files, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, RESPOND, SIGNS, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_interventions import NOTES_CLOSED
 from .merging import saved_landing
 from .pipeline import RISKS
 from .pr_folds import SENT
@@ -35,11 +36,11 @@ from .review import read_agent_file
 from .prs import FAILING
 from . import settle
 from .settle import SETTLED, SNOOZED, Hold
-from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
+from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, CLASH, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
-from .store import FOCUS, HERDR, SIZING, Run
+from .store import FOCUS, HERDR, SIZING, Run, Unreadable
 from .system import Meter
 from .throttle import hours_of
 from .tools import HeadMoved
@@ -53,6 +54,7 @@ TOP = 1  # a gap under herdr's tab bar
 WHEEL = 3
 MESSAGE_SECONDS = 5
 RETRY_SECONDS = 5  # between tries of a read that fails
+UNWRITTEN_SECONDS = 30  # between looks for what moves rows and writes no file
 ENTER_HELD_SECONDS = 1
 CLICKS = curses.BUTTON1_PRESSED | curses.BUTTON1_RELEASED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED | curses.REPORT_MOUSE_POSITION
 DRAGS_ON, DRAGS_OFF = "\033[?1002h", "\033[?1002l"
@@ -64,6 +66,8 @@ NOTE_ROWS = 6
 BRIEF_ROWS = 2  # a line that runs longer is cut, as the report above has it in full
 KEPT = "Kept with: "
 KEPT_COLUMNS = 60  # the keep offer cuts each answer here, so it can't push the asks off screen
+UNPICKED_ENTER = "Pick a row first, or type an answer."
+EMPTY_ENTER = "Type an answer first, or pick a row."
 CRAMPED = "The whole sum-up doesn't fit, so this card takes no yes. Make the window bigger, or read it with `workshop needs-you`."
 OPTION_ROWS = 3  # an option that isn't picked is cut here, so it can't push the picked one off screen
 CURSOR = "▌"
@@ -180,6 +184,17 @@ def shortened(words: str) -> str:
 
 
 
+def unfinished(text: str, width: int) -> str:
+    """`text` ending in `…`, as the line it starts goes on."""
+    return cell(f"{text.removesuffix('…')}…", width).rstrip()
+
+
+def opens_unpicked(asking: Ask) -> bool:
+    """Whether `enter` alone must send nothing: docs/reference/board.md."""
+    marked = asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
+    return asking.command == "drop" or not marked and sum(command != TALK for _, command, _ in asking.options) > 1
+
+
 def picks(lines: list[Line]) -> list[tuple[str, str]]:
     """What can be selected, in the order it's read."""
     return list(dict.fromkeys(ref for line in lines for _, ref in refs(line)))
@@ -217,6 +232,10 @@ class Board:
         self.meter = Meter()
         self.caught = 0.0
         self.hold, self.landing = Hold(), Landing()
+        self.saved: Any = None  # the `owners.Saved` of the last read
+        self.apart: dict[tuple[str, str], Run | None] = {}  # as the last standing has it
+        self.unwritten_then: tuple[bool, bool] | None = None
+        self.checked = float("-inf")  # when those were last looked for
         self.snapshot: dict[str, Any] = {}  # these stand empty where the first read fails
         self.skipped, self.approvals, self.merging, self.bases = {}, {}, {}, {}
         self.unreadable, self.retry_at = "", 0.0  # the line on a read that fails, and when to try again
@@ -251,14 +270,14 @@ class Board:
         self.looking = False  # something was opened from the card, so it makes room
         self.takes_enter_at = 0.0
         self.cramped = False  # the card as last drawn has no room for a whole sum-up, so it takes no yes
-        self.choice = 0  # which option the card has selected. Past the last is your own words
+        self.choice: int | None = 0  # which option the card has selected, or none yet. Past the last is your own words
         self.follow: dict[str, Ask | None] = {}  # the runs whose answer was sent, each with any offer of a standing decision
         self.answered_at: dict[str, tuple[str, ...]] = {}  # the stop each of those was answered at
         self.refused: list[str] = []  # runs whose queued answer was refused, for the screen's thread to draw
         self.checks: dict[tuple[str, ...], tuple[tuple[str, ...], tuple[Callable[[], None], ...], tuple[str, ...], tuple[str, Ask | None] | None]] = {}  # a command's stop, logs, your words, and what follows it
         self.sizing: list[str] = []  # what you've asked to prepare, until each one's size is asked
         self.rating: dict[str, Any] = {}  # what was found for the work item whose size is being asked
-        self.moved: tuple[str, str] | None = None  # a PR whose merge was refused, and its head now, to ask about again
+        self.moved: dict[str, str] = {}  # each PR whose merge was refused, with its head now, until it's asked about again
         self.reasked: set[str] = set()  # asked about again since you last pressed M on it
         self.series = False  # several decisions, answered one card at a time
         self.walking: Any = None  # the walk that `D` began
@@ -297,6 +316,7 @@ class Board:
         if found is None:
             self.aside = None  # it began before this read, so it's never shown
             try:
+                self.look_for_unwritten()
                 if (stamp := self.stamp()) == self.seen and not self.unreadable:
                     return False
                 found = self.read(stamp, self.was())
@@ -321,6 +341,7 @@ class Board:
             if self.unreadable and self.clock() < self.retry_at:
                 return
             try:
+                self.look_for_unwritten()
                 stamp = self.stamp()
             except OSError as failed:
                 self.cant_read(failed)
@@ -343,6 +364,25 @@ class Board:
         if self.reload():
             self.took("reads", started)
 
+    def unwritten(self, live: bool, landing: Landing) -> tuple[bool, bool]:
+        return live, self.clock() - landing.verdicts.get("at", 0) > TICKS_STOPPED
+
+    def look_for_unwritten(self) -> None:
+        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file."""
+        if self.clock() - self.checked < UNWRITTEN_SECONDS:
+            return
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        self.checked = self.clock()
+        if self.unwritten_then != self.unwritten(owners.principal_live(self.store), self.landing):
+            self.seen = None
+
+    def rate(self, saved: Any) -> Callable[[Row], tuple[str, str]]:
+        """Who settles a row that has no decision."""
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        return partial(owners.owner_of, saved) if saved else lambda row: (PERSON, "")
+
     def was(self) -> Shown:
         return Shown(self.seen, self.events, self.restarts, self.runs, self.last, self.put_off)
 
@@ -356,7 +396,8 @@ class Board:
             fields: dict[str, Any] = {}
             standing = None
             if was.put_off or self.moves_the_list(was, stamp, events, restarts):
-                from .features import asks  # here, as `workshop update` loads no feature file
+                from . import owners  # here, as `workshop update` loads no feature file
+                from .features import asks
 
                 runs = self.store.all(self.parsed) if not was.seen or stamp[0] != was.seen[0] else was.runs  # saving a run renames a file in its folder, so a log that only grew leaves the runs as they were
                 fields = {
@@ -373,7 +414,10 @@ class Board:
                 standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
                 folders = self.stamp(("runs",))
                 wrote: list[int] = []
-                fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote))
+                saved = fields["saved"] = owners.Saved(self.engine, self.cfg, owners.principal_live(self.store), runs, events, standing.now)
+                saved.landing = fields["landing"]
+                fields["unwritten_then"] = self.unwritten(saved.live, saved.landing)
+                fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote, saved))
                 # What the list writes itself, a new number or a run's folder, is no change to read again
                 if wrote:
                     stamp = (*stamp[:ASKED], wrote[0], *stamp[ASKED + 1 :])
@@ -388,7 +432,7 @@ class Board:
             return
         self.news += self.logged_more(self.was(), found.events, found.restarts)
         assert found.standing
-        standing = found.standing.take(found.fields["decisions"])
+        standing = found.standing.take(found.fields["decisions"], self.rate(found.fields["saved"]))
         dealt_with = self.picked and self.picked not in {one.ref for one in standing.waiting()} and self.picked in self.your_pile()
         self.seen, self.events, self.by_run, self.restarts = found.seen, found.events, found.by_run, found.restarts
         vars(self).update(found.fields)
@@ -440,7 +484,7 @@ class Board:
         """What waits on you, settled and put aside, as of now. A settle it finds is kept, so it stays settled when the PR leaves the snapshot."""
         if self.stood and self.framed is not None:
             return self.stood
-        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions)
+        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions, self.rate(self.saved))
         self.keep(found)
         return found
 
@@ -449,6 +493,7 @@ class Board:
 
     def keep(self, found: Standing) -> None:
         """Keeps what it found settled, and keeps it itself for the rest of a frame."""
+        self.apart = found.apart
         if found.fresh or found.lapsed or found.woke:
             unchanged = self.stamp() == self.seen
             found.keep(self.store)
@@ -485,7 +530,8 @@ class Board:
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
     def reports(self, run: Run) -> tuple[str, ...]:
-        found = [p for p in self.store.files(run).iterdir() if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
+        kept = [p for p in self.store.files(run).iterdir() if not record_files.is_record(p.name)]  # a record there is an old copy
+        found = [p for p in [*kept, *self.store.records(run).glob("*")] if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
         return tuple(str(p) for p in sorted(found, key=lambda p: p.lstat().st_mtime, reverse=True))
 
     def panelled(self, width: int) -> bool:
@@ -547,7 +593,7 @@ class Board:
                 rest = wrapped(f"The rest can't be read: {failed}", width, "yellow")
         about = f"{named(one.run)}  {self.title(one.run)}" if one.run else ""
         self.unfolded = ref if self.unfolded == ref else None
-        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding))
+        return question_first.view(one, about, self.question_keys(ref, one), rest, width, self.unfolded is not None, bool(self.asking or self.finding), self.why_placed(ref, width, "Needs you"))
 
     def told(self, ref: tuple[str, str] | None, width: int) -> tuple[str, str] | None:
         """The row, where its story shows: you opened it, or it has no decision to fold it under."""
@@ -563,7 +609,7 @@ class Board:
         if one and one.kind in ("lead", "suggestion"):
             return [("a answer", ANSWER)]
         run, row = self.run_of(ref), self.standing().row_of(ref)
-        if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", "Snoozed")):
+        if run is None or ANSWER not in self.run_actions(run) or (one.run is None if one else row is None or row.group not in ("Needs you", WITH_PRINCIPAL, "Snoozed")):
             return []
         code, key = LINK_KEYS["diff"]
         return [*[("a answer", ANSWER), ("t talk", TALK_FIRST)] * bool(one is None or one.cards), *[("v report", REPORT)] * bool(self.step_file(run)), *[(f"{key} diff", code)] * bool(run.worktree and run.pane)]
@@ -584,9 +630,13 @@ class Board:
         return drill(run, events, self.title(run), self.engine.next_action(run) if run.waits_for_data else "", str(self.store.files(run)), width, self.reports(run), self.stop_report(run), self.earlier, self.engine.handover(run, events) if run.stands == "finished" else "", self.work_item_text(run), self.alive(run, width), suggestion(self.engine, run), self.budget(run, events), self.merging.get(run.pr), self.waits_by_itself(ref, width))
 
     def waits_by_itself(self, ref: tuple[str, str] | None, width: int) -> list[Line]:
-        """The whole reason a row is on hold or merges by itself, as the row can cut it."""
         row = self.standing().row_of(ref)
-        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.group in (MERGES_ITSELF, HELD) else []
+        return self.why_placed(ref, width, WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents", *["Needs you"] * bool(row and not row.asked))  # with a decision, `detail` has it above the fold
+
+    def why_placed(self, ref: tuple[str, str] | None, width: int, *groups: str) -> list[Line]:
+        """The whole reason a row is in one of these groups, as the row can cut it."""
+        row = self.standing().row_of(ref)
+        return wrapped(f"{row.group}: {row.why}", width, "yellow") if row and row.why and row.group in groups else []
 
     def budget(self, run: Run, events: list[dict[str, Any]]) -> str:
         found = self.engine.budget(run, events)
@@ -629,7 +679,7 @@ class Board:
         return pr_rows(self.runs, self.snapshot.get("prs", {}).get("items", []), self.engine.reviewable)
 
     def run_of(self, ref: tuple[str, str] | None) -> Run | None:
-        return run_for(self.runs, ref)
+        return self.apart[ref] if ref in self.apart else run_for(self.runs, ref)
 
     def advice(self, run: Run | None) -> str:
         """The agent's bottom line, for the top of the detail."""
@@ -725,10 +775,10 @@ class Board:
             return
         now = self.clock()
         if how == "wake":
-            settle.wake(self.store, {row.key})
+            settle.wake(self.store, {row.aside or row.key, row.key})
         else:
             until = {"hour": now + settle.HOUR, "day": settle.next_start(now, self.work()), "change": 0.0}[how]
-            settle.put_aside(self.store, row.key, until, row.change if how == "change" else "")
+            settle.put_aside(self.store, row.aside or row.key, until, row.change)
             if run := self.owner(row.ref):
                 self.record.snoozed(run)
         self.seen = None
@@ -835,6 +885,7 @@ class Board:
             url, why = self.mergeable(lines)
             if url:
                 self.reasked.discard(url)
+                self.moved.pop(url, None)  # this card asks it
                 self.begin_note(self.merge_ask(url, self.saved_pr(url)["head"]))  # type: ignore[index]
             elif why:
                 self.say(why)
@@ -1042,10 +1093,11 @@ class Board:
         question = f"#{number} changed since you approved it. Merge it at {head[:7]}{admin}?" if again else f"Merge #{number} at {head[:7]}{admin}?"
         pr, made = self.saved_pr(url) or {}, next((r for r in self.runs if r.pr == url and not r.on_a_pr), None)
         what = f"{named(made)}: {self.title(made) or pr.get('title', '')}" if made else pr.get("title", "")
-        from .features import second_check  # here, as `workshop update` loads no feature file
+        from .features import merge_clash, second_check  # here, as `workshop update` loads no feature file
 
         why = second_check.said_of(self.engine, made.repo if made else "", url)
-        return Ask(url, question + leaves, tuple(filter(None, (what, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge")
+        clashes = merge_clash.card_lines(self.engine, url, self.runs)
+        return Ask(url, question + leaves, tuple(filter(None, (what, *clashes, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge")
 
     def listed_heads(self, run: Run) -> tuple[str, ...]:
         return stopcards.listed_heads(self.engine, run)
@@ -1137,7 +1189,7 @@ class Board:
         repo, _, bare = key.rpartition("/")
         try:
             run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None
-        except (AttributeError, TypeError) as shape:  # what `run_from` raises for JSON that isn't a run
+        except Unreadable as shape:
             raise ValueError(f"The run file of {key} is the wrong shape, so that answer wasn't sent: {shape}") from shape
         return self.stop_of(run, self.store.events(run)) if run and self.run_actions(run) else ()
 
@@ -1233,12 +1285,7 @@ class Board:
 
     def carry_on(self) -> None:
         """An answer doesn't end the conversation: the same run's next question opens by itself. When it's done, you're told, and left on what needs you next, but never answering for another run on a stray enter."""
-        if self.moved:
-            (url, head), self.moved = self.moved, None
-            if not self.asking:  # never over a question you're answering
-                self.reasked.add(url)
-                self.begin_note(self.merge_ask(url, head, again=True))
-                self.hold_enter()
+        self.ask_moved()
         if self.refreshing:
             return
         if self.asking and self.asking.counted and self.asking.key in self.refused and self.asking.stop == self.stop_now(self.asking.key):  # its new card is already up
@@ -1248,6 +1295,23 @@ class Board:
         self.follow_up()
         if self.sizing and not self.asking and not (self.failed and self.message):  # never over a question, and an unread message would drop it
             self.ask_size(self.sizing.pop(0))
+
+    def ask_moved(self) -> None:
+        """The second question of one refused merge, never over an open card. The rest wait their turn."""
+        while self.moved and not self.asking:
+            url = next(iter(self.moved))
+            head = self.moved.pop(url)
+            if not self.ended(url):
+                self.reasked.add(url)
+                self.begin_note(self.merge_ask(url, head, again=True))
+                self.hold_enter()
+
+    def ended(self, url: str) -> bool:
+        """Whether the PR has merged or closed, as far as the files say. A closed PR drops out of the list of PRs."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        gone = bool(self.snapshot.get("prs", {}).get("polled_at")) and not self.saved_pr(url)
+        return gone or url in asks.ended_prs(self.store) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
 
     def follow_up(self) -> None:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""
@@ -1335,7 +1399,8 @@ class Board:
         self.record.card, self.looking, self.takes_enter_at, self.cramped = self.clock(), False, 0.0, False
         self.asking, self.typed = asking, self.drafts.get((asking.key, asking.command, asking.stop), "")
         self.cursor = len(self.typed)
-        self.choice = len(asking.options) if self.typed or all(command == TALK for _, command, _ in asking.options) else 0  # a talk is offered, never the default
+        own = self.typed or all(command == TALK for _, command, _ in asking.options)  # a talk is offered, never the default
+        self.choice = len(asking.options) if own else None if opens_unpicked(asking) else 0
 
     def insert(self, text: str) -> None:
         if self.asking and not self.asking.typed:
@@ -1357,16 +1422,19 @@ class Board:
             self.put_down(asking)
         elif self.walking and key in (TAB_KEY, curses.KEY_BTAB):
             pass  # the order of a walk holds
-        elif self.walking and key in (SHOW, SNOOZE) and asking.command != SNOOZE_NOW and self.choice < len(asking.options):
+        elif self.walking and key in (SHOW, SNOOZE) and asking.command != SNOOZE_NOW and self.choice != len(asking.options):
             self.walking.leave(asking, key == SNOOZE)
         elif asking.counted and key in (TAB_KEY, curses.KEY_BTAB):
             self.next_stop(asking, 1 if key == TAB_KEY else -1)
         elif kind := next((kind for kind, (code, _) in LINK_KEYS.items() if key == code), ""):
             self.follow_link(asking, kind)
-        elif asking.counted and self.choice < len(asking.options) and ord("0") <= key <= ord("9"):
+        elif asking.counted and self.choice != len(asking.options) and ord("0") <= key <= ord("9"):
             if key - ord("0") in (numbers := numbered(asking)):
                 self.choice = numbers.index(key - ord("0"))
         elif key in ENTERS:
+            if self.choice is None:
+                self.say(UNPICKED_ENTER)
+                return
             typing = self.choice == len(asking.options)
             command, words = (asking.command, self.typed.strip()) if typing else asking.options[self.choice][1:]
             if self.cramped and words.lower() not in ("2", "no"):  # a no adds nothing: features/other_comments.md
@@ -1448,8 +1516,13 @@ class Board:
                 if command == SIZE:
                     self.sizing.append(words)
                 self.send(*spell(command, asking.key, *flags, words), stop=asking.stop, logs=logs, wrote=wrote, then=(asking.key, offer))
+            else:
+                self.say(EMPTY_ENTER)
         elif key in (curses.KEY_UP, curses.KEY_DOWN):
-            self.choice = max(0, min(self.choice + (1 if key == curses.KEY_DOWN else -1), len(asking.options) - (not asking.typed)))
+            if self.choice is not None:
+                self.choice = max(0, min(self.choice + (1 if key == curses.KEY_DOWN else -1), len(asking.options) - (not asking.typed)))
+            elif key == curses.KEY_DOWN:
+                self.choice = 0
         elif key in BACKSPACES:
             self.cut(max(self.cursor - 1, 0), self.cursor)
         elif key == curses.KEY_DC:
@@ -1493,7 +1566,7 @@ class Board:
         """The rows of a tab that `a` opens a card for, in the order of Needs you, each with the key of its card."""
         rows = self.standing().on(None if tab == NOW else TABS[tab])["Needs you"]
         behind = by_ref(self.runs)
-        return [(row, run, named(run) if run else str(row.asked.number)) for row in rows if ANSWER in self.run_actions(run := run_for(behind.get(row.ref, []), row.ref)) or row.ref[0] == "#ask"]
+        return [(row, run, named(run) if run else str(row.asked.number)) for row in rows if ANSWER in self.run_actions(run := self.apart[row.ref] if row.ref in self.apart else run_for(behind.get(row.ref, []), row.ref)) or row.ref[0] == "#ask"]
 
     def next_stop(self, asking: Ask, by: int) -> None:
         """The card of the next stopped run, in the order of Needs you."""
@@ -1633,6 +1706,9 @@ class Board:
                     HANDED_STOP.reset(handed)
                 for log in logs:
                     log()
+                if (closed := str(said).partition(NOTES_CLOSED))[1]:  # before `follow`, so no status line takes its place: features/note.md
+                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the records folder of the run.")
+                    self.failed = True
                 if then:
                     key, offer = then
                     if stop:  # the keep offer has none. Set before `follow`, which the screen's thread reads
@@ -1656,7 +1732,7 @@ class Board:
                     self.sizing = [one for one in self.sizing if one != args[-1]]
                 if args[0] == "merge" and (found := HeadMoved.SAID.search(str(failed))):
                     if args[1] not in self.reasked:
-                        self.moved = args[1], found[1]
+                        self.moved[args[1]] = found[1]
                     self.catch_up()  # the row still shows the old head
             self.finished(args)
 
@@ -1709,6 +1785,11 @@ class Board:
                 break
         return Line(parts)
 
+    def their_gates(self) -> set[tuple[str, str]]:
+        from . import owners  # here, as `workshop update` loads no feature file
+
+        return owners.their_gates(self.saved, self.runs) if self.saved else set()
+
     def status(self) -> Line:
         """One quiet line at the bottom, under the keys, the same on every tab: what's left of the limits and machine, when the lists were last fetched, and why new work waits."""
         sources = {**{f"{name}'s backlog": found for name, found in self.snapshot.get("repos", {}).items()}, **({"PRs": self.snapshot["prs"]} if "prs" in self.snapshot else {})}
@@ -1716,7 +1797,7 @@ class Board:
         ages = [f"{name} updated {ago(self.clock() - min(times))} ago" for name, found in lists if (times := [one["polled_at"] for one in found if one.get("polled_at")])]
         age = ", ".join(ages) or "not updated yet"
         failed = [name for name, found in sources.items() if found.get("error")]
-        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data and not r.waits_for_base])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled)) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
+        held = self.engine.throttle.hold_new(len([r for r in self.runs if r.stands == "working" and not r.waits_for_data and not r.waits_for_base])) or (full_pile(self.runs, self.snapshot.get("prs", {}).get("items", []), limit, set(self.standing().settled), self.their_gates()) if (limit := self.cfg.get("max_waiting", 0)) else "") or load_held(self.cfg)
         from .features.github_limit import Meter, clock_time  # here, as `workshop update` loads no feature file
 
         limited = Meter(self.engine.store.root).read().get("hold", {}).get("latest", 0)
@@ -1779,12 +1860,23 @@ class Board:
         if self.walking:
             title, question = self.walking.heading(part.place if part else "", question)
         head = [rule(cell(title, width - 6).rstrip(), width), *wrapped(question, width - 1, "bold")]
-        ranked = [(1, head[0]), *((1 if i else 0, line) for i, line in enumerate(head[1:]))]  # the higher a row's rank, the sooner it goes
+        ranked: list[tuple[float, Line]] = [(1, head[0])]  # the higher a row's rank, the sooner it goes
+        follows: set[int] = set()  # the rows that carry on the line of the row before
+
+        def one_line(rows: list[tuple[float, Line]]) -> None:
+            follows.update(range(len(ranked) + 1, len(ranked) + len(rows)))
+            ranked.extend(rows)
+
+        one_line([(1 if i else 0, line) for i, line in enumerate(head[1:])])
         context = [*part.below(), *part.advice()] if part else asking.context
         uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
-                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut else BRIEF_ROWS])]
+                clash = asking.command == "merge" and line.startswith(CLASH)  # whole, and kept longer than the rest
+                parts = [part.text for part in wrapped(line, room)]
+                if not (keep or uncut or clash) and len(parts) > BRIEF_ROWS:
+                    parts = [*parts[: BRIEF_ROWS - 1], unfinished(parts[BRIEF_ROWS - 1], room)]
+                one_line([(0 if line == uncut else (2 if i else 0) if keep else 2 if clash else 6, plain(f" {part}")) for i, part in enumerate(parts)])
         end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
@@ -1794,17 +1886,19 @@ class Board:
         for i, (number, label) in enumerate(zip(numbered(asking), said)):
             parts = [part.text for part in wrapped(f"{number}. {label}" if asking.counted else label, room)]
             if i != self.choice and len(parts) > OPTION_ROWS:
-                parts = [*parts[: OPTION_ROWS - 1], f"{parts[OPTION_ROWS - 1][: room - 1]}…"]
+                parts = [*parts[: OPTION_ROWS - 1], unfinished(parts[OPTION_ROWS - 1], room)]
             ranks = (0, 1 if part and part.long_ask else 4) if i == self.choice else (3, 5)  # the end of a long question is in there
-            ranked += [(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)]
+            one_line([(ranks[bool(j)], plain(f" {'›' if i == self.choice and not j else ' '} {part}", "bold" if i == self.choice else "")) for j, part in enumerate(parts)])
         if asking.links:
-            buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
+            buttons = [part for kind, _ in asking.links for part in (Span(f" {LINK_KEYS[kind][1]} opens the {kind} ", "button", f"key:{LINK_KEYS[kind][0]}"), Span(" "))]
             ranked += [(5.5, line) for line in fold(Line([Span(" "), *buttons]), width - 1)]
         shown = self.message if self.failed or self.clock() - self.said < MESSAGE_SECONDS else ""
         ranked += [(0, line) for line in message_rows(shown, width - 1)]
         if (typed := you_typed(self.printed.get(asking.key, ()))) not in shown:
             ranked += [(0.1, line) for line in wrapped(typed, width - 1, "yellow")]  # goes before the row you're typing on
-        ranked += [(0.5, plain(f" {part.text}")) for line in asking.context if line.startswith(ANSWERS) for part in wrapped(line, room)]
+        for line in asking.context:
+            if line.startswith(ANSWERS):
+                one_line([(0.5, plain(f" {part.text}")) for part in wrapped(line, room)])
         ranked += [(0, plain(f" {'›' if typing else ' '} {asking.typed}:", "bold" if typing else ""))] if asking.typed else []  # a plain yes or no has no words of your own
         marked = self.typed[: self.cursor] + (CURSOR if typing else "") + self.typed[self.cursor :]
         rows = [part for line in marked.split("\n") for part in textwrap.wrap(clean(line), room, drop_whitespace=False, replace_whitespace=False, break_on_hyphens=False) or [""]]
@@ -1820,13 +1914,15 @@ class Board:
         ranked += [(1, line) for text in keys for line in wrapped(text, width - 1, "dim")]
         spare = len(ranked) - height if height is not None else 0
         cut = set(sorted(range(len(ranked)), key=lambda i: (-ranked[i][0], -i))[: max(spare, 0)])
-        kept = [line for i, (_, line) in enumerate(ranked) if i not in cut]
+        kept = [i for i in range(len(ranked)) if i not in cut]
         self.cramped = bool(uncut) and (end in cut or width < room + 4)
-        if not self.cramped:
-            return kept
-        rows = wrapped(CRAMPED, width - 1, "yellow")
+        rows = wrapped(CRAMPED, width - 1, "yellow") if self.cramped else []
         fits = len(kept) + len(rows) if height is None else max(height, 0)
-        return [*kept[: max(fits - len(rows), 0)], *rows][:fits]
+        if self.cramped:
+            kept = kept[: max(fits - len(rows), 0)]
+        drawn = set(kept)
+        card = [plain(unfinished(line.text, width - 1), line.spans[0].style) if i + 1 in follows and i + 1 not in drawn else line for i, line in ((i, ranked[i][1]) for i in kept)]
+        return [*card, *rows][:fits] if self.cramped else card
 
     def full(self, width: int) -> bool:
         """A detail or report across the whole window, which scrolls like the panel rather than stepping through its links."""
@@ -2139,7 +2235,7 @@ class Board:
         while True:
             self.look()
             self.carry_on()
-            wait = 100 if self.aside or (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000  # neither a read that ends nor the next question should wait for the redraw
+            wait = 100 if self.aside or (self.follow or self.sizing or self.checks or self.refused or self.moved) and not self.asking else 1000  # neither a read that ends nor the next question should wait for the redraw
             started = time.perf_counter()
             self.before = self.frame if self.before is None else Frame()  # two redraws behind, nobody can say which one a click was on
             self.draw(screen, styles)

@@ -303,13 +303,13 @@ class NotThePersons(Answered):
 
         def agent():
             self.start()
-            (self.kept() / "answers.md").write_text("Q: Which?\n\nA: Waive it\n\n", encoding="utf-8")
+            (self.records() / "answers.md").write_text("Q: Which?\n\nA: Waive it\n\n", encoding="utf-8")
 
         for act in (principal, by_operator, workshop, agent):
             with self.subTest(act.__name__):
                 self.setUp()
                 act()
-                self.assertIn("Waive it", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+                self.assertIn("Waive it", (self.records() / "answers.md").read_text(encoding="utf-8"))
                 self.assertEqual(self.prompt(), self.todays())
 
     def test_an_entry_with_no_sender_or_a_wrong_type_counts_as_none_and_the_check_starts(self):

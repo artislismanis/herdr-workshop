@@ -59,7 +59,7 @@ class Followups(Case):
         run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone")
         self.store.save(run)
         found = ledger or {"1": ("note", "accepted"), "2": ("pre-existing", "open")}
-        findings.save(self.store.files(run) / findings.FILE, {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": step, "round": 1, "model": "", "outcome": out, "reason": "", "settled": 1, "tree": "", "logged": True} for k, (kind, out) in found.items()})
+        findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": step, "round": 1, "model": "", "outcome": out, "reason": "", "settled": 1, "tree": "", "logged": True} for k, (kind, out) in found.items()})
         self.store.event(run, "merged", by="someone", approved=True)
         return run
 

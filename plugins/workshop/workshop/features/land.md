@@ -35,14 +35,15 @@ As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work
 
 ### Shared holds
 
-These four holds stop the tick and the Principal alike:
+These five holds stop the tick and the Principal alike:
 
 - An open gate names the work item or the PR.
 - An open question from the Principal names the work item or the PR.
 - You cancelled the merge of the PR with `workshop merge-cancel`. A new commit doesn't lift this. A new go from you does.
 - A `security` step on the PR was passed by hand, or went past with `send-to`. No later pass or restart lifts this. It holds a new PR from the same branch too.
+- Workshop [can't read a run file](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read), in any repo.
 
-None of them stops your own go, with one exception. Where a conflict fix follows your go, a `security` step passed by hand ends it. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
+None of them stops your own go, with two exceptions. Where a conflict fix follows your go, a `security` step passed by hand ends it. A run file that workshop can't read stops your go on any PR. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
 
 The tick and the Principal give the same reason. A new merge by the Principal is refused. A saved one waits, gives up its turn and goes in once the hold clears. `workshop status` and the board say what holds it. The Principal can pick that merge with `workshop decide`. The command then says to press `M`.
 
@@ -103,7 +104,11 @@ The base can also turn green after a rerun of its own check. The PR isn't blamed
 
 Where the base has a new commit, the tick updates the PR. That update doesn't count. Without a new commit, it reruns the failed checks of the PR. It does so once for each head, after the other checks end.
 
-A second failure belongs to the PR. Some checks [can't be rerun](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require). The tick then gives the merge up and says why.
+A second failure belongs to the PR. The tick then gives the merge up. Where GitHub refuses the rerun, it gives up too and says why.
+
+The tick reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require) in the repo of the PR, on its newest commit. Any other red check needs a rerun by hand, such as one on Azure Pipelines. With one of those, the tick reruns nothing. It gives the merge up and says why.
+
+To merge a PR the tick gave up here, rerun its red checks by hand. Once they pass, give [a new go](#your-own-go).
 
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
@@ -229,6 +234,7 @@ Each tick saves what it made of each finished PR in `landing-verdicts.json`, in 
 
 - **Merging by itself**: the tick waits and tries again, except where the next bullet applies. The row says what it waits for. Red checks stay here too, as `checks red`. A PR stays here after one failed read. A second failed read in a row moves it to Needs you. An offline GitHub or a passing fault never does that. A PR under Needs you stays there after a failed read. A failed read of the events or comments of the PR counts the same.
 - **Needs you**: a draft or a PR the tick marked ready is here once it is left to the Principal. A PR you marked ready yourself is not here for that reason. A failed merge, a cancel or a dropped go puts any PR here. So does a `security` step passed by hand. A PR with a second check that only you can clear is also here. The check counts for a draft and for a PR the tick marked ready. A PR held for a [key file](key_files.md) is here as well, even on a draft the tick never marked. A PR stays here while another in its repo merges first.
+- **With the Principal**: while a Principal chat runs, a row under Needs you moves here if the Principal can merge it. See [who settles each one](asks.md#who-settles-each-one).
 
 Without your go, Merging by itself takes only what [`without_me.merge`](without_me.md) allows. That holds whatever verdict the last tick saved. The board goes by the cell each tick saves in `landing-verdicts.json`.
 
@@ -236,7 +242,7 @@ The tick rates finished PRs where it can merge, held ones too. It counts prepare
 
 With no saved cell, the board rates the PR from the log. It counts prepare, the labels at the start and a higher run cell. With no size or risk there, the row goes to Needs you.
 
-A work item that finished since the last tick is under Merging by itself. That needs `merge-finished` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go moves to Needs you. That way a stopped schedule can't hide it.
+A work item that finished since the last tick is under Merging by itself. That needs `merge-finished` and `merge` in `[operator] act`, and an allowed size and risk. Where no tick has ended for 15 minutes, each row without your go leaves Merging by itself. It goes to Needs you or With the Principal. That way a stopped schedule can't hide it.
 
 ### Your own go
 
