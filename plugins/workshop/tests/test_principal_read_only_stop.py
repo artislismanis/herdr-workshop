@@ -152,6 +152,7 @@ class Refused(ReadOnlyStop):
             code, kept = pick.choice([("rule", ""), ("", ""), ("unknown", ""), ("on-hold", "rule"), ("on-hold", "")])
             with self.subTest(name, reason=reason, code=code, kept=kept):
                 self.reworded(reason, code, kept)
+                self.number()  # a new text gets a new number, which the log has a line on
                 before = self.everything()
                 self.assertEqual(self.refused(*COMMANDS[name]), self.refused(*COMMANDS[name]))
                 self.assertEqual(self.everything(), before)
