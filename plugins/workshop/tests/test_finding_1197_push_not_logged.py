@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import test_reply_landing as landing
+import test_reply_merge as landing
 from fakes import send_as_shown
-from test_land import URL
+from test_merge_by_tick import URL
 from workshop.engine_base import Stop
 from workshop.shell import ToolError
 

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-CTRL_C = "test_doctor_landing.Landing.test_ctrl_c_leaves_no_preflight_running"
+CTRL_C = "test_doctor_landing.TickMerges.test_ctrl_c_leaves_no_preflight_running"
 
 
 class IgnoredInterrupt(unittest.TestCase):

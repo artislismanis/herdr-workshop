@@ -1,4 +1,4 @@
-"""You and the agent hear what GitHub did with a PR, also after an error from it: features/land.md."""
+"""You and the agent hear what GitHub did with a PR, also after an error from it: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -12,7 +12,7 @@ from unittest import mock
 
 import test_merge_wait
 from test_merge_wait import LOWER, URL, check, ours
-from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, MERGE_ANSWER, MERGE_HEADS, MERGED_PRS, MERGES, drop_merge
+from workshop.engine_base import BASES, CI_SETTLE, DROPPED, TICK_MERGES, MERGE_ANSWER, MERGE_HEADS, MERGED_PRS, MERGES, drop_merge
 from workshop.merging import cancel, merge, merge_listed
 from workshop.shell import Offline, ToolError
 from workshop.stopcards import cards
@@ -109,7 +109,7 @@ class Error(Answered):
                         merge(self.engine, self.cfg, URL, tick=tick)
                     once.assert_called_once_with(URL, fresh=True)
                     if tick:  # kept for settle_sent() only where nobody knows whether it merged
-                        self.assertEqual(bool(self.engine.store.read(LANDING)[URL].get("sent")), after != {"state": "OPEN"})
+                        self.assertEqual(bool(self.engine.store.read(TICK_MERGES)[URL].get("sent")), after != {"state": "OPEN"})
 
 
 class Owed(Answered):

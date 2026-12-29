@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 
 
 class BareHeading(unittest.TestCase):
@@ -16,7 +16,7 @@ class BareHeading(unittest.TestCase):
         source = SimpleNamespace(get=lambda key: SimpleNamespace(body="", description=None))
         engine = SimpleNamespace(source_for=lambda run: source)
         body = "## Release steps\n### On prod\nNone.\n"
-        steps, _ = Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
+        steps, _ = AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
         self.assertEqual(steps, [])
 
 

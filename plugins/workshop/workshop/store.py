@@ -54,6 +54,7 @@ class Run:
     reason: str = ""
     held: str = ""  # why the throttle is keeping the next step back
     hold_reason: str = ""  # why `workshop hold` keeps the tick off this run
+    hold_since: float = 0.0  # when that hold began, 0 where none or unknown
     reason_code: str = ""  # one word for why it's stopped or held, else empty: docs/reference/run-files.md
     code_before_hold: str = ""  # the code `workshop hold` set aside, which `hold off` gives back
     cleared: bool = False  # `workshop drop` took this finished talk off `status`, and its files stay

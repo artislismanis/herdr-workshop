@@ -1,6 +1,7 @@
 """Moves runs through their pipelines. It holds no state between calls: every decision
 reads the run's file and an outside fact, so any process can take over from any point."""
 
+import contextlib
 import hashlib
 import re
 import sys
@@ -18,7 +19,7 @@ from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOP
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
-from .engine_landing import Landing
+from .engine_after_merge import AfterMerge
 from .engine_planning import Planning
 from .engine_proof import Proof
 from .engine_premise import Premise
@@ -47,16 +48,16 @@ REPORT_ROOM = 60000  # of an analysis report folded into a comment, as GitHub re
 REPORT_LINE = 200  # of a line taken from a report into the run file
 
 # Each part of the engine is a module of its own, engine_<part>.py. This one holds a run's core moves: start, advance, finish and stop.
-class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
+class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
     def __init__(self, tools: Tools, store: Store, source_for: Callable[[Run], Source], throttle: Throttle, clock: Callable[[], float] = time.time, prefix: str = PREFIX, budget_for: Callable[[Run], float] = lambda run: 0, budget_stops: Callable[[Run], bool] = lambda run: True, qa_minutes_for: Callable[[Run], int] = lambda run: 0, flaky_for: Callable[[Run], list[str]] = lambda run: [], quiet_minutes: int = QUIET_MINUTES, prompt_minutes: int = PROMPT_MINUTES, stall_minutes: int = STALL_MINUTES, quarantine_after: Callable[[Run], int] = lambda run: 0, keeps_adrs: Callable[[Run], bool] = lambda run: False, publishers: dict[str, dict[str, Any]] | None = None, auto_approve_for: Callable[[Run], list[str]] = lambda run: [], overlap_waits_for: Callable[[Run], str] = lambda run: "pr", never_holds_for: Callable[[Run], list[str]] = lambda run: [], risk_for: Callable[[Run], str] | None = None, note_rounds: int = 2, needs_labels_for: Callable[[Run], bool] = lambda run: False, off_list_for: Callable[[Run, list[str]], str] = lambda run, keys: "workshop has no list of what it may queue") -> None:
         self.tools, self.store, self.throttle, self.clock = tools, store, throttle, clock
-        self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
+        self.holds: dict[str, str] = {}  # what this tick holds from merging, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
         self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
         self.tip_was: dict[str, str] = {}  # by PR URL: what hold() last found the tip of its base, as proven.PROVEN or proven.WAITED, or blank for neither
-        self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: landing_reads.py
-        self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
-        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
+        self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: merge_reads.py
+        self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/merge_soon.md
+        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so merge-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log
         self.off_list_for = off_list_for  # why `without_me.queue` leaves out one of these work items, or nothing
@@ -164,6 +165,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
                 run.worktree, run.pane, run.agent = "", "", ""
+                if self.store.load(repo, check_of).begun <= old.begun:  # a restart of the delivery run ends them: features/second_check.md
+                    run.hooks_accepted, run.hooks_pending, run.hooks_changed = old.hooks_accepted, old.hooks_pending, old.hooks_changed
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
             run.review_panes, run.saves_panes = old.review_panes, old.saves_panes
@@ -273,9 +276,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                         self._stop_run(run, str(stop), code_of(stop))
                     self.save(run)
                 else:
-                    from .features import land_soon  # here, as `workshop update` loads no feature file
+                    from .features import merge_soon  # here, as `workshop update` loads no feature file
 
-                    self._feature_hook(run, "land_soon", "run_ended", partial(land_soon.run_ended, self, run))
+                    self._feature_hook(run, "merge_soon", "run_ended", partial(merge_soon.run_ended, self, run))
                 break
             if run.underway != run.step:
                 run.underway = -1  # or a send-back to that step would pass as a restart of it
@@ -386,7 +389,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             from .features import fresh_read  # here, as `workshop update` loads no feature file
 
             fresh_read.saving(self, run)
-        self.store.save(run)
+        self._save_timed(run)
         try:
             where.write(self.store.files(run), run)  # a convenience copy: the state file above is the record
         except STOPS as failed:
@@ -395,6 +398,23 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as unlogged:  # the same fault can stop the log, and the save still finishes
                 print(f"workshop: where.md: {failed}; and the log: {unlogged}", file=sys.stderr)
         self.show(run)
+
+    def _save_timed(self, run: Run) -> None:
+        """Saves the run, and times and logs its hold: features/hold.md."""
+        was = None
+        with contextlib.suppress(FileNotFoundError, ValueError):  # a new run, or a file the save replaces
+            was = self.store.load(run.repo, run.key)
+        held = bool(was and was.hold_reason)
+        if not run.hold_reason:
+            run.hold_since = 0.0
+        elif not held:
+            run.hold_since = self.clock()
+        anew = held and run.hold_since != was.hold_since
+        self.store.save(run)
+        if held and (anew or not run.hold_reason):
+            self.store.event(run, "hold_over")
+        if run.hold_reason and (anew or not held):
+            self.store.event(run, "hold_began", reason=run.hold_reason)
 
     def show(self, run: Run, word: str = "") -> None:
         """`word` is what the sidebar says of the run, once what's settled or put aside is known. A save knows only the run's own word."""
@@ -900,7 +920,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.head_owed, run.ci_owed = "", False
 
     def keep_answer(self, run: Run, text: str) -> None:
-        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/land.md."""
+        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/merge_by_tick.md."""
         try:
             file = self.store.files(run) / MERGE_ANSWER
             if text:

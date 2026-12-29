@@ -1,14 +1,14 @@
-"""A fault of GitHub that passes, met while a draft is marked ready: features/land.md, "What waits and what is left to the Principal"."""
+"""A fault of GitHub that passes, met while a draft is marked ready: features/merge_by_tick.md, "What waits and what is left to the Principal"."""
 
 import isolation  # noqa: F401
 import random
 import unittest
 from unittest import mock
 
-import test_land
-import test_land_stack
-from test_land import GREEN, TOP, URL
-from workshop.engine_base import CI_MINUTES, LANDING, MERGING
+import test_merge_by_tick
+import test_tick_merge_stack
+from test_merge_by_tick import GREEN, TOP, URL
+from workshop.engine_base import CI_MINUTES, TICK_MERGES, MERGING
 from workshop.merging import finish_merges, merge
 from workshop.shell import GH_TRIES, Offline, ToolError
 
@@ -17,7 +17,7 @@ REFUSED = ToolError("gh pr failed: HTTP 403: Forbidden")
 SLOW_DOWN = ToolError("gh pr failed: HTTP 403: You have exceeded a secondary rate limit")
 
 
-class Passing(test_land.Lands):
+class Passing(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.calls, self.waits = [], []
@@ -51,7 +51,7 @@ class Passing(test_land.Lands):
         return [note for note in self.tools.notes if "wasn't merged" in note]
 
     def mark(self):
-        return self.engine.store.read(LANDING).get(URL, {}).get("ready")
+        return self.engine.store.read(TICK_MERGES).get(URL, {}).get("ready")
 
     def test_one_502_then_success_marks_it_ready_in_the_same_tick(self):
         self.answers, marks = [(BAD, False)], []
@@ -87,7 +87,7 @@ class Passing(test_land.Lands):
         self.tools.mark_ready = mock.Mock(side_effect=BAD)
         self.tick()
         self.now += CI_MINUTES * 60
-        self.tools.ci = test_land.RUNNING
+        self.tools.ci = test_merge_by_tick.RUNNING
         self.tick()
         self.tools.ci = GREEN
         self.tick()
@@ -103,7 +103,7 @@ class Passing(test_land.Lands):
     def test_an_offline_fault_is_not_tried_again_in_the_same_tick(self):
         self.answers = [(Offline("offline"), False)]
         self.assertEqual((self.tick(), self.told(), len(self.calls)), ([], [], 1))
-        self.assertNotIn(URL, self.engine.store.read(LANDING))
+        self.assertNotIn(URL, self.engine.store.read(TICK_MERGES))
         self.assertEqual(self.tick(), [(URL, "a1")])
 
     def test_a_pr_that_left_draft_despite_the_502_merges_with_no_second_call(self):
@@ -128,7 +128,7 @@ class Passing(test_land.Lands):
     def test_a_draft_that_met_the_fault_waits_for_its_checks_with_no_notice(self):
         self.answers = [(BAD, False)] * GH_TRIES
         self.tick()
-        self.tools.ci = test_land.RUNNING
+        self.tools.ci = test_merge_by_tick.RUNNING
         for _ in range(3):
             self.now += CI_MINUTES * 60
             self.tick()
@@ -180,7 +180,7 @@ class Passing(test_land.Lands):
         self.answers = [(BAD, False)] * GH_TRIES
         self.finish()
         self.now += CI_MINUTES * 60
-        self.tip = test_land.RUNNING
+        self.tip = test_merge_by_tick.RUNNING
         self.finish()
         self.assertEqual(len(self.calls), GH_TRIES)  # it waited on the base, so it tried nothing
         self.tip, self.answers = GREEN, [(BAD, False)] * GH_TRIES
@@ -229,7 +229,7 @@ class Passing(test_land.Lands):
                 for _ in range(8):
                     self.tick()
                     self.now += 60
-                    asked = self.engine.store.read(LANDING).get(URL, {}).get("asked")
+                    asked = self.engine.store.read(TICK_MERGES).get(URL, {}).get("asked")
                     seen["unseen"] += bool(asked)
                     if self.tools.pr["isDraft"] and not asked and rand.random() < 0.2:
                         self.tools.pr["isDraft"], by_you = False, True
@@ -239,7 +239,7 @@ class Passing(test_land.Lands):
         self.assertTrue(all(seen.values()), seen)
 
 
-class PassingStack(test_land_stack.Stack):
+class PassingStack(test_tick_merge_stack.Stack):
     def test_a_502_on_a_later_layer_keeps_the_mark_of_the_lower_one(self):
         def mark_ready(work, url):
             if url == TOP and len(faults) < GH_TRIES:
@@ -250,7 +250,7 @@ class PassingStack(test_land_stack.Stack):
         faults: list[str] = []
         self.tools.mark_ready = mark_ready
         self.tick()
-        self.assertEqual((self.readied, self.told(), self.engine.store.read(LANDING)[URL]["ready"]), ([URL], [], "a1"))
+        self.assertEqual((self.readied, self.told(), self.engine.store.read(TICK_MERGES)[URL]["ready"]), ([URL], [], "a1"))
         self.later()
         self.assertEqual(self.readied, [URL, TOP])
         self.assertEqual((self.later(), self.told()), ([(TOP, "b1")], []))
@@ -275,7 +275,7 @@ class PassingStack(test_land_stack.Stack):
         self.assertEqual((self.later(), self.told()), ([(TOP, "b1")], []))
 
 
-for case, base in ((Passing, test_land.Lands), (PassingStack, test_land_stack.Stack)):  # their own tests run in their own files
+for case, base in ((Passing, test_merge_by_tick.Lands), (PassingStack, test_tick_merge_stack.Stack)):  # their own tests run in their own files
     for name in [name for name in dir(base) if name.startswith("test_")]:
         setattr(case, name, None)
 del case, base  # or pytest collects them again

@@ -1,4 +1,4 @@
-"""A PR link has more than one spelling: features/land.md, "Shared holds"."""
+"""A PR link has more than one spelling: features/merge_by_tick.md, "Shared holds"."""
 
 import isolation  # noqa: F401
 import random
@@ -10,8 +10,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import test_land  # noqa: E402
-from test_land import URL  # noqa: E402
+import test_merge_by_tick  # noqa: E402
+from test_merge_by_tick import URL  # noqa: E402
 from workshop import launch  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import MERGES, one_spelling  # noqa: E402
@@ -31,11 +31,11 @@ def spelled(rng, number=9, slug="o/r", cased=True):
     return f"https://{any_case(rng, host)}{rng.choice(('', ':443'))}/{any_case(rng, slug) if cased else slug}/pull/{'0' * rng.randrange(3)}{number}{rng.choice(('', '/'))}"
 
 
-class Fixture(test_land.Lands):
-    """test_land's finished run and its green PR, with none of its tests."""
+class Fixture(test_merge_by_tick.Lands):
+    """test_merge_by_tick's finished run and its green PR, with none of its tests."""
 
 
-for _name in dir(test_land.Lands):
+for _name in dir(test_merge_by_tick.Lands):
     if _name.startswith("test_"):
         setattr(Fixture, _name, None)
 

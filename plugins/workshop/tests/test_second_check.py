@@ -18,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop.events import logged_as
 from workshop import stops, tools  # noqa: E402
-from workshop.engine_base import LANDING_HELD, MERGE_HEADS, MERGES, MERGING  # noqa: E402
+from workshop.engine_base import TICK_MERGE_HELD, MERGE_HEADS, MERGES, MERGING  # noqa: E402
 from workshop.launch import begin  # noqa: E402
-from workshop.features import focus, land, note, second_check, trial  # noqa: E402
+from workshop.features import focus, merge_by_tick, note, second_check, trial  # noqa: E402
 from workshop.features import hold as hold_run  # noqa: E402
 from workshop.merging import hold, merge, merge_listed  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -761,11 +761,11 @@ class Lands(Checks):
         self.tools.mark_ready = lambda work, url: self.tools.pr.update(isDraft=False)
         self.engine.wait = lambda seconds: None
         with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), mock.patch("workshop.merging.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.without_me.merge_check", return_value=("", ["S-medium"])), contextlib.redirect_stdout(io.StringIO()):
-            land.tick_ended(self.engine, self.cfg)
-            self.assertEqual((merged, self.engine.store.read(LANDING_HELD)), ([], {URL: "it has no second check yet"}))
+            merge_by_tick.tick_ended(self.engine, self.cfg)
+            self.assertEqual((merged, self.engine.store.read(TICK_MERGE_HELD)), ([], {URL: "it has no second check yet"}))
             self.tick()
             self.report(SAFE)
-            land.tick_ended(self.engine, self.cfg)
+            merge_by_tick.tick_ended(self.engine, self.cfg)
         self.assertEqual(merged, [(URL, "one")])
 
     def listed_merge(self, head="one"):

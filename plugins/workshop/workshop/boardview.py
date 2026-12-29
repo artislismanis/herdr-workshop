@@ -310,7 +310,7 @@ def stage_state(run: Run, indexes: list[int]) -> tuple[str, str, str]:
 
 def moved_at(events: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
     """When each run last moved, which its age counts from. What you did is left out, as a talk leaves it stopped."""
-    return {(e["repo"], e["key"]): e["at"] for e in events if e["type"] not in ("intervened", "watching", "watch_stopped", "board_ask", "decided") and not e.get("scorer")}  # the watch and the scorers change nothing you're waiting to do
+    return {(e["repo"], e["key"]): e["at"] for e in events if e["type"] not in ("intervened", "watching", "watch_stopped", "board_ask", "decided", "hold_began", "hold_over") and not e.get("scorer")}  # the watch and the scorers change nothing you're waiting to do
 
 
 def stopped_at(events: list[dict[str, Any]]) -> dict[tuple[str, str], float]:
@@ -706,7 +706,7 @@ class Waiting(NamedTuple):
 
 
 DONE = "Done lately"
-MERGES_ITSELF, HELD = "Merging by itself", "On hold"  # what waits on you in the run files, and yet not now: features/land.md and features/hold.md
+MERGES_ITSELF, HELD = "Merging by itself", "On hold"  # what waits on you in the run files, and yet not now: features/merge_by_tick.md and features/hold.md
 PERSON, PRINCIPAL, NOBODY = "person", "principal", "none"  # who settles an item: owners.py
 WITH_PRINCIPAL = "With the Principal"
 NO_CHAT = "No Principal chat runs."
@@ -752,7 +752,7 @@ def claim(run: Run) -> tuple[int, int, bool]:
 
 
 @dataclass
-class Landing:
+class TickMerges:
     """What the tick saved of the merges it makes, by PR URL, and whether the config lets it merge a run's PR."""
 
     merging: dict[str, Any] = field(default_factory=dict)
@@ -865,10 +865,10 @@ def red_advice(entry: dict[str, Any]) -> str:
 class Standing:
     """Everything the board says about what waits on you, worked out once from the run files, the log and the PR snapshot, so the tabs, the counts, the reminders and the sidebar can't disagree."""
 
-    def __init__(self, runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool], events: list[dict[str, Any]], now: float = 0.0, hold: Hold | None = None, hours: float = DONE_HOURS, operate: float = OPERATE_HOURS, whole: bool = False, rows: bool = True, last: dict[tuple[str, str], str] | None = None, bases: dict[str, Any] | None = None, admin: Callable[[str], bool] = lambda url: True, landing: Landing | None = None) -> None:
+    def __init__(self, runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[Run], bool], events: list[dict[str, Any]], now: float = 0.0, hold: Hold | None = None, hours: float = DONE_HOURS, operate: float = OPERATE_HOURS, whole: bool = False, rows: bool = True, last: dict[tuple[str, str], str] | None = None, bases: dict[str, Any] | None = None, admin: Callable[[str], bool] = lambda url: True, tick_merges: TickMerges | None = None) -> None:
         """`whole` takes `items` as the PRs to list, as a caller has already chosen them. Without `rows` it only works out what has settled. `last` is `moved_at(events)`, for a caller that has it already."""
         self.now, self.hold, self.last, self.whole = now, hold or Hold(), moved_at(events) if last is None else last, whole
-        self.events, self.admin, self.landing = events, admin, landing or Landing()
+        self.events, self.admin, self.tick_merges = events, admin, tick_merges or TickMerges()
         self.runs = runs
         self.window = {"Operate": operate} | {tab: hours for tab in ("Backlog", "Delivery", "Review")}
         self.prs = {p["url"]: p for p in items}
@@ -883,9 +883,9 @@ class Standing:
         self.rows = [self.red_row(url, entry) for url, entry in red_merges(bases or {}).items()] + self.build(runs, items, listed) if rows else []  # first, as row_of takes the first of a ref
 
     @classmethod
-    def of(cls, store: Store, reviewable: Callable[[Run], bool], now: float, hours: float = DONE_HOURS, landing: Landing | None = None) -> "Standing":
+    def of(cls, store: Store, reviewable: Callable[[Run], bool], now: float, hours: float = DONE_HOURS, tick_merges: TickMerges | None = None) -> "Standing":
         """From the files alone, as `needs-you`, the reminders and the sidebar read it."""
-        return cls(store.all(), read_state(store, SNAPSHOT).get("prs", {}).get("items", []), reviewable, store.history(), now, settle.load(store), hours, bases=read_state(store, BASES), landing=landing)
+        return cls(store.all(), read_state(store, SNAPSHOT).get("prs", {}).get("items", []), reviewable, store.history(), now, settle.load(store), hours, bases=read_state(store, BASES), tick_merges=tick_merges)
 
     @classmethod
     def settled_in(cls, store: Store, now: float, hours: float = DONE_HOURS) -> set[tuple[str, str]]:
@@ -961,8 +961,8 @@ class Standing:
         """`asks` is the run whose decision the row is for, where the work item has more than one."""
         live = [r for r in group if (r.repo, r.key) not in self.settled]
         url, work_item = pr["url"] if pr else owner.pr if owner else "", owner if owner in live and owner.stands == "finished" and not owner.on_a_pr else None
-        waits = self.landing.waits_for(url, work_item, self.last.get((work_item.repo, work_item.key), "") if work_item else "", self.now) if url else ""
-        asking = [r for r in live if heading(r) == "Needs you" and not r.hold_reason and name(r) not in self.landing.given and not (waits and r is work_item)]
+        waits = self.tick_merges.waits_for(url, work_item, self.last.get((work_item.repo, work_item.key), "") if work_item else "", self.now) if url else ""
+        asking = [r for r in live if heading(r) == "Needs you" and not r.hold_reason and name(r) not in self.tick_merges.given and not (waits and r is work_item)]
         focus = asks or (min(asking or live, key=claim) if live else None)
         key = name(asks) if asks else pr["url"] if pr else f"{owner.repo}/{owner.key}" if owner else ""
         saved = pr or self.prs.get(owner.pr if owner else "") or {}
@@ -982,14 +982,14 @@ class Standing:
             at = max(at, stamp(pr["updated"]))
         why = ""
         if named in ("Needs you", "With people") and focus not in asking:
-            given = next((self.landing.given[name(r)] for r in live if name(r) in self.landing.given), "")
+            given = next((self.tick_merges.given[name(r)] for r in live if name(r) in self.tick_merges.given), "")
             if reason := next((r.hold_reason for r in live if r.hold_reason and (r is owner or heading(r) == "Needs you")), ""):
                 named, why = HELD, reason
             elif waits or given:
                 named, why = MERGES_ITSELF, waits or f"the merge of #{number_of(given)}"
-            elif self.landing.left(url) and (url in self.landing.dropped or saved.get("move") != "done" and not any(r.merged_by for r in group)):
+            elif self.tick_merges.left(url) and (url in self.tick_merges.dropped or saved.get("move") != "done" and not any(r.merged_by for r in group)):
                 named, word = "Needs you", word if named == "Needs you" else "merge"
-            elif url in self.landing.merged and named == "Needs you" and pr:  # merged since the last refresh
+            elif url in self.tick_merges.merged and named == "Needs you" and pr:  # merged since the last refresh
                 named, word, at = DONE, "merged", stamp(pr["updated"])
         aside = name(focus) if focus and focus in asking else key
         if named == "Needs you" and self.dozes(aside, key, change, focus):

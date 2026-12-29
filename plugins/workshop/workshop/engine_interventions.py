@@ -327,7 +327,7 @@ class Interventions:
 
         self._check(run, "retry")
         if run.check_of:
-            return self._check_again(run, "retry" if person else "")
+            return self._check_again(run, "retry" if person else "", accept_hooks)
         waiting = run.waits_for_data
         if waiting and to:
             raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
@@ -1014,6 +1014,11 @@ class Interventions:
         ladder.back(run, at, by)
         self._take_back(run, who, to, self.answered_by() if go else "note", by, note=self._spoken(note) if gate else None)
         if not go:  # features/note.md, "A note cut short can leave the run stopped"
+            return run
+        if afresh and (spend := self._over_budget(run, run.current, None)):  # docs/reference/cost-and-trust.md, Cost
+            self._wait(run, spend, "budget")
+            self._block(run)
+            self.save(run)
             return run
         self.save(run)
         return self.advance(run)

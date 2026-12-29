@@ -1,17 +1,17 @@
-"""A finished work item that `without_me.merge` leaves out is never under Merging by itself without your go: features/land.md."""
+"""A finished work item that `without_me.merge` leaves out is never under Merging by itself without your go: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import random
 import unittest
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from board_acceptance_world import NOW, WORK_ITEM
-from test_land import URL
+from test_merge_by_tick import URL
 from workshop.boardview import MERGES_ITSELF, Standing
-from workshop.engine_base import CANCELLED, DROPPED, LANDING, MERGING, VERDICTS
+from workshop.engine_base import CANCELLED, DROPPED, TICK_MERGES, MERGING, VERDICTS
 from workshop.features import asks
-from workshop.merging import saved_landing
+from workshop.merging import saved_tick_merges
 from workshop.profiles import cell_for
 from workshop.shell import ToolError
 from workshop.store import Run, stamp
@@ -30,8 +30,8 @@ def draw(events, files, cell="", risk=""):
     """The group of the one finished work item's row."""
     run = Run(repo="r", key="1", repo_path="/x", base="main", pipeline=WORK_ITEM, step=len(WORK_ITEM["steps"]), stands="finished", pr=PR, cell=cell, risk=risk)
     log = [{"at": AT, "repo": "r", "key": "1", "type": "claimed"}, *({"at": AT, "repo": "r", **e} for e in events)]
-    landing = saved_landing(mock.Mock(history=lambda: log), CFG, lambda file: files.get(file, {}))
-    (row,) = Standing([run], [], lambda run: False, log, stamp(AT) + 60, landing=landing).rows
+    tick_merges = saved_tick_merges(mock.Mock(history=lambda: log), CFG, lambda file: files.get(file, {}))
+    (row,) = Standing([run], [], lambda run: False, log, stamp(AT) + 60, tick_merges=tick_merges).rows
     return row.group
 
 
@@ -73,7 +73,7 @@ class Rating(unittest.TestCase):
             files = {
                 VERDICTS: {"at": stamp(AT), "prs": {PR: {"kind": kind, "why": "why"}} if kind else {}},
                 MERGING: {PR: entry} if entry else {},
-                LANDING: {PR: {"ready": True}} if pick.random() < 0.3 else {},
+                TICK_MERGES: {PR: {"ready": True}} if pick.random() < 0.3 else {},
                 DROPPED: {},
                 CANCELLED: {},
             }
@@ -91,7 +91,7 @@ class Rating(unittest.TestCase):
         self.assertGreater(merging_itself, 0, "the cases reach the group")
 
 
-class AfterATick(test_land.Lands):
+class AfterATick(test_merge_by_tick.Lands):
     """The verdict comes from a real tick, which stops before its merge rule reads the rating."""
 
     def rate(self, risk):
@@ -102,7 +102,7 @@ class AfterATick(test_land.Lands):
     def listed_under(self):
         no_labels = mock.patch.object(self, "labels", None)  # a read of a label would fail
         with no_labels, mock.patch("workshop.shell.run", side_effect=AssertionError("a call")), mock.patch("workshop.tools.run", side_effect=AssertionError("a call")):
-            standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), landing=saved_landing(self.engine.store, self.cfg()))
+            standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), tick_merges=saved_tick_merges(self.engine.store, self.cfg()))
         (row,) = [row for row in standing.rows if row.url == URL]
         return row.group
 
@@ -130,14 +130,14 @@ class AfterATick(test_land.Lands):
         self.rate("low")
         self.labels = ["size-s", "risk-high"]
         self.reply_holds()
-        with mock.patch("workshop.features.land.pr_cell", side_effect=ToolError("HTTP 502")):
+        with mock.patch("workshop.features.merge_by_tick.pr_cell", side_effect=ToolError("HTTP 502")):
             self.tick()
         self.assertEqual(self.listed_under(), "Needs you")
         self.assertIn(f"rating {URL}: HTTP 502", [e.get("reason") for e in self.kinds("check_failed")])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(AfterATick, name, None)  # test_land runs them
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(AfterATick, name, None)  # test_merge_by_tick runs them
 
 
 if __name__ == "__main__":

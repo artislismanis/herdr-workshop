@@ -5,13 +5,13 @@ import contextlib
 import io
 import unittest
 
-import test_land_soon
-from test_land import GREEN, TOP, URL
+import test_merge_soon
+from test_merge_by_tick import GREEN, TOP, URL
 from workshop.engine_base import CI_SETTLE
-from workshop.features import land_soon
+from workshop.features import merge_soon
 
 
-class StaleTip(test_land_soon.Soon):
+class StaleTip(test_merge_soon.Soon):
     def test_the_next_pr_waits_after_a_waiting_merge_goes_in(self):
         self.a_draft_each()
         self.other("DE-2", pr=TOP)
@@ -24,11 +24,11 @@ class StaleTip(test_land_soon.Soon):
         self.tip = GREEN  # GitHub goes on giving this after the merge
         self.now += CI_SETTLE
         with contextlib.redirect_stdout(io.StringIO()):
-            land_soon.act(self.engine, self.cfg(), land_soon.due(self.engine, self.cfg()))
+            merge_soon.act(self.engine, self.cfg(), merge_soon.due(self.engine, self.cfg()))
         self.assertEqual(self.merged, [(URL, "u1")])
 
 
-for name in [name for name in vars(test_land_soon.Soon) if name.startswith("test_")]:
+for name in [name for name in vars(test_merge_soon.Soon) if name.startswith("test_")]:
     setattr(StaleTip, name, StaleTip.__dict__.get(name))
 
 

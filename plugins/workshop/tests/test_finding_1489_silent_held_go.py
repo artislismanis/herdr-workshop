@@ -4,7 +4,7 @@ import isolation  # noqa: F401
 import unittest
 
 import test_shared_holds as shared
-from test_land import URL
+from test_merge_by_tick import URL
 from workshop.engine_base import CI_SETTLE, DROPPED, MERGING, VERDICTS
 from workshop.merging import finish_merges
 

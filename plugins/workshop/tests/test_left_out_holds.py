@@ -18,13 +18,13 @@ import test_second_check
 import test_workstream_lead
 from cli_patch import cli_patch
 from fakes import Case, to_draft
-from test_land import RED, URL
+from test_merge_by_tick import RED, URL
 from test_engine_dropping import git
 from test_shared_holds import LOWER, Holds
 from workshop import tick
 from workshop.engine import SWEEPS
 from workshop.engine_base import APPROVALS, DROPPED, MERGE_HEADS, MERGES, MERGING, SETTINGS, UPDATES
-from workshop.features import land_soon, leftovers, protected_edit, rate, slots
+from workshop.features import merge_soon, leftovers, protected_edit, rate, slots
 from workshop.features.status import show_status
 from workshop.merging import cancel, finish_saved, refused_to, tell_run
 from workshop.shell import ToolError
@@ -99,7 +99,7 @@ class Acts(Broken, Holds):
         return {
             "an approval a push cost": (lambda: store.write(APPROVALS, {URL: {"repo": "repo", "key": "DE-1", "had": ["sam"], "lost": [], "at": 0.0}}) and tools.update(approvers=lambda url: []), lambda: len(self.kinds("approvals_lost"))),
             "a saved merge": (lambda: self.ready() or store.write(MERGING, {URL: GO}), merged),
-            "a pick of the tick": (lambda: setattr(self, "act", ("merge-finished", "merge")) or store.write(land_soon.LOOK, {"pr": URL, "at": self.now}), merged),
+            "a pick of the tick": (lambda: setattr(self, "act", ("merge-finished", "merge")) or store.write(merge_soon.LOOK, {"pr": URL, "at": self.now}), merged),
             "an update to forget": (lambda: store.write(UPDATES, {LOWER: ["a1"]}) and tools.update(pr_state=lambda url, fresh=False: self.tools.pr | {"state": "MERGED" if url == LOWER else "OPEN"}), lambda: int(not store.read(UPDATES))),
             "a restack": (lambda: self.other("DE-0", pr=LOWER, branch="workshop/de-0", worktree="") and self.change(below="DE-0", base="workshop/de-0", below_head="abc123", phase="", unvetted="") or tools.update(tips={"workshop/de-0": "new"}, ancestor=False), lambda: min(1, len(tools.get("forced", [])))),
             "a fix of the watch": (lambda: self.repo.update(watch=True) or tools.update(ci=RED, behind=0), begun("begin_fix_ci")),
@@ -117,7 +117,7 @@ class Acts(Broken, Holds):
         cfg["repos"]["repo"] |= self.repo
         with contextlib.redirect_stdout(io.StringIO()):
             leftovers.consult(self.engine, cfg)
-            land_soon.between_runs(self.engine, cfg)
+            merge_soon.between_runs(self.engine, cfg)
             tick.tick(self.engine, cfg)
 
     def state(self):

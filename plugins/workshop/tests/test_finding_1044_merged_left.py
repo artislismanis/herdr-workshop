@@ -1,12 +1,12 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land_calls
-from test_land import URL
-from workshop.engine_base import LANDING_HELD
+import test_tick_merge_calls
+from test_merge_by_tick import URL
+from workshop.engine_base import TICK_MERGE_HELD
 
 
-class MergedAfterLeft(test_land_calls.Calls):
+class MergedAfterLeft(test_tick_merge_calls.Calls):
     def test_a_merged_pr_that_was_left_for_good_is_not_listed_as_unmerged(self):
         self.pr(draft=False)
         self.tick()
@@ -14,11 +14,11 @@ class MergedAfterLeft(test_land_calls.Calls):
         self.engine.save(self.run_)
         self.pr(state="MERGED")
         self.tick()
-        self.assertNotIn(URL, self.engine.store.read(LANDING_HELD))
+        self.assertNotIn(URL, self.engine.store.read(TICK_MERGE_HELD))
 
 
-for name in [name for name in dir(test_land_calls.Calls) if name.startswith("test_")]:
-    setattr(MergedAfterLeft, name, None)  # its tests run in test_land_calls.py
+for name in [name for name in dir(test_tick_merge_calls.Calls) if name.startswith("test_")]:
+    setattr(MergedAfterLeft, name, None)  # its tests run in test_tick_merge_calls.py
 
 
 if __name__ == "__main__":

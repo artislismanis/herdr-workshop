@@ -8,7 +8,7 @@ from typing import Any
 
 from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
-from .engine_landing import unpushed_line
+from .engine_after_merge import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
 from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
@@ -296,9 +296,11 @@ class Reviews:
         if lacks and delivery and delivery.begun <= run.begun:
             second_check.list_notes(self, delivery)
 
-    def _check_again(self, run: Run, what: str = "") -> Run:
+    def _check_again(self, run: Run, what: str = "", accept_hooks: bool = False) -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
         delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
+        if accept_hooks and run.hooks_pending:  # before the drop, which removes the checkout they're read from
+            self._accept_hooks(run)
         if what:
             self._intervened(run, what)
         if delivery:

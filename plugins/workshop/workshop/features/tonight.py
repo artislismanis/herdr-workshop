@@ -12,7 +12,7 @@ from ..boardview import PRINCIPAL, WITH_PRINCIPAL, Standing, name
 from ..engine import STOPS, Engine, Stop
 from ..engine_base import at_gate, delivers
 from ..launch import being_prepared, pipeline_for, prepare_source
-from ..merging import landing_on, saved_landing
+from ..merging import tick_merge_on, saved_tick_merges
 from ..pipeline import RISKS, PipelineError
 from ..profiles import RISK
 from ..sources import for_key, needs_labels
@@ -93,7 +93,7 @@ def queued(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
         try:
             rated = engine.store.rated(repo, key) or risk or RISK
             cell, _, pipeline, _ = pipeline_for(cfg, repo, key, engine.store.sized(repo, key) or size, rated, analysing=item.get("analysis", False))
-            merges = landing_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
+            merges = tick_merge_on(cfg) and cell_now(engine, cfg, repo, {key: prepare_source(cfg, repo).rating(size, risk)}, cell) in allowed(cfg, repo, "merge")
         except (Stop, PipelineError, *STOPS) as failed:
             cant(f"{repo}/{key}", failed)
             continue
@@ -108,16 +108,16 @@ def highest_risk(engine: Engine, run: Run, profiled: str) -> str:
 
 def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], None] = complain, built: bool = False) -> list[Ahead]:
     """The steps ahead of each live run and queued work item. With `built`, also the merge of a PR whose run has ended, and no merge that has your go."""
-    landing = saved_landing(engine.store, cfg)
+    tick_merges = saved_tick_merges(engine.store, cfg)
     settled = Standing.settled_in(engine.store, time.time())
     runs = engine.store.all()
     ended = asks.ended_prs(engine.store) | {run.pr: "merged" for run in runs if run.pr and run.merged_by}
-    live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not landing.entry(run.pr)) and not run.over and (run.repo, run.key) not in settled]
+    live = [run for run in runs if (run.stands != "finished" or built and run.pr and delivers(run) and not tick_merges.entry(run.pr)) and not run.over and (run.repo, run.key) not in settled]
     found = []
     profiled = {f"{event['repo']}/{event['key']}": event.get("risk", "") for event in engine.store.history() if event["type"] == "profiled"}
     for run in live:
-        given = built and run.pr and landing.entry(run.pr)
-        steps = steps_ahead(run, bool(given) or landing.allows(run) and not run.merge_after, ended.get(run.pr, ""))
+        given = built and run.pr and tick_merges.entry(run.pr)
+        steps = steps_ahead(run, bool(given) or tick_merges.allows(run) and not run.merge_after, ended.get(run.pr, ""))
         replaced = run.pr in ended and "merge" in steps  # the PR to merge isn't open yet: tonight.md
         found.append(Ahead(name(run), steps, "" if replaced else run.pr, highest_risk(engine, run, profiled.get(name(run), ""))))
     return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
