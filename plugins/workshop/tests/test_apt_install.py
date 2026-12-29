@@ -1,4 +1,4 @@
-"""Runs tests/apt-install.bats, as this repo's `test` command, which proves a bug's fix, takes unittest ids only."""
+"""Runs the bats files of .github/apt-install.sh, as this repo's `test` command, which proves a bug's fix, takes unittest ids only."""
 
 import isolation  # noqa: F401
 import shutil
@@ -21,5 +21,5 @@ def bats() -> str:
 
 class AptInstall(unittest.TestCase):
     def test_bats_file(self):
-        done = subprocess.run([bats(), "--print-output-on-failure", str(BATS_FILE)], capture_output=True, text=True)
+        done = subprocess.run([bats(), "--print-output-on-failure", str(BATS_FILE), str(BATS_FILE.with_name("apt-install-hang.bats"))], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
