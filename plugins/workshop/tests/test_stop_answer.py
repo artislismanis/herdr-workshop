@@ -56,7 +56,7 @@ class Answers(test_send_to.Sends):
                 self.assertEqual(self.now_at(), ("working", step))
                 prompt = self.prompt_file(before)
                 self.assertIn(f"answered:\n\n{WORDS}\n\nIt's also in", prompt)
-                self.assertIn(WORDS, (self.kept() / "answers.md").read_text(encoding="utf-8"))
+                self.assertIn(WORDS, (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_retry_override_and_send_to_still_work_at_a_step_that_ended_with_a_question(self):
         for step, after in (("tasks", "build"), ("ai-review", "pr-text")):
@@ -195,7 +195,7 @@ class PromptUp(test_send_to.Sends):
         after.blocked_at = run.blocked_at  # the one mark a reply to a comment leaves
         self.assertEqual((after, self.engine.store.events(after)), (run, self.engine.store.events(run)))
         self.assertLessEqual(len(self.source.reports), len(reports) + ("comment" in way))
-        self.assertFalse((self.kept() / "answers.md").exists())
+        self.assertFalse((self.records() / "answers.md").exists())
         self.assertIn("Nothing was done.", said)
         return said
 
@@ -329,7 +329,7 @@ class PromptUp(test_send_to.Sends):
                 run = self.engine.store.find("repo/DE-1")
                 self.assertEqual((code, run.stands), (0, "working"), err)
                 self.assertNotEqual(run.step_agent, self.agent)
-                self.assertIn("Use v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+                self.assertIn("Use v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
                 self.assertIn("answers.md", self.tools.prompts[-1][1])
 
     def test_an_answer_workshop_sends_waits_for_the_prompt_and_then_goes_once(self):

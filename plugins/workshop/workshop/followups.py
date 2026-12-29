@@ -62,7 +62,7 @@ def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, 
     """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open."""
     held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
     held |= {d["finding"] for d in old_faults(engine, run)}
-    found = ledger.load(engine.store.files(run) / ledger.FILE)
+    found = ledger.load(engine.store.record(run, ledger.FILE))
     return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
 
 

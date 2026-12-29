@@ -42,7 +42,7 @@ class Saved(unittest.TestCase):
 
     def test_the_findings_keep_each_name(self):
         ledger = {"F1": {"work_item": "b", "note": "a"}, "F2": {"cause": "work item"}}
-        path = self.store.files(self.run_) / findings.FILE
+        path = self.store.record(self.run_, findings.FILE)
         findings.save(path, ledger)
         self.assertEqual(path.read_text(encoding="utf-8"), old_dump(ledger))
 

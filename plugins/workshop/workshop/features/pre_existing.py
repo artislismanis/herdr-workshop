@@ -316,7 +316,7 @@ def handover(engine: Engine, run: Run, events: list[dict[str, Any]]) -> list[str
     filed = {ledger.key(d["step"], d["id"]): d for d in followups.old_faults(engine, run) if d["step"] != "security"}
     if UNCHECKED not in last.values() and not filed:
         return []
-    ledgered = ledger.load(engine.store.files(run) / ledger.FILE)
+    ledgered = ledger.load(engine.store.record(run, ledger.FILE))
     known = ledgered.values()
     held = [f"{d['step']} {d['id']} pre-existing, in {d['link']}: {d['summary']}" for key, d in filed.items() if ledgered.get(key, {}).get("kind") == "pre-existing"]
     return held + [f"{e['step']} {e['id']} pre-existing, but workshop could not check its lines: {e['summary']}" for e in known if e["kind"] == "pre-existing" and e["outcome"] in ("", "open") and last.get((e["step"], e["id"])) == UNCHECKED]

@@ -346,7 +346,7 @@ class EachPlace(Sent):
 
     def swept(self, by):
         run = a_run(self.engine.store, self.root, "7", repo="repo")
-        found = learn._rounds(self.engine.store.files(run), run, [{"type": "sent_to", "at": AT, "note": SAID, "who": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
+        found = learn._rounds(self.engine.store.files(run), self.engine.store.records(run), run,[{"type": "sent_to", "at": AT, "note": SAID, "who": by}, {"type": "overridden", "at": AT, "step": "build", "note": SAID, "by": by}])
         return ", ".join(one.name for one in found)
 
     def caught_up(self, by):
@@ -367,8 +367,7 @@ class EachPlace(Sent):
 
     def failed_again(self, by):
         run = self.to_build(PLAIN)
-        ended = hidden.command_file(self.kept(), "proof-hidden-0", "exit")
-        ended.parent.mkdir(parents=True, exist_ok=True)
+        ended = self.records() / "proof-hidden-0.exit"
         ended.write_text("1", encoding="utf-8")
         with mock.patch.object(self.engine, "_hidden_tests", return_value=[{"line": 1}]), mock.patch.object(self.engine, "_passed", return_value={"by": by}):
             _, waved = self.engine._hidden_failures(run)
@@ -386,7 +385,7 @@ class EachPlace(Sent):
         run = self.to_build(PLAIN)
         run.sender_who = by
         self.engine.save(run)
-        (self.kept() / "feedback.md").write_text(SAID, encoding="utf-8")
+        (self.records() / "feedback.md").write_text(SAID, encoding="utf-8")
         self.tools.replies = ["tests"]
         cli.suggest_cause(self.engine, self.root, self.load())
         return self.tools.asked[-1]["prompt"]
@@ -404,12 +403,12 @@ class EachPlace(Sent):
     def pointed(self, by):
         run = self.to_build(PLAIN)
         run.sender_who, run.heed_note = "person", True
-        (self.kept() / "feedback.md").write_text(said.marked(SAID, by), encoding="utf-8")
-        return engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, "Do it.", {"{run}": str(self.kept())})
+        (self.records() / "feedback.md").write_text(said.marked(SAID, by), encoding="utf-8")
+        return engine_base.step_prompt(run, {"id": "build", "kind": "agent"}, "Do it.", {"{run}": str(self.kept()), "{records}": str(self.records())})
 
     def boarded(self, by):
         self.to_build(PLAIN)
-        path = self.kept() / "answers.md"
+        path = self.records() / "answers.md"
         path.write_text(said.marked(SAID, by), encoding="utf-8")
         return "".join(span.text for span in boardview.file_row([], str(path), 40).spans)
 

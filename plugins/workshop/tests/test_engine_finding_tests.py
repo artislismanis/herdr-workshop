@@ -46,7 +46,7 @@ class FindingTests(Case):
     def ran(self, run, code):
         """The test now running ends with this exit code."""
         (self.kept() / f"{run.phase}.log").write_text(f"output of {run.phase}\n")
-        (self.kept() / f"{run.phase}.exit").write_text(f"{code}\n")
+        (self.records() / f"{run.phase}.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def report(self):
@@ -187,7 +187,7 @@ class FindingTests(Case):
         self.assertEqual(self.tools.commands, ["make", "make"])
 
     def ran_qa(self, run, code):
-        (self.kept() / "qa.exit").write_text(f"{code}\n")
+        (self.records() / "qa.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def review_past_qa(self):
@@ -202,7 +202,7 @@ class FindingTests(Case):
     def test_a_prose_finding_writes_nothing_new(self):
         run = self.rework(self.review(PROSE, copy=None))
         self.assertEqual(run.current["id"], "ai-review")
-        self.assertEqual(sorted(p.name for p in self.kept().glob("finding*")), ["findings.json"])
+        self.assertEqual(sorted(p.name for folder in (self.kept(), self.records()) for p in folder.glob("finding*")), ["findings.json"])
 
     def test_a_test_with_no_copy_is_judged_as_prose(self):
         run = self.rework(self.review(copy=None))

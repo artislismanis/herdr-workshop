@@ -15,7 +15,7 @@ class ClashQaRounds(keeping.Case):
     def test_rounds_the_merge_used_are_not_charged_to_the_builds_qa(self):
         run = self.resolved(self.later(self.clashing()))
         for _ in range(2):
-            (self.kept() / "qa.exit").write_text("1\n", encoding="utf-8")
+            (self.records() / "qa.exit").write_text("1\n", encoding="utf-8")
             run = self.resolved(self.engine.advance(run))
         self.tools.behind = 1
         run = self.qa_passes(run)
@@ -25,7 +25,7 @@ class ClashQaRounds(keeping.Case):
         self.assertEqual(run.current["id"], "build")
         run = self.finish_agent(run, run.step_agent or "ws-fd420d-de-1", "build")
         self.assertEqual(run.current["id"], "qa")
-        (self.kept() / "qa.exit").write_text("1\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("1\n", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"), run.reason)
 

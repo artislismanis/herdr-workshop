@@ -127,9 +127,9 @@ class Command(OwnRunCase):
 
     def test_a_second_try_is_refused_the_same_way_and_the_last_fix_is_untouched(self):
         self.save("conflict-9", stands="finished", fixing=True, resolving=True)
-        folder = self.engine.store.files(self.engine.store.load("repo", "conflict-9"))
+        last = self.engine.store.load("repo", "conflict-9")
         for name in ("fix-conflict.md", "answers.md"):
-            (folder / name).write_text("From the last fix.", encoding="utf-8")
+            self.engine.store.file(last, name).write_text("From the last fix.", encoding="utf-8")
         self.save()
         before = self.runs()
         first, second = self.fix_conflict(), self.fix_conflict()
