@@ -7,36 +7,29 @@ from pathlib import Path
 from typing import Any
 
 from ..events import Event, Field
-from ..leaks import ASSIGNED, HIDE_HOOK as HOOK, SHAPES, is_value
+from ..leaks import ASSIGNED, BEARER, DECIDES, HIDDEN, HIDE_HOOK as HOOK, JWT, KEY_HEADER, SHAPES, START, URL_PASSWORD, WHOLE, is_value
 
-HIDDEN = "<hidden secret>"
 FAILED_CALL = "a failed call printed what looks like a token, and a hook can't change that output"
 MANAGED = Path("/etc/claude-code/managed-settings.json")
 SPELLINGS = (HOOK, "workshop hide-tokens")  # an agent can hold the bare name: hide_tokens.md, "A failed hook shows on the run"
 SEEN = "hide-tokens.json"  # how far each transcript was read
 WHY = {"failed call": FAILED_CALL, "broke": "the hook that hides tokens broke", "stopped": "a hook after a tool call was stopped before it ended"}
 
-HEADER = dict(SHAPES)["a private key"].pattern
-START = r"(?:(?<![A-Za-z0-9+])|(?<=\\[nrt])|(?<=\dm)|(?m:(?<=^\+))|(?<=\\n\+))"  # so that no picture in base64 loses a piece
-# Looser than the commit scan: no word boundary, and the whole of the token.
-SECRET = re.compile("|".join([
-    *(rf"(?:{shape.pattern})[\w-]*".replace(r"\b", "") for kind, shape in SHAPES if kind != "a private key"),
-    r"gl(?:pat-|sa_)[\w-]{20,}",  # GitLab and Grafana
-    r"(?:xox[cde]|xwfp)-[\w%-]{10,}",  # Slack
-    r"(?<=hooks\.slack\.com/)(?:services|workflows|triggers)/[\w/+]{20,}",
-    r"ATCTT3[\w=+/-]{20,}",  # Bitbucket
-    rf"{START}AIza[\w-]{{35}}",  # Google
-    rf"{START}sk-(?:(?:proj|svcacct|admin)-(?=[a-z_-]{{0,99}}[A-Z0-9])[\w-]{{20,}}|[A-Za-z0-9]{{20}}T3BlbkFJ[A-Za-z0-9]{{20}})",  # OpenAI
-    rf"{START}(?:[rs]k_(?:live|test)|whsec)_(?=[A-Za-z]{{0,99}}\d)[A-Za-z0-9+/=]{{16,}}",  # Stripe
-    r"npm_[A-Za-z0-9]{36}",
-    r"pypi-[\w-]{85,}",
-]))
-# These two match the start alone as well, and the code then decides, as a pattern that retries from each start takes minutes on a long line.
-JWT = re.compile(r"eyJ[\w-]{15,}+(\.[\w-]{10,}+\.[\w-]++)?")
-KEY = re.compile(rf"{HEADER}((?:[^-]|-(?!----))*+)({HEADER.replace('BEGIN', 'END')})?")
+
+
+def _loose(shape: re.Pattern[str]) -> str:
+    return shape.pattern.replace(r"\b", "")
+
+
+# Looser than the commit scan: no word boundary, and for some the whole of the token.
+SECRET = re.compile("|".join(
+    rf"(?:{_loose(shape)})" + (r"[\w-]*" if (kind, shape) in WHOLE else "") for kind, shape in SHAPES if shape not in (KEY_HEADER, JWT, BEARER, URL_PASSWORD)
+))
+# A token right on the end of a hidden one now has no character before it, so a second `hide` would find it. It goes last, as earlier it can eat the start of another.
+BEHIND = re.compile(rf"(?<={HIDDEN})(?:{'|'.join(shape.pattern.removeprefix(START) for _, shape in SHAPES if shape.pattern.startswith(START))})++")
+KEY = re.compile(rf"{KEY_HEADER.pattern}((?:[^-]|-(?!----))*+)({KEY_HEADER.pattern.replace('BEGIN', 'END')})?")
 KEY_LINE = re.compile(r"(?=[a-z0-9+/]{0,47}[A-Z])(?=[A-Z0-9+/]{0,47}[a-z])(?=[A-Za-z+/]{0,47}\d)[A-Za-z0-9+/]{48}")  # and not a hash or a path
-BEARER = re.compile(r"(?i)(bearer\s+)([\w.~+/=-]{16,}+)")
-URL_PASSWORD = re.compile(r"(://[^\s:/@\"'<>]{0,64}:)(?!\d{1,5}[?#,;])[^\s/@\"'<>${}]{1,256}(?=@(?!sha\d+:))")
+LOOSE_JWT, LOOSE_BEARER = re.compile(_loose(JWT)), re.compile(_loose(BEARER))
 LONGEST_KEY = 16_000
 NOT_SECRET = re.compile(r"(?i)[_-](?:id|hash)[\"'\]]*\s*[:=]")  # the name of an id or a hash
 UUID = re.compile(r"(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -58,10 +51,11 @@ def _key(found: re.Match[str]) -> str:
 
 def hide(text: str) -> str:
     text = KEY.sub(_key, SECRET.sub(HIDDEN, text))
-    text = JWT.sub(lambda found: HIDDEN if found[1] else found[0], text)
-    text = BEARER.sub(lambda found: found[1] + HIDDEN if is_value("", found[2]) else found[0], text)
+    text = LOOSE_JWT.sub(lambda found: HIDDEN if DECIDES[JWT](found) else found[0], text)
+    text = LOOSE_BEARER.sub(lambda found: found[1] + HIDDEN if DECIDES[BEARER](found) else found[0], text)
     text = URL_PASSWORD.sub(rf"\1{HIDDEN}", text)
-    return "\n".join(ASSIGNED.sub(_value, line) if NAMED.search(line) else line for line in text.split("\n"))
+    text = "\n".join(ASSIGNED.sub(_value, line) if NAMED.search(line) else line for line in text.split("\n"))
+    return BEHIND.sub(HIDDEN, text)
 
 
 def clean(value: Any) -> Any:

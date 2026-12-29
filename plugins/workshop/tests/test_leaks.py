@@ -1,4 +1,6 @@
 import isolation  # noqa: F401
+import ast
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +12,16 @@ from workshop import leaks  # noqa: E402
 # Joined at run time, so no line here looks like a secret to GitHub or to workshop's own scan.
 BODY = "a1B2c3D4e5F6g7H8i9J0" * 4
 VALUE = "Zq8v" + "N2rT5kLp9XwB3mHd7s"
+ROOT = Path(__file__).resolve().parents[3]
+# Made-up secrets in the tests themselves.
+ALLOWED = {
+    ("plugins/workshop/tests/test_doctor.py", "a password in a URL"),
+    ("plugins/workshop/tests/test_gate_background.py", "a private key"),
+    ("plugins/workshop/tests/test_looks_hold_no_jira_token.py", "a password or token"),
+    ("plugins/workshop/tests/test_short_decisions.py", "a private key"),
+    ("plugins/workshop/tests/test_suggestion_places.py", "a password or token"),
+    ("plugins/workshop/tests/test_suggestion_places.py", "a private key"),
+}
 
 
 class Shapes(unittest.TestCase):
@@ -48,6 +60,44 @@ class Shapes(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertEqual(leaks.kind_of(line), "")
+
+    def test_only_a_bracket_or_a_dot_after_a_value_marks_it_as_code(self):
+        for after in "$<>?&|:`{\\":
+            with self.subTest(after=after):
+                self.assertEqual(leaks.kind_of(f"token = {VALUE}{after}"), "a password or token")
+        for line in ("token = make_token_v2(name)", "token = make_the_token_v2_for(name)", f"token = {VALUE}(name)", f"token = {VALUE}[0]", "token = self.tools.agent_token_v2"):
+            with self.subTest(line=line):
+                self.assertEqual(leaks.kind_of(line), "")
+
+    def test_a_name_behind_a_value_that_is_none_is_still_read(self):
+        for line in (f"token=/var/lib/abcdefghij$password={VALUE}", f'token={"a" * 40}$secret": {VALUE}'):
+            with self.subTest(line=line):
+                self.assertEqual(leaks.kind_of(line), "a password or token")
+
+    def test_a_placeholder_in_a_url_is_no_password(self):
+        for word in ("password", "<password>", "PASSWORD", "changeme", "xxxxxx", "******", "%s"):
+            with self.subTest(word=word):
+                self.assertEqual(leaks.kind_of("postgres://me:" + word + "@db.test"), "")
+        for word in ("hunter" + "2", "password1", VALUE):
+            with self.subTest(word=word):
+                self.assertEqual(leaks.kind_of("postgres://me:" + word + "@db.test"), "a password in a URL")
+
+
+class Repo(unittest.TestCase):
+    def test_no_tracked_file_holds_a_find_that_is_not_allowed(self):
+        found = set()
+        for path in subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0"):
+            if (ROOT / path).is_file():
+                found |= {(path, kind) for line in (ROOT / path).read_text(encoding="utf-8", errors="replace").split("\n") if (kind := leaks.kind_of(line))}
+        self.assertEqual(found - ALLOWED, set())
+
+    def test_the_list_imports_shell_and_the_standard_library_alone(self):
+        for node in ast.walk(ast.parse(Path(leaks.__file__).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level:
+                self.assertEqual(node.module, "shell")
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for name in [node.module] if isinstance(node, ast.ImportFrom) else [one.name for one in node.names]:
+                    self.assertIn(name.split(".")[0], sys.stdlib_module_names)
 
 
 if __name__ == "__main__":

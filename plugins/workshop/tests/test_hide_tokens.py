@@ -1,10 +1,15 @@
 import isolation  # noqa: F401
 import json
+import math
+import random
+import re
+import string
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_leaks import BODY, VALUE  # noqa: E402
 from test_one_off_settings import reading  # noqa: E402
 from test_read_token import repo, started  # noqa: E402
+from workshop import commit_check, leaks  # noqa: E402
 from workshop.features import hide_tokens  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.tools import Tools, agent_settings  # noqa: E402
@@ -45,6 +51,31 @@ SECRETS = {
     "private key": "-----BEGIN OPENSSH " + f"PRIVATE KEY-----\n{PEM}\n-----END OPENSSH " + "PRIVATE KEY-----",
     "narrow private key": "-----BEGIN " + "PRIVATE KEY-----\n" + "\n".join([BODY[:50]] * 3) + "\n-----END " + "PRIVATE KEY-----",
     "cut private key": "-----BEGIN " + f"PRIVATE KEY-----\n{PEM}",
+}
+KINDS = {
+    **dict.fromkeys(("GitHub", "long GitHub", "fine-grained GitHub"), "a GitHub token"),
+    "Anthropic": "an Anthropic key",
+    "AWS": "an AWS access key",
+    **dict.fromkeys(("Slack", "Slack browser"), "a Slack token"),
+    "Slack webhook": "a Slack webhook",
+    "Jira": "a Jira token",
+    "Bitbucket": "a Bitbucket token",
+    "Google": "a Google key",
+    **dict.fromkeys(("OpenAI", "old OpenAI"), "an OpenAI key"),
+    **dict.fromkeys(("Stripe", "Stripe webhook"), "a Stripe key"),
+    "npm": "an npm token",
+    "PyPI": "a PyPI token",
+    **dict.fromkeys(("GitLab", "Grafana"), "a GitLab or Grafana token"),
+    "JWT": "a JSON web token",
+    **dict.fromkeys(("private key", "narrow private key", "cut private key"), "a private key"),
+    "bearer": "a bearer token",
+    "URL password": "a password in a URL",
+}
+# Each as the text before the secret, the secret and the text after it.
+SAMPLES = {label: ("", secret, "") for label, secret in SECRETS.items()} | {
+    "Slack webhook": ("https://hooks.slack" + ".com/", "services/T0000000A/B0000000A/" + BODY[:24], ""),
+    "bearer": ("Authorization: Bearer ", VALUE, ""),
+    "URL password": ("postgres://me:", "hunter" + "2", "@db.test"),
 }
 BROKE = {"type": "hook_non_blocking_error", "hookEvent": "PostToolUse", "command": hide_tokens.HOOK, "stderr": "Failed with non-blocking status code: x"}
 
@@ -94,6 +125,122 @@ class Hides(unittest.TestCase):
             self.assertIsNone(replaced(response))
 
 
+class OneList(unittest.TestCase):
+    def test_every_shape_has_a_sample_that_both_parts_find(self):
+        self.assertEqual(SAMPLES.keys(), KINDS.keys())
+        for kind, shape in leaks.SHAPES:
+            with self.subTest(shape=shape.pattern):
+                self.assertTrue(any(KINDS[label] == kind and shape.search("".join(parts)) for label, parts in SAMPLES.items()), "no sample for this shape")
+        for label, (before, secret, after) in SAMPLES.items():
+            with self.subTest(label=label):
+                text = before + secret + after
+                self.assertEqual(next((kind for line in text.split("\n") if (kind := leaks.kind_of(line))), ""), KINDS[label])
+                hidden = hide_tokens.hide(text)
+                self.assertEqual(hidden, before + "<hidden secret>" + after)
+                self.assertEqual(hide_tokens.hide(hidden), hidden)
+
+    def test_the_commit_check_names_the_place_and_no_token(self):
+        work = Path(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+        (work / "a").write_text("x\n" + SECRETS["GitLab"] + "\n")
+        subprocess.run(["git", "add", "a"], cwd=work, check=True)
+        self.assertEqual(commit_check.refused_lines(work, False), ["a:2"])
+
+    def test_a_value_followed_by_another_character_is_hidden_whole(self):
+        for tail in ("$" + BODY[:20], "<b", "?x", "&y=1", "{z"):
+            with self.subTest(tail=tail):
+                self.assertEqual(hide_tokens.hide(f"token = {VALUE}{tail} x"), "token = <hidden secret> x")
+        text = "token = make_token_v2(name)\ntoken = make_the_token_v2_for(name)"
+        self.assertEqual(hide_tokens.hide(text), text)
+
+    def test_a_placeholder_password_in_a_url_stays(self):
+        for word in ("password", "<password>", "changeme"):
+            text = "postgres://me:" + word + "@db.test"
+            self.assertEqual(hide_tokens.hide(text), text)
+
+
+class Before:
+    """The two lists as they were, apart, to hold the one list against."""
+
+    SHAPES = (
+        r"\bgh[pousr]_[A-Za-z0-9]{36}|\bgithub_pat_[A-Za-z0-9_]{60,}",
+        r"\bsk-ant-[A-Za-z0-9_-]{20,}",
+        r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+        r"\bxox[abposr]-[A-Za-z0-9-]{10,}|\bxapp-\d-[A-Za-z0-9-]{10,}",
+        r"\bATATT3[A-Za-z0-9_=+/-]{20,}",
+    )
+    HEADER = r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    ASSIGNED = re.compile(r"(?i)(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]{0,64}[\"'\]]*\s*(?::\s*\w+\s*)?(?::=|=>|[:=])\s*([\"']?)([\w+/=.!@#%^&*-]{16,}+)([^\s\"',;)}\]]?)")
+    START = r"(?:(?<![A-Za-z0-9+])|(?<=\\[nrt])|(?<=\dm)|(?m:(?<=^\+))|(?<=\\n\+))"
+    SECRET = re.compile("|".join([
+        *(rf"(?:{shape})[\w-]*".replace(r"\b", "") for shape in SHAPES),
+        r"gl(?:pat-|sa_)[\w-]{20,}",
+        r"(?:xox[cde]|xwfp)-[\w%-]{10,}",
+        r"(?<=hooks\.slack\.com/)(?:services|workflows|triggers)/[\w/+]{20,}",
+        r"ATCTT3[\w=+/-]{20,}",
+        rf"{START}AIza[\w-]{{35}}",
+        rf"{START}sk-(?:(?:proj|svcacct|admin)-(?=[a-z_-]{{0,99}}[A-Z0-9])[\w-]{{20,}}|[A-Za-z0-9]{{20}}T3BlbkFJ[A-Za-z0-9]{{20}})",
+        rf"{START}(?:[rs]k_(?:live|test)|whsec)_(?=[A-Za-z]{{0,99}}\d)[A-Za-z0-9+/=]{{16,}}",
+        r"npm_[A-Za-z0-9]{36}",
+        r"pypi-[\w-]{85,}",
+    ]))
+
+    @classmethod
+    def is_value(cls, quote, value, after=""):
+        if after or value.startswith((".", "/")) or not (re.search(r"[A-Za-z]", value) and re.search(r"\d", value)):
+            return False
+        random_enough = -sum(n / len(value) * math.log2(n / len(value)) for n in Counter(value).values()) >= 3.0
+        return random_enough and (bool(quote) or not re.fullmatch(r"[A-Za-z_]\w{0,15}(?:[._]\w{1,15})+", value))
+
+    @classmethod
+    def found(cls, line):
+        return any(re.search(shape, line) for shape in (*cls.SHAPES, cls.HEADER)) or any(cls.is_value(*one) for one in cls.ASSIGNED.findall(line))
+
+    @classmethod
+    def hide(cls, text):
+        def value(found):
+            name = found[0][: found.start(2) - found.start()]
+            return name + "<hidden secret>" if cls.is_value(*found.groups()) and not hide_tokens.NOT_SECRET.search(name) and not hide_tokens.UUID.fullmatch(found[2]) else found[0]
+
+        key = re.compile(rf"{cls.HEADER}((?:[^-]|-(?!----))*+)({cls.HEADER.replace('BEGIN', 'END')})?")
+        text = key.sub(hide_tokens._key, cls.SECRET.sub("<hidden secret>", text))
+        text = re.sub(r"eyJ[\w-]{15,}+(\.[\w-]{10,}+\.[\w-]++)?", lambda found: "<hidden secret>" if found[1] else found[0], text)
+        text = re.sub(r"(?i)(bearer\s+)([\w.~+/=-]{16,}+)", lambda found: found[1] + "<hidden secret>" if cls.is_value("", found[2]) else found[0], text)
+        text = re.sub(r"(://[^\s:/@\"'<>]{0,64}:)(?!\d{1,5}[?#,;])[^\s/@\"'<>${}]{1,256}(?=@(?!sha\d+:))", r"\1<hidden secret>", text)
+        return "\n".join(cls.ASSIGNED.sub(value, line) if re.search(r"(?i)token|secret|passw|api[_-]?key", line) else line for line in text.split("\n"))
+
+
+def generated(count):
+    """Texts joined from the samples, names and odd characters, the same on each run."""
+    pick = random.Random(1629)
+    pieces = [part for label, parts in SAMPLES.items() for part in (parts[1], "".join(parts))]
+    pieces += ["token", "password", "api_key", "secret_id", "=", ": ", " ", "\n", '"', "'", "$", "<", ">", "(", "[", ".", "&", "/", "+", "-", "_", "\\n", "://", "a:", "@", "Bearer ", "<hidden secret>", VALUE, "/srv/", "aaaaaaaaaaaaaaaa"]
+    for _ in range(count):
+        yield "".join(pick.choice(pieces) if pick.random() < 0.8 else "".join(pick.choices(string.printable, k=pick.randint(1, 20))) for _ in range(pick.randint(1, 9)))
+
+
+class Rules(unittest.TestCase):
+    def test_hiding_twice_is_hiding_once(self):
+        for text in generated(5000):
+            once = hide_tokens.hide(text)
+            self.assertEqual(hide_tokens.hide(once), once, repr(text))
+
+    def test_kind_of_gives_a_kind_or_nothing(self):
+        kinds = {"", "a password or token", *(kind for kind, _ in leaks.SHAPES)}
+        for text in generated(3000):
+            for line in text.split("\n"):
+                self.assertIn(leaks.kind_of(line), kinds, repr(line))
+
+    def test_what_was_found_is_found_and_what_was_hidden_stays_hidden(self):
+        for text in generated(5000):
+            for line in text.split("\n"):
+                if Before.found(line):
+                    self.assertTrue(leaks.kind_of(line), repr(line))
+            then, now = (hidden.replace("<hidden secret>", "") for hidden in (Before.hide(text), hide_tokens.hide(text)))
+            rest = iter(then)
+            self.assertTrue(all(char in rest for char in now), repr(text))
+
+
 class Known(unittest.TestCase):
     def test_only_the_secret_part_goes(self):
         hook = "https://hooks.slack" + ".com/"
@@ -116,13 +263,16 @@ class Known(unittest.TestCase):
 class Bounds(unittest.TestCase):
     def test_no_long_line_built_to_hurt_a_pattern_holds_the_hook_up(self):
         header = "-----BEGIN " + "PRIVATE KEY-----"
-        pieces = ("token", "token=", "token:", "token: a ", "token'", "token ", "secret-", "password=a$", "ey" + "J", "ey" + "J" + "a" * 15 + ".", "-----BEGIN ", header, header + "a" * 60, header + "a" * 59 + ".", "gh" + "p_", "sk-" + "ant-", "xox" + "b-", "glp" + "at-", "ATA" + "TT3", "AI" + "za", "sk-" + "proj-", "npm_", "py" + "pi-", "bearer ", "bearer a1", "://", "://a:", "://a:a1", "hooks.slack.com/services/", "A", "a1", "-", " ", '"')
+        pieces = ("token", "token=", "token:", "token: a ", "token'", "token ", "secret-", "password=a$", "ey" + "J", "ey" + "J" + "a" * 15 + ".", "-----BEGIN ", header, header + "a" * 60, header + "a" * 59 + ".", "gh" + "p_", "sk-" + "ant-", "xox" + "b-", "glp" + "at-", "ATA" + "TT3", "AI" + "za", "sk-" + "proj-", "token=aaaaaaaaaaaaaaaa$", "password=abcdefghijklmnop<", "token=" + "a1b2c3d4e5f6g7h8$token", "npm_", "py" + "pi-", "bearer ", "bearer a1", "://", "://a:", "://a:a1", "hooks.slack.com/services/", "A", "a1", "-", " ", '"')
         for piece in pieces:
             for end in ("", "$", "."):
                 with self.subTest(piece=piece, end=end):
                     began = time.monotonic()
                     self.assertNotIn(SECRETS["GitHub"], hide_tokens.hide((piece * 300_000)[:300_000] + end + "\n" + SECRETS["GitHub"]))
                     self.assertLess(time.monotonic() - began, 5)  # a tenth of this is usual, and the hook has 30
+                    began = time.monotonic()
+                    leaks.kind_of((piece * 300_000)[:300_000] + end)
+                    self.assertLess(time.monotonic() - began, 5)
 
     def test_a_key_header_near_a_hash_and_an_id_or_a_hash_of_a_token_stay(self):
         uuid, sha = "6f1c2a9e-" + "3b4d-4c5e-8f70-1a2b3c4d5e6f", "9f86d081884c7d65" * 4
