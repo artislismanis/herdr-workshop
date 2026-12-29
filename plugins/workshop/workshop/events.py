@@ -52,7 +52,7 @@ COMMON = {
     "at": Field("when it was logged, in UTC, as `2026-11-29T12:00:00Z`"),
     "type": Field("which event it is", mark=NAME),
     "repo": Field("the repo's name in your config, `chat` for a chat call, or `workshop` for what belongs to no repo", mark=NAME),
-    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
+    "key": Field("the run's key, a chat call's name, `auto_approve` for a reset of a source, `watch` for the PR watch's own totals, `dns` for this machine's name resolution, `suite` for a full test suite outside any run, `trial` for a read of a trial's result and its verdict, `week` for the figures of the last 7 days, `spend` for what a past day cost, `merge` for a merge of a PR with no run, `checkout` for a repo's main checkout, `install` for an install of workshop, or `board` for what you do on the board, `github` for the hourly GitHub points, `asks` for a question from the Principal, or `lock` for the wait of a command for the lock", mark=ID, sent_as="work_item"),
 }
 REASON = Field("why, as text")
 NOTE = Field("what you wrote with it, which may be empty")
@@ -171,6 +171,7 @@ EVENTS = {
         {"yours": Field("whether your no at a gate stopped it", "2026-12-13", mark=NUMBER), "step": Field("the step, where it has a trial", "2026-12-22", mark=ID), "round_cap": Field("whether it stopped at a round cap, read before its text is hidden", "2026-12-24", mark=NUMBER), "reason_code": replace(CODE["reason_code"], meaning="why, as one word from the list in `docs/reference/run-files.md`, empty once a limit lifts")},
     ),
     "hooks_accepted": Event("2026-11-29", "You retried a run held over changed hooks, which accepts them for that run.", {"hooks": Field("a fingerprint of each one accepted", mark=ID)}),
+    "installed": Event("2026-12-29", "Workshop installed a new version of itself, by the tick or `workshop update`, and its doctor passed. It is logged under `workshop` and `install`.", {"was": Field("the commit installed before", mark=ID), "now": Field("the commit installed", mark=ID), "by": Field("`tick` or `person`, for who started it", mark=NAME)}),
     "intervened": Event(
         "2026-11-29",
         "You did something to a run, logged before the event for what came of it.",

@@ -640,8 +640,9 @@ class FakeTools:
     def workspace(self, path, label):
         return "w9:p1"
 
-    def talk(self, pane, files, text, records=None):
+    def talk(self, pane, files, text, records=None, local=None):
         self.talks.append((pane, files, text))
+        self.talk_local = local
 
     def open_edit(self, key):
         self.edits_opened.append(key)

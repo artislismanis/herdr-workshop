@@ -462,6 +462,8 @@ class Landing:
             head = self.tools.pr_state(run.pr)["headRefOid"]
         if kept := self._tidy(run, head, dropped):
             raise ToolError(f"Kept {path}: {kept}")
+        if run.worktree:  # one set aside at the merge is back
+            return self.tidy(run)
         return f"Tidied {run.key}: worktree removed and workspace closed."
 
     def _sweep_scratchpads(self, run: Run) -> None:
@@ -539,6 +541,7 @@ class Landing:
 
     def _clear_dropped(self, run: Run) -> None:
         """A dropped run's checkout goes where it holds no work. One that another run records stays: a run on a PR only gives up its claim."""
+        self._bring_back(run)  # where a new checkout after the merge never got made
         try:
             if not run.worktree or not self._shares_checkout(run):
                 self._tidy(run, dropped=True)
@@ -546,7 +549,7 @@ class Landing:
                 self._release(run)
             else:
                 self._sweep_scratchpads(run)
-                self.store.event(run, "kept_worktree", reason=f"another run, {self._sharing(run).key}, uses it too")
+                self._say_kept(run, f"another run, {self._sharing(run).key}, uses it too")
                 self._lock_protected(run, False)
         except STOPS as failed:  # the run has ended, whatever stays behind
             self.store.event(run, "check_failed", reason=f"clean-up after the drop: {failed}")
@@ -571,16 +574,14 @@ class Landing:
             self._check_unseen(run)
             if lone := self.tools.lone_commit(work, run.pr, pr.get("headRefOid", "")):
                 raise ToolError(f"it has {lone[:12]}, a commit found nowhere else")
-            if held := self.tools.processes_in(work, panes):
-                raise ToolError(f"a process still runs in it: {held[0]}")
+            self._check_unused(run, work)
             beside = bool(panes) and self.tools.panes_beside(panes)
             unmerged, tree = self._unmerged(run), run.checking or run.reviewed or self.tools.snapshot(work)
             if not self.source_for(run).closed(run.key):  # read before the lock, and opened again since
                 return
             self.tools.remove_worktree(Path(run.repo_path), work, keep_branch=True)  # before the run ends, so a refusal leaves it as it is
         except STOPS as kept:
-            if str(kept) != self.kept_why(run):  # each hour finds the same
-                self.store.event(run, "kept_worktree", reason=str(kept))
+            self._say_kept(run, str(kept))
             return
         run.kept_branch = unmerged
         if stopped:
@@ -635,6 +636,17 @@ class Landing:
         said = next((e["reason"] for e in reversed(self.store.events(run)) if e["type"] == "kept_worktree"), "")
         return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
+    def _check_unused(self, run: Run, work: Path) -> None:
+        """Raises where a program runs in the checkout, or where workshop can't check."""
+        if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane]):
+            raise ToolError(f"a process still runs in it: {held[0]}")
+
+    def _say_kept(self, run: Run, why: str) -> None:
+        """Logs why the checkout stays, once. A line from before the last stop or claim is old."""
+        last = next((e for e in reversed(self.store.events(run)) if e.get("held_as", e["type"]) in ("kept_worktree", "stop", "wait", "claimed", "tidied")), {})
+        if (last.get("type"), last.get("reason")) != ("kept_worktree", why):
+            self.store.event(run, "kept_worktree", reason=why)
+
     def _tidy(self, run: Run, merged_head: str = "", dropped: bool = False) -> str:
         """A finished run's checkout goes, unless it holds work: wt refuses uncommitted changes, and a head the PR's head doesn't contain has commits nobody pushed. A dropped run's is checked first, and its branch goes too. Says why it stayed, or nothing."""
         if not run.worktree:
@@ -653,14 +665,22 @@ class Landing:
                     raise ToolError("it has commits that aren't on the PR")
                 if over:
                     self._check_unseen(run)
+                self._check_unused(run, Path(run.worktree))  # last, as a program can start during the other checks
                 self.tools.remove_worktree(Path(run.repo_path), Path(run.worktree))
                 if dropped:
                     self._delete_branch(run, checked)
             self._forget_checkout(run)
         except STOPS as failed:
-            self.store.event(run, "kept_worktree", reason=str(failed))
+            run.unremoved = bool(run.merged_by)
+            self._say_kept(run, str(failed))
             return str(failed)
         return ""
+
+    def _bring_back(self, run: Run) -> None:
+        """The checkout set aside last goes back on a run that has none, so tidy and the tick find it."""
+        if run.set_aside and not run.worktree:
+            one = run.set_aside.pop()
+            run.worktree, run.branch, run.pane, run.step_pane, run.unremoved = one["worktree"], one["branch"], one["pane"], one["step_pane"], True
 
     def _forget_checkout(self, run: Run, beside: bool = False) -> None:
         """Forgets a checkout that has gone, and closes its workspace. Where another pane is `beside` those of the run, only those close."""
@@ -668,6 +688,7 @@ class Landing:
         pane, panes = run.pane, [pane for pane in (run.step_pane, run.pane) if pane]
         run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
         self.store.event(run, "tidied", path=run.tidied_from)
+        self._bring_back(run)
         self.save(run)
         if beside:
             for one in panes:

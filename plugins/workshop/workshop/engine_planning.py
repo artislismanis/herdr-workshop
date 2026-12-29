@@ -623,6 +623,9 @@ class Planning:
         # Each part records what it made, so a resume skips what already exists.
         if run.worktree and not Path(run.worktree).is_dir() and (run.on_a_pr or not self._shares_checkout(run)):
             self._regrow(run)
+        if run.unremoved and run.merged_by and run.worktree:  # the checks after a merge read a new checkout of the base: docs/how-to/deploy.md
+            run.set_aside.append({"worktree": run.worktree, "branch": run.branch, "pane": run.pane, "step_pane": run.step_pane})
+            run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = "", "", "", "", ""
         if not run.worktree:
             if run.check_of:  # a checkout of its own at one commit, so nothing the builder writes reaches it
                 path = self.store.files(run) / "checkout"
@@ -631,11 +634,14 @@ class Planning:
                 path, run.branch = self._pr_checkout(run)
                 run.start = ""  # a checkout made again holds whatever the PR has now
             else:
-                run.branch = f"workshop/{slug(run.key)}" + (AFTER_BRANCH if run.merged_by else "")  # the PR's branch has merged
+                run.branch = f"workshop/{slug(run.key)}"
+                if run.merged_by:  # the PR's branch has merged
+                    again = sum(one["branch"].endswith(AFTER_BRANCH) for one in run.set_aside)  # wt gives a branch still checked out its old folder
+                    run.branch += (f"-{again + 1}" if again else "") + AFTER_BRANCH
                 path = self.tools.worktree(Path(run.repo_path), run.branch, run.base)
             self._keep_earlier(self.store.files(run) / "work-item.md")
             self._stop_look_alikes(run)  # the branch is known now, and ahead of the save so a retry comes back here
-            run.worktree = str(path)
+            run.worktree, run.unremoved = str(path), False
             if self.tools.local_settings(path) is None:  # a new checkout, even where an earlier one had this path
                 self._forget_settings(run.worktree)
             if run.below and not run.below_head:
