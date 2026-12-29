@@ -505,7 +505,7 @@ class Run:
 
     @property
     def unread_note(self) -> bool:
-        """Whether you left a note that no build step has read."""
+        """Whether a note still waits for a build step."""
         return any(not one["read"] for one in self.guidance)
 
     @property
