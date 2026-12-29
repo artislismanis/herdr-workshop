@@ -14,7 +14,7 @@ from test_principal_wait import Wait, principal_wait  # noqa: E402
 
 class TakeoverInALook(Wait):
     def test_the_older_wait_ends_and_leaves_the_record_to_the_newer(self):
-        def a_newer_wait_starts(engine, cfg, name, state):
+        def a_newer_wait_starts(engine, cfg, name, state, read):
             self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"pid": 1, "began": "newer"})
             return iter([])
 

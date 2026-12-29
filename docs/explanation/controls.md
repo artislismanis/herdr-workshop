@@ -138,6 +138,6 @@ Each hour, workshop ends a stopped or waiting run whose work item is closed. It 
 
 ## Audit trail
 
-Workshop writes events, reports and costs to your own machine. With [telemetry set up](../../plugins/workshop/workshop/features/otel.md#events-in-the-telemetry-store), each tick also sends new events to your telemetry store. They hold repo names and work item keys, but [no free text](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine).
+Workshop writes events, reports and costs to your own machine. With [telemetry set up](../../plugins/workshop/workshop/features/otel.md#events-in-the-telemetry-store), each tick also sends new events to your telemetry store. They hold repo names and work item keys. [The only free text sent](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine) is `why`, your reason for a trial.
 
 `stats --share` writes a file with no names in it. The decision log chains its entries, and an edit breaks the chain. It [can't prove](../../plugins/workshop/workshop/features/audit.md#what-it-cant-prove) that no one rebuilt it.
