@@ -30,6 +30,7 @@ Put these at the top of the file, above each table.
 | `herdr_socket` | The herdr server workshop runs on. Change it with no run live | `"~/.config/herdr/herdr.sock"` |
 | `prompt_minutes` | An agent at a prompt for this long stops the run for you | `10` |
 | `stall_minutes` | An agent with no commit for this long gets a mark on the board | `45` |
+| `agents_skip_memory` | [Memory files](../../plugins/workshop/workshop/features/agents_skip_memory.md) that the agents of a run leave out. What each imports with `@` goes too. Each is a full path or starts with `~/` | `[]` |
 
 ## `[focus]`
 
