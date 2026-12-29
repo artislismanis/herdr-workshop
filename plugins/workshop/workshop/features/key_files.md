@@ -1,6 +1,6 @@
 ## Key files
 
-A PR that changes a key file waits for you. Neither the tick nor the Principal merges it. You still can, with `M` on the board or `workshop merge <url>`. `workshop merge-listed <key>` from you works too.
+A PR that changes a key file waits for you. Neither the tick nor the Principal merges it by itself. You can, with `M` on the board, `workshop merge <url>` or [`merge #12` typed in the Principal chat](typed_go.md#a-merge-you-type). `workshop merge-listed <key>` from you works too.
 
 ### What counts
 

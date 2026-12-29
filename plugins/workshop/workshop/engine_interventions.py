@@ -17,10 +17,11 @@ from .pipeline import blocks, moves_branch
 from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
 from .review import proposed_places, verdicts
-from .said import PERSON, PRINCIPAL, marked
+from .said import PERSON, PICK, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
 
+NOTES_CLOSED = "Closed, so no builder gets these."
 PASSABLE = ("agent", "command", "proof")  # the kinds of step a pass by hand can take
 
 
@@ -31,6 +32,8 @@ def _on_files(run: Run) -> bool:
 
 class Interventions:
     """The part of the engine that acts on a person's word."""
+
+    closed_notes: tuple[str, ...] = ()  # for the output of the order that closed them: features/note.md
 
     def answered_in_pane(self, run: Run) -> Run:
         """A person can answer in the agent's pane as well. The agent then clears its question, which is the only sign."""
@@ -48,7 +51,7 @@ class Interventions:
     def answered_prompt(self, run: Run) -> Run:
         """A permission prompt stops the run, and is then answered or blocked in the pane. Once the agent has finished its step, the run goes on by itself."""
         agent = run.step_agent or run.agent
-        if run.stands != "stop" or run.hold_reason or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
+        if run.stands != "stop" or run.hold_reason or run.over_budget or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
             return run
         try:
             if self.tools.agent_status(agent) in ("working", "blocked", "gone"):
@@ -144,7 +147,7 @@ class Interventions:
         self.store.decided("", repo, key, "approved", step="merge", by=self.answered_by(), pr=url)
 
     def answered_by(self) -> str:
-        return "comment" if self.comment else "click" if self.clicked else "session" if not self.person or self.claude else "board" if self.via == "board" else "terminal"
+        return "comment" if self.comment else self.clicked if self.clicked else "session" if not self.person or self.claude else "board" if self.via == "board" else "terminal"
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
@@ -176,7 +179,7 @@ class Interventions:
         step, under_way = run.current, run.phase == "prompted" and not retry
         if step is None or step["kind"] != "agent" or run.check_of or run.independent and run.offered or step.get("fresh") and not under_way:
             return False
-        if retry and ladder.climbs(run, step, retry=True):
+        if retry and ladder.climbs(self, run, step, retry=True):
             return False
         agent, pane = (run.step_agent, run.step_pane or run.pane) if under_way and run.step_agent else (run.agent, run.pane)
         if not agent:
@@ -324,8 +327,8 @@ class Interventions:
             raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
         agreed = not note and not run.queued_at and run.phase == "finished" and not run.over_budget and run.current is not None and self._talk_agreed(run, run.current)  # only the write to the work item failed
         settles = self._settles(run)
-        if run.queued_at:  # the answer is in answers.md, and the step starts again below
-            run.queued_at, run.queued_prompt, run.stands = 0.0, "", "stop"
+        if run.queued_at:  # the answer is in answers.md, and the step starts again below. No hook warning shows now, so none are accepted
+            run.queued_at, run.queued_prompt, run.stands, accept_hooks = 0.0, "", "stop", False
         if to:
             return self._send_back(run, note, to, stopped=True, accept_hooks=accept_hooks, settles=settles)
         if person and self._watching_stopped(run) and moved(run):  # running it again would only stop here again
@@ -389,7 +392,7 @@ class Interventions:
             return run
         if run.phase == "unsent":  # its prompt can have arrived, so it could commit after the look
             self._let_go_of_step(run)
-        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
+        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(self, run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
             return self.answer(run, note, who, person=False, replied=replied or not question, where=where, guided=False, settles=settles)  # done above, for a person's
         if agreed:
             return self.resume(run)
@@ -437,6 +440,22 @@ class Interventions:
         if not moves_branch(step):
             run.reads.pop(step["id"], None)  # a hand pass ends what it held. A paired one is recorded again in `accept`
 
+    def _close_notes(self, run: Run) -> None:
+        """Closes each unread note that a pass by hand leaves behind the last build step, where its sender may: features/note.md."""
+        from .features import note  # here, as `workshop update` loads no feature file
+
+        built = note.build_steps(run)
+        if not built or run.step <= built[-1] or self._held_reviews(run, ""):  # held findings still send it back
+            return
+        by = self._by()
+        closed = [one for one in run.guidance if not one["read"] and (by == PERSON or one.get("by") in (PRINCIPAL, PICK))]
+        if not closed:
+            return
+        for one in closed:
+            one["read"] = True
+        self.closed_notes = tuple(one["text"] for one in closed)
+        self.store.event(run, "notes_closed", count=len(closed), by=by)
+
     def accept(self, run: Run, note: str = "", to: int = 0, past: list[dict[str, Any]] | None = None) -> Run:
         """A person takes the stopped step as good enough, even failing tests. Gates have their own approve. With `to`, the place of a later step, the run goes on from there, and each step in `past` is passed as well."""
         self._check(run, "override")
@@ -461,7 +480,7 @@ class Interventions:
             run.files_due, run.reason, run.wake_at = False, "", 0.0
             run.end_hold()
             return self.advance(run)
-        if run.over_budget and not to:
+        if run.over_budget and run.stands == "wait" and not to:  # a step that ended badly has no verdict to carry on from
             return self._carry_on(run, step, note)
         self._rearm(run)
         for one in taken:
@@ -523,6 +542,7 @@ class Interventions:
                     self.save(run)
                     return run
             run.step, run.phase = run.step + 1, ""
+        self._close_notes(run)  # once the next step is known, and before `advance` can send the run back for a note
         self._move(run, "working")
         self.save(run)
         return self.advance(run)
@@ -537,6 +557,8 @@ class Interventions:
 
     def _carry_on(self, run: Run, step: dict[str, Any], note: str) -> Run:
         """A pass at a budget stop. The step had finished, so its verdict still routes the run: skipping to the next step would lose that."""
+        if run.phase and not run.spend_stopped:  # an older version's stop, whose go mustn't stop again at this same step end
+            step["carried_on"] = True
         self._rearm(run)
         self._post(run, f"Carrying on {'after' if run.phase else 'with'} {step['id']}. {self._posted(note)}".strip())  # no phase: it has yet to start
         self.store.event(run, "budget", step=step["id"], passed=True, note=self._spoken(note), by=self._by())
@@ -630,6 +652,7 @@ class Interventions:
         """Try the stopped step again. Finished steps never run twice. `who` sent it, where that isn't the person."""
         if run.stands != "stop":
             raise KeyError(f"{run.key} isn't held")
+        self._rearm(run)
         self._lose_go(run, "was resumed")
         if person:
             from .features import fresh_read  # here, as `workshop update` loads no feature file
@@ -917,7 +940,8 @@ class Interventions:
             self._post(run, f"Sent back to {to}. {self._posted(note)}".strip())
             self.store.event(run, "retried", note=self._spoken(note), by=who)
             self._lose_go(run, f"was sent back to {to}")
-            self._rearm(run)
+            if go:  # a note is no go, so a stop for spend stays the person's
+                self._rearm(run)
             self._fresh_rounds(run)
             self._new_guidance(run)
             run.work_item_changed = not afresh
@@ -1190,7 +1214,7 @@ class Interventions:
         if run.stands == "wait" and run.found_late:
             return [], "Your answer", "answer"
         if run.stands == "wait" and run.over_budget:
-            more = f", with another ${limit:.2f}" if (limit := self.budget_for(run)) else ""
+            more = ", with no more stops for spend" if run.spend_stopped else ""  # a stop an older version made can stop again
             return [(f"Carry on{more}", "override", ""), ("Run the step again", "retry", "")], "Say what to change first", "retry"
         if run.stands == "wait" and step.get("kind") == "gate":
             if step.get("proposals"):
@@ -1337,15 +1361,19 @@ class Interventions:
         why = {"listed": "it is on `never_holds`", "new": "that run only adds it to a class or dict", "stopped": "that run was stopped for you for an hour"}
         lines += [f"Held nothing: `{one['path']}`, shared with {one['run']}, as {why[one['why']]}." for one in facts["left_out"]]
         lines += [f"Passed by hand: {line['line']} Note: {' '.join(line['note'].split()) or 'none'}" for line in facts["passed_lines"]]
-        if note := facts["design_note"]:
-            from .boardview import clean  # it imports the engine, which loads this file
+        from .boardview import clean  # it imports the engine, which loads this file
 
+        if note := facts["design_note"]:
             lines += [f"Design note from round {note['round']}, sent back by {note['by']}:", *map(clean, note["text"].splitlines())]
         if run.pr:
             lines.append(f"PR: {run.pr}")
         lines += [f"  {e['at']} {e['type']} {e['step']}".rstrip() for e in facts["events"]]
         if cost := summary(self.store.events(run)):
             lines.append(cost)
+        if self.closed_notes:  # last, as the board says all from here on: features/note.md
+            lines.append(f'{NOTES_CLOSED} `workshop note {run.repo}/{run.key} "<text>"` leaves one again.')
+            for text in self.closed_notes:
+                lines += ["Closed note:", *map(clean, text.splitlines())]
         return "\n".join(lines)
 
     def _at_gate(self, run: Run) -> dict[str, Any]:

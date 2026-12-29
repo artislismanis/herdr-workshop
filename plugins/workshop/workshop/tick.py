@@ -755,9 +755,11 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
 def look_after(engine: Engine, cfg: dict[str, Any]) -> None:
     """Every 5 minutes, with no API calls: reminds you of what's waited, and puts each run's state back in herdr's sidebar, which forgets it on a restart."""
     now = time.time()
-    from .features import asks  # here, as features load this module
+    from . import owners  # here, as features load this module
+    from .features import asks
 
-    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)).take(asks.listing(engine, cfg))
+    rate = partial(owners.owner_of, owners.Saved(engine, cfg, owners.principal_live(engine.store)))
+    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)).take(asks.listing(engine, cfg), rate)
     standing.keep(engine.store)
     for run in engine.store.all():
         engine.show(run, standing.sidebar(run))

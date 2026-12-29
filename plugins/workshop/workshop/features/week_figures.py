@@ -190,5 +190,5 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         for one in rows(events, now, work_of(cfg)):
             engine.store.note("workshop", "week", "week_figure", **one)
         for one in verdict.trials(events):
-            engine.store.note("workshop", "trial", "trial_verdict", **verdict.logged(one))
+            engine.store.note("workshop", "trial", "trial_verdict", **verdict.logged(one, now))
         engine.store.write(STATE, today)

@@ -2,11 +2,12 @@
 
 `workshop page` writes one Markdown file and prints its full path. The file is `page.md` in the state folder, `~/.local/state/workshop/`. The Principal reads it before it says that nothing waits on you.
 
-## The five parts
+## The six parts
 
 | Part | Name in `page add` | What it holds |
 |---|---|---|
-| Needs you | `needs-you` | Each [open decision](asks.md), with [a step to take](#an-entry-under-needs-you) |
+| Needs you | `needs-you` | Each [open decision](asks.md) that [you settle](asks.md#who-settles-each-one), with [a step to take](#an-entry-under-needs-you) |
+| With the Principal | `principal` | Each open decision that the Principal settles, laid out the same way |
 | Coming to you | `coming` | High-risk work items with [a step ahead that needs you](tonight.md#steps-that-need-you). Those with a run come first. The queue follows |
 | Done today | `done` | Each merge and each finished analysis since midnight, local time |
 | Now | `now` | The runs under way, each with its step |
@@ -39,7 +40,7 @@ An entry says `Needs a desk` for these:
 
 - A choice that waits for your own key, or a [protected edit](protected_edit.md).
 - A talk, a red base, a review or a draft of a run.
-- A stop for changed hooks or for files changed by a read-only step.
+- A stop for spend, changed hooks or files a read-only step changed.
 - A stop with a broken card, or one that takes no answer.
 - A merge with no head commit, or one your config bars for the Principal.
 - A gate with more than four questions, or a question with no options.
@@ -52,6 +53,7 @@ An entry says `Needs a desk` for these:
 - "Now" has prepare runs too. It also has runs that wait for a set time or a free slot.
 - A run that [waits for data](../../../../docs/reference/board.md#what-waits-but-not-for-you) is under "Now". Its line says what it waits for, how far it is and when the next look is.
 - A run that waits on you is under "Needs you".
+- The page leaves out a decision with the [owner](asks.md#who-settles-each-one) `none`, as nobody can act on it yet.
 - "Done today" can list a PR with no work item. The entry gives the number and title of that PR.
 
 ## When it is written

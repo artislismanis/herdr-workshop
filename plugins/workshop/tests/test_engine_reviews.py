@@ -1082,14 +1082,14 @@ class Replies(unittest.TestCase):
 
     def over_budget(self, verdict):
         spent = self.tools.spent
-        self.tools.spent = lambda *window: {**spent(*window), "usd": 25.0}
+        self.tools.spent = lambda *window: {**spent(*window), "usd": 45.0}
         self.engine.budget_for = lambda run: 20
         return self.finished(verdict=verdict)
 
     def test_replies_alone_past_the_budget_finish_with_only_the_notice(self):
         run = self.over_budget("REPLIED")
         self.assertEqual((run.stands, run.over_budget), ("finished", False))
-        self.assertIn("Workshop: reply-7 past 80% of its budget", self.tools.notes)
+        self.assertIn("Workshop: reply-7 past its budget", self.tools.notes)
 
     def test_a_small_fix_past_the_budget_stops_before_the_checks(self):
         run = self.over_budget("FIXED")

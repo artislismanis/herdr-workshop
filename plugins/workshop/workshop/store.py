@@ -211,9 +211,10 @@ class Run:
     findings_open: str = ""  # the text of those with no fix, as that comment was written
     pushed_commits: list[str] = field(default_factory=list)  # each commit a reply run pushed
     over_budget: bool = False  # stopped for what it has spent, until you answer
-    budget_from: float = 0.0  # what it had spent when you last let it carry on
-    budget_told: bool = False  # you've had this allowance's 80% notice
-    budget_spent_told: bool = False  # you've had this allowance's 100% notice, where the budget only warns
+    spend_stopped: bool = False  # it has had its one stop for spend, at twice the budget, so your go holds for good
+    spent_to: float = 0.0  # when its spend was last logged, so no minute counts twice
+    budget_told: bool = False  # you've had the 80% notice
+    budget_spent_told: bool = False  # you've had the notice at the budget
     resumes_at: float = 0.0  # set while a step the usage limit cut off waits for the reset
     limit_cut: dict[str, Any] = field(default_factory=dict)  # that cut-off: its window and figure, to tell an early reset by. `wake` and `replace` mark a restart it owes
     signed: str = ""  # the sign-off last commented on the work item, so it isn't commented twice
@@ -285,6 +286,7 @@ class Run:
     hidden_red: list[dict[str, str]] = field(default_factory=list)  # the done lines, not passed yet, whose hidden test failed in the last proof
     passed_lines: list[dict[str, str]] = field(default_factory=list)  # those passed by hand, with the note and who `by`, so their hidden test's failure sends nothing back
     hidden_failed_before: list[str] = field(default_factory=list)  # the done lines red in the last proof that ran hidden tests: features/hidden_check.md
+    hidden_passed_before: list[dict[str, str]] = field(default_factory=list)  # those whose hidden test passed in an earlier proof, each with its test's `key`
     hidden_rewrites: list[str] = field(default_factory=list)  # the done lines whose test workshop has had written again, once each
     hidden_rewriting: list[str] = field(default_factory=list)  # those the writer has yet to hand back
     hidden_owed: bool = False  # the proof that sent them back had other faults too, which still go to the builder
@@ -503,7 +505,7 @@ class Run:
 
     @property
     def unread_note(self) -> bool:
-        """Whether you left a note that no build step has read."""
+        """Whether a note still waits for a build step."""
         return any(not one["read"] for one in self.guidance)
 
     @property

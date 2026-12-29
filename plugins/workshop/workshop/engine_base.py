@@ -219,6 +219,11 @@ def pr_key(url: str) -> str:
     return f"{found[1].lower()}#{found[2]}" if found else ""
 
 
+def typed_on(entry: dict[str, Any] | None, key: str) -> dict[str, str]:
+    """The typed go that a saved merge holds for the PR with this pr_key(), or nothing: features/typed_go.md."""
+    return (entry or {}).get("typed", {}).get(key, {})
+
+
 PR_LINK = re.compile(r"(?i:https://(?:[^\s/]*[.@])?github\.com(?::[0-9]*)?)/([^\s/]+/[^\s/]+)/pull/0*([0-9]+)(?!\d)/?")  # any host that gh takes for github.com: features/land.md, "Shared holds"
 
 

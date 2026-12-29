@@ -66,7 +66,7 @@ Four more stops clear themselves, with no rule count and an event in the log:
 - A run held on a prompt in its agent's pane goes on once the agent has finished. The tick logs `went_on`. An answer that waited for the prompt goes to the agent then.
 - A `gh` call that can't connect to GitHub is tried three times. Where the GitHub rule allows, the step then waits for the next tick, and logs `offline`. A connection dropped after the request left still goes to the GitHub rule. A tick that finds `api.github.com` or the Jira host doesn't resolve does nothing at all, and logs `unresolved` once per outage, with the nameservers. It logs it again, with no reason, once names resolve.
 
-Gates and talks with you are never taken, bar a frozen talk under the quiet rule. Nor is an agent that's gone or out of time with a question for you. Changed hooks still stop the run before a new agent starts. A step sent back, such as after `ai-review` or red CI, starts again with those findings. A flaky check's rerun counts as a rule too: see Fixing CI on your PR.
+Gates and talks with you are never taken, bar a frozen talk under the quiet rule. Nor is an agent that's gone or out of time with a question for you. Nor is a [stop for spend](#a-stop-for-spend), even where the step failed. Changed hooks still stop the run before a new agent starts. A step sent back, such as after `ai-review` or red CI, starts again with those findings. A flaky check's rerun counts as a rule too: see Fixing CI on your PR.
 
 A stop with the code `unknown` gets no rule and no look. It waits for you, or for your answer in the pane. [The list of codes](run-files.md#the-reason-code-of-a-stop) says what each one means.
 
@@ -90,13 +90,19 @@ In a checkout workshop made, it puts clean files back. Any other change stops th
 
 Only you clear a stop for files a read-only step changed. Look at the files, then retry on the board or run `workshop retry <repo>/<key>` in your own terminal. You can use `workshop decide` in both places too.
 
-At that stop, workshop refuses these commands from the Principal and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer.
+At that stop, workshop refuses these commands from the Principal or a workstream Lead and changes nothing: `decide`, `retry`, `override`, `answer`, `send-to`, `note`, `rethink`, `resume` and `start`. It refuses `decide` even where the Principal passes on your answer. For a Lead, its own settings refuse `note`, which clears no such stop.
 
 A Claude session that workshop can't read counts as the Principal. So does `! workshop retry` typed in the tab of the Principal.
 
 A prompt to a read-only step can fail to send. A retry then sends the full prompt again. If the retry has a note, workshop adds it to that prompt.
 
 Before workshop sends that prompt, it marks it as sent and saves the run. A process kill can end the tick right after the send, or herdr can fail to answer. The next tick then follows the same agent. Once that agent ends its turn, workshop looks at what it changed. A talk with you gets no such save.
+
+### A stop for spend
+
+A [stop for spend](cost-and-trust.md#cost) is yours to clear. Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too. An agent can still [clear it on purpose](safety.md#checks-where-the-act-happens).
+
+This covers two more stops at twice the budget. One is from a step that failed. The other is from a step that `workshop note` cut short.
 
 ### Saved looks
 
@@ -177,6 +183,7 @@ It keeps [a wait](../../plugins/workshop/workshop/features/principal_wait.md) of
 
 - It runs on Opus with the connectors of the Principal and a deny list of its own. `[principal] allow` lifts nothing on it, but `[agents] allow` does. A write tool on one of those connectors isn't refused.
 - It is refused `follow-up`, `reset-auto` and every `workshop` command that acts for you, but `start` and `wait`. It is refused `tick` and `advance` too. So are `ci`, `size`, `sample`, `refresh`, `doctor`, `lead`, `pr-context`, `open-board`, `session-token` and `stats --share`. After your go it may run the plain forms of `herdr agent start` and `herdr agent prompt`, which can type into any agent. A flag such as `--session` is still refused on both. Other ways to type into a `herdr` pane are refused, with or without a flag. Only its brief makes it wait for your go. Wide process kills are refused too.
+- It is refused each Bash command that holds `WORKSHOP_VIA` or `CLAUDECODE`, as the Principal is. The board marks your commands with `WORKSHOP_VIA`. [Claude Code marks its own with `CLAUDECODE`](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours). A `grep` for either word is refused too.
 - It is refused `git push`, the `gh` writes a run agent is refused and writes to issues. `GH_READ_ONLY` in `plugins/workshop/workshop/tools.py` lists more, and `GH_NOUNS` there lists the ones refused whole. `gh auth status` runs, but not with `--show-token`, `-t` or a group of flags such as `-at`. `gh auth git-credential` is refused, and so is `gh api` with a flag before `api`. A `-R` or `--repo` flag doesn't get round a refusal. All of `gh` is refused behind `env`, `sh -c`, `bash -c`, `bash -lc`, `zsh -c`, `workshop suite` and a full path, reads too. A `gh` alias you already have still gets past. So does a script.
 - It is refused Bash writes and `Edit` anywhere in workshop's state and config folders. A script, `python3 -c` or a write in `~/.herdr/worktrees` still gets past.
 - Its spend is logged as `spent` on the workstream's first work item, under `lead`. Its `minutes` add up the gaps between turns in each session, subagents included. A gap over 15 minutes is left out. A turn on a model with no price leaves `usd` empty. It counts toward the cap at the dearest rate. The cap, `on ... <usd>` (a number over 0, default 5), counts only that spend, and a new claim of the work item doesn't reset it. A refused start says what was spent and the cap, and raising the cap lets it start. The cap blocks starts only: an open session can pass it. Its spend is shown with the work item's but isn't in the run's `max_usd`, and it isn't in the Operator's or reconcile's `daily_usd`.
@@ -204,7 +211,7 @@ A restart can make a new session, so open the newest `Principal` on your phone. 
 
 The Principal keeps [a wait](../../plugins/workshop/workshop/features/principal_wait.md) running in the background, which uses no model. The wait ends once something needs the Principal, and the Principal acts on what it prints. Every hour the Principal reviews its own work. Once its chat holds over 300,000 tokens, it writes a handover file and starts a fresh chat from that. `workshop lead --fresh` refuses for 30 minutes after you last wrote in the Principal chat. It also refuses while a question from `workshop ask` is open, or where it can't tell. To restart anyway, ask the Principal to add `--now`.
 
-While a run is live, a hook refuses the Principal [a question dialog](../../plugins/workshop/workshop/features/question_guard.md). An open dialog would stop the Principal until you answer. The Principal puts the decision on the list of `workshop needs-you` instead. One box still opens: the one for a work item to queue or a gate to settle. Ask for either in the chat, and [your click](../../plugins/workshop/workshop/features/without_me.md#queueing-on-your-click-in-the-principal-chat) in that box is the go. Set `[principal] block_questions = false` to let other boxes open too. A change to it works at once. A tab keeps the hooks it opened with, so reopen it after an update.
+While a run is live, a hook refuses the Principal [a question dialog](../../plugins/workshop/workshop/features/question_guard.md). An open dialog would stop the Principal until you answer. The Principal puts the decision on the list of `workshop needs-you` instead. One box still opens: the one for a work item to queue or a gate to settle. Ask for either in the chat, and [your click](../../plugins/workshop/workshop/features/without_me.md#queueing-on-your-click-in-the-principal-chat) in that box is the go. [A go you type](../../plugins/workshop/workshop/features/typed_go.md), such as `queue #12` or `merge #12`, needs no box. Set `[principal] block_questions = false` to let other boxes open too. A change to it works at once. A tab keeps the hooks it opened with, so reopen it after an update.
 
 A deny rule reads a short path from the folder the Principal started in. So a hook stops a Bash call with a short path after a `cd`. It gives the full path to send.
 

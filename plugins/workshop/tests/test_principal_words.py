@@ -56,7 +56,7 @@ class Sent(Noted):
 
     def tried(self, *argv, by="principal", after=None):
         lead = str(self.engine.store.root / "principal")
-        self.sessions = {"principal": [("lead", lead)], "unread": [("", "")], "other": [("mine", "/somewhere")]}.get(by, [])
+        self.sessions = {"principal": [("lead", lead)], "a Lead": [("stream", f"{lead}/repo--1")], "unread": [("", "")], "other": [("mine", "/somewhere")]}.get(by, [])
         env = {"WORKSHOP_VIA": "board"} if by == "board" else {}
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", mock.Mock(isatty=lambda: True)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

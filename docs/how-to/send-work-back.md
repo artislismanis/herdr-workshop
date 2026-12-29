@@ -31,6 +31,8 @@ The new tests replace the old ones in `hidden-tests/` in the run folder. Finishe
 
 The step the run leaves and each step between count as passed by hand. Each gets the same checks as `workshop override`. An earlier review counts too, where its findings haven't gone back or its `PASS` is on old files.
 
+A `send-to` or `override` that leaves a run past its last build step can close unread notes. It prints each one. See [which notes close](../../plugins/workshop/workshop/features/note.md#a-pass-by-hand-can-close-a-note).
+
 Where a check fails at the step the run leaves, the run stops there again. Workshop refuses the whole send and changes nothing in these cases:
 
 - The run stopped for a secret in its commits.
@@ -63,9 +65,7 @@ A stopped run always has a way out: `a` or `d` on the board, or from the termina
 | `workshop send-to <key> <step> [note]` | `/ai send-to <step> [note]` | Moves the run to an earlier or later step |
 | `workshop drop` | `/ai drop [reason]`, or close the work item | Ends the run. It moves to Done lately as `dropped`, and [removes its checkout if it holds no work](../reference/workflow.md#answering) |
 
-At a budget stop (see Cost) the step has finished, so `override` takes its result and the run carries on as the step's verdict says: a review that asked for changes still goes back. `retry`, or a plain comment, runs the step again with your note. Either buys the run another `max_usd`.
-
-One budget stop comes before a build starts: a step up its [effort ladder](../../plugins/workshop/workshop/features/ladder.md#the-budget) did not fit. There `override` and `retry` both start the build on that rung.
+At a budget stop (see Cost) the step has finished, so `override` takes its result and the run carries on as the step's verdict says: a review that asked for changes still goes back. `retry`, or a plain comment, runs the step again with your note. After any of these the run won't stop for spend again. A failed step can stop for spend too. It has no result, so `override` passes it as a failed step.
 
 Terminal actions happen at once. Comments made on the work item itself are read on the next `tick` or `workshop refresh`, because nothing tells workshop about them sooner. Everything leaves a comment, so the work item holds the full history. Guidance from a person gives the step a fresh set of review rounds, and every step can read it. `/ai` follows `comment_prefix`. Only your own unedited comment counts, and a comment settles no gate. A comment with a command that doesn't fit the stop gets one reply with those that do.
 

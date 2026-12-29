@@ -65,7 +65,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.auto_approve_for = auto_approve_for  # the sources your own config.toml switches on for the run's repo
         self.publishers = publishers or {}  # where an approved analysis report can go besides its work item, by name
         self.keeps_adrs = keeps_adrs  # the repo's `decisions` key: a glossary and ADRs, not workflow.md's standing decisions
-        self.budget_for = budget_for  # dollars a run may spend before it stops for you, 0 for no limit
+        self.budget_for = budget_for  # a run's first budget in dollars, 0 for none. It stops for you at twice that
         self.quarantine_after = quarantine_after  # failed runs in a row before a work item is quarantined, 0 for never
         self.budget_stops = budget_stops  # false when the budget only warns
         self.qa_minutes_for = qa_minutes_for  # the repo's time limit for qa, 0 for the step's own
@@ -88,7 +88,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
         self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
-        self.clicked = False  # the command settles a gate on the click of the person
+        self.clicked = ""  # `click` or `typed` where the command acts on a saved go of the person
+        self.typed: dict[str, dict[str, str]] = {}  # the head, title and cell of each PR that a typed go covers, while its merge runs: features/typed_go.md
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def _labelled_risk(self, run: Run) -> str:
@@ -283,7 +284,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.step += 1
                 self.save(run)
                 continue
-            before = (run.step, run.phase)
+            before, ran = (run.step, run.phase), run.phase not in ("", "unsent")
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
@@ -317,7 +318,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 else:
                     self._draft_pr(run)
             except Stop as stop:
-                self._stopped(run, step, str(stop), code_of(stop))
+                self._stopped(run, step, str(stop), code_of(stop), ran)
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
                 break
@@ -325,9 +326,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 if self._repeats_nothing(run, step) and not isinstance(stop, Limited):
                     self.store.event(run, "offline", step=step["id"], reason=str(stop))  # the next tick tries again
                 else:
-                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop))
+                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), ran)
             except STOPS as stop:
-                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop))
+                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop), ran)
             if run.restarted and (run.phase or run.step != before[0]):
                 self._restart_under_way(run)
             if before[1] or run.phase not in ("", "unsent"):
@@ -914,11 +915,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         release_steps.opens(self, run)
-        if run.for_principal:  # it is none of yours, so no notice goes to your desktop
+        from . import owners  # here, as that file loads this one
+
+        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
+        if theirs and run.for_principal:
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
-        self._tell(run, spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}"))
+        text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
+        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str) -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

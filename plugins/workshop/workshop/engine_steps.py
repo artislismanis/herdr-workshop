@@ -1014,8 +1014,7 @@ class Steps:
                 self._guard_pane(run, run.pane, run.agent)
         self._restore_settings(run)  # first, as it takes out any hooks an agent put in the local settings
         self._guard_hooks(run)
-        if ladder.stops(self, run, step):
-            return
+        ladder.climb(self, run, step)
         climbed = run.rungs.get(step["id"], {}).get("stale")  # a new rung needs a new agent, where the step keeps one
         wanted = self._criteria(run) if step["id"] == app_evidence.STEP else []
         if step["id"] == app_evidence.STEP:
@@ -1193,6 +1192,9 @@ class Steps:
         run.limit_cut.pop("replace", None)
         run.limit_cut.pop("wake", None)
         step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
+        step.pop("carried_on", None)
+        if not run.restarted:
+            run.denied_step.pop(step["id"], None)
         guidance.got(run, step, text)
         ladder.prompted(self, run, step)
         run.phase, run.started_at = "prompted", self.clock()
@@ -1290,7 +1292,10 @@ class Steps:
             said, block = report.read_text(encoding="utf-8", errors="replace"), f"## Scanners\n\n{run.scanned}\n"
             if block not in said:
                 report.write_text(f"{said.rstrip()}\n\n{block}", encoding="utf-8")
-        if self._over_budget(run, step, verdict):
+        if spend := self._over_budget(run, step, verdict):
+            run.phase = "finished"
+            self._wait(run, spend, "budget")
+            self._block(run)
             return
         if verdict in TALKS:  # the talk signs off in the draft's place, so nothing reaches the work item yet
             parts = step.get("parts", list(PARTS)) if verdict == "TALK" else ["requirements"]  # a step of your own may have no parts
@@ -1526,6 +1531,9 @@ class Steps:
     def _log_spent(self, run: Run, step: dict[str, Any]) -> None:
         since, until = run.started_at, self.clock()
         spent = self._unbilled(run, since, until)
+        timed, run.spent_to = max(since, run.spent_to), until
+        if timed > since:  # a stop logged this turn so far, and the turn went on
+            spent["minutes"] = round((until - timed) / 60, 1)
         launched, run.launched_at = run.launched_at, 0.0
         if not step.get("fresh") and not launched:  # a shared agent's first turn counts for the round that started it, and not for the ones after
             spent.pop("setup_tokens", None)
@@ -1536,7 +1544,7 @@ class Steps:
         self._log_hidden_touched(run, step, since, until)
         from .features import test_minutes  # here, as `workshop update` loads no feature file
 
-        test_minutes.record(self, run, step["id"], self.tools.timed_calls(Path(run.worktree), since, until, test_minutes.picker(run.commands)))
+        test_minutes.record(self, run, step["id"], self.tools.timed_calls(Path(run.worktree), timed, until, test_minutes.picker(run.commands)))
         new = [found for found in self.tools.denied_calls(Path(run.worktree), since, until) if found[0] not in run.denied_seen]
         commands, rules = (self.tools.denied_commands(Path(run.worktree)), self._deny_rules(run)) if new else ({}, [])
         for call, tool, kind in new:

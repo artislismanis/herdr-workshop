@@ -184,27 +184,33 @@ class Ladder(Case):
         run = self.again(run)
         self.assertEqual(self.on(run), ("opus", "high"))
 
-    def test_a_rung_that_does_not_fit_stops_the_run_before_the_build(self):
-        for carry_on in (lambda run: self.engine.accept(run), lambda run: self.engine.retry(run), lambda run: self.engine.retry(run, "Go on")):
-            with self.subTest():
+    def test_a_rung_that_does_not_fit_is_left_until_the_one_stop_at_the_line(self):
+        for carry_on, taken in ((lambda run: self.again(self.engine.retry(run)), [("high", "retry"), ("opus", "check")]), (lambda run: self.checked(self.engine.accept(run)), [("high", "check")])):
+            with self.subTest(taken=taken):
                 self.setUp()
-                self.limit = 11
-                run = self.built(self.begin())
-                prompted = len(self.tools.prompts)
-                run = self.checked(run)
-                self.assertEqual((run.stands, run.current["id"], run.over_budget, self.ups(run)), ("wait", "build", True, []))
-                self.assertEqual(run.reason, "It has spent $10.00 of its $11.00 budget, and build on rung 2, sonnet at high, about $5.00 more, does not fit: build $5.00, check $5.00.")
-                self.assertEqual((len(self.tools.prompts), self.source.moves[-1]), (prompted, "blocked"))
+                self.limit = 7
+                run = self.again(self.begin())
+                self.assertEqual((run.stands, run.current["id"], self.on(run), self.ups(run), run.spend_stopped), ("working", "build", ("sonnet", "medium"), [], False))
+                run = self.built(run)
+                self.assertEqual((run.stands, run.current["id"], run.over_budget), ("wait", "build", True))
+                self.assertIn("It has spent $15.00, at least twice its first budget of $7.00.", run.reason)
                 run = carry_on(run)
-                self.assertEqual((run.stands, self.on(run), [up[1] for up in self.ups(run)]), ("working", ("sonnet", "high"), [2]))
+                self.assertEqual((run.stands, [(up[3] if up[1] == 2 else up[2], up[4]) for up in self.ups(run)]), ("working", taken))
+                run = self.again(run)
+                self.assertEqual((run.stands, self.on(run)), ("working", ("opus", "high")))
+
+    def test_a_rung_that_fits_twice_the_budget_is_taken(self):
+        self.limit = 8
+        run = self.again(self.begin())
+        self.assertEqual((run.stands, self.on(run), run.spend_stopped), ("working", ("sonnet", "high"), False))
 
     def test_a_larger_model_is_costed_at_its_price(self):
-        for limit, status in ((19, "wait"), (21, "working")):
+        for limit, model in ((9, "sonnet"), (10, "opus")):
             with self.subTest(limit=limit):
                 self.setUp()
                 self.limit = limit
                 run = self.again(self.begin("sonnet", "high", ["opus"]))
-                self.assertEqual(run.stands, status)
+                self.assertEqual((run.stands, self.on(run)), ("working", (model, "high")))
 
     def test_where_the_budget_does_not_stop_a_rung_that_does_not_fit_is_left(self):
         self.limit, self.stops = 11, False
