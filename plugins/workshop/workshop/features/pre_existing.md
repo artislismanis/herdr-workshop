@@ -85,13 +85,17 @@ The finding keeps its label, and a line under it says so. After the merge, works
 
 Workshop knows such a work item by the mark in its description. The mark is a line of its own: `Workshop's mark for this fault:` and a code of 12 characters. Never change those words, as open work items already hold them. A mark in a comment or within a sentence doesn't count.
 
-A run on a PR goes by the work item of that PR. Once the PR merges, workshop drafts the follow-up under that work item.
+A run on a PR goes by the work item of that PR. The follow-up for a fault it finds is listed under that work item.
 
 ## Old faults that wait for a follow-up
 
-A [run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) saves each fault it holds back, whole, in `waiting-faults.json`. That file is with [the records of the run](../../../../docs/reference/run-files.md#records). The follow-up comes from that file alone.
+A [run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) saves each whole fault it holds back in `waiting-faults.json`. The file is with [the records](../../../../docs/reference/run-files.md#records) of the run that opened the PR. A run on that PR adds to the same file.
 
-A restart, a send-back or a later round takes no fault out of it. You can get a follow-up you don't need, and you can skip it. That happens in three cases:
+Once the PR merges, the follow-up for each fault comes from that file alone. If you drop the run that opened the PR before then, no follow-up comes.
+
+A restart, a send-back or a later round takes no fault out of it. Nor does stopping or dropping a run on the PR.
+
+You can get a follow-up you don't need, and you can skip it. That happens in three cases:
 
 - A later round fixed the fault
 - A reviewer words the same fault another way or gives it a new place

@@ -833,7 +833,8 @@ class Marked(Old):
     FAULT = {"step": "ai-review", "id": "F1", "summary": "An old fault", "place": "a.py:3", "said": "The export drops a row.", "test": TEST, "files": {PATH: COPY}, "origin": "old-bug"}
 
     def record(self):
-        return self.engine.store.record(self.run_, ledger.WAITING_FAULTS)
+        """Of the first run, whichever run held the fault back."""
+        return self.engine.store.record(self.engine.store.load(self.NAME, "old-bug"), ledger.WAITING_FAULTS)
 
     def kept(self):
         return json.loads(self.record().read_text(encoding="utf-8")) if self.record().exists() else []
@@ -893,8 +894,8 @@ class Marked(Old):
                 self.assertEqual(self.kept(), [self.FAULT] * marked)
                 self.merge(first, by="someone", approved=True)
                 self.merge(self.run_, "ended", state="merged")
-                self.tick(self.drafts_of("pr-1:held:1"))
-                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["pr-1:held:1"] * marked)
+                self.assertEqual(len(self.tick(self.drafts_of("held:1"))), marked)
+                self.assertEqual([d["finding"] for d in self.waiting("old-bug")], ["held:1"] * marked)
 
     def test_a_fault_that_round_two_on_the_pr_words_anew_is_drafted_once(self):
         self.engine.store.write("follow-ups.json", {"since": "2000-01-01T00:00:00Z"})
@@ -909,7 +910,7 @@ class Marked(Old):
         self.assertEqual(ledger.load(self.engine.store.record(self.run_, ledger.FILE))["F1"]["summary"], "The export can lose a row")
         self.merge(first, by="someone", approved=True)
         self.merge(self.run_, "ended", state="merged")
-        asked = self.tick({"drafts": [filing.draft(key, "Keep it") for key in ("pr-1:F1", "pr-1:held:1", "pr-1:held:2")]})
+        asked = self.tick({"drafts": [filing.draft(key, "Keep it") for key in ("F1", "held:1", "held:2")]})
         self.assertEqual((len(asked), len(self.waiting("old-bug"))), (1, 1))
         self.assertEqual(self.kept(), [self.FAULT])
 

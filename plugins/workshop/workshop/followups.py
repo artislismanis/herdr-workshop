@@ -61,19 +61,18 @@ def follow_ups_of(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open. The faults the run held back count whatever a later round says of them. A run on a PR gives those alone."""
-    kept, front = _waiting_faults(engine, run), f"{run.key}:" if run.on_a_pr else ""
-    left = {f"{front}held:{at}": d | {"kind": "pre-existing", "files": []} for at, d in enumerate(kept, 1)}  # no id in the ledger has such a name
-    if not run.on_a_pr:
-        told, filed = {(d["step"], d["summary"]) for d in kept}, {d["finding"] for d in old_faults(engine, run)}
-        found = ledger.load(engine.store.record(run, ledger.FILE))
-        left |= {k: e for k, e in found.items() if k not in filed and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted")) and (e["step"], e["summary"]) not in told}
-    drafted = {(d["repo"], d["key"], d["finding"]) for d in follow_ups_of(state)}
-    return {k: e for k, e in left.items() if (run.repo, e.get("origin", run.key), k) not in drafted}
+    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open. Each fault held back for this run counts whatever a later round says of it."""
+    held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
+    held |= {d["finding"] for d in old_faults(engine, run)}
+    found, kept = ledger.load(engine.store.record(run, ledger.FILE)), _waiting_faults(engine, run)
+    told = {(d["step"], d["summary"]) for d in kept}
+    left = {k: e for k, e in found.items() if e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted")) and (e["step"], e["summary"]) not in told}
+    left |= {f"held:{at}": d | {"kind": "pre-existing", "files": []} for at, d in enumerate(kept, 1)}  # no id in the ledger has such a name
+    return {k: e for k, e in left.items() if k not in held}
 
 
 def _waiting_faults(engine: Engine, run: Run) -> list[dict[str, Any]]:
-    """The old faults a run filed no work item for, each as it was saved. A damaged record raises, so nothing writes over it and a later look reads it again."""
+    """The old faults that wait for the merge of a delivery run, each as it was saved. A damaged record raises, so nothing writes over it and a later look reads it again."""
     try:
         kept = _saved(engine.store.record(run, ledger.WAITING_FAULTS))
     except ValueError as damaged:
@@ -126,7 +125,7 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
 
 
 def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
-    """A look at each run that merged after the feature first ran, or whose PR did, which changes nothing but its spend and the first mark, so it runs outside the lock."""
+    """A look at each run that merged after the feature first ran, which changes nothing but its spend and the first mark, so it runs outside the lock."""
     settings = role_settings(cfg, "operator")
     if settings.get("enabled") is False:
         return []
@@ -139,8 +138,7 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
     looked, found = {*state.get("looked", []), *(one["id"] for one in saved if "id" in one)}, []
     for event in engine.store.history():
         ref = f"{event['repo']}/{event['key']}"
-        ended = (event["type"], event.get("state")) == ("ended", "merged")  # all that a run on a PR logs of the merge
-        if event["type"] != "merged" and not ended or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not (run := engine.store.peek(event["repo"], event["key"])) or ended and not run.on_a_pr:
+        if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not (run := engine.store.peek(event["repo"], event["key"])):
             continue
         try:
             new = due(engine, run, state)
@@ -176,7 +174,7 @@ def judged(found: dict[str, Any], run: Run, allowed: dict[str, dict[str, Any]], 
         if not (follow_up["title"] and follow_up["problem"] and follow_up["fix"] and follow_up["test"] and follow_up["size"] in SIZES and follow_up["risk"] in RISKS):
             continue
         duplicate = line_of(one.get("duplicate"))
-        made.append({"number": first + len(made), "repo": run.repo, "key": allowed[one["finding"]].get("origin", run.key), "finding": one["finding"], "source": allowed[one["finding"]]["step"], **follow_up, "state": "duplicate" if duplicate in found["open"] else "waiting", "duplicate": duplicate if duplicate in found["open"] else ""})
+        made.append({"number": first + len(made), "repo": run.repo, "key": run.key, "finding": one["finding"], "source": allowed[one["finding"]]["step"], **follow_up, "state": "duplicate" if duplicate in found["open"] else "waiting", "duplicate": duplicate if duplicate in found["open"] else ""})
     return made
 
 
@@ -282,7 +280,7 @@ def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
     if len(origins) != 1:
         raise ToolError("no single delivery run is behind this PR, so there is no work item to file it from")
     if marked(engine._work_item(origins[0])[0]):
-        _hold(engine, run, {"step": step["id"], "id": finding["id"], "summary": finding["summary"], "place": place, "said": said, "test": test, "files": files, "origin": origins[0].key})
+        _hold(engine, origins[0], {"step": step["id"], "id": finding["id"], "summary": finding["summary"], "place": place, "said": said, "test": test, "files": files, "origin": origins[0].key})
         return None
     shown = public(run)
     if shown and (kind := private_in([said, finding["summary"], place, test, *files, *files.values()])):
