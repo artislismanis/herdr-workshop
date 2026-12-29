@@ -1,6 +1,7 @@
 """The `Breaks:` line, the test and the work item of a `pre-existing` finding, on a real repo and tracker: features/pre_existing.md."""
 
 import isolation  # noqa: F401
+import itertools
 import json
 import os
 import random
@@ -577,6 +578,22 @@ class Public(Old):
                 if lost:
                     self.engine.store.record(self.run_, ledger.FILE).unlink()
                 self.assertNotEqual("MARK" in self.engine.handover(self.run_, posted=True), private)
+
+    def test_a_file_it_cannot_read_shortens_the_comment_in_a_public_repo_alone(self):
+        """The ledger as a link that leads nowhere, and an earlier report that is a folder."""
+        self.STEPS = ("build", "qa", "ai-review", "security")
+        for broken, public in itertools.product(("ledger", "report", ""), (True, False)):
+            with self.subTest(broken=broken, public=public):
+                self.setUp()
+                self.start().turn("## Findings\n\n## Handover\n\n- MARK\n\nVERDICT: PASS\n").turn("## Findings\n\nVERDICT: PASS\n")
+                if broken == "ledger":
+                    path = self.engine.store.record(self.run_, ledger.FILE)
+                    path.unlink(missing_ok=True)
+                    path.symlink_to(self.folder / "nowhere.json")
+                elif broken:
+                    (self.folder / "ai-review-1.md").mkdir()
+                with mock.patch.object(followups, "public", return_value=public):
+                    self.assertNotEqual("MARK" in self.engine.handover(self.run_, posted=True), bool(broken) and public)
 
     def test_nothing_private_is_filed(self):
         for said in (filing.TOKEN, filing.HOME_PATH, filing.EMAIL):

@@ -1,6 +1,7 @@
 """Workshop checks each finding a reviewer calls `pre-existing`, by its `Breaks:` line, its test or `git blame`: pre_existing.md."""
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -109,16 +110,20 @@ def _public(run: Run) -> bool:
 
 
 def exposed(engine: Engine, run: Run) -> bool:
-    """Whether a review of this run left an old security fault open that anyone could read of. One it found is open until the ledger says it is closed, and a ledger that doesn't load says nothing of any."""
+    """Whether a review of this run left an old security fault open that anyone could read of. One it found is open until the ledger says it is closed. A ledger or a report that is there and can't be read counts as one."""
     path = engine.store.record(run, ledger.FILE)
     known = ledger.load(path)
-    if path.exists() and not known:
+    if os.path.lexists(path) and not known:
         return _public(run)
     old = []
     for step in filter(_sorts_findings, run.pipeline["steps"]):
         report = engine._report(run, step)
-        texts = [at.read_text(encoding="utf-8", errors="replace") for at in (report, *engine._numbered(report).values()) if opens(at)]
-        found = [*(e for e in known.values() if e["step"] == step["id"]), *(f for text in texts for f in findings(text) or [])]
+        found: list[dict[str, Any]] = [e for e in known.values() if e["step"] == step["id"]]
+        for at in filter(os.path.lexists, (report, *engine._numbered(report).values())):
+            listed = findings(at.read_text(encoding="utf-8", errors="replace")) if opens(at) else None
+            if listed is None:
+                return _public(run)
+            found += listed
         old += [f for f in found if f["kind"] == "pre-existing" and _is_fault(step, f) and known.get(ledger.key(step["id"], f["id"]), {}).get("outcome") not in CLOSED]
     return bool(old) and _public(run)
 

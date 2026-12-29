@@ -88,7 +88,9 @@ A run on an open PR gets no drafts, and the line says that.
 
 Anyone can read this comment in a public repo. A review can leave an old security fault open there. The comment then has no `## Handover` of `ai-review`, and no line on a `security` or `pre-existing` finding. You can read them on the board.
 
-A fault counts as open until `findings.json` says `fixed`, `disputed` or `dropped`. A fault you accept is still in the code, so it counts too. Where workshop can't read `findings.json`, it takes a fault to be open.
+A fault counts as open until `findings.json` says `fixed`, `disputed` or `dropped`. A fault you accept is still in the code, so it counts too.
+
+Workshop can fail to read `findings.json`, or the findings in a report of `ai-review` or `security`. The comment then leaves out the same words, as a fault can be open there. A slip in the layout is enough, but a report that isn't there changes nothing.
 
 ## Which lines git blame checks
 
