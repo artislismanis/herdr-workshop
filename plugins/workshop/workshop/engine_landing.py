@@ -223,7 +223,7 @@ class Landing:
             (self.store.files(run) / "release.md").write_text("\n".join(["# Release steps", "", *gate, ""]), encoding="utf-8")
             run.pipeline["steps"].append({"id": "release", "stage": "Deploy", "kind": "gate", "report": "release", "go": "They're done", "change": "Say what went wrong"} | ({"measures": measures} if measures else {}) | ({"trouble": trouble} if trouble else {}))
             run.step = len(run.pipeline["steps"]) - 1
-            self._wait(run, reason, "gate")
+            self._wait(run, reason, "gate", word="gate")
             self.save(run)
         elif measures:
             self._await_data(run, measures)
@@ -413,7 +413,7 @@ class Landing:
         where = livecheck.folder(self.store, run.repo, run.key)
         check = livecheck.read_check(where)
         if check is None:
-            self._wait(run, "The live check lost its `check.json`, so workshop can't read the runs inside.", "broken")
+            self._wait(run, "The live check lost its `check.json`, so workshop can't read the runs inside.", "broken", word="check-lost")
             self.save(run)
             return
         inside = livecheck.inner(where)
@@ -751,9 +751,9 @@ class Landing:
             found = json.loads(asked.read_text(encoding="utf-8"))
             branch, title, body = (found[name].strip() for name in ("branch", "title", "body"))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as bad:
-            raise Stop(f"{asked} needs branch, title and body, each as text, so no PR was opened.", "report") from bad
+            raise Stop(f"{asked} needs branch, title and body, each as text, so no PR was opened.", "report", word="bad-report") from bad
         if not branch or not title or branch.removeprefix("refs/heads/") == run.base or branch.startswith("-") or ":" in branch:
-            raise Stop(f"{asked} needs a title and a branch of the fix's own, not {run.base}, so no PR was opened.", "report")
+            raise Stop(f"{asked} needs a title and a branch of the fix's own, not {run.base}, so no PR was opened.", "report", word="bad-report")
         work = Path(run.worktree)
         url = self.tools.find_pr(work, branch) or self.tools.create_pr(work, branch, run.base, title, body)
         text = report.read_text(encoding="utf-8")

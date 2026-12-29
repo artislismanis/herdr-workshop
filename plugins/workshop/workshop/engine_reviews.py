@@ -136,13 +136,13 @@ class Reviews:
         text, why = self.reviewer_report(run)
         if why:
             run.step, run.phase = 0, ""  # a retry runs the review afresh, which sets this report aside
-            raise Stop(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report", word="bad-report")
         found, said = findings(text), (verdicts(text) or [""])[-1]
         if found is None or not run.read_head:
-            raise Stop(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report")
+            raise Stop(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report", word="bad-report")
         blocking = blocking_ids(text)
         if said != "PASS" and not blocking:
-            raise Stop(f"{report} says {said or 'nothing'} with no blocking finding.", "report")
+            raise Stop(f"{report} says {said or 'nothing'} with no blocking finding.", "report", word="bad-report")
         run.judged_at = stamp
         late = bool(blocking) and self._pr_merged(run)
         ends = {"outcome": "reviewed"} if blocking and not late else {}  # the run itself ends once its checkout is let go
@@ -167,7 +167,7 @@ class Reviews:
             f"Option 1: Approve and merge it at {run.read_head[:7]}.",
             "Option 2: Leave it unmerged, and say what to change.",
             "Recommendation: 1, as the review is clean.",
-        ]), "gate")
+        ]), "gate", word="merge-offer")
 
     def _pr_merged(self, run: Run) -> bool:
         """A failed read says no, so nothing ends on it."""
@@ -234,7 +234,7 @@ class Reviews:
             "Option 1: Yes. You read what merged, as workshop can't judge it." if why else "Option 1: Yes. You open a work item for the fix, as workshop opens none.",
             "Option 2: No. The code stays as it merged.",
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
-        ]), "question")
+        ]), "question", word="merge-ask")
 
     def _gives_check(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether this step writes the report of a second check, which is the last step of its run."""
@@ -263,7 +263,7 @@ class Reviews:
             why = "its checkout had moved to another commit."
         if why:
             run.step, run.phase = 0, ""  # the stop is at the check's step, where retry, answer and pass apply
-            raise Stop(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report", word="bad-report")
         if lacks:
             self.store.event(run, "downgraded", step=step["id"], ids=list(lacks), delivery=run.check_of)
         fault = "" if safe else "\n\n".join(blocking.values()) or "\n".join(section(text, "findings")).strip()
@@ -418,7 +418,7 @@ class Reviews:
                     self.store.event(run, "check_failed", reason=str(failed))
                 return
             if self.tools.merging(work):  # committing now would stage the conflict markers
-                raise Stop("A merge is still in progress", "changed")
+                raise Stop("A merge is still in progress", "changed", word="merge-half")
             self._stop_off_branch(run, work)
             self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
             if self._push_adds(run, work) or self.tools.branch_secrets(work, run.base):
@@ -430,9 +430,9 @@ class Reviews:
                 return
             head = self._push_own(run, work)
             if (tip := self.tools.remote_tip(work, run.branch)) != head:
-                raise Stop(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed")
+                raise Stop(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed", word="push-unsure")
         except (Stop, *STOPS) as failed:
-            raise Stop(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed") from failed
+            raise Stop(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed", word="push-unsure") from failed
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
         protected_edit.list_files(self, run)

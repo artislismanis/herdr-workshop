@@ -210,7 +210,7 @@ def figure(engine: Engine, argv: list[str]) -> str:
     engine.store.event(run, "figures", figures=said, met=all(one["met"] for one in said))
     engine._post(run, "The Principal recorded these figures:\n\n" + "\n".join(f"- {one['step']}\n  Figure: {one['figure']}. {'Met' if one['met'] else 'Missed'}." for one in said))
     if missed := [f"{one['step']} Figure: {one['figure']}." for one in said if not one["met"]]:
-        engine._stop_run(run, f"{AIM_MISSED} {' '.join(missed)}", "failed")
+        engine._stop_run(run, f"{AIM_MISSED} {' '.join(missed)}", "failed", word="aim-missed")
         run.measure_ready = False  # so a retry looks again
         engine.save(run)
     else:

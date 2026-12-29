@@ -12,8 +12,8 @@ from . import answers, leaks, learn
 from .engine import STOPS, Engine
 from .learn import add_decision
 from .pipeline import workflow_files, workflow_source
-from .engine_base import RETRY_AFTER, WAITING
-from .reason_codes import PERSON, UNKNOWN, at_round_cap, own_code, refused
+from .engine_base import RETRY_AFTER
+from .reason_codes import PERSON, UNKNOWN, at_round_cap, only_a_person, own_code, refused, waiting
 from .review import finding_blocks, findings
 from .shell import ToolError
 from .store import Run, write_json
@@ -134,7 +134,7 @@ def question(run: Run) -> str:
 def stopped(run: Run) -> str:
     """A step that stopped on its own. A gate, a talk with you or a stop only you can clear stays yours."""
     step = run.current
-    if run.stands != "stop" or run.over_budget or step is None or step["kind"] == "gate" or step.get("interactive") or own_code(run) in ("rounds", "gate", "fresh-read") or any(word in run.reason for word in PERSON):
+    if run.stands != "stop" or run.over_budget or step is None or step["kind"] == "gate" or step.get("interactive") or own_code(run) in ("rounds", "gate", "fresh-read") or only_a_person(run.reason, run.reason_word):
         return ""
     return run.reason
 
@@ -244,7 +244,7 @@ def seen_of(files: Path) -> dict[str, Any]:
 
 def tried(seen: dict[str, Any], step: str, run: Run) -> bool:
     """Whether the step has had its one retry for this kind of reason."""
-    return bool({f"{step}:{learn._kind(run.reason, own_code(run))}", f"{step}:*"} & set(seen.get("retried", [])))
+    return bool({f"{step}:{learn._kind(run.reason, own_code(run), run.reason_word)}", f"{step}:*"} & set(seen.get("retried", [])))
 
 
 def repeated(engine: Engine, run: Run) -> str:
@@ -253,7 +253,7 @@ def repeated(engine: Engine, run: Run) -> str:
     seen = seen_of(engine.store.files(run))
     if not stopped(run) or not tried(seen, step, run):
         return ""
-    kind = learn._kind(run.reason, own_code(run))
+    kind = learn._kind(run.reason, own_code(run), run.reason_word)
     same = kind != "other" and f"{step}:{kind}" in seen.get("retried", [])
     return (AGAIN if same else AGAIN_UNSORTED).format(step=step)
 
@@ -358,7 +358,7 @@ def resume_at(engine: Engine, run: Run) -> float:
 
 def _stopped_at_menu(engine: Engine, run: Run) -> bool:
     """A second cut-off at the limit menu stops as a prompt does, which `stopped` leaves to you."""
-    return run.stands == "stop" and WAITING in run.reason and not run.current.get("interactive") and engine._at_limit_menu(run, run.step_agent or run.agent)
+    return run.stands == "stop" and waiting(run) and not run.current.get("interactive") and engine._at_limit_menu(run, run.step_agent or run.agent)
 
 
 def _held_reset(engine: Engine, run: Run) -> dict[str, Any]:
@@ -434,7 +434,7 @@ def settle_stopped(engine: Engine, run: Run, found: dict[str, Any]) -> Run:
     if at_cap:  # the reviewer reads the note as a person's word, so it asks for the fixes alone
         marks, said = {"capped": seen_of(files).get("capped", 0) + 1}, f"The Operator: {note}"
     else:
-        marks = {"also_retried": [f"{step}:{learn._kind(run.reason, own_code(run))}"]}
+        marks = {"also_retried": [f"{step}:{learn._kind(run.reason, own_code(run), run.reason_word)}"]}
         said = " ".join(part for part in (f"The Operator: {seen['suggest']}", note) if part)
     return act(engine, run, seen | marks, log, said, "Operator retry", posted=found.get("posted"), who="The Operator")
 

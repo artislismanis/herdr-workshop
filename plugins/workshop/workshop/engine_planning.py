@@ -59,10 +59,10 @@ class Planning:
             depth, _, rest = line.strip().partition(" | ")
             title, _, question = rest.partition(" | ")
             if depth not in DEPTHS or not title.strip() or not question.strip():
-                raise Stop(f"This TOPIC line in {report} can't be used: `TOPIC:{line}`. Write it as `TOPIC: <settled, light or explore> | <title> | <open question>`, then retry.", "report")
+                raise Stop(f"This TOPIC line in {report} can't be used: `TOPIC:{line}`. Write it as `TOPIC: <settled, light or explore> | <title> | <open question>`, then retry.", "report", word="bad-report")
             found.append((depth, title.strip(), question.strip()))
         if not found:
-            raise Stop(f"{report} lists no sub-topics. Add a `TOPIC:` line for each, then retry.", "report")
+            raise Stop(f"{report} lists no sub-topics. Add a `TOPIC:` line for each, then retry.", "report", word="bad-report")
         return found
 
     def _add_topics(self, run: Run) -> None:
@@ -144,7 +144,7 @@ class Planning:
         try:
             return adr.agreed(report.read_text(encoding="utf-8"), glossary.read_text(encoding="utf-8", errors="replace") if glossary.is_file() else "")
         except ValueError as wrong:
-            raise Stop(f"The report's glossary or ADR proposals can't be used: {wrong}. Fix it in {report}, then retry.", "report") from wrong
+            raise Stop(f"The report's glossary or ADR proposals can't be used: {wrong}. Fix it in {report}, then retry.", "report", word="bad-report") from wrong
 
     def _keep_agreed(self, run: Run, record: dict[str, Any]) -> None:
         """In workshop's own state, as the work item's text can be changed by others after your yes. A later talk replaces it."""
@@ -161,14 +161,14 @@ class Planning:
         if not record:
             if not run.adr_note and adr.agreed_on(self._work_item(run)[0]):
                 run.adr_note = adr.UNSAVED  # so a retry goes on, and stops here only once
-                raise Stop(f"The work item's design has a glossary or ADRs, but workshop has no saved copy of them in {adr.AGREED}, so it can't commit them. Copy the entry from the machine that had the talk and retry. Or check the design's text and retry, and the builder writes them from it.", "broken")
+                raise Stop(f"The work item's design has a glossary or ADRs, but workshop has no saved copy of them in {adr.AGREED}, so it can't commit them. Copy the entry from the machine that had the talk and retry. Or check the design's text and retry, and the builder writes them from it.", "broken", word="adrs-uncommitted")
             return
         try:
             written, left = adr.write(work, record)
         except (OSError, ValueError) as wrong:
-            raise Stop(f"The agreed glossary and ADRs weren't written: {wrong}. Fix that in {work}, then retry.", "broken") from wrong
+            raise Stop(f"The agreed glossary and ADRs weren't written: {wrong}. Fix that in {work}, then retry.", "broken", word="adrs-uncommitted") from wrong
         if held := self.tools.commit_all(work, f"Record the glossary terms and ADRs agreed for {run.key}"):
-            raise Stop(f"The agreed glossary and ADRs look like they hold a secret: {', '.join(held)}. Take it out in {work}, then retry.", "rule")
+            raise Stop(f"The agreed glossary and ADRs look like they hold a secret: {', '.join(held)}. Take it out in {work}, then retry.", "rule", word="adr-secret")
         run.adr_note = adr.builder_note(written, left)
         self.store.event(run, "adrs_written", paths=written)
 
@@ -204,7 +204,7 @@ class Planning:
             if fresh:
                 words = AGREED_RATING.sub("", target).replace(",", " ").split()
             if not fresh and not re.fullmatch(prefix + r"(?:#?[A-Za-z][\w]*-\d+|#?\d+)", target) and not source.names_file(run.key, target):
-                raise Stop(f"A HANDOFF line names {target!r}, which is neither a work item key nor new. Fix that line in the report, then retry.", "report")
+                raise Stop(f"A HANDOFF line names {target!r}, which is neither a work item key nor new. Fix that line in the report, then retry.", "report", word="bad-report")
             what = " | ".join(rest[1:] if fresh else rest)
             if line not in done:
                 if fresh:
@@ -283,7 +283,7 @@ class Planning:
             try:
                 getattr(source, "set_estimate", lambda key, value: None)(key, size)
             except ValueError as refused:
-                raise Stop(f"PR {n}'s size wasn't set on {key}: {refused}. Fix that `PR:` line in the report, then retry.", "report") from refused
+                raise Stop(f"PR {n}'s size wasn't set on {key}: {refused}. Fix that `PR:` line in the report, then retry.", "report", word="bad-report") from refused
 
     def in_order(self, repo: str, keys: list[str]) -> list[str]:
         return sorted(keys, key=lambda key: self.queue_place(repo, key))
@@ -477,7 +477,7 @@ class Planning:
             self._propose(run, proposals)
         if run.sent < len(proposals):
             self._tidy(run)  # its agent has finished, so there's nothing in the workspace for you
-            self._wait(run, self._question(run), "gate")
+            self._wait(run, self._question(run), "gate", word="gate")
             return
         if "guide" in run.decided.values() and not run.revised:
             files = self.store.files(run)
@@ -543,7 +543,7 @@ class Planning:
         if stops:
             was = answered or proposals  # named as you saw it
             named = " ".join(f"You approved proposal {place + 1}, {self._what(run, was[place])}, but its rework isn't backed: {why[place]}." for place in stops)
-            raise Stop(f"{named} Drop the sweep, or put the version you approved back in {self.store.files(run) / 'proposals.json'} and retry.", "changed")
+            raise Stop(f"{named} Drop the sweep, or put the version you approved back in {self.store.files(run) / 'proposals.json'} and retry.", "changed", word="rework-unbacked")
         for place in approved:  # added by the rework, or it would have stopped above
             run.left_alone.append(f"{self._what(run, proposals[place])}: you approved it, but it isn't backed: {why[place]}.")
         if approved:

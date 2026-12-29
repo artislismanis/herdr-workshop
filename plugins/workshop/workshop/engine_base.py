@@ -16,7 +16,7 @@ from . import app_evidence, learn, record_files, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
-from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked  # noqa: F401  # imported from here elsewhere
+from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked, checked_word, word_of  # noqa: F401  # imported from here elsewhere
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
@@ -410,6 +410,34 @@ def route_code(step: dict[str, Any], verdict: str) -> str:
     return {"FAILED": "failed", "COULD_NOT_RUN": "failed", "REJECTED": "gate"}.get(verdict, "question")
 
 
+def failed_word(step: dict[str, Any], stop: BaseException) -> str:
+    """The word of a stop of `<step> failed: <error>`."""
+    return word_of(stop, f"{step['id']} failed: {stop}")
+
+
+def gate_word(step: dict[str, Any]) -> str:
+    """The word of a wait at this gate."""
+    return "rules-gate" if step.get("rules") else "gate"
+
+
+ROUTE_WORDS = {
+    ("tasks", "BLOCKED"): "needs-clarifying",
+    ("acceptance-tests", "BLOCKED"): "no-tests",
+    ("evidence", "COULD_NOT_RUN"): "app-not-run",
+    ("ai-review", "NEEDS_YOU"): "review-call",
+    ("ci", "NEEDS_YOU"): "ci-call",
+    ("fix-ci", "NEEDS_YOU"): "ci-call",
+    ("fix-conflict", "NEEDS_YOU"): "conflict-call",
+    ("restack", "FAILED"): "restack-failed",
+    ("after-merge", "FAILED"): "after-merge-failed",
+}
+
+
+def route_word(step: dict[str, Any], verdict: str) -> str:
+    """The word of a verdict that stops its run, from what `route_code` reads. A route with no word of its own takes that of its code."""
+    return ROUTE_WORDS.get((step["id"], verdict), f"route-{route_code(step, verdict)}")
+
+
 def no_rule(run: Run, step: dict[str, Any]) -> dict[str, Any]:
     """Where a no at a gate or a waiting merge goes. Empty means the run stops. A clash fix takes the route of its failed checks."""
     if step["kind"] != "ci":
@@ -617,7 +645,7 @@ def owned_files(lines: list[str], count: int) -> dict[int, list[str]]:
                 raise ValueError(f"gives no PR number from 1 to {count}")
             owned.setdefault(int(number), []).extend(map(bare, listed(words)))
         except ValueError as wrong:
-            raise Stop(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report") from wrong
+            raise Stop(f"The line `OWNS:{line.rstrip()}` {wrong}. Fix that line in the report, then retry.", "report", word="bad-report") from wrong
     return owned
 
 
@@ -874,7 +902,7 @@ def check_overlap(parts: list[tuple[str, str, bool]], owned: dict[int, list[str]
             if m in waits_on[n]:
                 continue
             if both := shared(owned.get(m, []), owned.get(n, [])):
-                raise Stop(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report")
+                raise Stop(f"PR {m} and PR {n} both own `{both}`, and neither depends on the other. Fix the `OWNS:` lines in the report, or drop ` | alone` from one of them, then retry.", "report", word="bad-report")
 
 
 def size_named(choice: str) -> str:
@@ -913,9 +941,10 @@ def _risk_line(rated: dict[str, Any]) -> str:
 class Stop(Exception):
     """Stop here for a person. The message says why, and the code says it for other code to read. One that refuses a command has no run to stop, so it needs none."""
 
-    def __init__(self, message: str, code: str = UNKNOWN, denied: bool = False) -> None:
+    def __init__(self, message: str, code: str = UNKNOWN, denied: bool = False, word: str = "") -> None:
         super().__init__(message)
         self.reason_code = checked(code)
+        self.reason_word = checked_word(word, code)
         self.denied = denied  # a call was denied in this round, which the run no longer holds
 
 

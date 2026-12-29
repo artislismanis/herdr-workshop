@@ -375,6 +375,8 @@ Not every `rounds` stop means work went back as often as it may. Three pushes th
 
 `round_cap` in the event of a stop is true for a real round cap. Workshop sets it from the full text. A denied command hides that text in the event. An event with no `round_cap` goes by its code and text.
 
+A stop with a [word](#the-word-of-a-stop) is read by it and never by its text. The figures, the retry rules, the Operator and `PERSON` all go by the word. The text rules on this page are for a stop with no word. `owners.py`, the cards and `gate_pick.py` read the code and text of every stop.
+
 The retry rules, [the Operator](operator.md) and the cards read the code first:
 
 - A retry rule clears a stop only where the code and the text both match.
@@ -394,7 +396,151 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code and word to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
+
+## The word of a stop
+
+`reason_word` says more than the code does, such as `agent-gone` beside `broken`. It is in the file of the run and in the `held` event. Code reads it, so new wording of a stop changes no figure and wins no retry.
+
+A run that goes on has no word. Nor does a hold that ends by itself, or a stop saved by an older workshop. Such a stop is read by its code and text. A value that is not in this list reads as no word.
+
+An error from a tool gets a `raw-` word once, from its text, where the run stops. One ending `-yours` holds a phrase in `PERSON`. One ending `-github` is a passing fault of GitHub.
+
+A note keeps the word of the stop whose text it keeps. The event leaves the word out where a denied command hides the text. At a round cap, `cap_step` in the event names the step that hit it.
+
+`WORDS` in `reason_codes.py` is the list, and a test fails where a stop gives no word. `Only you` means that no retry rule and no Operator retries it. The Operator also leaves you each `rounds`, `gate` and `fresh-read` stop, by its code.
+
+| `reason_word` | `reason_code` | Group | Retry rule | Only you |
+|---|---|---|---|---|
+| `gate` | `gate` | rejected | none | no |
+| `merge-offer` | `gate` | rejected | none | no |
+| `rejected` | `gate` | rejected | none | yes |
+| `route-gate` | `gate` | rejected | none | no |
+| `question` | `question` | question | none | no |
+| `denied` | `denied` | question | none | no |
+| `waiting` | `question` | question | none | yes |
+| `merge-ask` | `question` | question | none | no |
+| `clash-ask` | `clash` | other | none | no |
+| `trust-prompt` | `question` | setup | none | yes |
+| `needs-clarifying` | `question` | question | none | no |
+| `no-tests` | `question` | blocked | none | no |
+| `review-call` | `question` | question | none | yes |
+| `ci-call` | `question` | CI | none | no |
+| `route-question` | `question` | question | none | no |
+| `budget` | `budget` | budget | none | no |
+| `fresh-read` | `fresh-read` | fresh read | none | no |
+| `rules-gate` | `rule` | safety | none | yes |
+| `rules-broken` | `rule` | safety | none | yes |
+| `rules-unchecked` | `rule` | safety | none | yes |
+| `protected-edit` | `rule` | safety | none | no |
+| `read-only-changed` | `rule` | safety | none | yes |
+| `left-behind` | `rule` | safety | none | no |
+| `review-edits` | `rule` | safety | none | yes |
+| `secret` | `rule` | safety | none | yes |
+| `adr-secret` | `rule` | safety | none | no |
+| `hooks-changed` | `rule` | safety | none | yes |
+| `hooks-unchecked` | `rule` | safety | none | no |
+| `work-item-changed` | `rule` | safety | none | no |
+| `no-checks` | `failed` | CI | none | no |
+| `ci-still-fails` | `failed` | round cap | none | yes |
+| `copilot-threads` | `failed` | Copilot | none | yes |
+| `step-failed` | `failed` | step failed | none | no |
+| `step-failed-changed` | `failed` | step failed | none | yes |
+| `aim-missed` | `failed` | step failed | none | yes |
+| `after-merge-failed` | `failed` | other | none | no |
+| `preflight` | `failed` | login | none | yes |
+| `nothing-changed` | `failed` | nothing to do | none | no |
+| `app-not-run` | `failed` | blocked | none | no |
+| `hidden-test-twice` | `failed` | proof | none | no |
+| `route-failed` | `failed` | other | none | no |
+| `round-cap` | `rounds` | round cap | none | yes |
+| `tries-spent` | `rounds` | round cap | none | yes |
+| `bad-diffs` | `rounds` | round cap | none | yes |
+| `fixes-failed` | `rounds` | step failed | none | yes |
+| `three-pushes` | `rounds` | watch | none | yes |
+| `conflict-call` | `conflict` | conflict | none | yes |
+| `conflict-again` | `conflict` | stack | none | yes |
+| `merge-open` | `conflict` | conflict | none | no |
+| `base-unmerged` | `conflict` | commit refused | none | yes |
+| `restack-failed` | `conflict` | other | none | yes |
+| `route-conflict` | `conflict` | conflict | none | no |
+| `agent-gone` | `broken` | agent gone | `agent gone` | no |
+| `time-limit` | `broken` | time limit | `time limit` | no |
+| `time-limit-changed` | `broken` | time limit | none | yes |
+| `qa-died` | `broken` | command died | `process died` | no |
+| `command-died` | `broken` | command died | none | no |
+| `command-died-changed` | `broken` | command died | none | yes |
+| `preflight-died` | `broken` | command died | none | yes |
+| `quiet` | `broken` | quiet | `quiet` | no |
+| `deadline` | `broken` | deadline | none | no |
+| `ci-pending` | `broken` | CI | `CI pending` | no |
+| `head-stale` | `broken` | CI | none | no |
+| `copilot-late` | `broken` | Copilot | `Copilot` | no |
+| `copilot-off` | `broken` | Copilot | none | no |
+| `scan-failed` | `broken` | tool error | none | no |
+| `publish-failed` | `broken` | tool error | none | no |
+| `rerun-failed` | `broken` | tool error | none | no |
+| `move-failed` | `broken` | commit refused | none | no |
+| `adrs-uncommitted` | `broken` | commit refused | none | no |
+| `proof-files-held` | `broken` | setup | none | no |
+| `files-not-restored` | `broken` | setup | none | no |
+| `edit-stuck` | `broken` | setup | none | no |
+| `proof-lost` | `broken` | proof | none | no |
+| `never-opens` | `broken` | nothing to do | none | no |
+| `records-uncopied` | `broken` | other | none | no |
+| `check-lost` | `broken` | other | none | no |
+| `worktree-gone` | `changed` | setup | none | no |
+| `checked-out` | `changed` | setup | none | yes |
+| `below-gone` | `changed` | stack | none | yes |
+| `someone-pushed` | `changed` | push refused | none | yes |
+| `pushed-over` | `changed` | push refused | none | no |
+| `pr-not-open` | `changed` | push refused | none | no |
+| `off-branch` | `changed` | push refused | none | no |
+| `checkout-behind` | `changed` | push refused | none | no |
+| `push-unsure` | `changed` | push refused | none | no |
+| `merge-half` | `changed` | conflict | none | no |
+| `unmerged` | `conflict` | commit refused | none | yes |
+| `proof-blocked` | `changed` | proof | none | no |
+| `proof-changed-files` | `changed` | proof | none | yes |
+| `rework-unbacked` | `changed` | report | none | no |
+| `no-report` | `report` | report | `no report` | no |
+| `api-error` | `report` | report | `API error` | no |
+| `bad-report` | `report` | report | none | no |
+| `note` | `on-hold` | your note | none | no |
+| `note-spend` | `on-hold` | budget | none | no |
+| `note-cut` | `on-hold` | other | none | no |
+| `raw-tool-error` | any of an error | tool error | none | no |
+| `raw-tool-error-yours` | any of an error | tool error | none | yes |
+| `raw-ci` | any of an error | CI | none | no |
+| `raw-ci-yours` | any of an error | CI | none | yes |
+| `raw-copilot` | any of an error | Copilot | none | no |
+| `raw-copilot-yours` | any of an error | Copilot | none | yes |
+| `raw-conflict` | any of an error | conflict | none | no |
+| `raw-conflict-yours` | any of an error | conflict | none | yes |
+| `raw-setup` | any of an error | setup | none | no |
+| `raw-setup-yours` | any of an error | setup | none | yes |
+| `raw-safety` | any of an error | safety | none | no |
+| `raw-safety-yours` | any of an error | safety | none | yes |
+| `raw-proof` | any of an error | proof | none | no |
+| `raw-proof-yours` | any of an error | proof | none | yes |
+| `raw-step-failed` | any of an error | step failed | none | no |
+| `raw-step-failed-yours` | any of an error | step failed | none | yes |
+| `raw-round-cap` | any of an error | round cap | none | no |
+| `raw-round-cap-yours` | any of an error | round cap | none | yes |
+| `raw-commit-refused` | any of an error | commit refused | none | no |
+| `raw-commit-refused-yours` | any of an error | commit refused | none | yes |
+| `raw-push-refused` | any of an error | push refused | none | no |
+| `raw-push-refused-yours` | any of an error | push refused | none | yes |
+| `raw-report` | any of an error | report | none | no |
+| `raw-report-yours` | any of an error | report | none | yes |
+| `raw-other` | any of an error | other | none | no |
+| `raw-other-yours` | any of an error | other | none | yes |
+| `raw-tool-error-github` | `broken` | tool error | `GitHub` | no |
+| `raw-ci-github` | `broken` | CI | `GitHub` | no |
+| `raw-copilot-github` | `broken` | Copilot | `GitHub` | no |
+| `raw-conflict-github` | `broken` | conflict | `GitHub` | no |
+
+Any of an error means one of `ERROR_CODES` in `reason_codes.py`.
 
 ## Test copies
 

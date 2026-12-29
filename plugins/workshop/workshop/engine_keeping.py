@@ -11,6 +11,7 @@ from typing import Any
 from . import workstreams
 from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
 from .pipeline import load
+from .reason_codes import word_of
 from .review import section
 from .rules import FLAKY, OPTIONAL
 from .shell import Limited, Offline, ToolError, passes
@@ -33,7 +34,7 @@ class Keeping:
             if run.stands == "wait":
                 self._tell_once(run, gone)
             elif run.stands != "stop":
-                self._stop_run(run, gone, "changed")
+                self._stop_run(run, gone, "changed", word="below-gone")
                 self.save(run)
             return run
         merged = bool(below.merged_by)
@@ -73,7 +74,7 @@ class Keeping:
             if run.stands in ("finished", "wait"):  # held, a retry would hand it over again, and a wait would lose its card, so it moves at a later tick
                 self._tell_once(run, str(found))
             elif run.stands != "stop":  # told once, not at each tick
-                self._stop_run(run, str(found), found.reason_code)
+                self._stop_run(run, str(found), found.reason_code, word=word_of(found))
                 self.save(run)
             else:
                 self._tell_once(run, str(found), notify=False)
@@ -133,7 +134,7 @@ class Keeping:
             self._let_go(review, keep=False)
             if step and review.phase in PROMPTED and self._kept_edits(review, step):
                 review.phase = ""
-                self._stop_run(review, f"{step['id']} is read-only but changed files.", "rule")
+                self._stop_run(review, f"{step['id']} is read-only but changed files.", "rule", word="read-only-changed")
                 self.save(review)
                 continue
             self._end_wait(review)
@@ -183,7 +184,7 @@ class Keeping:
             if run.stands == "wait":
                 self._tell_once(run, again)
                 return
-            self._stop_run(run, again, "conflict")
+            self._stop_run(run, again, "conflict", word="conflict-again")
             self.save(run)
             return
         (self.store.files(run) / "onto.md").write_text(f"git fetch --no-tags origin {shlex.quote(tracking_refspec(onto))} && git rebase --onto {shlex.quote(tracking_ref(onto))} {run.below_head}\n", encoding="utf-8")
@@ -207,7 +208,7 @@ class Keeping:
             return Path(held.worktree), held.branch
         path, branch = self.tools.pr_worktree(Path(run.repo_path), run.pr.rsplit("/", 1)[-1], run.base)
         if path.resolve() == Path(run.repo_path).resolve():
-            raise Stop(f"{branch} is checked out in {run.repo_path}. Switch that checkout to another branch, then try again.", "changed")
+            raise Stop(f"{branch} is checked out in {run.repo_path}. Switch that checkout to another branch, then try again.", "changed", word="checked-out")
         return path, branch
 
     def _sharing(self, run: Run) -> Run | None:
@@ -233,10 +234,10 @@ class Keeping:
         named = f" in {', '.join(files)}" if files else ""
         if run.below or any(r.below for r in self.store.all() if r.repo == run.repo and r.pr == run.pr):
             if self.clock() > deadline:
-                raise Stop(f"A conflict needs your call: the PR still clashes with {run.base}, the branch below it{named}, and restack hasn't moved it.", "conflict")
+                raise Stop(f"A conflict needs your call: the PR still clashes with {run.base}, the branch below it{named}, and restack hasn't moved it.", "conflict", word="conflict-call")
             return True
         if (fixes := run.clashes - run.restack_clashes) >= RESTACKS:
-            raise Stop(f"A conflict needs your call: the PR clashes with {run.base} again{named}, after {fixes} fixes.", "conflict")
+            raise Stop(f"A conflict needs your call: the PR clashes with {run.base} again{named}, after {fixes} fixes.", "conflict", word="conflict-call")
         self._add_clash_fix(run, work, tip, files)
         return True
 
@@ -317,12 +318,12 @@ class Keeping:
             return
         if run.phase == "":
             if self.tools.merging(work):  # committing now would stage the conflict markers
-                raise Stop(f"A merge is still in progress in {work}, so nothing was committed or pushed. Finish it or run git merge --abort there, then retry.", "conflict")
+                raise Stop(f"A merge is still in progress in {work}, so nothing was committed or pushed. Finish it or run git merge --abort there, then retry.", "conflict", word="merge-open")
             if run.base_tip and not self.tools.contains(work, run.base_tip):  # said FIXED or passed by hand, the PR would still conflict
                 again = ", or drop this run and run workshop fix-conflict again" if run.resolving else ""
-                raise Stop(f"origin/{run.base} isn't merged into this branch, so nothing was committed or pushed. Run git merge {shlex.quote(tracking_ref(run.base))} in {work} and commit it, then retry{again}.", "conflict")
+                raise Stop(f"origin/{run.base} isn't merged into this branch, so nothing was committed or pushed. Run git merge {shlex.quote(tracking_ref(run.base))} in {work} and commit it, then retry{again}.", "conflict", word="base-unmerged")
             if run.clash_head and not self.tools.contains(work, run.clash_head):
-                raise Stop(f"A conflict needs your call: the fix rewrote the history of {run.branch}, so nothing was pushed. Check the branch still has all its work. Then run git merge -s ours {run.clash_head} in {work} and retry.", "conflict")
+                raise Stop(f"A conflict needs your call: the fix rewrote the history of {run.branch}, so nothing was pushed. Check the branch still has all its work. Then run git merge -s ours {run.clash_head} in {work} and retry.", "conflict", word="conflict-call")
             what, message = ("conflict", f"Resolve conflicts on {run.key.removeprefix('conflict-')}") if run.base_tip else ("CI", f"Fix CI on {run.key.removeprefix('ci-')}")
             self._commit(run, work, message)
             shown = bool(self.tools.unpushed(work, run.branch)) and not self.tools.pr_state(run.pr)["isDraft"]
@@ -355,9 +356,9 @@ class Keeping:
                 self._move_to(run, work, head)
                 return
             if not (self.tools.contains(work, head) and self.tools.remote_tip(work, run.branch) == ours):
-                raise Stop(f"The PR's head is {head[:7]}, not the fix workshop pushed, so {MOVED}. Look before going on.", "changed")
+                raise Stop(f"The PR's head is {head[:7]}, not the fix workshop pushed, so {MOVED}. Look before going on.", "changed", word="someone-pushed")
             if self.clock() > deadline:
-                raise Stop(f"GitHub still has the old head of the PR, {head[:7]}, {int(deadline - run.started_at) // 60} minutes after workshop pushed {ours[:7]}. That push is on origin. Retry to wait again.", "broken")
+                raise Stop(f"GitHub still has the old head of the PR, {head[:7]}, {int(deadline - run.started_at) // 60} minutes after workshop pushed {ours[:7]}. That push is on origin. Retry to wait again.", "broken", word="head-stale")
             run.stale_head = ours
             return
         self._note_checks(run, checks)
@@ -378,7 +379,7 @@ class Keeping:
         # A CI fix has checks to wait for. A conflict's may be in a repo with none.
         if state == "none" and (run.resolving or not run.fixing) and self.clock() - run.started_at > CI_NONE:
             if partly:
-                raise Stop("No checks ran on the PR, and qa ran only the tests that cover the change. Start CI, or take `touched` out of the repo's commands and start again.", "failed")
+                raise Stop("No checks ran on the PR, and qa ran only the tests that cover the change. Start CI, or take `touched` out of the repo's commands and start again.", "failed", word="no-checks")
             self._fixed(run, head)  # first, so a failed read of GitHub leaves the step to run again
             self._keep_earlier(self._report(run, step))
             self._report(run, step).write_text(f"No checks ran on the {'push' if run.resolving else 'draft'}. Either this repo has no CI, or its CI skips drafts and needs a ci command to start it.\n\nVERDICT: PASS\n", encoding="utf-8")
@@ -388,7 +389,7 @@ class Keeping:
             return
         if state in ("pending", "none"):
             if self.clock() > deadline:
-                raise Stop(f"CI hasn't finished after {int(deadline - run.started_at) // 60} minutes" + (f": {', '.join(unlisted)}, which {run.base} requires, never started." if unlisted else ".") if state == "pending" else "No checks ran on the fix.", "broken" if state == "pending" else "failed")
+                raise Stop(f"CI hasn't finished after {int(deadline - run.started_at) // 60} minutes" + (f": {', '.join(unlisted)}, which {run.base} requires, never started." if unlisted else ".") if state == "pending" else "No checks ran on the fix.", "broken" if state == "pending" else "failed", word="ci-pending" if state == "pending" else "no-checks")
             return
         verdict = "PASS" if state == "passed" else "FAILED"
         left = []
@@ -409,11 +410,11 @@ class Keeping:
             self._check_passed(run, step["id"])
             run.step, run.phase = run.step + 1, ""
         elif run.fixing and (spent := self._still_red(run, head, checks)):  # before the round limit, whose stop wouldn't say what each try did
-            raise Stop(spent, "rounds")
+            raise Stop(spent, "rounds", word="three-pushes")
         elif rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule, verdict, f"See {report}.")
         else:
-            raise Stop(f"CI still fails. See {report}.", "failed")
+            raise Stop(f"CI still fails. See {report}.", "failed", word="ci-still-fails")
 
     def _judge_checks(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], deadline: float) -> tuple[str, set[str], list[str]]:
         """What the checks come to, by the rules on required, flaky and optional ones: `passed`, `failed`, `pending`, `none`, or `waiting` where one reruns. Then the required checks, where they counted, and those that GitHub doesn't list yet."""
@@ -517,12 +518,12 @@ class Keeping:
         if not (theirs or self._workshops_update(run, tip, partial(self.tools.contains, work))):
             if tip == run.pushed or self.tools.made_here(work, tip):
                 return  # the fix rewrote its own history, which _push settles
-            raise Stop(f"The PR's head is {tip[:7]}, which workshop didn't put there, so {MOVED}. Nothing was pushed. Look before going on.", "changed")
+            raise Stop(f"The PR's head is {tip[:7]}, which workshop didn't put there, so {MOVED}. Nothing was pushed. Look before going on.", "changed", word="someone-pushed")
         try:
             self.tools.merge_in(work, tip)
         except Conflict as failed:
             said = " ".join(str(failed).split())[:300]
-            raise Stop(f"Merging the PR's head, {tip[:7]}, {UNMERGED}, so nothing was pushed. Run git merge {shlex.quote(tracking_ref(run.branch))} in {work}, commit it, then retry. Git said: {said}", "conflict") from failed
+            raise Stop(f"Merging the PR's head, {tip[:7]}, {UNMERGED}, so nothing was pushed. Run git merge {shlex.quote(tracking_ref(run.branch))} in {work}, commit it, then retry. Git said: {said}", "conflict", word="unmerged") from failed
 
     def _move_to(self, run: Run, work: Path, head: str) -> None:
         """Brings the checkout to the PR's new head, so a later fix pushes on top of it, and waits for that commit's checks as after a push."""
@@ -531,7 +532,7 @@ class Keeping:
         except Offline:
             raise
         except ToolError as failed:
-            raise Stop(f"Couldn't move {work} to the PR's head, {head[:7]}: {failed}", "broken") from failed
+            raise Stop(f"Couldn't move {work} to the PR's head, {head[:7]}: {failed}", "broken", word="move-failed") from failed
         self._start_draft_ci(run, work)
         run.started_at, run.watch_until = self.clock(), 0.0
 
@@ -611,7 +612,7 @@ class Keeping:
         try:
             self.tools.rerun_checks(Path(run.worktree), links)
         except STOPS as failed:
-            raise Stop(f"The failed checks couldn't be rerun: {failed}", "broken") from failed
+            raise Stop(f"The failed checks couldn't be rerun: {failed}", "broken", word="rerun-failed") from failed
         run.rerun_red = ""  # only once it's done, so a retry reruns them
         run.started_at = self.clock()  # so the old result doesn't count while the rerun registers
         return True
@@ -635,14 +636,14 @@ class Keeping:
             return
         if run.phase == "":
             if not self.tools.ask_copilot(work, run.pr):
-                raise Stop("GitHub didn't request a Copilot review, so Copilot isn't on for this repo. Set copilot = false under this repo's [review] table.", "broken")
+                raise Stop("GitHub didn't request a Copilot review, so Copilot isn't on for this repo. Set copilot = false under this repo's [review] table.", "broken", word="copilot-off")
             run.phase, run.started_at = "asked", self.clock()
             self.store.event(run, "step", step=step["id"], state="running")
             return
         reviewed, threads = self.tools.copilot(work, run.pr, run.started_at - 60)  # GitHub's clock and this one differ a little
         if not reviewed:
             if self.clock() - run.started_at > step.get("minutes", COPILOT_MINUTES) * 60:
-                raise Stop(f"Copilot hasn't reviewed the draft after {step.get('minutes', COPILOT_MINUTES)} minutes. Retry asks it again.", "broken")
+                raise Stop(f"Copilot hasn't reviewed the draft after {step.get('minutes', COPILOT_MINUTES)} minutes. Retry asks it again.", "broken", word="copilot-late")
             return
         self._keep_earlier(report)
         if not threads:
@@ -656,7 +657,7 @@ class Keeping:
         if rule := step.get("then", {}).get("COMMENTS"):
             self._follow(run, step, rule, "COMMENTS", f"See {report}.")
         else:
-            raise Stop(f"Copilot left {len(threads)} threads. See {report}.", "failed")
+            raise Stop(f"Copilot left {len(threads)} threads. See {report}.", "failed", word="copilot-threads")
 
     def _answer_copilot(self, run: Run, step: dict[str, Any], replies: Path) -> None:
         """The fixes are pushed by now, so each reply can say what changed."""
@@ -680,7 +681,7 @@ class Keeping:
             else:
                 left.append(f"`{thread['path']}:{thread['line']}`")
         if left:
-            raise Stop(f"Copilot threads still open with no reply: {', '.join(left)}.", "failed")
+            raise Stop(f"Copilot threads still open with no reply: {', '.join(left)}.", "failed", word="copilot-threads")
         self.store.event(run, "step", step=step["id"], state="done", verdict="ANSWERED")
         run.step, run.phase = run.step + 1, ""
 
@@ -740,7 +741,7 @@ class Keeping:
         return " and ".join(said + ([f"weakens tests: {'; '.join(tests)}"] if tests else []))
 
     def _gate_fix(self, run: Run, work: Path, what: str, why: str) -> None:
-        self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate")
+        self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate", word="gate")
         try:
             self.tools.open_review(run.pane, work, f"origin/{run.branch}", True)
         except STOPS as failed:  # the diff is in the workspace either way
@@ -753,7 +754,7 @@ class Keeping:
         pushed = bool(self.tools.unpushed(work, run.branch))
         if pushed:
             if (state := self.tools.pr_state(run.pr)["state"]) != "OPEN":
-                raise Stop(f"The PR is {state.lower()}, so workshop won't push to it.", "changed")
+                raise Stop(f"The PR is {state.lower()}, so workshop won't push to it.", "changed", word="pr-not-open")
             if not run.fixing:
                 self._push(run, work)
                 self.store.event(run, "pushed")
@@ -791,7 +792,7 @@ class Keeping:
         """A fix's push counts against its issue on a watched PR, however the fix was started, and says how to undo it. Whether it pushed, as a fix can wait for your go."""
         entry, issue = self.watched(run.pr), self._issue(run)
         if entry and len(tries := entry["pushes"].get(issue, [])) >= PUSHES:
-            raise Stop(self._three_pushes(run, tries, ", so workshop won't push a fourth"), "rounds")
+            raise Stop(self._three_pushes(run, tries, ", so workshop won't push a fourth"), "rounds", word="three-pushes")
         self._take_in(run, work, theirs)
         if (why := self._push_adds(run, work)) and not (approved and f" fix {why}. Check it" in run.reason):  # a draft too, as a fix has no handover to carry it
             self._gate_fix(run, work, "conflict" if run.base_tip else "CI", why)

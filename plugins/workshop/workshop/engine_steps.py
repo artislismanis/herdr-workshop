@@ -19,7 +19,7 @@ from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks,
 from .publishers import PAGE
 from .pr_folds import too_long
 from .proof import bug_flag, form_problems
-from .reason_codes import code_of
+from .reason_codes import code_of, word_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, layout_fault, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
@@ -98,7 +98,7 @@ class Steps:
                 wait = next(waits, None) if re.search(r"\bagent_pane_busy\b", str(refused)) else None
                 if wait is None:
                     if re.search(r"\bagent_not_ready\b", str(refused)) and on_screen(self.tools.screen(pane)) == TRUST:
-                        raise Stop(f"{step['id']} {BLOCKED_AT_TRUST} Run `claude` in {run.repo_path}, accept, then /exit, and retry.", "question") from refused
+                        raise Stop(f"{step['id']} {BLOCKED_AT_TRUST} Run `claude` in {run.repo_path}, accept, then /exit, and retry.", "question", word="trust-prompt") from refused
                     raise
                 self.store.event(run, "rule_retried", step=step["id"], rule=rules.BUSY, reason=str(refused), until=self.clock() + wait)
                 self.wait(wait)
@@ -464,7 +464,7 @@ class Steps:
         limit = step.get("minutes", STEP_TIMEOUT / 60) * 60
         # Outside the agent's own time limit, which a status other than working never reaches. A usage limit's wait doesn't count.
         if said in ("working", "blocked", "unknown") and run.deadline_from and not run.resumes_at and self.clock() - run.deadline_from > 2 * limit:
-            raise Stop(f"{step['id']} passed its deadline of {int(2 * limit // 60)} minutes, twice its time limit. It had said {said} for {int((self.clock() - run.seen_since) // 60)} minutes. Look in its pane for where it stopped.", "broken")
+            raise Stop(f"{step['id']} passed its deadline of {int(2 * limit // 60)} minutes, twice its time limit. It had said {said} for {int((self.clock() - run.seen_since) // 60)} minutes. Look in its pane for where it stopped.", "broken", word="deadline")
         # The report, or a diagnostic's premise.md, ends the round, even with a background task the transcript never closed, such as one it killed.
         if self._in_background(run, step, status):
             status = "working"
@@ -473,7 +473,7 @@ class Steps:
                 self._end_wait(run)
                 self._wait_off_deadline(run)
             if now - run.started_at - self.tools.in_line(work, run.started_at, now) > limit:
-                raise Stop(f"{step['id']} ran past its time limit. Look at agent {agent}.", "broken")
+                raise Stop(f"{step['id']} ran past its time limit. Look at agent {agent}.", "broken", word="time-limit")
             if said == "working":  # one waiting on its own background work holds still by design
                 guidance.deliver(self, run, step)
                 self._quiet(run, agent)
@@ -491,11 +491,11 @@ class Steps:
             if waited <= self.prompt_minutes * 60:
                 return
             # Usually a permission prompt, such as one a repo's hook asks for: say what it asks, so you know without opening the pane.
-            raise Stop(f"Agent {agent} {WAITING}. It had said blocked for {int(waited // 60)} minutes. Look in its pane for what it asks.", "question")
+            raise Stop(f"Agent {agent} {WAITING}. It had said blocked for {int(waited // 60)} minutes. Look in its pane for what it asks.", "question", word="waiting")
         if status == "unknown" and not self._reported(run, step) and not self._asks(run) and not self._diagnosed(run, step):
             return  # only the report, or a question, proves a turn ended
         if status == "gone":
-            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.", "broken")
+            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.", "broken", word="agent-gone")
         if not self._waits_for_limit(run, step, agent):
             self._agent_finished(run, step)
 
@@ -543,7 +543,7 @@ class Steps:
             return
         still = self.clock() - max(run.moved_at, run.started_at)
         if still > self.quiet_minutes * 60:
-            raise Stop(f"Agent {agent} showed nothing new for {int(still // 60)} minutes, with no new commit, while herdr said it was working. Look in its pane for where it stopped.", "broken")
+            raise Stop(f"Agent {agent} showed nothing new for {int(still // 60)} minutes, with no new commit, while herdr said it was working. Look in its pane for where it stopped.", "broken", word="quiet")
 
     def _moved(self, run: Run) -> bool | None:
         """Whether the agent's pane or branch head changed since the last look, or None if the pane can't be read."""
@@ -616,7 +616,7 @@ class Steps:
             if not at_menu:  # `_agent_done` stops the run for it
                 return False
             self._log_spent(run, step)
-            raise Stop(f"{step['id']} is read-only but changed files. The usage limit cut it off with its report begun.", "rule", denied=self._attempt_over(run, step))
+            raise Stop(f"{step['id']} is read-only but changed files. The usage limit cut it off with its report begun.", "rule", denied=self._attempt_over(run, step), word="read-only-changed")
         self._log_spent(run, step)
         window = self.tools.cut_window(Path(run.worktree), run.started_at)
         run.limit_cut = {"since": run.started_at, "window": window, "used": self.throttle.used_now(window), "at": self.clock()}
@@ -700,7 +700,7 @@ class Steps:
             run.step, run.phase = run.step + 1, ""
             return
         if status == "gone" and not self._agreed(run, step):
-            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.", "broken")
+            raise Stop(f"Agent {agent} has gone, so {step['id']} didn't finish.", "broken", word="agent-gone")
         if status == "working":
             self._quiet(run, agent)
             return
@@ -793,7 +793,7 @@ class Steps:
             # A review has its own check, and nothing in its checkout lands in the PR.
             run.qa_tree = self.tools.snapshot(Path(run.worktree)) if qa and not run.reviewing else ""
             if run.qa_tree and run.qa_tree == run.qa_failed_tree:
-                raise Stop(f"The fix after qa failed changed no files, so qa would fail the same way. See {report}.", "failed")
+                raise Stop(f"The fix after qa failed changed no files, so qa would fail the same way. See {report}.", "failed", word="step-failed")
             self._keep_earlier(report)
             run.preflighting = False
             if qa and (preflight := run.commands.get("preflight")):
@@ -821,18 +821,20 @@ class Steps:
                 if qa:
                     self._log_qa_tests(run, since, finished)
                 what = "process died without an exit code" if gone and not hung else "ran past its time limit"
-                raise Stop(f"{step['id']} {what}{self._also_changed(run, step, report)}. See {report}.", "broken")
+                also = self._also_changed(run, step, report)
+                died = "time-limit" if what.startswith("ran") else "command-died" if also or step["id"] != "qa" else "qa-died"
+                raise Stop(f"{step['id']} {what}{also}. See {report}.", "broken", word=f"{died}-changed" if also else died)
             return
         run.phase = ""
         run.set_command()
         if qa:
             self._log_qa_tests(run, self._line_taken(run, report), finished)
         if run.reviewing and self.tools.tracked_changes(Path(run.worktree)):
-            raise Stop(f"{step['id']} changed tracked files, and a review only posts from a clean checkout. Restore them in {run.worktree}, then pass or retry.", "rule")
+            raise Stop(f"{step['id']} changed tracked files, and a review only posts from a clean checkout. Restore them in {run.worktree}, then pass or retry.", "rule", word="review-edits")
         verdict = "PASS" if finished.read_text(encoding="utf-8").strip() == "0" else "FAILED"
-        where = f"See {report}."
+        where, failed = f"See {report}.", "step-failed"
         if self._changed_by_qa(run, step, report):
-            verdict, where = "FAILED", f"It {CHANGED}. {where}"
+            verdict, where, failed = "FAILED", f"It {CHANGED}. {where}", "step-failed-changed"
         if qa and verdict == "PASS" and self._tests_due(run):  # the step's verdict is theirs
             run.qa_failed_tree = ""
             self._finding_tests(run, step)
@@ -845,7 +847,7 @@ class Steps:
         elif rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule, verdict, where)
         else:
-            raise Stop(f"{step['id']} failed. {where}", "failed")
+            raise Stop(f"{step['id']} failed. {where}", "failed", word=failed)
 
     def _gone(self, run: Run) -> bool:
         """A pid of 0 reads as alive to `running`, so it never counts as gone."""
@@ -944,9 +946,9 @@ class Steps:
             return
         # The report is named, never quoted: the reason goes on the work item, and a login's output can hold a code or an account.
         if not done and gone:
-            raise Stop(f"preflight process died without an exit code, so {step['id']} never ran. See {report}.", "broken")
+            raise Stop(f"preflight process died without an exit code, so {step['id']} never ran. See {report}.", "broken", word="preflight-died")
         what = "failed" if done else f"didn't finish in {PREFLIGHT_SECONDS // 60} minutes"
-        raise Stop(f"login: preflight {what}, so {step['id']} didn't run. See {report}.", "failed")
+        raise Stop(f"login: preflight {what}, so {step['id']} didn't run. See {report}.", "failed", word="preflight")
 
     def _root_base(self, run: Run) -> str:
         """The base branch at the bottom of the run's stack, as a PR below could relax the rules. `HEAD`, the default branch, where a run below is gone."""
@@ -1029,7 +1031,7 @@ class Steps:
         wanted = self._criteria(run) if step["id"] == app_evidence.STEP else []
         if step["id"] == app_evidence.STEP:
             if not wanted:  # before an agent is paid for, as nothing checked mustn't pass
-                raise Stop(f"{step['id']} has nothing to check: the plan has no done lines, and the builder's report has no acceptance criteria.", "report")
+                raise Stop(f"{step['id']} has nothing to check: the plan has no done lines, and the builder's report has no acceptance criteria.", "report", word="bad-report")
             captures = self.store.files(run) / app_evidence.CAPTURES
             if captures.exists():
                 shutil.rmtree(captures)  # so the handover only lists this round's
@@ -1063,7 +1065,7 @@ class Steps:
         run.baseline = self.tools.changes(work) if step.get("read_only") else []
         run.read_head = self.tools.head(work) if step.get("read_only") else ""
         if run.independent and (due := next((r.review_head for r in self.store.all() if r.repo == run.repo and r.of_reply and r.reviewed_by == run.key), "")) and run.read_head != due:
-            raise Stop(f"Its checkout is at {run.read_head[:7]}, not {due[:7]}, the head a reply run pushed, so it gives no verdict.", "changed")
+            raise Stop(f"Its checkout is at {run.read_head[:7]}, not {due[:7]}, the head a reply run pushed, so it gives no verdict.", "changed", word="checkout-behind")
         run.unvetted = run.unvetted or step["id"]  # before the agent can commit, so only a clean end or your answer lets `restack` go on
         if not step.get("read_only") or run.below:
             run.unchecked = run.unchecked or self.tools.head(work)  # a step that stopped partway is checked from where it first began
@@ -1102,7 +1104,7 @@ class Steps:
         try:
             method = prompt_text(asks, Path(run.repo_path) if run.repo_path else None, run.repo, own=bool(step.get("own")), parts=step.get("parts"))
         except PipelineError as missing:
-            raise Stop(str(missing), missing.reason_code) from missing
+            raise Stop(str(missing), missing.reason_code, word=word_of(missing)) from missing
         if prompt == RETHINK:  # on top of the step's own method, which still says what to build and report
             method = f"{prompt_text(self._trial_prompt(run, step, step['prompt']), Path(run.repo_path) if run.repo_path else None, run.repo, own=bool(step.get('own')))}\n\n{method}"
         if not shipped(asks) or step.get("own"):  # a step of your own: its rules come from its settings
@@ -1270,10 +1272,10 @@ class Steps:
                 return
         report = self._report(run, step)
         if step.get("read_only") and self._kept_edits(run, step):  # ahead of any other stop
-            raise Stop(f"{step['id']} is read-only but changed files.", "rule")
+            raise Stop(f"{step['id']} is read-only but changed files.", "rule", word="read-only-changed")
         wrong, _, why = self._left_problems(run, step)
         if wrong:  # after it was told once
-            raise Stop(why, "report")
+            raise Stop(why, "report", word="bad-report")
         if not step.get("read_only") or run.unvetted == step["id"]:
             self._check_secrets(run, step)
         if self._check_rules(run, step):
@@ -1281,7 +1283,8 @@ class Steps:
         if not report.exists():
             said, passing = self.tools.api_error(Path(run.worktree), run.started_at)
             why = f", as its last turn ended on {'a passing' if passing else 'an'} API error: {said}" if said else "."
-            raise Stop(f"{step['id']} finished without writing {report.name}{why}", "report", denied=denied)
+            ended = "no-report" if not said else "api-error" if passing else "bad-report"
+            raise Stop(f"{step['id']} finished without writing {report.name}{why}", "report", denied=denied, word=ended)
         checks = self._gives_check(run, step)
         if checks and layout_fault(report.read_text(encoding="utf-8", errors="replace")):
             self._finish_check(run)  # it raises, naming the rule and the line
@@ -1291,20 +1294,20 @@ class Steps:
             found = verdicts(report.read_text(encoding="utf-8", errors="replace" if checks else "strict"))
             verdict = found[-1] if found else ""
             if verdict not in allowed:
-                raise Stop(f"{step['id']} gave no valid verdict.", "report")
+                raise Stop(f"{step['id']} gave no valid verdict.", "report", word="bad-report")
         if step["id"] == app_evidence.STEP:  # the rows decide, whatever the last line says
             said = report.read_text(encoding="utf-8", errors="replace")
             verdict = app_evidence.route(said)
             if app_evidence.nothing_shown(said) and not run.no_visible_part:
                 listed = "; ".join(f"{number}. {line}" for number, line in enumerate(self._criteria(run), 1))
-                raise Stop(f"{step['id']} showed nothing: every criterion is listed as not visible in the app, and the plan doesn't say the change has no visible part. {listed} See {report}. Pass it if that's right, or retry saying what to look at.", "report")
+                raise Stop(f"{step['id']} showed nothing: every criterion is listed as not visible in the app, and the plan doesn't say the change has no visible part. {listed} See {report}. Pass it if that's right, or retry saying what to look at.", "report", word="bad-report")
         if _is_security(step) and run.scanned:  # whatever the agent made of them
             said, block = report.read_text(encoding="utf-8", errors="replace"), f"## Scanners\n\n{run.scanned}\n"
             if block not in said:
                 report.write_text(f"{said.rstrip()}\n\n{block}", encoding="utf-8")
         if spend := self._over_budget(run, step, verdict):
             run.phase = "finished"
-            self._wait(run, spend, "budget")
+            self._wait(run, spend, "budget", word="budget")
             self._block(run)
             return
         if verdict in TALKS:  # the talk signs off in the draft's place, so nothing reaches the work item yet
@@ -1354,7 +1357,7 @@ class Steps:
             said.append(f"{step['id']} changed lockfiles: {', '.join(locks)}." + ("" if kept else " Workshop put them back."))
         if running:
             said.append(f"{step['id']} left processes running. Stop them, then retry: {'; '.join(running)}")
-        raise Stop(" ".join(said), "rule")
+        raise Stop(" ".join(said), "rule", word="read-only-changed" if kept else "left-behind")
 
     def _told_of_edits(self, run: Run, step: dict[str, Any], act: Callable[[], bool | None]) -> bool | None:
         """Does part of a turn's end. A stop there says first where a read-only step left changes, as a person's retry takes those as they are."""
@@ -1363,7 +1366,7 @@ class Steps:
         except (Stop, *STOPS) as stop:
             if str(stop).startswith(f"{step['id']} is read-only but changed files.") or not step.get("read_only") or not self._kept_edits(run, step):
                 raise
-            raise Stop(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False)) from stop
+            raise Stop(f"{step['id']} is read-only but changed files. {stop}", "rule", denied=getattr(stop, "denied", False), word="read-only-changed") from stop
 
     def _kept_edits(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether a read-only step left changes behind, or the look for them failed. Files it changed that were clean before it go back as HEAD has them, so its report still counts."""
@@ -1406,10 +1409,10 @@ class Steps:
                 self._guard_hooks(run)  # first, or a changed hook would go back with nobody told
                 if not self._kept_edits(run, step):
                     return False
-            self._stop_run(run, f"{step['id']} is read-only but changed files.{why and ' ' + why}", "rule")
+            self._stop_run(run, f"{step['id']} is read-only but changed files.{why and ' ' + why}", "rule", word="read-only-changed")
             run.phase = ""
         except Stop as stop:  # nothing has looked yet, so `run.phase` stays for the next start to
-            self._stop_run(run, str(stop), code_of(stop))
+            self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
         self.save(run)
         return True
 
@@ -1436,7 +1439,7 @@ class Steps:
             self._record_heads(run)
             denied = run.denied_step.get(step["id"], [])
             run.started_at = self.clock()  # the cost so far is logged, so it isn't counted again after the answer
-            self._wait(run, f"{step['id']} asks: {ask.read_text(encoding='utf-8').strip()}" + (refused_note(denied, run.worktree) if denied else ""), "denied" if denied else "question")
+            self._wait(run, f"{step['id']} asks: {ask.read_text(encoding='utf-8').strip()}" + (refused_note(denied, run.worktree) if denied else ""), "denied" if denied else "question", word="denied" if denied else "question")
             if denied:
                 self.store.event(run, "refused", step=step["id"], commands=[spoken(label) for label in denied])
             self._block(run)
@@ -1449,8 +1452,8 @@ class Steps:
             changed = step.get("read_only") and self._kept_edits(run, step)  # a retry would take what it left as there before it
             denied = self._attempt_over(run, step)
             if changed:
-                raise Stop(f"{step['id']} is read-only but changed files. {by[:1].upper()}{by[1:]} cut it off with its report begun.", "rule", denied=denied)
-            raise Stop(f"{step['id']} was cut off by {by} with its report begun, so {self._report(run, step).name} can be half done{rest}", "report", denied=denied)
+                raise Stop(f"{step['id']} is read-only but changed files. {by[:1].upper()}{by[1:]} cut it off with its report begun.", "rule", denied=denied, word="read-only-changed")
+            raise Stop(f"{step['id']} was cut off by {by} with its report begun, so {self._report(run, step).name} can be half done{rest}", "report", denied=denied, word="api-error" if by == "a passing API error" else "bad-report")
         if pre_existing.begins(self, run, step):
             return
         if told := self._check_blocking(run, step):
@@ -1500,14 +1503,14 @@ class Steps:
                 self._check_left(run, step)
             except STOPS as failed:
                 if self._kept_edits(run, step):  # `_agent_finished` won't get to its look
-                    raise Stop(f"{step['id']} is read-only but changed files.", "rule", denied=denied) from failed
+                    raise Stop(f"{step['id']} is read-only but changed files.", "rule", denied=denied, word="read-only-changed") from failed
                 raise
         if not run.reviewing or run.independent:  # a reviewer stays beside hunk to answer for its review, until that's posted
             try:
                 self._let_go_of_step(run)
             except STOPS as failed:
                 if step.get("read_only") and self._kept_edits(run, step):  # `_agent_finished` won't get to its look
-                    raise Stop(f"{step['id']} is read-only but changed files.", "rule", denied=denied) from failed
+                    raise Stop(f"{step['id']} is read-only but changed files.", "rule", denied=denied, word="read-only-changed") from failed
                 if isinstance(failed, Unanswered) or self._report(run, step).exists():
                     raise
                 self.store.event(run, "check_failed", reason=f"closing the agent of {step['id']}: {failed}")  # the missing report is the stop, and its rule closes the agent again
@@ -1677,7 +1680,7 @@ class Steps:
             return False
         if reason != run.reason:
             self.store.event(run, "files_held", reason=reason, reason_code="files")
-        run.waits_on, run.reason, run.reason_code, run.wake_at = holder, reason, "files", self.clock() + HELD_CHECK
+        run.waits_on, run.reason, run.reason_code, run.reason_word, run.wake_at = holder, reason, "files", "", self.clock() + HELD_CHECK
         run.held_since = run.held_since or self.clock()
         return True
 
