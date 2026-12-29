@@ -21,7 +21,8 @@ PASSING = "| Keeps the lines | pass | `test_keeps` |\n| Says so | unverified | â
 REVIEW = "## Findings\n\n## Needs you\n\nVERDICT: PASS\n"
 
 
-TEST = "\n\n## Regression test\n\nTest: tests/test_a.py::test_keeps\nFiles: tests/test_a.py"
+NAMED = "\n\n## Regression test\n\nTest: tests/test_a.py::test_keeps\nFiles: tests/test_a.py"
+TEST = f"{NAMED}\nCame back: no, searched the git log of `keeps`"
 
 
 def built(rows=PASSING, regression=""):
@@ -344,6 +345,78 @@ class Proving(Case):
 
 
 class Bugs(Proving):
+    ASKED = ("Search the git log","functions your fix changes", "`Came back: no` and what you searched", "`Forms: <the new form>; <the form of the earlier fix>`", "`;` between them", "At least one is from the earlier fix.")
+
+    def test_the_build_and_its_send_back_are_asked_for_an_earlier_fix(self):
+        self.goes_back(self.to_proof(built()))
+        sent = {name: (self.kept() / f"prompt-build-{name}.md").read_text(encoding="utf-8") for name in (1, 2)}
+        self.assertIn("The proof of the change didn't stand", sent[2])  # fix-proof.md
+        for name, prompt in sent.items():
+            for words in self.ASKED:
+                with self.subTest(prompt=name, words=words):
+                    self.assertIn(words, prompt)
+
+    def test_with_no_test_command_neither_prompt_asks_and_the_proof_is_unverified(self):
+        self.commands = {}
+        run = self.to_proof(built("| Keeps the lines | fail | `test_keeps` |"))
+        self.goes_back(run)
+        sent = [text for _, text in self.tools.prompts if "## Regression test" in text]
+        self.assertEqual(len(sent), 2)  # build.md and fix-proof.md
+        for prompt in sent:
+            for absent in ("git log for", "Came back", "Forms:"):
+                self.assertNotIn(absent, prompt)
+        run = self.finish_agent(self.engine.store.load("repo", "DE-1"), run.step_agent, "build", built())
+        self.assertEqual(run.current["id"], "ai-review")
+        self.assertEqual([e["verdict"] for e in self.engine.store.events(run) if e.get("step") == "proof" and e.get("state") == "done"][-1], "UNVERIFIED")
+
+    def test_a_missing_came_back_line_is_sent_back_before_any_test_runs(self):
+        said = self.goes_back(self.to_proof(built(regression=NAMED)))
+        self.assertIn("needs a `Came back:` line", said)
+        self.assertEqual((self.tools.commands, self.tools.laid), ([], []))
+
+    def test_no_regression_test_at_all_is_told_of_every_line_at_once(self):
+        said = self.goes_back(self.to_proof(built()))
+        for line in ("`Test:`", "`Files:`", "`Came back:`"):
+            self.assertIn(line, said)
+
+    def test_a_named_fix_needs_two_forms_before_the_test_runs(self):
+        for forms, fault in (("", "add a `Forms:` line"), ("\nForms: a bare line, a bold one", "has 1. Put `;` between them")):
+            with self.subTest(forms=forms):
+                self.setUp()
+                said = self.goes_back(self.to_proof(built(regression=f"{NAMED}\nCame back: #12 (abc123){forms}")))
+                self.assertIn(fault, said)
+                self.assertEqual(self.tools.commands, [])
+
+    def test_a_named_fix_with_two_forms_runs_the_test_and_the_reviewer_gets_both_lines(self):
+        lines = "- **came back:** #12 (abc123)\n- **Forms:** a bare line; a bold one"
+        run = self.to_proof(built(regression=f"{NAMED}\n{lines}"))
+        self.assertEqual(run.phase, "proof-base")
+        run = self.ran(self.ran(run, "base", 1), "head", 0)
+        self.assertEqual(run.current["id"], "ai-review")
+        evidence = self.file("evidence.md")
+        self.assertIn(f"## Earlier fix, as the builder says\n\n{lines}", evidence)
+        self.assertNotIn("Status", evidence)
+        self.assertNotRegex(evidence, r"\|\s*(pass|fail|unverified)\s*\|")
+
+    def test_work_that_isnt_a_bug_needs_neither_line(self):
+        run = self.to_proof(built(), bug="no")
+        self.assertEqual(run.current["id"], "ai-review")
+        self.assertNotIn("Came back", self.file("proof.md") + self.file("evidence.md"))
+
+    def test_a_report_from_before_the_line_goes_back_once_and_then_passes(self):
+        run = self.to_proof(built(regression=NAMED))
+        self.goes_back(run)
+        run = self.finish_agent(run, run.step_agent, "build", built(regression=TEST))
+        self.assertEqual((run.phase, run.loops["proof"]), ("proof-base", 1))
+
+    def test_a_line_still_missing_after_two_rounds_stops_and_can_be_passed(self):
+        self.tools.writes_notes = True  # the second send-back asks for a design note
+        run = self.to_proof(built(regression=NAMED))
+        for _ in range(2):
+            run = self.finish_agent(run, run.step_agent, "build", built(regression=NAMED))
+        self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
+        self.assertEqual(self.engine.accept(run).current["id"], "ai-review")
+
     def test_the_builder_is_given_the_test_command_to_try_its_name_in(self):
         self.to_proof()
         prompt = self.tools.prompts[-1][1]
