@@ -50,6 +50,7 @@
 # quiet = 15
 # held = 10
 # stopped = 10
+# on_hold = 240
 # lost = 10
 # top_item = 10
 # slow_step = 30

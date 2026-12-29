@@ -23,6 +23,16 @@ Your own acts still work, by command, board or work item comment. An act that se
 
 `hold off` at a gate logs `hold_ended`. [`workshop wait`](principal_wait.md#what-wakes-the-principal-or-a-lead) then says who the gate waits for.
 
+## How long a run has been on hold
+
+Each hold saves the time it began. A second `workshop hold` starts that time again. So does a hold after the last one ended.
+
+Past the `on_hold` limit, [`workshop focus`](focus.md#the-lines-worst-first) prints an `on_hold` line. The limit is in minutes and defaults to 240. The line gives the run, the reason and the start of the hold. For how often you hear it, see [the wait](principal_wait.md#a-standing-line-is-told-once). The line changes nothing. The hold stands until somebody ends it.
+
+A hold saved with no time counts from the first look of `workshop focus`.
+
+The log gets `hold_began` as a hold starts and `hold_over` as it ends. A hold saved with no time has no `hold_began`.
+
 ## An open question holds too
 
 An open question from the Principal can name a run on its [`Holds up:` line](asks.md#a-question-from-the-principal). Write the name as `<repo>/<key>`. The tick then makes no look, retry or resume for that run. It leaves a conflict with the PR below too. A bare `#12` holds nothing. Unlike a hold, a question still lets the tick carry on from the pane. It holds no check or review. It is also a [shared hold](merge_by_tick.md#shared-holds) on a merge. It counts where it names the work item or the PR, even as `#12`. `workshop focus` prints no `stopped` line for a named run.

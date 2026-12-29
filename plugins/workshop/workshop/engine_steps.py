@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, cost, covering, features, findings as ledger, hidden, learn, livecheck, pack, record_files, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, last_verdict, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .pr_folds import too_long
@@ -1141,6 +1141,9 @@ class Steps:
             run.scanned = self.tools.scan(work, since or self.tools.fork_point(work, run.base))
             (self.store.files(run) / "scanners.md").write_text(f"## Scanners\n\n{run.scanned}\n", encoding="utf-8")
         fills = {"{commits}": commit_rules(run, step), "{from}": since, "{run}": str(self.store.files(run)), "{records}": str(self.store.records(run)), "{base}": run.base, "{since}": self._last_seen(run, step), "{now}": run.checking, "{pr}": run.pr, "{queued}": self._queue_list(run) if step.get("queues") else "", "{sender}": run.sender, "{report}": str(self._report(run, sender)) if sender else "", "{out}": str(self._report(run, step)), "{pane}": run.step_pane or run.pane} | (self.live_fills(run) if step["id"] == "live-check" else {})
+        if prompt in ("fix.md", "fix-check.md"):  # never blank, as git takes it: docs/reference/pipelines.md, "The fix check"
+            read = last_verdict(self.store, run).get("head") if prompt == "fix-check.md" else fills["{since}"]
+            fills["{since}"] = read or run.unchecked or self.tools.snapshot(work)
         command = run.commands.get("test")
         shown = " then ".join(f"`{part}`" for part in ([command] if isinstance(command, str) else command)) if command else ""
         if step["id"] == hidden.STEP:  # only its prompt has the mark, and another's text may hold those letters

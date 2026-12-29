@@ -31,6 +31,9 @@ def checks(**states):
     return [{"name": name, "state": state, "link": ""} for name, state in states.items()]
 
 
+TESTED = checks(test="SUCCESS")
+
+
 class Hub:
     """What GitHub says of the commit at the tip of the base and of the PR it came from. It is proven until a test changes a part."""
 
@@ -379,7 +382,7 @@ class Install(test_tick_install.Ticking):
         self.assertEqual((self.head(self.clone), self.lines(), self.told(), self.failures(), self.store.read(install.STATE)), (self.first, [], [], [], {}))
 
     def test_the_tick_installs_a_proven_tip_while_main_runs_and_says_proven(self):
-        for tip in (RUNNING, [], checks(ci="CANCELLED")):
+        for tip in (RUNNING, [], checks(ci="CANCELLED"), checks(Analyze="SUCCESS")):
             with self.subTest(tip=tip):
                 self.setUp()
                 self.fake.commit_checks.return_value = tip
@@ -393,8 +396,17 @@ class Install(test_tick_install.Ticking):
         self.assertIn(updates.HOW["proven"], self.tick())
         self.assertEqual(self.head(self.clone), new)
 
+    def test_the_tick_leaves_a_commit_with_no_test_check_until_that_check_passes(self):
+        self.hub.named = False
+        self.fake.commit_checks.return_value = checks(Analyze="SUCCESS")
+        new = self.merge()
+        self.waits()
+        self.fake.commit_checks.return_value = TESTED
+        self.tick()
+        self.assertEqual(self.head(self.clone), new)
+
     def test_the_tick_says_it_waited_and_reads_no_proof_where_the_checks_passed(self):
-        self.fake.commit_checks.return_value = GREEN
+        self.fake.commit_checks.return_value = TESTED
         self.merge()
         self.assertIn(updates.HOW["waited"], self.tick())
         self.assertEqual(self.hub.asked, [])
@@ -406,7 +418,7 @@ class Install(test_tick_install.Ticking):
                 new = self.merge()
                 change(self.hub)
                 self.waits()
-                self.fake.commit_checks.return_value = GREEN
+                self.fake.commit_checks.return_value = TESTED
                 self.tick()
                 self.assertEqual(self.head(self.clone), new)
 
@@ -460,14 +472,16 @@ class Update(test_updates.Clone):
         self.assertIn(updates.HOW["waited"], self.update())
 
 
-# The three below are the code from before the proof, to compare with.
+# Old code to compare with: the first is from before the `test` check, the other two from before the proof.
 def old_guard_checks(tools, sha):
     try:
         found = tools.commit_checks("o/r", sha)
     except ToolError as unread:
         raise updates.Waiting(str(unread)) from unread
     if (state := ci_state(found)) == "passed":
-        return
+        return proven.WAITED
+    if not any(c["state"] in BASE_RED for c in found) and proven.of_tip(tools, "o/r", "main", sha) == proven.PROVEN:
+        return proven.PROVEN
     if state == "none":
         raise updates.Waiting(f"Not updating: main at {sha[:7]} has no checks yet.")
     named = [c["name"] for c in found if c["state"] in FAILED_CHECKS] if state == "failed" else [c["name"] for c in found if c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS)]
@@ -546,11 +560,33 @@ class Rules(test_merge_by_tick.Lands):
             self.tools.behind = lambda url, base, head: int(unseen)
             self.engine.soon = {}
             with self.subTest(trial=trial, tip=self.tip):
-                before = outcome(old_guard_checks, self.tools, "abc1234")
-                after = outcome(self.guard)
-                self.assertEqual(before, ("gave", None) if after == ("gave", "waited") else after)
                 self.assertEqual(old_tip_unproven(self.engine, URL, "main"), tip_unproven(self.engine, URL, "main"))
                 self.assertEqual(old_passed(self.engine, URL, entry), merge_soon.passed(self.engine, self.cfg(), URL, entry))
+
+    def test_a_tip_whose_test_check_passed_gets_the_install_answer_it_got_before(self):
+        rand, changes = random.Random(1716), [set_to(), *NOT_PROVEN.values()]
+        for trial in range(500):
+            self.tip = some_checks(rand) + TESTED * rand.randrange(1, 3)
+            rand.shuffle(self.tip)
+            vars(self.hub).update(vars(Hub()))
+            rand.choice(changes)(self.hub)
+            with self.subTest(trial=trial, tip=self.tip):
+                self.assertEqual(outcome(old_guard_checks, self.tools, "abc1234"), outcome(self.guard))
+
+    def test_no_commit_counts_as_waited_for_without_a_passed_test_check(self):
+        rand, waited = random.Random(1716), 0
+        for trial in range(1000):
+            self.tip = [{"name": rand.choice(("test", "test", "lint", "test (1)", "Test")), "state": rand.choice((*STATES, *("SUCCESS",) * 10)), "link": ""} for _ in range(rand.randrange(4))]
+            tested = {check["state"] for check in self.tip if check["name"] == "test"}
+            with self.subTest(trial=trial, tip=self.tip):
+                kind, said = outcome(self.guard)
+                if said == proven.WAITED:
+                    waited += 1
+                    self.assertEqual(tested, {"SUCCESS"})
+                    self.assertEqual([check for check in self.tip if check["state"] not in PASSED_CHECKS], [])
+                elif kind == "Waiting" and not tested:
+                    self.assertIn("no passed test check", said)
+        self.assertGreater(waited, 100)
 
 
 class Unit(unittest.TestCase):

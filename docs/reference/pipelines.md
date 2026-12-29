@@ -207,6 +207,15 @@ GitHub starts no pull request workflow while a PR clashes with its base. That is
 - It stops too where the merge is not committed, or the branch was rebased.
 - A stacked PR is left to the restack. The run stops at the time limit if the PR still clashes.
 
+#### The fix check
+
+A fix often clears one fault and adds another. `fix.md` and `fix-check.md` ask the builder to look for that before the report. The other fix prompts do not.
+
+- The builder runs inputs on the old and new code. It mends any change it did not mean.
+- It lists each input under `## Fix check` in its report. Workshop never reads those rows.
+- The old version is the code the last review read. After a [second check](../../plugins/workshop/workshop/features/second_check.md), it is the commit that check read.
+- With no review on record, it is the commit the fix started on.
+
 #### Tests for blocking findings
 
 Where the repo sets a `test` command and the pipeline has a `qa` step, `ai-review` may write a test with a `blocking` finding: a new file, in the run's folder under `finding-tests/`, with a `Test:` line and a `Files:` line in the finding. The review is told to follow the test rules of the repo. The rework is told to run each of those tests before it ends its turn. After the rework, `qa` runs the reviewer's own copy of it twice with `test`, at the code the review read, where it has to fail or run past the time limit, and with the change, where it has to pass. This runs after the `qa` command, or with no `qa` command at all, whether or not the work item is a bug. A test that fails with the change, or isn't at its path in the worktree, goes back to `build` under `qa`'s own round cap, unless the builder lists the finding under `## Disputed` that round. A test that passes at the reviewed code proves nothing, so its finding is judged as prose. The next review reads both runs and any difference in the builder's copy from `finding-tests.md`. A finding with no test works as it did, and reviews of other people's PRs write none. A test that still fails once the rounds of `qa` run out stops the run. `ai-review` and `security` may write a test for a `pre-existing` finding too. A test from `security` goes under `finding-tests/security/`. Workshop runs it [as the review ends](../../plugins/workshop/workshop/features/pre_existing.md#two-runs-of-the-test-one-a-side). Where that finding becomes `blocking`, `qa` holds the rework to its test in the same way.

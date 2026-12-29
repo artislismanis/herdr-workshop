@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import proven
 from .backlog import github_repo
-from .engine_base import FAILED_CHECKS, PASSED_CHECKS, STOPS, ci_state
+from .engine_base import FAILED_CHECKS, PASSED_CHECKS, STOPS, ci_state, unproven_by
 from .shell import ToolError, Unanswered, _run_bounded, run
 from .store import Store
 from .tools import BASE_RED, Tools, tracking_ref, tracking_refspec
@@ -23,6 +23,7 @@ EVERY = 86400
 CHECKOUT = Path(__file__).resolve().parents[3]
 LINK = Path.home() / ".local/bin/workshop"
 PLUGIN_UPDATE = "herdr plugin update workshop"
+REQUIRED_CHECK = "test"  # named here, not read from GitHub: features/install.md, "What waits"
 INSTALLED = "Installed"
 HOW = {proven.PROVEN: "Proven on its PR, so it didn't wait for the checks on main.", proven.WAITED: "It waited for its checks on main."}
 FETCH_SECONDS, INSTALL_SECONDS, DOCTOR_SECONDS = 60, 900, 300
@@ -152,21 +153,23 @@ def guard_agents(store: Store, tools: Tools) -> None:
 
 
 def guard_checks(tools: Tools, checkout: Path, sha: str) -> str:
-    """Refuses unless the commit's checks have run and all passed, or it is proven with none red. Says which, as `proven.PROVEN` or `proven.WAITED`."""
+    """Refuses unless the commit's checks all passed, `test` among them, or it is proven with none red. Says which, as `proven.PROVEN` or `proven.WAITED`."""
     if not (repo := github_repo(checkout)):
         raise ToolError(f"Not updating: can't tell the GitHub repo of {checkout} from its origin.")
     try:
         checks = tools.commit_checks(repo, sha)
     except ToolError as unread:  # even a 502 says nothing about the commit
         raise Waiting(str(unread)) from unread
-    if (state := ci_state(checks)) == "passed":
+    state, unpassed = ci_state(checks), unproven_by(checks, {REQUIRED_CHECK})
+    if state == "passed" and not unpassed:
         return proven.WAITED
     if not any(c["state"] in BASE_RED for c in checks) and proven.of_tip(tools, repo, "main", sha) == proven.PROVEN:
         return proven.PROVEN
-    if state == "none":
-        raise Waiting(f"Not updating: main at {sha[:7]} has no checks yet.")
     named = [c["name"] for c in checks if c["state"] in FAILED_CHECKS] if state == "failed" else [c["name"] for c in checks if c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS)]
-    raise Waiting(f"Not updating: main at {sha[:7]} has {'a red' if state == 'failed' else 'a running'} check: {', '.join(named)}.")
+    faults = [f"{'a red' if state == 'failed' else 'a running'} check: {', '.join(named)}"] if named else []
+    if unpassed and REQUIRED_CHECK not in named:
+        faults.append(f"no passed {REQUIRED_CHECK} check")
+    raise Waiting(f"Not updating: main at {sha[:7]} has {' and '.join(faults)}.")
 
 
 def go_back(checkout: Path, old: str, new: str, why: str) -> str:
