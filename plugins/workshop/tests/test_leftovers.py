@@ -38,7 +38,7 @@ case " $* " in *" --no-delete-branch "*) ;; *) git -C "$5" branch -q -d "$branch
 class RealGit(dropping.RealGit):
     contains, reset_onto, fork_point, snapshot = Tools.contains, Tools.reset_onto, Tools.fork_point, Tools.snapshot
 
-    def processes_in(self, work, panes=()):
+    def processes_in(self, work, panes=(), reviews=()):
         return [one for one in system.working_in(work, set()) if "can't be read" not in one]  # those are the machine's, and have a test of their own
 
     def worktree(self, repo, branch, base):
@@ -460,7 +460,7 @@ class AProgramInTheWorktree(World):
     def test_every_pane_of_the_run_is_spared(self):
         with mock.patch.object(self.tools, "processes_in", return_value=[]) as looked:
             self.engine._tidy(self.stopped(repo_path=str(self.repo), stands="finished", step_pane="w5:2", talk_pane="w5:3"))
-        looked.assert_called_once_with(self.work, ["w5:1", "w5:2", "w5:3"])
+        looked.assert_called_once_with(self.work, ["w5:1", "w5:2", "w5:3"], [])
 
     def test_the_command_that_removes_it_doesnt_count_itself_or_what_launched_it(self):
         script = "import sys; from pathlib import Path; from workshop.tools import Tools; print([one for one in Tools().processes_in(Path(sys.argv[1])) if \"can't be read\" not in one])"
