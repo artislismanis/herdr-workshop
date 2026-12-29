@@ -23,7 +23,7 @@ class HeldAtMerge(unittest.TestCase):
             self.engine._prepare(run)
         self.assertEqual(run.branch, "workshop/7-after-merge")
 
-    def landed(self):
+    def held_at_merge(self):
         """A merge with a program in the PR's checkout, then the new checkout for the checks. `self.held` lists what has a program."""
         def checkout(repo, branch, base):
             path = self.root / branch.replace("/", "-")
@@ -40,25 +40,25 @@ class HeldAtMerge(unittest.TestCase):
         return run
 
     def test_tidy_takes_the_new_checkout_and_the_kept_one(self):
-        run, self.held = self.landed(), set()
+        run, self.held = self.held_at_merge(), set()
         new, run.stands = Path(run.worktree), "finished"
         self.engine.tidy(run)
         self.assertEqual((run.worktree, self.tools.removed), ("", [new, self.tools.work]))
 
     def test_the_kept_one_comes_back_once_the_new_one_has_gone(self):
-        run = self.landed()
+        run = self.held_at_merge()
         self.engine._tidy(run)
         self.assertEqual((run.worktree, run.branch), (str(self.tools.work), "workshop/7"))
 
     def test_the_next_try_gets_another_checkout_where_a_program_holds_the_new_one_too(self):
-        run = self.landed()
+        run = self.held_at_merge()
         self.held.add(Path(run.worktree))
         self.engine._tidy(run)
         self.engine._prepare(run)
         self.assertEqual((run.branch, [one["branch"] for one in run.set_aside]), ("workshop/7-2-after-merge", ["workshop/7", "workshop/7-after-merge"]))
 
     def test_a_drop_finds_the_kept_one_where_no_new_checkout_got_made(self):
-        run, self.held = self.landed(), set()
+        run, self.held = self.held_at_merge(), set()
         run.worktree, self.tools.on_branch = "", "workshop/7"
         self.engine._clear_dropped(run)
         self.assertEqual(self.tools.removed, [self.tools.work])
