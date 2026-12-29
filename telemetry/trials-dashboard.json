@@ -364,6 +364,19 @@
           }
         },
         {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "gap_line",
+                "low",
+                "gap",
+                "high"
+              ]
+            }
+          }
+        },
+        {
           "id": "organize",
           "options": {
             "indexByName": {

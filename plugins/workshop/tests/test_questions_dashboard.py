@@ -129,6 +129,7 @@ class Pages(unittest.TestCase):
         self.assertIn("{{ if .why }}{{ .why }}\n\n{{ end }}What we test: {{ .tests }}\nWhat we expect: {{ .expects }}\nWhat counts as a win: {{ .wins }}\nStart date: {{ .started }}", text)
         self.assertEqual(named(BLOCK)["type"], "logs")  # which shows text as text
         self.assertEqual(read(GAP), {"gap_line", "low", "gap", "high"})
+        self.assertEqual(set(did(GAP, "filterFieldsByName")["include"]["names"]), read(GAP))
         self.assertEqual(read(PROVEN), {"said", "runs", "runs_to_come", "progress"})
         self.assertIn(".state_line ", named(PROVEN)["targets"][0]["expr"])
         self.assertEqual(shown(named(PROVEN), "progress")["custom.cellOptions"]["type"], "gauge")
