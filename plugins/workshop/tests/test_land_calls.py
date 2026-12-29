@@ -18,7 +18,7 @@ from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDIN
 from workshop.basewatch import LAG
 from workshop.features import asks
 from workshop.merging import finish_merges
-from workshop.shell import Offline, ToolError
+from workshop.shell import Limited, Offline, ToolError
 from workshop.sources import GitHubSource, PrepareSource, WorkItem
 from workshop.tick import start_reviews
 from workshop.tools import Tools
@@ -486,6 +486,21 @@ class Calls(test_land.Lands):
             self.engine.store.write(LANDING_READS, saved)
             self.tick(reviews=True)
         self.assertEqual((begin.call_count, self.said()[0]["why"]), (0, "it has an open thread"))
+
+    def test_a_review_of_a_pushed_head_that_the_limit_refused_starts_on_the_next_tick(self):
+        self.change(pushed="h0", reviewed_by="rev-9", review_head="h0")
+        self.engine.store.note("repo", "reply-9", "pushed", commit="h9")
+        source = mock.Mock()
+        source.return_value.details.side_effect = Limited("used up")
+        marks = lambda: (lambda run: (run.reviewed_by, run.review_head, run.of_reply))(self.engine.store.load("repo", "1"))
+        with mock.patch("workshop.launch.repo_of", return_value=("repo", "9")), mock.patch("workshop.launch.IndependentSource", source), mock.patch("workshop.launch.tag_cell", return_value=""):
+            for _ in range(2):  # the merge step runs between, and must not take the head as tried
+                self.tick(reviews=True)
+                self.assertEqual(marks(), ("rev-9", "h0", False))
+        self.assertEqual((source.return_value.details.call_count, self.tools.notes), (2, []))
+        with mock.patch("workshop.tick.begin_independent") as begin:
+            self.tick(reviews=True)
+        self.assertEqual(begin.call_args.args[3], "h9")
 
     def test_a_head_that_waits_for_a_review_costs_few_calls_with_the_look_for_that_review(self):
         self.change(pushed="h0")

@@ -23,7 +23,7 @@ from .gh_login import read_token
 from .keep import WATCH_DAYS
 from .pipeline import PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
-from .shell import ToolError
+from .shell import ToolError, limited_by
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store, UnknownFormat
 from .throttle import hours_of
@@ -473,13 +473,22 @@ def begin_independent(engine: Engine, cfg: dict[str, Any], delivery: Run, head: 
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
     key = f"rev-{number}"
+    marks = delivery.reviewed_by, delivery.review_head, delivery.of_reply
     delivery.of_reply = bool(delivery.reviewed_by) or not delivery.wants_review
-    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick
+    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick. The limit undoes it: features/github_limit.md
     engine.save(delivery)
     if engine.store.exists(name, key):
         engine.replace_review(engine.store.load(name, key))
+    saved = lambda: engine.store.load(name, key) if engine.store.exists(name, key) else None
+    before = saved()
     source = IndependentSource(path, lambda: _work_item_of(engine.store, cfg, delivery))
-    run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    try:
+        run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    except Exception as failed:
+        if limited_by(failed) and saved() == before:
+            delivery.reviewed_by, delivery.review_head, delivery.of_reply = marks
+            engine.save(delivery)
+        raise
     engine.store.event(run, "second_ai_review", delivery=delivery.key, pr=delivery.pr)
     return run
 
