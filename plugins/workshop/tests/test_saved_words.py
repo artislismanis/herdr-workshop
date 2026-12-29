@@ -84,6 +84,7 @@ NEEDS_NONE = {
     "effects.py:": "help texts. One says which file an answer goes to",
     "engine.py:start": "sets files aside, and keeps notes whole",
     "engine_base.py:": "wording, which `step_prompt` picks from",
+    "engine_interventions.py:_close_notes": "picks notes by their `by`, and gives each to its sender whole",
     "engine_interventions.py:_cut_off_attempt": "says in its docstring what stays",
     "engine_interventions.py:_take_back": "saves the `who` it is given",
     "engine_interventions.py:approve": "a pick at a gate, which only a click of the person or `approve` settles",
