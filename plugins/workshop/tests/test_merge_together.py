@@ -12,6 +12,7 @@ import test_merge_by_tick
 from test_merge_by_tick import GREEN, RED, RUNNING
 from test_merge_clash import Clones, git, url
 from workshop import features
+from workshop.engine_base import MERGED_PRS, MERGING, TICK_MERGE_LEFT
 from workshop.features import merge_by_tick, merge_together
 from workshop.merging import merge, refused_to
 from workshop.shell import Offline, ToolError
@@ -215,8 +216,8 @@ class Trials(World):
         self.assertEqual((fetched.call_count, looked.call_count), (0, 0))
 
     def test_a_red_check_from_elsewhere_or_a_refused_rerun_fails_at_once(self):
-        for red, why in ((RED, ""), (ACTIONS, "HTTP 403")):
-            with self.subTest(why):
+        for red, why in ((RED, ""), (ACTIONS + RED, ""), (ACTIONS, "HTTP 403")):
+            with self.subTest(red=red):
                 self.doCleanups()
                 self.setUp()
                 self.tools.rerun_checks = mock.Mock(side_effect=ToolError("HTTP 403"))
@@ -224,6 +225,7 @@ class Trials(World):
                 self.tick()
                 said = self.result()
                 self.assertEqual((said["result"], said["reran"], said["checks"]), ("failed", False, ["ci"]))
+                self.assertEqual(self.tools.rerun_checks.called, bool(why))
                 self.assertIn(why, said["why"])
 
     def test_a_move_of_main_or_a_pr_is_noted_and_the_trial_runs_on(self):
@@ -316,6 +318,74 @@ class Trials(World):
                 [said] = self.kinds("merge_trial")
                 self.assertEqual((said["result"], said["moved"], self.branches()), ("passed", moved, {}))
                 self.assertIn(why, said["why"])
+
+    def test_a_delete_with_no_answer_is_tried_again(self):
+        self.prs[self.begin()]["checks"] = GREEN
+        with mock.patch("workshop.tools.Tools._push_from", side_effect=Offline("timed out")):
+            self.tick()
+        self.assertEqual((self.kinds("merge_trial"), len(self.branches())), ([], 1))
+        self.tick()
+        self.assertEqual((self.result()["result"], self.result()["why"]), ("passed", ""))
+
+    def test_a_read_with_no_answer_is_tried_again(self):
+        self.prs[self.begin()]["checks"] = GREEN
+        with mock.patch.object(self.tools, "commit_sha", side_effect=Offline("HTTP 502")):
+            self.tick()
+        self.assertEqual(self.kinds("merge_trial"), [])
+        self.tick()
+        self.assertEqual((self.result()["result"], self.result()["moved"]), ("passed", False))
+
+    def test_a_rerun_with_no_answer_is_asked_for_again(self):
+        self.prs[self.begin()]["checks"] = ACTIONS
+        with mock.patch.object(self.tools, "rerun_checks", side_effect=Offline("HTTP 502")):
+            self.tick()
+        self.now += 90
+        self.tick()
+        self.assertEqual((self.kinds("merge_trial"), len(self.reran)), ([], 1))
+
+    def test_a_push_that_fails_on_the_side_of_github_is_no_refusal(self):
+        with mock.patch("workshop.tools.run", side_effect=ToolError("error: RPC failed; HTTP 502\nerror: failed to push some refs")), self.assertRaises(Offline):
+            self.tools.push_commit(self.git.clone, "a" * 40, "merge-trial/x")
+
+    def test_a_pr_with_no_answer_starts_nothing_and_a_refused_one_stays_out(self):
+        for failed, opened in ((Offline("HTTP 502"), 0), (ToolError("HTTP 404"), 1)):
+            with self.subTest(str(failed)):
+                self.doCleanups()
+                self.setUp()
+                for number in (1, 2, 3):
+                    self.add(number)
+                real = self.tools.checks
+                with mock.patch.object(self.tools, "checks", side_effect=lambda pr: mock.Mock(side_effect=failed)() if pr == url(1) else real(pr)):
+                    self.tick()
+                self.assertEqual((len(self.opened), len(self.reasons())), (opened, 1))
+                self.assertTrue(all("#2 and #3," in title for _, title, _ in self.opened))
+
+    def test_a_pr_the_tick_is_merging_merged_or_gave_up_stays_out(self):
+        for why, file, saved, fields in (("merging", MERGING, {url(1): {}}, {}), ("its stack", MERGING, {url(8): {"stack": [url(1), url(8)]}}, {}), ("gave up", TICK_MERGE_LEFT, {url(1): {}}, {}), ("merged", MERGED_PRS, {url(1): "a1"}, {}), ("merged by", "", {}, {"merged_by": "you"}), ("layer", "", {}, {"below": "DE-9"}), ("not finished", "", {}, {"stands": "wait"})):
+            with self.subTest(why):
+                self.doCleanups()
+                self.setUp()
+                self.add(1, **fields), self.add(2), self.add(3)
+                if file:
+                    self.engine.store.write(file, saved)
+                self.assertEqual([run.pr for run in merge_together.in_line(self.engine, self.cfg(), "repo")], [url(2), url(3)])
+
+    def test_a_trial_never_passes_where_the_required_checks_cant_be_read(self):
+        self.prs[self.begin()]["checks"] = GREEN
+        self.now += 90
+        with mock.patch.object(self.tools, "required_checks", side_effect=ToolError("HTTP 403")):
+            self.tick()
+        self.assertEqual(self.result()["result"], "ended")
+
+    def test_a_lost_trial_keeps_a_commit_someone_pushed_to_its_branch(self):
+        old = self.begin()
+        [(branch, _)] = self.branches().items()
+        git(self.git.author, "push", "-qf", "origin", f"HEAD:refs/heads/{branch}")
+        theirs = self.branches()[branch]
+        self.engine.store.state_path(merge_together.STATE).unlink()
+        self.add(3)
+        self.tick()
+        self.assertEqual((self.prs[old]["state"], self.branches().get(branch), len(self.opened)), ("CLOSED", theirs, 2))
 
     def test_a_branch_that_github_keeps_stops_no_later_trial(self):
         self.prs[self.begin()]["checks"] = GREEN
