@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_board_regression as board_tests  # noqa: E402
-import test_engine_landing as landing_tests  # noqa: E402
+import test_engine_after_merge as landing_tests  # noqa: E402
 from board_fakes import WIDE, joined  # noqa: E402
 from workshop import stops, where  # noqa: E402
 from workshop.board import DROP, LOOK, NOW, OPERATE  # noqa: E402

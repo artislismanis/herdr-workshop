@@ -12,10 +12,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_engine_landing as landing_tests  # noqa: E402
-import test_land  # noqa: E402
+import test_engine_after_merge as landing_tests  # noqa: E402
+import test_merge_by_tick  # noqa: E402
 from workshop import gate_background  # noqa: E402
-from workshop.engine_landing import _steps_by_heading  # noqa: E402
+from workshop.engine_after_merge import _steps_by_heading  # noqa: E402
 from workshop.features import release_steps, status  # noqa: E402
 from workshop.prompts import __file__ as PROMPTS  # noqa: E402
 from workshop.sources import WorkItem  # noqa: E402
@@ -99,7 +99,7 @@ class Sorting(unittest.TestCase):
 
 class Holds(unittest.TestCase):
     def setUp(self):
-        self.lands = test_land.Lands("test_it_merges_at_the_head_it_read_and_logs_it")  # its set-up, and none of its tests
+        self.lands = test_merge_by_tick.Lands("test_it_merges_at_the_head_it_read_and_logs_it")  # its set-up, and none of its tests
         self.addCleanup(self.lands.doCleanups)
         self.lands.setUp()
 

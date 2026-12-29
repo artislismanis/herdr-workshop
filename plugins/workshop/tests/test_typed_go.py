@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_asks  # noqa: E402
-import test_land_calls  # noqa: E402
+import test_tick_merge_calls  # noqa: E402
 import test_principal_box as boxes  # noqa: E402
 import test_without_me  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
@@ -373,7 +373,7 @@ class Ends(Typed):
         self.assertNotIn("typed", str(passed.call_args))
 
 
-class Merged(test_without_me.Landing):
+class Merged(test_without_me.TickMerges):
     """An approved, green PR #9 of DE-1, in a repo whose `without_me` has no table. The person typed the go in the Principal chat."""
 
     def setUp(self):
@@ -629,7 +629,7 @@ class Merged(test_without_me.Landing):
             self.assertRegex(self.type(text), why)
 
 
-class Hub(test_land_calls.GitHub):
+class Hub(test_tick_merge_calls.GitHub):
     """GitHub as `gh` answers for it, with two repos. PRs 9 and 10 are in o/r, and `issues` has the open issues of each repo. A repo in `shut` can't be read."""
 
     def __init__(self):

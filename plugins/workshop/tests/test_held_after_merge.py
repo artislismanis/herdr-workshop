@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_engine_landing as landing  # noqa: E402
+import test_engine_after_merge as landing  # noqa: E402
 
 
 class HeldAtMerge(unittest.TestCase):

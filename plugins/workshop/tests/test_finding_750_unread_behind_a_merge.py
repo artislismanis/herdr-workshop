@@ -1,15 +1,15 @@
-"""A failed read still counts where another merge in the repo goes first on the tick between: features/land.md."""
+"""A failed read still counts where another merge in the repo goes first on the tick between: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 from unittest import mock
 
-import test_land
-from test_land import RUNNING, TOP, URL
+import test_merge_by_tick
+from test_merge_by_tick import RUNNING, TOP, URL
 from workshop.engine_base import MERGING, VERDICTS
 from workshop.shell import ToolError
 
 
-class FailedReadAroundAQueuedTick(test_land.Lands):
+class FailedReadAroundAQueuedTick(test_merge_by_tick.Lands):
     def kind(self):
         self.tick()
         return self.engine.store.read(VERDICTS)["prs"][URL]["kind"]
@@ -31,6 +31,6 @@ class FailedReadAroundAQueuedTick(test_land.Lands):
             self.assertEqual(self.kind(), "leave")
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
     if name not in vars(FailedReadAroundAQueuedTick):
-        setattr(FailedReadAroundAQueuedTick, name, None)  # its tests run in test_land.py
+        setattr(FailedReadAroundAQueuedTick, name, None)  # its tests run in test_merge_by_tick.py

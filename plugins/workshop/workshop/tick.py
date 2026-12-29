@@ -10,18 +10,18 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, landing_reads, launch, looks, operator, outcomes, pausing, reconcile, workstream_lead
+from . import features, followups, merge_reads, launch, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
 from .blocking import queue_of
 from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
-from .engine_base import LANDING_LEFT, MERGING
+from .engine_base import TICK_MERGE_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
 from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, save_skipped, slots_used, stack_on, work_item_pipeline, work_of, set_room
-from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
+from .merging import finish_merges, forget_updates, review_due, saved_tick_merges, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
 from .remind import notice, remind
@@ -107,7 +107,7 @@ def advance_talks(engine: Engine) -> None:
     note_herdr(engine)
 
 def between_runs(engine: Engine, cfg: dict[str, Any]) -> None:
-    """What can't wait for a long tick to end: features/land_soon.md."""
+    """What can't wait for a long tick to end: features/merge_soon.md."""
     for name, module in features.having("between_runs").items():
         hooked(engine, name, "between_runs", partial(module.between_runs, engine, cfg))
 
@@ -671,9 +671,9 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
 
     hooked(engine, "late_findings", "tick_reviews", partial(late_findings.tick_reviews, engine, cfg))  # first, as a reply run it settles holds no review
     hooked(engine, "second_check", "tick_reviews", partial(second_check.tick_reviews, engine, cfg))
-    landing = saved_landing(engine.store, cfg).repos
-    history = engine.store.history() if landing else []
-    left = engine.store.read(LANDING_LEFT)
+    tick_merges = saved_tick_merges(engine.store, cfg).repos
+    history = engine.store.history() if tick_merges else []
+    left = engine.store.read(TICK_MERGE_LEFT)
 
     def due_head(run: Run, first: bool, aside: str) -> str | None:
         """The head a review of the PR would read, or None where none is due."""
@@ -686,7 +686,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
     for run in engine.store.all():
         first = run.wants_review and not run.reviewed_by  # the one its cell asks for. Any other is for a head a reply run pushed
         pushed: list[str] = []
-        again = run.repo in landing and run.pr and run.pr not in left and not (run.over or run.merged_by) and (pushed := reply_pushes(history, run.repo, run.pr)[-1:]) not in ([], [run.review_head])
+        again = run.repo in tick_merges and run.pr and run.pr not in left and not (run.over or run.merged_by) and (pushed := reply_pushes(history, run.repo, run.pr)[-1:]) not in ([], [run.review_head])
         if not ((first or again) and engine.reviewable(run)) or run.hold_reason:
             continue
         writers = engine.writers_on(run)
@@ -701,7 +701,7 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
             break
         try:
             look = partial(due_head, run, bool(first), reply.key if reply else "")
-            if (head := look() if first else landing_reads.settled(engine, run, look)) is None:
+            if (head := look() if first else merge_reads.settled(engine, run, look)) is None:
                 continue
         except STOPS as failed:  # the next tick asks again
             engine.store.event(run, "check_failed", reason=f"reading {run.pr} before its second AI review: {failed}")
@@ -771,7 +771,7 @@ def look_after(engine: Engine, cfg: dict[str, Any]) -> None:
     from .features import asks
 
     rate = partial(owners.owner_of, owners.Saved(engine, cfg, owners.principal_live(engine.store)))
-    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)).take(asks.listing(engine, cfg), rate)
+    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_tick_merges(engine.store, cfg)).take(asks.listing(engine, cfg), rate)
     standing.keep(engine.store)
     for run in engine.store.all():
         engine.show(run, standing.sidebar(run))
@@ -827,7 +827,7 @@ def consult_operator(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[s
     for name, module in features.having("consult").items():
         if name not in held and (seen := hooked(engine, name, "consult", partial(module.consult, engine, cfg))):
             found.append(("", name, "feature", seen))
-    found += [("", "", "reconcile", landing) for landing in reconcile.consult(engine, cfg, [one["found"] for one in saved if one["kind"] == "reconcile"])]
+    found += [("", "", "reconcile", layer) for layer in reconcile.consult(engine, cfg, [one["found"] for one in saved if one["kind"] == "reconcile"])]
     found += [("", "", "follow-ups", drafted) for drafted in followups.consult(engine, cfg, [one["found"] for one in saved if one["kind"] == "follow-ups"])]
     return found
 

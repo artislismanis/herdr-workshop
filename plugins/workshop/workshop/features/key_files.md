@@ -18,7 +18,7 @@ Workshop checks both names of a renamed file, and each deleted file. In a stack 
 
 ### What you see
 
-The tick waits while a check or a needed review runs. Then [`workshop needs-you`](asks.md) lists the merge and names up to five of the files. It also gives any [other rule that stops the tick](land.md#what-waits-and-what-is-left-to-the-principal), such as a `Before the merge` release step. The tick leaves the PR a draft and doesn't update its branch. The next PR in line can merge.
+The tick waits while a check or a needed review runs. Then [`workshop needs-you`](asks.md) lists the merge and names up to five of the files. It also gives any [other rule that stops the tick](merge_by_tick.md#what-waits-and-what-is-left-to-the-principal), such as a `Before the merge` release step. The tick leaves the PR a draft and doesn't update its branch. The next PR in line can merge.
 
 A held draft has no merge entry in these cases. In a GitHub stack, one such layer is enough:
 
@@ -43,7 +43,7 @@ A version bump of a GitHub action is no key file change. All of these must hold:
 - No file is new, renamed or gone.
 - GitHub gives the diff of each file and lists each commit.
 
-The tick still [leaves a Dependabot PR](land.md#what-waits-and-what-is-left-to-the-principal) to the Principal. This lifts no other rule for a merge.
+The tick still [leaves a Dependabot PR](merge_by_tick.md#what-waits-and-what-is-left-to-the-principal) to the Principal. This lifts no other rule for a merge.
 
 #### An update by workshop
 

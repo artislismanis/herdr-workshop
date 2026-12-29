@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from . import acting, landing_reads
+from . import acting, merge_reads
 from .acting_guard import adds_label, label_guard  # noqa: F401  # tests import them from here
 from .engine import STOPS, Engine, Stop, ci_state
 from .engine_base import UPDATES, pr_key
@@ -61,7 +61,7 @@ def opened_by(runs: list[Run], url: str) -> list[Run]:
 def pr_work_items(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[str, dict[str, list[str]], str]:
     """The key of the run that opened the PR, the labels of its work items and the cell it began in. With no such run, no key, and the work items GitHub says the PR closes."""
     if run := next(iter(opened_by(engine.store.all(), url)), None):
-        return run.key, {run.key: landing_reads.labels(engine, name, run.key, lambda: prepare_source(cfg, name).work_item.labels(run.key))}, run.cell
+        return run.key, {run.key: merge_reads.labels(engine, name, run.key, lambda: prepare_source(cfg, name).work_item.labels(run.key))}, run.cell
     return "", engine.tools.closes(url), ""
 
 
@@ -71,7 +71,7 @@ def pr_cell(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> tuple[s
     return key or f"{url} closes {' and '.join(work_items) or 'no work item'}, which", cell_now(engine, cfg, name, work_items, began)
 
 
-def landing(engine: Engine, url: str) -> list[str]:
+def merged_together(engine: Engine, url: str) -> list[str]:
     """The open PRs a merge of this one lands, the foot of its stack first."""
     return [*(layer["html_url"] for layer in engine.tools.open_below(url)), url]
 
@@ -114,13 +114,13 @@ def merge_check(engine: Engine, cfg: dict[str, Any], name: str, url: str, heads:
     A typed go stands in for the list, `act` and the key files of its own PR alone, and gives no cell to a repo that lists none.
     heads has the commit that would merge of each PR read already. Without keys, key files are left for the caller to look at. log is as in key_files.held().
     """
-    typed = [layer for layer in landing(engine, url) if typed_go(engine, cfg, name, layer, (heads or {}).get(layer, ""))] if engine.typed else []
+    typed = [layer for layer in merged_together(engine, url) if typed_go(engine, cfg, name, layer, (heads or {}).get(layer, ""))] if engine.typed else []
     listed, acts = allowed(cfg, name, "merge"), "merge" in acts_of(cfg)
-    if not (listed and acts) and (not typed or set(landing(engine, url)) - {*typed}):
+    if not (listed and acts) and (not typed or set(merged_together(engine, url)) - {*typed}):
         return "`[operator] act` leaves out merge" if listed else f"repos.{name}.without_me allows no merge", []
     cells = []
     reading = [run for run in engine.store.all() if run.repo == name and run.branch and run.opens_early and (run.stands != "finished" or run.over and run.current)]
-    for layer in landing(engine, url):
+    for layer in merged_together(engine, url):
         branch = engine.tools.head_branch(layer) if reading else ""  # not `run.pr`, which a restart clears. A failed read raises, so nothing merges
         if going := next((run.key for run in reading if run.branch == branch), ""):
             return f"{going} opened {layer} before its reviews and hasn't finished", []
@@ -148,7 +148,7 @@ def merge_refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, keys
 
 def not_ready(engine: Engine, url: str, admin: bool, drafts: bool = False) -> str:
     """What a merge with no person still waits for: a review that asks for changes, one the branch rules ask for unless `admin` skips it, and whatever would stop a layer below it. With drafts, one of those can be a draft, as the tick marks it ready."""
-    states = {layer: engine.tools.pr_state(layer, fresh=True) for layer in landing(engine, url)}
+    states = {layer: engine.tools.pr_state(layer, fresh=True) for layer in merged_together(engine, url)}
     for layer, pr in states.items():
         if pr["reviewDecision"] == "CHANGES_REQUESTED" or engine.tools.blockers(layer):
             return f"{layer} has changes requested"
@@ -209,7 +209,7 @@ def passed_by_hand(history: list[dict[str, Any]], runs: list[Run], step: str) ->
 
 
 def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: str, left: str, checked: bool = False) -> str:
-    """Why the reviews hold a merge the tick starts: features/land.md. head is the commit reviewed, now the one an update left and left the one the run pushed."""
+    """Why the reviews hold a merge the tick starts: features/merge_by_tick.md. head is the commit reviewed, now the one an update left and left the one the run pushed."""
     history = [e for e in engine.store.history() if e["repo"] == name]
     said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
     if said[-1:] == ["CHANGES_NEEDED"]:

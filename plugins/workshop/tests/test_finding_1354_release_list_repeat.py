@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 
 
 class ReleaseListRepeat(unittest.TestCase):
@@ -16,7 +16,7 @@ class ReleaseListRepeat(unittest.TestCase):
         source = SimpleNamespace(get=lambda key: SimpleNamespace(body="", description=None))
         engine = SimpleNamespace(source_for=lambda run: source)
         body = "## Release steps\n\n### On preprod\n- Restart it.\n\n### On prod\n- Restart it.\n"
-        steps, _ = Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
+        steps, _ = AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
         self.assertEqual(steps.count("- Restart it."), 2, steps)
 
 

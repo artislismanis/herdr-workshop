@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_land  # noqa: E402
+import test_merge_by_tick  # noqa: E402
 from workshop import operator, learn  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import DROPPED, MERGE_HEADS, MERGES, MERGING, Stop  # noqa: E402
@@ -245,7 +245,7 @@ class Steps(Case):
         self.assertEqual(learn._kind(why), "safety")
 
 
-class Merges(test_land.Lands):
+class Merges(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.tools.shadow = WHY
@@ -257,14 +257,14 @@ class Merges(test_land.Lands):
 
     def test_workshop_merge_is_refused(self):
         with self.assertRaisesRegex(tools.Shadowed, "origin/main"):
-            merge(self.engine, self.cfg(), test_land.URL)
+            merge(self.engine, self.cfg(), test_merge_by_tick.URL)
         self.untouched()
 
     def test_merge_listed_is_refused_before_the_approval(self):
         listing = self.other("DE-5", stands="wait")
         folder = self.engine.store.files(listing)
-        (folder / MERGES).write_text(f"{test_land.URL}\n", encoding="utf-8")
-        (folder / MERGE_HEADS).write_text(json.dumps({test_land.URL: "a1"}), encoding="utf-8")
+        (folder / MERGES).write_text(f"{test_merge_by_tick.URL}\n", encoding="utf-8")
+        (folder / MERGE_HEADS).write_text(json.dumps({test_merge_by_tick.URL: "a1"}), encoding="utf-8")
         self.engine.person = True
         with mock.patch.object(self.engine, "answer") as answered:
             merge_listed(self.engine, self.cfg(), listing)
@@ -275,50 +275,50 @@ class Merges(test_land.Lands):
         for hold in (("", ""), ("wait", "later")):  # a hold that clears by itself must not swallow it
             with self.subTest(hold=hold):
                 self.setUp()
-                with mock.patch("workshop.features.land.hold_stack", side_effect=[("", ""), hold, hold]):
+                with mock.patch("workshop.features.merge_by_tick.hold_stack", side_effect=[("", ""), hold, hold]):
                     self.tick()
-                self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_land.URL]["why"])
+                self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_merge_by_tick.URL]["why"])
                 self.untouched()
 
     def test_a_merge_the_tick_waits_on_is_given_up_and_told(self):
-        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_land.RUNNING))
+        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_merge_by_tick.RUNNING))
         self.tick()
         self.tools.shadow = WHY
         with contextlib.redirect_stdout(io.StringIO()):
             finish_merges(self.engine, self.cfg())
-        self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_land.URL]["why"])
+        self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_merge_by_tick.URL]["why"])
         self.assertIn("Workshop: #9 wasn't merged", self.tools.notes)
         self.assertEqual(self.merged, [])
 
     def test_a_name_that_lands_after_the_first_look_gives_up_a_merge_the_hold_would_wait_on(self):
-        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_land.RUNNING))
+        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_merge_by_tick.RUNNING))
         self.tick()
-        self.tools.ci, self.now = test_land.GREEN, self.now + 200
+        self.tools.ci, self.now = test_merge_by_tick.GREEN, self.now + 200
         looks = mock.Mock(side_effect=[None, tools.Shadowed(WHY)])
         self.tools.look_alikes = looks
         with mock.patch("workshop.merging.hold", side_effect=[("", ""), ("wait", "later")]), contextlib.redirect_stdout(io.StringIO()):
             finish_merges(self.engine, self.cfg())
         self.assertEqual((looks.call_count, self.merged), (2, []))
-        self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_land.URL]["why"])
+        self.assertIn("origin/main", self.engine.store.read(DROPPED)[test_merge_by_tick.URL]["why"])
 
     def test_a_fault_from_github_on_the_way_to_the_look_keeps_the_go(self):
-        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_land.RUNNING))
+        self.tools.shadow, self.tools.mark_ready = "", lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", test_merge_by_tick.RUNNING))
         self.tick()
         self.tools.pr["baseRefName"], self.tools.stacked = "layer-1", ToolError("gh api failed: HTTP 502")
         with contextlib.redirect_stdout(io.StringIO()):
             finish_merges(self.engine, self.cfg())
-        self.assertIn(test_land.URL, self.engine.store.read(MERGING))
+        self.assertIn(test_merge_by_tick.URL, self.engine.store.read(MERGING))
 
     def test_the_look_covers_the_prs_base_the_stacks_foot_and_the_runs_branch(self):
         self.tools.pr["baseRefName"], self.tools.stacked, self.run_.branch = "layer-1", True, "feat"
         self.engine.save(self.run_)
         with self.assertRaises(tools.Shadowed):
-            merge(self.engine, self.cfg(), test_land.URL)
+            merge(self.engine, self.cfg(), test_merge_by_tick.URL)
         self.assertEqual(self.tools.looked, ["layer-1", "main", "feat"])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Merges, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(Merges, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 
 
 class EmptyLines(unittest.TestCase):
@@ -18,7 +18,7 @@ class EmptyLines(unittest.TestCase):
         for under in ("None.\n\n---", "-", "<!-- none -->"):
             with self.subTest(under):
                 body = f"## Release steps\n### On prod\n{under}\n"
-                steps, _ = Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
+                steps, _ = AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
                 self.assertEqual(steps, [])
 
 

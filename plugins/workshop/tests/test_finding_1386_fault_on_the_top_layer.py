@@ -1,16 +1,16 @@
-"""A fault as the tick marks one layer of a stack ready, with another layer already ready: you're still told what goes wrong. See features/land.md."""
+"""A fault as the tick marks one layer of a stack ready, with another layer already ready: you're still told what goes wrong. See features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import unittest
 
-import test_land_stack
-from test_land import RED, RUNNING, TOP, URL
+import test_tick_merge_stack
+from test_merge_by_tick import RED, RUNNING, TOP, URL
 from workshop.engine_base import CI_MINUTES
-from workshop.merging import mark_landing
+from workshop.merging import mark_tick_merge
 from workshop.shell import ToolError
 
 
-class FaultOnALayer(test_land_stack.Stack):
+class FaultOnALayer(test_tick_merge_stack.Stack):
     def fault_on(self, faulty):
         def mark_ready(work, url):
             if url == faulty:
@@ -41,13 +41,13 @@ class FaultOnALayer(test_land_stack.Stack):
     def test_a_fault_under_a_ready_top_ends_with_a_notice(self):
         self.fault_on(URL)
         self.prs[TOP]["isDraft"] = False
-        mark_landing(self.engine, TOP, ready="b1")
+        mark_tick_merge(self.engine, TOP, ready="b1")
         for _ in range(3):
             self.later(CI_MINUTES * 60)
         self.assertEqual(len(self.told()), 1)
 
 
-for name in [name for name in dir(test_land_stack.Stack) if name.startswith("test_") and name not in vars(FaultOnALayer)]:
+for name in [name for name in dir(test_tick_merge_stack.Stack) if name.startswith("test_") and name not in vars(FaultOnALayer)]:
     setattr(FaultOnALayer, name, None)
 
 

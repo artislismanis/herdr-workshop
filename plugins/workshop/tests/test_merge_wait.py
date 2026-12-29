@@ -16,7 +16,7 @@ from unittest import mock
 from workshop import board as boards
 from workshop import launch
 from workshop.board import DELIVERY, Board
-from workshop.boardview import Landing, Standing
+from workshop.boardview import TickMerges, Standing
 from workshop.engine_base import BASES, CANCELLED, CI_SETTLE, DROPPED, MERGING, UPDATES_POLL
 from workshop.features import asks, merge_wait
 from workshop.finishing import on_its_own
@@ -805,7 +805,7 @@ class OnTheBoard(Waits):
 
     def test_the_row_says_what_the_merge_waits_for(self):
         self.go()
-        landing = Landing(merging=self.engine.store.read(MERGING))
+        landing = TickMerges(merging=self.engine.store.read(MERGING))
         for later, said in ((0, "it left draft and waits for checks to start"), (CI_SETTLE - 1, "it left draft and waits for checks to start"), (CI_SETTLE, "its checks haven't finished")):
             self.assertEqual(landing.waits_for(URL, None, "", self.now + later), said)
         self.board.reload()

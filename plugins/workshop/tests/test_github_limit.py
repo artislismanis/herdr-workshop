@@ -12,7 +12,7 @@ from unittest import mock
 import conftest
 import test_engine_keeping
 import test_engine_planning
-import test_land
+import test_merge_by_tick
 from fakes import Case, to_draft
 from test_github_limit_stops import GH
 from workshop import shell, sources
@@ -407,7 +407,7 @@ for name in [name for name in dir(test_engine_keeping.FixingCi) if name.startswi
     setattr(CiAnswer, name, None)  # its tests run in test_engine_keeping.py
 
 
-class SavedMerge(FakeGitHub, test_land.Lands):
+class SavedMerge(FakeGitHub, test_merge_by_tick.Lands):
     def test_it_is_kept_over_the_limit_and_merges_after_the_reset(self):
         self.github()
         self.waits_on_checks()
@@ -415,14 +415,14 @@ class SavedMerge(FakeGitHub, test_land.Lands):
         self.tools.checks = lambda url: (shell.run("gh", "pr", "view", url), checks(url))[1]
         self.limit()
         finish_merges(self.engine, self.cfg())
-        self.assertEqual((list(self.engine.store.read(test_land.MERGING)), self.merged), ([test_land.URL], []))
+        self.assertEqual((list(self.engine.store.read(test_merge_by_tick.MERGING)), self.merged), ([test_merge_by_tick.URL], []))
         self.answers_again()
         finish_merges(self.engine, self.cfg())
-        self.assertEqual(self.merged, [(test_land.URL, "a1")])
+        self.assertEqual(self.merged, [(test_merge_by_tick.URL, "a1")])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(SavedMerge, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(SavedMerge, name, None)  # its tests run in test_merge_by_tick.py
 
 
 class SignOff(test_engine_planning.Prepare):

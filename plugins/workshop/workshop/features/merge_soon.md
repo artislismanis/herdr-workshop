@@ -1,10 +1,12 @@
 # A merge that starts within a minute
 
-`workshop land-soon` makes a [merge of the tick](land.md#merges-by-the-tick) without waiting for the next tick. It picks a PR as its run ends, and it starts a merge that waits. Workshop starts it as a process of its own. You never need to type it.
+`workshop merge-soon` makes a [merge of the tick](merge_by_tick.md#merges-by-the-tick) without waiting for the next tick. It picks a PR as its run ends, and it starts a merge that waits. Workshop starts it as a process of its own. You never need to type it.
+
+`workshop land-soon` is the old name of this command, kept for one release. Both names do the same thing under the same rules.
 
 ## As a run ends
 
-Workshop saves a request for one pick and starts `land-soon` at once, when:
+Workshop saves a request for one pick and starts `merge-soon` at once, when:
 
 - A delivery run finishes with a PR.
 - A second check says `safe`, or a second AI review passes.
@@ -12,7 +14,7 @@ Workshop saves a request for one pick and starts `land-soon` at once, when:
 
 The last two need a finished run that delivered the PR. Nothing starts where the tick can't merge in that repo. Both `merge-finished` and `merge` have to be in `[operator] act`. [`without_me.merge`](without_me.md) has to list a size and risk there.
 
-The PR has to pass [the rules for a merge by the tick](land.md#merges-by-the-tick). Where a rule holds the PR, it doesn't merge. The next tick looks at it again.
+The PR has to pass [the rules for a merge by the tick](merge_by_tick.md#merges-by-the-tick). Where a rule holds the PR, it doesn't merge. The next tick looks at it again.
 
 One pick clears all requests made before it. A tick at work makes the pick itself, between two runs. The process then finds nothing left to pick.
 
@@ -28,15 +30,15 @@ Where the process can't start, the event log says why. The run still ends as it 
 
 Every 20 seconds it looks at each merge the tick waits on. It takes the lock once each check on the PR has passed. The checks on the base must have passed too. A [proven](install.md#a-proven-commit) tip with no red check also counts. First it [looks for a clash in each pair of green PRs](merge_clash.md). Then it finishes the merge and picks the next PR in line.
 
-A tip whose files differ from those of its PR is never proven. `land-soon` asks GitHub about such a tip once. It asks again about any other tip at the next look.
+A tip whose files differ from those of its PR is never proven. `merge-soon` asks GitHub about such a tip once. It asks again about any other tip at the next look.
 
-The tick [saves what GitHub said](land.md#what-a-held-pr-costs) of a PR it holds. Those answers can be from before the tip was proven. On a proven tip, `land-soon` drops them and reads the PR afresh. Right before the merge, workshop checks the proof again. If that check fails for any reason, `land-soon` repeats it at the next look.
+The tick [saves what GitHub said](merge_by_tick.md#what-a-held-pr-costs) of a PR it holds. Those answers can be from before the tip was proven. On a proven tip, `merge-soon` drops them and reads the PR afresh. Right before the merge, workshop checks the proof again. If that check fails for any reason, `merge-soon` repeats it at the next look.
 
-Each merge that `land-soon` didn't try keeps its reason in `workshop status`.
+Each merge that `merge-soon` didn't try keeps its reason in `workshop status`.
 
 A draft is marked ready at that point. It can still wait for checks that this starts. A long tick does the same looks between two runs.
 
-A read of GitHub can time out or hit another fault that passes. `land-soon` then tries that merge again at the next look. Any other fault is left to the tick.
+A read of GitHub can time out or hit another fault that passes. `merge-soon` then tries that merge again at the next look. Any other fault is left to the tick.
 
 A merge by `M`, `workshop merge` or `merge-listed` starts it too, to pick the next PR. It doesn't watch your own waiting merges. The tick finishes those, or [the 90-second look](merge_wait.md) does.
 

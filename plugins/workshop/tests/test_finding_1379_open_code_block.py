@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 from workshop.review import fenced  # noqa: E402
 
 
@@ -18,7 +18,7 @@ class OpenBlock(unittest.TestCase):
         engine = SimpleNamespace(source_for=lambda run: source)
         for first in ("```sh", "```"):
             body = f"## Release steps\n### A\n{first}\nx\n```\n### B\n```\ny\n```\n### C\n- Restart it.\n"
-            steps, _ = Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
+            steps, _ = AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": body})
             self.assertNotIn(steps.index("### C"), fenced(steps), steps)
 
 

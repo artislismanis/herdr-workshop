@@ -6,7 +6,7 @@ from typing import Any
 
 from ..boardview import number_of
 from ..engine import STOPS, Engine
-from ..engine_base import LANDING, MERGED_PRS, MERGING, ci_state, stack_of
+from ..engine_base import TICK_MERGES, MERGED_PRS, MERGING, ci_state, stack_of
 from ..etags import _fits
 from ..merging import delivered, delivers
 from ..open_prs import shared
@@ -73,7 +73,7 @@ def trial(engine: Engine, path: Path, pair: dict[str, str], fetched: dict[str, s
             raise ToolError("; ".join([str(again), *filter(None, map(fetched.get, pair))])) from again
 
 
-def lands_on(engine: Engine, run: Run, base: str) -> str:
+def merges_into(engine: Engine, run: Run, base: str) -> str:
     """The branch a PR with this base lands on. In a stack workshop built, that is the base of the bottom PR."""
     for layer in engine.store.stacked_on(run):
         if base != run.base:  # GitHub has it on another branch than the layer below
@@ -92,7 +92,7 @@ def placed(engine: Engine, prs: dict[str, Run], pair: dict[str, str], seen: dict
     for url, head in pair.items():
         if url not in seen:
             pr, stack = engine.tools.pr_state(url, fresh=True), engine.tools.open_stack(url)
-            seen[url] = pr.get("state", "OPEN"), pr.get("headRefOid", head), engine.tools.stack_base(url) if stack else lands_on(engine, prs[url], pr["baseRefName"]), stack
+            seen[url] = pr.get("state", "OPEN"), pr.get("headRefOid", head), engine.tools.stack_base(url) if stack else merges_into(engine, prs[url], pr["baseRefName"]), stack
     if any(seen[url][:2] != ("OPEN", head) for url, head in pair.items()):
         return None
     a, b = pair
@@ -207,7 +207,7 @@ def keep(engine: Engine, cfg: dict[str, Any], state: dict[str, Any]) -> None:
 def first_of(engine: Engine, cfg: dict[str, Any], runs: list[Run], entry: dict[str, Any]) -> str:
     """The PR to merge first: merge_clash.md, "Which PR to merge first"."""
     under_way = {layer for url, go in engine.store.read(MERGING).items() for layer in go.get("stack", [url])}
-    under_way |= {url for url, tried in engine.store.read(LANDING).items() if tried.get("sent")}
+    under_way |= {url for url, tried in engine.store.read(TICK_MERGES).items() if tried.get("sent")}
 
     def rank(url: str) -> tuple[bool, bool, int, int]:
         ordered = url in entry["below"] or any(run.below or run.merge_after for run in runs if run.pr == url)

@@ -8,7 +8,7 @@ from unittest import mock
 
 from board_acceptance_world import DELIVERY, HOUR, NOW, OPERATE, REVIEW, WIDTH, World, url
 from test_board_needs_you_acceptance import Everything
-from workshop.engine_base import BASES, CANCELLED, DROPPED, LANDING, MERGING, VERDICTS, commit_key, pr_key
+from workshop.engine_base import BASES, CANCELLED, DROPPED, TICK_MERGES, MERGING, VERDICTS, commit_key, pr_key
 
 LANDS = '[operator]\nact = ["merge-finished", "merge"]\n[repos.r.without_me]\nmerge = ["S-low"]\n'
 LISTS = {"Now": NOW, "Delivery": DELIVERY, "Review": REVIEW, "Operate": OPERATE}
@@ -137,7 +137,7 @@ class MergesItself(Numbered):
         self.pr(926, move="others", mine=True, state="awaiting review")
         self.verdict("wait")
         self.assertEqual(self.sorted_into(REVIEW)[0], "With people")
-        self.store.write(LANDING, {url(926): {"head": "", "ready": "head926"}})
+        self.store.write(TICK_MERGES, {url(926): {"head": "", "ready": "head926"}})
         self.assertEqual(self.sorted_into(REVIEW)[0], "Merging by itself")
 
     def test_a_dropped_go_on_a_pr_with_people_needs_you(self):
@@ -160,7 +160,7 @@ class MergesItself(Numbered):
     def marked_ready(self):
         self.change("926", opened=True)
         self.pr(926, move="others", mine=True, state="awaiting review")
-        self.store.write(LANDING, {url(926): {"head": "", "ready": "head926"}})
+        self.store.write(TICK_MERGES, {url(926): {"head": "", "ready": "head926"}})
 
     def waiting_merge(self, **how):
         self.store.write(MERGING, {url(926): {"approved": "a", "from": "a", "branch": "main", "checks": [], "since": self.now, "rounds": 1, "run": "", **how}})

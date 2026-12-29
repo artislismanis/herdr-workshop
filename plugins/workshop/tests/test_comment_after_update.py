@@ -3,10 +3,10 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land_at_run_end
+import test_tick_merge_at_run_end
 
 
-class AfterAnUpdate(test_land_at_run_end.Watched):
+class AfterAnUpdate(test_tick_merge_at_run_end.Watched):
     """The delivery has a checkout, which stays at the head it pushed while GitHub brings the branch up to date."""
 
     def test_the_watch_answers_it_or_the_pr_merges(self):
@@ -27,7 +27,7 @@ class AfterAnUpdate(test_land_at_run_end.Watched):
         self.assertTrue(self.merged or hasattr(self, "answering"), self.status())
 
 
-for name in [name for name in dir(test_land_at_run_end.Watched) if name.startswith("test_")]:
+for name in [name for name in dir(test_tick_merge_at_run_end.Watched) if name.startswith("test_")]:
     setattr(AfterAnUpdate, name, vars(AfterAnUpdate).get(name))  # its tests run in its own file
 del name
 

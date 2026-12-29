@@ -133,7 +133,7 @@ def words_on_top(text: str) -> int:
 
 def _has_steps(text: str) -> bool:
     """Whether the `release` gate would find a step in the text."""
-    from .engine_landing import _steps_by_heading  # here, as `engine_base` imports this module
+    from .engine_after_merge import _steps_by_heading  # here, as `engine_base` imports this module
 
     return bool(_steps_by_heading(sections(text, "release steps", blanks=True)))
 

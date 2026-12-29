@@ -1,4 +1,4 @@
-"""What GitHub said of each PR the tick held, so a tick where nothing changed asks it little: features/land.md, "What a held PR costs"."""
+"""What GitHub said of each PR the tick held, so a tick where nothing changed asks it little: features/merge_by_tick.md, "What a held PR costs"."""
 
 import hashlib
 import json
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import work_item_copy
-from .engine_base import LANDING_READS, STOPS
+from .engine_base import TICK_MERGE_READS, STOPS
 from .sources import WorkItem
 from .store import Run
 from .tools import GUESSED
@@ -149,9 +149,9 @@ def acting(engine: "Engine") -> None:
 
 def forget(engine: "Engine", urls: Collection[str]) -> None:
     """Drops the saved answers for these PRs, so the next look at each reads all afresh."""
-    saved = engine.store.read(LANDING_READS)
+    saved = engine.store.read(TICK_MERGE_READS)
     if saved.keys() & set(urls):
-        engine.store.write(LANDING_READS, {url: entry for url, entry in saved.items() if url not in urls})
+        engine.store.write(TICK_MERGE_READS, {url: entry for url, entry in saved.items() if url not in urls})
 
 
 def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:
@@ -161,7 +161,7 @@ def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:
     if not look or _once(engine.looks, ("open_stack", url), partial(tools.open_stack, url)):
         return go()
     mark = hashlib.sha256(json.dumps(look, sort_keys=True).encode()).hexdigest()
-    saved = engine.store.read(LANDING_READS).get(url, {})
+    saved = engine.store.read(TICK_MERGE_READS).get(url, {})
     if saved.get("look") == mark:
         before = dict(engine.holds), dict(engine.verdicts), dict(engine.next_up)
         engine.tools, engine.store = Reads(tools, engine.looks, look, saved), Unwritten(store)
@@ -180,8 +180,8 @@ def settled(engine: "Engine", run: Run, go: Callable[[], T]) -> T:
         engine.tools = tools
     if held and reads.whole():
         still = {r.pr for r in engine.store.all() if not r.over}
-        kept = {pr: entry for pr, entry in engine.store.read(LANDING_READS).items() if pr in still}
-        engine.store.write(LANDING_READS, kept | {url: {"look": mark, "answers": reads.answers, "rules": reads.rules, "work_item": reads.work_item}})
+        kept = {pr: entry for pr, entry in engine.store.read(TICK_MERGE_READS).items() if pr in still}
+        engine.store.write(TICK_MERGE_READS, kept | {url: {"look": mark, "answers": reads.answers, "rules": reads.rules, "work_item": reads.work_item}})
     return found
 
 
@@ -192,7 +192,7 @@ def _look(engine: "Engine", run: Run) -> dict[str, Any] | None:
         except (OSError, ValueError, LookupError, TypeError):  # no copy, so the source is asked each time
             item = ""
         try:
-            return engine.tools.landing_look(run.pr, item)
+            return engine.tools.tick_merge_look(run.pr, item)
         except STOPS as failed:
             print(f"land: {run.pr} is read in full, as the short look at it failed: {failed}")
             return None

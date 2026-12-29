@@ -1,18 +1,18 @@
-"""A draft the tick leaves to the person stays theirs while another merge in its repo goes first: features/land.md."""
+"""A draft the tick leaves to the person stays theirs while another merge in its repo goes first: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import unittest
 
-import test_land
-from test_land import TOP, URL
+import test_merge_by_tick
+from test_merge_by_tick import TOP, URL
 from workshop.boardview import Standing
 from workshop.engine_base import DROPPED, MERGING
-from workshop.merging import saved_landing
+from workshop.merging import saved_tick_merges
 
 
-class LeftBehindAMerge(test_land.Lands):
+class LeftBehindAMerge(test_merge_by_tick.Lands):
     def group(self):
-        standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), landing=saved_landing(self.engine.store, self.cfg()))
+        standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), tick_merges=saved_tick_merges(self.engine.store, self.cfg()))
         return [row.group for row in standing.rows if row.url == URL]
 
     def test_it_stays_under_needs_you(self):
@@ -24,8 +24,8 @@ class LeftBehindAMerge(test_land.Lands):
         self.assertEqual(self.group(), ["Needs you"])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(LeftBehindAMerge, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(LeftBehindAMerge, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

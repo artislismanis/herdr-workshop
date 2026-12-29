@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
+from . import command_list, cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
 from .acting import parents
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
@@ -80,7 +80,7 @@ ROLLUP = "statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } no
 HEALTH = f"""state isDraft mergeable headRefOid
   commits(last: 1) {{ nodes {{ commit {{ {ROLLUP} }} }} }}"""
 # All that can change the tick's mind on a PR it holds, but for its stack, the rules of its base and a work item outside GitHub.
-LANDING_LOOK = f"""{HEALTH} reviewDecision baseRefName body author {{ login }} {APPROVAL_REVIEWS}
+TICK_MERGE_LOOK = f"""{HEALTH} reviewDecision baseRefName body author {{ login }} {APPROVAL_REVIEWS}
   reviewThreads(first: 100) {{ nodes {{ isResolved }} }}
   timelineItems(first: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) {{ filteredCount }}
   baseRef {{ target {{ oid ... on Commit {{ {ROLLUP} }} }} }}"""
@@ -89,7 +89,7 @@ MERGED_AS = f"""query($o: String!, $r: String!, $sha: GitObjectID!) {{ repositor
   tree {{ oid }} statusCheckRollup {{ contexts(first: 100) {{ pageInfo {{ hasNextPage }} }} }}
   associatedPullRequests(first: 10) {{ pageInfo {{ hasNextPage }} nodes {{ number url merged mergeCommit {{ oid }}
     commits(last: 1) {{ nodes {{ commit {{ oid tree {{ oid }} {ROLLUP} }} }} }} }} }} }} }} }} }}"""
-LANDING_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
+TICK_MERGE_ITEM = "url body comments(last: 100) { totalCount nodes { author { login } body } }"
 GITHUB_ISSUE = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/\d+")
 # The PRs and work items of one query in `merged_reads`, and the links of each, a page at a time.
 MERGED_BATCH = 50
@@ -251,7 +251,7 @@ RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")
 CHECK_RUNS = {"check_runs": [{"name": str, "status": str, "conclusion": str | None, "details_url": str | None | etags.ABSENT, "head_sha": str | etags.ABSENT}]}  # what `etags.read` keeps of each answer
 STATUSES = {"statuses": [{"context": str, "state": str, "target_url": str | None | etags.ABSENT}]}
 WORKFLOW_RUNS = {"workflow_runs": [{"id": int, "path": str | etags.ABSENT}]}
-GUESSED: list[str] = []  # each read that went on without part of its answer, so landing_reads.py saves none of that look
+GUESSED: list[str] = []  # each read that went on without part of its answer, so merge_reads.py saves none of that look
 
 
 def _commit_checks(repo: str, sha: str, stored: bool = False) -> tuple[list[dict[str, str]], set[str]]:
@@ -870,13 +870,16 @@ def _transcript_rules(home: Path) -> list[str]:
     return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
+ONE_ENDING = {"merge-soon", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
+
+
 def _unmarked() -> dict[str, tuple[str, ...]]:
     """Each feature command that isn't marked as reading and has no rule of its own, with the ways one can end."""
     try:
         added = features.gather("COMMANDS", {}, "")
     except ToolError:
         return {}  # docs/reference/safety.md: no feature command runs then, and raising would refuse every Bash call that names workshop
-    return {name: ("", " *", "'*", '"*', ">*", "<*", "&*", "\t*") for name, one in added.items() if not one.reads and name not in ACTING}
+    return {name: ("*",) if name in ONE_ENDING else ("", " *", "'*", '"*', ">*", "<*", "&*", "\t*") for name, one in added.items() if not one.reads and name not in ACTING}
 
 
 def behind_suite(rules: Iterable[str]) -> list[str]:
@@ -1761,10 +1764,10 @@ class Tools:
             pr["reviewDecision"] = "APPROVED" if "APPROVED" in standing and "CHANGES_REQUESTED" not in standing else ""
         return pr
 
-    def landing_look(self, url: str, item: str = "") -> dict[str, Any] | None:
+    def tick_merge_look(self, url: str, item: str = "") -> dict[str, Any] | None:
         """One read that differs once a PR the tick holds has changed, with its work item where `item` is an issue on GitHub. None where it can't hold every check."""
         issue = bool(GITHUB_ISSUE.fullmatch(item))
-        query = f"query($url: URI!{', $item: URI!' if issue else ''}) {{ pr: resource(url: $url) {{ ... on PullRequest {{ {LANDING_LOOK} }} }}{f' item: resource(url: $item) {{ ... on Issue {{ {LANDING_ITEM} }} }}' if issue else ''} }}"
+        query = f"query($url: URI!{', $item: URI!' if issue else ''}) {{ pr: resource(url: $url) {{ ... on PullRequest {{ {TICK_MERGE_LOOK} }} }}{f' item: resource(url: $item) {{ ... on Issue {{ {TICK_MERGE_ITEM} }} }}' if issue else ''} }}"
         found = run_json("gh", "api", "graphql", "-f", f"url={url}", *(["-f", f"item={item}"] if issue else []), "-f", f"query={query}")["data"]
         base = found["pr"]["baseRef"]["target"]["statusCheckRollup"]
         return None if _rollup(found["pr"]) is None or base and base["contexts"]["pageInfo"]["hasNextPage"] else found
