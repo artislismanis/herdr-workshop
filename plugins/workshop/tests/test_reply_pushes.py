@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 import test_engine_dropping as dropping
-from fakes import FakeTools
+from fakes import FakeTools, send_as_shown
 from workshop.engine_base import APPROVALS
 from workshop.pipeline import load
 from workshop.shell import ToolError
@@ -143,7 +143,7 @@ class OnRealGit(ReplyCase):
                 git(self.work, "reset", "-q", "--keep", self.was)
                 self.leave_config_on_the_branch(*checkout)
                 with mock.patch.object(self.engine, "source_for", return_value=source), self.assertRaisesRegex(ToolError, f"on {on}, not workshop/7"):
-                    self.engine.send_replies(run)
+                    send_as_shown(self.engine, run)
                 self.assertEqual((self.on_origin(), source.reply.called), (self.was, False))
 
     def test_a_pr_marked_ready_since_the_tick_began_gets_no_push(self):
@@ -211,7 +211,7 @@ class WhatWaits(ReplyCase):
                 if not draft:
                     self.assertEqual(self.engine.store.read(APPROVALS), {})
                     with mock.patch.object(self.engine, "source_for", return_value=mock.Mock()):
-                        self.engine.send_replies(run)
+                        send_as_shown(self.engine, run)
                 entry = self.engine.store.read(APPROVALS)[dropping.PR]
                 self.assertEqual((entry["key"], entry["had"]), ("7", ["sam"]))
 
