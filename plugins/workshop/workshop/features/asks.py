@@ -916,8 +916,11 @@ def add(engine: Engine, file: str) -> str:
     with locked_state(engine) as state:
         number = give_number(state)
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
-        engine.store.note("workshop", "asks", "asked", decision=number, runs=refs_of(held["holds_up"]))
-    return f"Added decision {number}."
+        named = refs_of(held["holds_up"])
+        engine.store.note("workshop", "asks", "asked", decision=number, runs=named)
+    known = {name(run) for run in engine.store.all()}
+    warned = [f"No run `{ref}`, so nothing holds it." for ref in named if ref not in known] if named else ["Its `Holds up:` line holds no run."]
+    return "\n".join([f"Added decision {number}.", *(f"{said} Name each run as `<repo>/<key>`." for said in warned)])
 
 
 def drop(engine: Engine, number: str) -> str:
