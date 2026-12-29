@@ -236,6 +236,21 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save:
     return found
 
 
+def checked(engine: Engine, cfg: dict[str, Any]) -> tuple[list[Found], str]:
+    """Each open decision for a count, or what to check where they can't be read. It writes nothing and takes no lock."""
+    file = engine.store.state_path(STATE)
+    try:
+        if file.is_symlink():
+            file.stat()  # a broken link reads as no list, and so would count nothing: status.md
+        open_question(engine.store)
+    except UNREADABLE:
+        return [], str(file)
+    try:
+        return listing(engine, cfg, save=False), ""
+    except UNREADABLE:
+        return [], "workshop needs-you"
+
+
 def named_in(holds_up: str) -> set[str]:
     return {ref.rstrip(".:") for ref in NAMED.findall(holds_up)}
 

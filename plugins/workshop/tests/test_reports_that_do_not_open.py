@@ -120,41 +120,24 @@ class Readers(Case):
 
 
 class NewFindings(unittest.TestCase):
-    """The check that can drop a new finding, where an earlier report can't be opened."""
+    """A new finding goes back where an earlier report can't be opened."""
 
-    BLOCKING, DROP = test_engine_reviews.ReviewKinds.BLOCKING, test_engine_reviews.ReviewKinds.DROP
-    setUp, files, built, reviewed, checked, needs_you, events = (getattr(test_engine_reviews.ReviewKinds, name) for name in ("setUp", "files", "built", "reviewed", "checked", "needs_you", "events"))
+    BLOCKING = test_engine_reviews.ReviewKinds.BLOCKING
+    setUp, files, built, reviewed, raised, events = (getattr(test_engine_reviews.ReviewKinds, name) for name in ("setUp", "files", "built", "reviewed", "raised", "events"))
 
-    def swap(self, kind):
-        earlier = self.files() / "ai-review-1.md"
-        earlier.unlink()
-        self.addCleanup(plant(self, kind, earlier))
-        self.tools.replies = [self.DROP]
-
-    def assert_kept(self, asked):
-        self.assertEqual((self.run.current["id"], len(self.tools.asked)), ("build", asked), self.run.reason)
-        self.assertNotIn("Checked and dropped", (self.files() / "ai-review.md").read_text())
-        self.assertEqual([e["reason"] for e in self.events("check_failed")], ["finding check: ai-review-1.md can't be opened, so every finding stays"])
-
-    def test_one_that_the_checker_kept_before_is_not_dropped(self):
+    def test_the_work_goes_back_and_nothing_is_said_of_it(self):
         for kind in KINDS:
             with self.subTest(kind):
                 self.setUp()
-                self.checked("F1 | KEEP | real")
+                self.raised()
                 self.built()
-                self.swap(kind)
-                self.reviewed("CHANGES_NEEDED", self.BLOCKING)
-                self.assert_kept(asked=1)
-
-    def test_one_that_a_person_agreed_to_is_not_dropped(self):
-        for kind in KINDS:
-            with self.subTest(kind):
-                self.setUp()
-                self.needs_you()
-                self.run = self.engine.retry(self.run, "Agreed")
-                self.swap(kind)
-                self.reviewed("CHANGES_NEEDED", "## Findings\n\n### F1 blocking: This wants a redesign\n")
-                self.assert_kept(asked=0)
+                earlier = self.files() / "ai-review-1.md"
+                earlier.unlink()
+                self.addCleanup(plant(self, kind, earlier))
+                self.reviewed("CHANGES_NEEDED", "## Findings\n\n### F2 blocking: A new one\n")
+                self.assertEqual((self.run.current["id"], self.tools.asked), ("build", []), self.run.reason)
+                self.assertNotIn("Checked and dropped", (self.files() / "ai-review.md").read_text())
+                self.assertEqual(self.events("check_failed"), [])
 
 
 class MergedPr(test_review_merged_pr.MergedPr):

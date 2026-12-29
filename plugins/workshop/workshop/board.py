@@ -27,6 +27,7 @@ from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_interventions import NOTES_CLOSED
 from .merging import saved_landing
 from .pipeline import RISKS
 from .pr_folds import SENT
@@ -1682,6 +1683,9 @@ class Board:
                     HANDED_STOP.reset(handed)
                 for log in logs:
                     log()
+                if (closed := str(said).partition(NOTES_CLOSED))[1]:  # before `follow`, so no status line takes its place: features/note.md
+                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the run folder.")
+                    self.failed = True
                 if then:
                     key, offer = then
                     if stop:  # the keep offer has none. Set before `follow`, which the screen's thread reads
