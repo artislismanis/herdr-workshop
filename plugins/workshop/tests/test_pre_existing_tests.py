@@ -10,7 +10,7 @@ from unittest import mock
 
 import test_follow_ups_acceptance as filing
 from test_pre_existing import finding, pipeline
-from workshop import followups
+from workshop import findings as ledger, followups
 from workshop.engine_base import CHECKED
 from workshop.features import note, pre_existing
 from workshop.pipeline import load
@@ -563,6 +563,20 @@ class Public(Old):
                 self.assertEqual(("MARK" in comment, "Recommendation:" in comment), (not private, not private))
                 self.assertIn(notes, self.engine.handover(self.run_))
                 self.assertIn("MARK old", self.engine.handover(self.run_) + self.said(step))
+
+    def test_an_old_security_fault_is_open_until_the_ledger_says_it_is_closed(self):
+        """Whatever a later round of the review calls it, and where the ledger is gone."""
+        self.STEPS = ("build", "qa", "ai-review", "security")
+        hole, bug = finding(summary="Security: a hole"), finding(id="F2", kind="blocking", summary="A bug")
+        for found, closed, lost, private in ((hole.replace("pre-existing", "note"), "", False, True), ("", "", True, True), ("", "- F1 fixed: a.py\n", False, False), ("", "- F1 withdrawn: no hole\n", False, False)):
+            with self.subTest(found=found, closed=closed, lost=lost):
+                self.setUp()
+                self.start().turn(f"## Findings\n\n{hole}{bug}VERDICT: CHANGES_NEEDED\n").turn("## Findings\n\nVERDICT: PASS\n")
+                self.assertEqual(self.run_.current["id"], "build")
+                self.turn("done").turn(f"## Findings\n\n{found}## Addressed\n\n- F2 fixed: a.py\n{closed}\n## Handover\n\n- MARK\n\nVERDICT: PASS\n")
+                if lost:
+                    self.engine.store.record(self.run_, ledger.FILE).unlink()
+                self.assertNotEqual("MARK" in self.engine.handover(self.run_, posted=True), private)
 
     def test_nothing_private_is_filed(self):
         for said in (filing.TOKEN, filing.HOME_PATH, filing.EMAIL):

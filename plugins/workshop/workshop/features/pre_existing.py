@@ -13,7 +13,7 @@ from ..engine_steps import SECURITY_NOTE
 from ..events import ID, Event, Field
 from ..pipeline import is_security
 from ..proof import cannot_run, finding_tests
-from ..review import as_kind, fenced, finding_blocks, findings, review_report, with_own_lines
+from ..review import as_kind, fenced, finding_blocks, findings, opens, review_report, with_own_lines
 from ..store import Run
 
 SPAN = r"\d+(?:[-–]\d+)?(?![\w%]|[.–-]\d)"
@@ -28,6 +28,7 @@ BETWEEN = re.compile(rf"(?<=[\d`]){JOIN}")
 PLACE = re.compile(r"(.+?):(\d+)(?:[-–](\d+))?")
 OLD, TOUCHED, UNCHECKED = "old", "touched", "unchecked"
 BY = BY_TEST, BY_LINE = "by_test", "by_line"
+CLOSED = ("fixed", "dropped", "disputed")  # `accepted` is left out, as the fault is still in the code
 UNFILED = "Workshop files no work item for this security fault, as the repo is public or workshop can't tell."
 # The words of a prompt that say it asks for the line. A prompt sent before it did must turn nothing on a missing one.
 ASKED = "Workshop reads the `Breaks:` line, and turns a `pre-existing` finding that lacks it into `blocking`."
@@ -97,8 +98,10 @@ def checked(engine: Engine, run: Run, step: dict[str, Any], text: str, saved: li
 
 def _exposed(run: Run, step: dict[str, Any], old: list[dict[str, str]]) -> bool:
     """Whether a security fault here can be read by anyone. A repo that won't say counts as public."""
-    if not any(_is_fault(step, finding) for finding in old):
-        return False
+    return any(_is_fault(step, finding) for finding in old) and _public(run)
+
+
+def _public(run: Run) -> bool:
     try:
         return followups.public(run)
     except (*STOPS, TypeError, AttributeError):
@@ -106,9 +109,18 @@ def _exposed(run: Run, step: dict[str, Any], old: list[dict[str, str]]) -> bool:
 
 
 def exposed(engine: Engine, run: Run) -> bool:
-    """Whether a review of this run left an old security fault open that anyone could read of."""
-    old = [e for e in ledger.load(engine.store.record(run, ledger.FILE)).values() if e["kind"] == "pre-existing" and e["outcome"] in ("", "open")]
-    return any(_exposed(run, step, [e for e in old if e["step"] == step["id"]]) for step in run.pipeline["steps"])
+    """Whether a review of this run left an old security fault open that anyone could read of. One it found is open until the ledger says it is closed, and a ledger that doesn't load says nothing of any."""
+    path = engine.store.record(run, ledger.FILE)
+    known = ledger.load(path)
+    if path.exists() and not known:
+        return _public(run)
+    old = []
+    for step in filter(_sorts_findings, run.pipeline["steps"]):
+        report = engine._report(run, step)
+        texts = [at.read_text(encoding="utf-8", errors="replace") for at in (report, *engine._numbered(report).values()) if opens(at)]
+        found = [*(e for e in known.values() if e["step"] == step["id"]), *(f for text in texts for f in findings(text) or [])]
+        old += [f for f in found if f["kind"] == "pre-existing" and _is_fault(step, f) and known.get(ledger.key(step["id"], f["id"]), {}).get("outcome") not in CLOSED]
+    return bool(old) and _public(run)
 
 
 def _is_fault(step: dict[str, Any], finding: dict[str, str]) -> bool:
