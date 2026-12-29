@@ -55,7 +55,7 @@ class Rendered(unittest.TestCase):
                 written = re.sub(r"pack-[\w-]+\.txt", "pack.txt", written)
                 if name.startswith("interview-"):  # render.py knows these steps' pipeline
                     self.assertEqual(render.render(name, Path("/case/run"), "base123", run.branch, packed="pack.txt"), ours)
-                self.assertEqual(ours, written.replace(str(files), "/case/run").replace("abc123", "base123"))
+                self.assertEqual(ours, written.replace(str(files), "/case/run").replace(str(engine.store.records(run)), "/case/run").replace("abc123", "base123"))
                 self.assertIsNone(re.search(r"\{[a-z]+\}", ours))
 
     def test_a_later_round_is_the_prompt_the_engine_writes_for_it(self):
@@ -83,7 +83,7 @@ class Rendered(unittest.TestCase):
         with mock.patch.dict("os.environ", {"WORKSHOP_PROMPTS": str(mine), "WORKSHOP_REPOS": str(mine)}):
             ours = render.render_again("ai-review", Path("/case/run"), "base123", "since123", "now123", run.branch, packed="pack.txt")
         written = re.sub(r"pack-[\w-]+\.txt", "pack.txt", written)
-        for theirs, mark in ((str(files), "/case/run"), ("abc123", "base123"), (run.reviewed, "since123"), (run.checking, "now123")):
+        for theirs, mark in ((str(files), "/case/run"), (str(engine.store.records(run)), "/case/run"), ("abc123", "base123"),(run.reviewed, "since123"), (run.checking, "now123")):
             written = written.replace(theirs, mark)
         self.assertEqual(ours, written)
         self.assertIn("git diff since123 now123", ours)
@@ -113,7 +113,7 @@ class Rendered(unittest.TestCase):
         """The newest prompt the engine wrote is `ours`."""
         files = engine.store.files(run)
         written = max(files.glob(f"prompt-{name}-*.md"), key=lambda path: int(path.stem.rsplit("-", 1)[1])).read_text(encoding="utf-8")
-        self.assertEqual(ours, re.sub(r"pack-[\w-]+\.txt", "pack.txt", written.replace(str(files), "/case/run").replace("abc123", "base123")))
+        self.assertEqual(ours, re.sub(r"pack-[\w-]+\.txt", "pack.txt", written.replace(str(files), "/case/run").replace(str(engine.store.records(run)), "/case/run").replace("abc123", "base123")))
 
     def test_the_assembly_needs_no_engine_store_or_tools(self):
         run = Run(repo="", key="", repo_path="", base="main", pipeline={"steps": []})

@@ -177,7 +177,7 @@ class Running(Case):
 
 
     def sent_for(self, run, step):
-        return (self.engine.store.files(run) / f"prompt-{step}-1.md").read_text(encoding="utf-8").replace(str(self.engine.store.files(run)), "")
+        return (self.engine.store.files(run) / f"prompt-{step}-1.md").read_text(encoding="utf-8").replace(str(self.engine.store.files(run)), "").replace(str(self.engine.store.records(run)), "")
 
     def test_a_note_closed_after_the_review_passed_is_left_out(self):
         pipeline = reviewed(steps=("build", "ai-review", "security", "pr-text"), then={"CHANGES_NEEDED": {"goto": "build", "max": 2}})

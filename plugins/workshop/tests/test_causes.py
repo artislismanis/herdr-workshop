@@ -102,7 +102,7 @@ class Recording(base.SendBack):
     def test_a_send_back_with_no_cause_runs_as_before(self):
         run = self.engine.reject(self.delivered(), "No cause given", to="tasks")
         self.assertEqual((run.current["id"], run.stands), ("tasks", "working"))
-        self.assertIn("No cause given", (self.kept() / "feedback.md").read_text())
+        self.assertIn("No cause given", (self.records() / "feedback.md").read_text())
         self.assertEqual(stats_data(self.engine.store.history(), {})["send_back_causes"]["your-review"], {"unset": 1})
 
     def test_the_reviewers_send_back_takes_its_findings_cause_and_never_wrong_approach(self):

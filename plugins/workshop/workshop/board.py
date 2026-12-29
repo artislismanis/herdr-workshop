@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
-from . import followups, hidden, stopcards, work_item_copy
+from . import followups, hidden, record_files, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
@@ -530,7 +530,8 @@ class Board:
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
     def reports(self, run: Run) -> tuple[str, ...]:
-        found = [p for p in self.store.files(run).iterdir() if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
+        kept = [p for p in self.store.files(run).iterdir() if not record_files.is_record(p.name)]  # a record there is an old copy
+        found = [p for p in [*kept, *self.store.records(run).glob("*")] if p.suffix in (".md", ".json") and not p.name.startswith("prompt-") and p.name not in (WHERE, work_item_copy.FILE, SENT)]
         return tuple(str(p) for p in sorted(found, key=lambda p: p.lstat().st_mtime, reverse=True))
 
     def panelled(self, width: int) -> bool:
@@ -1706,7 +1707,7 @@ class Board:
                 for log in logs:
                     log()
                 if (closed := str(said).partition(NOTES_CLOSED))[1]:  # before `follow`, so no status line takes its place: features/note.md
-                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the run folder.")
+                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the records folder of the run.")
                     self.failed = True
                 if then:
                     key, offer = then

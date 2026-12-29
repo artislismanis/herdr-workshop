@@ -398,7 +398,7 @@ def _block(text: str) -> str:
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    """What the person answered the run a check reads. From the log, as agents can write in the run folder, where `answers.md` is."""
+    """What the person answered the run a check reads. From the log, not `answers.md`: features/second_check.md."""
     if not run.check_of:
         return ""
     delivery = engine.store.load(run.repo, run.check_of)

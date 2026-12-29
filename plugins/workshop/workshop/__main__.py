@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, acting_guard, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, acting_guard, answers, autoapprove, causes, command_list, effects, events,features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -230,7 +230,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
 def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     """A cheap read of your latest note, to suggest why the work came back. With no suggestion you still choose."""
     files = engine.store.files(run)
-    notes = [path for path in (files / "feedback.md", files / "rework-plan.md") if path.exists()]
+    notes = [path for path in (engine.store.record(run, "feedback.md"), files / "rework-plan.md") if path.exists()]
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
@@ -411,6 +411,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     command = argv[0] if argv else ""
     via = os.environ.pop("WORKSHOP_VIA", "")  # popped, so nothing this run starts inherits it
     expected = os.environ.pop(tools.STOP_ENV, None)
+    if command in ("--help", "-h"):
+        command, argv = "help", ["help", *argv[1:]]
     if argv[1:2] in (["--help"], ["-h"]):  # ahead of everything a command does, the hooks and the config included
         try:
             said = help_text(command)
@@ -461,12 +463,15 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if as_json:
         argv = [argv[0], *(word for word in argv[1:] if word != "--json")]
     needs = COMMANDS | {name: one.needs for name, one in added.items()}
-    usage = full_usage(added)
+    each_form = forms(full_usage(added))
+    if not command:
+        print(command_list.listed(each_form), file=sys.stderr)
+        return 2
     if command not in needs or len(argv) <= needs[command]:
-        print(usage, file=sys.stderr)
+        print(help_text(command) or command_list.unknown(command, each_form), file=sys.stderr)
         return 2
     if command == "help":
-        print(usage)
+        print(command_list.listed(each_form))
         return 0
     if command == "events":
         print(events.render(), end="")
@@ -794,7 +799,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 engine.tools.open_board()
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 try:
                     cap = float(argv[3]) if len(argv) > 3 else None
@@ -805,7 +810,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 from .features import principal_wait  # here, so a feature that won't import stops no other command
 
                 if sorted(argv[1:]) not in ([], ["--fresh"], ["--fresh", "--now"]):
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")

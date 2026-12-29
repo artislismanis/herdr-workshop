@@ -55,7 +55,7 @@ class Flag(Case):
 
     def test_a_later_round_at_the_target_clears_the_flag(self):
         run = self.again(self.built(501), 501)
-        (self.kept() / "qa.exit").write_text("1\n")
+        (self.records() / "qa.exit").write_text("1\n")
         run = self.again(self.engine.advance(run), 500)
         self.assertEqual(run.current["id"], "qa")
         self.assertNotIn("Big diff", self.shown(run))

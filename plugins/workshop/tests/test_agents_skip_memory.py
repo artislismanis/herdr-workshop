@@ -187,13 +187,20 @@ class Talked(Case):
         hidden = {"matcher": "Bash", "hooks": [{"type": "command", "command": "theirs"}]}
         local = {"permissions": {"deny": ["Edit(//x/**)"]}, "hooks": {"PreToolUse": [hidden]}, "env": {"A": "1"}, "claudeMdExcludes": []}
         with tempfile.TemporaryDirectory() as files, mock.patch("workshop.tools.run") as called:
-            Tools().talk("p1", Path(files), "hello", local)
+            Tools().talk("p1", Path(files), "hello", local=local)
             typed, flags = called.call_args.args[-1], json.loads((Path(files) / "talk-settings.json").read_text())
         self.assertIn("--setting-sources user,project", typed)
         self.assertIn("Edit(//x/**)", flags["permissions"]["deny"])
         self.assertIn(hidden, flags["hooks"]["PreToolUse"])
         self.assertTrue(flags["hooks"]["PostToolUse"])  # the hook that hides tokens
         self.assertEqual(flags["env"]["A"], "1")
+
+    def test_a_talk_that_skips_local_settings_allows_their_reads_and_the_records(self):
+        local = {"permissions": {"allow": ["Read(//x/**)"]}, "claudeMdExcludes": []}
+        with tempfile.TemporaryDirectory() as files, mock.patch("workshop.tools.run"):
+            Tools().talk("p1", Path(files), "hello", records=Path("/records"), local=local)
+            flags = json.loads((Path(files) / "talk-settings.json").read_text())
+        self.assertEqual(flags["permissions"]["allow"], ["Read(//x/**)", "Read(//records/**)"])
 
     def test_a_plain_talk_is_typed_as_before(self):
         with tempfile.TemporaryDirectory() as files, mock.patch("workshop.tools.run") as called:
