@@ -1,4 +1,7 @@
-"""The panel counts a finding that `ai-review` raised, even where an older version's check dropped it in the round an update landed in."""
+"""The panel counts a finding `ai-review` raised, even one that was dropped.
+
+Here an older workshop dropped it, then workshop was updated partway through the review round.
+"""
 
 import isolation  # noqa: F401
 import json
