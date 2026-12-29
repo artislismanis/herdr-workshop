@@ -133,8 +133,10 @@ class Reading(unittest.TestCase):
     def test_wait_reads_past_it(self):
         self.store.write("wait-principal.json", {"read": 0})
         out = io.StringIO()
-        with mock.patch.object(principal_wait.time, "sleep", side_effect=Passed), contextlib.redirect_stdout(out), contextlib.suppress(Passed):
+        clock = mock.Mock(sleep=mock.Mock(side_effect=Passed))
+        with mock.patch.object(principal_wait, "time", clock), contextlib.redirect_stdout(out), contextlib.suppress(Passed):
             self.assertEqual(cli.main(["wait"]), 0)
+        self.assertEqual(self.store.read("wait-principal.json")["read"], len(self.store.log.read()))
         self.assertNotIn("workshop/install", out.getvalue())
         self.assertNotIn("Can't tell what was logged", out.getvalue())
 
