@@ -48,6 +48,11 @@ class RethinkGo(Priced, Noted):
         run = self.finish_agent(run, run.step_agent or run.agent, "tasks", "VERDICT: READY\n")
         self.assertEqual((run.stands, run.current["id"], run.over_budget), ("working", "build", False), run.reason)
 
+    def test_a_rethink_counts_the_build_it_ends_and_stops_on_that_spend(self):
+        run, sent = self.rethink(self.building(price=30.0))
+        counted = [event["step"] for event in self.engine.store.events(run) if event["type"] == "spent"]
+        self.assertEqual((counted, run.over_budget, sent), (["tasks", "build"], True, 0), run.reason)
+
     def test_your_carry_on_plans_again_and_no_second_stop_follows(self):
         self.goes_on_after(self.engine.accept)
 
