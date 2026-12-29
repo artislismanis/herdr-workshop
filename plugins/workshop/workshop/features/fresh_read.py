@@ -216,7 +216,7 @@ def _finish(engine: Engine, run: Run, why: str, reply: dict[str, Any] | None = N
     run.fresh_read |= {"state": "ran", "advice": advice, "report": str(report) if text else ""}
     kept = f" Its report is {report}." if text else ""
     said_so = f"The fresh read of this run advises to {advice}." if advice else f"The fresh read of this run failed, so there is no advice: {why}."
-    engine._stop_run(run, said_so + kept, "fresh-read")
+    engine._stop_run(run, said_so + kept, "fresh-read", word="fresh-read")
     run.wake_at, run.blocked_at = 0.0, 0.0
     run.fresh_read["owner"] = _owner(engine, run)
     if not with_principal(run):

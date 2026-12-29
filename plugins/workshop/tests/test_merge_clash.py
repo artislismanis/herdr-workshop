@@ -12,10 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from fakes import Case
 from workshop import __main__ as cli, open_prs, tick
-from workshop.engine_base import LANDING, MERGES, MERGING
+from workshop.engine_base import TICK_MERGES, MERGES, MERGING
 from workshop.features import asks, merge_clash, question_guard
 from workshop.prs import MINE
 from workshop.shell import Offline, ToolError
@@ -580,7 +580,7 @@ class First(World):
 
     def test_a_merge_under_way_comes_before_all(self):
         self.change(2, merge_after="the build")
-        for saved, entry in ((MERGING, {url(2): {}}), (MERGING, {url(9): {"stack": [url(2), url(9)]}}), (LANDING, {url(2): {"head": "", "sent": {"head": "h2"}}})):
+        for saved, entry in ((MERGING, {url(2): {}}), (MERGING, {url(9): {"stack": [url(2), url(9)]}}), (TICK_MERGES, {url(2): {"head": "", "sent": {"head": "h2"}}})):
             with self.subTest(saved=saved, entry=entry):
                 self.engine.store.write(saved, entry)
                 self.assertEqual(self.first(), url(2))
@@ -673,13 +673,13 @@ class Decisions(World):
         self.assertEqual(question_guard.card_hash(question_guard.gate_row(self.engine, run)), cards)
 
 
-class Landing(test_land.Lands):
+class TickMerges(test_merge_by_tick.Lands):
     """Two PRs turn green in one tick, and the tick merges one of them."""
 
     def setUp(self):
         super().setUp()
         other = copy.deepcopy(self.run_)
-        other.key, other.pr = "DE-2", test_land.TOP
+        other.key, other.pr = "DE-2", test_merge_by_tick.TOP
         self.engine.save(other)
         self.tools.pair_clashes = ["docs/log.md"]
         patch = mock.patch.object(merge_clash, "shared", return_value={})
@@ -697,7 +697,7 @@ class Landing(test_land.Lands):
         self.whole_tick()
         self.assertEqual(len(self.merged), 1)
         merged = self.merged[0][0]
-        (left,) = {test_land.URL, test_land.TOP} - {merged}
+        (left,) = {test_merge_by_tick.URL, test_merge_by_tick.TOP} - {merged}
         self.assertEqual([(e["pr"], e["needs_fix"]) for e in self.kinds("merged_by_tick")], [(merged, [left])])
         ((title, body),) = self.notices()
         self.assertIn(f"#{left.rsplit('/', 1)[1]}", title)
@@ -712,11 +712,11 @@ class Landing(test_land.Lands):
 
     def test_a_merge_recorded_later_says_it_too(self):
         merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
-        self.engine.store.write(LANDING, {test_land.URL: {"head": "a1", "sent": {"head": "a1", "target": "main", "files": []}}})
+        self.engine.store.write(TICK_MERGES, {test_merge_by_tick.URL: {"head": "a1", "sent": {"head": "a1", "target": "main", "files": []}}})
         self.tools.pr["state"] = "MERGED"
         with contextlib.redirect_stdout(io.StringIO()):
-            test_land.finish_merges(self.engine, self.cfg())
-        self.assertEqual([e["needs_fix"] for e in self.kinds("merged_by_tick")], [[test_land.TOP]])
+            test_merge_by_tick.finish_merges(self.engine, self.cfg())
+        self.assertEqual([e["needs_fix"] for e in self.kinds("merged_by_tick")], [[test_merge_by_tick.TOP]])
         self.assertEqual(len(self.notices()), 1)
 
     def test_a_clash_on_the_row_of_a_stopped_run_holds_no_merge(self):
@@ -726,16 +726,16 @@ class Landing(test_land.Lands):
         folder = self.engine.store.files(stopped)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "ask.md").write_text("Ask: Merge these?\nWhy now: They are ready.\nOption 1: Merge them. Fast.\nOption 2: Wait. Slow.\nRecommendation: 1, as both passed.\n", encoding="utf-8")
-        (folder / MERGES).write_text(f"{test_land.TOP}\n", encoding="utf-8")
+        (folder / MERGES).write_text(f"{test_merge_by_tick.TOP}\n", encoding="utf-8")
         merge_clash.settle(self.engine, merge_clash.consult(self.engine, self.cfg()))
         row = next(one for one in asks.listing(self.engine, self.cfg()) if one.run and one.run.key == "DE-3")
-        self.assertIn(test_land.URL, " ".join(row.entry()["why_now"]))
+        self.assertIn(test_merge_by_tick.URL, " ".join(row.entry()["why_now"]))
         self.whole_tick()
-        self.assertEqual([pr for pr, _ in self.merged], [test_land.URL])
+        self.assertEqual([pr for pr, _ in self.merged], [test_merge_by_tick.URL])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Landing, name, None) if name not in vars(Landing) else None  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(TickMerges, name, None) if name not in vars(TickMerges) else None  # its tests run in test_merge_by_tick.py
 
 
 class Properties(World):

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fakes import SUMMARY  # noqa: E402
+from fakes import SUMMARY, send_as_shown  # noqa: E402
 from test_protected_edit import GOOD, SETTINGS, Edits, added, diff, edit, typing  # noqa: E402
 from workshop.boardview import edit_card  # noqa: E402
 from workshop.edit_rights import NONE  # noqa: E402
@@ -310,7 +310,7 @@ class PrText(Edits):
                     run.stands = "finished"
                     if drafted:
                         (self.engine.store.files(run) / "pr-body.md").write_text(drafted)
-                    self.engine.send_replies(run)
+                    send_as_shown(self.engine, run)
                 self.assertIn(f"- `{MCP}`: the server moved", self.tools.pr["body"])
                 self.assertEqual(self.tools.pr["body"].startswith("New."), bool(drafted))
 

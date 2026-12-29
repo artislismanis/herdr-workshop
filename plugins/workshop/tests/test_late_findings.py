@@ -1,21 +1,26 @@
 """What a second AI review found and a reply run did about it goes on the PR in one comment: features/late_findings.md."""
 
 import isolation  # noqa: F401
+import io
 import json
 import random
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from functools import partial
 from pathlib import Path
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 import test_principal_words
-import test_reply_landing as landing
+import test_reply_merge as landing
 from test_reply_pushes import OnRealGit, git
+from cli_patch import cli_patch
+from fakes import send_as_shown
 from workshop import __main__ as cli, launch
 from workshop.engine_base import LATE_FINDINGS, PENDING, PR_BODY
 from workshop.features import late_findings
+from workshop.finishing import finish_reply
 from workshop.followups import private_in
 from workshop.review import findings
 from workshop.shell import ToolError
@@ -208,7 +213,7 @@ class Hold(Late):
         self.assertEqual((len(self.look()), self.now_().findings_told, self.now_().with_you), (1, "settled", False))
         self.assertEqual((self.tick(), self.saved()), ([], ("wait", landing.RUNNING)))
         self.report(landing.CLEAN)
-        self.assertEqual(self.tick(), [(test_land.URL, FIX)])
+        self.assertEqual(self.tick(), [(test_merge_by_tick.URL, FIX)])
 
     def test_at_medium_risk_it_needs_a_pass_on_that_commit(self):
         self.labels = ["size-m", "risk-medium"]
@@ -216,7 +221,7 @@ class Hold(Late):
         self.look()
         self.assertEqual((self.now_().findings_told, self.tick()), ("settled", []))
         self.verdict("PASS", FIX)
-        self.assertEqual(self.tick(), [(test_land.URL, FIX)])
+        self.assertEqual(self.tick(), [(test_merge_by_tick.URL, FIX)])
 
     def test_it_waits_where_the_settings_leave_the_merge_out_and_goes_on_once_they_do_not(self):
         for labels, how in ((["size-l", "risk-high"], {}), (["size-s", "risk-low"], {"act": ("merge-finished",)})):
@@ -242,7 +247,7 @@ class Hold(Late):
     def test_a_fix_that_waits_for_your_go_gets_its_comment_after_it(self):
         self.ends(draft=False)
         self.assertEqual((self.look(), self.now_().with_you), ([], True))
-        self.engine.send_replies(self.now_())
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((self.now_().owes_comment, self.now_().owes_replies), (True, True))
         self.tools.pr["isDraft"] = True
         self.assertEqual((self.tick(), self.saved()), ([], ("held", "reply-9 isn't finished with it")))
@@ -281,8 +286,8 @@ class Retries(Late):
             self.later()
         self.assertEqual((self.now_().findings_told, self.now_().with_you, self.later()), ("gave up", True, []))
         told = [body for title, body in zip(self.tools.notes, self.tools.bodies) if "couldn't comment on the PR" in title]
-        self.assertEqual((len(told), test_land.URL in told[0]), (1, True))
-        self.engine.send_replies(self.now_())
+        self.assertEqual((len(told), test_merge_by_tick.URL in told[0]), (1, True))
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((len(self.later()), self.now_().owes_comment), (1, False))
 
     def test_a_kill_after_the_post_leaves_one_comment_and_the_next_tick_ends_the_hold(self):
@@ -332,7 +337,7 @@ class Rounds(Late):
                 self.ends(answers, FOUND)
                 (ours,) = self.look()
                 with mock.patch("workshop.launch.repo_of", return_value=("repo", "9")), mock.patch("workshop.launch.tag_cell", return_value=""), mock.patch.object(ReplySource, "details", return_value={"baseRefName": "main"}), mock.patch.object(self.engine, "start") as start:
-                    launch.begin_reply(self.engine, self.cfg(), test_land.URL)
+                    launch.begin_reply(self.engine, self.cfg(), test_merge_by_tick.URL)
                 found = start.call_args.kwargs["review_findings"]
                 self.assertEqual([f"{f['id']} {f['kind']}" for f in findings(f"## Findings\n\n{found}") or []], brings)
                 node = lambda who, body: {"databaseId": 1, "body": body, "author": {"login": who, "__typename": "User"}}  # noqa: E731
@@ -418,15 +423,28 @@ class Draft(Drafted):
         self.look()
         self.assertEqual((seen, self.started(), self.tick()), ([(1, 0)], 1, []))
         self.report(landing.CLEAN)
-        self.assertEqual((self.tick(), len(self.gh.comments), self.started(), self.kinds("replied")), ([(test_land.URL, FIX)], 1, 1, []))
+        self.assertEqual((self.tick(), len(self.gh.comments), self.started(), self.kinds("replied")), ([(test_merge_by_tick.URL, FIX)], 1, 1, []))
 
     def test_a_description_that_a_person_changed_stays_and_your_go_still_sends_the_draft(self):
         self.drafts()
         self.tools.body = "Their words"
         self.left_alone()
         self.assertIn("someone changed the description", self.waits()[0])
-        self.engine.send_replies(self.now_())
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((self.posted, [e["sent_by"] for e in self.kinds("pr_body_updated")]), ([("Their words", NEW)], ["go"]))
+
+    def test_a_y_sends_nothing_once_the_tick_has_posted_the_draft(self):
+        self.drafts()
+        run, out = self.now_(), io.StringIO()
+
+        def pick():
+            self.look()
+            return "y"
+
+        with redirect_stdout(out), cli_patch("pick", pick):
+            code = finish_reply(self.engine, run, run.worktree, self.engine.store.root)
+        self.assertEqual((code, self.posted, self.kinds("replied")), (1, [(BEGUN, NEW)], []))
+        self.assertIn("Open it again", out.getvalue())
 
     def test_a_draft_that_looks_to_hold_private_text_waits_for_your_go_and_the_log_names_the_kind_alone(self):
         home, email = "a path under the home folder", "an email address"
@@ -437,7 +455,7 @@ class Draft(Drafted):
                 self.left_alone()
                 (why,) = self.waits()
                 self.assertEqual((kind in why, held in why), (True, False))
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.assertEqual(self.posted, [(BEGUN, f"{NEW}\n\nSee {held}")])
 
     def test_line_endings_and_blank_space_at_the_end_are_no_change(self):
@@ -449,7 +467,7 @@ class Draft(Drafted):
     def test_the_protected_files_workshop_added_are_no_change_and_go_out_again(self):
         path = ".claude/skills/a.md"
         self.tools.diff = [(path, 1, 0)]
-        self.engine.store.note("repo", "reply-9", "protected_edit_applied", step="build", files=[path], digest="d", reasons=["a rule"], pr=test_land.URL)
+        self.engine.store.note("repo", "reply-9", "protected_edit_applied", step="build", files=[path], digest="d", reasons=["a rule"], pr=test_merge_by_tick.URL)
         self.drafts()
         listed = self.tools.body
         self.assertIn("## Protected files", listed)
@@ -516,24 +534,24 @@ class Draft(Drafted):
                 self.drafts(begun=begun)
                 self.left_alone()
                 self.assertIn(why, self.waits()[0])
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.look()
                 self.assertEqual((self.posted, self.started()), ([(begun, NEW)], 1))
 
     def test_a_key_file_in_another_layer_of_the_stack_holds_it_too(self):
-        for stack in ([test_land.URL, test_land.TOP], [test_land.TOP, test_land.URL]):
+        for stack in ([test_merge_by_tick.URL, test_merge_by_tick.TOP], [test_merge_by_tick.TOP, test_merge_by_tick.URL]):
             for keyed in (True, False):
                 with self.subTest(stack=stack, keyed=keyed):
                     self.fresh()
-                    self.other("DE-2", pr=test_land.TOP, pushed=FIX)
+                    self.other("DE-2", pr=test_merge_by_tick.TOP, pushed=FIX)
                     self.tools.open_stack = lambda url, stack=stack: list(stack)
                     self.tools.in_stack = lambda url: True
                     self.tools.open_below = lambda url, stack=stack: [{"html_url": layer} for layer in stack[:stack.index(url)]]
-                    self.tools.key_changes = lambda url, head, keyed=keyed: {"paths": ["CLAUDE.md" if keyed and url == test_land.TOP else "a.py"], "sectioned": [], "bumps": False}
+                    self.tools.key_changes = lambda url, head, keyed=keyed: {"paths": ["CLAUDE.md" if keyed and url == test_merge_by_tick.TOP else "a.py"], "sectioned": [], "bumps": False}
                     self.drafts()
                     if keyed:
                         self.left_alone()
-                        self.assertIn(f"{test_land.TOP} holds its stack", self.waits()[0])
+                        self.assertIn(f"{test_merge_by_tick.TOP} holds its stack", self.waits()[0])
                     else:
                         self.look()
                         self.assertEqual((self.posted, self.started()), ([(BEGUN, NEW)], 1))
@@ -581,7 +599,7 @@ class Draft(Drafted):
                 self.left_alone()
                 self.assertIn("it ended with a reply for you", self.waits()[0])
                 self.assertEqual(self.tick(), [])
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.assertEqual(self.posted, [(BEGUN, NEW)])
 
     def test_a_run_saved_with_no_record_of_its_draft_or_first_text_waits(self):
@@ -687,7 +705,7 @@ class Draft(Drafted):
 
     def test_a_reply_run_starts_with_a_copy_of_the_description(self):
         with mock.patch("workshop.launch.repo_of", return_value=("repo", "9")), mock.patch("workshop.launch.tag_cell", return_value=""), mock.patch.object(ReplySource, "details", return_value={"baseRefName": "main", "body": BEGUN}), mock.patch.object(self.engine, "start") as start:
-            launch.begin_reply(self.engine, self.cfg(), test_land.URL)
+            launch.begin_reply(self.engine, self.cfg(), test_merge_by_tick.URL)
         self.assertEqual(start.call_args.kwargs["body_begun"], BEGUN)
 
     def test_a_line_from_before_that_says_no_sender_still_reads(self):

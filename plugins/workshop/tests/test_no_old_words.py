@@ -12,7 +12,8 @@ REPO = Path(__file__).resolve().parents[3]
 WORDS = re.compile(
     r"tickets?(?![a-z])|\bpark\b|parked|_park(?![a-z])|\bPark\b|landed|self[-_ ]review(?!ed)|self_reviewed|independent[-_ ](?:review|verdict)(?!er)"
     r"|grill-|draft[-_]plan|\bimplement\b|pause_(?:new|steps)_at|sent_back|prepare-medium|saved_names|lead_(?:answered|left|retried|acted)|(?-i:\[lead\])|\blead\.json|lead-proposals|lead-cost|wait-lead"
-    r"|markdown intent|intent file|landing[- ]from[- ]the[- ]tick",
+    r"|markdown intent|intent file|landing[- ]from[- ]the[- ]tick"
+    r"|land[-_]soon|landing_on|mark_landing|note_landing|saved_landing|landing_reads|engine_landing",
     re.IGNORECASE,
 )
 SENT_BACK = re.compile(r"(def test_\w*?)sent_back")  # plain words, as in the text on the screen
@@ -30,6 +31,10 @@ ALLOWED = {
     # The heading that older work items have above the original text.
     "docs/reference/work-items.md": {"ticket"},
     "plugins/workshop/workshop/sources.py": {"ticket"},
+    # The old name of a command, which still runs.
+    **dict.fromkeys((f"plugins/workshop/{name}" for name in ("workshop/command_list.py", "workshop/features/merge_soon.py", "workshop/features/merge_soon.md", "tests/test_old_command_name.py", "tests/test_command_help.py")), {"land-soon"}),
+    # A record of old measurements.
+    "tests/ci-parts-saved.txt": {"land_soon", "engine_landing"},
     **dict.fromkeys((f"plugins/workshop/tests/test_{name}.py" for name in ("adr", "reconcile_original_design_holds_heading", "reconcile_original_heading")), {"ticket"}),
     "plugins/workshop/tests/test_sources.py": {"ticket", "tickets"},
     # Telemetry.
@@ -82,7 +87,7 @@ class OldWords(unittest.TestCase):
     def test_the_search_finds_each_word(self):
         for word in ("tickets", "OLD_TICKET", "Park", "_park", "_park_lost", "parked", "unparked", "then.park", "landed", "landed_by_tick", "landed_as", "self-review", "self_review", "self_reviewed", "independent review", "independent_verdict", "independent-review",
                      "grill-plan", "draft-plan", "implement", "pause_new_at", "pause_steps_at", "sent_back", "sent_back_by", "ticket-solo", "prepare-medium", "saved_names", "lead_answered", "lead_left", "lead_retried", "lead_acted",
-                     "Markdown intent", "intent files", "Landing from the tick", "landing-from-the-tick"):
+                     "Markdown intent", "intent files", "Landing from the tick", "landing-from-the-tick", "land-soon", "land_soon", "landing_on", "mark_landing", "note_landing", "saved_landing", "landing_reads", "engine_landing"):
             with self.subTest(word):
                 self.assertTrue(WORDS.search(word))
         for word in ("parking", "sparkle", "send_backs", "send_back_cause", "implementation", "sent back", "lead_token_file", "work_item", "spark"):

@@ -12,11 +12,11 @@ from ..engine_base import MERGING, SECOND_CHECK, SECOND_VERDICTS, commit_key, la
 from ..engine_steps import SECURITY_NOTE, left_out
 from ..launch import begin_check, no_room
 from ..pipeline import RISKS, PipelineError
-from ..reason_codes import code_of
+from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
 from ..store import Run, read_state
-from ..without_me import landing, risk_now
+from ..without_me import merged_together, risk_now
 
 RISKS_LISTED = ("medium", "high")
 SENDER = "second-check"  # who a send-back is from, which is no step of the pipeline it goes back into
@@ -106,7 +106,7 @@ def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str,
         return ""
     if why := _broken(engine):
         return f"{url} waits for you: {why}. {YOURS}."
-    for layer in landing(engine, url):  # GitHub merges the PRs below this one along with it
+    for layer in merged_together(engine, url):  # GitHub merges the PRs below this one along with it
         mine = pr_key(layer) == pr_key(url)
         if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or _unrecorded(engine, cfg, name, layer, mark):
             return f"{layer} waits for you: {why}. {YOURS}."
@@ -460,7 +460,7 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
 
         run.step, run.phase, run.next_prompt = run.index_of("build"), "", rule["prompt"]  # where a retry goes on
         fresh_read.note_send_back(engine, run, [SENDER], once_at="build")
-        engine._stop_run(run, str(stop), code_of(stop))
+        engine._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
     engine.save(run)
     _acted(engine, run, "sent")  # after the save, so a tick killed between them sends it again
     engine.advance(run)

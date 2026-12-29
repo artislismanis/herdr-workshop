@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import board_acceptance_world as world  # noqa: E402
-import test_engine_landing as landing_tests  # noqa: E402
+import test_engine_after_merge as landing_tests  # noqa: E402
 from fakes import FakeSource  # noqa: E402
 from workshop import acting, owners, tools  # noqa: E402
 from workshop.boardview import full_pile, heading  # noqa: E402

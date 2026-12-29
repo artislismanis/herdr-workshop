@@ -32,7 +32,7 @@ CONSTANTS = {
     ("scorers",): scoring.KEYS,
     CELL: profiles.CELL_KEYS,
     STEP: pipeline.STEP_KEYS - REFUSED,
-    (*STEP, "then", "*"): pipeline.RULE_KEYS,
+    (*STEP, "then", "*"): pipeline.RULE_KEYS - {"word"},  # `expand` refuses it in a rule of a person
     (*STEP, "trial"): TRIAL,
     (*REPO, "without_me"): without_me.LISTS,
     (*REPO, "commands"): ("*",),

@@ -6,7 +6,7 @@ from typing import Any
 
 from .engine_base import STOPS, Stop
 from .engine_base import NUDGE
-from .reason_codes import RETRIES
+from .reason_codes import RETRIES, listed_word
 from .rules import CI, DIED, GITHUB, GONE, MISSING, QUIET, TIME, WATCH_MORE, Rule, match
 from .shell import limited_by
 from .store import Run
@@ -16,28 +16,28 @@ from .tools import KILL_GRACE
 class Rules:
     """The part of the engine that applies rule retries to a stop."""
 
-    def _stopped(self, run: Run, step: dict[str, Any], reason: str, code: str, ran: bool = False) -> None:
+    def _stopped(self, run: Run, step: dict[str, Any], reason: str, code: str, ran: bool = False, word: str = "") -> None:
         """A stop a rule can clear is tried again, and nobody hears of it. Any other stops the run, unless GitHub's limit caused it. `ran` says the step was under way, so its spend is looked at too."""
         if limit := limited_by(sys.exception()):
             self._wait_for_github(run, limit)
             return
         rule = None
         if run.restarted[:1] == [step["id"]] and isinstance(sys.exception(), STOPS) and not isinstance(sys.exception(), Stop):  # the restart itself failed, so the rule hasn't had its go
-            _, name, first = run.restarted
+            _, name, first, *kept = run.restarted  # a run saved by older code keeps no word
             logged = run.ruled.pop(f"{step['id']}:{name}", None)
             self.store.event(run, "check_failed", reason=f"{name} rule: {reason}", rule=name if logged else "")
-            reason, code = first, RETRIES[name][0]
+            reason, code, word = first, RETRIES[name][0], next((one for one in kept if listed_word(one)), "")
         else:
-            rule = self._rule_for(run, step, reason, code)
+            rule = self._rule_for(run, step, reason, code, word)
         if ran and step["kind"] == "agent" and rule != QUIET and (spend := self._ended_badly(run, step)):
             rule, reason = None, f"{reason}\n\n{spend}"
         if rule:
             try:
-                self._apply_rule(run, step, rule, reason)
+                self._apply_rule(run, step, rule, reason, word)
                 return
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=f"{rule.name} rule: {failed}")
-        self._stop_run(run, reason, code)
+        self._stop_run(run, reason, code, word=word)
 
     def _ended_badly(self, run: Run, step: dict[str, Any]) -> str:
         """Logs what a turn cut short has spent, or a restarted step's cost would never count towards the budget. Gives the words of a stop for spend, or nothing."""
@@ -48,8 +48,8 @@ class Rules:
                 self.store.event(run, "check_failed", reason=f"the spend of {step['id']}: {failed}")
         return self._over_budget(run, step, None)
 
-    def _rule_for(self, run: Run, step: dict[str, Any], reason: str, code: str) -> Rule | None:
-        rule = match(reason, code)
+    def _rule_for(self, run: Run, step: dict[str, Any], reason: str, code: str, word: str = "") -> Rule | None:
+        rule = match(reason, code, word)
         # A gate or a talk is yours, and closing a talk's agent is your choice. A talk frozen mid-turn is no one's choice.
         # A second check never carries on: features/second_check.md.
         if rule is None or run.check_of or step["kind"] == "gate" or step.get("interactive") and rule != QUIET or run.ruled.get(f"{step['id']}:{rule.name}", 0) >= rule.times:
@@ -78,7 +78,7 @@ class Rules:
         # Copilot's replies are set aside before they post, so a second go would drop the rest.
         return step["kind"] in ("draft_pr", "ci") or step["kind"] == "copilot" and run.phase == "asked"
 
-    def _apply_rule(self, run: Run, step: dict[str, Any], rule: Rule, reason: str) -> None:
+    def _apply_rule(self, run: Run, step: dict[str, Any], rule: Rule, reason: str, word: str) -> None:
         if rule == QUIET:
             self._nudge(run, step, rule, reason)
             return
@@ -103,7 +103,7 @@ class Rules:
             self._cut(run)["wake"] = run.resumes_at
         self._end_wait(run)
         if rule in (TIME, DIED, MISSING):
-            run.restarted = [step["id"], rule.name, reason]
+            run.restarted = [step["id"], rule.name, reason, word]
             if not run.wake_at:
                 return  # counted once it's under way, as it can still fail
         self._count_rule(run, step, rule.name)
@@ -111,7 +111,7 @@ class Rules:
 
     def _restart_under_way(self, run: Run) -> None:
         """Counts a restart a rule made at once. One it made after a wait was counted as the wait began."""
-        (at, name, reason), run.restarted = run.restarted, []
+        (at, name, reason, *_), run.restarted = run.restarted, []
         if run.phase and run.current["id"] == at and not run.ruled.get(f"{at}:{name}"):
             self._count_rule(run, run.current, name)
             self.store.event(run, "rule_retried", step=at, rule=name, reason=reason, until=0.0)

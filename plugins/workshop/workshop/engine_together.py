@@ -79,7 +79,7 @@ class Together:
             return ""
         if health["state"] != "OPEN":
             run.phase = ""
-            raise Stop(f"The PR is {health['state'].lower()}, so workshop won't go on past the reviews.", "changed")
+            raise Stop(f"The PR is {health['state'].lower()}, so workshop won't go on past the reviews.", "changed", word="pr-not-open")
         if health["head"] != ours:
             if findings and self.clock() - run.checks_at < CI_SETTLE:
                 return "pending"

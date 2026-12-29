@@ -1,7 +1,7 @@
-"""The one word that says why a run is stopped or held, for code to read: docs/reference/run-files.md, The reason code of a stop."""
+"""The code and the finer word that say why a run is stopped or held, for code to read: docs/reference/run-files.md, The reason code of a stop."""
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 UNKNOWN = "unknown"
 ON_HOLD = "on-hold"
@@ -132,9 +132,170 @@ OLD_TEXT = (
 NOT_A_CAP = r"watch:|\S+'s fixes failed twice|\S+ still says \S+ after \d+ tries|\S+ sent \d+ bad diffs for"  # `rounds`, but no round cap of a send-back
 
 
-def is_cap(reason: str, code: object) -> bool:
+class Word(NamedTuple):
+    """What the finer word of a stop says of it: docs/reference/run-files.md, The word of a stop."""
+
+    code: str
+    group: str  # in the figures
+    rule: str = ""  # the retry rule in rules.py that clears it
+    person: bool = False  # neither a rule nor the Operator retries it, as for `PERSON`
+    cap: bool = False  # a round cap of a send-back
+    card: bool = False  # a wait whose text is a card of workshop's
+
+
+ERROR_CODES = ("broken", "failed", "changed", "conflict", "rule", "github", UNKNOWN)
+ERROR_GROUPS = ("tool error", "CI", "Copilot", "conflict", "setup", "safety", "proof", "step failed", "round cap", "commit refused", "push refused", "report", "other")
+PASSING_GROUPS = ("tool error", "CI", "Copilot", "conflict")  # where a passing fault of GitHub gets its retry
+
+
+def _raw(code: str, group: str, end: str = "") -> str:
+    return f"raw-{code}-{group.lower().replace(' ', '-')}{end}"
+
+
+WORDS: dict[str, Word] = {
+    "gate": Word("gate", "rejected"),
+    "merge-offer": Word("gate", "rejected", card=True),
+    "rejected": Word("gate", "rejected", person=True),
+    "question": Word("question", "question"),
+    "denied": Word("denied", "question"),
+    "waiting": Word("question", "question", person=True),
+    "merge-ask": Word("question", "question", card=True),
+    "clash-ask": Word("clash", "other", card=True),
+    "trust-prompt": Word("question", "setup", person=True),
+    "needs-clarifying": Word("question", "question"),
+    "no-tests": Word("question", "blocked"),
+    "review-call": Word("question", "question", person=True),
+    "ci-call": Word("question", "CI"),
+    "budget": Word("budget", "budget"),
+    "fresh-read": Word("fresh-read", "fresh read"),
+    "rules-gate": Word("rule", "safety", person=True),
+    "rules-broken": Word("rule", "safety", person=True),
+    "rules-unchecked": Word("rule", "safety", person=True),
+    "protected-edit": Word("rule", "safety"),
+    "read-only-changed": Word("rule", "safety", person=True),
+    "left-behind": Word("rule", "safety"),
+    "review-edits": Word("rule", "safety", person=True),
+    "secret": Word("rule", "safety", person=True),
+    "adr-secret": Word("rule", "safety"),
+    "hooks-changed": Word("rule", "safety", person=True),
+    "hooks-unchecked": Word("rule", "safety"),
+    "work-item-changed": Word("rule", "safety"),
+    "no-checks": Word("failed", "CI"),
+    "ci-still-fails": Word("failed", "round cap", person=True),
+    "copilot-threads": Word("failed", "Copilot", person=True),
+    "step-failed": Word("failed", "step failed"),
+    "step-failed-changed": Word("failed", "step failed", person=True),
+    "aim-missed": Word("failed", "step failed", person=True),
+    "after-merge-failed": Word("failed", "step failed"),
+    "preflight": Word("failed", "login", person=True),
+    "nothing-changed": Word("failed", "nothing to do"),
+    "app-not-run": Word("failed", "blocked"),
+    "hidden-test-twice": Word("failed", "proof"),
+    "round-cap": Word("rounds", "round cap", person=True, cap=True),
+    "tries-spent": Word("rounds", "round cap", person=True),
+    "bad-diffs": Word("rounds", "round cap", person=True),
+    "fixes-failed": Word("rounds", "step failed", person=True),
+    "three-pushes": Word("rounds", "watch", person=True),
+    "conflict-call": Word("conflict", "conflict", person=True),
+    "conflict-again": Word("conflict", "stack", person=True),
+    "merge-open": Word("conflict", "conflict"),
+    "base-unmerged": Word("conflict", "commit refused", person=True),
+    "restack-failed": Word("conflict", "other", person=True),
+    "agent-gone": Word("broken", "agent gone", "agent gone"),
+    "time-limit": Word("broken", "time limit", "time limit"),
+    "time-limit-changed": Word("broken", "time limit", person=True),
+    "qa-died": Word("broken", "command died", "process died"),
+    "command-died": Word("broken", "command died"),
+    "command-died-changed": Word("broken", "command died", person=True),
+    "preflight-died": Word("broken", "command died", person=True),
+    "quiet": Word("broken", "quiet", "quiet"),
+    "deadline": Word("broken", "deadline"),
+    "ci-pending": Word("broken", "CI", "CI pending"),
+    "head-stale": Word("broken", "CI"),
+    "copilot-late": Word("broken", "Copilot", "Copilot"),
+    "copilot-off": Word("broken", "Copilot"),
+    "scan-failed": Word("broken", "tool error"),
+    "publish-failed": Word("broken", "tool error"),
+    "rerun-failed": Word("broken", "tool error"),
+    "move-failed": Word("broken", "commit refused"),
+    "adrs-uncommitted": Word("broken", "commit refused"),
+    "proof-files-held": Word("broken", "setup"),
+    "files-not-restored": Word("broken", "setup"),
+    "edit-stuck": Word("broken", "setup"),
+    "proof-lost": Word("broken", "proof"),
+    "never-opens": Word("broken", "nothing to do"),
+    "records-uncopied": Word("broken", "other"),
+    "check-lost": Word("broken", "other"),
+    "worktree-gone": Word("changed", "setup"),
+    "checked-out": Word("changed", "setup", person=True),
+    "below-gone": Word("changed", "stack", person=True),
+    "someone-pushed": Word("changed", "push refused", person=True),
+    "pushed-over": Word("changed", "push refused"),
+    "pr-not-open": Word("changed", "push refused"),
+    "off-branch": Word("changed", "push refused"),
+    "checkout-behind": Word("changed", "push refused"),
+    "push-unsure": Word("changed", "push refused"),
+    "merge-half": Word("changed", "conflict"),
+    "unmerged": Word("conflict", "commit refused", person=True),
+    "proof-blocked": Word("changed", "proof"),
+    "proof-changed-files": Word("changed", "proof", person=True),
+    "rework-unbacked": Word("changed", "report"),
+    "no-report": Word("report", "report", "no report"),
+    "api-error": Word("report", "report", "API error"),
+    "bad-report": Word("report", "report"),
+    "note": Word(ON_HOLD, "your note"),
+    "note-principal": Word(ON_HOLD, "other"),
+    "note-spend": Word(ON_HOLD, "budget"),
+    "note-cut": Word(ON_HOLD, "other"),
+    **{_raw(code, group, end): Word(code, group, person=bool(end)) for code in ERROR_CODES for group in ERROR_GROUPS for end in ("", "-yours")},
+    **{_raw("broken", group, "-github"): Word("broken", group, "GitHub") for group in PASSING_GROUPS},
+}
+
+
+def listed_word(word: object) -> bool:
+    """Any value a saved run or an old event can hold may be asked about."""
+    return isinstance(word, str) and word in WORDS
+
+
+def checked_word(word: str, code: str) -> str:
+    """Raises on a word that isn't in `WORDS`, or one for another code. A note keeps the word of the stop before it."""
+    if word and (not listed_word(word) or code not in (ON_HOLD, WORDS[word].code)):
+        raise ValueError(f"{word!r} isn't the word of a stop with the code {code!r}: see WORDS in workshop/reason_codes.py")
+    return word
+
+
+def error_word(reason: str, code: str) -> str:
+    """The word of a stop that no place in the code gave one, such as an error from a tool. Its text is read here, once."""
+    group = kind_of(reason, code, is_cap(reason, code))
+    group = group if group in ERROR_GROUPS else "other"
+    if any(phrase in reason for phrase in PERSON):
+        return _raw(code, group, "-yours")
+    if code == "broken" and group in PASSING_GROUPS and re.match(RETRIES["GitHub"][1], reason):
+        return _raw(code, group, "-github")
+    return _raw(code, group)
+
+
+def word_of(stop: BaseException, reason: str = "") -> str:
+    """The word of a stop that comes up as an error, which can be none for a `Stop`. `reason` is the text the run stops with, where that says more than the error does."""
+    word = getattr(stop, "reason_word", None)
+    return word if word is not None and reason in ("", str(stop)) else error_word(reason or str(stop), code_of(stop))
+
+
+def only_a_person(reason: str, word: object) -> bool:
+    """Whether neither a rule nor the Operator may retry a stop."""
+    return WORDS[word].person if listed_word(word) else any(phrase in reason for phrase in PERSON)
+
+
+def waiting(run: Any) -> bool:
+    """Whether a run stopped as its agent waits for an answer in its pane."""
+    return run.reason_word == "waiting" if listed_word(run.reason_word) else WAITING in run.reason
+
+
+def is_cap(reason: str, code: object, word: object = "") -> bool:
     """Whether a stop is a real round cap: work was sent back as often as it may be."""
-    return code == "rounds" and not re.match(NOT_A_CAP, reason)
+    if code != "rounds":
+        return False
+    return WORDS[word].cap if listed_word(word) else not re.match(NOT_A_CAP, reason)
 
 
 def own_code(run: Any) -> str:
@@ -166,8 +327,11 @@ def refused(run: Any) -> bool:
 
 def at_round_cap(run: Any) -> bool:
     """Whether the run's step stopped at its round cap."""
-    code = own_code(run)
-    return is_cap(run.reason, code) if code else bool(CAPPED.match(run.reason)) and run.reason.startswith(run.current["id"])
+    if code := own_code(run):
+        return is_cap(run.reason, code, run.reason_word)
+    if listed_word(run.reason_word):  # a note keeps the word, and can move the run to another step
+        return WORDS[run.reason_word].cap and run.capped_by == run.current["id"]
+    return bool(CAPPED.match(run.reason)) and run.reason.startswith(run.current["id"])
 
 
 def moved(run: Any) -> bool:
@@ -187,8 +351,10 @@ def read_only_changed(run: Any) -> bool:
     return stopped_as(run, "rule") and bool(re.match(rf"(\S+) (changed lockfiles: (?s:.*)\. \1 )?{READ_ONLY}", run.reason))
 
 
-def kind_of(reason: str, code: object = "", cap: object = None) -> str:
-    """The group of a stop in the figures. `cap` is `round_cap` of its event, as the text can be hidden."""
+def kind_of(reason: str, code: object = "", cap: object = None, word: object = "") -> str:
+    """The group of a stop in the figures. `cap` is `round_cap` of its event, as the text can be hidden. A stop with a `word` isn't read."""
+    if listed_word(word):
+        return WORDS[word].group
     said = next((kind for kind, words in KINDS if re.match(words, reason)), None)
     if not listed(code) or code not in BY_CODE or re.match(RAW_ERROR, reason) or said is None and code == "rounds" and cap is False:
         return said or "other"
@@ -206,18 +372,26 @@ def _read(reason: str, code: object) -> str:
     return code if listed(code) and code != UNKNOWN else old_code(reason)
 
 
-def wait_in_stops(reason: str, code: object) -> bool:
+def _wait_read(reason: str, code: object, word: object) -> tuple[object, bool]:
+    """The code of a wait, and whether it shows a card."""
+    return (code, WORDS[word].card) if listed_word(word) else (_read(reason, code), reason.startswith(CARD))
+
+
+def wait_in_stops(reason: str, code: object, word: object = "") -> bool:
     """Whether a wait is one of the stops in the figures."""
-    return _read(reason, code) in ("question", "denied", "budget") and not reason.startswith(CARD)
+    found, card = _wait_read(reason, code, word)
+    return found in ("question", "denied", "budget") and not card
 
 
-def wait_in_trial(reason: str, code: object) -> bool:
+def wait_in_trial(reason: str, code: object, word: object = "") -> bool:
     """Whether a wait counts as a stop of a trial arm. Waits for the budget or at a gate don't, though a card at a gate does."""
-    found = _read(reason, code)
-    return found != "budget" and (found != "gate" or reason.startswith(CARD))
+    found, card = _wait_read(reason, code, word)
+    return found != "budget" and (found != "gate" or card)
 
 
 def _capped(event: dict[str, Any]) -> bool:
+    if listed_word(word := event.get("reason_word")):
+        return is_cap(event["reason"], event.get("reason_code"), word)
     code, cap = _read(event["reason"], event.get("reason_code")), event.get("round_cap")
     return (code == "rounds" and cap) if isinstance(cap, bool) else is_cap(event["reason"], code)
 
@@ -232,6 +406,9 @@ def caps(events: list[dict[str, Any]]) -> dict[int, str]:
             last = e["step"]
             logged.add(last)
         elif e.get("held_as") == "stop" and _capped(e):
-            first = e["reason"].partition(" ")[0]
-            found[at] = first if first in logged or CAPPED.match(e["reason"]) else last
+            if listed_word(e.get("reason_word")):
+                found[at] = e.get("cap_step") or last
+            else:
+                first = e["reason"].partition(" ")[0]
+                found[at] = first if first in logged or CAPPED.match(e["reason"]) else last
     return found

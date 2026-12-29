@@ -140,7 +140,7 @@ def find(engine: Engine, run: Run, step: dict[str, Any], quiet: bool = False) ->
         if run.rules_hit.get(fault):
             return []
         run.rules_hit[fault] = False
-        raise Stop(f"{step['id']} ended, but {RULED} can't be checked: {bad}. Put that right, then retry.", "rule") from bad
+        raise Stop(f"{step['id']} ended, but {RULED} can't be checked: {bad}. Put that right, then retry.", "rule", word="rules-unchecked") from bad
     if not rules or not run.rules_from:
         return []
     since = run.rules_from[1]
@@ -183,7 +183,7 @@ def hold(engine: Engine, run: Run, step: dict[str, Any], hits: list[Hit]) -> Non
     run.pipeline["steps"].insert(run.step + 1, {"id": f"{step['id']}-rules", "stage": step.get("stage", ""), "kind": "gate", "report": step["id"], "rules": True, "go": "Accept the change", "change": "Say what to change", "ask": ask})
     run.until += bool(run.until)
     run.step, run.phase = run.step + 1, ""
-    engine._wait(run, ask, "rule")  # never _block, or a comment on the work item could answer it
+    engine._wait(run, ask, "rule", word="rules-gate")  # never _block, or a comment on the work item could answer it
 
 
 def release(run: Run) -> None:

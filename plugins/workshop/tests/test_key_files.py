@@ -11,11 +11,11 @@ import tomllib
 import unittest
 from unittest import mock
 
-import test_land
-import test_land_stack
-from test_land import GREEN, RUNNING, TOP, URL
+import test_merge_by_tick
+import test_tick_merge_stack
+from test_merge_by_tick import GREEN, RUNNING, TOP, URL
 from workshop import features
-from workshop.engine_base import CI_SETTLE, DROPPED, LANDING, MERGING, UPDATES, VERDICTS
+from workshop.engine_base import CI_SETTLE, DROPPED, TICK_MERGES, MERGING, UPDATES, VERDICTS
 from workshop.features import asks, key_files
 from workshop.merging import finish_merges, merge
 from workshop.shell import ToolError
@@ -69,7 +69,7 @@ class GitHub:
         return cfg
 
 
-class Keys(GitHub, test_land.Lands):
+class Keys(GitHub, test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.key_world()
@@ -210,7 +210,7 @@ class Keys(GitHub, test_land.Lands):
                     self.setUp()
                     self.saved(**entry)
                     if "tick" in entry:
-                        self.engine.store.write(LANDING, {URL: {"head": "a1", "ready": "a1"}})
+                        self.engine.store.write(TICK_MERGES, {URL: {"head": "a1", "ready": "a1"}})
                     change()
                     self.assertEqual(self.finish(), [])
                     self.assertIn("only a person merges", self.engine.store.read(DROPPED)[URL]["why"])
@@ -401,7 +401,7 @@ class Keys(GitHub, test_land.Lands):
         self.snapshot()
         self.holds("CLAUDE.md")
         self.tools.pr["isDraft"] = False
-        self.engine.store.write(LANDING, {URL: {"head": "", "ready": "a1"}})
+        self.engine.store.write(TICK_MERGES, {URL: {"head": "", "ready": "a1"}})
         self.tick()
         merges = [one for one in self.listed() if one.kind == "merge"]
         self.assertEqual(len(merges), 1)
@@ -492,7 +492,7 @@ class Keys(GitHub, test_land.Lands):
         self.assertEqual(len(seen), 6, seen)
 
 
-class Stacked(GitHub, test_land_stack.Stack):
+class Stacked(GitHub, test_tick_merge_stack.Stack):
     def setUp(self):
         super().setUp()
         self.key_world()
@@ -640,7 +640,7 @@ class Groups(unittest.TestCase):
             self.assertEqual([path for path in found if (sets_rules(path) or sets_checks(path)) and path not in listed], [], added)
 
 
-for cls, base in ((Keys, test_land.Lands), (Stacked, test_land_stack.Stack)):
+for cls, base in ((Keys, test_merge_by_tick.Lands), (Stacked, test_tick_merge_stack.Stack)):
     for name in [name for name in dir(base) if name.startswith("test_") and name not in cls.__dict__]:
         setattr(cls, name, None)  # its tests run in their own file
 del cls  # pytest would run its tests again under this name

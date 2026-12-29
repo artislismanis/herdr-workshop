@@ -12,6 +12,7 @@ plugins/workshop/tests/test_events.py
 plugins/workshop/tests/test_feature_commands.py
 plugins/workshop/tests/test_features.py
 plugins/workshop/tests/test_finding_1315_principal_folder.py
+plugins/workshop/tests/test_fresh_read_older_checks.py
 plugins/workshop/tests/test_fresh_read_stop_lists.py
 plugins/workshop/tests/test_github_limit.py
 plugins/workshop/tests/test_isolation.py
@@ -27,6 +28,7 @@ plugins/workshop/tests/test_principal_holds.py
 plugins/workshop/tests/test_principal_words.py
 plugins/workshop/tests/test_process_start.py
 plugins/workshop/tests/test_reason_code.py
+plugins/workshop/tests/test_reason_word.py
 plugins/workshop/tests/test_release_words.py
 plugins/workshop/tests/test_reload.py
 plugins/workshop/tests/test_role_names.py

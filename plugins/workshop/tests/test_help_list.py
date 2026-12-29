@@ -70,7 +70,7 @@ class TheList(Configured):
         self.assertTrue(lines[0].startswith("Usage: workshop <command>"), lines[0])
         self.assertEqual(lines[-1], LAST)
         self.assertEqual(headings(said), FIVE)
-        self.assertEqual(Counter(listed_forms(said)), Counter(form for form in every_form() if form.split()[0] not in HOOKS))
+        self.assertEqual(Counter(listed_forms(said)), Counter(form for form in every_form() if form.split()[0] not in HOOKS | command_list.OLD_NAMES))
         self.assertEqual([line for line in lines[1:-1] if line and line not in FIVE and not re.match(r"  \S", line)], [])
 
     def test_the_hook_commands_are_left_out_and_keep_their_help(self):
@@ -108,7 +108,7 @@ class TheList(Configured):
 
 class OnePlace(unittest.TestCase):
     def test_each_command_has_one_heading_or_is_a_hook(self):
-        self.assertEqual(faults(command_list.HEADINGS, command_list.HOOKS, every_command()), [])
+        self.assertEqual(faults(command_list.HEADINGS, command_list.HOOKS | command_list.OLD_NAMES, every_command()), [])
 
     def test_the_check_finds_each_way_to_break_the_rule(self):
         under = {"One": ("a", "b"), "Two": ("b", "h", "gone")}
@@ -122,7 +122,7 @@ class OnePlace(unittest.TestCase):
             pick.shuffle(forms)
             said = command_list.listed(forms)
             with self.subTest(forms):
-                self.assertEqual(Counter(listed_forms(said)), Counter(form for form in forms if form.split()[0] not in HOOKS))
+                self.assertEqual(Counter(listed_forms(said)), Counter(form for form in forms if form.split()[0] not in HOOKS | command_list.OLD_NAMES))
                 self.assertEqual(headings(said), [name for name in [*FIVE, "More"] if name in headings(said)])
                 self.assertEqual(sorted(listed_forms(said.partition("\nMore\n")[2])), sorted(made_up))
 

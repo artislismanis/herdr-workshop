@@ -9,8 +9,8 @@ from typing import Any
 from . import hidden
 from .engine_base import CHANGED, STEP_TIMEOUT, STOPS, Stop
 from .pipeline import REPO_PAIRS, REPO_STANDARDS
-from .proof import criteria, regression, resolved, proof_problems, weakened, weakenings, from_another
-from .reason_codes import code_of
+from .proof import criteria, earlier_fix, earlier_fix_problems, regression, resolved, proof_problems, weakened, weakenings, from_another
+from .reason_codes import code_of, error_word, word_of
 from .review import section, with_needs_you
 from .said import said_by
 from .shell import Offline
@@ -52,7 +52,7 @@ class Proof:
             if not (failed := self._failed_so_far(run)) or self._report(run, step).exists():  # a finished proof's report names them
                 raise
             reason = str(stop) if isinstance(stop, Stop) else self._prompt_failed(run, step, stop)
-            raise Stop(f"{reason}\n\n{failed}", code_of(stop)) from stop
+            raise Stop(f"{reason}\n\n{failed}", code_of(stop), word=word_of(stop, "" if isinstance(stop, Stop) else reason)) from stop
 
     def _failed_so_far(self, run: Run) -> str:
         """The done lines a pass at this stop would waive, on one line, as the stop's card shows only the first few. Empty where there are none."""
@@ -73,7 +73,7 @@ class Proof:
                 self._restore_proof(run, ended=True)
                 self._take_out_hidden(run)
             except STOPS as failed:
-                raise Stop(f"{stop}\n\nThe worktree still holds the base's files, as putting them back failed: {failed}. {self._how_to_restore(run)}", "broken") from failed
+                raise Stop(f"{stop}\n\nThe worktree still holds the base's files, as putting them back failed: {failed}. {self._how_to_restore(run)}", "broken", word=error_word(str(stop), "broken")) from failed
             raise
 
     def _restore_proof(self, run: Run, ended: bool = False) -> None:
@@ -110,7 +110,7 @@ class Proof:
         run.hidden_red = []  # before any stop, or a pass would take an earlier round's
         self._restore_proof(run)  # a tick that died partway may have left the base's files
         if left := self._take_out_hidden(run):  # and its copies
-            raise Stop(f"The hidden tests go where files were edited since proof laid its copies: {', '.join(left)}. Nothing was overwritten or removed. Commit or move them in {run.worktree}, then retry, or pass proof by hand, which runs no hidden test.", "changed")
+            raise Stop(f"The hidden tests go where files were edited since proof laid its copies: {', '.join(left)}. Nothing was overwritten or removed. Commit or move them in {run.worktree}, then retry, or pass proof by hand, which runs no hidden test.", "changed", word="proof-blocked")
         self._keep_earlier(self._report(run, step))
         (self.store.files(run) / EVIDENCE).unlink(missing_ok=True)
         text = self._built(run)
@@ -131,6 +131,7 @@ class Proof:
         if not run.commands.get("test"):  # before anything is asked of the builder or git
             self._proof_done(run, step, problems, "unverified. The repo has no `test` command, so the regression test wasn't run.", skipped=True)
             return
+        problems += earlier_fix_problems(text)
         test = regression(text)
         if not test:
             self._proof_done(run, step, [*problems, "The work item is a bug, and there's no `## Regression test` with a `Test:` line and a `Files:` line."])
@@ -141,7 +142,7 @@ class Proof:
         if problems:
             self._proof_done(run, step, problems)
         elif kept := self.tools.in_the_way(work, run.proof_tree, run.proof_base):
-            raise Stop(f"The proof's base run would write over files that git doesn't hold for this change, such as ignored ones: {', '.join(kept)}. Move them out of {work}, then retry.", "changed")
+            raise Stop(f"The proof's base run would write over files that git doesn't hold for this change, such as ignored ones: {', '.join(kept)}. Move them out of {work}, then retry.", "changed", word="proof-blocked")
         else:
             run.proof_laid, run.proof_test = True, test[0]  # pinned, so both runs are of the one test
             self.save(run)  # before a file moves, so a tick killed here still puts them back
@@ -170,10 +171,10 @@ class Proof:
         same, differs = self.tools.committed(work, folder / hidden.TREE, paths)
         if differs:
             run.hidden_notes = ["- Unverified: the hidden acceptance tests didn't run, as other files were where they go."]
-            raise Stop(f"The hidden tests go where committed files differ from them: {', '.join(differs)}. Nothing was overwritten. Rename the file in {work} and commit it, then retry. Or send the tests back with `workshop send-to {run.repo}/{run.key} {hidden.STEP}`, or pass proof by hand, which runs no hidden test.", "changed")
+            raise Stop(f"The hidden tests go where committed files differ from them: {', '.join(differs)}. Nothing was overwritten. Rename the file in {work} and commit it, then retry. Or send the tests back with `workshop send-to {run.repo}/{run.key} {hidden.STEP}`, or pass proof by hand, which runs no hidden test.", "changed", word="proof-blocked")
         if kept := hidden.in_the_way(work, paths, [*run.hidden_laid, *same]):
             run.hidden_notes = ["- Unverified: the hidden acceptance tests didn't run, as other files were where they go."]
-            raise Stop(f"The hidden tests go where files are that proof didn't put there: {', '.join(kept)}. Nothing was overwritten. Move or rename them in {work}, then retry, or pass proof by hand, which runs no hidden test.", "changed")
+            raise Stop(f"The hidden tests go where files are that proof didn't put there: {', '.join(kept)}. Nothing was overwritten. Move or rename them in {work}, then retry, or pass proof by hand, which runs no hidden test.", "changed", word="proof-blocked")
         run.hidden_laid = sorted({*run.hidden_laid, *paths})
         self.save(run)  # before a file is written, so a tick killed here doesn't take its own copies for someone else's
         hidden.lay(folder, work, paths)
@@ -236,7 +237,7 @@ class Proof:
         if rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule, "FAILED", f"See {report}.")
             return True
-        raise Stop(f"{step['id']} failed. See {report}.", "failed")
+        raise Stop(f"{step['id']} failed. See {report}.", "failed", word="step-failed")
 
     def _say_weakened(self, run: Run, step: dict[str, Any]) -> None:
         """Lists under Needs you what someone else's PR weakens in its tests, as nothing can be sent back. The whole PR, as one still in it still matters."""
@@ -295,16 +296,16 @@ class Proof:
             named = ", ".join(f"{path} (blob {blob})" if blob else f"{path} (gone)" for path, blob in edited)
             lost = f"\n\nThese files changed while the base's were laid: {named}. The change's files were put back over them. `git cat-file -p <blob> > <path>` gets an edit back."
         if not result:
-            raise Stop(f"The proof's {side} run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again.{lost}", "broken")
+            raise Stop(f"The proof's {side} run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again.{lost}", "broken", word="proof-lost")
         if edited:
-            raise Stop(f"The proof's {side} run can't be trusted, as the files under it changed. Retry to run it again.{lost}", "changed")
+            raise Stop(f"The proof's {side} run can't be trusted, as the files under it changed. Retry to run it again.{lost}", "changed", word="proof-blocked")
         self._restore_proof(run, ended=True)
         now = self.tools.proof_snapshot(work)
         if now != run.proof_tree:
             touched = ", ".join(self.tools.touched(work, run.proof_tree, now))
             raise Stop(
                 f"The proof's {side} run {CHANGED}: {touched}. The files before it are tree {run.proof_tree}, and now {now}. "
-                f"`git diff {run.proof_tree} {now}` shows the changes, `git show {run.proof_tree}:<path> > <path>` restores a file, and delete one that's new.", "changed"
+                f"`git diff {run.proof_tree} {now}` shows the changes, `git show {run.proof_tree}:<path> > <path>` restores a file, and delete one that's new.", "changed", word="proof-changed-files"
             )
         return result
 
@@ -330,7 +331,7 @@ class Proof:
         for at, entry in enumerate(self._hidden_tests(run)):
             result = _exit_result(self.store.record(run, f"proof-hidden-{at}.exit"))
             if not result:
-                raise Stop("A hidden test's run no longer has a readable exit code. Retry to run it again.", "broken")
+                raise Stop("A hidden test's run no longer has a readable exit code. Retry to run it again.", "broken", word="proof-lost")
             if result != "0":
                 ended = "ran past its time limit" if result == "timeout" else f"fails, with exit code {result}"
                 said = f"{self._done_line(run, entry['line'])}: its hidden test {ended}."
@@ -361,7 +362,7 @@ class Proof:
             return
         results = {name: _exit_result(self.store.record(run, f"proof-{name}.exit")) for name in ("base", "head")}
         if not results["base"]:  # read again, as a crash since can have emptied it
-            raise Stop("The proof's base run no longer has a readable exit code. Retry to run it again.", "broken")
+            raise Stop("The proof's base run no longer has a readable exit code. Retry to run it again.", "broken", word="proof-lost")
         problems = [GREEN_AT_BASE] if results["base"] == "0" else []
         if results["head"] != "0":
             problems.append("With the change the test " + ("ran past its time limit." if results["head"] == "timeout" else f"fails, with exit code {results['head']}."))
@@ -447,10 +448,13 @@ class Proof:
         uncovered = ["## Done lines no hidden test covers\n\n" + "\n".join(reasons)] if reasons else []
         by_hand = [f"## Failed on lines {f'{who} ' if who else ''}passed by hand, which sends nothing back\n\n" + "\n".join(lines) for who in dict.fromkeys(by for by, _ in waved or []) if (lines := [f"- {line}" for by, line in waved or [] if by == who])]
         report.write_text("\n\n".join(["# Proof", result, *listed, *by_hand, *(runs or []), *uncovered, f"VERDICT: {verdict}"]) + "\n", encoding="utf-8")
-        rows = criteria(self._built(run)) or []
+        built = self._built(run)
+        rows = criteria(built) or []
         if rows:
             table = "\n".join(f"| {row['criterion']} | {row['evidence'] or 'none given'} |" for row in rows)
-            evidence = ["# Evidence", "The builder's acceptance criteria and the evidence it gave for each. Judge each one yourself.", f"| Criterion | Evidence |\n|---|---|\n{table}", *([result, *(runs or [])] if run.bug else []), *uncovered]
+            lines = "\n".join(line for line, _ in earlier_fix(built).values())
+            claim = [f"## Earlier fix, as the builder says\n\n{lines}"] if lines else []
+            evidence = ["# Evidence", "The builder's acceptance criteria and the evidence it gave for each. Judge each one yourself.", f"| Criterion | Evidence |\n|---|---|\n{table}", *([result, *claim, *(runs or [])] if run.bug else []), *uncovered]
             (self.store.files(run) / EVIDENCE).write_text("\n\n".join(evidence) + "\n", encoding="utf-8")
         ran = results or {}
         self.store.event(run, "proof", bug=run.bug, unverified=sum(row["status"] == "unverified" for row in rows), skipped=skipped, base=ran.get("base", ""), head=ran.get("head", ""), hidden_failed=hidden_failed, passed_failed=len(waved or []))
@@ -464,7 +468,7 @@ class Proof:
         elif rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule, verdict, f"See {report}.")
         else:
-            raise Stop(f"{step['id']} failed. See {report}.", "failed")
+            raise Stop(f"{step['id']} failed. See {report}.", "failed", word="step-failed")
 
     def _rewritten(self, run: Run) -> bool:
         """Once a rewrite of hidden tests is in, the run goes back to `proof`. Whether it moved."""
@@ -482,7 +486,7 @@ class Proof:
         run.hidden_owed = False
         report = self._report(run, step)
         if not (rule := step.get("then", {}).get("FAILED")):
-            raise Stop(f"{step['id']} failed. See {report}.", "failed")
+            raise Stop(f"{step['id']} failed. See {report}.", "failed", word="step-failed")
         self._follow(run, step, rule, "FAILED", f"See {report}.")
 
     def _unverified(self, run: Run, events: list[dict[str, Any]]) -> list[str]:

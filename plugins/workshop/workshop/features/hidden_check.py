@@ -195,7 +195,7 @@ def rewrite(engine: Any, run: Run, step: dict[str, Any], wrong: dict[int, tuple[
         raise Stop(
             f"The check says a hidden test is wrong again, after workshop had it written again: {'; '.join(twice)}. Workshop writes none twice. "
             f"Why is in `{folder / REASONS}`. `workshop send-to {name} {hidden.STEP}` has the tests written again. {engine._failed_so_far(run)}",
-            "failed",
+            "failed", word="hidden-test-twice",
         )
     run.hidden_rewrites += texts.values()
     run.hidden_rewriting, run.hidden_owed = list(texts.values()), owed

@@ -14,7 +14,7 @@ These features add their own lines:
 - [Effort ladder](ladder.md#what-stats-count), by rung
 - [Blocking findings by cause](odd_cases.md)
 - [Overlaps between live builds](overlap_log.md)
-- [The time from the end of a run to its merge](land_soon.md#the-time-from-the-end-of-a-run-to-its-merge) by the tick
+- [The time from the end of a run to its merge](merge_soon.md#the-time-from-the-end-of-a-run-to-its-merge) by the tick
 - [Comments from people who don't steer](other_comments.md)
 
 `workshop stats --by-arm` splits each step on [trial](trial.md) by arm. It counts the bugs found after the review too. It ends with [a verdict](trial.md#read-the-verdict) for each trial.
@@ -59,7 +59,7 @@ These features add their own lines:
 - `send_back_causes`: source (`your-review`, `ai-review` or `copilot`) to cause to count. `unset` counts send-backs with no cause. An `ai-review` send-back gives what its [findings are traced to](odd_cases.md#what-caused-a-finding): `plan`, `build`, `test`, `work item`, `narrow format` or `unknown`.
 - `send_backs_per_merged`: each week with merges, to `merged`, `send_backs` and `per_work_item`. The name of a week is its Monday, as `YYYY-MM-DD` in UTC.
 - `security_rounds`: `before` and `after`, each with `runs`, `rounds` and `per_run`. `after` holds the runs where `security` reads before any work goes back. `rounds` counts the send-backs of `security` alone. `per_run` is null with no runs.
-- `stops`: the reason, such as `login`, to a count. It comes from [the reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) or the text of the stop.
+- `stops`: the reason, such as `login`, to a count. It comes from [the word of the stop](../../../../docs/reference/run-files.md#the-word-of-a-stop). A stop with no word goes by its code or text.
 - `retried_by_rule`: the rule to a count.
 - `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes`, `stops_measured` and `waits_left_out`. The median leaves out waits with no working time, and `waits_left_out` counts them. `median_wait_minutes` is null when no wait has working time.
 - `board`: what you did on the board, each figure with the count it rests on.
@@ -85,6 +85,6 @@ These features add their own lines:
 - `ladder_rungs`: rung to `taken`, `fixed` and `open` ([effort ladder](ladder.md)).
 - `finding_causes`: cause to a count of `blocking` findings, `unknown` included ([odd cases](odd_cases.md)).
 - `overlaps`: `total` and `found`, a list of `repo`, `runs`, `parts`, `seen` and `lead_seconds`. `lead_seconds` is null with no PR yet ([overlap log](overlap_log.md)).
-- `run_end_to_merge`: `median_minutes`, `slowest_minutes` and `merges`, for merges by the tick. It is null with no such merge ([the end of a run to its merge](land_soon.md#the-time-from-the-end-of-a-run-to-its-merge)).
+- `run_end_to_merge`: `median_minutes`, `slowest_minutes` and `merges`, for merges by the tick. It is null with no such merge ([the end of a run to its merge](merge_soon.md#the-time-from-the-end-of-a-run-to-its-merge)).
 - `hidden_checks`: answer to a count of done lines ([the check of a hidden test](hidden_check.md)).
 - `other_comments`: `summed`, `taken` and `usd` ([comments from people who don't steer](other_comments.md)).

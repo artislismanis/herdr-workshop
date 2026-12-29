@@ -249,11 +249,11 @@ def _go_on(engine: Engine, run: Run, work: Path, tip: str, health: dict[str, Any
     """The base is green. Its newest commit is merged in, for `ci` to push."""
     waited = run.red_base["head"]
     if health["state"] != "OPEN":
-        raise Stop(f"The PR is {health['state'].lower()}, so workshop won't push to it.", "changed")
+        raise Stop(f"The PR is {health['state'].lower()}, so workshop won't push to it.", "changed", word="pr-not-open")
     head = health["head"]
     if head not in (waited, engine.tools.head(work)):
         if not engine._workshops_update(run, head, lambda sha: sha == waited):
-            raise Stop(f"The PR's head is {head[:7]}, not the fix workshop pushed, so {MOVED}. Look before going on.", "changed")
+            raise Stop(f"The PR's head is {head[:7]}, not the fix workshop pushed, so {MOVED}. Look before going on.", "changed", word="someone-pushed")
         engine._move_to(run, work, head)
         run.end_base_wait()
         return
@@ -282,5 +282,5 @@ def _rerun(engine: Engine, run: Run, work: Path, checks: list[dict[str, str]]) -
         except Limited:
             raise
         except STOPS as failed:
-            raise Stop(f"The failed checks couldn't be rerun: {failed}", "broken") from failed
+            raise Stop(f"The failed checks couldn't be rerun: {failed}", "broken", word="rerun-failed") from failed
     run.started_at, run.watch_until = engine.clock(), 0.0

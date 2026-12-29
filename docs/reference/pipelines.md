@@ -202,10 +202,19 @@ There is one exception, for a run that builds a work item. Where every failed te
 GitHub starts no pull request workflow while a PR clashes with its base. That is why `ci` looks for a clash before it judges any check. It merges the base in. Where git can't do that alone, an agent runs the `fix-conflict` step, by the rules in [Keeping a PR green](../how-to/review-a-pr.md#keeping-a-pr-green). Then `qa` runs, workshop pushes the merge and `ci` waits afresh. An open PR waits for your go before that push.
 
 - `ci` fixes a clash up to three times in a run. The next clash stops the run. A `restack` conflict is not one of the three.
-- The work of an agent here or in `restack` needs a later review. Without one, [the tick](../../plugins/workshop/workshop/features/land.md#merges-by-the-tick) won't merge the PR.
+- The work of an agent here or in `restack` needs a later review. Without one, [the tick](../../plugins/workshop/workshop/features/merge_by_tick.md#merges-by-the-tick) won't merge the PR.
 - The run also stops where the agent needs your call, and names the files.
 - It stops too where the merge is not committed, or the branch was rebased.
 - A stacked PR is left to the restack. The run stops at the time limit if the PR still clashes.
+
+#### The fix check
+
+A fix often clears one fault and adds another. `fix.md` and `fix-check.md` ask the builder to look for that before the report. The other fix prompts do not.
+
+- The builder runs inputs on the old and new code. It mends any change it did not mean.
+- It lists each input under `## Fix check` in its report. Workshop never reads those rows.
+- The old version is the code the last review read. After a [second check](../../plugins/workshop/workshop/features/second_check.md), it is the commit that check read.
+- With no review on record, it is the commit the fix started on.
 
 #### Tests for blocking findings
 
@@ -216,6 +225,21 @@ The `proof` step, in `delivery`, `delivery-solo` and `gated`, checks the builder
 **A short turn to fix the table.** With a `proof` step, workshop reads the criteria table each time the builder finishes. Each fault of the table above is a fault of form, bar a failed row. So is a table with no rows. If a table has faults of form alone, workshop gives the same builder one turn. Workshop tells it to fix the report and change no code. The turn is no send-back, as it uses no round of `proof`. A table with a failed row gets no such turn. If a fault remains, `proof` sends the work back.
 
 For a bug, the `proof` step also runs the test itself, where the repo sets a `test` command. The task list says `Bug: yes` or `Bug: no`, and a work item the tracker marks a bug counts either way: a GitHub `bug` label or a Jira `Bug` issue type. The `build` prompt gives the command, and asks the builder to try the name in it. The builder names a regression test and its files under `## Regression test`, and workshop runs `test` twice in the run's worktree: first with the files as the base has them, plus those test files, then with the change. The test has to fail, or run past its time limit, at the base and pass with the change, or the work goes back to `build`. Each run gets the step's `minutes`, else `qa_minutes`, else 45. `ai-review` gets both runs' output in `evidence.md`. With the `acceptance-tests` step, `proof` then runs the [hidden acceptance tests](../how-to/change-a-pipeline.md#changing-how-a-step-works), whether or not the work item is a bug. Without a `test` command no test runs and no `## Regression test` is asked for: the bug's proof is `unverified`, which blocks nothing and is listed under Needs you.
+
+**The earlier fix.** A test of one case lets the bug come back in another form. In a repo with a `test` command, the builder of a bug fix searches the git log. They look for an earlier fix of the changed functions, or else the changed files.
+
+The builder writes what they found under `## Regression test`:
+
+- `Came back: no` and what they searched, or the earlier fix and its commit.
+- `Forms:`, only beside a named fix. It lists each form of the bug in the test, with `;` between them. One is from the earlier fix.
+
+Before any test runs, `proof` sends the work back for any of these:
+
+- `Came back:` is missing, or says only `yes` or `n/a`.
+- `no` has no search after it.
+- A named fix has fewer than two different `Forms:` entries. A comma doesn't split them.
+
+`proof` can't tell whether the lines are true. `ai-review` checks them against the test and the log. It reads them in `evidence.md`, marked as what the builder says.
 
 **Passed lines.** You can run `workshop override` on a run stopped at `proof`. It also passes each done line whose hidden test failed there. That lasts for the rest of the run, for bugs and other work items. The pass takes every such line, even where only one test is out of date. Read the `proof` report before you pass. A `proof` that stops partway has no report. The reason for the stop then has each done line that a pass would waive. `workshop explain` then gives each passed line and its note one row.
 

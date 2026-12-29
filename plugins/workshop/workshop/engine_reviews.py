@@ -8,9 +8,9 @@ from typing import Any
 
 from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
-from .engine_landing import unpushed_line
+from .engine_after_merge import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -144,13 +144,13 @@ class Reviews:
         text, why = self.reviewer_report(run)
         if why:
             run.step, run.phase = 0, ""  # a retry runs the review afresh, which sets this report aside
-            raise Stop(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report", word="bad-report")
         found, said = findings(text), (verdicts(text) or [""])[-1]
         if found is None or not run.read_head:
-            raise Stop(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report")
+            raise Stop(f"{report} has no readable `## Findings` section, so its verdict isn't acted on.", "report", word="bad-report")
         blocking = blocking_ids(text)
         if said != "PASS" and not blocking:
-            raise Stop(f"{report} says {said or 'nothing'} with no blocking finding.", "report")
+            raise Stop(f"{report} says {said or 'nothing'} with no blocking finding.", "report", word="bad-report")
         run.judged_at = stamp
         late = bool(blocking) and self._pr_merged(run)
         ends = {"outcome": "reviewed"} if blocking and not late else {}  # the run itself ends once its checkout is let go
@@ -175,7 +175,7 @@ class Reviews:
             f"Option 1: Approve and merge it at {run.read_head[:7]}.",
             "Option 2: Leave it unmerged, and say what to change.",
             "Recommendation: 1, as the review is clean.",
-        ]), "gate")
+        ]), "gate", word="merge-offer")
 
     def _pr_merged(self, run: Run) -> bool:
         """A failed read says no, so nothing ends on it."""
@@ -242,7 +242,7 @@ class Reviews:
             "Option 1: Yes. You read what merged, as workshop can't judge it." if why else "Option 1: Yes. You open a work item for the fix, as workshop opens none.",
             "Option 2: No. The code stays as it merged.",
             "Recommendation: 1, as no review stands behind the merge." if why else "Recommendation: 1, as the review calls it blocking.",
-        ]), "question")
+        ]), "question", word="merge-ask")
 
     def _gives_check(self, run: Run, step: dict[str, Any]) -> bool:
         """Whether this step writes the report of a second check, which is the last step of its run."""
@@ -271,7 +271,7 @@ class Reviews:
             why = "its checkout had moved to another commit."
         if why:
             run.step, run.phase = 0, ""  # the stop is at the check's step, where retry, answer and pass apply
-            raise Stop(f"{report} gave no valid verdict: {why}", "report")
+            raise Stop(f"{report} gave no valid verdict: {why}", "report", word="bad-report")
         if lacks:
             self.store.event(run, "downgraded", step=step["id"], ids=list(lacks), delivery=run.check_of)
         fault = "" if safe else "\n\n".join(blocking.values()) or "\n".join(section(text, "findings")).strip()
@@ -296,9 +296,11 @@ class Reviews:
         if lacks and delivery and delivery.begun <= run.begun:
             second_check.list_notes(self, delivery)
 
-    def _check_again(self, run: Run, what: str = "") -> Run:
+    def _check_again(self, run: Run, what: str = "", accept_hooks: bool = False) -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
         delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
+        if accept_hooks and run.hooks_pending:  # before the drop, which removes the checkout they're read from
+            self._accept_hooks(run)
         if what:
             self._intervened(run, what)
         if delivery:
@@ -426,7 +428,7 @@ class Reviews:
                     self.store.event(run, "check_failed", reason=str(failed))
                 return
             if self.tools.merging(work):  # committing now would stage the conflict markers
-                raise Stop("A merge is still in progress", "changed")
+                raise Stop("A merge is still in progress", "changed", word="merge-half")
             self._stop_off_branch(run, work)
             self._commit(run, work, f"Address review comments on {run.key.removeprefix('reply-')}")
             if self._push_adds(run, work) or self.tools.branch_secrets(work, run.base):
@@ -438,9 +440,9 @@ class Reviews:
                 return
             head = self._push_own(run, work)
             if (tip := self.tools.remote_tip(work, run.branch)) != head:
-                raise Stop(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed")
+                raise Stop(f"GitHub has {tip[:7] or 'no such branch'}, not {head[:7]}", "changed", word="push-unsure")
         except (Stop, *STOPS) as failed:
-            raise Stop(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed") from failed
+            raise Stop(f"The fixes in {work} may not be on GitHub: {str(failed).rstrip('.')}. Settle that there, then run workshop retry {run.repo}/{run.key}.", "changed", word="push-unsure") from failed
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
         protected_edit.list_files(self, run)
@@ -464,8 +466,11 @@ class Reviews:
         owner = next((r.key for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and not r.on_a_pr and not r.over), run.key)
         self._hold_approvals(run.repo, owner, run.pr)
 
-    def send_replies(self, run: Run) -> Run:
-        """Your go: fixes first, so a reply that says fixed is true when it lands. Sent ones are recorded, so a retry doesn't repeat them."""
+    def send_replies(self, run: Run, text: str | None, replies: list[dict[str, Any]]) -> Run:
+        """Your go: fixes first, so a reply that says fixed is true when it lands. Sent ones are recorded, so a retry doesn't repeat them.
+
+        `text` and `replies` are what you were shown, as an agent can write either file while you read: docs/how-to/review-a-pr.md.
+        """
         if not run.replying or run.stands != "finished":
             raise KeyError(f"{run.key} has no replies waiting")
         self._look_alikes(run)  # or the count below is 0, and a reply says fixed for a commit that never left
@@ -481,15 +486,15 @@ class Reviews:
         run.left_unpushed = 0
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
-        if (text := read_agent_file(body := self.store.files(run) / PR_BODY)) is not None:
+        if text is not None:
             self.tools.edit_pr_body(work, run.pr, protected_edit.with_files(self, run, text))
             self.store.event(run, "pr_body_updated", sent_by="go")
-            self._keep_earlier(body)  # sent once, so a retry or a later round doesn't send it again
+            self._keep_earlier(self.store.files(run) / PR_BODY)  # sent once, so a retry or a later round doesn't send it again
         else:
             protected_edit.list_files(self, run)
         source = self.source_for(run)
         fix = self.tools.head(work)[:7]
-        for reply in self.replies(run)[run.sent:]:
+        for reply in replies[run.sent:]:
             source.reply(run.key, reply["comment"], self._marked(reply["reply"]) + (f"\n\nFixed in {fix}." if reply.get("fixed") else ""))
             run.sent += 1
             self.save(run)

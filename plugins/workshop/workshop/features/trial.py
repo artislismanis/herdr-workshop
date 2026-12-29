@@ -138,7 +138,7 @@ def attempts(events: list[dict[str, Any]], since: str = "") -> Iterator[Attempt]
 
 
 def stops(events: list[dict[str, Any]]) -> int:
-    return sum(e.get("held_as") == "stop" or e.get("held_as") == "wait" and wait_in_trial(e["reason"], e.get("reason_code")) for e in events)
+    return sum(e.get("held_as") == "stop" or e.get("held_as") == "wait" and wait_in_trial(e["reason"], e.get("reason_code"), e.get("reason_word")) for e in events)
 
 
 def after_review(events: list[dict[str, Any]], builds: dict[int, T], since: str = "") -> tuple[dict[tuple[PR, T], set[tuple[str, str]]], set[tuple[PR, T, str]]]:
