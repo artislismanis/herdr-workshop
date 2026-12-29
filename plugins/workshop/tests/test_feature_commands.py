@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from test_features import added, run
+from test_features import added, listed_forms, run
 from workshop import __main__ as cli, features
 from workshop.features import protected_edit
 from workshop.launch import busy
@@ -84,9 +84,9 @@ class TwoBranches(Configured):
         self.git("merge", "-q", "--no-edit", "aaa")
         changed = self.git("diff", "--name-only", "main", "HEAD").split()
         self.assertEqual(changed, [f"plugins/workshop/workshop/features/{name}.{kind}" for name in ("aaa", "aab") for kind in ("md", "py")])
-        listed = cli.forms(self.workshop("help").strip())
+        forms = listed_forms(self.workshop("help"))
         for name in ("aaa", "aab"):
-            self.assertEqual(listed.count(f"{name} <[repo/]key>"), 1)
+            self.assertEqual(forms.count(f"{name} <[repo/]key>"), 1)
             self.assertIn(f"the lock has been held for {name} r/5 for", self.workshop(name, "r/5"))
 
 
@@ -123,11 +123,11 @@ class Marks(Configured):
 
 class Moved(Configured):
     def test_they_come_from_feature_files_and_help_lists_each_once(self):
-        listed = [form.split()[0] for form in cli.forms(run("help")[1])]
+        names = [form.split()[0] for form in listed_forms(run("help")[1])]
         for name in MOVED:
             self.assertNotIn(name, cli.COMMANDS)
             self.assertTrue(feature_commands()[name].reads)
-        self.assertEqual((listed.count("status"), listed.count("stats")), (1, 3))  # `stats --by-arm` and `--by-version` are forms of their own
+        self.assertEqual((names.count("status"), names.count("stats")), (1, 3))  # `stats --by-arm` and `--by-version` are forms of their own
 
     def test_their_help_prints_the_same_forms(self):
         self.assertEqual(run("status", "--help"), (0, "Usage: workshop status [--json]", ""))

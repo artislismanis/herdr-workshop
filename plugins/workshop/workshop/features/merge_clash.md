@@ -31,6 +31,18 @@ A pair never counts in two cases:
 
 A PR can change its base or stack with no new commit. For each pair that conflicts, every tick reads both bases and stacks again. If a read fails, the tick uses what it read last.
 
+### A PR that left the list
+
+A clash also goes once a PR leaves [the list of PRs](../../../../docs/reference/work-items.md#prs). Closed PRs drop off it. An untested pair goes too once one of its PRs leaves. Workshop keeps the saved result. Once the list has the PR again, its clash is back with no new trial.
+
+A missing PR drops no clash in three cases:
+
+- No read of the list has worked yet.
+- The last read failed.
+- The list holds 25 of your open PRs, the most its search gives.
+
+A `[prs] search` setting can leave an open PR out. You then see none of its clashes. The same is true of a new PR until the next read.
+
 ## Which PR to merge first
 
 The rules go in order. The first one that favours a PR decides.

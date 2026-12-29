@@ -16,7 +16,7 @@ class TagDuringPreflight(Case):
         run = self.engine.start("repo", "DE-1", self.root, "main", {"name": "x", "steps": steps}, self.source, commands={"qa": "make test", "preflight": "login"})
         self.assertEqual(self.tools.commands, ["login"])
         self.tools.shadow = WHY
-        (self.kept() / "qa.preflight").write_text("0\n", encoding="utf-8")
+        (self.records() / "qa.preflight").write_text("0\n", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual((self.tools.commands, run.stands, run.reason), (["login"], "stop", WHY))
 

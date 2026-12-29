@@ -8,7 +8,7 @@
 - The next `ai-review` and `security` prompts hold each note given to the run, closed ones too. A review that passed before the builder read the note runs again.
 - The reviews can pass with a note still unread. The run then goes back to the builder, which uses up no round.
 
-Where your note and the findings of a review differ, the builder follows yours. The text goes to the agents and to `answers.md` in the run folder. It never goes on the work item or in `events.jsonl`.
+Where your note and the findings of a review differ, the builder follows yours. The text goes to the agents and to [`answers.md`](../../../../docs/reference/run-files.md#records). It never goes on the work item or in `events.jsonl`.
 
 `workshop status` marks a run whose note still waits for a builder. In `--json` the mark is `unread_note`. `workshop start --restart` keeps an unread note with its mark, and drops a closed one.
 

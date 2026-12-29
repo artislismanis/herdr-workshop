@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +66,7 @@ class Landing:
 
     def land(self, run: Run) -> Run:
         """Follow a finished run's PR, so the work item shows where the review has got to."""
-        if not self.prod_due(run):
+        if not self.prod_due(run) or self.store.across_held():
             return run
         try:
             pr = self.tools.pr_state(run.pr)
@@ -92,6 +93,8 @@ class Landing:
 
     def follow_green(self, run: Run) -> Run:
         """A fix that went green says so until its PR merges or closes, which may happen with no delivery run to see it."""
+        if self.store.across_held():  # as in land(), which ends it
+            return run
         try:
             state = self.tools.pr_state(run.pr)["state"]
         except STOPS as failed:
@@ -135,7 +138,7 @@ class Landing:
         if run.worktree and self._shares_checkout(run):
             self._sweep_scratchpads(run)
             delivery = self._sharing(run)
-            panes = [pane for pane in (run.step_pane, "" if self._shares_pane(run) else run.pane) if pane]
+            panes = [pane for pane in (run.step_pane, "" if self._shares_pane(run) or self._unread_sharer(run) else run.pane) if pane]
             run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
             self.save(run)
             for pane in panes:  # last, as one can be the pane this is running in
@@ -364,22 +367,36 @@ class Landing:
         inside = livecheck.inner(where)
         check = livecheck.read_check(where)
         if check is None:
-            reason = "live check: check.json is missing or can't be read"
-            since_start = itertools.takewhile(lambda e: e["type"] != "live_check", reversed(self.store.events(run)))
-            if not any(e["type"] == "check_failed" and e.get("reason") == reason for e in since_start):  # once, as each tick would log it again
-                self.store.event(run, "check_failed", reason=reason)
+            self._live_unread(run, "check.json is missing or can't be read")
             return run
-        if not (where / livecheck.OVER).exists() and self.live_spent(run) >= check["budget"]:
+        if (where / livecheck.OVER).exists() or self.live_spent(run) >= check["budget"]:
             (where / livecheck.OVER).write_text("", encoding="utf-8")
-            for one in inside.all():
+            for one in inside.all():  # at each tick, so a run left out is dropped once its file is mended
                 if not one.over and (one.stands == "working" or self._live_stopped(one)):  # one waiting at its draft PR has delivered
                     self._live_workshop(run, where, "drop", one.key)
-        elif not (where / livecheck.OVER).exists() and not self.throttle.hold_steps():
+        elif not self.throttle.hold_steps():
             self._live_workshop(run, where, "tick")
         runs = inside.all()
-        if (where / livecheck.OVER).exists() or runs and not any(r.stands == "working" for r in runs):
+        if not self.live_held(run, inside.left_out) and ((where / livecheck.OVER).exists() or runs and not any(r.stands == "working" for r in runs)):
             self._live_done(run, run.current)
         return run
+
+    def live_held(self, run: Run, left_out: list[Path]) -> bool:
+        """Whether the check waits, as the file of a run inside can't be read: it gives no verdict and starts no agent. Past the budget, its agent ends too."""
+        if not left_out:
+            return False
+        self._live_unread(run, f"{left_out[0]} can't be read, so there is no verdict yet")
+        if run.phase != "finished" and (livecheck.folder(self.store, run.repo, run.key) / livecheck.OVER).exists():
+            self._let_go(run, keep=False)
+            run.phase = "finished"
+            self.save(run)
+        return True
+
+    def _live_unread(self, run: Run, why: str) -> None:
+        reason = f"live check: {why}"
+        since_start = itertools.takewhile(lambda e: e["type"] != "live_check", reversed(self.store.events(run)))
+        if not any(e["type"] == "check_failed" and e.get("reason") == reason for e in since_start):  # once, as each tick would log it again
+            self.store.event(run, "check_failed", reason=reason)
 
     def _live_workshop(self, run: Run, where: Path, *argv: str) -> None:
         try:
@@ -393,14 +410,18 @@ class Landing:
         return one.stands == "stop" or one.how in ("dropped", "closed") or one.stands == "wait" and not one.pr
 
     def _live_done(self, run: Run, step: dict[str, Any]) -> None:
-        """Ends the check: workshop reads the runs inside and decides the verdict, writes `live-check.md`, says it on the work item, and ends the run or keeps its `release` gate."""
+        """Ends the check: workshop reads the runs inside and decides the verdict, writes `live-check.md`, says it on the work item, and ends the run or keeps its `release` gate. While the file of a run inside can't be read, it gives no verdict and the check waits."""
         where = livecheck.folder(self.store, run.repo, run.key)
         check = livecheck.read_check(where)
         if check is None:
             self._wait(run, "The live check lost its `check.json`, so workshop can't read the runs inside.", "broken")
             self.save(run)
             return
-        runs, spent = livecheck.inner(where).all(), self.live_spent(run)
+        inside = livecheck.inner(where)
+        runs, spent = inside.all(), self.live_spent(run)
+        if self.live_held(run, inside.left_out):
+            run.phase = run.phase or "finished"  # the turn of its agent is over, so the step goes on from the report
+            return
         stopped = [r for r in runs if self._live_stopped(r)]
         for one in runs:
             if one.stands == "working" and not (where / livecheck.OVER).exists():
@@ -563,6 +584,8 @@ class Landing:
             return
         work, panes = Path(run.worktree), [pane for pane in (run.pane, run.step_pane) if pane]
         try:
+            if why := self._unread_sharer(run):
+                raise ToolError(why)
             if any(self.tools.pane_agent_active(pane) for pane in panes):
                 raise ToolError("its agent is at work")
             pr = self.tools.pr_state(run.pr) if run.pr else {}
@@ -574,7 +597,8 @@ class Landing:
             self._check_unseen(run)
             if lone := self.tools.lone_commit(work, run.pr, pr.get("headRefOid", "")):
                 raise ToolError(f"it has {lone[:12]}, a commit found nowhere else")
-            self._check_unused(run, work)
+            reviews = self._check_unused(run, work)
+            panes += reviews
             beside = bool(panes) and self.tools.panes_beside(panes)
             unmerged, tree = self._unmerged(run), run.checking or run.reviewed or self.tools.snapshot(work)
             if not self.source_for(run).closed(run.key):  # read before the lock, and opened again since
@@ -587,7 +611,7 @@ class Landing:
         if stopped:
             run.checking = tree  # the drop files the findings by it, and has no worktree to take it from
             self._drop(run, WORK_ITEM_CLOSED, person=False, clear=False)
-        self._forget_checkout(run, beside)
+        self._forget_checkout(run, beside, reviews)
 
     def _dropped(self, run: Run) -> bool:
         """Whether you dropped it since it last started. One dropped after its merge never says so in `how`."""
@@ -636,10 +660,13 @@ class Landing:
         said = next((e["reason"] for e in reversed(self.store.events(run)) if e["type"] == "kept_worktree"), "")
         return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
-    def _check_unused(self, run: Run, work: Path) -> None:
-        """Raises where a program runs in the checkout, or where workshop can't check."""
-        if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane]):
+    def _check_unused(self, run: Run, work: Path) -> list[str]:
+        """Raises where a program runs in the checkout, or where workshop can't check. Gives the review panes of the run and of any other run on its PR, which close with the checkout."""
+        saved = [*run.review_panes, *(pane for one in self.store.all() if run.pr and one.pr == run.pr for pane in one.review_panes)]
+        reviews = self.tools.review_panes(run.pane, work, run.branch, saved) if saved or not run.saves_panes else []
+        if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane], reviews):
             raise ToolError(f"a process still runs in it: {held[0]}")
+        return reviews
 
     def _say_kept(self, run: Run, why: str) -> None:
         """Logs why the checkout stays, once. A line from before the last stop or claim is old."""
@@ -654,6 +681,8 @@ class Landing:
         self._sweep_scratchpads(run)  # first, as the transcripts that name them are found by the checkout
         over = dropped or run.merged_by or run.how in ("merged", "closed")
         try:
+            if why := self._unread_sharer(run):
+                raise ToolError(why)
             if run.check_of:  # a throwaway checkout of a commit the clone has, with nothing in it to keep
                 if Path(run.worktree).is_dir():
                     self.tools.remove_checkout(Path(run.repo_path), Path(run.worktree))
@@ -682,10 +711,10 @@ class Landing:
             one = run.set_aside.pop()
             run.worktree, run.branch, run.pane, run.step_pane, run.unremoved = one["worktree"], one["branch"], one["pane"], one["step_pane"], True
 
-    def _forget_checkout(self, run: Run, beside: bool = False) -> None:
+    def _forget_checkout(self, run: Run, beside: bool = False, reviews: Sequence[str] = ()) -> None:
         """Forgets a checkout that has gone, and closes its workspace. Where another pane is `beside` those of the run, only those close."""
         self._forget_settings(run.worktree)
-        pane, panes = run.pane, [pane for pane in (run.step_pane, run.pane) if pane]
+        pane, panes = run.pane, [pane for pane in dict.fromkeys((run.step_pane, *reviews, run.pane)) if pane]
         run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
         self.store.event(run, "tidied", path=run.tidied_from)
         self._bring_back(run)

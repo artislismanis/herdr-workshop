@@ -9,7 +9,7 @@ from .. import risk, sizing
 from ..engine import Engine
 from ..engine_base import STOPS
 from ..finishing import on_its_own
-from ..launch import being_prepared, prepare_source, running
+from ..launch import being_prepared, prepare_source, slots_used
 from ..shell import ToolError
 from ..sources import PrepareSource, left_queue, make_source, needs_labels, takes_labels
 from ..store import SNAPSHOT, read_state
@@ -209,7 +209,7 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Starts the job where the last poll saw a queued work item that lacks a label. It makes no call of its own."""
     idle = read_state(engine.store, STATE).get("idle", {})
     passed = set(idle.get("work_items", [])) if idle.get("until", 0) > engine.clock() else set()
-    if set(_flagged(engine, cfg)) - passed and not _waiting(engine) and not engine.throttle.hold_new(len(running(engine))):
+    if set(_flagged(engine, cfg)) - passed and not _waiting(engine) and not engine.throttle.hold_new(slots_used(engine)):
         on_its_own("rate")
 
 

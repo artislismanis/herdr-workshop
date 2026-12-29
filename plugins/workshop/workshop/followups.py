@@ -62,7 +62,7 @@ def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, 
     """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open."""
     held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
     held |= {d["finding"] for d in old_faults(engine, run)}
-    found = ledger.load(engine.store.files(run) / ledger.FILE)
+    found = ledger.load(engine.store.record(run, ledger.FILE))
     return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
 
 
@@ -113,9 +113,8 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
     looked, found = {*state.get("looked", []), *(one["id"] for one in saved if "id" in one)}, []
     for event in engine.store.history():
         ref = f"{event['repo']}/{event['key']}"
-        if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not engine.store.exists(event["repo"], event["key"]):
+        if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not (run := engine.store.peek(event["repo"], event["key"])):
             continue
-        run = engine.store.load(event["repo"], event["key"])
         if not (new := due(engine, run, state)):
             found.append({"id": ref, "none": True})
             continue

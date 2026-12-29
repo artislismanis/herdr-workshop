@@ -18,7 +18,7 @@ class PrincipalNote(Clashes):
         with mock.patch.object(note, "deliver"):
             self.look()
         other = self.load("DE-1")
-        answers = (self.engine.store.files(other) / "answers.md").read_text(encoding="utf-8")
+        answers = self.engine.store.record(other, "answers.md").read_text(encoding="utf-8")
         self.assertIn(OURS, answers)
         self.assertNotIn("A person", answers)
         for step in ("build", "ai-review"):

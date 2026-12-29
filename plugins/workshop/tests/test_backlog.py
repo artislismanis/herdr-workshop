@@ -164,6 +164,8 @@ class Tick(unittest.TestCase):
         engine = mock.Mock()
         engine.tools.reads = Counter()
         engine.store.all.return_value = [mock.Mock(stands="working", blocked_at=0, worktree="")]
+        engine.store.left_out = engine.store.missing.return_value = []
+        engine.store.across_held.return_value = ""
         engine.store.read.return_value = {}
         engine.clock.return_value = 0.0
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +192,7 @@ if __name__ == "__main__":
 class OperatorOutsideTheLock(unittest.TestCase):
     def apply(self, asked_now: str) -> mock.Mock:
         engine = mock.Mock()
-        engine.store.load.return_value.hold_reason = ""
+        engine.store.peek.return_value.hold_reason = ""
         engine.store.read.return_value = {}
         with mock.patch.object(cli.operator, "question", return_value=asked_now), mock.patch.object(cli.operator, "settle") as settle:
             cli.ask_operator(engine, {}, [("r", "1", "question", {"question": "Which table?"})])

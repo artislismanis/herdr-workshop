@@ -11,7 +11,7 @@ from ..blocking import queue_of
 from ..boardview import ago, data_line
 from ..engine import Engine
 from ..engine_base import LANDING_HELD
-from ..launch import load_held, running, state_root, your_pile
+from ..launch import load_held, slots_used, state_root, your_pile
 from ..merging import landing_on
 from ..store import run_fields
 from . import Command, asks, leftovers
@@ -28,7 +28,7 @@ def _counts(engine: Engine, cfg: dict[str, Any]) -> tuple[dict[str, int], str]:
 
 def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> None:
     runs = [run for run in engine.store.all() if not run.cleared]
-    held = engine.throttle.hold_new(len(running(engine))) or your_pile(engine, cfg) or load_held(cfg)
+    held = engine.throttle.hold_new(slots_used(engine)) or your_pile(engine, cfg) or load_held(cfg)
     file = state_root() / "skipped.json"
     found = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
     skipped = queue_of(engine, cfg).reasons({work_item: reason for work_item, reason in found.items() if not engine.store.exists(*work_item.split("/", 1))})
@@ -58,6 +58,8 @@ def show_status(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -> N
     for run in runs:
         if run.stands == "finished" and not (run.outcome or run.on_a_pr or run.independent) and (why := holds.get(run.pr)):
             print(f"unmerged {run.repo}/{run.key} {' '.join(why.split())}")
+    for path in engine.store.left_out:
+        print(f"left out  {path} can't be read, see workshop doctor")
     for ref, why in kept.items():
         print(f"kept     {ref} {why}")
     for path, why in copies.items():

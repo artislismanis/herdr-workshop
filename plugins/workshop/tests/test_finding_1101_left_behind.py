@@ -19,7 +19,7 @@ class LeftBehind(test_protected_edit.Edits):
             with mock.patch.object(protected_edit, "_keep_applied", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
                 self.command(digest)
         folder = self.kept()
-        (folder / "answers.md").write_text("An earlier answer\n")
+        (self.records() / "answers.md").write_text("An earlier answer\n")
         folder.chmod(0o500)
         self.addCleanup(folder.chmod, 0o700)
         self.assertEqual(self.command(digest)[0], 0)

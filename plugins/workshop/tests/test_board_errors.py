@@ -41,7 +41,7 @@ class Errors(World):
     def logged(self):
         return [e for e in self.store.log.read() if e["type"] == "board_error"]
 
-    def bad(self, text="{"):
+    def bad(self, text='{"format": 99}'):  # a file that's only broken is left out, so a read works
         self.store.path("r", "9").write_text(text, encoding="utf-8")
         self.touched(self.store.root / "runs")
 
@@ -62,7 +62,7 @@ class Reads(Errors):
         self.bad()
         self.loop(lambda: None, lambda: None, lambda: ord("q"))
         self.assertEqual(self.shown(), before)
-        self.assertIn("trying again. JSONDecodeError", self.screen())
+        self.assertIn("trying again. UnknownFormat", self.screen())
         self.assertEqual((len(self.saved()), len(self.logged())), (1, 1))
         self.assertIn("Traceback", self.saved()[0]["trace"])
         self.assertEqual(self.logged()[0]["file"], str(self.store.root / board_errors.FILE))
@@ -262,7 +262,7 @@ class Rules(Errors):
         self.bad()
         with mock.patch.object(board_errors, "write_json", side_effect=OSError("full")):
             self.assertFalse(self.board.reload())
-        self.assertIn("JSONDecodeError", self.board.unreadable)
+        self.assertIn("UnknownFormat", self.board.unreadable)
 
     def test_nothing_is_written_while_a_saved_file_has_an_old_format(self):
         chance = random.Random(1560)

@@ -54,7 +54,7 @@ class Concluding(Case):
         run = self.engine.retry(self.held_after_rounds(), "Use v2")
         self.assertEqual(run.stands, "working")
         self.assertNotIn("ai-review", run.loops)
-        self.assertIn("A: Use v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Use v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertIn("[ai] Retrying ai-review. Use v2", self.source.reports)
         run = self.finish_agent(run, "ws-fd420d-de-1-ai-review-4", "ai-review", "VERDICT: CHANGES_NEEDED\n")
         self.assertEqual((run.stands, run.current["id"]), ("working", "build"))
@@ -245,7 +245,7 @@ class Interventions(Case):
         (self.kept() / "ask.md").write_text("Ask: Stale?\n", encoding="utf-8")
         (self.kept() / "hidden-tests").mkdir()
         (self.kept() / "hidden-tests" / "manifest.json").write_text("{}", encoding="utf-8")
-        (self.kept() / "answers.md").write_text("A: keep", encoding="utf-8")
+        (self.records() / "answers.md").write_text("A: keep", encoding="utf-8")
         again = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, restart=True)
         self.assertIn(run.step_pane, self.tools.closed)
         self.assertNotIn(again.step_pane, (run.step_pane,))
@@ -253,7 +253,7 @@ class Interventions(Case):
             self.assertFalse((self.kept() / gone).exists(), gone)
         self.assertTrue((self.kept() / "hidden-tests" / "earlier" / "1" / "manifest.json").exists())
         self.assertTrue((self.kept() / "tasks-1.md").exists())
-        self.assertTrue((self.kept() / "answers.md").exists())
+        self.assertTrue((self.records() / "answers.md").exists())
         self.assertEqual((again.stands, again.current["id"]), ("working", "tasks"))
 
     def test_each_gate_answer_names_the_gate_it_was_given_at(self):
@@ -511,7 +511,7 @@ class PlanningAgain(Case):
         self.source.get = lambda key: WorkItem(key, f"{word} title", f"{word} body", context=context)
 
     def read(self, name):
-        return (self.kept() / name).read_text(encoding="utf-8")
+        return self.engine.store.file(self.engine.store.load("repo", "DE-1"), name).read_text(encoding="utf-8")
 
     def planned(self):
         return self.finish_agent(self.start(), "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
@@ -545,7 +545,7 @@ class PlanningAgain(Case):
     def test_a_restart_plans_from_the_work_item_as_it_reads_now(self):
         self.work_item("Old comment", "Old")
         self.planned()
-        (self.kept() / "answers.md").write_text("A: keep", encoding="utf-8")
+        (self.records() / "answers.md").write_text("A: keep", encoding="utf-8")
         self.work_item("New comment")
         self.agent_at_work()
         started = len(self.tools.started)

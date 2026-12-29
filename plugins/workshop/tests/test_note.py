@@ -350,7 +350,7 @@ class DoneLines(Noted):
         self.to_build()
         with mock.patch.object(self.engine, "save", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.leave("--done-line", "1", NEW)
-        answers_md = self.kept() / "answers.md"
+        answers_md = self.records() / "answers.md"
         self.assertNotIn(NEW, answers_md.read_text(encoding="utf-8") if answers_md.exists() else "")
         self.assertNotIn(NEW, self.file("tasks.md"))
         self.leave("--done-line", "1", NEW)

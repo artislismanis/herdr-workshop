@@ -85,7 +85,7 @@ class AtCi(Conflicts):
         return self.finish_agent(run, run.step_agent, "fix-conflict", "VERDICT: FIXED\n")
 
     def qa_fails(self, run):
-        (self.kept() / "qa.exit").write_text("1\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("1\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def passes(self, run):

@@ -188,6 +188,11 @@ def run(*argv):
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
+def listed_forms(said):
+    """The forms in the list `workshop help` prints."""
+    return [line[2:] for line in said.splitlines() if line.startswith("  ")]
+
+
 class Added(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -201,7 +206,7 @@ class Added(unittest.TestCase):
     def test_its_command_runs_and_help_prints_its_usage(self):
         with added(echo=ECHO):
             self.assertEqual(run("echo", "hi"), (0, "echo hi", ""))
-            self.assertIn("echo <word>", cli.forms(run("help")[1]))
+            self.assertIn("echo <word>", listed_forms(run("help")[1]))
             code, out, err = run("echo")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("echo <word>", err)

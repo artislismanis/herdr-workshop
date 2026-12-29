@@ -18,7 +18,7 @@ class LeftUnreadable(test_protected_edit.Edits):
         self.digest = self.ask(FITS_TWICE).edit_digest
         self.folder = self.kept()
         self.file = self.folder / "protected-edit.md"
-        (self.folder / "answers.md").write_text("An earlier answer\n")
+        (self.records() / "answers.md").write_text("An earlier answer\n")
         self.addCleanup(self.folder.chmod, 0o700)
 
     def rights(self, folder, file):

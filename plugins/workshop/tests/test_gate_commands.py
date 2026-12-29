@@ -198,7 +198,7 @@ class GateCommands(test_send_to.Sends):
         self.assertIn("isn't built on that answer", self.refused("approve", "Something else"))
         self.assertIn('Run `workshop approve repo/DE-1 "Fix the total now."`', self.refused("send-to", "tasks", "Fix the total now."))
         self.sends("approve", "Fix the total now")
-        self.assertIn("A: Fix the total now.", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Fix the total now.", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_the_exact_words_of_a_no_never_say_the_yes_they_look_like(self):
         for no in ("Fix the total now?", "fix the total now.", "Start building."):
@@ -219,7 +219,7 @@ class GateCommands(test_send_to.Sends):
                 (self.kept() / "tasks.md").write_text(f"## Decision\n\n{card}\nVERDICT: READY\n", encoding="utf-8")
                 self.assertIn(f"`{said}` fits more than one option of repo/DE-1, so nothing was approved.", self.refused("approve", said))
                 self.sends("send-to", "tasks", said)
-                self.assertIn(said, (self.kept() / "feedback.md").read_text(encoding="utf-8"))
+                self.assertIn(said, (self.records() / "feedback.md").read_text(encoding="utf-8"))
 
     def test_only_the_full_label_or_the_own_words_of_an_option_pick_it(self):
         """On made-up sets of options that look alike, typed at each way to answer. Words that name no option whole, or two that differ, pick none."""

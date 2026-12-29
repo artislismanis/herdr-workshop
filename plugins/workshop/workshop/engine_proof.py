@@ -9,7 +9,7 @@ from typing import Any
 from . import hidden
 from .engine_base import CHANGED, STEP_TIMEOUT, STOPS, Stop
 from .pipeline import REPO_PAIRS, REPO_STANDARDS
-from .proof import criteria, regression, resolved, table_problems, weakened, weakenings, from_another
+from .proof import criteria, regression, resolved, proof_problems, weakened, weakenings, from_another
 from .reason_codes import code_of
 from .review import section, with_needs_you
 from .said import said_by
@@ -114,7 +114,7 @@ class Proof:
         self._keep_earlier(self._report(run, step))
         (self.store.files(run) / EVIDENCE).unlink(missing_ok=True)
         text = self._built(run)
-        problems = table_problems(criteria(text))
+        problems = proof_problems(text)
         work = Path(run.worktree)
         problems += self._unwaved(run, weakenings(self.tools.test_edits(work, self.tools.fork_point(work, run.base))))
         run.hidden_entries, run.hidden_notes = [], [NOT_REACHED] if hidden.in_pipeline(run.pipeline) else []
@@ -253,8 +253,8 @@ class Proof:
 
     def _run_test(self, run: Run, step: dict[str, Any], side: str, test: str) -> None:
         files, phase = self.store.files(run), f"proof-{side}"
-        log, finished = (hidden.command_file(files, phase, suffix) for suffix in ("log", "exit"))
-        finished.parent.mkdir(exist_ok=True)
+        log, finished = hidden.command_file(files, phase, "log"), self.store.record(run, f"{phase}.exit")
+        log.parent.mkdir(exist_ok=True)
         finished.unlink(missing_ok=True)
         # No bytecode, as a file swapped within a second can keep its size, and Python would run the old one.
         env = {"TEST": test, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -268,8 +268,8 @@ class Proof:
 
     def _test_ended(self, run: Run, step: dict[str, Any]) -> str:
         """The exit code, or `timeout`, of the test now running, with the change's files back and unchanged. Empty while it runs."""
-        files, side = self.store.files(run), run.phase.removeprefix("proof-")
-        finished = hidden.command_file(files, run.phase, "exit")
+        side = run.phase.removeprefix("proof-")
+        finished = self.store.record(run, f"{run.phase}.exit")
         work = Path(run.worktree)
         # Asked before the file is read, as the command can end in between.
         alive = bool(run.command_pid and self.tools.running(run.command_pid, run.command_started))
@@ -305,7 +305,7 @@ class Proof:
         return result
 
     def _proof_ran(self, run: Run, step: dict[str, Any]) -> None:
-        files, side = self.store.files(run), run.phase.removeprefix("proof-")
+        side = run.phase.removeprefix("proof-")
         if not (result := self._test_ended(run, step)):
             return
         if side.startswith("hidden-") and result != "0":
@@ -324,7 +324,7 @@ class Proof:
         problems: dict[int, str] = {}
         passed: list[tuple[str, str]] = []
         for at, entry in enumerate(self._hidden_tests(run)):
-            result = _exit_result(hidden.command_file(self.store.files(run), f"proof-hidden-{at}", "exit"))
+            result = _exit_result(self.store.record(run, f"proof-hidden-{at}.exit"))
             if not result:
                 raise Stop("A hidden test's run no longer has a readable exit code. Retry to run it again.", "broken")
             if result != "0":
@@ -341,20 +341,19 @@ class Proof:
     def _finish_proof(self, run: Run, step: dict[str, Any]) -> None:
         from .features import hidden_check  # here, as `workshop update` loads no feature file
 
-        files = self.store.files(run)
         # Only where they ran, so a proof that ends before them counts as neither a pass nor a failure.
         red = [line["line"] for line in run.hidden_red] if self._hidden_tests(run) else None
         green = [
             {"key": self._line_key(run, entry), "line": self._line_text(run, entry["line"])}
             for at, entry in enumerate(self._hidden_tests(run))
-            if _exit_result(hidden.command_file(files, f"proof-hidden-{at}", "exit")) == "0"
+            if _exit_result(self.store.record(run, f"proof-hidden-{at}.exit")) == "0"
         ]
         if not run.bug:
             failed, waved = self._hidden_failures(run)
             problems, wrong = hidden_check.judge(self, run, step, failed)
             self._proof_done(run, step, problems, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
             return
-        results = {name: _exit_result(files / f"proof-{name}.exit") for name in ("base", "head")}
+        results = {name: _exit_result(self.store.record(run, f"proof-{name}.exit")) for name in ("base", "head")}
         if not results["base"]:  # read again, as a crash since can have emptied it
             raise Stop("The proof's base run no longer has a readable exit code. Retry to run it again.", "broken")
         problems = [GREEN_AT_BASE] if results["base"] == "0" else []
