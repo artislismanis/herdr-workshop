@@ -37,6 +37,14 @@ uvx ruff@0.17.6 check --select F821 plugins/workshop
 - Bats tests use a throwaway `HOME` and temp git repos. A real install is tried on a throwaway distro, not the person's daily one (`CONTRIBUTING.md`, "Develop").
 - The replay is the free eval lane: the real engine, with stand-in agents and recorded `gh` answers. `--case pr-closed` runs one case.
 
+Some tests read every module, prompt or doc page. A change anywhere can break them. This command runs them, and it is no full suite:
+
+```bash
+uvx --with pytest-xdist==3.9.0 pytest@9.2.0 -n 4 --dist worksteal @plugins/workshop/tests/whole_repo.txt
+```
+
+It is the `whole_repo` command of this repo. Add a new test of this kind to `plugins/workshop/tests/whole_repo.txt`, as nothing finds it for you.
+
 ## Paid evals
 
 These cost real model usage. Read `plugins/workshop/evals/README.md` first; "Cost of a default CI run" there says what CI spends.
