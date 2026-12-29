@@ -103,7 +103,11 @@ The base can also turn green after a rerun of its own check. The PR isn't blamed
 
 Where the base has a new commit, the tick updates the PR. That update doesn't count. Without a new commit, it reruns the failed checks of the PR. It does so once for each head, after the other checks end.
 
-A second failure belongs to the PR. Some checks [can't be rerun](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require). The tick then gives the merge up and says why.
+A second failure belongs to the PR. The tick then gives the merge up. Where GitHub refuses the rerun, it gives up too and says why.
+
+The tick reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.md#a-red-check-the-base-doesnt-require) in the repo of the PR, on its newest commit. Any other red check needs a rerun by hand, such as one on Azure Pipelines. With one of those, the tick reruns nothing. It gives the merge up and says why.
+
+To merge a PR the tick gave up here, rerun its red checks by hand. Once they pass, give [a new go](#your-own-go).
 
 Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
 
