@@ -7,9 +7,9 @@ import random
 import unittest
 from unittest import mock
 
+import test_merge_order_below  # noqa: E402
 from test_merge_wait import LOWER, URL, Waits, ours  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
-from workshop.engine_base import Stop  # noqa: E402
 from workshop.merging import left_to_person, merge, refused_to  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
@@ -18,20 +18,7 @@ BOTTOM = "https://github.com/o/r/pull/7"
 ORDERED = "DE-8 merges only after: the build is out Once that's true, clear it with workshop merge-after repo/DE-8."
 
 
-class OrderBelow(Waits):
-    def test_a_merge_above_does_not_land_an_ordered_layer(self):
-        lower = ours("DE-8")
-        lower.pr, lower.merge_after = LOWER, "the build is out"
-        self.engine.store.save(lower)
-        self.tools.stacked, self.tools.below = True, (LOWER,)
-        self.tools.pr = {"isDraft": False, "baseRefName": "layer1", "reviewDecision": "APPROVED"}
-        self.tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": "layer1", "mergeable": "MERGEABLE"}
-        try:
-            merge(self.engine, self.cfg, URL)
-        except (Stop, ToolError):
-            pass
-        self.assertEqual(self.merged, [])
-
+class OrderBelow(test_merge_order_below.OrderBelow):
     def test_a_merge_above_does_not_land_a_layer_behind_its_base(self):
         self.tools.pr["isDraft"], self.tools.stale_below = False, lambda url: {"url": LOWER, "branch": "main", "behind": 1}
         with self.assertRaisesRegex(ToolError, f"{LOWER}, below it in the stack, is 1 commit behind main"):
