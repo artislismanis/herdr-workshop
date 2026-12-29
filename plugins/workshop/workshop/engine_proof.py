@@ -9,7 +9,7 @@ from typing import Any
 from . import hidden
 from .engine_base import CHANGED, STEP_TIMEOUT, STOPS, Stop
 from .pipeline import REPO_PAIRS, REPO_STANDARDS
-from .proof import criteria, regression, resolved, proof_problems, weakened, weakenings, from_another
+from .proof import criteria, earlier_fix, earlier_fix_problems, regression, resolved, proof_problems, weakened, weakenings, from_another
 from .reason_codes import code_of
 from .review import section, with_needs_you
 from .said import said_by
@@ -131,6 +131,7 @@ class Proof:
         if not run.commands.get("test"):  # before anything is asked of the builder or git
             self._proof_done(run, step, problems, "unverified. The repo has no `test` command, so the regression test wasn't run.", skipped=True)
             return
+        problems += earlier_fix_problems(text)
         test = regression(text)
         if not test:
             self._proof_done(run, step, [*problems, "The work item is a bug, and there's no `## Regression test` with a `Test:` line and a `Files:` line."])
@@ -447,10 +448,13 @@ class Proof:
         uncovered = ["## Done lines no hidden test covers\n\n" + "\n".join(reasons)] if reasons else []
         by_hand = [f"## Failed on lines {f'{who} ' if who else ''}passed by hand, which sends nothing back\n\n" + "\n".join(lines) for who in dict.fromkeys(by for by, _ in waved or []) if (lines := [f"- {line}" for by, line in waved or [] if by == who])]
         report.write_text("\n\n".join(["# Proof", result, *listed, *by_hand, *(runs or []), *uncovered, f"VERDICT: {verdict}"]) + "\n", encoding="utf-8")
-        rows = criteria(self._built(run)) or []
+        built = self._built(run)
+        rows = criteria(built) or []
         if rows:
             table = "\n".join(f"| {row['criterion']} | {row['evidence'] or 'none given'} |" for row in rows)
-            evidence = ["# Evidence", "The builder's acceptance criteria and the evidence it gave for each. Judge each one yourself.", f"| Criterion | Evidence |\n|---|---|\n{table}", *([result, *(runs or [])] if run.bug else []), *uncovered]
+            lines = "\n".join(line for line, _ in earlier_fix(built).values())
+            claim = [f"## Earlier fix, as the builder says\n\n{lines}"] if lines else []
+            evidence = ["# Evidence", "The builder's acceptance criteria and the evidence it gave for each. Judge each one yourself.", f"| Criterion | Evidence |\n|---|---|\n{table}", *([result, *claim, *(runs or [])] if run.bug else []), *uncovered]
             (self.store.files(run) / EVIDENCE).write_text("\n\n".join(evidence) + "\n", encoding="utf-8")
         ran = results or {}
         self.store.event(run, "proof", bug=run.bug, unverified=sum(row["status"] == "unverified" for row in rows), skipped=skipped, base=ran.get("base", ""), head=ran.get("head", ""), hidden_failed=hidden_failed, passed_failed=len(waved or []))

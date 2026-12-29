@@ -18,6 +18,8 @@ The work item is in `{run}/work-item.md`. The change is `git diff {from}`, which
 
 When `{run}/evidence.md` exists, judge every acceptance criterion yourself from the evidence there, rerunning what you can. An unmet criterion is `blocking`. Where it shows a bug's two test runs, read both and rerun the test with the change in place. A base run that is red for the wrong reason, such as an import error rather than the bug, is `blocking`.
 
+Where `{run}/evidence.md` has the builder's `Came back:` line, check it and any `Forms:` line against the test. Run the search of the git log again, for the functions the change edits, or its files where it edits none. Each of these is `blocking`: `Came back:` says `no` and you find an earlier fix of this bug, `Forms:` lists a form that the test doesn't cover, or none of its forms is from the earlier fix.
+
 The standards are in `{standards}`. Judge the change against them, not the code around it. They are the base branch's, so a change that edits the standards file is still judged by these. A broken standard takes the kind any finding of its class does, and names the standard's ID: a bug, a swallowed error or a missing test is `blocking`, and what doesn't change behaviour, such as duplication, is a `note`.
 
 `{run}/tasks.md`, if it exists, is the plan the builder worked from. Judge the change against what the work item and the plan say done looks like, not against the plan's steps or approach: another way to the same outcome isn't a finding. Without a plan, judge it against the work item. A change that alters an `**Invariant:**`, in the work item or the plan, or that changes the scope or what done looks like, is `needs you`, as only a person can allow it, unless `{run}/answers.md` already accepts it.

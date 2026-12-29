@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import proof  # noqa: E402
-from workshop.proof import bug_flag, criteria, finding_tests, form_problems, regression, table_problems, weakenings  # noqa: E402
+from workshop.proof import bug_flag, criteria, earlier_fix_problems, finding_tests,form_problems, regression, table_problems, weakenings  # noqa: E402
 
 HEAD = "| Criterion | Status | Evidence |\n|---|---|---|\n"
 
@@ -189,6 +189,55 @@ class Regression(unittest.TestCase):
     def test_both_lines_are_needed(self):
         self.assertIsNone(regression("## Regression test\n\nTest: a::b\n"))
         self.assertIsNone(regression("Test: a\nFiles: b\n"))
+
+
+def bug_report(*lines):
+    return "\n".join(["## Regression test", "", "Test: a::b", "Files: a", *lines, ""])
+
+
+class EarlierFix(unittest.TestCase):
+    def test_no_with_a_search_passes_and_asks_for_no_forms(self):
+        for line in ("Came back: no, searched the log of `f`", "- **came back:** No, searched the log", "**Came back**: NO. Searched", "`Came back:` no - searched", "* `came back: no, git log -L`", "Came back: **No**, searched"):
+            with self.subTest(line):
+                self.assertEqual(earlier_fix_problems(bug_report(line)), [])
+
+    def test_no_with_nothing_after_it_asks_what_was_searched(self):
+        for line in ("Came back: no", "Came back: No.", "Came back: no -", "Came back: no, n/a", "Came back: no (none)", "**Came back:** `no` —"):
+            with self.subTest(line):
+                self.assertIn("What did you search?", earlier_fix_problems(bug_report(line))[0])
+
+    def test_a_line_that_says_nothing_counts_as_missing(self):
+        for lines in ((), ("Came back:",), ("Came back: yes",), ("Came back: **Yes**.",), ("Came back: yes, n/a",), ("Came back: -",), ("Came back: N/A",), ("Came back: —",)):
+            with self.subTest(lines):
+                self.assertIn("needs a `Came back:` line", earlier_fix_problems(bug_report(*lines))[0])
+        self.assertIn("needs a `Came back:` line", earlier_fix_problems("Came back: no, searched\n")[0])  # under no heading
+
+    def test_a_named_fix_needs_a_forms_line(self):
+        for line in ("Came back: #12", "Came back: yes, in abc123", "Came back: nobody's `abc123`"):
+            with self.subTest(line):
+                self.assertIn("add a `Forms:` line", earlier_fix_problems(bug_report(line))[0])
+
+    def test_two_different_forms_pass_and_fewer_go_back(self):
+        for forms, found in (("a", 1), ("a, b, c", 1), ("a; A.", 1), ("a; `a`", 1), ("a; ; -; n/a", 1), ("", 0)):
+            with self.subTest(forms):
+                self.assertIn(f"has {found}. Put `;`", earlier_fix_problems(bug_report("Came back: #12", f"Forms: {forms}"))[0])
+        for forms in ("a; b", "`a/`; a list, with commas", "a; b; a"):
+            for line in (f"Forms: {forms}", f"- **forms:** {forms}"):
+                with self.subTest(line):
+                    self.assertEqual(earlier_fix_problems(bug_report("Came back: #12", line)), [])
+
+    def test_no_forms_line_with_fewer_than_two_entries_passes_beside_a_named_fix(self):
+        draw = random.Random(1710)
+        forms = ["a bare line", "a bold one", "in `backticks`", "upper case, with a comma", "a path `x/y`"]
+        empty = ["", " ", "-", "–", "—", "n/a", "N/A", "none", "**none**", "`-`", "...", "()"]
+        dressed = [str, str.upper, "**{}**".format, "`{}`".format, "  {}.".format, "{},".format]
+        for _ in range(3000):
+            picked = draw.sample(forms, draw.randint(0, 3))
+            entries = [draw.choice(dressed)(form) for form in picked for _ in range(draw.randint(1, 3))] + draw.choices(empty, k=draw.randint(0, 3))
+            draw.shuffle(entries)
+            line = f"Forms: {';'.join(entries)}"
+            with self.subTest(line):
+                self.assertEqual(earlier_fix_problems(bug_report("Came back: #12", line)) == [], len(picked) > 1)
 
 
 class Bug(unittest.TestCase):

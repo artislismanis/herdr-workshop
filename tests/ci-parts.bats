@@ -126,6 +126,17 @@ END
   done
 }
 
+@test "every ci.yml job has a time limit, a new one too" {
+  # Each job of a workflow with its timeout-minutes, or none.
+  limits() {
+    awk '/^jobs:$/ { on = 1; next } on && /^  [^ #]/ { job[++n] = $1 } on && /^    timeout-minutes: / { limit[n] = $2 }
+      END { for (i = 1; i <= n; i++) print job[i], (i in limit ? limit[i] : "none") }' "$1"
+  }
+  [ "$(limits "$CI" | paste -sd' ')" = "checks: 6 bats: 6 workshop: 25 test: 1" ]
+  { cat "$CI"; printf '  new_job2:\n    runs-on: ubuntu-24.04\n'; } >"$BATS_TEST_TMPDIR/ci.yml"
+  [[ "$(limits "$BATS_TEST_TMPDIR/ci.yml")" == *"new_job2: none"* ]]
+}
+
 @test "ci.yml splits workshop into six parts and bats into two" {
   matrix() { sed -n "/^  $1:\$/,/^    env:/s/^        part: \\[\\(.*\\)\\]\$/\\1/p" "$CI"; }
   [ "$(matrix workshop)" = "1, 2, 3, 4, 5, 6" ]
