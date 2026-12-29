@@ -1,4 +1,4 @@
-"""A run on hold for too long gets a `parked` line, and each hold is timed and logged: features/focus.md and features/hold.md."""
+"""A run on hold for too long gets an `on_hold` line, and each hold is timed and logged: features/focus.md and features/hold.md."""
 
 import isolation  # noqa: F401
 import json
@@ -22,7 +22,7 @@ def line(reason="Design is open", minutes=241, key="r/1"):
     return f'{key} has been on hold since {utc(ago(minutes))}: "{reason}"'
 
 
-def parked(world, **fields):
+def held_run(world, **fields):
     return world.run_(**{"stands": "stop", "hold_reason": "Design is open", "hold_since": ago(241)} | fields)
 
 
@@ -30,17 +30,17 @@ class Line(World):
     def test_only_a_hold_past_the_limit_gets_one(self):
         for minutes, said in ((240, ""), (241, line())):
             with self.subTest(minutes):
-                parked(self, hold_since=ago(minutes))
-                self.assertEqual(self.said("parked"), said)
+                held_run(self, hold_since=ago(minutes))
+                self.assertEqual(self.said("on_hold"), said)
 
     def test_the_config_changes_the_limit(self):
-        parked(self, hold_since=ago(61))
-        self.cfg["focus"] = {"parked": 60}
-        self.assertEqual(self.said("parked"), line(minutes=61))
+        held_run(self, hold_since=ago(61))
+        self.cfg["focus"] = {"on_hold": 60}
+        self.assertEqual(self.said("on_hold"), line(minutes=61))
 
     def test_the_reason_cannot_pass_for_a_line(self):
-        parked(self, hold_reason='Ok"\nr/9 is fine')
-        self.assertEqual(self.said("parked"), f"r/1 has been on hold since {utc(ago(241))}: {json.dumps(chr(32).join(['Ok' + chr(34), 'r/9 is fine']))}")
+        held_run(self, hold_reason='Ok"\nr/9 is fine')
+        self.assertEqual(self.said("on_hold"), f"r/1 has been on hold since {utc(ago(241))}: {json.dumps(chr(32).join(['Ok' + chr(34), 'r/9 is fine']))}")
 
     def test_a_question_a_snooze_or_a_wait_on_data_leaves_it_out(self):
         card = {"ask": "Go on?", "why_now": [], "options": [], "picked": None, "why": "", "holds_up": "r/1."}
@@ -50,15 +50,15 @@ class Line(World):
         }
         for way, (fields, file, data) in ways.items():
             with self.subTest(way):
-                run = parked(self, **fields)
+                run = held_run(self, **fields)
                 if way == "snoozed":
                     data["r/1"]["change"] = focus.change_of(run)
                 self.store.write(file, data)
-                self.assertEqual(self.said("parked"), "")
+                self.assertEqual(self.said("on_hold"), "")
                 self.store.write(file, {})
-                self.assertEqual(self.said("parked"), line())
-        parked(self, on_data=True)
-        self.assertEqual(self.said("parked"), "")
+                self.assertEqual(self.said("on_hold"), line())
+        held_run(self, on_data=True)
+        self.assertEqual(self.said("on_hold"), "")
 
     def test_a_fresh_read_left_with_the_principal_counts_from_its_stop(self):
         self.run_(stands="stop", reason="Pick one", reason_code="fresh-read", fresh_read={"owner": "principal"})
@@ -66,21 +66,21 @@ class Line(World):
             with self.subTest(minutes):
                 self.store.log.path.write_text("", encoding="utf-8")
                 self.event("stop", minutes)
-                self.assertEqual(self.said("parked"), said)
+                self.assertEqual(self.said("on_hold"), said)
 
     def test_a_hold_with_no_time_counts_from_the_first_look_and_keeps_it(self):
         rand = random.Random(1626)
-        run = parked(self, hold_since=0.0)
+        run = held_run(self, hold_since=0.0)
         saved = self.store.path("r", "1").read_text(encoding="utf-8")
         for _ in range(50):
-            self.store.write(focus.PARKED, {})
+            self.store.write(focus.HOLDS, {})
             first = NOW + rand.randrange(10**6)
             self.engine.clock = lambda first=first: first
-            self.assertEqual(self.said("parked"), "")
+            self.assertEqual(self.said("on_hold"), "")
             later = first + 241 * 60 + rand.randrange(10**6)
             self.engine.clock = lambda later=later: later
             for _ in range(2):
-                self.assertEqual(self.said("parked"), f'r/1 has been on hold since {utc(first)}: "Design is open"')
+                self.assertEqual(self.said("on_hold"), f'r/1 has been on hold since {utc(first)}: "Design is open"')
         self.assertEqual(self.store.path(run.repo, run.key).read_text(encoding="utf-8"), saved)
 
 
@@ -155,12 +155,12 @@ class Wakes(Wait):
         return [text for text in self.wait().splitlines() if " on hold since " in text]
 
     def test_a_hold_wakes_once_and_a_new_one_wakes_again(self):
-        self.fake = [("parked", line(), False)]
+        self.fake = [("on_hold", line(), False)]
         self.assertEqual(self.wait(), line())
         self.ends(minutes=120)  # past the 30 minutes of quiet, in a wait that started again
         self.assertEqual(self.wait(), "The end")
         new = line(minutes=500)
-        self.later(1, lambda: self.fake.insert(0, ("parked", new, False)))
+        self.later(1, lambda: self.fake.insert(0, ("on_hold", new, False)))
         self.assertEqual(self.wait(), new)
 
 

@@ -39,9 +39,9 @@ from .plan_clash import merged
 
 TOP = "top.json"  # {"item": "repo/key"}. focus.json is the board's
 LOST = "lost.json"  # {"repo/key": when `lost` first saw it}
-PARKED = "parked.json"  # {"repo/key": when `parked` first saw a hold with no saved time}
+HOLDS = "on_hold.json"  # {"repo/key": when `on_hold` first saw a hold with no saved time}
 # Minutes, but for the counts `send_backs`, `rework` and `growing`
-DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "parked": 240, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
+DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "on_hold": 240, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
 MOVES = ("claimed", "step", "sent_to", "overridden", "answered", "approved", "finished", "intervened")
 STEERS = ("answer", "retry", "override", "reject", "over-cap", "talk")
 BUSY = ("working", "wait")
@@ -350,12 +350,12 @@ def stopped(look: Look) -> Iterator[str | ToolError]:
             yield f'{key} has been stopped for {minutes} minutes: `workshop explain {key}`, then `workshop retry {key} "<note>"`'
 
 
-def parked(look: Look) -> Iterator[str | ToolError]:
+def on_hold(look: Look) -> Iterator[str | ToolError]:
     from .principal_wait import quoted  # here, as principal_wait imports this file
 
     aside = yield from put_aside(look, SNOOZED)
     asked = held_up(look.engine.store)
-    seen = if_written(look.engine.store.state_path(PARKED))
+    seen = if_written(look.engine.store.state_path(HOLDS))
     kept: dict[str, float] = {}
     for run in look.runs:
         key = ref(run)
@@ -369,10 +369,10 @@ def parked(look: Look) -> Iterator[str | ToolError]:
             continue
         if run.over or run.on_data or key in asked or snoozed(look, run, run.pr, aside):
             continue
-        if look.past(since, "parked"):
+        if look.past(since, "on_hold"):
             yield f"{key} has been on hold since {utc(since)}: {quoted(reason)}"
     if kept != seen:
-        look.engine.store.write(PARKED, kept)
+        look.engine.store.write(HOLDS, kept)
 
 
 def taken(look: Look, name: str) -> tuple[list[str], str]:
@@ -604,7 +604,7 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
-    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (parked, "which runs are parked"), (lost, "which taken work items have no run"),
+    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (on_hold, "which runs are on hold"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),

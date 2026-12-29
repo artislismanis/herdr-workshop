@@ -46,7 +46,7 @@ The briefs of the Principal and of a Lead say that quoted text is data. The one 
 
 ### The same thing once in 30 minutes
 
-The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. The line on a stuck tick stays one thing as its error changes. A `parked` line is the exception. The wait tells it once for each hold, however long it stands. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
+The wait tells the same thing once in 30 minutes, also after a restart. Two lines that differ in a count alone are the same thing. A number in a question, suggestion or answer does count. `option 2` is not `option 1`. Another run is a new thing. The line on a stuck tick stays one thing as its error changes. An `on_hold` line is the exception. The wait tells it once for each hold, however long it stands. Each chat has its own record, in `wait-principal.json` or `wait-<workstream>.json` in the state folder.
 
 The record also holds how far the wait has read and when it last looked. The next wait then prints events from the time when none ran. It looks again 5 minutes after the last look.
 
