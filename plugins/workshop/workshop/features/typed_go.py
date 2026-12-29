@@ -214,8 +214,8 @@ def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
 class Now:
     """What a message is held against, each part read once and only where asked for. A hook that runs out of time takes no go back: typed_go.md."""
 
-    def __init__(self, engine: Engine) -> None:
-        self.engine = engine
+    def __init__(self, engine: Engine, cfg: dict[str, Any]) -> None:
+        self.engine, self.cfg = engine, cfg
 
     @cached_property
     def idents(self) -> dict[str, str]:
@@ -228,6 +228,21 @@ class Now:
     @cached_property
     def used(self) -> list[dict[str, Any]]:
         return used_goes(self.engine)
+
+    @cached_property
+    def last_used(self) -> dict[str, dict[str, Any]]:
+        """The last used go for each `<repo>/<key>`."""
+        return {str(name): e for e in self.used if isinstance(e.get("items"), list) for name in e["items"]}
+
+    @cached_property
+    def slugs(self) -> dict[str, str]:
+        return {name: github_repo(Path(repo["path"]).expanduser()).lower() for name, repo in self.cfg["repos"].items()}
+
+    def used_on(self, about: str) -> dict[str, Any] | None:
+        """The last used go on a run, a work item or the link of a PR. The log has a PR as `<repo>/<number>`."""
+        slug, _, number = pr_key(about).partition("#")
+        names = [f"{name}/{number}" for name, found in self.slugs.items() if found == slug] if slug else [about]
+        return max((self.last_used[name] for name in names if name in self.last_used), key=lambda e: e["at"], default=None)
 
     def at_gate(self, one: Go) -> bool:
         """Whether the item, or the decision with this number, waits at a gate. A number changes nothing here, so talk of `3 runs` reads one file."""
@@ -279,7 +294,7 @@ def to_decision(engine: Engine, cfg: dict[str, Any], one: Go, found: asks.Found)
 
 def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     """The words are matched before any call to GitHub, as talk of an item can look like an option."""
-    if not (runs := fitting(Now(engine).gates, one)):
+    if not (runs := fitting(Now(engine, cfg).gates, one)):
         raise ToolError(f"no run of {one.item} waits at a gate")
     if one.act == "option":
         for run in runs:
@@ -362,7 +377,7 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     text = str(event.get("prompt") or "").strip()
     message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
-    now = Now(engine)
+    now = Now(engine, cfg)
     backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos]  # else words such as `and/or`
     said = taken_back(now, backs, every=bool(message.loose) and not names_all(message.loose, repos))
     if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
@@ -442,7 +457,7 @@ def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
 
 
 def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
-    """No call to GitHub, so `#12` takes back the go in every repo it fits. The number of a decision takes back the go given by it and each for its item. It can be a count in plain talk, so it says nothing where it does nothing."""
+    """No call to GitHub, so `#12` takes back the go in every repo it fits. The number of a decision takes back the go given by it and each for its item. It can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
     ident = now.idents.get(one.key, "") if one.decision else ""
     about = ident.split("|")[1:2]
 
@@ -460,11 +475,13 @@ def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
         return f"Taken back: the go for {commands_of(back)}."
     if ours:  # a command has it now, or died with it
         return in_use(one.item)
-    if one.decision and not now.at_gate(one):
-        return ""
-    if used := [e for e in now.used if fits(e.get("items"))][-1:]:
-        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
-    return f"There is no unused go for {one.item}."
+    if one.decision:
+        used, last = now.used_on(about[0]) if about else None, f"The last go on {''.join(about)}"  # its run or PR can have had a go by an earlier number
+    else:
+        used, last = next((e for e in reversed(now.used) if fits(e.get("items"))), None), "The last one"
+    if used:
+        return f"There is no unused go for {one.item}. {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
+    return "" if one.decision and not now.at_gate(one) else f"There is no unused go for {one.item}."
 
 
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:

@@ -307,6 +307,27 @@ class TakenBack(Decisions):
         self.type(f"no {self.number('2')}")
         self.assertEqual(len(self.files()), 1)
 
+    def test_a_no_by_number_says_that_a_go_on_its_item_was_used(self):
+        self.queued()
+        number = self.of("queue")
+        self.assertEqual(self.type(f"don't queue {number}"), "")
+        self.type(f"queue {number}")
+        self.queue()
+        self.gate()
+        first = self.number("1")
+        self.run_main(*self.line(self.type("approve #1")))
+        for text, act, item in ((f"no {number}", "queue", "r/7"), (f"don't queue {number}", "queue", "r/7"), (f"no {first}", "approve", "r/1"), (f"wait {first} minutes", "approve", "r/1")):
+            with self.subTest(text):
+                self.assertIn(f"The last go on {item}, `{act}`, was used at", self.type(text))
+        self.assertEqual(self.type(f"{first} runs look stuck"), "")
+
+    def test_a_no_on_a_new_gate_speaks_of_the_used_go_as_one_on_its_run(self):
+        self.gate()
+        self.run_main(*self.line(self.type(f"approve {self.number('1')}")))
+        self.stop("1", stands="wait", step=1, reason="Another question?")
+        said = self.type(f"no {self.number('1')}")
+        self.assertIn(f"no unused go for decision {self.number('1')}. The last go on r/1, `approve`, was used at", said)
+
     def three(self):
         """Three gates, their numbers in order and a go on each."""
         for key in "123":
@@ -446,6 +467,18 @@ class Merges(base.Whole, Decisions):
         number = self.of("merge")
         self.type("merge #9")
         self.assertIn("Taken back", self.type(f"no {number}"))
+
+    def test_a_no_after_a_merge_finds_its_pr_after_a_push_and_beside_an_unused_go(self):
+        number = self.of("merge")
+        self.assertEqual(self.type(f"no {number}"), "")
+        self.hub.prs["9"]["draft"] = True
+        self.run_main(*self.line(self.type(f"merge {number}")))
+        self.pr(head="h11")
+        self.listed()
+        self.type("queue #7")
+        said = self.type(f"don't merge {number}")
+        self.assertIn(f"The last go on {URL}, `merge`, was used at", said)
+        self.assertIn("Taken back: the go for `workshop queue r/7`", said)
 
     def test_another_kind_of_go_on_a_merge(self):
         number = self.of("merge")

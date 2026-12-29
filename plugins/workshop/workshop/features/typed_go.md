@@ -76,12 +76,14 @@ One word of refusal or delay takes back unused goes, a click too. The words are 
 | `don't merge #12`, `my-app/12 is not ready` or `not` beside a link, with no other number | The goes on those work items or PRs |
 | Any other no, such as `stop`, `don't merge 42` or `wait 5 minutes` | Every unused go |
 
-The reply lists each go that ended. A go taken back by mistake costs you one more message. With no unused go, `wait 5 minutes` gets a reply only where decision 5 waits at a gate.
+The reply lists each go that ended. A go taken back by mistake costs you one more message.
+
+With no unused go, `wait 5 minutes` often gets no reply. It gets one where decision 5 waits at a gate. It gets one too where a go on its run, work item or PR was used.
 
 - `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every unused go first.
-- A go that was used already stays used. The reply says so where you name its item or its open gate.
+- A go that was used already stays used. The reply says so where you name its item or its decision.
 
 ### A no in a change
 
