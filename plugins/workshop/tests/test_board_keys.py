@@ -1971,8 +1971,9 @@ class MergeCard(unittest.TestCase):
         self.snapshot()
         self.board.engine.delivered.side_effect = lambda found: found.stands == "finished"
 
-    def snapshot(self, **states):
-        items = [pr(url, mine=True, state=states.get(f"pr{url.rsplit('/', 1)[-1]}", "approved")) for url in HEADS]
+    def snapshot(self, gone="", **states):
+        """Writes the list of PRs. `gone` is a closed one, which a real read leaves out."""
+        items = [pr(url, mine=True, state=states.get(f"pr{url.rsplit('/', 1)[-1]}", "approved")) for url in HEADS if url != gone]
         self.store.write(SNAPSHOT, {"repos": {}, "prs": {"polled_at": 200.0, "error": "", "items": items}})
         self.board.seen = None
         self.board.reload()
@@ -2078,7 +2079,7 @@ class MergeCard(unittest.TestCase):
 
         for how, end in (
             ("merged in the snapshot", lambda: self.snapshot(pr7="merged")),
-            ("closed in the snapshot", lambda: self.snapshot(pr7="closed")),
+            ("closed, so gone from the snapshot", lambda: self.snapshot(gone=ONE)),
             ("merged by the tick", lambda: self.store.write(MERGED_PRS, {ONE: {}})),
             ("closed as its run has it", closed_by_its_run),
         ):
