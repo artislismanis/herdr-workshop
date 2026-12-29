@@ -233,6 +233,10 @@ Workshop can't use a file in its state folder. Where the line says `The saved fi
 
 An add-on can't load or its settings are wrong. Workshop would skip a guard or a result. Fix what the line names, then run `workshop doctor --no-launch`.
 
+### `agents_skip_memory`
+
+A file on your list is gone or still loads, or `claude -p /context` gave no context report. Until you fix it, agents can load what you meant to leave out. Fix the file or your list as the line says. Where there is no report, run `claude -p /context` yourself to see why. Then run `workshop doctor --no-launch`. See [memory files](../../plugins/workshop/workshop/features/agents_skip_memory.md).
+
 ### `source`
 
 Workshop can't read work items, so none would start. The line says why. Check the settings and login of the source, then run `workshop doctor --no-launch`. See [work items](../reference/work-items.md#work-items).

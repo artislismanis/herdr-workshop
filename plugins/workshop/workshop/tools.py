@@ -1080,14 +1080,20 @@ class Launch(NamedTuple):
     grant: tuple[str, ...] = ()  # acting commands its step lets the agent run
 
     def handed_over(self) -> "Launch":
-        """What a delivered worktree keeps. A person's own session there inherits its local settings, so no deny on editing the code or a protected file and no memory switch, and its telemetry counts as your-review."""
-        kept = {k: v for k, v in self.settings.items() if k not in ("permissions", "autoMemoryEnabled")}
+        """What a delivered worktree keeps. A person's own session there inherits its local settings, so no deny on editing the code or a protected file, no memory switch and no memory files left out, and its telemetry counts as your-review."""
+        kept = {k: v for k, v in self.settings.items() if k not in ("permissions", "autoMemoryEnabled", SKIP_EXCLUDES)}
         if tags := kept.get("env", {}).get(OTEL_TAGS):
             kept["env"] = kept["env"] | {OTEL_TAGS: re.sub(r"(^|,)step=[^,]*$", r"\1step=your-review", tags)}
         return Launch(self.args, kept)
 
 
 OTEL_TAGS = "OTEL_RESOURCE_ATTRIBUTES"
+SKIP_EXCLUDES = "claudeMdExcludes"
+
+
+def full_paths(files: list[str]) -> list[str]:
+    """Claude Code matches full paths, so `~/` is written out."""
+    return [str(Path.home() / one[2:]) if one.startswith("~/") else one for one in files]
 
 
 def otel_tags(tags: dict[str, str]) -> str:
@@ -1112,6 +1118,8 @@ def launch_profile(step: dict[str, Any], work: Path, *, skills: bool, hidden_tes
     suites = [f"*workshop suite *{rule[5:-1].removesuffix(':*').removesuffix('*')}*" for rule in step.get("deny", []) if rule.startswith("Bash(")]
     deny += [f"Bash({form})" for form in suites if not (step.get("no_writes") and _glob(SUITE_GH, form))]
     settings["permissions"] = {"deny": deny}
+    if skip := full_paths(config().get("agents_skip_memory", []) if config_path().is_file() else []):
+        settings[SKIP_EXCLUDES] = skip
     if mark:
         settings["env"][system.MARK] = mark
     settings["env"] |= env or {}
@@ -1130,12 +1138,33 @@ def protected_edits(work: Path) -> list[str]:
 
 
 def with_launch(settings: dict[str, Any], launch: Launch | None) -> dict[str, Any]:
-    """Settings with a launch profile's added: its deny rules join the list and its env joins the env."""
+    """Settings with a launch profile's added: its deny rules and memory files left out join those lists and its env joins the env."""
     if launch is None:
         return settings
     extra = launch.settings
     deny = uncovered([*settings.get("permissions", {}).get("deny", []), *extra.get("permissions", {}).get("deny", [])])
-    return settings | {k: v for k, v in extra.items() if k not in ("env", "permissions")} | {"permissions": settings.get("permissions", {}) | {"deny": deny}, "env": settings.get("env", {}) | extra["env"]}
+    lists = {SKIP_EXCLUDES: list(dict.fromkeys([*settings.get(SKIP_EXCLUDES, []), *extra[SKIP_EXCLUDES]]))} if SKIP_EXCLUDES in extra else {}
+    return settings | {k: v for k, v in extra.items() if k not in ("env", "permissions")} | lists | {"permissions": settings.get("permissions", {}) | {"deny": deny}, "env": settings.get("env", {}) | extra["env"]}
+
+
+def without_skips(kept: dict[str, Any], work: Path) -> dict[str, Any] | None:
+    """The local settings workshop wrote in a worktree, less the memory files it left out there, or nothing where it left out none."""
+    wrote, before = (json.loads(kept.get(key) or "{}") for key in ("wrote", "before"))
+    yours = before.get(SKIP_EXCLUDES, [])
+    if set(wrote.get(SKIP_EXCLUDES, [])) <= set(yours):
+        return None
+    # A path rule with one slash starts at the folder of its settings file, which moves when the rule goes in a flag.
+    rules = {kind: [re.sub(r"^(Read|Edit|Write)\(/(?!/)", rf"\1(/{work}/", rule) for rule in found] if isinstance(found, list) else found for kind, found in wrote.get("permissions", {}).items()}
+    return wrote | {SKIP_EXCLUDES: yours, "permissions": rules}
+
+
+def laid_over(local: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """Flag settings for a session that skips a worktree's local ones: what `local` holds, with `settings` on top and the deny rules and hooks of both."""
+    hooks = dict(local.get("hooks", {}))
+    for event, groups in settings.get("hooks", {}).items():
+        hooks[event] = [*(group for group in hooks.get(event, []) if group not in groups), *groups]
+    deny = list(dict.fromkeys([*local.get("permissions", {}).get("deny", []), *settings.get("permissions", {}).get("deny", [])]))
+    return local | settings | {"permissions": local.get("permissions", {}) | settings.get("permissions", {}) | {"deny": deny}, "env": local.get("env", {}) | settings.get("env", {}), "hooks": hooks}
 
 
 def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
@@ -2565,13 +2594,16 @@ class Tools:
         path.rename(aside)
         return subprocess.Popen(["rm", "-rf", "--", str(aside)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
-    def talk(self, pane: str, files: Path, text: str) -> None:
+    def talk(self, pane: str, files: Path, text: str, local: dict[str, Any] | None = None) -> None:
         """A plain Claude session for you to talk to, not a step agent, so the run never waits on it."""
         # The prompt first: --add-dir takes several folders, and would take the prompt for one.
         # Flags only: this can run in your main checkout, whose settings are yours.
         extra = "".join(f" {part}" for part in self.record_session(True, role="talk"))
         flag = files / "talk-settings.json"
-        settings = with_guard(with_token(agent_settings(prepare=False, acting=False), self.env_for(True), self.new_session), flag)
+        settings = with_token(agent_settings(prepare=False, acting=False), self.env_for(True), self.new_session)
+        if local is not None:  # lists from all settings add up, so a flag can't take back what the local file leaves out
+            settings, extra = laid_over(local, settings), f"{extra} --setting-sources user,project"
+        settings = with_guard(settings, flag)
         run("herdr", "pane", "run", pane, f"claude {shlex.quote(text)} --add-dir {shlex.quote(str(files))} --settings {settings_file(flag, settings)}{extra}", env=clean_env())
 
     def _clear_offer(self, name: str) -> None:
