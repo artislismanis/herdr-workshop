@@ -275,6 +275,13 @@ class OperatorOnStops(Operator):
         self.assertEqual([e["type"] for e in self.engine.store.history() if e["type"].startswith("operator_")], ["operator_retried"])
         self.assertNotIn("intervened", [e["type"] for e in self.engine.store.history()])
 
+    def test_a_stop_for_spend_that_a_note_made_a_plain_stop_gets_no_look(self):
+        self.reply = {"retry": True, "note": "", "why": "Gone."}
+        run = self.held()
+        run.over_budget = True
+        run = operator.look_stopped(self.engine, run, {})
+        self.assertEqual((self.calls, run.stands, run.over_budget), ([], "stop", True))
+
     def test_it_retries_a_step_once_for_a_reason(self):
         self.reply = {"retry": True, "note": "", "why": "Gone."}
         run = operator.look_stopped(self.engine, self.held(), {})

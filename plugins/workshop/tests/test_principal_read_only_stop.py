@@ -161,6 +161,15 @@ class Refused(ReadOnlyStop):
         self.send("hold", "DE-1", "Later")
         self.refused(*COMMANDS["retry"])
 
+    def test_each_command_of_a_lead(self):
+        self.stopped()
+        before = self.everything()
+        for name, argv in COMMANDS.items():
+            if argv[0] != "note":  # a note leaves the stop in place, and the settings of a Lead refuse the command
+                with self.subTest(name):
+                    self.assertIn("this came from a Lead", self.refused(*argv, by="a Lead"))
+                    self.assertEqual(self.everything(), before)
+
     def test_a_session_workshop_cannot_read(self):
         self.stopped()
         self.refused(*COMMANDS["retry"], by="unread")

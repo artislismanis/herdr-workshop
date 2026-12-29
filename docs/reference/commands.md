@@ -148,10 +148,11 @@ A row is the most a stop takes. Workshop leaves out `override` where a pass by h
 
 - The kind comes from the state, step and [reason code](run-files.md#what-reads-the-reason-code) of the run, never from the text of the stop.
 - A stopped agent step with the code `question` is one of two kinds. Where the step was still under way, it is a prompt in the pane. Else the step ended with a question. Any other run with `stop` in `held_as` is a failure.
-- A step over its budget is a failure too. So is a wait that no agent can read an answer to.
+- A run stopped for spend is a failure too. So is a wait that no agent can read an answer to.
 - A question counts as one a review asks only where that review can send work to the build. A gate names no step for a change where the pipeline sets none.
-- Only you clear a stop for files a read-only step changed. There, workshop refuses [each command of the Principal that could clear it](operator.md#changes-left-by-a-read-only-step), `rethink` included.
-- Every other command keeps its own rules, such as `drop`, `talk`, `hold` and `rethink`.
+- Only you clear a stop for files a read-only step changed. There, workshop refuses [each command of the Principal or a workstream Lead that could clear it](operator.md#changes-left-by-a-read-only-step), `rethink` included.
+- A [stop for spend](cost-and-trust.md#cost) is yours to clear. There workshop refuses each command of the Principal or a workstream Lead that could clear it. `drop` and `merge-listed` are two of them. An agent can still [clear this stop on purpose](safety.md#checks-where-the-act-happens).
+- Every other command keeps its own rules, such as `talk`, `hold` and `rethink`.
 
 `approve`, `send-to`, `answer`, `retry`, `override` and `merge-listed` check the stop again under the lock. So does `decide`. If the run has moved, they send nothing and say so. [An answer lands on one stop](../../plugins/workshop/workshop/features/asks.md#an-answer-lands-on-one-stop) says what counts as moved and what the board checks.
 
@@ -165,7 +166,7 @@ Only the Principal can run `workshop prove` and `workshop figure`. See [the star
 
 `workshop answer`: Where the step ended with the question, your words go in its prompt. An agent still in its pane gets them there, unless [a prompt is up](#a-prompt-in-the-pane). If another step has to run first, your words wait for the step that asked. Every gate refuses it, and the message gives the `approve` or `send-to` for your words.
 
-A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. It takes `retry`, `drop` and `override`. `retry` looks at once and keeps the count of tries. `drop` ends the looks and leaves the run merged. A run past its budget still stops. [Deploy](../how-to/deploy.md#deploy) says how often it looks.
+A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. It takes `retry`, `drop` and `override`. `retry` looks at once and keeps the count of tries. `drop` ends the looks and leaves the run merged. A run at twice its budget still stops. [Deploy](../how-to/deploy.md#deploy) says how often it looks.
 
 `workshop retry`: Where a `ci` step stopped because someone else pushed, it takes the PR's head as it is and watches its checks. If the fix hasn't been pushed, workshop first merges that head into it and pushes. It waits for your go where [the push changes check config or weakens a test](../how-to/review-a-pr.md#keeping-a-pr-green). Where a talk has your yes and the write to the work item failed, a retry with no note finishes that write from the saved report. With a note, the talk goes on, and nothing is written until your next yes. A retry accepts [changed hooks](safety.md#safety) only where it [counts as yours](../../plugins/workshop/workshop/features/without_me.md#how-workshop-knows-a-command-is-yours).
 
@@ -274,7 +275,7 @@ A run has ended where `outcome` has a word. `left_as` can have one before that, 
 
 `choices` is `{"options": [{"label", "command", "words"}], "typed": {"label", "command"}}`: the commands that answer a stop. `cost` is `{"rounds": [{"step", "turns", "tokens_in", "tokens_out", "minutes", "usd"}], "total": {...}}`, with `usd` null where a round has no price.
 
-A run with `wait` in `held_as` stopped as planned, at a gate, with a question or over its budget (see Cost). One with `stop` stopped because something went wrong. Neither counts towards `max_active`, so agents can keep starting work items while your pile grows. `max_waiting` stops that: with that many items waiting on you, no new work items or sweeps start, and the board says `held`. Reviews and replies you start yourself still run. It's off by default.
+A run with `wait` in `held_as` stopped as planned, at a gate, with a question or for spend (see Cost). One with `stop` stopped because something went wrong. Neither counts towards `max_active`, so agents can keep starting work items while your pile grows. `max_waiting` stops that: with that many items waiting on you, no new work items or sweeps start, and the board says `held`. Reviews and replies you start yourself still run. It's off by default.
 
 While the load on the machine is above `max_load`, no new work items or sweeps start. The PR watch starts no fixes then either. Second AI reviews wait too, and so do the replies to what they find. The load is the average over the last minute. `workshop status` says so on one line, `held new work items`, and the board on its bottom line. Runs under way and your own `workshop start` go on. It's off by default.
 

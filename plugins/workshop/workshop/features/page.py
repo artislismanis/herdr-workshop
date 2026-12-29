@@ -151,7 +151,7 @@ def fits_box(one: asks.Found) -> bool:
 
 def only_yours(one: asks.Found) -> bool:
     """A stop that no answer from the Principal clears: docs/reference/operator.md."""
-    return bool(one.run) and one.run.stands == "stop" and (bool(one.run.hooks_pending) or read_only_changed(one.run))
+    return bool(one.run) and (one.run.over_budget or one.run.stands == "stop" and (bool(one.run.hooks_pending) or read_only_changed(one.run)))
 
 
 def send(words: str) -> str:
