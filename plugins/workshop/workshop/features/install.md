@@ -52,7 +52,8 @@ Each install, by the tick or by hand, prints whether the commit was proven or wa
 The tick waits while any of these is true, and you get no notice:
 
 - A check on `main` is red.
-- The commit is not [proven](#a-proven-commit), and its checks haven't all passed.
+- The commit is not [proven](#a-proven-commit), and lacks a passed `test` check. That is the job `test` in `ci.yml`. Each result of that name must be `SUCCESS`. Workshop names it in its own code, which saves a read that can fail.
+- The commit is not proven, and another check on it hasn't passed. Here `SKIPPED` and `NEUTRAL` count as passed.
 - GitHub is offline, or gives an error on the checks.
 - A host that workshop reads does not resolve.
 - The fetch fails or runs past its limit.
