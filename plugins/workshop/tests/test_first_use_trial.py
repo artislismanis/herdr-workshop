@@ -18,11 +18,12 @@ from test_command_help import ACTS, snapshot  # noqa: E402
 from test_first_use import STOPPED, FirstUse  # noqa: E402
 from workshop import stats  # noqa: E402
 from workshop.__main__ import help_text  # noqa: E402
+from workshop.command_list import OLD_NAMES  # noqa: E402
 from workshop.features import first_use, first_use_trial  # noqa: E402
 from workshop.store import Store  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
-STOPS = "merge merge-listed merge-soon land-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past outcome-look prove figure fill-spend".split()
+STOPS = [*OLD_NAMES, *"approve merge merge-listed merge-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past outcome-look prove figure fill-spend".split()]
 REFUSED = ("workshop retry r/5; gh issue edit 1 --add-label ai", "herdr pane send-keys Principal Enter; workshop retry r/5", "workshop doctor; workshop retry r/5", "cd /w && workshop retry r/5 > out")
 BOUNDARY = {"type": "system", "subtype": "compact_boundary"}
 

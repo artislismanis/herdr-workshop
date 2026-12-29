@@ -14,9 +14,9 @@ The [first-use hook](first_use.md) stops the first use of each acting command. T
 
 These run, as a later step can take back, correct or redo what they did:
 
-`answer`, `apply-edit`, `approve`, `ask`, `claim`, `decisions`, `fix-ci`, `fix-conflict`, `focus`, `follow-up`, `follow-ups`, `hold`, `keep`, `merge-after`, `merge-cancel`, `note`, `override`, `page`, `pr`, `prepare`, `published`, `queue`, `rate`, `reconcile`, `reply`, `resume`, `retry`, `review`, `schedule`, `start`, `sweep`, `talk` and `workstream`.
+`answer`, `apply-edit`, `ask`, `claim`, `decisions`, `fix-ci`, `fix-conflict`, `focus`, `follow-up`, `follow-ups`, `hold`, `keep`, `merge-after`, `merge-cancel`, `note`, `override`, `page`, `pr`, `prepare`, `published`, `queue`, `rate`, `reconcile`, `reply`, `resume`, `retry`, `review`, `schedule`, `start`, `sweep`, `talk` and `workstream`.
 
-Each other command stops, such as `merge`. A new command stops too, until someone adds it to `TAKEN_BACK` in `first_use.py`. These also stop:
+Each other command stops, such as `merge` and `approve`. A new command stops too, until someone adds it to `TAKEN_BACK` in `first_use.py`. These also stop:
 
 - `start --restart` and `decisions no`.
 - `reconcile skip` and `follow-ups skip`.

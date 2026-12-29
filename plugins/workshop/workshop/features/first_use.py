@@ -26,7 +26,7 @@ ADDED = "This is the first use in this chat. Read the text below, as it says wha
 MOST_ADDED = 10_000  # the characters of added context that Claude Code allows
 # The commands that the lighter hook lets run, as a later step can take back, correct or redo them. One that is not here is stopped: first_use_trial.md.
 TAKEN_BACK = frozenset(
-    "answer apply-edit approve ask claim decisions fix-ci fix-conflict focus follow-up follow-ups hold keep merge-after merge-cancel note override page pr prepare published queue rate reconcile reply resume retry review schedule start sweep talk workstream".split()
+    "answer apply-edit ask claim decisions fix-ci fix-conflict focus follow-up follow-ups hold keep merge-after merge-cancel note override page pr prepare published queue rate reconcile reply resume retry review schedule start sweep talk workstream".split()
 )
 NO_WAY_BACK = {"start": "--restart", "decisions": "no", "reconcile": "skip", "follow-ups": "skip"}  # the word that makes the form one to stop
 
