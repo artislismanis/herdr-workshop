@@ -62,8 +62,8 @@ class Loading(unittest.TestCase):
 class LightPrompts(unittest.TestCase):
     def test_each_differs_from_its_strict_twin_only_in_the_lines_on_what_blocks(self):
         changed = {
-            "ai-review": ("Be sceptical.", "The standards are in", "  - `blocking`:", "  - `needs you`:", "  - `note`:", "- Probe a suspected fault"),
-            "ai-re-review": ("Send it back only", "The standards are in", "  - `blocking`:", "  - Raise no new `note`", "- Probe a suspected fault", "- A `blocking` finding still open", "- A `needs you` finding that", "Also write `{run}/notes.json`"),
+            "ai-review": ("Be sceptical.", "Where `{run}/evidence.md` has", "The standards are in", "  - `blocking`:", "  - `needs you`:", "  - `note`:", "- Probe a suspected fault"),
+            "ai-re-review": ("Send it back only", "Where `{run}/evidence.md` has", "The standards are in", "  - `blocking`:", "  - Raise no new `note`", "- Probe a suspected fault", "- A `blocking` finding still open", "- A `needs you` finding that", "Also write `{run}/notes.json`"),
         }
         for name, starts in changed.items():
             with self.subTest(name=name):
