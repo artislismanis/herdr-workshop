@@ -11,7 +11,11 @@ A run agent is refused each command that acts for you: those under "Acts for the
 
 Commands that act on a run take the lock in the order they asked, `workshop advance` from an agent included. A command that has to wait says on stderr which command holds the lock, the work item or PR it acts on, and for how long. Where the holder isn't known it says only that workshop is busy. A `workshop refresh` never goes ahead of a command that waits. A tick that finds the lock busy waits its turn for up to 3 minutes, then gives up quietly.
 
-`workshop help` prints the commands and their arguments. `workshop <command> --help` or `-h` prints the forms of that command and does nothing else. For a command that acts, it also says what the command does to a run, which step comes next and how to undo it. That text is the only copy, so the notes below leave it out. In a Principal chat, a hook [shows it at the first use](../../plugins/workshop/workshop/features/first_use.md). `--help` must be the first word after the command. The notes add what the help does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
+`workshop help`, `--help` and `-h` print the commands and their arguments. Each form has a line of its own, under a heading. There are five headings. The list leaves out the commands that Claude Code runs as hooks. A command with no heading goes under `More`, after the five. [`command_list.py`](../../plugins/workshop/workshop/command_list.py) holds the headings and the hook commands.
+
+A name that is no command gets one line on stderr. It holds the closest command, where one is near. A command with too few words prints its own `--help` on stderr. So does `lead` for a wrong flag. So does `workstream` for a word that is not `on`, `off` or `open`, or for extra words. With no command, the list goes to stderr. Each of these ends with code 2. Some commands check later words themselves and say what is wrong.
+
+`workshop <command> --help` or `-h` prints the forms of that command and does nothing else. For a command that acts, it also says what the command does to a run, which step comes next and how to undo it. That text is the only copy, so the notes below leave it out. In a Principal chat, a hook [shows it at the first use](../../plugins/workshop/workshop/features/first_use.md). `--help` must be the first word after the command. The notes add what the help does not say. They leave out each command from a [feature file](#feature-files). Its notes are on the page beside that file, in [`features/`](../../plugins/workshop/workshop/features/).
 
 ### One advance waits at a time
 
@@ -82,7 +86,7 @@ An error in a hook costs that feature alone. This holds for `consult`, `settle`,
 
 ### Marks on a feature command
 
-A new command needs its file in `features/` and a page beside it. It needs no edit to `__main__.py` or to this page.
+A new command needs its file in `features/`, a page beside it and a heading. Give it the heading in `HEADINGS`, in `command_list.py`. It needs no edit to `__main__.py` or to this page. With no heading it still runs and `workshop help` prints it under `More`. A test fails until it has one.
 
 - `json=True`: the command takes `--json`. You can type the flag anywhere after the name. The command gets it as its last word. The flag never counts as one of the words the command needs.
 - `names_run=True`: the first word is a work item or a PR. The message about the lock then has that word in it. Leave the mark off where a person types free text there.
