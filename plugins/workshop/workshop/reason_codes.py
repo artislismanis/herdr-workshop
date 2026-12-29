@@ -359,7 +359,7 @@ def kind_of(reason: str, code: object = "", cap: object = None, word: object = "
     """The group of a stop in the figures. `cap` is `round_cap` of its event, as the text can be hidden. A stop with a `word` isn't read."""
     if listed_word(word):
         return WORDS[word].group
-    said =next((kind for kind, words in KINDS if re.match(words, reason)), None)
+    said = next((kind for kind, words in KINDS if re.match(words, reason)), None)
     if not listed(code) or code not in BY_CODE or re.match(RAW_ERROR, reason) or said is None and code == "rounds" and cap is False:
         return said or "other"
     group, finer = BY_CODE[code]

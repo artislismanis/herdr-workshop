@@ -375,13 +375,13 @@ Not every `rounds` stop means work went back as often as it may. Three pushes th
 
 `round_cap` in the event of a stop is true for a real round cap. Workshop sets it from the full text. A denied command hides that text in the event. An event with no `round_cap` goes by its code and text.
 
-A stop with a [word](#the-word-of-a-stop) is read by it and never by its text. The figures, the retry rules, the Operator and `PERSON` all go by the word. The text rules on this page are for a stop with no word. `owners.py`, the cards and `gate_pick.py` read the code and text of every stop.
+The figures, the retry rules and the Operator go by the [word](#the-word-of-a-stop) of a stop. A stop with a word skips the phrases in `PERSON`. `owners.py`, `gate_pick.py` and some cards read the code and text of every stop. The other text rules on this page are for a stop with no word.
 
 The retry rules, [the Operator](operator.md) and the cards read the code first:
 
-- A retry rule clears a stop only where the code and the text both match.
+- With no word, a retry rule clears a stop only where the code and the text both match.
 - The Operator leaves you `rounds` and `gate` stops, and `denied` questions. The one exception is in [The review cap](operator.md#the-review-cap).
-- It also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
+- With no word, it also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
 - The card of a review at a real round cap offers the rethink.
 - A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. Workshop sends no notice of it while a Principal chat runs. With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
 - For a held run, the card goes by `code_before_hold`.
@@ -396,19 +396,19 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code and word to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code and word to `Stop`, `_stop_run` or `_wait`. A test fails where either is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
 
 ## The word of a stop
 
-`reason_word` says more than the code does, such as `agent-gone` beside `broken`. It is in the file of the run and in the `held` event. Code reads it, so new wording of a stop changes no figure and wins no retry.
+`reason_word` says more than the code does, such as `agent-gone` beside `broken`. It is in the file of the run and in the `held` event. Code reads the word, so you can reword a stop. Its group in the figures and its retry rule stay the same.
 
-A run that goes on has no word. Nor does a hold that ends by itself, or a stop saved by an older workshop. Such a stop is read by its code and text. A value that is not in this list reads as no word.
+A run that goes on has no word. A hold that ends by itself has none either. A stop saved by an older workshop has none, and code reads its code and text. A value that isn't in the table below counts as no word.
 
-An error from a tool gets a `raw-` word once, from its text, where the run stops. One ending `-yours` holds a phrase in `PERSON`. One ending `-github` is a passing fault of GitHub.
+An error from a tool gets a `raw-` word where the run stops. Workshop picks it from the text of the error, once. The word ends in `-yours` where the text holds a phrase in `PERSON`. It ends in `-github` for a passing fault of GitHub.
 
-A note keeps the word of the stop whose text it keeps. The event leaves the word out where a denied command hides the text. At a round cap, `cap_step` in the event names the step that hit it.
+A `workshop note` that keeps the text of a stop keeps its word too. The event leaves the word out where a denied command hides the text. At a round cap, the step that hit it is in `cap_step` of the event.
 
-`WORDS` in `reason_codes.py` is the list, and a test fails where a stop gives no word. `Only you` means that no retry rule and no Operator retries it. The Operator also leaves you each `rounds`, `gate` and `fresh-read` stop, by its code.
+`WORDS` in `reason_codes.py` is the list. `yes` under `Only you` means no retry rule may retry that stop. The Operator may not either, with two exceptions. One is [the review cap](operator.md#the-review-cap). The other is an agent at the menu of the usage limit.
 
 | `reason_word` | `reason_code` | Group | Retry rule | Only you |
 |---|---|---|---|---|
@@ -540,7 +540,7 @@ A note keeps the word of the stop whose text it keeps. The event leaves the word
 | `raw-copilot-github` | `broken` | Copilot | `GitHub` | no |
 | `raw-conflict-github` | `broken` | conflict | `GitHub` | no |
 
-Any of an error means one of `ERROR_CODES` in `reason_codes.py`.
+In the table, `any of an error` means any code in `ERROR_CODES` in `reason_codes.py`.
 
 ## Test copies
 

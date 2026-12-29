@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import ast
+import functools
 import json
 import random
 import re
@@ -18,7 +19,7 @@ from test_events import sources
 from test_run_outcome import figures, log
 from test_stop_kinds import DYNAMIC, constants, sample, stop_reasons
 from workshop import operator, rules, tick
-from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP,Stop, failed_word, route_code, route_word
+from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP, Stop, failed_word, route_code, route_word
 from workshop.events import EVENTS, logged_as
 from workshop.features import hold, trial
 from workshop.launch import state_root
@@ -45,7 +46,7 @@ TEXTS = {
     "preflight": ["login: preflight failed, so qa didn't run. See r.", "login: preflight didn't finish in 2 minutes, so qa didn't run. See r."],
     "records-uncopied": ["Workshop can't copy the records of this run to /w: x. Retry the run if it stays stopped."],
     "question": ["build asks: Which API?"], "denied": ["build asks: x\n\nThe settings refused the agent git push before it asked."],
-    "merge-offer": [ASK],"merge-ask": [ASK], "clash-ask": [ASK], "rules-gate": [f"{ASK} It went against the diff rules."], "protected-edit": [ASK], "fresh-read": ["The fresh read of this run advises to go on."],
+    "merge-offer": [ASK], "merge-ask": [ASK], "clash-ask": [ASK], "rules-gate": [f"{ASK} It went against the diff rules."], "protected-edit": [ASK], "fresh-read": ["The fresh read of this run advises to go on."],
 }
 # A stop whose word is picked as it runs, as (code, word, text).
 PICKED = [
@@ -94,6 +95,7 @@ def value(node):
     return ON_HOLD if isinstance(node, ast.Name) and node.id == "ON_HOLD" else None
 
 
+@functools.cache  # it parses the whole source
 def written():
     """Each stop the source words by name, as (code, word, text), and each place whose text can't be told."""
     shared = {name: text for file in ("reason_codes", "engine_base") for name, text in constants(ast.parse((PLUGIN / f"workshop/{file}.py").read_text(encoding="utf-8"))).items()}
@@ -186,7 +188,7 @@ class EveryStop(unittest.TestCase):
         pick = random.Random(1279)
         for code, word, text in stops():
             for turn in range(20):
-                said = re.sub(r"(?<![\w.$-])(?<!Done line )1(?![\w.-])(?! (?:rounds|tries|bad|threads|minutes))",lambda _: pick.choice(FILLS), text) if turn else text
+                said = re.sub(r"(?<![\w.$-])(?<!Done line )1(?![\w.-])(?! (?:rounds|tries|bad|threads|minutes))", lambda _: pick.choice(FILLS), text) if turn else text
                 if word == "round-cap":
                     said = f"{pick.choice(STEPS)} still says NEEDS_WORK after {turn} rounds."
                 with self.subTest(word=word, text=said[:80]):
@@ -195,7 +197,7 @@ class EveryStop(unittest.TestCase):
     def test_a_raw_error_gets_the_word_that_reads_as_its_text(self):
         pick = random.Random(1279)
         starts = [*(f"{step} failed: " for step in STEPS), "Couldn't move ", "GitHub didn't merge ", "The proof's ", "Something "]
-        parts = [*(f"{step} failed: " for step in STEPS), "gh pr failed: ","HTTP 502 ", "i/o timeout ", "x ", "Couldn't move ", "GitHub didn't merge ", "The proof's ", ". See r.md. ", "\n", *(f"{phrase} " for phrase in PERSON)]
+        parts = [*(f"{step} failed: " for step in STEPS), "gh pr failed: ", "HTTP 502 ", "i/o timeout ", "x ", "Couldn't move ", "GitHub didn't merge ", "The proof's ", ". See r.md. ", "\n", *(f"{phrase} " for phrase in PERSON)]
         for turn in range(2000):
             text = pick.choice(starts) + "".join(pick.choices(parts, k=pick.randint(0, 4)))  # an error starts as one, never as a gate's no does
             code = pick.choice(ERROR_CODES)
