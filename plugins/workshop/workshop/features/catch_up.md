@@ -37,11 +37,17 @@ One act can log more than one event:
 
 - A retry by the Operator logs up to four, and they make one entry.
 - A retry you sent as your answer is under Answered alone.
-- A pass by hand comes once, even where it passes several steps. A pass that workshop turns down is not listed as one. Where you sent it with `workshop decide`, your answer still shows under Answered.- The run, its helpers and the tick can each log a merge. It comes once, at the first of those.
+- A pass by hand comes once, even where it passes several steps. A pass that workshop turns down is not listed as one. Where you sent it with `workshop decide`, your answer still shows under Answered.
+- The run, its helpers and the tick can each log a merge. It comes once, at the first of those.
 
 A retry or an answer takes in events for under a minute. Later events make a new entry. Say you approve a merge, and its checks run for an hour. Your approval is one entry. The answer workshop sends the run after the merge is another.
 
-A pass by hand is the exception, as its command can run for minutes. An answer logged under 10 minutes after the pass replaces the pass line. A later command on the run stops this.
+A pass by hand is the exception, as its command can run for minutes. An answer logged under 10 minutes after the pass replaces the pass line. The pass keeps its own line in these cases:
+
+- You act on the run again before that answer, such as with a retry or an approval.
+- The answer is about a draft you review or post. `workshop finish` gives such an answer.
+- The answer is about a suggestion from a comment or a follow-up work item.
+- The answer merges the PRs that a run lists.
 
 ## JSON output
 

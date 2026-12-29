@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop.events import logged_as
 from workshop import __main__ as cli  # noqa: E402
 from workshop import transcripts  # noqa: E402
-from workshop.features import catch_up  # noqa: E402
+from workshop.features import asks, catch_up  # noqa: E402
+from workshop.stopcards import MERGE_LISTED  # noqa: E402
 from workshop.store import Run, Store, utc  # noqa: E402
 from workshop.tools import HANDED_ON, handover  # noqa: E402
 
@@ -264,6 +265,21 @@ class Caught(unittest.TestCase):
             [(one["ref"], one["choice"]) for one in self.caught()["answered"]],
             [("r/1", "pass plan"), ("r/2", "pass plan"), ("r/2", "approve"), ("r/1", "merge")],
         )
+
+    def test_an_answer_that_makes_no_pass_leaves_the_pass_line(self):
+        run = Run("r", "1", "/x", "main", PIPELINE, stands="finished", pr=PR)
+        drafts = [asks.run_row(mock.Mock(**{"reviewable.return_value": mine, "next_action.return_value": ""}), run, [], [run], False).ask for mine in (True, False)]
+        for ask, choice in ((drafts[0], "finish"), (drafts[1], "finish"), (f"{asks.SUGGESTION_ASK}r/1?", "Leave it"), (f"{asks.FOLLOW_ASK}Tidy up?", "skip"), ("Merge them?", "merge-listed"), ("Merge them?", f"{MERGE_LISTED}2 PRs listed")):
+            for minute in (1, 5):
+                for slow in (False, True):  # with the pass sent by a `workshop decide` that is still under way
+                    with self.subTest(ask=ask, choice=choice, minute=minute, slow=slow):
+                        (self.store.root / "events.jsonl").unlink(missing_ok=True)
+                        self.log("intervened", "1", what="override", step="ci")
+                        self.log("overridden", "1", step="ci", note="", by="person", passed_by="person")
+                        self.log("decided", "1", when=at(minute), ask=ask, choice=choice, via="card")
+                        if slow:
+                            self.log("decided", "1", when=at(6), ask="The ci step failed. Carry on?", choice="override", via="chat")
+                        self.assertEqual([one["choice"] for one in self.caught()["answered"]], [choice, "override"] if slow else ["pass ci", choice])
 
     def test_each_work_item_queued_on_your_go_comes_once(self):
         self.log("queued_by_go", "1", when=at(0, "01"), words="Queue it?")

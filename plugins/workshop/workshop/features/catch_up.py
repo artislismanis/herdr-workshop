@@ -14,10 +14,11 @@ from ..engine import Engine
 from ..operator import suggestion
 from ..reason_codes import with_principal
 from ..said import PERSON, said_by
+from ..stopcards import MERGE_LISTED
 from ..store import Run, read_state, run_from, utc
 from ..tools import HANDED_ON, handover
 from . import Command
-from .asks import FOLLOW_ASK, STATE, dated, ended_prs, mend
+from .asks import DRAFT_ASK, FOLLOW_ASK, POST_ASK, STATE, SUGGESTION_ASK, dated, ended_prs, mend
 from .principal_wait import quoted
 
 WITHOUT_A_MESSAGE = 24 * 60 * 60
@@ -48,6 +49,12 @@ def ref_of(event: dict[str, Any]) -> str:
 
 def near(began: str, event: dict[str, Any], seconds: int = SAME_ACT) -> bool:
     return stamp(event["at"]) - stamp(began) < seconds
+
+
+def can_pass(event: dict[str, Any], entry: dict[str, str]) -> bool:
+    """Whether this answer can be the one that made a pass. One on a draft PR, a suggestion or a listed merge never is."""
+    asked = entry["ask"].startswith((DRAFT_ASK, f"{event['key']}{POST_ASK}", SUGGESTION_ASK))
+    return not asked and not entry["choice"].startswith(("merge-listed", MERGE_LISTED))
 
 
 def logged(engine: Engine) -> list[dict[str, Any]]:
@@ -163,8 +170,8 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
             answered.append(entry)
             if entry["ask"].startswith(FOLLOW_ASK):  # logged under its work item, whose run it doesn't answer
                 continue
-            was = passes.pop(ref, None)
-            if one and one.takes and (one.by_hand or not one.stopped):
+            was = passes.pop(ref, None) if can_pass(event, entry) else None
+            if one and one.takes and (one.by_hand or not one.stopped) and one.entry is not passes.get(ref):
                 one.among.remove(one.entry)
             elif was and near(was["at"], event, SLOW_PASS):  # its command can run for minutes
                 answered.remove(was)
