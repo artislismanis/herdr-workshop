@@ -824,7 +824,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
     folders = [f for f in dict.fromkeys(folders) if not any(f != other and f.is_relative_to(other) for other in folders)]
     return list(dict.fromkeys([
         *(f"Edit(/{folder}/**)" for folder in _widest([*folders, *records], in_name=True)),
-        *(f"Edit(/{file})" for file in _widest(files, in_name=True)),
+        *(f"Edit(/{file})" for file in files if file.name == "check.json" or file in _widest(files, in_name=True)),
         # Edit only, as a Bash rule's * crosses /, so these would take in the run folders.
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", f"runs/*/{work_item_copy.FILE}")),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
