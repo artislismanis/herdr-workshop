@@ -5,6 +5,7 @@ import subprocess
 import textwrap
 from collections import Counter
 from functools import partial
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ TICKS = "workshop-tick-crashes.json"  # the crashes in a row on one commit, and 
 REASON_ROOM = 500  # characters of the reason on the line of `workshop focus`
 ERROR_ROOM = 300  # characters of the error of a crash, as `went back` comes after it
 # A crash from one of these, or raised from one, says nothing about the code: install.md
-OUTSIDE = (ToolError, OSError, subprocess.SubprocessError, Stop, PipelineError, json.JSONDecodeError)
+OUTSIDE = (ToolError, OSError, HTTPException, subprocess.SubprocessError, Stop, PipelineError, json.JSONDecodeError, UnicodeDecodeError)
 
 
 def saved(store: Store) -> dict[str, Any]:
