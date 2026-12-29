@@ -65,7 +65,11 @@ The records of a run are the files workshop decides from. They are in `~/.local/
 
 A run from before this folder gets its records copied at its first load. The old files stay in the run folder, and workshop reads none of them. A record that is a link is not copied. For a command still running, workshop puts a link at the old path of its exit code. The code then reaches the records folder.
 
-Where the copy fails, that run alone stops, and the stop gives the path. Until the copy works, the run takes no action but a drop. Fix what the stop names, then retry if the run is still stopped.
+Where the copy fails for a working run, that run alone stops. The next tick saves the stop and tells you once. The reason names the records folder and the error.
+
+Until the copy works, the run takes no action but a drop. Fix what the reason names, then retry the run.
+
+A run that waits for you or has finished shows the same reason, with no notice. It gets its own state back once the copy works, with no retry.
 
 The reviewers of the [panel](../../plugins/workshop/workshop/features/panel.md) and the [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) can't read this folder. They get copies of the answers and notes.
 

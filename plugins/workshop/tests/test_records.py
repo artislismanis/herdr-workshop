@@ -22,7 +22,9 @@ from fakes import Case, FakeThrottle, to_draft
 from workshop import board, engine_base, learn, record_files
 from workshop.engine import Engine
 from workshop.shell import ToolError
-from workshop.store import Run, Store
+from workshop.sources import Comment
+from workshop.store import Run, Store, run_from
+from workshop.tick import advance_all, check_work_items
 from workshop.tools import RunFolder, Tools, agent_settings, keep_on_resume
 
 PACKAGE = Path(record_files.__file__).parent
@@ -266,6 +268,93 @@ class Runs(Case):
         with self.assertRaisesRegex(ToolError, "records"):
             engine.retry(engine.store.load("repo", "DE-1"))
         self.assertEqual((len(self.tools.started), len(self.tools.prompts)), before)
+
+    def blocked(self):
+        """Two runs from before the records folder, on a new engine, with the copy of the first in the way."""
+        folder, _ = self.both_aged()
+        folder.write_text("in the way", encoding="utf-8")
+        self.engine = self.fresh_engine()
+        return folder
+
+    def in_file(self, key="DE-1"):
+        return run_from((self.root / "state" / "runs" / f"repo--{key}.json").read_text(encoding="utf-8"), Path("run"))
+
+    def stops_logged(self):
+        return [e["reason"] for e in self.store().history() if e.get("held_as", e["type"]) == "stop" and e["key"] == "DE-1"]
+
+    def test_a_tick_saves_logs_and_tells_the_stop_once_and_moves_the_other_run(self):
+        folder = self.blocked()
+        self.now += 60
+        with mock.patch.object(self.engine, "_agent", wraps=self.engine._agent) as moved:
+            for _ in range(3):
+                advance_all(self.engine)
+                check_work_items(self.engine)
+        self.assertEqual({call.args[0].key for call in moved.call_args_list}, {"DE-2"})
+        saved = self.in_file()
+        self.assertEqual((saved.stands, saved.reason_code, saved.stopped_at, self.in_file("DE-2").stands), ("stop", "broken", self.now, "working"))
+        logged = self.stops_logged()
+        self.assertEqual(len(logged), 1)
+        told = [text for text in self.source.reports if str(folder) in text]
+        self.assertEqual(len(told), 1)
+        for words in (saved.reason, logged[0], (self.kept() / "where.md").read_text(encoding="utf-8")):
+            self.assertIn(str(folder), words)
+        self.assertEqual((self.kept() / "answers.md").read_text(encoding="utf-8"), "A: kept")
+
+    def test_a_run_in_hand_from_before_the_fault_is_stopped_in_its_file_too(self):
+        run = self.start()
+        folder = self.aged(run)
+        folder.write_text("in the way", encoding="utf-8")
+        run = self.engine.advance(run)
+        saved = self.in_file()
+        self.assertEqual((run.stands, saved.stands, saved.reason), ("stop", "stop", run.reason))
+        self.assertIn(str(folder), saved.reason)
+
+    def test_a_retry_goes_on_once_the_copy_works(self):
+        folder = self.blocked()
+        advance_all(self.engine)
+        folder.unlink()
+        run = self.engine.retry(self.store().load("repo", "DE-1"))
+        self.assertEqual((run.stands, self.in_file().stands, (folder / "answers.md").read_text(encoding="utf-8")), ("working", "working", "A: kept"))
+
+    def test_a_copy_that_another_process_made_ends_the_fault_here(self):
+        folder = self.blocked()
+        self.store().load("repo", "DE-1")
+        folder.unlink()
+        self.fresh().load("repo", "DE-1")
+        run = self.store().load("repo", "DE-1")
+        self.store().save(run)
+        self.assertEqual((run.stands, self.store().uncopied), ("working", {}))
+
+    def test_a_refused_retry_posts_and_logs_nothing(self):
+        self.blocked()
+        advance_all(self.engine)
+        before = (list(self.source.reports), self.store().history())
+        with self.assertRaisesRegex(ToolError, "records"):
+            self.engine.retry(self.store().load("repo", "DE-1"))
+        self.assertEqual((self.source.reports, self.store().history()), before)
+
+    def test_a_comment_on_the_stopped_run_does_not_end_the_tick(self):
+        folder = self.blocked()
+        advance_all(self.engine)
+        self.source.said = [Comment(self.now + 1, True, "me", "go on")]
+        check_work_items(self.engine)
+        self.assertEqual(self.in_file().stands, "stop")
+        folder.unlink()
+        check_work_items(self.engine)  # the comment still counts
+        self.assertEqual(self.in_file().stands, "working")
+
+    def test_a_run_that_waits_keeps_its_question_for_when_the_copy_works(self):
+        run = self.start()
+        run.stands, run.reason, run.reason_code = "wait", "Which API?", "question"
+        self.store().save(run)
+        folder = self.aged(run)
+        folder.write_text("in the way", encoding="utf-8")
+        self.engine = self.fresh_engine()
+        advance_all(self.engine)
+        self.assertIn(str(folder), self.store().load("repo", "DE-1").reason)
+        self.assertEqual((self.in_file().stands, self.in_file().reason, self.stops_logged()), ("wait", "Which API?", []))
+        folder.unlink()
+        self.assertEqual(self.store().load("repo", "DE-1").reason, "Which API?")
 
     def test_a_restart_keeps_the_answers_and_clears_the_exit_codes(self):
         run = self.start()

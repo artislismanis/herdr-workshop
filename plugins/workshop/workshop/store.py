@@ -960,14 +960,16 @@ class Store:
 
     def _copy_records(self, run: Run) -> None:
         """At the first load of a run from before the records folder. A copy that fails stops this run alone, in memory, so a later load tries again."""
-        folder = self.records(run)
-        if not self.make or record_files.ready(folder):
+        folder, state = self.records(run), str(self.path(run.repo, run.key))
+        if not self.make:
+            return
+        if record_files.ready(folder):
+            self.uncopied.pop(state, None)  # another process can have copied them since
             return
         try:
             self.check_moved()
         except UnknownFormat:
             return  # move_state.py goes first
-        state = str(self.path(run.repo, run.key))
         try:
             record_files.copy(self.folder(run), folder, _under_way(run))
             self.uncopied.pop(state, None)
@@ -978,6 +980,18 @@ class Store:
                 print(f"workshop: {run.repo}/{run.key}: {why}", file=sys.stderr)
             else:
                 run.stands, run.reason, run.reason_code = "stop", why, "broken"
+
+    def uncopied_why(self, run: Run) -> str:
+        """Why the old records of a run can't be copied, or nothing. A failed copy is tried again at the next load, so `run` stays as it was loaded."""
+        state = str(self.path(run.repo, run.key))
+        if state not in self.uncopied:
+            self._copy_records(run)
+        return self.uncopied.get(state, "")
+
+    def goes_on(self, run: Run) -> bool:
+        """Whether its file has it working, as a loaded run reads as stopped where its records didn't copy."""
+        path = self.path(run.repo, run.key)
+        return run_from(path.read_text(encoding="utf-8"), path).stands == "working"
 
     def stacked_on(self, run: Run) -> Iterator[Run]:
         """The runs below a stacked one, the nearest first, as far as their run files go."""

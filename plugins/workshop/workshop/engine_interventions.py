@@ -18,7 +18,7 @@ from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
 from .review import proposed_places, verdicts
 from .said import PERSON, PICK, PRINCIPAL, marked
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, ToolError, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
 
 NOTES_CLOSED = "Closed, so no builder gets these."
@@ -67,6 +67,8 @@ class Interventions:
             source = self.source_for(run)
             if source.closed(run.key):
                 return self.drop(run, WORK_ITEM_CLOSED, person=False)
+            if self.lacks_records(run):  # an error from here on would end the tick for the other runs
+                return run
             comments = [c for c in source.comments(run.key, run.blocked_at) if not self._split_quote(c.text)[1].startswith(self.mark)]
             guidance = [c.text for c in comments if c.mine]
             if not guidance:
@@ -151,6 +153,8 @@ class Interventions:
 
     def _check(self, run: Run, word: str) -> None:
         """Whether this action can apply, asked before anything is posted to the work item."""
+        if word != "drop" and (why := self.store.uncopied_why(run)):
+            raise ToolError(why)
         timed = word != "retry" and run.stands == "working" and (run.wake_at > self.clock() or _on_files(run) or run.waits_for_data or run.waits_for_base)  # a step waiting to try again, on shared files or on the base, which a person can call off
         queued = word != "override" and bool(run.queued_at)  # an answer waiting for a free slot, which a person can call off
         looks = word == "retry" and run.waits_for_data  # it looks at once

@@ -215,9 +215,20 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
         return github_limit.attach(self.store.root, self.clock)
 
+    def lacks_records(self, run: Run) -> bool:
+        """Whether the old records of a run can't be copied, which stops one that goes on. Any other keeps its own state in its file: docs/reference/run-files.md, "Records"."""
+        if not (why := self.store.uncopied_why(run)):
+            return False
+        if self.store.goes_on(run):
+            self._stop_run(run, why, "broken")
+            self.save(run)
+        return True
+
     @calling("step")
     def advance(self, run: Run) -> Run:
         """Move a run as far as it can go now. On hold and finished runs stay put."""
+        if self.lacks_records(run):
+            return run
         self.github_meter()
         from .features import fresh_read, note as guidance  # here, as `workshop update` loads no feature file
 
