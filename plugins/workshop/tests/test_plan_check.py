@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from workshop import stats  # noqa: E402
 from workshop.features import plan_check  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from fakes import Case  # noqa: E402
+import test_properties  # noqa: E402
 
 BEFORE = {
     "a.py": "import os\n\n\nclass Store:\n    size = 1\n\n    def event(self):\n        return 1\n\n\ndef gone():\n    return 2\n\n\nEVENTS = {\n    \"one\": 1,\n    \"two\": 2,\n}\n",
@@ -269,3 +271,83 @@ class Clashes(unittest.TestCase):
         ]
         self.assertEqual(stats.stats_data(log)["clashes"], {"total": 3, "wrong_list": 1})
         self.assertIn("Clashes the file hold let through: 3, 1 of them from a wrong list", stats.stats(log))
+
+
+def moved(minute, kind, key, **fields):
+    """An event with the fields the rest of `stats` reads."""
+    return event(minute, kind, key, **{"step": "build", "state": "running"} | fields)
+
+
+class FileWaits(unittest.TestCase):
+    def counted(self, *events):
+        return stats.stats_data(list(events))["file_waits"]
+
+    def figures(self, waits, hours, by_hand, still_open):
+        return {"waits": waits, "hours": hours, "by_hand": by_hand, "open": still_open}
+
+    def test_the_line_and_the_data_give_the_same_figures(self):
+        log = [
+            moved(0, "files_held", "A-1", reason="one"),
+            moved(6, "files_held", "A-1", reason="two"),
+            moved(30, "intervened", "A-1", what="override"),
+            moved(31, "files_held", "A-1", reason="three"),
+            moved(49, "step", "A-1", step="build", state="running"),
+            moved(50, "files_held", "A-2", reason="four"),
+        ]
+        self.assertEqual(self.counted(*log), self.figures(2 + 1, 0.8, 1, 1))
+        self.assertIn("Waits on shared files: 3, 0.8 hours, 1 ended by hand, 1 still open", stats.stats(log))
+
+    def test_two_reasons_are_one_wait_that_override_ends_by_hand(self):
+        log = [moved(0, "files_held", "A-1"), moved(30, "files_held", "A-1"), moved(36, "intervened", "A-1", what="override"), moved(48, "step", "A-1")]
+        self.assertEqual(self.counted(*log), self.figures(1, 0.6, 1, 0))
+
+    def test_a_step_that_comes_first_ends_the_wait_on_its_own(self):
+        log = [moved(0, "files_held", "A-1"), moved(30, "step", "A-1"), moved(36, "intervened", "A-1", what="override")]
+        self.assertEqual(self.counted(*log), self.figures(1, 0.5, 0, 0))
+
+    def test_a_later_hold_after_the_run_moved_on_is_a_new_wait(self):
+        log = [moved(0, "files_held", "A-1"), moved(6, "step", "A-1"), moved(12, "files_held", "A-1"), moved(18, "step", "A-1")]
+        self.assertEqual(self.counted(*log), self.figures(2, 0.2, 0, 0))
+
+    def test_a_drop_or_a_restart_ends_the_wait_but_not_by_hand(self):
+        for kind, fields in (("dropped", {}), ("intervened", {"what": "drop"}), ("claimed", {})):
+            with self.subTest(kind=kind, **fields):
+                self.assertEqual(self.counted(moved(0, "files_held", "A-1"), moved(30, kind, "A-1", **fields)), self.figures(1, 0.5, 0, 0))
+
+    def test_another_answer_or_another_run_leaves_the_wait_open(self):
+        log = [moved(0, "files_held", "A-1"), moved(6, "intervened", "A-1", what="approve"), moved(12, "step", "A-2"), moved(18, "intervened", "A-2", what="override")]
+        self.assertEqual(self.counted(*log), self.figures(1, 0.0, 0, 1))
+
+    def test_an_override_with_no_open_wait_is_not_counted(self):
+        log = [moved(0, "intervened", "A-1", what="override"), moved(6, "files_held", "A-2"), moved(12, "intervened", "A-1", what="override")]
+        self.assertEqual(self.counted(*log), self.figures(1, 0.0, 0, 1))
+
+    def test_a_log_with_no_hold_has_no_line(self):
+        self.assertNotIn("Waits on shared files", stats.stats([moved(0, "intervened", "A-1", what="override")]))
+
+    def made(self, chance):
+        kinds = [("files_held", {}), ("step", {}), ("dropped", {}), ("claimed", {}), *(("intervened", {"what": what}) for what in ("override", "drop", "approve"))]
+        picked = [chance.choice(kinds) for _ in range(chance.randrange(30))]
+        return [moved(minute, kind, chance.choice(("A-1", "A-2", "A-3")), **fields) for minute, (kind, fields) in enumerate(picked)]
+
+    def test_no_more_waits_end_by_hand_than_there_are(self):
+        chance = random.Random(1651)
+        for _ in range(500):
+            log = self.made(chance)
+            found = plan_check.file_waits(log)
+            self.assertLessEqual(found["by_hand"] + found["open"], found["waits"], log)
+
+    def test_an_open_wait_adds_no_hours(self):
+        chance = random.Random(1651)
+        for _ in range(500):
+            log = self.made(chance)
+            before, after = plan_check.file_waits(log), plan_check.file_waits([*log, moved(59, "files_held", "B-1")])
+            self.assertEqual(after, {**before, "waits": before["waits"] + 1, "open": before["open"] + 1}, log)
+
+
+class PlanFiles(unittest.TestCase):
+    texts = test_properties.Prompts.texts
+    says = test_properties.Prompts.says
+
+    def test_the_plan_lists_only_what_a_step_changes(self):
+        self.says("tasks.md", "List a file or part only where a step changes it", "A file to read, to check or to leave alone stays off the line")

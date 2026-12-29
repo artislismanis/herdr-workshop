@@ -1,4 +1,4 @@
-"""The plan check: the parts of files each PR changed against the ones its plan named, and the clashes the file hold let through."""
+"""The plan check: the parts of files each PR changed against the ones its plan named, and the clashes and waits of the file hold."""
 
 import ast
 import io
@@ -357,15 +357,38 @@ def clashes(events: list[dict[str, Any]]) -> dict[str, int]:
     return {"total": total, "wrong_list": wrong}
 
 
+def file_waits(events: list[dict[str, Any]]) -> dict[str, float]:
+    """Counts of waits on shared files, as plan_check.md defines them."""
+    since: dict[tuple[str, str], float] = {}
+    waits = by_hand = 0
+    seconds = 0.0
+    if any(e["type"] == "files_held" for e in events):
+        for e in events:
+            run = e["repo"], e["key"]
+            if e["type"] == "files_held":
+                if run not in since:
+                    since[run] = stamp(e["at"])
+                    waits += 1
+                continue
+            what = e["what"] if e["type"] == "intervened" else ""
+            if run in since and (e["type"] in ("step", "dropped", "claimed") or what in ("override", "drop")):
+                seconds += stamp(e["at"]) - since.pop(run)
+                by_hand += what == "override"
+    return {"waits": waits, "hours": round(seconds / 3600, 1), "by_hand": by_hand, "open": len(since)}
+
+
 def stats_figures(events: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"clashes": clashes(events)}
+    return {"clashes": clashes(events), "file_waits": file_waits(events)}
 
 
 def stats_lines(events: list[dict[str, Any]]) -> list[str]:
-    if not any(e["type"] == "plan_checked" for e in events):
-        return []
-    found = clashes(events)
-    return [f"Clashes the file hold let through: {found['total']}, {found['wrong_list']} of them from a wrong list"]
+    lines = []
+    if any(e["type"] == "plan_checked" for e in events):
+        found = clashes(events)
+        lines.append(f"Clashes the file hold let through: {found['total']}, {found['wrong_list']} of them from a wrong list")
+    if (held := file_waits(events))["waits"]:
+        lines.append(f"Waits on shared files: {held['waits']}, {held['hours']} hours, {held['by_hand']} ended by hand, {held['open']} still open")
+    return lines
 
 
 EVENTS = {
