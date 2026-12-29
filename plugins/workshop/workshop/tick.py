@@ -134,6 +134,8 @@ def _advance_one(engine: Engine, found: Run) -> None:
     if not engine.store.exists(found.repo, found.key):  # gone in a pause: docs/reference/commands.md, "When the tick lets go"
         return
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
+    if engine.lacks_records(run):
+        return
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
     run = engine.wait_again(run)

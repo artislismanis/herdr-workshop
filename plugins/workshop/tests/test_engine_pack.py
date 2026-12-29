@@ -169,7 +169,7 @@ class Someones(Prompts):
         with mock.patch.object(PullRequestSource, "details", return_value=self.details):
             run = self.engine.start("r", "pr-7", self.root, "main", load("review"), PullRequestSource(self.root), commands={"qa": "make test"}, pr=self.URL, restart=self.engine.store.exists("r", "pr-7"))
         files = self.engine.store.files(run)
-        (files / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         return run, files
 

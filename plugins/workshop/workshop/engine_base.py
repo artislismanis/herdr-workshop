@@ -12,7 +12,7 @@ from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import app_evidence, learn, spacing, workstreams
+from . import app_evidence, learn, record_files, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
@@ -184,9 +184,10 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     """The text of a step's prompt, for the engine and the evals. `after` goes in once the marks are filled, so it keeps its own."""
     text = asked = method.replace("{weakening}", WEAKENING)
     folder = fills.get("{run}", "")
+    records = fills.get("{records}", folder)  # the evals and a panel reviewer have them in the folder with the rest
     for said, principals, plain in SENDER_WORDING if run.sender_who != PERSON else ():
         text = text.replace(said, principals if run.sender_who == PRINCIPAL else plain)
-    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
+    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(records, "feedback.md")  # not every note there is a person's
     for said, true in NOTES_WORDING if mixed else ():
         text = text.replace(said, true)
     if "rubric" in step:
@@ -214,8 +215,10 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     if run.heed_note and "feedback.md" not in text:
         sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
         text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
-    if holds_principal_words(folder):
+    if holds_principal_words(records):
         text += f"\n\n{PRINCIPAL_ENTRIES}"
+    if records:  # none yet, where the engine only looks for what the text asks
+        text = record_files.placed(text, records)
     for mark, value in fills.items():
         text = text.replace(mark, value)
     return text + after

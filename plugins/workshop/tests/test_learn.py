@@ -41,7 +41,7 @@ def log(store, key, kind, at, repo="r", **fields):
 
 
 def put(store, run, name, text, at):
-    path = store.files(run) / name
+    path = store.file(run, name)
     path.write_text(text, encoding="utf-8")
     os.utime(path, (at, at))
 

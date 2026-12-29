@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .. import record_files
 from ..engine import STOPS, Engine
 from ..engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, _effort_and_ttl, _review_files, pack_note, step_prompt
 from ..engine_steps import _tags
@@ -51,13 +52,13 @@ def _start(engine: Engine, run: Run, step: dict[str, Any], folder: Path, model: 
     work, inputs, files = folder / "checkout", folder / "in", engine.store.files(run)
     inputs.mkdir(parents=True)
     for pattern in INPUTS:
-        for path in files.glob(pattern):
+        for path in (engine.store.records(run) if record_files.is_record(pattern) else files).glob(pattern):
             shutil.copy(path, inputs)
     engine.tools.add_checkout(Path(run.repo_path), work, run.panel["commit"])
     (folder / "prompt.md").write_text(_prompt(engine, run, step, inputs), encoding="utf-8")
     launch = launch_profile(step, work, skills=engine._keeps_skills(run, step), hidden_tests=engine._kept_from(run, step), tags=_tags(run, step))
     effort, _ = _effort_and_ttl(step, False)
-    return engine.tools.start_reviewer(folder, work, model, effort, run.base, step.get("mcp", []), launch, run.panel["limit"], [files, *others])
+    return engine.tools.start_reviewer(folder, work, model, effort, run.base, step.get("mcp", []), launch, run.panel["limit"], [files, engine.store.records(run).parent, *others])
 
 
 def _prompt(engine: Engine, run: Run, step: dict[str, Any], inputs: Path) -> str:
