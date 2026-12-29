@@ -2,7 +2,7 @@
 
 A hook in the Principal chat stops the first use of each command that acts. It gives the text of `workshop <command> --help` and says where the run is and why. The call hasn't run. It is no denial. The Principal reads the text. If the call still fits, it sends the same call again and that one passes.
 
-[A trial](first_use_trial.md) can swap in a lighter hook, which lets most first uses run.
+[A trial](first_use_trial.md) can swap in a lighter hook, which lets many first uses run.
 
 ## What it stops
 

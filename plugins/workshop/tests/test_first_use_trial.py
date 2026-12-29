@@ -24,7 +24,7 @@ from workshop.features import first_use, first_use_trial  # noqa: E402
 from workshop.store import Store  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
-STOPS = [*OLD_NAMES, *"approve merge merge-listed merge-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past outcome-look prove figure fill-spend".split()]
+STOPS = [*OLD_NAMES, *"answer apply-edit approve override published resume retry merge merge-listed merge-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past outcome-look prove figure fill-spend".split()]
 REFUSED = ("workshop retry r/5; gh issue edit 1 --add-label ai", "herdr pane send-keys Principal Enter; workshop retry r/5", "workshop doctor; workshop retry r/5", "cd /w && workshop retry r/5 > out")
 BOUNDARY = {"type": "system", "subtype": "compact_boundary"}
 
@@ -99,24 +99,25 @@ class Trial(unittest.TestCase):
                     code, err, out = self.guard(typed(name), agent_id=f"{version}{at}")
                     self.assertEqual((code, bool(out)), (2 if name in stops else 0, name not in stops), err)
                     self.assertIn(help_text(name), err if name in stops else json.loads(out)["hookSpecificOutput"]["additionalContext"])
+                    self.assertNotIn("Undo: None", out)
                     self.assertEqual(self.guard(typed(name), agent_id=f"{version}{at}"), (0, "", ""))
 
     def test_what_lighter_adds_and_when_it_stops_instead(self):
         self.lighter()
-        added = json.loads(self.guard("workshop retry r/5")[2])["hookSpecificOutput"]["additionalContext"]
+        added = json.loads(self.guard("workshop hold r/5")[2])["hookSpecificOutput"]["additionalContext"]
         self.assertIn('r/5 is at `qa` and is stopped. Why: "qa failed".', added)
         self.assertNotRegex(added.partition("Usage:")[0], r"(?i)not run|send|again")
         for at, (command, stops) in enumerate((
             ("workshop start r 5 --restart", True), ("workshop start r 5", False), ("workshop start r $k", True), ("workshop decisions no 2", True), ("workshop decisions go 2", False),
             ("workshop reconcile skip 2", True), ("workshop reconcile apply 2", False), ("workshop follow-ups skip 2", True), ("workshop follow-ups file 2", False),
-            ("echo 5 | xargs workshop start r", True), ("echo r/5 | xargs workshop retry", False), ('workshop retry r/5 "it', True),
+            ("echo 5 | xargs workshop start r", True), ("echo r/5 | xargs workshop hold", False), ('workshop hold r/5 "it', True),
         )):
             with self.subTest(command):
                 self.assertEqual(self.guard(command, agent_id=f"a{at}")[0], 2 if stops else 0)
         code, err, out = self.guard("workshop note r/5 x; workshop drop r/5")
         self.assertEqual((code, out, help_text("note") in err, help_text("drop") in err), (2, "", True, True))
         with mock.patch.object(first_use, "MOST_ADDED", 100):
-            self.assertEqual(self.guard("workshop answer r/5 x")[0], 2)
+            self.assertEqual(self.guard("workshop queue r/5")[0], 2)
 
     def test_no_output_of_lighter_decides_on_a_permission(self):
         self.lighter()
@@ -258,7 +259,7 @@ class Trial(unittest.TestCase):
         self.turn(False)
         self.start()
         self.turn(True)
-        self.assertEqual(self.guard("workshop retry r/5")[0], 2)
+        self.assertEqual(self.guard("workshop hold r/5")[0], 2)
         self.lighter()
         self.write(reply(1, "m1", 1))
         self.turn(False)
@@ -277,7 +278,7 @@ class Trial(unittest.TestCase):
                 self.start("compact")
                 self.assertIn("gh-check", (self.home / "env").read_text(encoding="utf-8"))
                 self.assertEqual(self.guard(REFUSED[0])[0], 2)
-                code, err, out = self.guard("workshop retry r/5", agent_id=f"a{at}")
+                code, err, out = self.guard("workshop hold r/5", agent_id=f"a{at}")
                 self.assertEqual((code, first_use.OPENING in err, out), (2, True, ""))
 
     def test_a_second_factor_has_each_pair_once_in_any_four(self):
@@ -292,13 +293,13 @@ class Trial(unittest.TestCase):
                     self.assertEqual(set(turns[at : at + 4]), pairs, turns)
             self.lighter()  # it goes on from an event with no second factor
             self.assertEqual(self.version(), "lighter+a")
-            self.assertIn("additionalContext", self.guard("workshop retry r/5")[2])
+            self.assertIn("additionalContext", self.guard("workshop hold r/5")[2])
 
     def test_the_guard_answers_alike_through_both_starts_and_loads_no_more(self):
         self.lighter()
         found = []
         for at, argv in enumerate(([str(PLUGIN / "bin" / "workshop")], [sys.executable, "-B", "-m", "workshop"])):
-            event = json.dumps({"session_id": "s1", "agent_id": f"a{at}", "tool_input": {"command": "workshop retry r/5"}})
+            event = json.dumps({"session_id": "s1", "agent_id": f"a{at}", "tool_input": {"command": "workshop hold r/5"}})
             done = subprocess.run([*argv, "acting-guard", "lead"], input=event, capture_output=True, text=True, cwd=PLUGIN)
             found.append((done.returncode, done.stdout, done.stderr))
         self.assertEqual(found[0], found[1])

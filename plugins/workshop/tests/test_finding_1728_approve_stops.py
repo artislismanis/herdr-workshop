@@ -22,10 +22,10 @@ class Approve(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_ENV_FILE": str(self.home / "env")}):
             self.hook("label-check", session_id="s1", source="startup", transcript_path=str(self.home / "s1.jsonl"))
         codes = []
-        for command in ("workshop retry r/5", "workshop approve r/5"):
+        for command in ("workshop hold r/5", "workshop approve r/5"):
             with contextlib.redirect_stdout(io.StringIO()):
                 codes.append(self.hook("acting-guard", "lead", session_id="s1", tool_input={"command": command}, cwd="/start")[0])
-        self.assertEqual(codes, [0, 2])  # `retry` runs, so the stretch is `lighter`
+        self.assertEqual(codes, [0, 2])  # `hold` runs, so the stretch is `lighter`
 
 
 if __name__ == "__main__":

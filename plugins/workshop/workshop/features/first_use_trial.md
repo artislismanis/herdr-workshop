@@ -12,11 +12,13 @@ The [first-use hook](first_use.md) stops the first use of each acting command. T
 
 ## What runs and what stops in `lighter`
 
-These run, as a later step can take back, correct or redo what they did:
+These run, as the `Undo:` line of each says how to undo or correct it:
 
-`answer`, `apply-edit`, `ask`, `claim`, `decisions`, `fix-ci`, `fix-conflict`, `focus`, `follow-up`, `follow-ups`, `hold`, `keep`, `merge-after`, `merge-cancel`, `note`, `override`, `page`, `pr`, `prepare`, `published`, `queue`, `rate`, `reconcile`, `reply`, `resume`, `retry`, `review`, `schedule`, `start`, `sweep`, `talk` and `workstream`.
+`ask`, `claim`, `decisions`, `fix-ci`, `fix-conflict`, `focus`, `follow-up`, `follow-ups`, `hold`, `keep`, `merge-after`, `merge-cancel`, `note`, `page`, `pr`, `prepare`, `queue`, `rate`, `reconcile`, `reply`, `review`, `schedule`, `start`, `sweep`, `talk` and `workstream`.
 
-Each other command stops, such as `merge` and `approve`. A new command stops too, until someone adds it to `TAKEN_BACK` in `first_use.py`. These also stop:
+Each other command stops, such as `merge` and `approve`. A new command stops too, until someone adds it to `TAKEN_BACK` in `first_use.py`.
+
+A command whose `Undo:` line opens with "None" always stops, such as `retry`. A next step later in the line changes nothing. These also stop:
 
 - `start --restart` and `decisions no`.
 - `reconcile skip` and `follow-ups skip`.

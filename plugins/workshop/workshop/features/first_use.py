@@ -24,9 +24,9 @@ DOING = {"working": "works", "wait": "waits for the person", "stop": "is stopped
 OPENING = "Not run yet, and this is no denial. Read the text below, as this is the first use in this chat. If the call still fits, send the same call again."
 ADDED = "This is the first use in this chat. Read the text below, as it says what the command does and how to undo it. The state at the end is from before this call."
 MOST_ADDED = 10_000  # the characters of added context that Claude Code allows
-# The commands that the lighter hook lets run, as a later step can take back, correct or redo them. One that is not here is stopped: first_use_trial.md.
+# The lighter hook lets these run. Do not add a command whose `Undo:` line opens with "None": first_use_trial.md.
 TAKEN_BACK = frozenset(
-    "answer apply-edit ask claim decisions fix-ci fix-conflict focus follow-up follow-ups hold keep merge-after merge-cancel note override page pr prepare published queue rate reconcile reply resume retry review schedule start sweep talk workstream".split()
+    "ask claim decisions fix-ci fix-conflict focus follow-up follow-ups hold keep merge-after merge-cancel note page pr prepare queue rate reconcile reply review schedule start sweep talk workstream".split()
 )
 NO_WAY_BACK = {"start": "--restart", "decisions": "no", "reconcile": "skip", "follow-ups": "skip"}  # the word that makes the form one to stop
 
