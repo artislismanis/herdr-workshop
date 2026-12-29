@@ -25,6 +25,7 @@ from ..finishing import here
 from ..launch import repo_of
 from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
+from ..prs import MINE
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
@@ -367,6 +368,14 @@ def ended_prs(store: Store) -> dict[str, str]:
     """Each PR that is over, and whether it `merged` or `closed`, by the files alone."""
     seen = {p["url"]: p["state"] for p in read_state(store, SNAPSHOT).get("prs", {}).get("items", []) if p.get("state") in ("merged", "closed")}
     return seen | dict.fromkeys(read_state(store, MERGED_PRS), "merged")
+
+
+def gone_prs(store: Store, urls: set[str]) -> set[str]:
+    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    prs = read_state(store, SNAPSHOT).get("prs", {})
+    items = prs.get("items", [])
+    whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
+    return urls & set(ended_prs(store)) | (urls - {p["url"] for p in items} if whole else set())
 
 
 def work_items_of(runs: list[Run]) -> dict[str, str]:
