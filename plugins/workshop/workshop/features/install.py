@@ -79,8 +79,8 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
         print("install: didn't get a turn, so the next tick installs")
 
 
-def install(engine: Engine, seen: tuple[Any, ...] | None = None, faults: list[str] | None = None) -> None:
-    """`seen` and `faults` are what stood, and what failed, when the doctor of a waiting commit ran."""
+def install(engine: Engine, seen: tuple[Any, ...] | None = None, faults: list[str] | None = None, waited: str = "") -> None:
+    """`seen` and `faults` are what stood, and what failed, when the doctor of a waiting commit ran. `waited` is a cut-off commit to leave alone, as it has to wait."""
     before = saved(engine.store)
     if (seen or "waits" in before) and seen != standing(engine.store):
         return
@@ -89,9 +89,9 @@ def install(engine: Engine, seen: tuple[Any, ...] | None = None, faults: list[st
         before = {"failed": cut, "reason": f"The install of {cut[:7]} didn't finish, and the tick won't try it again. Run `workshop update`."}
         engine.store.write(STATE, before)
         tell(engine, cut, before["reason"])
-    retry = before["failed"] if before.get("cut") else ""
-    if retry and updates.git(updates.CHECKOUT, "rev-parse", "HEAD") != retry and updates.ancestor(updates.CHECKOUT, retry, "HEAD"):
-        retry = ""  # pulled past by hand, where `update` would wait on every tick: install.md
+    retry = before["failed"] if before.get("cut") and before["failed"] != waited else ""
+    if retry and (not updates.ancestor(updates.CHECKOUT, retry, updates.ORIGIN_MAIN) or (updates.git(updates.CHECKOUT, "rev-parse", "HEAD") != retry and updates.ancestor(updates.CHECKOUT, retry, "HEAD"))):
+        retry = ""  # trying it would hold up newer commits: install.md
     new = retry or updates.behind(updates.CHECKOUT)
     if not new or (not retry and new == before.get("failed")):
         return
@@ -112,6 +112,8 @@ def install(engine: Engine, seen: tuple[Any, ...] | None = None, faults: list[st
         # Always write, as a git lock is met after `mark`, and drop the lines of a fault that is over: install.md
         engine.store.write(STATE, before | {"faults": []} if "waits" in before else before)
         print(f"install: {waiting}")
+        if retry:
+            install(engine, waited=retry)
     except ToolError as failed:
         # No write until both doctors are compared, so a tick killed here leaves the commit marked: install.md
         there = clean(updates.doctor_faults(updates.CHECKOUT)) if isinstance(failed, updates.DoctorFailed) else []

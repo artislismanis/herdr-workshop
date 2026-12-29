@@ -95,6 +95,35 @@ class CutOff(Ticking):
         self.tick()
         self.assertEqual(self.installed(), new)
 
+    def test_a_new_try_is_kept_where_the_newer_commit_waits_too(self):
+        cut = self.merge("Cut")
+        self.cut("after the move")
+        newer = self.merge("Newer")
+        state = self.store.read(install.STATE)
+        self.fake.commit_checks.return_value = RED
+        self.tick()
+        self.assertEqual((self.store.read(install.STATE), self.told()), (state, []))
+        self.assertEqual([call.args[1] for call in self.fake.commit_checks.call_args_list][-2:], [cut, newer])
+        self.fake.commit_checks.return_value = GREEN
+        self.tick()
+        self.assertEqual(self.installed(), cut)
+
+    def test_a_newer_commit_cut_off_in_that_turn_gets_its_own_new_try(self):
+        cut = self.merge("Cut")
+        self.cut("before the move")
+        newer = self.merge("Newer")
+        self.fake.commit_checks.side_effect = lambda repo, sha: RED if sha == cut else GREEN
+        self.assertTrue(self.cut("before the move"))
+        self.tick()
+        self.assertEqual(self.installed(), newer)
+
+    def test_a_marked_commit_dropped_from_main_holds_no_newer_one_up(self):
+        self.merge("Cut")
+        self.cut("before the move")
+        self.git(self.origin, "commit", "-q", "--amend", "--allow-empty", "-m", "Replaced")
+        self.tick()
+        self.assertEqual(self.installed(), self.head(self.origin))
+
     def test_a_cut_after_a_machine_fault_on_the_new_try_gets_no_other(self):
         new = self.merge()
         self.cut("before the move")

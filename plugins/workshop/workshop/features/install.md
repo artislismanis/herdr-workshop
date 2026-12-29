@@ -81,10 +81,14 @@ You get one notice with the commit and the reason. The log gets one `check_faile
 
 The tick leaves a commit marked as failed alone until `main` has a newer one. You can still try it with `workshop update`. [`workshop focus`](focus.md#the-lines-worst-first) gives the reason [in quotes](principal_wait.md#quotes-mark-text-from-an-agent), cut at 500 characters.
 
+### A cut-off install
+
 The tick marks the commit in `workshop-install-failed.json` before the clone moves. A stopped machine or a killed tick leaves that mark.
 
-The next tick then installs that commit once more, even where `main` has a newer one. A wait doesn't use up that try.
+The next tick then installs that commit once more, even where `main` has a newer one. Anything under [What waits](#what-waits) leaves that try unused. While it holds the commit, the tick goes on to the newer one.
 
 Where that try is cut off too, a later tick sends one notice. It won't try that commit again, so run `workshop update`.
 
 A stop during the git merge can leave changed files or an `index.lock`. The new try then fails or waits, as above. You can pull past the marked commit by hand. The tick then installs only a newer one.
+
+A force-push can drop the marked commit from `main`. The tick then installs what `main` holds instead. A new try of a dropped or passed commit would hold up newer ones.
