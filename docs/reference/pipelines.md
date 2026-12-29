@@ -111,7 +111,7 @@ A run that waits for the PR of another waits for its final description. That hol
 
 A pipeline with `open-pr` after the reviews has none of this. Its PR opens with the final description.
 
-`security` is a second reviewer, run after `ai-review` in every medium and high cell, on `opus` at `high`. It looks for security faults alone, marks each finding `blocking`, `note` or `pre-existing`, and sends the work back to `build` for a `blocking` one. Its findings are handled like [`ai-review`'s](#pipelines): a new `blocking` one is checked, each gets its outcome in `findings.json`, hunk shows its notes marked `security:`, and the handover lists its `pre-existing` and `note` findings. Its report is `security.md` in the run's folder. Its later rounds read `git diff {since} {now}` through `security-re-review.md`, as `ai-review` does through `ai-re-review.md`. In the high cells, it and `ai-review` are also held to the [high-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works), and `ai-review` runs on `opus`: elsewhere it runs on `sonnet`, which found as much as `opus` in the `ai-review` evals at a third of the cost, though those evals can't yet tell them apart on harder bugs.
+`security` is a second reviewer, run after `ai-review` in every medium and high cell, on `opus` at `high`. It looks for security faults alone, marks each finding `blocking`, `note` or `pre-existing`, and sends the work back to `build` for a `blocking` one. Its findings are handled like [`ai-review`'s](#pipelines): each gets its outcome in `findings.json`, hunk shows its notes marked `security:`, and the handover lists its `pre-existing` and `note` findings. Its report is `security.md` in the run's folder. Its later rounds read `git diff {since} {now}` through `security-re-review.md`, as `ai-review` does through `ai-re-review.md`. In the high cells, it and `ai-review` are also held to the [high-risk rubric](../how-to/change-a-pipeline.md#changing-how-a-step-works), and `ai-review` runs on `opus`: elsewhere it runs on `sonnet`, which found as much as `opus` in the `ai-review` evals at a third of the cost, though those evals can't yet tell them apart on harder bugs.
 
 Before the agent starts, workshop runs three scanners over copies of the changed files. That takes in uncommitted and new files.
 
@@ -254,19 +254,19 @@ The reviewer probes a suspected fault before filing it. One that reproduces is `
 
 A finding names the class of bug and every place in the diff where it occurs, so that one round of fixes clears it. A builder that thinks a `blocking` finding is wrong changes nothing for it and says why under `## Disputed`, and the next review decides.
 
-Before a new `blocking` finding sends work back, a cheaper model (`sonnet`) checks it against the code, reading callers and guards outside the diff too. It's a call of its own, so the reviewer doesn't judge its own findings, and it runs once a round, only when there's a new blocking finding. When in doubt it keeps the finding, as it does if the call fails. If workshop can't open the report of an earlier round, it skips this check for the round and logs why. A dropped one moves to `## Checked and dropped` in `ai-review.md`, with the reason. If none is left to send back, the reviewer is asked to finish its report to match.
+A new `blocking` finding sends work back, with two exceptions. One repeats a settled finding on code that hasn't changed. The other is from a [light review](../../plugins/workshop/workshop/features/trial.md) and [doesn't say why it blocks](../../plugins/workshop/workshop/features/blocking_lines.md), so it becomes a `note`.
 
 Each finding gets an outcome, kept in the run's `findings.json` and logged as a `finding` event, once a finding in each claim:
 
 | Outcome | When |
 |---|---|
 | `fixed` | A later review lists it under `## Addressed` as fixed |
-| `dropped` | The check above dropped it, or the reviewer withdrew it |
+| `dropped` | The reviewer withdrew it |
 | `disputed` | The builder or you said it's wrong, and the review agreed |
 | `accepted` | Kept as it is: by your answer, by your `override` at the review, or as a `note` still there when the review passes |
 | `open` | Still unsettled when the run was dropped or restarted, a `pre-existing` finding handed on at a pass, or a finding a pass says nothing of |
 
-A finding settled as anything but `open` and raised again is moved to `## Checked and dropped`, unless a file it names as `path:line` has changed since the round that settled it, or it names no file that can be found. It's the same finding by its id, or under a new id by place and claim: it names a file that a settled finding named, that file hasn't changed since the round that settled it, and a call of its own to a cheaper model (`sonnet`) says the two claims match. The call answers `SAME | reason` or `DIFFERENT | reason`, and anything but a clear `SAME` keeps the finding, as does a failed call. A finding with new evidence counts as a new claim. The dropped finding's reason names the old id, and the `checked` event lists the new id under `repeats`.
+A finding settled as anything but `open` and raised again is moved to `## Checked and dropped`, unless a file it names as `path:line` has changed since the round that settled it, or it names no file that can be found. It's the same finding by its id, or under a new id by place and claim: it names a file that a settled finding named, that file hasn't changed since the round that settled it, and a call of its own to a cheaper model (`sonnet`) says the two claims match. The call answers `SAME | reason` or `DIFFERENT | reason`, and anything but a clear `SAME` keeps the finding, as does a failed call. A finding with new evidence counts as a new claim. The dropped finding's reason names the old id, and the `checked` event lists the new id under `repeats`. Where the move leaves nothing to send back, the reviewer is asked to change its verdict to match.
 
 A finding can give its location first, as in `### F1 (a.py:3) blocking: one line` or `- F1 (a.py:3) blocking: one line`.
 

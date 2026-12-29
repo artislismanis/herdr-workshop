@@ -39,12 +39,11 @@ BUDGET_NOTICE = 0.8  # of the budget, early enough to step in before the stop
 PREFIX = "[ai]"  # workshop comments as you, so its own comments mustn't count as yours
 AGENT_NAME = 32  # herdr's limit
 AGENT_MARK = 9  # how much of the run's own name, `ws-` and its hash, each step's agent must keep
-CHECK_MODEL = "sonnet"  # reads code across files, where a wrong drop ships a bug, and still costs far less than a rework
-CHECK_TIMEOUT = 240  # the check runs inside a tick, so this is the longest it holds up other runs
+CHECK_MODEL = "sonnet"  # the default for workshop's own model calls, as it costs far less than a rework
+CHECK_TIMEOUT = 240  # a small call runs inside a tick, so this is the longest it holds up other runs
 CHECK_TOOLS = ["Read", "Grep", "Glob"]
-CHECK_ROOM = 60_000  # characters of the diff the check is given
-CHECK_LINE = re.compile(r"(F\d+) \| (KEEP|DROP) \| (\S.*)")
-CHECKED = "checked.json"  # the findings this round's check dropped, and why. Read through _review_files, as each reviewer has its own
+CHECK_ROOM = 60_000  # characters of a diff or other text a small call is given
+CHECKED = "checked.json"  # what workshop did with this round's findings, and why. Read through _review_files, as each reviewer has its own
 STOPS = (ToolError, OSError, KeyError, ValueError, json.JSONDecodeError)
 PROPOSAL_FIELDS = {"create": ("title", "body", "why", "size", "risk"), "close": ("key", "why"), "comment": ("key", "text", "why"), "decision": ("line", "why"), "skip": ()}
 SWEEPS = "sweeps.json"  # when each ran, and what you've declined
@@ -442,7 +441,7 @@ def _at_cap(run: Any) -> bool:
 
 
 def _review_files(step: dict[str, Any]) -> tuple[str, str]:
-    """A reviewer's line notes, and the findings the check dropped. Not `checked-*` for security's, which would count as a copy of the other's."""
+    """A reviewer's line notes, and what workshop did with its findings. Not `checked-*` for security's, which would count as a copy of the other's."""
     return ("security-notes.json", "security-checked.json") if _is_security(step) else ("notes.json", CHECKED)
 
 
