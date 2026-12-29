@@ -296,5 +296,10 @@ def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env
     return done.stdout
 
 
+def git_folder(work: Path) -> Path:
+    """The git folder that a checkout shares with all its worktrees, so it tells one repo from another."""
+    return Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=work).strip()).resolve()
+
+
 def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = UNNAMED, plain_io: bool = False) -> Any:
     return json.loads(run(*argv, cwd=cwd, env=env, timeout=timeout, plain_io=plain_io))

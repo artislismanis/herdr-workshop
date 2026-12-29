@@ -75,6 +75,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `never_holds` | Files and parts that never make a work item wait | `[]` |
 | `qa_minutes` | How long `qa` may take | the limit of the step, else `45` |
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
+| `test_runners` | More commands that run tests here, such as `["npx jest", "go test"]`. A hook [refuses an agent each one](safety.md#an-agents-test-commands) outside `workshop suite` | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |
 | `key_files` | Paths and patterns of [key files](../../plugins/workshop/workshop/features/key_files.md). A PR that changes one waits for you, not the Principal. Files that set rules or change checks always count | `[]` |
 | `second_check` | A [fresh agent checks the PR](../../plugins/workshop/workshop/features/second_check.md) at each risk you list. It takes `medium` and `high` | `[]`, no check |

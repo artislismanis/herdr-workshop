@@ -329,6 +329,9 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # flaky_checks = ["e2e-nightly"]
 #                             # default: none. Checks rerun once, by their name in gh pr checks, before
 #                             # the builder looks for a cause. GitHub Actions only
+# test_runners = ["npx jest", "go test"]
+#                             # default: none. Commands that run tests here, besides pytest, unittest, bats and npm test. A hook refuses
+#                             # them to an agent outside workshop suite. docs/reference/safety.md, An agent's test commands
 # merge = "admin"             # default: M on the board merges only an approved PR. admin merges without,
 #                             # with GitHub's admin override, for repos you merge alone
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what

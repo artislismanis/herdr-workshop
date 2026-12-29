@@ -133,6 +133,12 @@ class Size(Pool):
         self.assertEqual((got.returncode, said[0]), (0, "ran\n"))
         self.assertIn(f"test_cores is the default, {cores.default_size()}", said[1])
 
+    def test_a_number_that_is_no_count_of_test_workers_asks_for_nothing(self):
+        for script, most in (("pytest -n auto 2>&1 | tail -n 5", 0), ("git log -n 1; make -j2 build; pytest -n 6 a | head -n 1", 6), ("nice -n 10 pytest a", 0), ("ls | xargs -n 1 bats -j 3", 3), ("pytest -k 'x -n 2'", 0)):
+            for argv in (["sh", "-c", script], ["sh", "-c", '"$@"', "sh", "sh", "-c", script]):  # the second is how `qa` starts
+                with self.subTest(argv=argv):
+                    self.assertEqual(cores.asked(argv), most)
+
     def test_the_most_workers_a_command_names_is_what_it_asks_for(self):
         for argv, most in ((["pytest", "-n", "4", "tests"], 4), (["pytest", "-n16"], 16), (["pytest", "--numprocesses=3"], 3), (["bats", "--jobs", "8"], 8), (["bats", "-j2"], 2), (["sh", "-c", "pytest -n 2 a && bats -j 6 b"], 6), (["pytest", "-n", "auto"], 0), (["pytest", "tests/test_n.py"], 0)):
             with self.subTest(argv=argv):

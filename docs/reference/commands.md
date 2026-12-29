@@ -262,14 +262,14 @@ A `<key>` can also be `repo/key`, as the board names runs, which you need when t
 
 A test run through `workshop suite` takes cores from one pool first. [`test_cores`](config.md#top-level-keys) sets the size of the pool. A run keeps to its cores until the command ends, even if its workers still run.
 
-`qa`, `proof`, hidden tests and finding tests take cores by themselves. A hook refuses an agent [the common test commands](safety.md#an-agents-test-commands) outside `workshop suite`. Named test files run like this:
+`qa`, `proof`, hidden tests and finding tests take cores by themselves. A hook refuses an agent [common and listed test commands](safety.md#an-agents-test-commands) outside `workshop suite`. Named test files run like this:
 
 ```bash
 workshop suite --files -- uv run pytest -n 4 tests/test_x.py
 ```
 
 - A full suite waits for 4 free cores, or fewer where fewer are open to it.
-- Named files start with 1 free core or more. They ask for the count in `-n` or `--jobs`, else 4.
+- Named files start with 1 free core or more. They ask for the count in `-n` or `--jobs`, else 4. Inside `sh -c`, which is how `qa` runs, only the options of `pytest` and `bats` count. A `tail -n 5` there asks for nothing.
 - `-n auto` starts one worker for each core of the run. A higher `-n` or `--jobs` is cut to that count.
 - The [top item](../../plugins/workshop/workshop/features/focus.md#what-workshop-focus-says) goes first, then the rest in the order they came. While it has a live run, all others share half the pool.
 - A run inside another uses the cores of the outer one.

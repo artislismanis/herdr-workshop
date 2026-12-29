@@ -160,7 +160,11 @@ A hook of workshop refuses a Bash call that runs tests outside the [pool of core
 
 It looks for `pytest`, `unittest`, `bats` and `npm test`. It also takes a `test_*.py` or `*_test.py` file run by its path. It reads inside `sh -c`, `bash -c` and `zsh -c` too.
 
-The hook is best effort: any other call goes through, such as `make test` or a script. Run a script as `workshop suite --files -- bash <script>`, and put `make` calls in one.
+List any other test runner of a repo in [`test_runners`](config.md#reposname), such as `"npx jest"` or `"make test"`. The hook then refuses each call that starts with those words. It skips words that launch a program, such as `npx` or `timeout 60`. With `"npx jest"` listed, it refuses a plain `jest` call too. The list holds in that repo and its worktrees. For an agent in no repo, all lists count.
+
+The hook is best effort: any other call goes through, such as a script. An option between the listed words can get a call past. With `"npm run e2e"` listed, `npm --prefix web run e2e` goes through. One bad `test_runners` entry in any repo turns off all lists. So does a config the hook can't read.
+
+Run a script as `workshop suite --files -- bash <script>`. `workshop suite` refuses some calls, such as `make test`. Put those in a script too.
 
 ### Checks where the act happens
 

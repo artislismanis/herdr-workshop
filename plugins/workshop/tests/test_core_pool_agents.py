@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import hidden  # noqa: E402
 from workshop.engine_base import FULL_SUITE, NAMED_TESTS  # noqa: E402
-from workshop.features.test_minutes import unpooled  # noqa: E402
+from workshop.features.test_minutes import check_config, unpooled  # noqa: E402
 from workshop.tools import with_guard  # noqa: E402
 import test_engine_proof  # noqa: E402  as modules, so their tests aren't collected here again
 import test_engine_proof_hidden  # noqa: E402
@@ -34,6 +34,8 @@ class Guard(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.flag, self.state = self.tmp / "flag.json", self.tmp / "state" / "workshop"
         self.env = {**os.environ, "HOME": str(self.tmp), "XDG_STATE_HOME": str(self.tmp / "state"), "CLAUDE_PROJECT_DIR": str(self.tmp)}
+        self.env.pop("WORKSHOP_CONFIG", None)
+        self.cwd = self.tmp
         self.write(self.flag, {})
 
     def write(self, path, settings):
@@ -41,7 +43,7 @@ class Guard(unittest.TestCase):
         path.write_text(json.dumps(settings), encoding="utf-8")
 
     def call(self, hook, command):
-        event = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": SESSION, "cwd": str(self.tmp)}
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": SESSION, "cwd": str(self.cwd)}
         return subprocess.run(hook, input=json.dumps(event), env=self.env, capture_output=True, text=True, timeout=60)
 
     def fresh(self, command):
@@ -72,6 +74,68 @@ class Guard(unittest.TestCase):
 
     def test_your_own_session_is_left_alone_after_a_resume(self):
         self.assertEqual(self.resumed(PLAIN, role="").returncode, 0)
+
+    def configure(self, text):
+        path = self.tmp / ".config" / "workshop" / "config.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def repos(self, **runners):
+        """A git repo for each name, with these `test_runners` in the config."""
+        for name in runners:
+            subprocess.run(["git", "init", "-q", str(self.tmp / name)], check=True)
+            subprocess.run(["git", "-C", str(self.tmp / name), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        self.configure("".join(f'[repos.{name}]\npath = "~/{name}"\ntest_runners = {json.dumps(listed)}\n' for name, listed in runners.items()))
+
+    def test_a_runner_in_the_config_is_refused_in_its_own_repo_alone(self):
+        self.repos(web=["npx jest", "make test"], api=["go test"])
+        tree = self.tmp / "tree"
+        subprocess.run(["git", "-C", str(self.tmp / "web"), "worktree", "add", "-q", "--detach", str(tree)], check=True)
+        for hook in (self.fresh, self.resumed):
+            for folder, command, runner in (
+                (self.tmp / "web", "npx jest a.test.js", "npx jest"),
+                (tree, "make test", "make test"),  # the worktree of a run
+                (self.tmp / "api", "go test ./...", "go test"),
+                (self.tmp / "api", "make test", ""),
+                (tree, "go test ./...", ""),
+                (tree, "make build", ""),
+                (tree, "workshop suite --files -- npx jest", ""),
+                (self.tmp, "cd api && go test ./...", "go test"),  # in no repo, so each list counts
+            ):
+                with self.subTest(hook=hook.__name__, folder=folder.name, command=command):
+                    self.cwd = folder
+                    got = hook(command)
+                    self.assertEqual(got.returncode, 2 if runner else 0, got.stderr)
+                    self.assertIn(f"`{runner}` runs tests", got.stderr) if runner else self.assertEqual(got.stderr, "")
+
+    def test_a_config_that_cannot_be_used_leaves_the_fixed_list(self):
+        for text in ("[repos", '[repos.web]\ntest_runners = "npx jest"\n'):
+            self.configure(text)
+            with self.subTest(text):
+                self.assertEqual(self.fresh(PLAIN).returncode, 2)
+                got = self.fresh("npx jest")
+                self.assertEqual(got.returncode, 0)
+                self.assertIn("can't read test_runners", got.stderr)
+
+    def test_a_runner_in_the_config_is_one_command_that_names_a_program(self):
+        self.assertEqual(check_config({"repos": {"web": {"test_runners": ["npx jest", "bundle exec ruby -Itest"]}, "api": {}}}), "")
+        for bad in ("npx jest", [1], [""], ["npx"], ["cd web && npx jest"], ["jest 'a"]):
+            with self.subTest(bad=bad):
+                self.assertIn("repos.web.test_runners must be a list", check_config({"repos": {"web": {"test_runners": bad}}}))
+
+    def test_a_call_that_starts_with_the_words_of_a_listed_runner_is_found(self):
+        for runner, calls, others in (
+            ("npx jest", ("npx jest", "jest a.test.js", "timeout 60 node_modules/.bin/jest --ci", "sh -c 'cd web && npx jest'"), ("cat jest.config.js", "npx eslint .", "git commit -m 'npx jest'")),
+            ("make test", ("make test", "make -j4 test"), ("make build",)),
+            ("npm run e2e", ("npm run e2e -- a", "SPEC=a npm run e2e"), ("npm run build",)),
+            ("python manage.py test", ("python3 manage.py test app",), ("python3 manage.py migrate",)),
+            ("bundle exec ruby -Itest", ("bundle exec ruby -Itest test/a_test.rb",), ("bundle exec ruby scripts/gen.rb",)),
+            ("docker compose run --rm app node --test", ("docker compose run --rm app node --test a.test.mjs",), ("docker compose run --rm app node scripts/build.js",)),
+            ("bash scripts/check.sh", ("bash scripts/check.sh a",), ("bash scripts/build.sh",)),
+        ):
+            for command, found in ((*((one, runner) for one in calls), *((one, "") for one in others))):
+                with self.subTest(runner=runner, command=command):
+                    self.assertEqual(unpooled(command, [runner]), found)
 
     def test_any_other_runner_goes_through(self):
         """The limit in docs/reference/safety.md, "An agent's test commands"."""

@@ -41,9 +41,14 @@ def pool_size() -> int:
 
 
 def asked(argv: list[str]) -> int:
-    """The most workers the command names, or 0 where it names none. A script's own are out of sight."""
-    found = re.findall(r"(?<![\w-])(?:-n|--numprocesses|-j|--jobs)[ =]?(\d+)(?![\w.])", " ".join(argv))
-    return max(map(int, found), default=0)
+    """The most workers the command names, or 0 where it names none. In what `sh -c` gets, only calls of `pytest` and `bats` count, as `tail -n 5` counts lines. A script's own are out of sight."""
+    from .features.test_minutes import opened  # here, as `workshop update` loads no feature file
+
+    found = [0]
+    for words in opened(argv):
+        at = next((at for at, word in enumerate(words) if Path(word).name.split("@")[0] in ("pytest", "bats")), 0 if words is argv else len(words))
+        found += map(int, re.findall(r"^(?:-n|--numprocesses|-j|--jobs)[\n=]?(\d+)$", "\n".join(words[at + 1 :]), re.MULTILINE))
+    return max(found)
 
 
 def waited(seconds: float) -> str:
