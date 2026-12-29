@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import old_names, short_paths, spacing, tools
+from ..acting_guard import Added
 from ..pipeline import ID, state_root
 from ..shell import ToolError
 from ..store import FORMAT, Run, Store
+from . import first_use_trial
 
 SHELLS = {shell.partition(" ")[0] for shell in tools.SHELLS}
 RUNNERS = re.compile(r"uvx?|pipx|poetry|env|sudo|timeout|python[\d.]*")  # each starts the program that a later word names
@@ -20,6 +22,17 @@ PIPED = "<stdin>"  # stands for the words `xargs` adds
 LOOSE = re.compile(r"""(?<![\w-])workshop(?:\.__main__)?["']?\s+["']?([a-z][a-z-]*)([^\n;|&]*)""")
 DOING = {"working": "works", "wait": "waits for the person", "stop": "is stopped", "finished": "has finished its steps"}
 OPENING = "Not run yet, and this is no denial. Read the text below, as this is the first use in this chat. If the call still fits, send the same call again."
+ADDED = "This is the first use in this chat. Read the text below, as it says what the command does and how to undo it. The state at the end is from before this call."
+MOST_ADDED = 10_000  # the characters of added context that Claude Code allows
+# The lighter hook lets these run. Do not add a command whose `Undo:` line opens with "None": first_use_trial.md.
+TAKEN_BACK = frozenset(
+    "ask claim decisions fix-ci fix-conflict focus follow-up follow-ups hold keep merge-after merge-cancel note page pr prepare queue rate reconcile reply review schedule start sweep talk workstream".split()
+)
+NO_WAY_BACK = {"start": "--restart", "decisions": "no", "reconcile": "skip", "follow-ups": "skip"}  # the word that makes the form one to stop
+
+
+class _Unsure(list):
+    """The words of a command that can't be read as Bash reads it."""
 
 
 def _shown(session: str) -> Path:
@@ -35,7 +48,7 @@ def forget(session: str) -> None:
 def _loosely(text: str) -> Iterator[list[str]]:
     """Each command that text names, for text that can't be read as Bash reads it."""
     for found in LOOSE.finditer(spacing.fold(text)):
-        yield [found[1], *re.sub(r"""["'\\]""", "", found[2]).split()]
+        yield _Unsure([found[1], *re.sub(r"""["'\\]""", "", found[2]).split()])
 
 
 def _words(form: str) -> list[str]:
@@ -78,6 +91,14 @@ def _acts(words: list[str]) -> bool:
     if not words or words[1:2] in (["--help"], ["-h"]) or words[0] == "wait" or words == ["page"]:
         return False
     return words[0] == "follow-up" or any(map(tools.refuses_words, (words, [word for word in words if word != "--json"])))
+
+
+def _stops(words: list[str]) -> bool:
+    """Whether the lighter hook stops this command too. A word the shell or `xargs` fills in could be the one that matters."""
+    if isinstance(words, _Unsure) or words[0] not in TAKEN_BACK:
+        return True
+    word = NO_WAY_BACK.get(words[0])
+    return bool(word) and any(said == word or said == PIPED or re.search(r"[$`{]", said) for said in words[1:])
 
 
 def _folders(command: str, cwd: object) -> Iterator[str]:
@@ -148,8 +169,8 @@ def _state(store: Store, ref: str) -> str:
     return said + (" A note on it is unread." if run.unread_note else "")
 
 
-def message(event: Mapping[str, Any]) -> str:
-    """What to say instead of running this Bash call, or nothing. It starts no program. Where it can't keep its record it says nothing, or each such call would be stopped for good."""
+def message(event: Mapping[str, Any], cfg: Mapping[str, Any] = {}) -> str:
+    """What to say instead of running this Bash call, or nothing. An `Added` text goes with the call, which runs. It starts no program. Where it can't keep its record it says nothing, or each such call would be stopped for good."""
     command = (event.get("tool_input") or {}).get("command", "")
     session, helper = str(event.get("session_id") or ""), str(event.get("agent_id") or "")
     if "workshop" not in command or not re.fullmatch(ID, session) or helper and not re.fullmatch(ID, helper):
@@ -171,4 +192,8 @@ def message(event: Mapping[str, Any]) -> str:
     store = Store(state_root(), make=False)
     refs = dict.fromkeys(ref for words in calls if words[0] in new for ref in _named(store, words, texts[words[0]].partition("\n")[0], event))
     states = [_state(store, ref) for ref in refs] or ["The state of the run is unknown, as workshop finds none for this call."]
-    return "\n\n".join([OPENING, *texts.values(), "\n".join(states)])
+    said = [*texts.values(), "\n".join(states)]
+    if first_use_trial.lighter(cfg, session) and not any(_stops(words) for words in calls if words[0] in new):
+        if len(added := "\n\n".join([ADDED, *said])) <= MOST_ADDED:
+            return Added(added)
+    return "\n\n".join([OPENING, *said])

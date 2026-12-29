@@ -32,7 +32,7 @@ from workshop.store import FORMAT, Run, Unreadable, Waits
 from workshop.tools import protected_edits
 
 GO = {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": 0.0, "rounds": 0, "run": "", "ready": True}
-BOOKS = {"events.jsonl", "slots.json", "github.json", "github.lock", "reconcile.json", "follow-ups.json", "merge-clashes.json", "digest.json"}  # what a tick writes with no act
+BOOKS = {"events.jsonl", "slots.json", "github.json", "github.lock", "reconcile.json", "follow-ups.json", "merge-clashes.json", "digest.json", "machine.json", "machine.lock"}  # what a tick writes with no act
 
 
 class Broken:

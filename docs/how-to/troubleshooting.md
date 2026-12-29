@@ -21,6 +21,10 @@ status: draft
 
 `<step> process died without an exit code.` A restart of the machine can do this. With no exit code, workshop can't say the step passed. Read the report, then run `workshop retry <key>`.
 
+The [`process died` rule](../reference/operator.md) restarts four things after 10 minutes. They are `qa`, its preflight, the proof and the hidden tests. Each step gets one restart. A second death stops the run.
+
+The run stops at once where the dead command changed files. It does too where an edit was lost or nothing can be checked. An edit is lost when a file changes under the base run.
+
 ### `permission prompt`
 
 `Agent <name> is waiting for an answer in its pane.` Workshop can't type at a prompt. Answer it in the pane, and the run carries on. Check with `workshop explain <key>`. Where the prompt has gone and the run stays stopped, run `workshop retry <key>`. See [a prompt in the pane](../reference/commands.md#a-prompt-in-the-pane).
@@ -149,7 +153,7 @@ A guard on the diff, the files or the commands stopped the run. See [safety](../
 
 ### `proof`
 
-`The proof's`, `A hidden test's run`, `The hidden tests go where` or `The check says a hidden test`. Workshop can't trust the test run, or won't write over your files. Do what the reason says, then run `workshop retry <key>`. To have the tests written again, run `workshop send-to <key> acceptance-tests "<note>"`.
+`The proof's`, `A hidden test's run`, `The hidden tests go where` or `The check says a hidden test`. Workshop can't trust the test run, or won't write over your files. A run of the proof or a hidden test with no exit code starts again once. See [`command died`](#command-died). A test run of a finding never does. Do what the reason says, then run `workshop retry <key>`. To have the tests written again, run `workshop send-to <key> acceptance-tests "<note>"`.
 
 ### `step failed`, `tool error`
 

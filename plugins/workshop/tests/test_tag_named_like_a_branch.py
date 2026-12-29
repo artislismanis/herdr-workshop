@@ -22,7 +22,7 @@ from workshop.shell import ToolError  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop import tools  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
-from fakes import Case  # noqa: E402
+from fakes import Case, send_as_shown  # noqa: E402
 
 WHY = "The clone at /c has a tag named `origin/main`, which git reads in place of the branch on origin."
 
@@ -162,7 +162,7 @@ class Steps(Case):
         for path, call, stop in (
             ("your fixes", lambda: self.engine.push_fixes(run), tools.Shadowed),
             ("marking ready", lambda: self.engine.ready(run), tools.Shadowed),
-            ("a reply you send", lambda: self.engine.send_replies(replying), tools.Shadowed),
+            ("a reply you send", lambda: send_as_shown(self.engine, replying), tools.Shadowed),
             ("a reply that ends", lambda: self.engine._push_reply(replying, work), Stop),
             ("a new draft or a stacked move", lambda: self.engine._push(run, work), Stop),
             ("a CI or conflict fix", lambda: self.engine._push_ci(run), Stop),

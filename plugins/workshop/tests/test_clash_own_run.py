@@ -177,7 +177,8 @@ class SavedMerge(OwnRunCase):
         self.assertEqual(self.engine.store.read(CANCELLED), {URL: "you cancelled it"})
 
     def test_a_refusal_ends_that_go_alone_and_the_tick_looks_at_the_next(self):
-        self.save(pr=SPELLINGS[2])  # as the look before the merge matches the link as saved
+        self.tools.find_pr = mock.Mock(return_value=URL)
+        self.save(pr="", branch="workshop/DE-1")  # no link, so the look before the merge misses it: launch.py, builds_pr()
         self.save("DE-2", pr=OTHER, stands="finished")
         self.tools.pr, self.tools.ci, self.tools.ci_head = {"isDraft": False, "reviewDecision": "", "baseRefName": "main"}, GREEN, "a1"
         self.tools.open_threads, self.tools.closes = lambda url: 0, lambda url: {"1": ["size-s", "risk-low"]}

@@ -92,9 +92,14 @@ def log_refusal(engine: Engine, repo: str, refusal: tools.HeadMoved) -> None:
     engine.store.note(repo, key_of(engine, refusal.url), "merge_refused", pr=refusal.url, approved=refusal.approved, head=refusal.head)
 
 
+def same_pr(saved: str, url: str) -> bool:
+    """Whether a run's saved link is for this PR, however it is spelled. Text pr_key() can't read matches itself alone, and a blank matches nothing."""
+    return bool(saved) and (saved == url or pr_key(saved) == pr_key(url) != "")
+
+
 def key_of(engine: Engine, url: str) -> str:
     """What the PR's events are logged under."""
-    return next((r.key for r in engine.store.all() if r.pr == url), "merge")
+    return next((r.key for r in engine.store.all() if same_pr(r.pr, url)), "merge")
 
 
 def saved_under(engine: Engine, url: str) -> str:
@@ -188,8 +193,12 @@ def pr_stop(engine: Engine, url: str, checks: list[dict[str, str]]) -> str:
         return f"{url} has checks failed. Merge once they pass."
     if below := next((r.below for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.below), ""):
         return f"{url} sits on the PR for {below}. Merge that one first."
-    if order := next((r for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.merge_after), None):
-        return f"{order.key} merges only after: {order.merge_after} Once that's true, clear it with workshop merge-after {order.repo}/{order.key}."
+    if ordered := {pr_key(r.pr): r for r in engine.store.all() if r.merge_after}:
+        lands = [url] if pr_key(url) in ordered else takewhile(lambda one: pr_key(one) != pr_key(url), engine.tools.open_stack(url))  # not open_below, as the commits of a closed layer merge too
+        if layer := next((one for one in lands if pr_key(one) in ordered), ""):
+            order = ordered[pr_key(layer)]
+            why = f"{order.key} merges only after: {order.merge_after} Once that's true, clear it with workshop merge-after {order.repo}/{order.key}."
+            return why if layer == url else f"{url} isn't merged: {layer}, below it in the stack, would merge with it. {why}"
     if threads := engine.tools.open_threads(url):
         return f"{url} has {threads} open thread{'s' * (threads > 1)}. Resolve them first."
     if stale := engine.tools.stale_below(url):  # before any update, as GitHub would merge it along with this one
@@ -223,7 +232,7 @@ def read_by_name(engine: Engine, cfg: dict[str, Any], url: str, pr: dict[str, An
     table = cfg["repos"][repo_of(cfg, url)[0]]
     base = pr["baseRefName"]
     foot = basewatch.base_of(engine, url, base, table.get("base", "main"))
-    return (Path(table["path"]).expanduser(), base, foot, *(r.branch for r in engine.store.all() if r.pr == url))
+    return (Path(table["path"]).expanduser(), base, foot, *(r.branch for r in engine.store.all() if same_pr(r.pr, url)))
 
 
 def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str = "", tries: int = 3, tick: dict[str, str] | None = None, reviewed: str = "", bound: dict[str, Any] | None = None) -> str:
@@ -278,7 +287,7 @@ def back_to_draft(engine: Engine, url: str) -> str:
     except STOPS as failed:
         return f" It couldn't be put back to draft: {failed}"
     for run in engine.store.all():
-        if run.pr == url and engine.delivered(run) and run.opened:  # a tick saw it out of draft, and its review starts only on a draft
+        if same_pr(run.pr, url) and engine.delivered(run) and run.opened:  # a tick saw it out of draft, and its review starts only on a draft
             run.opened = False
             engine.save(run)
     return ""
@@ -545,7 +554,7 @@ def record_merge(engine: Engine, repo: str, url: str, head: str, target: str, fi
 
 
 def land_now(engine: Engine, url: str) -> None:
-    if done := next((r for r in engine.store.all() if r.pr == url and r.stands == "finished" and not r.over), None):
+    if done := next((r for r in engine.store.all() if r.stands == "finished" and not r.over and same_pr(r.pr, url)), None):
         engine.land(done)  # at once, rather than at the next tick
 
 
@@ -1081,7 +1090,7 @@ def merged_by_tick(engine: Engine, repo: str, url: str, tip: str) -> list[str]:
     """Logs a merge of the tick, with tip as proven.PROVEN or proven.WAITED, or blank where that wasn't saved. Gives the PRs it leaves in need of a conflict fix, for `tell_left`."""
     from .features import merge_clash  # here, as features load this module
 
-    key = next((r.key for r in engine.store.all() if r.repo == repo and r.pr == url and not (r.on_a_pr or r.independent)), key_of(engine, url))
+    key = next((r.key for r in engine.store.all() if r.repo == repo and same_pr(r.pr, url) and not (r.on_a_pr or r.independent)), key_of(engine, url))
     left = merge_clash.left_by(engine, url)
     engine.store.note(repo, key, "merged_by_tick", pr=url, needs_fix=left, tip=tip)
     note_tick_merge(engine, url, None)
@@ -1766,7 +1775,7 @@ def went_back(engine: Engine, pr: dict[str, Any], url: str, listed: str, fixing:
     """Why your go ended, where the PR is a draft again or a run of its own is working on it. The run that listed it never stops it, nor the conflict fix the go waits for. draft is a saved merge the tick never marked ready."""
     if pr["isDraft"] and not draft:
         return "Your go ended, as the PR is a draft again."
-    if worker := next((r for r in engine.store.all() if r.pr == url and r.stands == "working" and not r.reviewing and r.key != fixing and listed not in (r.key, f"{r.repo}/{r.key}")), None):
+    if worker := next((r for r in engine.store.all() if r.stands == "working" and not r.reviewing and r.key != fixing and listed not in (r.key, f"{r.repo}/{r.key}") and same_pr(r.pr, url)), None):
         return f"Your go ended, as {worker.key} is working on the PR."
     return ""
 
