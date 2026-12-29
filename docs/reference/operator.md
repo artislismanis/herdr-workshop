@@ -102,7 +102,7 @@ Before workshop sends that prompt, it marks it as sent and saves the run. A proc
 
 A [stop for spend](cost-and-trust.md#cost) is yours to clear. Workshop refuses the Principal and each workstream Lead the commands it refuses for changed files. It refuses `drop` and `merge-listed` too. An agent can still [clear it on purpose](safety.md#checks-where-the-act-happens).
 
-This covers a step that failed at twice the budget too.
+This covers two more stops at twice the budget. One is from a step that failed. The other is from a step that `workshop note` cut short.
 
 ### Saved looks
 

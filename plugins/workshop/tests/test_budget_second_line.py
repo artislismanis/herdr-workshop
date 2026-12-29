@@ -9,6 +9,7 @@ from unittest import mock
 import test_principal_words
 from cli_patch import cli_patch
 from test_engine_evidence import NO_ROWS, UNSEEN, said
+from test_engine_proof_hidden import STEPS
 from test_engine_safety import Priced
 from test_note import NEW, PLAIN
 from workshop import operator, rules, stops
@@ -406,6 +407,72 @@ class Principal(test_principal_words.Sent):
             for by in ("principal", "a Lead")[: 1 + (argv[0] != "note")]:
                 with self.subTest(name, by=by):
                     self.refused(*argv, by=by)
+
+    def at_work(self, pipeline=PLAIN, price=45.0, **fields):
+        """A run at work on its build, or on its review with `fields` set. The budget counts from there."""
+        self.setUp()
+        spent = self.tools.spent
+        self.tools.spent = lambda *window: {**spent(*window), "usd": price}
+        self.engine.budget_for = lambda run: 0
+        run = self.to_build(pipeline)
+        if fields:
+            run = self.build(run)
+            for name, value in fields.items():
+                setattr(run, name, value)
+            self.engine.save(run)
+        self.engine.budget_for = lambda run: 20
+        self.assertEqual((self.load().stands, self.load().over_budget), ("working", False))
+
+    def test_a_note_that_cuts_a_step_past_the_line_stops_for_spend(self):
+        stop, line = ("--stop", "--no-done-line"), ("--done-line", "1", NEW)
+        forms = {  # the note, the pipeline, what the run is at, and the step it stops at
+            "a build": (stop, PLAIN, {}, "build"),
+            "a build sent back for new tests": (line, STEPS, {}, "acceptance-tests"),
+            "a build stopped and sent back": (("--stop", *line), STEPS, {}, "acceptance-tests"),
+            "a review whose finding is being tested": (stop, PLAIN, {"phase": "proof-base"}, "ai-review"),
+            "a plain note to that review": (("--no-done-line",), PLAIN, {"phase": "proof-base"}, "ai-review"),
+            "a review the usage limit holds": (stop, PLAIN, {"resumes_at": 9e9}, "ai-review"),
+            "a second AI review": (("--stop",), PLAIN, {"independent": True}, "ai-review"),
+        }
+        for name, (flags, pipeline, fields, at) in forms.items():
+            with self.subTest(name):
+                self.at_work(pipeline, **fields)
+                self.send("note", "repo/DE-1", "Go on.", *flags)
+                run = self.load()
+                self.assertEqual((run.stands, run.current["id"], run.over_budget, run.spend_stopped), ("stop", at, True, True), run.reason)
+                self.assertRegex(run.reason, r"\AIt has spent \$\d+\.00, at least twice its first budget of \$20\.00\. .*\n\nThe Principal stopped it at [\w-]+ with a note\.")
+                self.refused("retry", "repo/DE-1")
+                prompted = len(self.tools.prompts)
+                advance_all(self.engine)
+                self.assertEqual((self.load().stands, self.load().over_budget, len(self.tools.prompts)), ("stop", True, prompted))
+                self.send("retry", "repo/DE-1", by="board")
+                self.assertEqual((self.load().over_budget, self.load().spend_stopped), (False, True))
+
+    def test_each_command_is_refused_after_a_note_cut_a_build(self):
+        self.at_work()
+        self.send("note", "repo/DE-1", "Go on.", "--stop", "--no-done-line")
+        for name, argv in self.COMMANDS.items():
+            for by in ("principal", "a Lead")[: 1 + (argv[0] != "note")]:
+                with self.subTest(name, by=by):
+                    self.refused(*argv, by=by)
+
+    def test_a_build_cut_and_retried_over_and_over_gets_the_notice_and_then_the_stop(self):
+        self.at_work(price=11.0)  # the plan took the first $11
+        for spent, notices in ((22, 1), (33, 1)):
+            self.send("note", "repo/DE-1", "Go on.", "--stop", "--no-done-line")
+            self.assertEqual((self.load().over_budget, self.tools.notes.count(NOTICES[1])), (False, notices), spent)
+            self.assertNotIn("It has spent", self.load().reason)
+            self.send("retry", "repo/DE-1")
+        self.send("note", "repo/DE-1", "Go on.", "--stop", "--no-done-line")
+        self.assertIn("It has spent $44.00", self.load().reason)
+        self.refused("retry", "repo/DE-1")
+
+    def test_a_note_still_stops_a_build_whose_spend_cannot_be_read(self):
+        self.at_work()
+        with mock.patch.object(self.engine, "_log_spent", side_effect=ToolError("git broke")):
+            self.send("note", "repo/DE-1", "Go on.", "--stop", "--no-done-line")
+        self.assertEqual((self.load().stands, self.load().over_budget), ("stop", True), self.load().reason)
+        self.assertIn("the spend of build: git broke", [e.get("reason") for e in self.engine.store.events(self.load()) if e["type"] == "check_failed"])
 
     def test_a_lead_still_restarts_a_run_at_another_stop(self):
         self.tools.spent = lambda *window: {"usd": 0.0, "turns": 1, "model": "m", "tokens_in": 1, "tokens_out": 1}
