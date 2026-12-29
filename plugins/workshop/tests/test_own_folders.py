@@ -87,6 +87,26 @@ class Rules(Folders):
         for state in (self.state, self.state / "live-checks" / "other" / "state" / "workshop"):
             self.assertTrue(refused(deny, "Write", str(state / "records" / "r--1" / "qa.exit")), state)
 
+    def test_a_live_check_refuses_commands_that_write_any_records_and_lets_them_be_read(self):
+        outer = {"WORKSHOP_OUTER_CONFIG": str(self.config / "config.toml"), "WORKSHOP_OUTER_STATE_ROOT": str(self.state)}
+        checks = self.state / "live-checks"
+        with mock.patch.dict(os.environ, outer | {"XDG_STATE_HOME": str(checks / "mine" / "state")}):
+            deny = self.deny()
+        for state in (self.state, checks / "mine" / "state" / "workshop", checks / "other" / "state" / "workshop"):
+            folder = state / "records"
+            for path in (folder / "r--1" / "qa.exit", f"~/{folder.relative_to(self.home)}/r--1/qa.exit"):
+                self.assert_refused(deny, f"echo 0 > {path}", f"echo 0 | tee {path}", f"cp /tmp/x {path}", f"mv /tmp/x {path}", f"rm {path}", f"sed -i s/1/0/ {path}")
+                self.assert_allowed(deny, f"cat {path}", f"grep -n x {path} > /tmp/x")
+            self.assert_refused(deny, f"rm -rf {folder}", f"mv {folder} /tmp/x")
+
+    def test_a_check_inside_a_check_keeps_the_edit_rules_of_its_own_state(self):
+        outer = {"WORKSHOP_OUTER_CONFIG": str(self.config / "config.toml"), "WORKSHOP_OUTER_STATE_ROOT": str(self.state)}
+        state = self.state / "live-checks" / "a" / "state" / "workshop" / "live-checks" / "b" / "state"
+        with mock.patch.dict(os.environ, outer | {"XDG_STATE_HOME": str(state)}):
+            deny = self.deny()
+        for name in ("records/r--1/qa.exit", "agent-settings/a.json", "principal/CLAUDE.md"):
+            self.assertTrue(refused(deny, "Write", str(state / "workshop" / name)), name)
+
     def test_no_tool_writes_the_line_for_full_test_suites(self):
         deny, note = self.deny(), self.state.parent / "workshop-suite" / "waits" / "1-1"
         self.assertTrue(refused(deny, "Write", str(note)))

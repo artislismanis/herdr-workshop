@@ -773,9 +773,9 @@ def _check_rules(states: list[Path], mine: RunFolder | None) -> list[str]:
     return [rule for folder in others for rule in _folder_rules(folder, own)]
 
 
-def _widest(paths: list[Path]) -> list[Path]:
-    """The paths less each one that another takes in with a *, as in a Bash rule, where a * crosses /."""
-    return [path for path in paths if not any(wide != path and _glob(str(wide), str(path)) for wide in paths)]
+def _widest(paths: list[Path], in_name: bool = False) -> list[Path]:
+    """The paths less each one that another takes in with a *. In a Bash rule a * crosses /. In an Edit rule it stays in one name, as `in_name` asks."""
+    return [path for path in paths if not any(wide != path and (path.match(str(wide)) if in_name else _glob(str(wide), str(path))) for wide in paths)]
 
 
 def _state_bash(path: Path, folder: bool, checks: Path | None) -> list[str]:
@@ -794,7 +794,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
 
     outer = os.environ.get(livecheck.OUTER_CONFIG), os.environ.get(livecheck.OUTER_STATE)
     homes = [(config_path(), state_root())] + ([(Path(outer[0]), Path(outer[1]))] if all(outer) else [])
-    folders, files, states, moves, checks = [suite.line_root()], [], [], [], None
+    folders, files, states, moves, records, checks = [suite.line_root()], [], [], [], [], None
     for seen, (config, state) in enumerate(homes):
         state = Path(os.path.abspath(state))
         keep = [state, Path.home(), *([work] if work else [])]
@@ -804,7 +804,8 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
                 folders.append(folder)
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
-        folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER, state / record_files.FOLDER]
+        folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER]
+        records.append(state / record_files.FOLDER)
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -813,7 +814,8 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             here = Path(os.path.abspath(state_root())).parent.parent
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
-            folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER, other / record_files.FOLDER]
+            folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER]
+            records.append(other / record_files.FOLDER)
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -821,14 +823,15 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         folders += [state] if whole_state else []
     folders = [f for f in dict.fromkeys(folders) if not any(f != other and f.is_relative_to(other) for other in folders)]
     return list(dict.fromkeys([
-        *(f"Edit(/{folder}/**)" for folder in folders),
-        *(f"Edit(/{file})" for file in files),
+        *(f"Edit(/{folder}/**)" for folder in _widest([*folders, *records], in_name=True)),
+        *(f"Edit(/{file})" for file in _widest(files, in_name=True)),
         # Edit only, as a Bash rule's * crosses /, so these would take in the run folders.
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", f"runs/*/{work_item_copy.FILE}")),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", f"runs/*/{work_item_copy.FILE}*")),
         *(f"Read(/{state}/runs/*/{work_item_copy.FILE})" for state in states),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
+        *_check_bash(f"workshop/{record_files.FOLDER}"),
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
         *(f"Bash({verb} *{spelled}{end})" for state in _widest([*states, *moves]) for spelled in _spellings(state) for verb in ("rm", "mv") for end in ("", "/", " *", "/ *")),

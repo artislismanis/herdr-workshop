@@ -56,7 +56,7 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 ## Records
 
-The records of a run are the files workshop decides from. They are in `~/.local/state/workshop/records/<repo>--<key>/`. Agents read this folder, and [deny rules](safety.md#what-an-agent-is-kept-from) refuse their writes to it. A script can get past those rules. The folder holds:
+The records of a run are the files workshop decides from. They are in `~/.local/state/workshop/records/<repo>--<key>/`. Agents read this folder, and [deny rules](safety.md#what-an-agent-is-kept-from) refuse their writes to it. An agent can't `cp` a record out of it either. A script can get past those rules. The folder holds:
 
 - `answers.md`, your answers, and `feedback.md`, your notes
 - `findings.json`, what became of each finding
