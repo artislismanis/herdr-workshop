@@ -42,7 +42,7 @@ A number stands for a decision as it read when it got that number. A new stop ge
 
 These change no number: the age, the owner, what waits on it or a clash with another PR. A decision with a new number keeps its age, its place and its snooze. `events.jsonl` gets a `renumbered` line with the old number, the new one and what changed.
 
-A number that left the list rests for 24 hours before another decision can get it. Until then, `workshop decide` with the old number sends nothing. Where the decision still waits, the refusal gives its new number and title. Otherwise it says what the old number stood for. Numbers run to 999, then start at 1 again. With none of them free, the next goes past 999.
+A number that left the list rests for 24 hours before another decision can get it. If the clock goes back to before the number left, its rest starts again. While the number rests, `workshop decide` with the old number sends nothing. Where the decision still waits, the refusal gives its new number and title. Otherwise it says what the old number stood for. Numbers run to 999, then start at 1 again. With none of them free, the next goes past 999.
 
 [What each number means](typed_go.md#what-each-number-means) has the other numbers you can meet.
 

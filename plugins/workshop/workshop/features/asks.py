@@ -221,16 +221,25 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
         fcntl.flock(held, fcntl.LOCK_EX)
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
-        yield mend(state)
+        note_clock(mend(state), engine.clock())
+        yield state
         if json.dumps(state, sort_keys=True) != before and (state["rows"] or state.get("queue") or before != "{}"):
             at = engine.store.write(STATE, state)
             if wrote is not None:
                 wrote.append(at)
 
 
+def note_clock(state: dict[str, Any], at: float) -> None:
+    """Where the clock moved back past the time a number was closed, its entry keeps the time of the new clock as `back`."""
+    for entry in state.get("closed", {}).values():
+        back = min(at, entry.pop("back", at))
+        if at < entry["at"]:
+            entry["back"] = back
+
+
 def resting(state: dict[str, Any], at: float) -> dict[str, Any]:
-    """Each number that left the list lately, with what it stood for. One from the future rests too, as a clock can move back."""
-    return {number: entry for number, entry in state.get("closed", {}).items() if at - entry["at"] < RESTS}
+    """Each number that left the list lately, with what it stood for. One from the future rests a day from its `back`."""
+    return {number: entry for number, entry in state.get("closed", {}).items() if at - (entry.get("back", at) if at < entry["at"] else entry["at"]) < RESTS}
 
 
 def close(state: dict[str, Any], ident: str, at: float) -> dict[str, Any] | None:
@@ -254,7 +263,7 @@ def reads_as(row: dict[str, Any], one: Found) -> bool:
 
 def renumber(engine: Engine, state: dict[str, Any], one: Found, was: str | None, log: bool) -> dict[str, Any]:
     """Gives a decision its number, and closes the one it had under the ident `was`."""
-    at = engine.clock() if was else None
+    at = engine.clock()
     old = close(state, was, at) if was else None
     row = state["rows"][one.ident] = {"number": give_number(state, at), "since": one.since, "read": one.read, "called": one.called}
     if old:

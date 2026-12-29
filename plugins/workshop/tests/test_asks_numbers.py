@@ -56,6 +56,20 @@ class Numbers(unittest.TestCase):
     def saved(self):
         return (cli.state_root() / "asks.json").read_bytes()
 
+    def fake_clock(self):
+        """The time each command then reads, as a list of one to change."""
+        clock, real = [5_000_000.0], cli.Engine
+
+        def engine(*args, **kwargs):
+            made = real(*args, **kwargs)
+            made.clock = lambda: clock[0]
+            return made
+
+        fake = mock.patch.object(cli, "Engine", side_effect=engine)
+        fake.start()
+        self.addCleanup(fake.stop)
+        return clock
+
     def write_rows(self, rows, **state):
         (cli.state_root() / "asks.json").write_text(json.dumps({"rows": rows, "next": 1} | state), encoding="utf-8")
 
@@ -189,21 +203,48 @@ class Numbers(unittest.TestCase):
         self.assertIn("r/2", one["holds_up"])
 
     def test_a_question_that_was_dropped_or_answered_rests_its_number_for_a_day(self):
-        clock = [5_000_000.0]
-        real = cli.Engine
+        clock = self.fake_clock()
+        for end in (("ask", "drop"), ("decide",)):
+            number = self.ask()
+            self.assertEqual(self.run_main(*end, str(number), *["yes"] * (end[0] == "decide"))[0], 0)
+            for later, free in ((0, False), (-9 * asks.RESTS, False), (asks.RESTS - 1, False), (asks.RESTS, True)):
+                state = json.loads(self.saved()) | {"next": number}
+                self.assertEqual(asks.give_number(state, clock[0] + later) == number, free, (end, later))
 
-        def engine(*args, **kwargs):
-            made = real(*args, **kwargs)
-            made.clock = lambda: clock[0]
-            return made
+    def after_a_rest(self, clock, times):
+        """The number a new stop gets on an almost full list, at the last of `times` after number 999 left it. The list is read at each one."""
+        shutil.rmtree(self.store.root, ignore_errors=True)
+        self.store = Store(cli.state_root())
+        self.write_rows({f"lead|{n}|x": card(n) for n in range(1, 1000)})
+        self.assertEqual(self.run_main("ask", "drop", "999")[0], 0)
+        start = clock[0]
+        for later in times:
+            clock[0] = start + later
+            self.listed()
+        self.write_rows(**json.loads(self.saved()) | {"next": 999})
+        self.stop("1")
+        [number] = [one["number"] for one in self.listed() if one["ref"] == "r/1"]
+        return number
 
-        with mock.patch.object(cli, "Engine", side_effect=engine):
-            for end in (("ask", "drop"), ("decide",)):
-                number = self.ask()
-                self.assertEqual(self.run_main(*end, str(number), *["yes"] * (end[0] == "decide"))[0], 0)
-                for later, free in ((0, False), (-9 * asks.RESTS, False), (asks.RESTS - 1, False), (asks.RESTS, True)):
-                    state = json.loads(self.saved()) | {"next": number}
-                    self.assertEqual(asks.give_number(state, clock[0] + later) == number, free, (end, later))
+    def test_a_new_stop_takes_a_number_once_its_day_of_rest_is_over(self):
+        clock, day = self.fake_clock(), asks.RESTS
+        for times, number in (((0,), 1000), ((day - 1,), 1000), ((day,), 999)):
+            with self.subTest(times=times):
+                self.assertEqual(self.after_a_rest(clock, times), number)
+
+    def test_a_clock_that_moves_back_makes_a_rest_no_shorter_and_ends_it_a_day_later(self):
+        clock, day = self.fake_clock(), asks.RESTS
+        cases = {
+            "back": ((-9 * day,), 1000),
+            "back, less than a day ago": ((-9 * day, -8 * day - 1), 1000),
+            "back, a day ago": ((-9 * day, -8 * day), 999),
+            "back, then right again": ((-9 * day, 1), 1000),
+            "back, right again, then back once more": ((-9 * day, 1, -1), 1000),
+            "back, right again, and a day over": ((-9 * day, 1, day), 999),
+        }
+        for name, (times, number) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.after_a_rest(clock, times), number)
 
     def test_an_almost_full_list_with_resting_numbers_goes_past_999(self):
         state = {"rows": {f"lead|{n}|x": card(n) for n in range(1, 999)}, "next": 999, "closed": {"999": {"at": 100.0, "ident": "run|r/1|1", "read": {}, "called": ""}}}
