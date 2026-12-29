@@ -9,7 +9,7 @@ from typing import Any
 from . import hidden
 from .engine_base import CHANGED, STEP_TIMEOUT, STOPS, Stop
 from .pipeline import REPO_PAIRS, REPO_STANDARDS
-from .proof import criteria, regression, resolved, table_problems, weakened, weakenings, from_another
+from .proof import criteria, regression, resolved, proof_problems, weakened, weakenings, from_another
 from .reason_codes import code_of
 from .review import section, with_needs_you
 from .said import said_by
@@ -114,7 +114,7 @@ class Proof:
         self._keep_earlier(self._report(run, step))
         (self.store.files(run) / EVIDENCE).unlink(missing_ok=True)
         text = self._built(run)
-        problems = table_problems(criteria(text))
+        problems = proof_problems(text)
         work = Path(run.worktree)
         problems += self._unwaved(run, weakenings(self.tools.test_edits(work, self.tools.fork_point(work, run.base))))
         run.hidden_entries, run.hidden_notes = [], [NOT_REACHED] if hidden.in_pipeline(run.pipeline) else []
