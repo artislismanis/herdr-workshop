@@ -23,6 +23,7 @@ APPLY_EDIT = "apply-edit"
 DROP_IT = "drop-it"
 PROPOSAL_LINES = ("From:", "Into:")  # what workshop adds to a proposal's brief, which its card shows too
 ANSWERS = "Your answer goes to: "  # the board never cuts this line: docs/reference/board.md
+CLASH = "Clash with "  # nor this one, on the card of `M`: features/merge_clash.md
 BRIEF = ("What", "Why", "Background", "Bottom line")
 # What you get and give up by each row workshop writes, by the label `Engine.choices` gives it.
 WEIGHED = {
@@ -46,6 +47,7 @@ WEIGHED = {
 }
 CARRY_ON = "keeps the work, spends more"
 MERGE_ROW = "lands the work, hard to undo"
+MERGE_LISTED = "Approve and merge the "  # what starts the label of the row that merges the listed PRs
 GO_ON = "the run moves on, later changes cost more"
 ALL_DONE = "closes the run, a step left out stays undone"
 ACCEPTS_HOOKS = "accepts the new hooks, which skip the deny list"
@@ -214,7 +216,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     merge, own = [], options
     if (engine.store.files(run) / MERGES).exists():
         count = len(listed_prs(engine.store.files(run), []))
-        merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
+        merge = [(f"{MERGE_LISTED}{count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
     if guarded(run) or read_waits(run):  # after a read, the report of the step is of an older round
         return [stop_card(engine, run, [*listed_heads(engine, run)], own, merge, typed, command)]
@@ -255,7 +257,7 @@ def advised(options: list[tuple[str, str, str]], bottom: str) -> tuple[int, str]
 
 
 def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str, str, str]], merge: list[tuple[str, str, str]], typed: str, command: str) -> Ask:
-    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives is picked, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. Nor does a fresh read that advises no way on. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
+    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives comes first, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. Nor does a fresh read that advises no way on. The board draws no mark on such a card, so with two or more rows it opens with none picked. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
     step = (run.current or {}).get("id", "")
     reasons = [line for line in run.reason.splitlines() if line.strip()] or [f"{run.key} stopped at {step}."]
     guard, fresh = guarded(run), read_waits(run)

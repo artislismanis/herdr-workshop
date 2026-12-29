@@ -90,7 +90,7 @@ class Gate(dropping.Case):
         return run.stands, run.current["id"]
 
     def answers(self, run):
-        path = self.engine.store.files(run) / "answers.md"
+        path = self.engine.store.record(run, "answers.md")
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
@@ -187,7 +187,7 @@ class Next(Gate):
         self.act(*self.board(run, "Agree", "Keep"))
         self.assertEqual(self.answers(run), "Q: Which table?\n\nA: Use the old one. Quick, but mixed.\n\nQ: Keep the name?\n\nA: Keep it. No work.\n\n")
         prompt = (self.engine.store.files(run) / "prompt-build-1.md").read_text(encoding="utf-8")
-        self.assertIn(f"{self.engine.store.files(run)}/answers.md", prompt)
+        self.assertIn(f"{self.engine.store.records(run)}/answers.md", prompt)
         self.assertIn("An answer there to a question on the card of the plan is settled", prompt)
 
     def test_the_test_writer_and_the_builder_of_a_rework_are_told_too(self):

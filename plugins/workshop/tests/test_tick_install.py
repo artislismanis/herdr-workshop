@@ -294,7 +294,7 @@ class TickInstall(Ticking):
         self.tick()
         self.assertEqual(self.head(self.clone), newer)
 
-    def test_a_tick_killed_while_going_back_leaves_the_commit_alone(self):
+    def test_a_tick_killed_while_going_back_gets_one_new_try(self):
         new = self.merge()
         (self.root / f"log.fail-install-{new[:7]}").write_text("")
         real = updates.attempt
@@ -307,9 +307,11 @@ class TickInstall(Ticking):
         self.store.write(updates.INSTALLED_STATE, {"commit": self.first})
         with mock.patch("workshop.updates.attempt", attempt), self.assertRaises(KeyboardInterrupt):
             self.tick()
+        self.tick()  # the new try fails as the first did, and is told with its own reason
+        self.assertIn("boom", self.store.read(install.STATE)["reason"])
         lines = self.lines()
         self.tick()
-        self.assertEqual((self.head(self.clone), self.lines(), self.told()), (self.first, lines, []))
+        self.assertEqual((self.head(self.clone), self.lines(), len(self.told())), (self.first, lines, 1))
 
     def test_checks_not_passed_and_github_offline_are_a_wait(self):
         new = self.merge()

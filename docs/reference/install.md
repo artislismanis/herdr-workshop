@@ -144,7 +144,7 @@ Each row here needs herdr. The install refreshes a script when it differs.
 
 | Path | What |
 |---|---|
-| `wt-open` | Makes or reuses a worktree through `wt`. Then it files that under its repo in the sidebar. `--rm <branch>` removes it and closes its workspace |
+| `wt-open` | Makes or reuses a worktree through `wt`. Then it files that under its repo in the sidebar. `--rm <branch>` removes it and closes its workspace. With `pr:<N>`, it skips the set-up hooks for a fork or a failed call to GitHub. `wt-open` then prints the command that runs them |
 | `wt-remove-current` | Removes the worktree of the focused pane after a Y/n, and closes its workspace |
 | `wt-prune` | Lists the merged worktrees of a repo, and removes them after a Y/n |
 | `hunk-review-open` | Opens a review in hunk beside an agent. It loads the threads of the PR from GitHub |

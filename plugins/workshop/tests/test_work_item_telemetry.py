@@ -5,21 +5,24 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from statistics import median
 from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN))
 
 from workshop import events as event_table  # noqa: E402
+from workshop.boardview import WORK  # noqa: E402
 from workshop.events import logged_as  # noqa: E402
 from workshop.features import otel  # noqa: E402
 from workshop.share import build  # noqa: E402
-from workshop.stats import stats, stats_data  # noqa: E402
+from workshop.stats import _waits, stats, stats_data  # noqa: E402
 
 # What the code at b3fd6848 gave for the generated logs, with `sent_back` and `came_back_again` in its JSON as `senders` and `came_back_again`. Its text has "Chat cost" for "Lead cost". A change to a figure moves it.
 BEFORE = "9a270dcb462d6936aba785fb4032b4bc645030079d7a44b6586cb19028a84e09"
@@ -108,14 +111,30 @@ def utc():
 
 
 class OldAndNewFigures(unittest.TestCase):
+    def put_the_older_median_back(self, events, found):
+        """The code at BEFORE counted a wait with no working time as zero in the median wait on you. Every other figure stays as found."""
+        waits, said = _waits(events, WORK), found[1]["interventions"]
+        left_out = waits.count(0)
+        self.assertEqual(said.pop("waits_left_out"), left_out)
+        if waits:
+            said["median_wait_minutes"] = median(waits) / 60
+            older = f"Median wait on you: {median(waits) / 60:.0f} min of working time, over {len(waits)} stops, {left_out} of them wholly out of hours"
+            found[0], lines = re.subn(r"^Median wait on you: .*$", older, found[0], flags=re.MULTILINE)
+            self.assertEqual(lines, 1)
+        return left_out
+
     def test_the_logs_give_the_figures_they_gave(self):
-        digest = hashlib.sha256()
+        digest, left_out = hashlib.sha256(), 0
         with utc():
             for seed in SEEDS:
-                found = figures(log(seed))
+                events = log(seed)
+                found = figures(events)
+                left_out += self.put_the_older_median_back(events, found)
                 self.assertIsNone(found[1].pop("run_end_to_merge"))  # newer than BEFORE, and no log here has a merge by the tick
                 self.assertEqual(found[1].pop("other_comments"), {"summed": 0, "taken": 0, "usd": 0})  # newer too, and no log here has such a comment
+                self.assertEqual(found[1].pop("file_waits"), {"waits": 0, "hours": 0, "by_hand": 0, "open": 0})  # newer too, and no log here has a file hold
                 digest.update(json.dumps(found, sort_keys=True).encode())
+        self.assertGreater(left_out, 0)
         self.assertEqual(digest.hexdigest(), BEFORE)
 
     def test_no_name_in_the_json_holds_ticket(self):

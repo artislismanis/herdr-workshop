@@ -219,7 +219,7 @@ class Marked(Machine):
         self.assertEqual(self.saved()["failed"], new)
         self.assertNotIn("waits", self.saved())
 
-    def test_a_tick_killed_in_the_second_doctor_leaves_the_commit_marked(self):
+    def test_a_tick_killed_in_the_second_doctor_gets_one_new_try(self):
         self.broken(TOKEN)
         new = self.merge()
         real = updates.doctor_faults
@@ -231,11 +231,11 @@ class Marked(Machine):
 
         with mock.patch.object(updates, "doctor_faults", killed), self.assertRaises(KeyboardInterrupt):
             self.tick()
-        self.assertEqual(self.saved(), {"failed": new})
+        self.assertEqual((self.saved()["failed"], self.saved()["cut"]), (new, True))
         self.ran()
         self.well()
         self.tick()
-        self.assertEqual((self.head(self.clone), self.ran(), self.told()), (self.first, [], []))
+        self.assertEqual((self.head(self.clone), self.ran(), self.told()), (new, [f"install {new[:7]} main", self.doctored(new)], []))
 
 
 class Saved(Machine):

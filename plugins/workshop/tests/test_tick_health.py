@@ -193,21 +193,23 @@ class Woken(Wait):
     def error(self, said):
         self.store.write(TICK_HEALTH, {"good": NOW - 31 * 60, "failed": self.now, "error": said})
 
-    def test_it_is_told_once_in_30_minutes_as_the_error_changes(self):
+    def test_it_is_told_once_while_it_stands_as_the_error_changes_and_again_once_it_returns(self):
         self.assertIn('"first"', self.wait())
         self.error("second")
-        self.later(20, lambda: self.event("base_red", 0, pr="p", checks=["test"]))
+        self.later(40, lambda: self.event("base_red", 0, pr="p", checks=["test"]))
         self.assertEqual(self.wait(), "r: the base is red after the merge of p: test")
-        self.assertIn('"second"', self.wait())
         self.assertGreaterEqual(self.now - NOW, principal_wait.QUIET)
+        self.store.write(TICK_HEALTH, {"good": self.now})
+        self.later(10, lambda: self.error("third"))
+        self.assertIn('"third"', self.wait())
 
     def test_a_lead_is_not_told_that_it_cannot_be_read(self):
         (self.store.root / workstreams.FOLDER / WORKSTREAM).mkdir(parents=True)
         self.store.write(f"{workstreams.FOLDER}/{WORKSTREAM}/record.json", {"work_items": [{"work_item": "r/1"}]})
         (self.store.root / TICK_HEALTH).write_text("{", encoding="utf-8")
-        state = {"told": {}, "once": []}
-        self.assertTrue(list(principal_wait.looked(self.engine, self.cfg, "", state)))
-        self.assertEqual(list(principal_wait.looked(self.engine, self.cfg, WORKSTREAM, state)), [])
+        state = {"told": {}, "once": [], "standing": {}, "looked": self.now}
+        self.assertTrue(list(principal_wait.looked(self.engine, self.cfg, "", state, {})))
+        self.assertEqual(list(principal_wait.looked(self.engine, self.cfg, WORKSTREAM, state, {})), [])
 
 
 if __name__ == "__main__":

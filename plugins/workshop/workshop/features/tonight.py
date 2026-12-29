@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..boardview import Standing, name
+from ..boardview import PRINCIPAL, WITH_PRINCIPAL, Standing, name
 from ..engine import STOPS, Engine, Stop
 from ..engine_base import at_gate, delivers
 from ..launch import being_prepared, pipeline_for, prepare_source
@@ -135,8 +135,9 @@ def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
     if as_json:
         print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))
         return
-    if decisions:
-        print("\n".join(["Waits on you now:", *map(full_text, decisions)]))
+    for title, theirs in (("Waits on you now:", False), (f"{WITH_PRINCIPAL}:", True)):
+        if listed := [one for one in decisions if (one.owner == PRINCIPAL) == theirs]:
+            print("\n".join([title, *map(full_text, listed)]))
     if ahead:
         print("\n".join(["Will wait on you:", *(one.text() for one in ahead)]))
     if not (decisions or ahead):

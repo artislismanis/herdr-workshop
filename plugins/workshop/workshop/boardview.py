@@ -358,12 +358,12 @@ def machine_style(value: float) -> str:
     return "red" if value > MACHINE_RED else "yellow" if value > MACHINE_AMBER else "green"
 
 
-def usage_line(usage: Usage, machine: dict[str, Any] | None) -> list[Span]:
+def usage_line(usage: Usage, machine: dict[str, Any] | None, phone: bool = False) -> list[Span]:
     """What you've got left, quietly, under the tabs. A number is coloured only when it needs a look."""
-    parts = [(window, used, calm(limit_style(window, used, left)), f" ({to_go(left)})" if left else "") for window, (used, left) in usage.items()]
+    parts = [(f"{'' if i else ' plan '}{'week' if window == '7d' else window}", used, calm(limit_style(window, used, left)), (f" ({to_go(left)})" if left else "") + "," * (i < len(usage) - 1)) for i, (window, (used, left)) in enumerate(usage.items())]
     sizes = {"cpu": f" of {machine.get('cores')}" if machine and machine.get("cores") else "", "ram": f" of {machine.get('memory'):.0f}G" if machine and machine.get("memory") else ""}
-    parts += [(name.upper(), machine[name], calm(machine_style(machine[name])), sizes[name]) for name in ("cpu", "ram")] if machine else []
-    return [span for name, value, style, time in parts for span in (Span(f" {name} ", "dim"), Span(f"{value:.0f}%", style), Span(time, "dim"), Span(" "))]
+    parts += [(f" {name.upper()}", machine[name], calm(machine_style(machine[name])), sizes[name]) for name in ("cpu", "ram") if not phone or machine_style(machine[name]) != "green"] if machine else []
+    return [span for name, value, style, time in parts for span in (Span(f"{name} ", "dim"), Span(f"{value:.0f}%", style), Span(time, "dim"), Span(" "))]
 
 
 def count(n: float) -> str:
@@ -408,7 +408,7 @@ def limits_view(usage: Usage, rows: list[dict[str, Any]], now: float, width: int
         elif out:
             said = f"at this pace: runs out in {to_go(out)}, {to_go(left - out)} before the reset"
         else:
-            said = f"at this pace: {end:.0f}% by the reset, lasts" + (f", {100 - end:.0f}% spare" if window == "7d" else "")
+            said = f"at this pace: {end:.0f}% lasts to the reset" + (f", {100 - end:.0f}% spare" if window == "7d" else "")
         lines += [Line([Span(f"  {label:6}"), Span(bar(used, LIMIT_BAR), style or "mine"), Span(f" {used:3.0f}% used   ", style), Span(reset, "dim")]), plain(f"        {said}", "red" if out else "dim")]
     week, week_left = usage.get("7d", (0, 0))
     if (cost := week_cost(rows, now)) and week_left:
@@ -525,10 +525,8 @@ def data_line(run: Run, now: float, on_row: bool = False) -> str:
 def heading(run: Run) -> str:
     if run.waits_for_data:
         return FOR_DATA
-    if run.on_data and run.stands == "wait" or run.for_principal:
+    if run.on_data and run.stands == "wait":
         return HEADINGS["finished"]
-    if with_principal(run):  # so it waits on no person
-        return HEADINGS["working"]
     return "Needs you" if run.with_you or run.your_turn else HEADINGS[run.stands]
 
 
@@ -544,13 +542,14 @@ def run_groups(runs: list[Run], events: list[dict[str, Any]], title: Callable[[R
 
 def tab_rows(found: dict[str, list["Row"]], title: Callable[[Run], str], ci: Callable[[str], str], width: int, now: float, work: Work, expanded: bool, now_tab: bool = False) -> list[Line]:
     """Each heading with its rows in one shape. Finished work and waits for data are a count until you ask for the list, so the live rows stay in view. Now lists only what's to do, and counts what's put aside."""
-    shown = ("Needs you", MERGES_ITSELF, HELD, "With agents", FOR_DATA, *(["Snoozed"] if expanded else [])) if now_tab else (*LIVE_GROUPS, *([DONE] if expanded else []))
-    lines = rows_under({group: [row_item(row, title, ci) for row in found[group]] for group in shown}, width, now, work, () if expanded else (FOR_DATA,))
+    shown = ("Needs you", WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents", FOR_DATA, *(["Snoozed"] if expanded else [])) if now_tab else (*LIVE_GROUPS, *([DONE] if expanded else []))
+    notes = {"Needs you": ", no Principal chat runs"} if any(row.alone for row in found["Needs you"]) else {}
+    lines = rows_under({group: [row_item(row, title, ci) for row in found[group]] for group in shown}, width, now, work, () if expanded else (FOR_DATA,), notes)
     counted = "Snoozed" if now_tab else DONE
     return [*lines, plain(f"  {counted} {len(found[counted])}", "dim"), plain()] if found[counted] and counted not in shown else lines
 
 
-def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Work, folded: tuple[str, ...] = ()) -> list[Line]:
+def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Work, folded: tuple[str, ...] = (), notes: dict[str, str] | None = None) -> list[Line]:
     """Each group under its heading and count, in one row shape, with columns sized across them all so they line up. A folded one is its count alone."""
     shown = [item for name_, items in groups.items() if name_ not in folded for item in items]
     sizes = max((columns(item.name) for item in shown), default=0), min(max((columns(item.who) for item in shown), default=0), WHO_MOST), max((len(str(item.number)) for item in shown if item.number), default=0)
@@ -561,7 +560,7 @@ def rows_under(groups: dict[str, list["Item"]], width: int, now: float, work: Wo
         if items and heading_name in folded:
             lines += [plain(f"  {heading_name} {len(items)}", "dim"), plain()]
         elif items:
-            lines += [rule(f"{heading_name} {len(items)}", width), *(item_row(item, sizes, width, now, work, kept) for item in items), plain()]
+            lines += [rule(f"{heading_name} {len(items)}{(notes or {}).get(heading_name, '')}", width), *(item_row(item, sizes, width, now, work, kept) for item in items), plain()]
     return lines
 
 
@@ -665,7 +664,7 @@ def live(run: Run | None) -> bool:
 def pull_group(pr: dict[str, Any], run: Run | None) -> str:
     if not live(run):
         return MOVES[pr["move"]]
-    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn or with_principal(run) else "Needs you"
+    return FOR_DATA if run.waits_for_data else "With agents" if run.stands == "working" and not run.your_turn else "Needs you"
 
 
 def pull_rank(pr: dict[str, Any], run: Run | None) -> tuple[int, str]:
@@ -708,8 +707,17 @@ class Waiting(NamedTuple):
 
 DONE = "Done lately"
 MERGES_ITSELF, HELD = "Merging by itself", "On hold"  # what waits on you in the run files, and yet not now: features/land.md and features/hold.md
-LIVE_GROUPS = ("Needs you", MERGES_ITSELF, HELD, "With agents", FOR_DATA, "With people", "Snoozed")
-LISTED = ("Needs you", MERGES_ITSELF, HELD, "Snoozed")  # what `needs-you` lists, as you asked for the full list
+PERSON, PRINCIPAL, NOBODY = "person", "principal", "none"  # who settles an item: owners.py
+WITH_PRINCIPAL = "With the Principal"
+NO_CHAT = "No Principal chat runs."
+NO_RULE = "No rule gives it an owner, so it is yours."
+NO_RUN = "Saved files can't rate this PR, as no run opened it."
+NO_BELOW = "Saved files can't rate a PR below it."
+NO_CELL = "Saved files can't rate this PR, as it lacks a size or a risk."
+NO_QUESTIONS = "Saved questions can't be read, so it is yours."
+UNPLACED = (NO_RULE, NO_RUN, NO_BELOW, NO_CELL, NO_QUESTIONS)  # a row under Needs you says these
+LIVE_GROUPS = ("Needs you", WITH_PRINCIPAL, MERGES_ITSELF, HELD, "With agents", FOR_DATA, "With people", "Snoozed")
+LISTED = ("Needs you", WITH_PRINCIPAL, MERGES_ITSELF, HELD, "Snoozed")  # what `needs-you` lists, as you asked for the full list
 TICKS_STOPPED = 900  # seconds with no tick, after which a draft it would merge is yours again
 HELPER = re.compile(r"^([a-z]+)-")
 
@@ -789,6 +797,8 @@ class Landing:
         if work_item and (entry is None or entry.get("tick") or entry.get("no_go") and not typed_on(entry, pr_key(url))) and not self.allows(work_item):  # no go of yours covers it
             return ""
         if entry:
+            if entry.get("tick") and now - self.verdicts.get("at", now) > TICKS_STOPPED:
+                return ""
             judged = entry.get("tick") or entry.get("aside")  # else the verdict isn't on this merge
             if judged and self.refused(url):
                 return ""
@@ -813,7 +823,7 @@ class Row:
     """One thing on the board, once: a PR, a run, or a work item with the runs on its PR folded under it."""
 
     ref: tuple[str, str]  # what a click selects
-    key: str  # what a snooze is kept under
+    key: str  # the work item or the URL it is about
     tab: str
     group: str
     run: Run | None  # where the row takes its word and its detail
@@ -830,6 +840,8 @@ class Row:
     asking: list[Run] = field(default_factory=list)  # the runs in it that wait on you now
     why: str = ""  # what its merge waits for, the reason of its hold, or what data it waits for
     asked: Any = None  # its decision on the list of `workshop needs-you`
+    alone: bool = False  # under Needs you only as no Principal chat runs
+    aside: str = ""  # what a snooze of its decision is kept under
 
     @property
     def url(self) -> str:
@@ -864,6 +876,7 @@ class Standing:
         self.fresh: dict[str, float] = {}  # settled just now, to keep
         self.lapsed: set[str] = set()  # kept as settled, but the run has moved on
         self.woke: set[str] = set()  # snoozes that have ended
+        self.apart: dict[tuple[str, str], Run | None] = {}  # each row of a PR alone, beside a row for a run on it, with the run its keys act on
         for run in runs:
             self.settle(run, hours)
         listed = {p["url"] for p in (items if whole else pr_rows(runs, items, reviewable))} if rows else set()
@@ -944,13 +957,14 @@ class Standing:
         first = self.row(tab, [owner, *(r for r in group if r.on_a_pr)] if owner else group, owner or group[0], pr)
         return [first, *(self.row(home(r, self.prs.get(url)), [r], r, None) for r in deliveries[1:])]
 
-    def row(self, tab: str, group: list[Run], owner: Run | None, pr: dict[str, Any] | None) -> Row:
+    def row(self, tab: str, group: list[Run], owner: Run | None, pr: dict[str, Any] | None, asks: Run | None = None) -> Row:
+        """`asks` is the run whose decision the row is for, where the work item has more than one."""
         live = [r for r in group if (r.repo, r.key) not in self.settled]
         url, work_item = pr["url"] if pr else owner.pr if owner else "", owner if owner in live and owner.stands == "finished" and not owner.on_a_pr else None
         waits = self.landing.waits_for(url, work_item, self.last.get((work_item.repo, work_item.key), "") if work_item else "", self.now) if url else ""
         asking = [r for r in live if heading(r) == "Needs you" and not r.hold_reason and name(r) not in self.landing.given and not (waits and r is work_item)]
-        focus = min(asking or live, key=claim) if live else None
-        key = pr["url"] if pr else f"{owner.repo}/{owner.key}" if owner else ""
+        focus = asks or (min(asking or live, key=claim) if live else None)
+        key = name(asks) if asks else pr["url"] if pr else f"{owner.repo}/{owner.key}" if owner else ""
         saved = pr or self.prs.get(owner.pr if owner else "") or {}
         merged = saved.get("state") == "merged"
         if pr:
@@ -967,7 +981,7 @@ class Standing:
         if named == DONE and pr:
             at = max(at, stamp(pr["updated"]))
         why = ""
-        if named in ("Needs you", "With people") and not asking:
+        if named in ("Needs you", "With people") and focus not in asking:
             given = next((self.landing.given[name(r)] for r in live if name(r) in self.landing.given), "")
             if reason := next((r.hold_reason for r in live if r.hold_reason and (r is owner or heading(r) == "Needs you")), ""):
                 named, why = HELD, reason
@@ -977,18 +991,29 @@ class Standing:
                 named, word = "Needs you", word if named == "Needs you" else "merge"
             elif url in self.landing.merged and named == "Needs you" and pr:  # merged since the last refresh
                 named, word, at = DONE, "merged", stamp(pr["updated"])
-        if named == "Needs you" and key in self.hold.snoozed:
-            if asleep(self.hold.snoozed[key], change, self.now):
-                named = "Snoozed"
-            else:
-                self.woke.add(key)
+        aside = name(focus) if focus and focus in asking else key
+        if named == "Needs you" and self.dozes(aside, key, change, focus):
+            named = "Snoozed"
         held = self.holds(saved, group) if named not in (DONE, FOR_DATA) else ""
         if named == FOR_DATA:
             why = data_line(focus, self.now, on_row=True)
         if named == MERGES_ITSELF:
             said = [*(["checks red"] if saved.get("checks") in FAILING else []), *order_of(group)]
             held, why = "", ", ".join(said) or why
-        return Row(("#pr", key) if pr else ((focus or owner).repo, (focus or owner).key), key, tab, named, focus if pr else focus or owner, pr, word, since, order, change, at, live, owner, held=held, asking=asking if named == "Needs you" else [], why=why)
+        return Row(("#pr", key) if pr else ((focus or owner).repo, (focus or owner).key), key, tab, named, focus if pr else focus or owner, pr, word, since, order, change, at, live, owner, held=held, asking=asking if named == "Needs you" else [], why=why, aside=aside)
+
+    def dozes(self, aside: str, key: str, change: str, run: Run | None) -> bool:
+        """Whether you put this decision aside. That of a run is kept under its own name, so it holds as its row splits or joins. A snooze from before that is under the `key` of the row."""
+        pr = self.prs.get(run.pr, {}) if run else {}
+        changes = {change, *([change_of(run), f"{pr.get('state')}|{pr.get('head')}|{change_of(run)}"] if run else [])}
+        if (old := self.hold.snoozed.get(key)) and aside != key and old.get("change", "") in ("", change) and asleep(old, change, self.now):
+            return True
+        if not (entry := self.hold.snoozed.get(aside)):
+            return False
+        if any(asleep(entry, one, self.now) for one in changes):
+            return True
+        self.woke.add(aside)
+        return False
 
     def holds(self, pr: dict[str, Any], group: list[Run]) -> str:
         """What holds a merge of your PR, as far as the saved state has it."""
@@ -1014,24 +1039,56 @@ class Standing:
     def asking(self, run: Run) -> bool:
         return any((r.repo, r.key) == (run.repo, run.key) for row in self.rows for r in row.asking)
 
-    def take(self, found: list[Any]) -> "Standing":
-        """Gives each row its decision from the numbered list, and each open question that no run or PR asks a row on Now."""
+    def take(self, found: list[Any], rate: Callable[[Row], tuple[str, str]] = lambda row: (PERSON, "")) -> "Standing":
+        """Gives each row its decision from the numbered list, and each open question that no run or PR asks a row on Now. `rate` is `owners.owner_of`, for a row with no decision."""
         runs = {(one.run.repo, one.run.key): one for one in found if one.run}
         urls = {url: one for one in found if not one.run for url in one.names}
         behind = by_ref(self.runs)
-        for row in self.rows:
-            if row.group in ("Needs you", "Snoozed"):
-                run = None if row.red else run_for(behind.get(row.ref, []), row.ref)
-                row.asked = runs.get((run.repo, run.key)) if run else None
-                if not row.asked and not live(run):
-                    row.asked = urls.get(row.url)  # of the PR, never of another run: features/question_first.md
+        self.rows = [one for row in self.rows for one in self.split(row, runs, urls, run_for(behind.get(row.ref, []), row.ref))]
         for one in (one for one in found if one.kind in ("lead", "queue", "suggestion")):
             entry = self.hold.snoozed.get(one.ident)
             aside = bool(entry) and asleep(entry, one.ident, self.now)
             if entry and not aside:
                 self.woke.add(one.ident)
             self.rows.append(Row(("#ask", one.ident), one.ident, "Now", "Snoozed" if aside else "Needs you", None, None, "ask", one.since, one.since, one.ident, asked=one))
+        self.by_owner(rate)
         return self
+
+    def split(self, row: Row, decisions: dict[tuple[str, str], Any], merges: dict[str, Any], keyed: Run | None) -> list[Row]:
+        """A row for each open decision of a work item or PR, or the one row it has: docs/reference/board.md, A row for each decision. `keyed` is the run that the keys of the row act on."""
+        if row.group not in ("Needs you", "Snoozed"):
+            return [row]
+        listed = [] if row.red else [run for run in row.people if (run.repo, run.key) in decisions]
+        asking = [run for run in listed if decisions[run.repo, run.key].owner != NOBODY]  # one that nobody can act on yet stays folded
+        merge = merges.get(row.url)
+        if not asking:
+            row.asked = decisions[listed[0].repo, listed[0].key] if listed else None if live(keyed) and not row.red else merge  # of the PR, never of another run: features/question_first.md
+            return [row]
+        merge = None if merge and merge.owner == NOBODY else merge
+        if len(asking) == 1 and not merge and (keyed is asking[0] or keyed not in listed):  # hidden where the keys act on another run: features/question_first.md, Two runs on one PR
+            row.asked = decisions[asking[0].repo, asking[0].key] if keyed is asking[0] else None
+            return [row]
+        work_item = row.owner if row.owner and not row.owner.on_a_pr else None
+        rest, pr = [run for run in row.people if run not in asking], self.prs.get(row.url)
+        keeps = work_item if work_item in asking else None if merge else asking[0]  # the row that the other runs show in
+        rows = []
+        for run in asking:
+            rows.append(self.row(row.tab, [run, *(rest if run is keeps else [])], work_item or run, None, run))
+            rows[-1].asked = decisions[run.repo, run.key]
+        if merge and pr:
+            rows.append(self.row(row.tab, [] if keeps else rest, None if keeps else work_item, pr))
+            rows[-1].asked, self.apart[rows[-1].ref] = merge, rows[-1].run
+        return rows
+
+    def by_owner(self, rate: Callable[[Row], tuple[str, str]]) -> None:
+        """Leaves under Needs you only what the person settles: docs/reference/board.md, Groups and tabs."""
+        for row in [row for row in self.rows if row.group == "Needs you"]:
+            owner, why = (row.asked.owner, row.asked.owner_why) if row.asked else rate(row)
+            if owner in (PERSON, ""):
+                row.why, row.alone = why if why in UNPLACED else "", why == NO_CHAT
+                continue
+            working = any(r.stands == "working" and not r.your_turn for r in row.people)
+            row.group, row.why, row.asking = WITH_PRINCIPAL if owner == PRINCIPAL else "With agents" if working else HELD, why, []
 
     def asks(self) -> list[Row]:
         return [row for row in self.rows if row.group == "Needs you"]
@@ -1069,7 +1126,9 @@ class Standing:
         if any(row.group == "Snoozed" for row in mine):
             return "snoozed"
         if mine and heading(run) == "Needs you" and not self.asking(run):
-            return "held" if run.hold_reason else "merging"
+            if any(row.group == WITH_PRINCIPAL for row in mine):
+                return PRINCIPAL
+            return "held" if run.hold_reason else "merging" if any(row.group == MERGES_ITSELF for row in mine) else "waiting"
         return "waiting" if run.label == "held" and not run.your_turn and not self.asking(run) else run.label
 
 
@@ -1078,9 +1137,9 @@ def waiting(runs: list[Run], items: list[dict[str, Any]], reviewable: Callable[[
     return Standing(runs, items, reviewable, events, now, hold).waiting()
 
 
-def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = ()) -> str:
-    """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is."""
-    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and not r.for_principal and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you) and not with_principal(r)}
+def full_pile(runs: list[Run], items: list[dict[str, Any]], limit: int, settled: Collection[tuple[str, str]] = (), theirs: Collection[tuple[str, str]] = ()) -> str:
+    """Why no new work starts, if your pile has reached `max_waiting`. Agents make work faster than a person clears it. What's settled isn't in it, and what's snoozed is. `theirs` are the gates the Principal settles."""
+    waiting = {r.pr or r.key for r in runs if not r.preparing and not r.on_data and (r.repo, r.key) not in theirs and (r.repo, r.key) not in settled and (r.stands in ("stop", "wait") or r.with_you) and not with_principal(r)}
     waiting |= {p["url"] for p in items if p["move"] == "you" and p["state"] != "draft"}
     return f"{len(waiting)} waiting on you" if 0 < limit <= len(waiting) else ""
 
@@ -1223,12 +1282,16 @@ def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) ->
         item.number = asked.number
         if asked.kind != "draft" and not item.titled:
             item.title = asked.shorts[0].long_ask or asked.shorts[0].ask
-    if row.group in (MERGES_ITSELF, HELD):
+    if row.group in (MERGES_ITSELF, HELD) or row.group == "With agents" and row.why:
         item.status, item.who, item.why, item.waiting = ("", ""), "", row.why, False
+    elif row.group == WITH_PRINCIPAL:
+        item.why, item.waiting = row.why, False
     elif row.group == FOR_DATA:  # in the title, as the who column is too narrow for it
         item.marks, item.who, item.waiting = f"({row.why}) {item.marks}", "", False
-    elif row.word == "merge" and item.status[0] != row.word:  # your go was dropped on a PR that waits with people
-        item.status, item.waiting = (row.word, "yellow"), True
+    else:
+        item.why = row.why if row.group == "Needs you" else ""  # workshop can't tell whose it is, so it says why
+        if row.word == "merge" and item.status[0] != row.word:  # your go was dropped on a PR that waits with people
+            item.status, item.waiting = (row.word, "yellow"), True
     return item
 
 

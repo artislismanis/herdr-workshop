@@ -34,6 +34,7 @@ def merging_engine(**more):
     """A mock engine whose PRs are up to date with their base, with no merge waiting."""
     engine = mock.Mock(**more)
     engine.store.read.return_value = {}
+    engine.store.across_held.return_value = ""
     engine.tools.pr_state.return_value = {"isDraft": False, "baseRefName": "main"}
     engine.tools.against_base.return_value = {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
     engine.tools.stale_below.return_value = None
@@ -893,7 +894,7 @@ class Status(unittest.TestCase):
         state = tempfile.mkdtemp()
         engine = mock.Mock()
         run = cli.Run("r", "7", "/x", "main", {"steps": [{"id": "build"}]}, stands="stop", reason="tests fail", pr="https://pr/1", begun=5.0)
-        engine.store.all.return_value = [run]
+        engine.store.all.return_value, engine.store.left_out = [run], []
         engine.store.exists.return_value = False
         engine.store.read.return_value = {}
         engine.throttle.hold_new.return_value = "5h pace"
@@ -906,20 +907,21 @@ class Status(unittest.TestCase):
         self.assertEqual(shown["held"], "5h pace")
         self.assertEqual(shown["skipped"], {"r/9": "blocked by #3."})
         self.assertEqual({k: shown["runs"][0][k] for k in ("key", "state", "held_as", "step", "reason", "pr", "begun")}, {"key": "7", "state": "held", "held_as": "stop", "step": "build", "reason": "tests fail", "pr": "https://pr/1", "begun": 5.0})
-        self.assertEqual(set(shown), {"runs", "held", "skipped", "kept", "unpushed", "suite", "suite_waits", "copies"})
+        self.assertEqual(set(shown), {"runs", "held", "skipped", "kept", "unpushed", "suite", "suite_waits", "copies", "needs_you", "with_principal"})
         self.assertEqual(set(shown["runs"][0]), RUN_KEYS)
 
     def test_a_held_run_is_listed_as_held_with_the_run_it_waits_on_and_for_how_long(self):
         engine = mock.Mock()
         engine.store.all.return_value = [a_run("7", reason="Waits for 8.", waits_on="8", held_since=100.0, wake_at=8000.0)]
+        engine.store.left_out = []
         engine.store.read.return_value = {}
         engine.clock.return_value = 7300.0
         engine.throttle.hold_new.return_value = ""
         engine.kept_why.return_value = ""
         engine.qa_waits.return_value = False
-        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()}), cli_patch_multiple(your_pile=mock.Mock(return_value=""), running=mock.Mock(return_value=[])), mock.patch.object(cli.operator, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as out:
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tempfile.mkdtemp()}), cli_patch_multiple(your_pile=mock.Mock(return_value=""), running=mock.Mock(return_value=[])), mock.patch.object(cli.operator, "pending", return_value=[]), mock.patch.object(cli.reconcile, "pending", return_value=[]), mock.patch.object(cli.followups, "waiting", return_value=[]), mock.patch("workshop.features.asks.listing", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as out:
             show_status(engine, {})
-        self.assertEqual(out.getvalue(), "held      r/7 qa Waits for 8. Held for 2h.\n")
+        self.assertEqual(out.getvalue(), "held      r/7 qa Waits for 8. Held for 2h.\nneeds you: 0, see workshop needs-you\nwith the Principal: 0, see workshop needs-you\n")
 
 
 def a_run(key, **fields):

@@ -32,13 +32,13 @@ class Stops(Keys):
     def labels(self):
         return [label.split(": ")[0] for label, _, _ in self.board.asking.options]
 
-    def test_a_failed_step_shows_one_card_with_the_recommendation_picked(self):
+    def test_a_failed_step_shows_one_card_with_no_row_picked(self):
         self.stopped_at()
         self.board.press(ord("a"))
         self.assertEqual(self.board.asking.question, "The verify step failed.")
         self.assertEqual(self.board.asking.context, ())
         self.assertEqual(self.labels(), ["Run it again (recommended)", "Send it back to an earlier step", "Drop it", "Talk it through with Claude first"])
-        self.assertTrue(self.board.asking.recommended)
+        self.assertIsNone(self.board.choice)
 
     def test_a_stop_at_the_first_step_gets_no_send_back(self):
         self.stopped_at(step=0)
@@ -64,7 +64,8 @@ class Stops(Keys):
     def test_send_it_back_opens_the_steps_and_the_pick_sends_the_run_to_that_step(self):
         self.stopped_at()
         self.board.press(ord("a"))
-        self.board.press(__import__("curses").KEY_DOWN)
+        for _ in range(2):
+            self.board.press(__import__("curses").KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.asking.question, "Send it back to which step?")
         self.assertEqual(self.labels(), ["plan"])
@@ -73,7 +74,7 @@ class Stops(Keys):
     def test_drop_it_opens_the_same_card_as_d(self):
         self.stopped_at()
         self.board.press(ord("a"))
-        for _ in range(2):
+        for _ in range(3):
             self.board.press(__import__("curses").KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.asking.question, "Drop 1?")
@@ -170,6 +171,7 @@ class GuardStops(unittest.TestCase):
     def test_the_first_row_logs_first(self):
         for found, *_ in self.each():
             self.board.press(ord("a"))
+            self.board.press(curses.KEY_DOWN)
             self.assertEqual(self.sent(), ("retry", "r/1"))
             self.assertEqual(self.store.events(found)[-1]["chose"], "first")
 

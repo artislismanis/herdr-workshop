@@ -1,8 +1,8 @@
-"""One full test suite at a time on the machine. See docs/reference/commands.md, "workshop suite"."""
+"""One full test suite at a time on the machine, and every test run on its share of the cores. See docs/reference/commands.md, "workshop suite"."""
 
 import contextlib
 import fcntl
-import math
+import json
 import os
 import re
 import select
@@ -12,11 +12,13 @@ import sys
 import time
 from collections.abc import Set
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
-from .launch import Turn, holder
+from . import cores
+from .launch import Turn, busy, holder
 from .pipeline import state_root
-from .store import Run, Store
+from .shell import ToolError
+from .store import Run, Store, copies, note_of
 from .tools import HUNG, KILL_GRACE
 
 HELD = "WORKSHOP_SUITE_HELD"  # set for what runs inside the line, as <folder>:<pid of the holder>
@@ -24,6 +26,7 @@ IDLE = "WORKSHOP_SUITE_IDLE"  # seconds without progress before a suite is stopp
 LIMIT = "WORKSHOP_SUITE_LIMIT"  # seconds a suite has the line at most, 2700 where it isn't set
 STARTS = ("pytest", "bats", "npm test", "npm run", "npx", "uv run", "uvx", "poetry run", "python -m pytest", "python -m unittest", "./lint.sh")
 WAITS = "waits"  # a note for each wait in line, named by its start, holding its folder and last touched as it ended
+CORES_WAITS = "cores-waits"  # the same, for the part of a wait that was for cores
 WAITS_KEPT = 30 * 24 * 60 * 60  # seconds, far past any step
 
 
@@ -60,7 +63,15 @@ def _inside(folder: str, worktree: str | Path) -> bool:
 
 
 def run_in(runs: list[Run], folder: str) -> Run | None:
-    return next((run for run in runs if run.worktree and _inside(folder, run.worktree)), None)
+    """The run whose worktree this folder is in, or whose test copy: features/leftovers.md."""
+    if not _inside(folder, copies()):
+        return next((run for run in runs if run.worktree and _inside(folder, run.worktree)), None)
+    copy = copies().resolve() / "".join(Path(folder).relative_to(copies().resolve()).parts[:1])
+    try:
+        note = json.loads(note_of(copy).read_text(encoding="utf-8"))
+        return next((run for run in runs if (run.repo, run.key) == (note["repo"], note["work_item"])), None)
+    except cores.BROKEN:  # a copy with no note of an agent beside it, which is a person's own
+        return None
 
 
 def _mark_wait(note: Path, folder: str) -> None:
@@ -76,10 +87,10 @@ def _mark_wait(note: Path, folder: str) -> None:
         note.write_text(folder, encoding="utf-8")
 
 
-def waits(worktree: Path, since: float) -> list[tuple[float, float]]:
-    """The start and end of each wait in line from this worktree that ended after `since`."""
+def waits(worktree: Path, since: float, kind: str = WAITS) -> list[tuple[float, float]]:
+    """The start and end of each wait from this worktree that ended after `since`: every wait, or with `CORES_WAITS` the ones for cores."""
     found = []
-    for note in (line_root() / WAITS).glob("*-*"):
+    for note in (line_root() / kind).glob("*-*"):
         with contextlib.suppress(OSError, ValueError):  # cleared meanwhile, or no note of ours, which must not stop every step
             if (until := note.stat().st_mtime) > since and _inside(note.read_text(encoding="utf-8"), worktree):
                 found.append((float(note.name.partition("-")[0]), until))
@@ -96,21 +107,84 @@ def in_line(spans: list[tuple[float, float]], since: float, until: float) -> flo
     return total
 
 
-def run(argv: list[str], started: str = "", what: str = "", limit: float = 0) -> int:
-    """Becomes `argv` once the line is this process's, so it returns only if `argv` can't run. `started` is a file that gets the time the line was taken. A `limit` of 0 is none."""
-    idle = float(os.environ.get(IDLE) or 180)
+def _identity(store: Store) -> tuple[str, str]:
+    """The run this folder belongs to, as `repo/key` or nothing, and the folder its waits count for: the worktree of that run where this one is a test copy."""
+    folder, panel = Path.cwd(), store.root / "panel"
+    if folder.is_relative_to(panel):  # the checkout of an extra reviewer, which is no run's worktree
+        return "".join(folder.relative_to(panel).parts[:1]).replace("--", "/", 1), str(folder)
+    try:
+        found = run_in(sorted(store.all(), key=lambda run: run.over), str(folder))
+    except (*cores.BROKEN, ToolError):  # a broken run record must not stop every test run
+        return "", str(folder)
+    if not found:
+        return "", str(folder)
+    away = found.worktree and not _inside(str(folder), found.worktree)
+    return f"{found.repo}/{found.key}", str(Path(found.worktree).resolve() if away else folder)
+
+
+def _ready(argv: list[str], started: str, what: str, full: bool) -> list[IO]:
+    """Waits for the cores of this run, and for the line where it is a full suite. Returns the locks to keep, none where a run above has all it needs."""
     root = line_root()
     root.mkdir(parents=True, exist_ok=True)
-    what = what or Path(argv[0]).name  # not its arguments, as one can hold a token
-    turn = Turn(root, what)
+    pool = root / cores.POOL
     # A holder above this one already has the line, so waiting for it would never end.
     held = os.environ.get(HELD, "").rpartition(":")
-    if not (held[0] == str(root) and held[2].isdigit() and holder(root).get("pid") == int(held[2])):
-        # saving, as a suite runs whatever workshop's own code has become while it waited.
-        note, folder = root / WAITS / f"{time.time()}-{os.getpid()}", os.getcwd()
-        turn.take(math.inf, lambda said: print(f"Waiting in line to run a full test suite. {said}", file=sys.stderr, flush=True), saving=True, waiting=lambda: _mark_wait(note, folder))
+    line = Turn(root, what) if full and not (held[0] == str(root) and held[2].isdigit() and holder(root).get("pid") == int(held[2])) else None
+    inside = cores.held_above(pool)
+    if inside and not line:
+        return []
+    store = Store(state_root(), make=False)
+    who, folder = _identity(store)
+    want = cores.Want(pool, store, who, line, full, inside, cores.asked(argv) or (0 if full else cores.FEW), 0 if inside else cores.pool_size())
+    note = f"{time.time()}-{os.getpid()}"
+    sidecar = Path(started).with_suffix(".cores") if started else None
+    short_since, short_for, looked, told = "", 0.0, 0.0, False
+    with want:
+        while not want.take():
+            now = time.monotonic()
+            if not told:
+                why = "No core is free for it yet." if want.short else busy(root)
+                print(f"{'Waiting in line to run a full test suite' if full else 'Waiting for cores'}. {why}", file=sys.stderr, flush=True)
+                told = True
+            _mark_wait(root / WAITS / note, folder)
+            if want.short:
+                short_since = short_since or f"{time.time()}-{os.getpid()}"
+                short_for += now - looked if looked else 0.0
+                _mark_wait(root / CORES_WAITS / short_since, folder)
+            looked = now if want.short else 0.0
+            if sidecar:  # there while it waits for cores, so `qa` doesn't show as behind a full suite
+                sidecar.touch() if want.short else sidecar.unlink(missing_ok=True)
+            Path(os.devnull).write_text(".", encoding="utf-8")  # a byte written, so the watch of a suite above doesn't take this wait for a hang
+            time.sleep(0.2)
+    if looked:  # from the last look to the cores it got
+        short_for += time.monotonic() - looked
+        _mark_wait(root / CORES_WAITS / short_since, folder)
+    if said := cores.waited(short_for):
+        print(f"workshop suite: {said}", file=sys.stderr, flush=True)
+    if sidecar:
+        sidecar.write_text(str(short_for), encoding="utf-8")
+    if want.given:
+        cores.use(want.given)
+        os.environ[cores.HELD] = f"{pool}:{os.getpid()}"
+    if line:
         os.environ[HELD] = f"{root}:{os.getpid()}"
-        _keep(turn.lock.fileno(), what, idle, limit)
+    return want.locks
+
+
+def run(argv: list[str], started: str = "", what: str = "", limit: float = 0, full: bool = True) -> int:
+    """Becomes `argv` once it has its cores, so it returns only if `argv` can't run. `started` is a file that gets the time it got them. A `limit` of 0 is none. Only a `full` suite waits in the line, and is stopped where it hangs."""
+    idle = float(os.environ.get(IDLE) or 180) if full else 0
+    what = what or Path(argv[0]).name  # not its arguments, as one can hold a token
+    try:
+        locks = _ready(argv, started, what, full)
+    except OSError as failed:
+        print(f"workshop suite: no test runs without its cores, and the files of the pool can't be used: {failed}", file=sys.stderr)
+        return 1
+    except ValueError as failed:
+        print(f"workshop suite: {failed}", file=sys.stderr)
+        return 2
+    if locks:
+        _keep([lock.fileno() for lock in locks], what, idle, limit if full else 0)
     if started:
         # Whole or not at all, as a part of the number would read as a time long past.
         Path(f"{started}.new").write_text(str(time.time()), encoding="utf-8")
@@ -129,8 +203,8 @@ def run(argv: list[str], started: str = "", what: str = "", limit: float = 0) ->
         return 127
 
 
-def _keep(lock: int, name: str, idle: float, limit: float) -> None:
-    """Leaves a process holding the lock until this one ends or is stopped. The suite can then be this very process, and nothing it leaves behind holds the line."""
+def _keep(locks: list[int], name: str, idle: float, limit: float) -> None:
+    """Leaves a process holding the locks until this one ends or is stopped. The suite can then be this very process, and nothing it leaves behind holds the line or a core."""
     top, taken = os.getpid(), time.monotonic()
     suite = os.pidfd_open(top)
     others = _tree(top).keys() - {top}  # a job of the shell that became this process is no part of the suite
@@ -148,10 +222,11 @@ def _keep(lock: int, name: str, idle: float, limit: float) -> None:
     for stream in (0, 1, 2):
         os.dup2(null, stream)
     # The caller's pipes must close when the suite ends, so nothing else stays open here.
-    low, high = sorted((lock, suite))
-    os.closerange(3, low)
-    os.closerange(low + 1, high)
-    os.closerange(high + 1, os.sysconf("SC_OPEN_MAX"))
+    low = 3
+    for kept in sorted((*locks, suite)):
+        os.closerange(low, kept)
+        low = kept + 1
+    os.closerange(low, os.sysconf("SC_OPEN_MAX"))
     _watch(top, suite, name, idle, limit, others, taken)
 
 
@@ -250,18 +325,20 @@ def _signal(handle: int, number: int) -> None:
 
 
 def cli(args: list[str]) -> int:
+    full = args[:1] != ["--files"]
+    args = args if full else args[1:]
     argv = args[1:] if args[:1] == ["--"] else args
     if not argv:
-        print("Usage: workshop suite -- <command> [arg...]", file=sys.stderr)
+        print("Usage: workshop suite [--files] -- <command> [arg...]", file=sys.stderr)
         return 2
     if not accepted(argv):
         starts = ", ".join(f"`{start}`" for start in STARTS)
         print(f"workshop suite: it runs a command that starts with {starts}, or `bash` or `sh` with the path of a script. Put any other test suite in a script and run that with `bash`.", file=sys.stderr)
         return 2
-    return run(argv, limit=float(os.environ.get(LIMIT) or 2700))
+    return run(argv, limit=float(os.environ.get(LIMIT) or 2700), full=full)
 
 
 def hold(args: list[str]) -> int:
-    """For workshop's own qa command, which is the person's and so is not screened."""
+    """For workshop's own test commands, which are the person's and so are not screened. `args` are the file that gets the start time, whether it is a full suite, and the command."""
     # The outer shell takes the exit code of a hung qa, so the person's own shell still runs its cleanup trap. Its own trap makes it wait for that.
-    return run(["sh", "-c", 'trap : TERM; "$@"; exit $?', "sh", *args[1:]], started=args[0], what="qa")
+    return run(["sh", "-c", 'trap : TERM; "$@"; exit $?', "sh", *args[2:]], started=args[0], what="qa", full=bool(args[1]))

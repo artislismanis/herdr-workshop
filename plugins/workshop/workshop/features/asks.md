@@ -36,17 +36,20 @@ A number stays while its decision waits. A new stop gets a new number, and so do
 
 ## Who settles each one
 
-`--json` gives each decision an `owner` of `person` or `principal`, with `owner_why`. You own them all unless a session runs in the `principal` folder of the state folder. One session record that can't be read means no chat.
+`--json` gives each decision an `owner` of `person`, `principal` or `none`, with `owner_why`. The board, the page, the reminders and `workshop status` read the same owner.
+
+`none` means nobody can act yet. The item is on hold, or its merge waits for a turn, checks or a conflict fix. A merge you cancelled waits while a fix, reply or review runs on its PR. So does one whose go was dropped. Neither waits while the PR is a draft for your review. You own the rest unless a session runs in the `principal` folder of the state folder. One session record that can't be read means no chat.
 
 With a chat, the Principal gets these, unless a case below makes one yours:
 
 - A stop with the [reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) `failed`, `broken`, `report`, `denied`, `files`, `base`, `usage`, `github`, `question`, `rounds`, `conflict` or `fresh-read`
 - A `rule` stop for lockfiles that workshop put back, or a `changed` stop after files changed under a proof run
 - A PR to merge where [`without_me`](without_me.md) allows that PR and each open one below it
+- A gate it can [settle with proof](release_steps.md#the-principal-settles-a-gate)
 
-Every other decision is yours, such as a gate or a protected edit. So is a page to publish, or a push that waits for your yes. So is an offer to approve and merge, or an `ai-review` out of rounds above `medium` or unrated risk. So is a stop for a pane prompt, a login, your call, unmerged commits, a half-applied edit or a branch an agent couldn't move onto the PR below it.
+Every other decision is yours, such as any other gate, a missed aim or a protected edit. So is a page to publish, or a push that waits for your yes. So is an offer to approve and merge, or an `ai-review` out of rounds above `medium` or unrated risk. So is a stop for a pane prompt, a login, your call, unmerged commits, a half-applied edit or a branch an agent couldn't move onto the PR below it.
 
-A merge is yours where it failed, you cancelled it or your go was dropped. So is one with no rating, an unfinished run, a hold or a second check against it. The same goes for a `security` step passed by hand or a decision that names it.
+A merge is yours where it failed, you cancelled it or your go was dropped. So is one with no rating, an unfinished run, a hold or a second check against it. The same goes for a `security` step passed by hand, a PR held for a [key file](key_files.md) or a decision that names it.
 
 ## Answering by number
 
@@ -100,7 +103,11 @@ A Claude session settles a gate after [your click in a question box](without_me.
 
 ## A question from the Principal
 
-`workshop ask <file>` adds one. The file holds the lines of a [decision card](../prompts/decision.md), plus `Holds up:`. Name what waits as `<repo>/<key>` on that line. The count of work items it holds up starts from those names. While the question is open, the tick makes no [look, retry or resume](hold.md#an-open-question-holds-too) there. `workshop ask drop <number>` takes one back. On the board, the question is [a row on Now](../../../../docs/reference/board.md#questions-from-the-principal).
+`workshop ask <file>` adds one. The file holds the lines of a [decision card](../prompts/decision.md), plus `Holds up:`. Only `<repo>/<key>` on that line holds a run.
+
+`workshop ask` warns you if the line has no `<repo>/<key>`. It also warns of any `<repo>/<key>` that matches no run. It adds the question either way.
+
+The count of work items a question holds up starts from those runs. While the question is open, the tick makes no [look, retry or resume](hold.md#an-open-question-holds-too) there. `workshop ask drop <number>` takes one back. On the board, the question is [a row on Now](../../../../docs/reference/board.md#questions-from-the-principal).
 
 ## The record
 

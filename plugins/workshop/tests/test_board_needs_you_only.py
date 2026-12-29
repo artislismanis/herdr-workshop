@@ -50,14 +50,13 @@ class SameNumbers(Everything, Numbered):
 
 
 class Folded(Numbered):
-    def test_a_draft_with_a_reply_that_waits_has_the_number_of_the_reply(self):
+    def test_a_draft_and_a_reply_that_waits_each_have_a_row_with_their_own_number(self):
         self.add("104", stands="finished", pr=url(104))
         self.add("reply-104", stands="finished", replying=True, pr=url(104))
         self.pr(104, mine=True, state="draft")
-        board = self.look()
-        reply = next(one["number"] for one in self.decisions() if one["ref"] == "r/reply-104")
-        self.assertEqual(self.numbers(board, DELIVERY), {url(104): reply})
-        self.assertEqual(self.under(self.listing(board, DELIVERY), "Needs you"), [("r", "reply-104")], "its keys go to the reply")
+        rows = {line.ref: int(re.match(r" +(\d+) ", line.text)[1]) for line in self.section(self.listing(self.look(), DELIVERY), "Needs you")}
+        self.assertEqual(rows, {("r", one["ref"].split("/")[1]): one["number"] for one in self.decisions()})
+        self.assertEqual(set(rows), {("r", "104"), ("r", "reply-104")})
 
 
 class MergesItself(Numbered):

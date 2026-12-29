@@ -181,8 +181,7 @@ class Runs(Case):
                 run.step, run.phase = run.index_of("qa"), ""
                 with mock.patch.object(self.tools, "start_command", wraps=self.tools.start_command) as started:
                     run = self.engine.advance(run)
-                self.assertEqual("line" in started.call_args.kwargs, not touched)
-                self.assertEqual((self.engine.store.files(run) / "qa.line").exists(), not touched)  # one left from before would date the time limit
+                self.assertEqual((started.call_args.kwargs["full"], started.call_args.kwargs["line"]), (not touched, self.engine.store.files(run) / "qa.line"))
         self.now += 46 * 60
         self.engine.advance(run)
         self.assertEqual(self.tools.stopped, [4242])  # the limit counts from the start
@@ -200,7 +199,8 @@ class Runs(Case):
             run = self.engine.advance(self.at("build", **({} if touched else {"restart": True})))
             sent = max(self.engine.store.files(run).glob("prompt-build-*.md"), key=lambda path: path.stat().st_mtime_ns).read_text(encoding="utf-8")
             self.assertEqual("Never run the full test suite" in sent, touched)
-            self.assertEqual("workshop suite --" in sent, not touched)
+            self.assertEqual("workshop suite -- " in sent, not touched)
+            self.assertIn("workshop suite --files -- ", sent)
 
     def test_the_ci_fix_is_told_how_to_read_a_failed_job_while_others_run(self):
         self.assertIn("/actions/jobs/<job>/logs", (PROMPTS / "fix-ci.md").read_text(encoding="utf-8"))
@@ -209,7 +209,7 @@ class Runs(Case):
         said = [path for path in PROMPTS.glob("*.md") if "workshop suite" in path.read_text(encoding="utf-8")]
         self.assertGreater(len(said), 10)
         for path in said:
-            self.assertEqual(path.read_text(encoding="utf-8").count("workshop suite"), path.read_text(encoding="utf-8").count(FULL_SUITE), path.name)
+            self.assertEqual(path.read_text(encoding="utf-8").count("workshop suite"), path.read_text(encoding="utf-8").count(FULL_SUITE) * FULL_SUITE.count("workshop suite"), path.name)
 
 
 if __name__ == "__main__":

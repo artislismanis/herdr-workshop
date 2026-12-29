@@ -197,7 +197,7 @@ def rows(engine: Engine, runs: list[Run]) -> list[asks.Found]:
         title = title_in(path, run.key) if path.exists() else "not known"
         lines = [f"Title: {title}", f"From: {entry['who']}", f"Link: {entry['url']}", f"Suggestion: {entry['sum']}"]
         since = entry["found"] if asks.dated(entry["found"]) else ""
-        found.append(asks.Found(asks.SUGGESTION_ROW + ident, "suggestion", f"Add this suggestion to {ref}?", ref=ref, why_now=lines, options=OPTIONS, since=since, order=(False, rank("")), repo=run.repo, key=run.key))
+        found.append(asks.Found(asks.SUGGESTION_ROW + ident, "suggestion", f"{asks.SUGGESTION_ASK}{ref}?", ref=ref, why_now=lines, options=OPTIONS, since=since, order=(False, rank("")), repo=run.repo, key=run.key))
     return found
 
 

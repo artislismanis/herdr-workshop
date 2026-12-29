@@ -38,7 +38,7 @@ from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
 from .sources import PrepareSource, Source, for_readers, owner, short_summary
 from .stops import mark
-from .store import FOCUS, Run, Store, write_whole
+from .store import FOCUS, Run, Store, Unreadable, Waits, write_whole
 from .throttle import Throttle
 from .tools import CommitRefused, Shadowed, Tools, slug, tracking_ref
 
@@ -65,7 +65,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.auto_approve_for = auto_approve_for  # the sources your own config.toml switches on for the run's repo
         self.publishers = publishers or {}  # where an approved analysis report can go besides its work item, by name
         self.keeps_adrs = keeps_adrs  # the repo's `decisions` key: a glossary and ADRs, not workflow.md's standing decisions
-        self.budget_for = budget_for  # dollars a run may spend before it stops for you, 0 for no limit
+        self.budget_for = budget_for  # a run's first budget in dollars, 0 for none. It stops for you at twice that
         self.quarantine_after = quarantine_after  # failed runs in a row before a work item is quarantined, 0 for never
         self.budget_stops = budget_stops  # false when the budget only warns
         self.qa_minutes_for = qa_minutes_for  # the repo's time limit for qa, 0 for the step's own
@@ -98,6 +98,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None, body_begun: str | None = None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
+        if why := self.store.across_held():
+            raise Waits(why)
         if self.store.exists(repo, key) and not restart:
             raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):
@@ -137,7 +139,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         queued_at = None if pr or replying or fixing or preparing or sweeping else self._queued_at(repo, key, source)
         read = work_item_copy.live(source, key) if old else None  # before anything changes, so a work item that can't be read leaves the run as it was
         source.claim(key)
-        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, body_begun=body_begun, check_of=check_of, start=commit, together=True, tag_cell=tag_cell, ladder=ladder or [])
+        run = Run(repo=repo, key=key, repo_path=str(repo_path), base=base, pipeline=pipeline, commands=commands or {}, pr=pr, reviewing=bool(pr or check_of) and not replying and not fixing, replying=replying, fixing=fixing, begun=self.clock(), claimed=claimed, preparing=preparing, step=at, until=until, environments=environments or {}, sweeping=sweeping, below=below, resolving=resolving, base_tip=base_tip, cell_usd=budget, cell=cell, independent=independent, review_findings=review_findings, body_begun=body_begun, check_of=check_of, start=commit, together=True, saves_panes=True, tag_cell=tag_cell, ladder=ladder or [])
         if old:
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
@@ -164,10 +166,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.worktree, run.pane, run.agent = "", "", ""
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
+            run.review_panes, run.saves_panes = old.review_panes, old.saves_panes
             run.loops = {step: used for step, used in old.loops.items() if step.endswith("#")}
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):
-                    self._keep_earlier(self.store.files(run) / name)
+                    self._keep_earlier(self.store.file(run, name))
             if run.reviewing and not check_of:  # a check starts its clock and its commit afresh
                 if run.worktree:
                     self._catch_up(run, old.reviewed)
@@ -189,7 +192,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if below:
             workstreams.stacked(self.store, run)  # before its first `work-item.md`
         self._close_findings(run, "the run was restarted")
-        self._keep_earlier(self.store.files(run) / FINDINGS)  # a new claim settles nothing from the last
+        self._keep_earlier(self.store.record(run, FINDINGS))  # a new claim settles nothing from the last
         self._keep_earlier(self.store.files(run) / OLD_FAULTS)
         self._keep_earlier(self.store.files(run) / FINDING_TESTS)  # nor holds it to the last one's tests
         self._keep_earlier(self.store.files(run) / FINDING_TESTS_REPORT)
@@ -215,13 +218,26 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
         return github_limit.attach(self.store.root, self.clock)
 
+    def lacks_records(self, run: Run) -> bool:
+        """Whether the old records of a run can't be copied, which stops one that goes on. Any other keeps its own state in its file: docs/reference/run-files.md, "Records"."""
+        if not (why := self.store.uncopied_why(run)):
+            return False
+        if self.store.goes_on(run):
+            self._stop_run(run, why, "broken")
+            self.save(run)
+        return True
+
     @calling("step")
     def advance(self, run: Run) -> Run:
         """Move a run as far as it can go now. On hold and finished runs stay put."""
+        if self.lacks_records(run):
+            return run
         self.github_meter()
         from .features import fresh_read, note as guidance  # here, as `workshop update` loads no feature file
 
         while run.stands == "working":
+            if run.check_of and self.store.exists(run.repo, run.check_of) and not self.store.peek(run.repo, run.check_of):
+                break  # each step of a check needs the run it reads: docs/reference/run-files.md
             if run.check_of and run.stopped_at:  # a check that stopped never carries on: features/second_check.md
                 return self._check_again(run)
             if run.wake_at > self.clock() and run.limit_cut.get("wake") == run.wake_at and not self.throttle.hold_steps() and self.throttle.fallen(run.limit_cut):
@@ -248,6 +264,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                         self.save(run)
                         continue
                     self._finish(run)
+                except (Unreadable, Waits) as stop:  # as in a step, below
+                    self._tell_once(run, str(stop), notify=False)
                 except (Stop, *STOPS) as stop:
                     if limit := limited_by(stop):
                         self._wait_for_github(run, limit)
@@ -284,7 +302,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.step += 1
                 self.save(run)
                 continue
-            before = (run.step, run.phase)
+            before, ran = (run.step, run.phase), run.phase not in ("", "unsent")
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
@@ -318,17 +336,20 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 else:
                     self._draft_pr(run)
             except Stop as stop:
-                self._stopped(run, step, str(stop), code_of(stop))
+                self._stopped(run, step, str(stop), code_of(stop), ran)
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
+                break
+            except (Unreadable, Waits) as stop:  # the same, until the run file is mended
+                self._tell_once(run, str(stop), notify=False)
                 break
             except Offline as stop:
                 if self._repeats_nothing(run, step) and not isinstance(stop, Limited):
                     self.store.event(run, "offline", step=step["id"], reason=str(stop))  # the next tick tries again
                 else:
-                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop))
+                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), ran)
             except STOPS as stop:
-                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop))
+                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop), ran)
             if run.restarted and (run.phase or run.step != before[0]):
                 self._restart_under_way(run)
             if before[1] or run.phase not in ("", "unsent"):
@@ -419,7 +440,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.store.event(run, "committed", rules=self.tools.rule_changes(work, run.base), checks=self.tools.check_changes(work, run.base), held=held, secrets=self.tools.branch_secrets(work, run.base))
 
     def _note(self, run: Run, name: str, text: str) -> None:
-        with (self.store.files(run) / name).open("a", encoding="utf-8") as notes:
+        with self.store.file(run, name).open("a", encoding="utf-8") as notes:
             notes.write(f"{text}\n\n")
 
     def _regrow(self, run: Run) -> None:
@@ -430,7 +451,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.store.event(run, "worktree_gone", path=run.worktree)
         self._let_go_of_step(run, keep=False)
         changed = self._changed_unseen(run, run.current)
-        if run.pane and not self._shares_pane(run):
+        if run.pane and not self._shares_pane(run) and not self._unread_sharer(run):
             self.tools.close_pane(run.pane)  # its agent works in a folder that's gone
         run.worktree, run.pane = "", ""
         run.proof_laid = False  # the base's files went with the folder
@@ -512,7 +533,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if step["kind"] == "copilot":
                 self.store.event(run, "send_back_cause", source="copilot", causes=["other"])
             elif step["id"] == "ai-review":
-                self.store.event(run, "send_back_cause", source="ai-review", causes=causes.from_findings(self.store.files(run) / FINDINGS, "ai-review"))
+                self.store.event(run, "send_back_cause", source="ai-review", causes=causes.from_findings(self.store.record(run, FINDINGS), "ai-review"))
             run.rounds += 1
             run.reworking = [step["id"], rule["goto"], str(run.loops.get(step["id"], 0))]
         elif owed:  # a no whose route goes on still names its step
@@ -671,12 +692,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         # An agent may have pushed before a move, so origin can hold old commits of the layers it sat on.
         on_branch = [r for r in self.store.all() if (r.repo, r.branch) == (run.repo, run.branch)]
         sat = [*known, *(r.below_head for r in on_branch), *(e[k] for r in on_branch for e in self.store.events(r) if e["type"] == "restacked" for k in ("was", "now") if e.get(k))]
-        if not run.held_theirs:
-            if not any(r.held_theirs for r in on_branch) and not self.tools.made_elsewhere(work, run.branch, tip, sat):
-                return
+        unread = self.store.left_out  # any of these can be on the branch, with the mark
+        if not run.held_theirs and (any(r.held_theirs for r in on_branch) or self.tools.made_elsewhere(work, run.branch, tip, sat)):
             run.held_theirs = True
             self.save(run)
+        if not run.held_theirs and not unread:
+            return
         if self.tools.lost_work(work, run.branch, tip, known) and (lost := self.tools.lost_work(work, run.branch, tip, sat)):
+            if unread:
+                raise Waits(f"{unread[0]} can't be read, so workshop can't tell whose commits a push of {run.branch} would drop. Nothing was pushed. Mend that file or put back a copy, then run `workshop doctor`")
             named = ", ".join(f"{one.commit} by `{safe_name(one.author)[:40]}`" for one in lost)
             back = " && ".join(one.back for one in lost)
             raise Stop(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed")
@@ -915,11 +939,15 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         release_steps.opens(self, run)
-        if run.for_principal:  # it is none of yours, so no notice goes to your desktop
+        from . import owners  # here, as that file loads this one
+
+        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
+        if theirs and run.for_principal:
             self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
-        self._tell(run, spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}"))
+        text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
+        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str) -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

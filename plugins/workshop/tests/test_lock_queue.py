@@ -262,7 +262,7 @@ class Several(unittest.TestCase):
         self.assertIn("workshop: 13: no such work item", "".join(c.args[0] for c in err.write.call_args_list))
 
     def test_start_takes_several_work_items_and_merge_several_prs(self):
-        engine, begun, merged = mock.Mock(**{"store.root": self.root}), [], []
+        engine, begun, merged = mock.Mock(**{"store.root": self.root, "store.across_held.return_value": ""}), [], []
         with mock.patch.object(cli, "state_root", return_value=self.root), mock.patch.object(cli, "Engine", return_value=engine), \
                 mock.patch.object(cli, "config", return_value={"repos": {}}), mock.patch.object(cli.Path, "exists", return_value=True), \
                 mock.patch.object(cli, "begin", side_effect=lambda e, c, repo, key, o, r: begun.append((repo, key, o, r))), \

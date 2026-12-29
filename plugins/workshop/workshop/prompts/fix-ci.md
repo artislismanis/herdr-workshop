@@ -16,13 +16,13 @@ Change nothing, and end with `VERDICT: NEEDS_YOU`, where any failure is one of t
 - The only fix weakens a check, such as a looser rule, a lower threshold or a skipped test.
 - The fix changes auth, secrets or CI config that this branch doesn't already change.
 
-`{run}/ci.md` can list a failure again as `Failed, though <base> doesn't require it`. Leave that failure out of this rule, unless a required check failed or was skipped because of it, such as a job that needs every part to pass. A skipped one is listed again as `Skipped, though <base> requires it`. Read the CI config to see which failed job skipped it, as that can be a required one. Fix the marked failure where its cause is code in this branch and none of the three cases fits. Otherwise change nothing for it, say so in the report, fix the other failures and take the verdict from them. Where that leaves no other failure, this rule counts them all.
+`{run}/ci.md` can list a failure again as `Failed, though <base> doesn't require it` or `Cancelled, though <base> doesn't require it`. Leave that failure out of this rule, unless a required check failed or was skipped because of it, such as a job that needs every part to pass. A skipped one is listed again as `Skipped, though <base> requires it`. Read the CI config to see which failed job skipped it, as that can be a required one. Fix the marked failure where its cause is code in this branch and none of the three cases fits. Otherwise change nothing for it, say so in the report, fix the other failures and take the verdict from them. Where that leaves no other failure, this rule counts them all.
 
 {own-tests}
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 Before you change anything, write `{run}/premise.md` with one line, `PREMISE: <what you believe is wrong>`.
 
