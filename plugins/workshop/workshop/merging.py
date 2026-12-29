@@ -145,7 +145,7 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     engine.person, engine.typed = person, {}
     url = own_link(engine, cfg, url)
     name = repo_of(cfg, url)[0]
-    if why := engine.store.across_held():
+    if why := engine.store.across_held() or trial_hold(engine, cfg, name, url):
         return refusal_of(url, why)
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
     admin, engine.typed = table.get("merge") == "admin", (pending or {}).get("typed", {})
@@ -175,6 +175,12 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
         passed = [{"name": check, "state": "SUCCESS"} for check in required or ()]
         return checks_stop(engine, cfg, name, url, passed, required, base, branch, pending) if alone(engine, pending) else ""
     return why
+
+
+def trial_hold(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> str:
+    from .features import merge_together  # here, as features load this module
+
+    return merge_together.refusal(engine, cfg, name, url)
 
 
 def review_stop(engine: Engine, url: str, pr: dict[str, Any], admin: bool, pending: dict[str, Any] | None, drafts: bool = False) -> str:
@@ -317,6 +323,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if not tick:
         end_ticks(engine, {url: sha or None})
     repo = repo_of(cfg, url)[0]
+    if why := trial_hold(engine, cfg, repo, url):
+        raise ToolError(refusal_of(url, why))
     forget_drop(engine, url)  # this is a new go
     head, checks = engine.tools.checks(url)
     held = engine.store.read(MERGING).get(url)

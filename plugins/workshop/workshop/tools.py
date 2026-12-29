@@ -34,7 +34,7 @@ from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, PASSING, Limited, Offline, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -62,6 +62,7 @@ NO_LOGIN = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS
 WRITTEN = re.compile(r"(?:commit|revert|am)\b|cherry-pick: (?!fast-forward$)|(?:merge|pull)\b.*: Merge made by|(?:rebase|pull)[^(]*\((?:pick|continue|reword|edit|squash|fixup|skip)\)")
 AUTHORED = re.compile(r"commit(?: \((?:initial|merge)\))?:|revert:|(?:merge|pull)\b.*: Merge made by")  # and with an author of its own, as a replay or an amend keeps the old one
 REBASE_TURN = re.compile(r"(?:rebase|pull)\b[^(:]*\((start|finish|abort)\):")
+PUSH_REFUSED = re.compile(r"failed to push some refs|error: 4\d\d|denied|not found", re.IGNORECASE)  # else git never got an answer
 COPIED_FROM = re.compile(r"\(cherry picked from commit ([0-9a-f]{40,64})\)")
 # 100 reviews, as each reply you make to a thread is a review too.
 WRITERS = ("OWNER", "MEMBER", "COLLABORATOR")  # the author_association of someone with a part in the repo
@@ -3066,6 +3067,10 @@ class Tools:
 
     def clashing_pair(self, repo: Path, ours: str, theirs: str) -> list[str]:
         """The files a merge of two commits would leave in conflict. Raises where git can't tell, and moves no ref, index or checkout."""
+        return self._merge_tree(repo, ours, theirs)[1]
+
+    def _merge_tree(self, repo: Path, ours: str, theirs: str) -> tuple[str, list[str]]:
+        """The tree of that merge, and the files in conflict."""
         lacks = {}
         for commit in (ours, theirs):  # merge-tree exits 1 for a missing commit, as for a conflict
             try:
@@ -3080,12 +3085,44 @@ class Tools:
             raise ToolError(f"git merge-tree ran past {pack.SECONDS} seconds") from None
         if done.returncode not in (0, 1) or not done.stdout:
             raise ToolError(f"git merge-tree failed: {done.stderr.decode(errors='replace').strip()}")
-        return [name for name in done.stdout.decode(errors="replace").split("\0")[1:] if name]
+        tree, *files = done.stdout.decode(errors="replace").split("\0")
+        return tree, [name for name in files if name]
+
+    def join_heads(self, repo: Path, ours: str, theirs: str, message: str) -> str:
+        """A merge commit of two fetched commits that no branch holds, or nothing where they conflict. It moves no ref, index or checkout."""
+        tree, files = self._merge_tree(repo, ours, theirs)
+        return "" if files else run("git", "commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, cwd=repo, timeout=pack.SECONDS).strip()
+
+    def branches_like(self, repo: Path, pattern: str) -> dict[str, str]:
+        """The commit of each branch on origin that git matches to the pattern."""
+        found = run("git", "ls-remote", "origin", f"refs/heads/{pattern}", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
+        return {ref.removeprefix("refs/heads/"): sha for sha, ref in (line.split("\t") for line in found.splitlines())}
+
+    def push_commit(self, repo: Path, commit: str, branch: str) -> None:
+        """Makes the branch on origin at this commit. One already there passes, and one at another commit is refused. Offline where origin gave no answer."""
+        try:
+            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:", "origin", f"{commit}:refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
+        except ToolError as failed:
+            if PASSING.search(str(failed)) or not PUSH_REFUSED.search(str(failed)):
+                raise Offline(str(failed)) from failed
+            raise
+
+    def drop_branch(self, repo: Path, branch: str, at: str) -> bool:
+        """Deletes the branch on origin only while it is at this commit. Whether it is gone."""
+        try:
+            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:{at}", "origin", f":refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
+        except ToolError:
+            if (now := self.branches_like(repo, branch).get(branch, "")) == at:
+                raise
+            return not now
+        return True
 
     def fetch_pr_head(self, repo: Path, url: str) -> None:
-        """Fetches the commits of a PR and writes no ref, not even FETCH_HEAD. It asks for no login."""
-        number = url.rstrip("/").rsplit("/", 1)[-1]
-        run("git", "fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", f"refs/pull/{number}/head", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
+        self.fetch_refs(repo, f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head")
+
+    def fetch_refs(self, repo: Path, *refs: str) -> None:
+        """Fetches the commits of these refs on origin and writes no ref, not even FETCH_HEAD. It asks for no login."""
+        run("git", "fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", *refs, cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
 
     def merge_in(self, work: Path, commit: str) -> None:
         """Merges a commit that's been fetched into HEAD. One that fails leaves the checkout as it was."""
@@ -3423,6 +3460,9 @@ class Tools:
 
     def edit_pr_body(self, work: Path, pr: str, body: str) -> None:
         run("gh", "pr", "edit", pr, "--body", self._clean(work, body), cwd=work)
+
+    def close_pr(self, url: str) -> None:
+        run("gh", "pr", "close", url)
 
     def create_pr(self, work: Path, branch: str, base: str, title: str, body: str) -> str:
         made = run("gh", "pr", "create", "--draft", "--base", base, "--head", branch, "--title", self._clean(work, title), "--body", self._clean(work, body), cwd=work)
